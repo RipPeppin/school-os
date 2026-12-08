@@ -25,7 +25,7 @@
 
 ## Why we are building it
 
-At the private school where we will pilot school-os, the work is spread across tools that don't connect.
+We started school-os because our local school uses outdated software, and the only other option we found was Canvas. At that school, the work is spread across tools that don't connect.
 
 - **Teachers enter grades twice.** They grade in Google Classroom, then type the same grades into School Pro.
 - **Parents can't see grades.** Google Classroom has no parent logins in any edition. Parents get email summaries without grades.
@@ -43,6 +43,16 @@ The paid platforms that do the whole job charge every year, per student or per s
 - **Built for Islamic schools too.** Hifdh progress, the Islamic calendar and Arabic are planned modules.
 - **Free and open source.** AGPL-3.0, and a school can run it on its own server.
 - **Works with what schools use.** It connects through open standards (OIDC sign-in, OneRoster, LTI 1.3, iCal) and to Google Workspace. See the [integrations](https://github.com/Today20092/school-os/issues/57) we plan.
+
+## What we care about
+
+- **The technology stays out of the way.** Learning, grading, quizzes and talking with parents should be easy, so people can focus on the real work, not on figuring out the app.
+- **Anyone can use it.** Young students, parents and people who aren't comfortable with technology can find their way. Advanced users still get the features they need.
+- **Fast and light.** Everything feels snappy on Chromebooks, phones and modern computers.
+- **Easy to run.** Simple to host, upgrade and move to another server.
+- **Quick to improve.** We collect feedback fast and ship updates often.
+
+Read the full list in [What we care about](docs/principles.md).
 
 ## What we considered instead
 
