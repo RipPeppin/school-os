@@ -1,0 +1,3 @@
+# No Zero sync engine in v1
+
+The first version uses oRPC with TanStack Query, a cache kept on staff devices, and a queue that resends unsent attendance and grades with idempotency keys, instead of the Zero sync engine. Zero refuses writes made while fully offline. Its permissions bypass Postgres row-level security and can't hide columns yet. It also adds a replication service each school would have to run, and it would tie the backend to TypeScript ([research](../research/2026-12-08-zero-sync-engine-risks.md)). Revisit Zero for live screens many people use at once, once it has column permissions. TanStack DB is the likely offline layer once it reaches 1.0 (#15).
