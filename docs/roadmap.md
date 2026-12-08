@@ -4,7 +4,7 @@ This roadmap puts the modules in [features.md](features.md) into the stages from
 
 The roadmap has no dates, except one: the pilot starts after the principal approves it.
 
-Within each stage, modules are in order of the pain they remove at Bayaan. The order comes from the v1 module list in the roles note (Bayaan Academy repo, `05-research/2026-12-08-school-platform-roles-and-sis-features.md`).
+Within each stage, modules are in order of the pain they remove at Bayaan. The order comes from the v1 module list in the roles note ([`research/2026-12-08-school-platform-roles-and-sis-features.md`](research/2026-12-08-school-platform-roles-and-sis-features.md)).
 
 ## Alpha
 
@@ -68,7 +68,7 @@ Also in the pilot: emergency text alerts to every parent; the privacy rules (who
 | — | `arabic` | Right-to-left writing in the editor; Arabic on printed report cards | Arabic and Qur'an teachers need right-to-left text |
 | — | `google-workspace` | Directory sync; a Drive copy for each student | Accounts made by hand; work stuck in Classroom |
 
-Also in beta: the help site and help from each screen, the Arabic interface and translate button, the test and homework load warning, contributor docs and runbooks, custom roles, notification settings, the new school year rollover, calendar feeds, OneRoster export, and the system health screen.
+Also in beta: the `staff-records` module (contracts, certifications and background checks with expiry reminders), the help site and help from each screen, the Arabic interface and translate button, the test and homework load warning, contributor docs and runbooks, custom roles, notification settings, the new school year rollover, calendar feeds, OneRoster export, and the system health screen.
 
 **Done means:**
 
@@ -87,7 +87,7 @@ Also in beta: the help site and help from each screen, the Arabic interface and 
 | Order | Module | Headline features | Pain it removes |
 |---|---|---|---|
 | 7 | `report-cards` (rest) | Transcripts with credits and GPA; certificates | High school transcripts made by hand |
-| 8 | `billing` | Fee schedule; family accounts; payment plans; online payment; scholarship portion | Chasing payments; checking scholarship payments by hand |
+| 8 | `billing` | Fee schedule; family accounts; payment plans; online payment; scholarship portion; discounts, deposits, refunds and late fees; aftercare and summer billing; receipts and year-end statements; donations on the family record; money report; export to accounting software | Chasing payments; checking scholarship payments by hand; money tracked in several places |
 | 9 | `admissions` | Online application; review queue; accepting a student creates the records; re-enrolment | Application data retyped after acceptance |
 | 10 | `behaviour`, `health`, `documents`, `state-reports` | Incident log with parent notice; health records; one document library and online forms; Florida and scholarship report numbers | About 12 copies of the incident form; paper health records; state reports built by hand |
 | — | `lesson-planning` | Weekly lesson plans and principal review | Lesson plans now in School Pro |
@@ -117,7 +117,7 @@ Also in 1.0: agent-ready actions and the in-app helper (with the agent safety ru
 - **Staff work:** the `projects` board, if it is decided (it may come in beta instead).
 - **School-specific:** Hifdh page markup.
 - **Office:** custom reports, class analytics, visit booking, vaccination and medication logs, positive behaviour notes.
-- **Smaller modules:** `volunteers`, `library`, `cafeteria`, `staff-records`.
+- **Smaller modules:** `volunteers`, `library`, `cafeteria`.
 - **AI:** lesson plan drafting, after the AI privacy decision on the map.
 - **Hosting:** a live OneRoster API and a store-installed phone app, if parents need one.
 

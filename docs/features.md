@@ -4,13 +4,13 @@ This file lists every feature school-os plans to have. It groups them into the c
 
 **The stages are proposals.** The pilot decision ([#4](https://github.com/Today20092/school-os/issues/4)) decides them. Other open decisions on the map ([#1](https://github.com/Today20092/school-os/issues/1)) can move a feature too.
 
-The facts behind this list are in five research notes in the Bayaan Academy repo, folder `05-research/`. They give the sources, so the rows below do not:
+The facts behind this list are in these research notes in [`research/`](research/README.md). They give the sources, so the rows below do not:
 
-- Canvas features: `2026-12-08-canvas-lms-features.md`
-- Google Classroom features: `2026-12-08-google-classroom-capabilities.md`
-- Roles, School Pro and student-record features (the "roles note"): `2026-12-08-school-platform-roles-and-sis-features.md`
-- Module architecture: `2026-12-08-school-platform-module-architecture.md`
-- Integrations: `2026-12-08-school-platform-integrations.md`
+- Canvas features: [`2026-12-08-canvas-lms-features.md`](research/2026-12-08-canvas-lms-features.md)
+- Google Classroom features: [`2026-12-08-google-classroom-capabilities.md`](research/2026-12-08-google-classroom-capabilities.md)
+- Roles, School Pro and student-record features (the "roles note"): [`2026-12-08-school-platform-roles-and-sis-features.md`](research/2026-12-08-school-platform-roles-and-sis-features.md)
+- Module architecture: [`2026-12-08-school-platform-module-architecture.md`](research/2026-12-08-school-platform-module-architecture.md)
+- Integrations: [`2026-12-08-school-platform-integrations.md`](research/2026-12-08-school-platform-integrations.md)
 
 ## Problems this solves
 
@@ -78,7 +78,7 @@ The core is what every school gets and no school turns off. Every module depends
 | Help site | A separate docs website with how-to guides for each role. It also serves as the knowledge the in-app helper uses. | all | Canvas | beta |
 | Help from each screen | Each screen links to its "how do I…" help. | all | Canvas | beta |
 | Contributor docs and runbooks | Guides for outside contributors and step-by-step runbooks for running a server, so the project does not depend on one person. The licence is AGPL-3.0; contribution sign-off and name protection are still open ([#12](https://github.com/Today20092/school-os/issues/12)). | H | new | beta |
-| Agent-ready actions | Everything a person can do on screen is also available to AI agents, through an MCP server over the app's API and possibly WebMCP or ui-sdk's agent bridge (research: Bayaan Academy repo, `05-research/2026-12-08-laravel-rust-ui-sdk-oxc.md`). | T, A, H | new | 1.0 |
+| Agent-ready actions | Everything a person can do on screen is also available to AI agents, through an MCP server over the app's API and possibly WebMCP or ui-sdk's agent bridge (research: [`research/2026-12-08-laravel-rust-ui-sdk-oxc.md`](research/2026-12-08-laravel-rust-ui-sdk-oxc.md)). | T, A, H | new | 1.0 |
 | In-app helper | A helper in the app does tasks on request, such as "rename all these students" or "import my class from Classroom". Teachers can also connect their own AI tools. | T, A | new | 1.0 |
 | Agent safety rules | An agent acts only with the signed-in person's permissions. Bulk changes show a preview and need confirmation. Every agent change is in the audit log and can be undone. | all | new | 1.0 |
 | Import students, families, classes and grades | Brings in students, families, classes, rosters and grades from School Pro, Google Classroom and other systems: CSV files at least, and the Classroom API where it helps. The pilot cannot start without it. What School Pro can export is still open ([#17](https://github.com/Today20092/school-os/issues/17)). | A, H | new | pilot |
@@ -90,7 +90,7 @@ The core is what every school gets and no school turns off. Every module depends
 | Google sign-in | Staff and students sign in with their school Google account. Only the school's domain can sign in. | K5, 612, T, A, H | Canvas, Classroom | pilot |
 | Parent sign-in without a password | Parents sign in with a link sent by email, or with a passkey. | P | new | pilot |
 | Accounts managed by the office | The office adds, changes and closes accounts for staff, students and parents. | A | School Pro, Canvas | pilot |
-| Other sign-in providers | A school can use Microsoft sign-in or its own sign-in service (OIDC or SAML). | all | Canvas | later |
+| Other sign-in providers | A school can use Microsoft sign-in or its own sign-in service (any OIDC provider; no SAML, see [#10](https://github.com/Today20092/school-os/issues/10)). | all | Canvas | later |
 
 ### People, families and roles
 
@@ -128,7 +128,7 @@ The core is what every school gets and no school turns off. Every module depends
 | Live on screen | A new message or notice appears on an open page at once, through the sync engine or a server push. Every notice is a row in the database. | all | Canvas | pilot |
 | Notification settings | Each person chooses, per kind of notice, to get it now, in a daily summary or not at all. | all | Canvas | beta |
 
-Build or reuse: Novu (MIT core, enterprise parts under another licence) could supply the inbox, daily summaries and settings. Compare it with a small built-in version once the stack is chosen. Research: Bayaan Academy repo, `05-research/2026-12-08-school-os-messaging-and-notifications.md`.
+Build or reuse: Novu (MIT core, enterprise parts under another licence) could supply the inbox, daily summaries and settings. Compare it with a small built-in version once the stack is chosen. Research: [`research/2026-12-08-school-os-messaging-and-notifications.md`](research/2026-12-08-school-os-messaging-and-notifications.md).
 
 ### Privacy and data rules
 
@@ -144,6 +144,8 @@ These rules come from the Bayaan Academy repo, `05-research/2026-11-30-florida-s
 
 ### Records, files and connections
 
+[integrations.md](integrations.md) lists the software schools already use and how school-os connects to each one.
+
 | Feature | What it does | Roles | Found in | Stage |
 |---|---|---|---|---|
 | Audit log | Records who changed what and when, for grades, attendance and permissions. | A, H | Canvas (grade history) | pilot |
@@ -153,6 +155,10 @@ These rules come from the Bayaan Academy repo, `05-research/2026-11-30-florida-s
 | OneRoster export | Exports rosters and grades in the OneRoster 1.2 format that other school tools read. | A, H | new | beta |
 | Public API | Other programs read and change data through an API, with keys that limit what each can do. | H | Canvas | 1.0 |
 | Webhooks | school-os tells other programs when something happens, for example a new enrolment. | H | Canvas | 1.0 |
+| Scheduled roster file drop | Sends the OneRoster export to Clever, ClassLink or another tool by SFTP every night, so rostered apps stay up to date. | H | new | beta |
+| API description (OpenAPI) | Publishes an OpenAPI file for the public API, so automation tools, agents and other programmers can connect without hand work. | H | new | 1.0 |
+| Automation apps | A school-os node for n8n at 1.0; apps for Zapier, Make and Activepieces later. Schools connect other software without new code. | H | new | 1.0 |
+| school-os as a sign-in provider | Other tools (for example Zulip or Metabase) let people sign in with their school-os account, through OIDC. | H | new | later |
 | OneRoster API | A live OneRoster 1.2 connection for rostering services. | H | new | later |
 | LTI 1.3 | Teachers add outside learning tools that sign students in and send grades back to the gradebook. | T, 612 | Canvas | later |
 | Course and quiz import and export | Moves courses and quizzes in and out in the standard formats (Common Cartridge, QTI). | T, A | Canvas | later |
@@ -190,7 +196,8 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | `sms-whatsapp` | core | later |
 | `zulip` | core | later |
 | `projects` | `calendar` | beta or later (not decided) |
-| `volunteers`, `library`, `cafeteria`, `staff-records` | core | later |
+| `staff-records` | core | beta |
+| `volunteers`, `library`, `cafeteria` | core | later |
 
 ### courses
 
@@ -361,6 +368,14 @@ Arabic and right-to-left writing. The core already shows mixed text correctly.
 | Online payment | Parents pay by card or bank transfer into the school's own payment account. | P | School Pro | 1.0 |
 | Scholarship portion | The office records the scholarship share of tuition on the family account. | A | new | 1.0 |
 | Payment reminders | Families with an overdue balance get a reminder. | A, P | new | 1.0 |
+| Discounts and other fees | Sibling discounts, registration deposits, refunds, late fees, and charges for uniforms and field trips. | A, P | School Pro | 1.0 |
+| Program billing | Bills aftercare and summer programs on the same family account. | A, P | new | 1.0 |
+| Receipts and year-end statements | Families download receipts and a year-end statement of what they paid, for taxes. | P, A | new | 1.0 |
+| Donations on the family record | Records gifts (for example from Zeffy) on the family record, so the office sees who gave. school-os does not process donations. | A | new | 1.0 |
+| Money report | Who owes what, what came in this month, and what is expected next month. | A | School Pro | 1.0 |
+| Accounting export | Exports payments and invoices to the school's accounting software (QuickBooks, Xero or a CSV). school-os does not keep the books. | A | new | 1.0 |
+
+Not built, by decision ([#32](https://github.com/Today20092/school-os/issues/32)): general accounting, budgets and supplier bills (the accounting software does these), payroll (Paychex, ADP or similar) and donation processing (Zeffy or similar). school-os connects to them.
 
 ### admissions
 
@@ -472,6 +487,13 @@ A board for staff work, such as events, trips, accreditation and fundraising. Th
 | Due dates on the calendar | A project's due date shows on the school calendar. | T, A | new | beta or later |
 | Stale flag | A project with no change for 14 days is flagged. | T, A | new | beta or later |
 
+### staff-records
+
+| Feature | What it does | Roles | Found in | Stage |
+|---|---|---|---|---|
+| Staff details and contracts | Staff contact details, contracts and documents in one place. | A | School Pro | beta |
+| Certifications and background checks | Tracks each staff member's certifications and background checks, with expiry reminders, for accreditation. | A | new | beta |
+
 ### Later, smaller modules
 
 | Module | What it does | Roles | Found in | Stage |
@@ -479,4 +501,3 @@ A board for staff work, such as events, trips, accreditation and fundraising. Th
 | `volunteers` | Parents sign up to volunteer for events. | P, A | School Pro | later |
 | `library` | Tracks library books and loans. | 612, A | new | later |
 | `cafeteria` | Lunch orders and balances. | P, A | new | later |
-| `staff-records` | Staff details, contracts and documents. | A | new | later |
