@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600" role="img" aria-labelledby="t d">
+  <title id="t">Why school-os</title>
+  <desc id="d">Left: today parents, students, teachers and the office each check up to four separate tools (School Pro, Google Classroom, Word and Excel files, email, WhatsApp), drawn as tangled lines. Right: with school-os, each group signs in to one platform that holds gradebook, assignments, attendance, messages, calendar, timetable, Hifdh, report cards, billing and admissions.</desc>
+  <style>
+    .panel{fill:#f6f8fa;stroke:#d0d7de;stroke-width:1.5}
+    .box{fill:#ffffff;stroke:#d0d7de;stroke-width:1.5}
+    .hub{fill:#ffffff;stroke:#0969da;stroke-width:3}
+    .chip{fill:#ddf4ff}
+    .chipt{fill:#0a3069;font-size:16px;font-weight:600}
+    .h{fill:#1f2328;font-size:26px;font-weight:700}
+    .b{fill:#1f2328;font-size:19px;font-weight:600}
+    .m{fill:#59636e;font-size:18px}
+    .hubt{fill:#0969da;font-size:28px;font-weight:800}
+    .mess{stroke:#cf222e;stroke-width:2;fill:none;opacity:.55}
+    .link{stroke:#0969da;stroke-width:3;fill:none}
+    .arrow{fill:#59636e}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    @media (prefers-color-scheme: dark){
+      .panel{fill:#161b22;stroke:#30363d}
+      .box{fill:#0d1117;stroke:#30363d}
+      .hub{fill:#0d1117;stroke:#4493f8}
+      .chip{fill:#0c2d6b}
+      .chipt{fill:#cae8ff}
+      .h,.b{fill:#e6edf3}
+      .m{fill:#9198a1}
+      .hubt{fill:#4493f8}
+      .mess{stroke:#f85149;opacity:.6}
+      .link{stroke:#4493f8}
+      .arrow{fill:#9198a1}
+    }
+  </style>
+
+  <!-- Left panel: today -->
+  <rect class="panel" x="24" y="24" width="540" height="552" rx="16"/>
+  <text class="h" x="56" y="72">Today: five places to check</text>
+
+  <g class="mess">
+    <!-- tool right edge x=252, person left edge x=404 -->
+    <!-- School Pro (y152): Parents, Teachers, Office -->
+    <path d="M252 152 L404 170"/><path d="M252 152 L404 346"/><path d="M252 152 L404 434"/>
+    <!-- Classroom (y224): Students, Teachers -->
+    <path d="M252 224 L404 258"/><path d="M252 224 L404 346"/>
+    <!-- Word and Excel (y296): Teachers, Office -->
+    <path d="M252 296 L404 346"/><path d="M252 296 L404 434"/>
+    <!-- Email (y368): Parents, Teachers, Office -->
+    <path d="M252 368 L404 170"/><path d="M252 368 L404 346"/><path d="M252 368 L404 434"/>
+    <!-- WhatsApp (y440): Parents, Students, Teachers -->
+    <path d="M252 440 L404 170"/><path d="M252 440 L404 258"/><path d="M252 440 L404 346"/>
+  </g>
+
+  <g>
+    <rect class="box" x="56" y="128" width="196" height="48" rx="10"/><text class="b" x="76" y="158">School Pro</text>
+    <rect class="box" x="56" y="200" width="196" height="48" rx="10"/><text class="b" x="76" y="230">Google Classroom</text>
+    <rect class="box" x="56" y="272" width="196" height="48" rx="10"/><text class="b" x="76" y="302">Word and Excel</text>
+    <rect class="box" x="56" y="344" width="196" height="48" rx="10"/><text class="b" x="76" y="374">Email</text>
+    <rect class="box" x="56" y="416" width="196" height="48" rx="10"/><text class="b" x="76" y="446">WhatsApp</text>
+  </g>
+  <g>
+    <rect class="box" x="404" y="146" width="132" height="48" rx="24"/><text class="b" x="470" y="176" text-anchor="middle">Parents</text>
+    <rect class="box" x="404" y="234" width="132" height="48" rx="24"/><text class="b" x="470" y="264" text-anchor="middle">Students</text>
+    <rect class="box" x="404" y="322" width="132" height="48" rx="24"/><text class="b" x="470" y="352" text-anchor="middle">Teachers</text>
+    <rect class="box" x="404" y="410" width="132" height="48" rx="24"/><text class="b" x="470" y="440" text-anchor="middle">Office</text>
+  </g>
+  <text class="m" x="56" y="520">Grades typed twice. Notices split between</text>
+  <text class="m" x="56" y="544">email and WhatsApp. Parents can't see grades.</text>
+
+  <!-- Arrow -->
+  <path class="arrow" d="M574 288 h28 v-14 l22 26 l-22 26 v-14 h-28 z"/>
+
+  <!-- Right panel: school-os -->
+  <rect class="panel" x="636" y="24" width="540" height="552" rx="16"/>
+  <text class="h" x="668" y="72">With school-os: one place</text>
+
+  <g class="link">
+    <path d="M948 170 H1012"/><path d="M948 258 H1012"/><path d="M948 346 H1012"/><path d="M948 434 H1012"/>
+  </g>
+
+  <rect class="hub" x="668" y="128" width="280" height="316" rx="14"/>
+  <text class="hubt" x="688" y="170">school-os</text>
+  <text class="m" x="688" y="194">One sign-in. One record.</text>
+  <g>
+    <rect class="chip" x="688" y="212" width="116" height="36" rx="8"/><text class="chipt" x="746" y="236" text-anchor="middle">Gradebook</text>
+    <rect class="chip" x="812" y="212" width="116" height="36" rx="8"/><text class="chipt" x="870" y="236" text-anchor="middle">Assignments</text>
+    <rect class="chip" x="688" y="256" width="116" height="36" rx="8"/><text class="chipt" x="746" y="280" text-anchor="middle">Attendance</text>
+    <rect class="chip" x="812" y="256" width="116" height="36" rx="8"/><text class="chipt" x="870" y="280" text-anchor="middle">Messages</text>
+    <rect class="chip" x="688" y="300" width="116" height="36" rx="8"/><text class="chipt" x="746" y="324" text-anchor="middle">Calendar</text>
+    <rect class="chip" x="812" y="300" width="116" height="36" rx="8"/><text class="chipt" x="870" y="324" text-anchor="middle">Timetable</text>
+    <rect class="chip" x="688" y="344" width="116" height="36" rx="8"/><text class="chipt" x="746" y="368" text-anchor="middle">Hifdh</text>
+    <rect class="chip" x="812" y="344" width="116" height="36" rx="8"/><text class="chipt" x="870" y="368" text-anchor="middle">Report cards</text>
+    <rect class="chip" x="688" y="388" width="116" height="36" rx="8"/><text class="chipt" x="746" y="412" text-anchor="middle">Billing</text>
+    <rect class="chip" x="812" y="388" width="116" height="36" rx="8"/><text class="chipt" x="870" y="412" text-anchor="middle">Admissions</text>
+  </g>
+
+  <g>
+    <rect class="box" x="1012" y="146" width="132" height="48" rx="24"/><text class="b" x="1078" y="176" text-anchor="middle">Parents</text>
+    <rect class="box" x="1012" y="234" width="132" height="48" rx="24"/><text class="b" x="1078" y="264" text-anchor="middle">Students</text>
+    <rect class="box" x="1012" y="322" width="132" height="48" rx="24"/><text class="b" x="1078" y="352" text-anchor="middle">Teachers</text>
+    <rect class="box" x="1012" y="410" width="132" height="48" rx="24"/><text class="b" x="1078" y="440" text-anchor="middle">Office</text>
+  </g>
+  <text class="m" x="668" y="520">Grades entered once. One record of what the</text>
+  <text class="m" x="668" y="544">school told each family. Parents sign in too.</text>
+</svg>

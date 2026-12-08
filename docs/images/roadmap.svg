@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 236" width="1200" height="236" role="img" aria-labelledby="t d">
+  <title id="t">school-os roadmap stages</title>
+  <desc id="d">Six stages from left to right. Planning, where the project is now: decisions are made in GitHub issues. Alpha: developers and agents, fake data only. Pilot: a few Bayaan Academy families. Beta: all of Bayaan, then a then other schools. 1.0: any school. Later: features schools ask for.</desc>
+  <style>
+    .line{stroke:#d0d7de;stroke-width:4}
+    .dot{fill:#ffffff;stroke:#8c959f;stroke-width:3}
+    .now{fill:#0969da}
+    .ring{fill:none;stroke:#0969da;stroke-width:3;opacity:.35}
+    .h{fill:#1f2328;font-size:24px;font-weight:700}
+    .hn{fill:#0969da;font-size:24px;font-weight:800}
+    .tag{fill:#ffffff;font-size:13px;font-weight:700;letter-spacing:.06em}
+    .tagbg{fill:#0969da}
+    .m{fill:#59636e;font-size:19px}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    @media (prefers-color-scheme: dark){
+      .line{stroke:#30363d}
+      .dot{fill:#0d1117;stroke:#6e7681}
+      .now{fill:#4493f8}
+      .ring{stroke:#4493f8}
+      .h{fill:#e6edf3}
+      .hn{fill:#4493f8}
+      .tag{fill:#0d1117}
+      .tagbg{fill:#4493f8}
+      .m{fill:#9198a1}
+    }
+  </style>
+  <!-- 6 columns, 184 px apart, centred at x = 116 + 184n, shifted 24 to centre the row -->
+  <g transform="translate(24 0)">
+  <line class="line" x1="116" y1="96" x2="1036" y2="96"/>
+
+  <rect class="tagbg" x="80" y="32" width="72" height="24" rx="12"/>
+  <text class="tag" x="116" y="49" text-anchor="middle">NOW</text>
+  <circle class="ring" cx="116" cy="96" r="20"/>
+  <circle class="now" cx="116" cy="96" r="12"/>
+  <circle class="dot" cx="300" cy="96" r="12"/>
+  <circle class="dot" cx="484" cy="96" r="12"/>
+  <circle class="dot" cx="668" cy="96" r="12"/>
+  <circle class="dot" cx="852" cy="96" r="12"/>
+  <circle class="dot" cx="1036" cy="96" r="12"/>
+
+  <g text-anchor="middle">
+    <text class="hn" x="116" y="154">Planning</text>
+    <text class="m" x="116" y="184">Decisions in</text>
+    <text class="m" x="116" y="208">GitHub issues</text>
+
+    <text class="h" x="300" y="154">Alpha</text>
+    <text class="m" x="300" y="184">Developers,</text>
+    <text class="m" x="300" y="208">fake data only</text>
+
+    <text class="h" x="484" y="154">Pilot</text>
+    <text class="m" x="484" y="184">A few Bayaan</text>
+    <text class="m" x="484" y="208">families</text>
+
+    <text class="h" x="668" y="154">Beta</text>
+    <text class="m" x="668" y="184">All of Bayaan,</text>
+    <text class="m" x="668" y="208">then other schools</text>
+
+    <text class="h" x="852" y="154">1.0</text>
+    <text class="m" x="852" y="184">Any school</text>
+
+    <text class="h" x="1036" y="154">Later</text>
+    <text class="m" x="1036" y="184">What schools</text>
+    <text class="m" x="1036" y="208">ask for</text>
+  </g>
+  </g>
+</svg>
