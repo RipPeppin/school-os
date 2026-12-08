@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 236" width="1200" height="236" role="img" aria-labelledby="t d">
   <title id="t">school-os roadmap stages</title>
-  <desc id="d">Six stages from left to right. Planning, where the project is now: decisions are made in GitHub issues. Alpha: developers and agents, fake data only. Pilot: a few Bayaan Academy families. Beta: all of Bayaan, then a then other schools. 1.0: any school. Later: features schools ask for.</desc>
+  <desc id="d">Six stages from left to right. Planning, where the project is now: decisions are made in GitHub issues. Alpha: developers and agents, fake data only. Pilot: a few teachers and families at one school. Beta: that whole school, then other schools. 1.0: any school. Later: features schools ask for.</desc>
   <style>
     .line{stroke:#d0d7de;stroke-width:4}
     .dot{fill:#ffffff;stroke:#8c959f;stroke-width:3}
@@ -48,11 +48,11 @@
     <text class="m" x="300" y="208">fake data only</text>
 
     <text class="h" x="484" y="154">Pilot</text>
-    <text class="m" x="484" y="184">A few Bayaan</text>
-    <text class="m" x="484" y="208">families</text>
+    <text class="m" x="484" y="184">One school's</text>
+    <text class="m" x="484" y="208">teachers, families</text>
 
     <text class="h" x="668" y="154">Beta</text>
-    <text class="m" x="668" y="184">All of Bayaan,</text>
+    <text class="m" x="668" y="184">The whole school,</text>
     <text class="m" x="668" y="208">then other schools</text>
 
     <text class="h" x="852" y="154">1.0</text>
