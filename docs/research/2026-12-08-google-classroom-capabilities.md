@@ -7,7 +7,7 @@ Help Center pages were read with `oc` (no browser needed). School Pro's site nee
 ## Not verified
 
 - **How School Pro's "Google Classroom Integration" works.** Its site says "Two-way sync for grades and assignments" and "Seamless sync with the world's favorite LMS". There are no public docs, no API docs (`app.schoolpro.us/api` and `/swagger` return 404), and no word on what syncs, in which direction, or whether it costs extra. **Ask 2Kubes for a demo.** This is the most important open question in this note.
-- **Which Google Workspace edition Bayaan Academy has.** I assume Education Fundamentals (free). Check in the Admin console (Billing > Subscriptions).
+- **Which Google Workspace edition the pilot school has.** I assume Education Fundamentals (free). Check in the Admin console (Billing > Subscriptions).
 - **Education Standard price and whether new customers can still buy Education Standard or the Teaching and Learning add-on.** The compare-editions page now shows only Fundamentals and Education Plus. The pricing article still lists a Teaching and Learning add-on price, and the add-on article still describes it. Neither gives an Education Standard price. Ask a Google for Education reseller.
 - **Guardian preview links: Education Standard or Plus only?** One Help article says "Edu Standard and Plus SKUs"; the same article and the FAQ also say "Edu Plus SKUs only"; the 2024 announcement says Education Plus. Treat it as Education Plus until a reseller confirms.
 - **Whether the Teaching and Learning add-on is enough for SIS grade export when only teachers have it.** The Help article says every teacher needs Education Plus or a Teaching and Learning license. It does not matter here, since School Pro is not a supported SIS.

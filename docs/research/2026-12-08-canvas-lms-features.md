@@ -27,7 +27,7 @@ Instructure's Community guides moved from `community.canvaslms.com` to `communit
 
 **Google Docs and Drive work through the Google Assignments LTI 1.3 tool**, made by Google and supported only for Canvas, Schoology and Moodle. Each student gets a copy of a Doc, Sheet or Slides file, and grades go back to the Canvas gradebook. **Google sign-in** is an OpenID Connect provider in Canvas, with a hosted-domain filter and just-in-time account creation. SAML with Google as the IdP is also documented.
 
-**For Bayaan Academy**, the daily core is small: courses, assignments with Google Drive files, a gradebook with weighted categories and a grading scheme, a parent (observer) view, announcements, a calendar feed and Google sign-in. See the analysis at the end.
+**For the pilot school**, the daily core is small: courses, assignments with Google Drive files, a gradebook with weighted categories and a grading scheme, a parent (observer) view, announcements, a calendar feed and Google sign-in. See the analysis at the end.
 
 ## Sources
 

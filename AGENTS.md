@@ -4,6 +4,6 @@ Status: planning. No application code yet. The plan is a decision map in this re
 
 - Decisions are recorded as ADRs in `docs/adr/` once made. Domain terms go in `GLOSSARY.md`.
 - Never put real student, parent or staff data in this repo or on development machines. Use generated fake data.
-- Research for school-os lives in `docs/research/`, one note per question, indexed in `docs/research/README.md` (question, finding, which ticket it fed). Add new notes there and add a row to the index. Notes about Bayaan as a school (Florida privacy, its tools map) stay in the Bayaan Academy repo.
+- Research for school-os lives in `docs/research/`, one note per question, indexed in `docs/research/README.md` (question, finding, which ticket it fed). Add new notes there and add a row to the index. Notes about the pilot school itself (Florida privacy, its tools map) stay in that school's private repo.
 - For version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).
 - Don't commit or push unless the user asks. Sign off every commit with `git commit -s` (DCO, see [CONTRIBUTING.md](CONTRIBUTING.md)).

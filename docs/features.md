@@ -14,7 +14,7 @@ The facts behind this list are in these research notes in [`research/`](research
 
 ## Problems this solves
 
-These are the problems at Bayaan Academy, the first school. Other schools have many of the same ones.
+These are the problems at the pilot school, the first school to use school-os. Other schools have many of the same ones.
 
 - **Teachers enter grades twice.** They grade in Google Classroom, then type the same grades into School Pro.
 - **School work is in too many places.** School Pro, Classroom, Word and Excel files, email and WhatsApp each hold part of the picture, and none of them join up.
@@ -132,7 +132,7 @@ Build or reuse: Novu (MIT core, enterprise parts under another licence) could su
 
 ### Privacy and data rules
 
-These rules come from the Bayaan Academy repo, `05-research/2026-11-30-florida-student-privacy.md`. Schools that host their own copy inherit them, so the docs explain them too. COPPA applies to commercial vendors that serve children under 13. Whether FERPA and Florida s. 1006.1494 apply to a private school depends on federal funding and public-school scope; an attorney should confirm. This is research, not legal advice.
+These rules come from the pilot school's private repo, `05-research/2026-11-30-florida-student-privacy.md`. Schools that host their own copy inherit them, so the docs explain them too. COPPA applies to commercial vendors that serve children under 13. Whether FERPA and Florida s. 1006.1494 apply to a private school depends on federal funding and public-school scope; an attorney should confirm. This is research, not legal advice.
 
 | Feature | What it does | Roles | Found in | Stage |
 |---|---|---|---|---|
@@ -165,7 +165,7 @@ These rules come from the Bayaan Academy repo, `05-research/2026-11-30-florida-s
 
 ## Modules
 
-Modules are listed in the order the [roadmap](roadmap.md) proposes to build them. The names come from the module architecture note. Bayaan's own needs added four modules: `hifdh`, `islamic-calendar`, `arabic` and `state-reports`.
+Modules are listed in the order the [roadmap](roadmap.md) proposes to build them. The names come from the module architecture note. The pilot school's own needs added four modules: `hifdh`, `islamic-calendar`, `arabic` and `state-reports`.
 
 | Module | Needs | Stage of first feature |
 |---|---|---|

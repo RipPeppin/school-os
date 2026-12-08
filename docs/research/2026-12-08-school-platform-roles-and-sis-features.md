@@ -4,7 +4,7 @@ Checked 2026-12-08. Builds on [canvas-lms-features](2026-12-08-canvas-lms-featur
 
 ## Not verified
 
-- **What School Pro does at Bayaan in practice.** The feature list below is School Pro's own marketing page. Which modules the school has switched on, and which staff use, is still unknown (see the questions in [tools-map](../01-tech/tools-map.md#questions-to-ask-staff)). No login was used.
+- **What School Pro does at the pilot school in practice.** The feature list below is School Pro's own marketing page. Which modules the school has switched on, and which staff use, is still unknown (see the questions in [tools-map](../01-tech/tools-map.md#questions-to-ask-staff)). No login was used.
 - **School Pro's Hifdh module depth.** Only the three marketing claims (page markup, mistake counting, parent visibility) were read. Data fields, export and juz'/surah structure are unknown.
 - **Blackbaud and PowerSchool.** Their SIS product URLs returned 404 through the fetch tool; not read. They are left out of the table. FACTS, Veracross, Sycamore and Alma pages were read.
 - **openSIS feature page** is for the hosted (proprietary) openSIS product; which items exist in the free openSIS Classic code was not checked. OpenEduCat and Fedena were not re-read (the earlier note covers them).
@@ -125,7 +125,7 @@ EMA has no public API that I found, so v1 should export the numbers (enrolments,
 
 ## 3. What each role needs (analysis)
 
-Grounded in sections 1–2 and the tools map. "Home screen" is the one thing that should be loudest, then the rest in order. Bayaan's grade range is in `02-website/src/data/site.ts`; Hifdh is one of the school's programmes (`02-website/src/data/programs.ts`).
+Grounded in sections 1–2 and the tools map. "Home screen" is the one thing that should be loudest, then the rest in order. The pilot school's grade range is in `02-website/src/data/site.ts`; Hifdh is one of the school's programmes (`02-website/src/data/programs.ts`).
 
 ### Parents
 
@@ -227,7 +227,7 @@ Student-to-student chat is a safety and COPPA question for under-13s ([florida-s
 
 ## 6. v1 module list (analysis)
 
-Ordered by which module removes the most daily pain at Bayaan first. Pain sources: grade double entry (tools map, Classroom row), attendance split between School Pro and Word files, messages split between email and WhatsApp, 45 hand-retyped schedules.
+Ordered by which module removes the most daily pain at the pilot school first. Pain sources: grade double entry (tools map, Classroom row), attendance split between School Pro and Word files, messages split between email and WhatsApp, 45 hand-retyped schedules.
 
 | # | Module | Pain it removes | Roles that see it | Replaces |
 |---|---|---|---|---|

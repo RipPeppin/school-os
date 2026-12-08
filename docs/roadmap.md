@@ -4,7 +4,7 @@ This roadmap puts the modules in [features.md](features.md) into the stages from
 
 The roadmap has no dates, except one: the pilot starts after the principal approves it.
 
-Within each stage, modules are in order of the pain they remove at Bayaan. The order comes from the v1 module list in the roles note ([`research/2026-12-08-school-platform-roles-and-sis-features.md`](research/2026-12-08-school-platform-roles-and-sis-features.md)).
+Within each stage, modules are in order of the pain they remove at the pilot school. The order comes from the v1 module list in the roles note ([`research/2026-12-08-school-platform-roles-and-sis-features.md`](research/2026-12-08-school-platform-roles-and-sis-features.md)).
 
 ## Alpha
 
@@ -29,7 +29,7 @@ Within each stage, modules are in order of the pain they remove at Bayaan. The o
 
 ## Pilot
 
-**Who uses it:** a few Bayaan teachers and their families. They keep the old tools at the same time.
+**Who uses it:** a few teachers at the pilot school and their families. They keep the old tools at the same time.
 
 **Starts:** after the principal approves the pilot.
 
@@ -42,7 +42,7 @@ Within each stage, modules are in order of the pain they remove at Bayaan. The o
 | 3 | `attendance` | Daily and class attendance; alerts to parents; the office's list of today's absences | Attendance in two places; the office phones parents |
 | 4 | `messaging`, `announcements` | Parent and teacher conversations the office can see; notices to a class, grade or school, by email and push | Notices split between email and WhatsApp |
 
-Also in the pilot: emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, Bayaan's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
+Also in the pilot: emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, the pilot school's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
 
 **Rollout:** short workshops for pilot teachers and for pilot parents, covering sign-in, adding the app to the home screen and turning on alerts.
 
@@ -56,7 +56,7 @@ Also in the pilot: emergency text alerts to every parent; the privacy rules (who
 
 ## Beta
 
-**Who uses it:** all of Bayaan, then a few other schools.
+**Who uses it:** the whole pilot school, then a few other schools.
 
 **What is in it:** the pilot modules, complete, plus:
 
@@ -72,7 +72,7 @@ Also in beta: the `staff-records` module (contracts, certifications and backgrou
 
 **Done means:**
 
-- Every Bayaan teacher, student and family uses school-os for grades, attendance, messages, schedules, Hifdh and report cards.
+- Every pilot-school teacher, student and family uses school-os for grades, attendance, messages, schedules, Hifdh and report cards.
 - Teachers stop using Google Classroom for grades. School Pro is still used for billing and admissions only.
 - Each upgrade is tested by restoring a backup of the previous version.
 - At least one other school runs school-os on its own install.
@@ -98,7 +98,7 @@ Also in 1.0: agent-ready actions and the in-app helper (with the agent safety ru
 
 **Done means:**
 
-- Bayaan stops using School Pro.
+- The pilot school stops using School Pro.
 - The promises in [releasing.md](releasing.md) hold: data survives every upgrade, and the admin command line, integrations and module manifests keep their shape.
 - A new school installs and runs school-os from the documentation, without help.
 - The project is open source under AGPL-3.0, and outside contributors can follow the contributor docs.
