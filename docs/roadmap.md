@@ -41,6 +41,7 @@ Within each stage, modules are in order of the pain they remove at the pilot sch
 | 2 | Core: people, families and sign-in | Google sign-in for staff and students; email-link sign-in for parents; sibling switcher; a home screen for each role; import of students, families, classes and grades from School Pro, Classroom and CSV | Separate logins; no parent login in Classroom; retyping records |
 | 3 | `attendance` | Daily and class attendance; alerts to parents; the office's list of today's absences | Attendance in two places; the office phones parents |
 | 4 | `messaging`, `announcements` | Parent and teacher conversations the office can see; notices to a class, grade or school, by email and push | Notices split between email and WhatsApp |
+| 5 | `calendar` | School and class calendars; a to-do list of due work; a calendar feed for Google Calendar | Nobody knows where to check for assignments and events |
 
 Also in the pilot: emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, the pilot school's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
 
@@ -62,13 +63,13 @@ Also in the pilot: emergency text alerts to every parent; the privacy rules (who
 
 | Order | Module | Headline features | Pain it removes |
 |---|---|---|---|
-| 5 | `calendar`, `timetable`, `islamic-calendar` | One master timetable with teacher, room and class views made from it; cover list; school calendar with Hijri dates; prayer times and the Ramadan timetable | About 45 Word schedules that disagree |
+| 5 | `timetable`, `islamic-calendar` | One master timetable with teacher, room and class views made from it; cover list; Hijri dates on the school calendar; prayer times and the Ramadan timetable | About 45 Word schedules that disagree |
 | 6 | `hifdh` | Session record with ayah ranges and mistake counts; same-day view for parents; class progress | Hifdh progress hard for parents to see |
 | 7 | `report-cards` | Report cards from the gradebook; quarterly progress reports for scholarship students; honour roll | Each term's report cards and honour roll compiled by hand |
 | — | `arabic` | Right-to-left writing in the editor; Arabic on printed report cards | Arabic and Qur'an teachers need right-to-left text |
 | — | `google-workspace` | Directory sync; a Drive copy for each student | Accounts made by hand; work stuck in Classroom |
 
-Also in beta: the `staff-records` module (contracts, certifications and background checks with expiry reminders), the help site and help from each screen, the Arabic interface and translate button, the test and homework load warning, contributor docs and runbooks, custom roles, notification settings, the new school year rollover, calendar feeds, OneRoster export, and the system health screen.
+Also in beta: the `staff-records` module (contracts, certifications and background checks with expiry reminders), the help site and help from each screen, the translate button, the test and homework load warning, contributor docs and runbooks, custom roles, notification settings, the new school year rollover, OneRoster export, and the system health screen.
 
 **Done means:**
 
