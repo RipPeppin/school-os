@@ -21,11 +21,11 @@
 </p>
 
 > [!NOTE]
-> school-os is in planning. There is no app to install yet. Follow the repo, or reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) to try it early.
+> school-os is in planning. There is no app to install yet. Watch the repo, or reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) to try it early.
 
 ## Why we are building it
 
-At most small schools, the school's work lives in many tools that don't connect. At Bayaan Academy, the first school using school-os:
+At Bayaan Academy, the first school that will use school-os, the school's work is spread across tools that don't connect.
 
 - **Teachers enter grades twice.** They grade in Google Classroom, then type the same grades into School Pro.
 - **Parents can't see grades.** Google Classroom has no parent logins in any edition. Parents get email summaries without grades.
@@ -33,14 +33,14 @@ At most small schools, the school's work lives in many tools that don't connect.
 - **Schedules are copied by hand.** About 45 Word copies of one Excel schedule exist, and the copies disagree.
 - **The current system is closed.** School Pro has no public API, and its price and data export are unclear.
 
-Many schools have the same problems. The paid platforms that do the whole job charge every year, per student or per staff member. school-os will be free.
+The paid platforms that do the whole job charge every year, per student or per staff member. school-os will be free.
 
 ## What school-os will be
 
 - **One place.** Classes, assignments and grades sit next to attendance, report cards, admissions and billing.
 - **A login for everyone.** Parents, students, teachers and the office each get their own home screen.
 - **Modules.** A school turns on only the parts it needs, from a [list of planned modules](docs/features.md).
-- **Built for Islamic schools too.** Hifdh progress, the Islamic calendar and Arabic are planned modules, not afterthoughts.
+- **Built for Islamic schools too.** Hifdh progress, the Islamic calendar and Arabic are planned modules.
 - **Free and open source.** AGPL-3.0, and a school can run it on its own server.
 - **Works with what schools use.** It connects through open standards (OIDC sign-in, OneRoster, LTI 1.3, iCal) and to Google Workspace. See the [integrations](https://github.com/Today20092/school-os/issues/57) we plan.
 
@@ -52,7 +52,7 @@ We looked at the main options before deciding to build. Each one solves part of 
 | --- | --- | --- |
 | **Google Classroom**, free or paid edition | Assignments and grading, tied to Google Docs | Learning only. No parent logins, attendance, report cards or billing. Its grade export does not support School Pro. |
 | **Keep School Pro** and add a Classroom sync | Already covers the office work, including Hifdh | Closed, with no public API. Teachers still use two systems, and messages stay split. |
-| **Canvas** or **Moodle** | Full, open-source learning platforms | No student records: no admissions, billing, attendance registers or report cards. |
+| **Canvas** or **Moodle** | Full, open-source learning platforms | They don't keep student records such as admissions, billing, attendance registers or report cards. |
 | **Gibbon**, **RosarioSIS**, **openSIS** | Free, open-source student record systems | Gibbon has no API, GPA or Hifdh module. RosarioSIS charges for lesson plans, parent email and online payment. openSIS Classic has no billing. |
 | **FACTS**, **Veracross**, **Sycamore** | Complete paid school systems | Closed, and paid per student. Sycamore lists about $12,000 a year for 250 students. |
 | **Islamic-school apps** (Muntazim, Qaf) | Hifdh tracking | Hosted only, and not shown to cover a full school system. |
@@ -69,15 +69,16 @@ The [roadmap](docs/roadmap.md) lists what each stage contains. [Versioning and r
 
 ## Get involved
 
-- **Pilot schools and testers:** reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) with your role, your kind of school and what you use today.
-- **Feature ideas:** start a thread in [Ideas](https://github.com/Today20092/school-os/discussions/categories/ideas).
-- **Follow the decisions:** each open decision is an issue on the [decision map](https://github.com/Today20092/school-os/issues/1). Decisions become records in `docs/adr/`.
+- **Pilot schools and testers.** Reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) with your role, your kind of school and what you use today.
+- **Feature ideas.** Start a thread in [Ideas](https://github.com/Today20092/school-os/discussions/categories/ideas).
+- **Decisions.** Each open decision is an issue on the [decision map](https://github.com/Today20092/school-os/issues/1). Once made, it becomes a record in `docs/adr/`.
+- **Code and docs.** Read [CONTRIBUTING.md](CONTRIBUTING.md). Every commit needs a sign-off line.
 
 Please don't post real student, parent or staff information anywhere in this repo.
 
 ## How it is built
 
-AI agents will write and maintain the code. Agents follow [AGENTS.md](AGENTS.md). The tech stack is still being decided on the decision map.
+AI agents will write and maintain the code. Agents follow [AGENTS.md](AGENTS.md). The tech stack is an open decision on the decision map.
 
 ## Licence
 
