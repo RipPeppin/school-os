@@ -1,6 +1,6 @@
 # Which integrations, standards and data-portability paths does the new school platform need?
 
-Question: for a free, open-source LMS + SIS that Bayaan Academy runs first and other schools may self-host or rent, what sign-in, Google and Microsoft APIs, ed-tech standards, migration paths, payments and notification channels should it support, and where should the adapter seams go?
+Question: for a free, open-source LMS + SIS that the pilot school runs first and other schools may self-host or rent, what sign-in, Google and Microsoft APIs, ed-tech standards, migration paths, payments and notification channels should it support, and where should the adapter seams go?
 
 Related research (linked, not repeated): [Canvas LMS features](2026-12-08-canvas-lms-features.md) (Canvas's Google integrations, LTI services, the list of Google APIs a custom build needs), [Google Classroom capabilities](2026-12-08-google-classroom-capabilities.md) (Classroom API resources, limits, SIS grade export, OneRoster partner rules), [Unified school stack](2026-12-07-unified-school-stack.md) (School Pro facts), [MindPlay data access](2026-12-01-mindplay-data-access.md), [Florida student privacy](2026-11-30-florida-student-privacy.md). The school's own Workspace setup: [`01-tech/workspace/README.md`](../01-tech/workspace/README.md).
 
@@ -114,7 +114,7 @@ Notifications
 
 | Source | How | Notes | Source |
 |---|---|---|---|
-| Google Workspace (staff, students) | OpenID Connect. Send `hd=bayaanacademy.org` (or `hd=*` for any Workspace org) to tune the account picker, and **check the `hd` claim in the ID token**. | Google: don't use the email domain to identify Workspace users; use `hd`. The request parameter is only a UI hint; the token claim "can be trusted". | https://developers.google.com/identity/openid-connect/openid-connect |
+| Google Workspace (staff, students) | OpenID Connect. Send `hd=example.org` (or `hd=*` for any Workspace org) to tune the account picker, and **check the `hd` claim in the ID token**. | Google: don't use the email domain to identify Workspace users; use `hd`. The request parameter is only a UI hint; the token claim "can be trusted". | https://developers.google.com/identity/openid-connect/openid-connect |
 | Microsoft Entra ID (other schools on M365) | OIDC against `https://login.microsoftonline.com/organizations` (work/school only) or `/common` (also personal accounts). Validate the issuer per tenant (`tid`). | Multi-tenant apps must handle multiple issuer values and user vs admin consent. | https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant |
 | Any other school IdP | Generic OIDC or SAML 2.0 per school. | — | Better Auth SSO, below |
 | Parents and guardians (not in the school's Workspace) | Email magic link; passkeys (WebAuthn) as the upgrade. Social sign-in (personal Google, Microsoft) optional. | Keeps parents out of the school's Workspace licence count. | Better Auth magic-link and passkey docs |
@@ -156,7 +156,7 @@ Notifications
 
 | Need | API and scopes | Class | Notes | Source |
 |---|---|---|---|---|
-| Put due dates and events in Google Calendar | Calendar API. Narrow scopes exist: `calendar.app.created` ("make secondary Google calendars, and see, create, change, and delete events on them"), `calendar.events.owned` (events on calendars you own), or broad `calendar.events`. | Not shown on the docs page (see Not verified) | **iCal feed vs push:** an iCal feed needs no Google API and no consent, but Google refreshes subscribed feeds slowly (see [Canvas file](2026-12-08-canvas-lms-features.md) §4). Push with `calendar.app.created` gives each user a "Bayaan" calendar the app fully controls and nothing else. | https://developers.google.com/workspace/calendar/api/auth |
+| Put due dates and events in Google Calendar | Calendar API. Narrow scopes exist: `calendar.app.created` ("make secondary Google calendars, and see, create, change, and delete events on them"), `calendar.events.owned` (events on calendars you own), or broad `calendar.events`. | Not shown on the docs page (see Not verified) | **iCal feed vs push:** an iCal feed needs no Google API and no consent, but Google refreshes subscribed feeds slowly (see [Canvas file](2026-12-08-canvas-lms-features.md) §4). Push with `calendar.app.created` gives each user a "School" calendar the app fully controls and nothing else. | https://developers.google.com/workspace/calendar/api/auth |
 | Give each student a copy of a Doc, collect it | Drive API. `drive.file` = non-sensitive: files the app creates or the user opens with the app or the Picker. `drive.appdata` also non-sensitive. Full `drive` and `drive.readonly` are **restricted**. | Non-sensitive / restricted | With `drive.file`, the teacher picks the template in the Picker, the app copies it (as the teacher, or as each student with the student's token) and shares it. Copies made by the app stay within `drive.file`. A Classroom-style "copy owned by the student" without each student signing in needs domain-wide delegation (analysis). | https://developers.google.com/workspace/drive/api/guides/api-specific-auth |
 | Import Classroom courses, rosters, coursework, grades | Classroom API: `classroom.courses.readonly`, `classroom.rosters.readonly`, `classroom.coursework.students.readonly`, `classroom.topics.readonly`, `classroom.announcements.readonly`, `classroom.guardianlinks.students.readonly`, `classroom.profile.emails`, … | Not shown | Read-only is enough for migration. Resource details and limits are in the [Classroom file](2026-12-08-google-classroom-capabilities.md) §5. | https://developers.google.com/workspace/classroom/guides/auth |
 | Sync users, groups, org units | Admin SDK Directory: `admin.directory.user.readonly`, `admin.directory.group.readonly`, `admin.directory.orgunit.readonly` | Not shown | Calls must run as an admin or via domain-wide delegation. | https://developers.google.com/workspace/admin/directory/v1/guides/authorizing |
@@ -193,7 +193,7 @@ Notifications
 | MindPlay | None found | Clever and ClassLink rostering | https://support.mindplay.com/s/article/Administration-Clever; https://support.mindplay.com/s/article/Administration-Classlink |
 | Khan Academy | Not verified | — | — |
 
-**Consequence (analysis):** LTI alone will not connect Bayaan's current tools. Google sign-in (SSO) plus a OneRoster export (directly, or via Clever/ClassLink) covers more of them. Build LTI, but don't count on it for MindPlay or Google Assignments.
+**Consequence (analysis):** LTI alone will not connect the pilot school's current tools. Google sign-in (SSO) plus a OneRoster export (directly, or via Clever/ClassLink) covers more of them. Build LTI, but don't count on it for MindPlay or Google Assignments.
 
 ### TypeScript LTI libraries
 
@@ -276,9 +276,9 @@ Analysis: email covers every family and costs nearly nothing; push is free and i
 | LTI | tool registration, launch, AGS/NRPS/Deep Linking | Custom platform code on `jose` | — |
 | Import | source → internal course/roster/grade model | Classroom API | Takeout JSON, Common Cartridge, QTI, Canvas API, School Pro export |
 
-### v1 at Bayaan vs later
+### v1 at the pilot school vs later
 
-**v1 (Bayaan only, self-hosted, Google):**
+**v1 (pilot school only, self-hosted, Google):**
 1. Google sign-in for staff and students through the school's own Internal OAuth client; admin marks it Trusted. Magic link + passkeys for parents.
 2. Directory sync from Google (read-only) to create staff/student accounts.
 3. One-time Classroom import (read-only API, or Takeout as backup) and School Pro import from whatever export the vendor gives.

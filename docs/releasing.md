@@ -36,8 +36,8 @@ Released versions never change. Different contents get a new version.
 | Stage | Version | Who uses it | What it promises |
 | --- | --- | --- | --- |
 | Alpha | `0.y.z-alpha.N` | Developers and agents, fake data only | Nothing. Core features are still being built. |
-| Pilot | `0.y.z-alpha.N` or `-beta.N` | Bayaan Academy: a few teachers and their families, alongside the old tools | Data is kept and backed up. A feedback button is on every screen. |
-| Beta | `0.y.z-beta.N` | All of Bayaan, then a few other schools | The pilot modules are complete. Upgrades are tested with a restore. |
+| Pilot | `0.y.z-alpha.N` or `-beta.N` | The pilot school: a few teachers and their families, alongside the old tools | Data is kept and backed up. A feedback button is on every screen. |
+| Beta | `0.y.z-beta.N` | The whole pilot school, then a few other schools | The pilot modules are complete. Upgrades are tested with a restore. |
 | Release candidate | `1.0.0-rc.N` | Same as beta | Proposed 1.0, waiting on final checks. |
 | Stable | `1.0.0` and later | Any school | The contract above is maintained. Known limits are listed in the release notes. |
 

@@ -220,7 +220,7 @@ Sources: Plausible https://plausible.io/blog/open-source-licenses , https://plau
 
 **Single-instance vs multi-tenant.** Build single-school instances only: one app + one database per school, the same artefact self-hosters run. Managed hosting = many such instances on shared servers, provisioned by the admin CLI (Coolify or Kamal can run them; Mattermost Cloud is the precedent). Keep a `school_id` column out of the schema at first; revisit a shared deployment only if the managed service grows past what per-school instances can serve cheaply. Reasons: student-data isolation, per-school modules and versions, staged upgrades, trivial export, and one code path.
 
-**Admin CLI (`bayaan` working name), all with `--json` and non-interactive flags, stable exit codes:**
+**Admin CLI (`school-os` working name), all with `--json` and non-interactive flags, stable exit codes:**
 - `install` (checks host, writes config, starts stack, creates first admin)
 - `doctor` (host, ports, DNS, TLS, SMTP, storage, DB, migrations; prints the fix for each failure)
 - `status` / `health` (versions, queue depth, last backup, disk)
