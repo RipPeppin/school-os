@@ -25,7 +25,7 @@
 
 ## Why we are building it
 
-At Bayaan Academy, the first school that will use school-os, the school's work is spread across tools that don't connect.
+At the private school where we will pilot school-os, the work is spread across tools that don't connect.
 
 - **Teachers enter grades twice.** They grade in Google Classroom, then type the same grades into School Pro.
 - **Parents can't see grades.** Google Classroom has no parent logins in any edition. Parents get email summaries without grades.
@@ -62,7 +62,7 @@ No option gives learning and student records together, free, open source and sel
 ## Roadmap
 
 <p align="center">
-  <img src="docs/images/roadmap.svg" width="1200" height="236" alt="Six stages: Planning (now), Alpha with fake data only, Pilot with a few Bayaan Academy teachers and families, Beta with all of Bayaan and then a few other schools, 1.0 for any school, and Later for features schools ask for.">
+  <img src="docs/images/roadmap.svg" width="1200" height="236" alt="Six stages: Planning (now), Alpha with fake data only, Pilot with a few teachers and families at one school, Beta with that whole school and then a few others, 1.0 for any school, and Later for features schools ask for.">
 </p>
 
 The [roadmap](docs/roadmap.md) lists what each stage contains. [Versioning and releases](docs/releasing.md) explains what each stage promises.
