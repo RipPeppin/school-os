@@ -1,0 +1,39 @@
+# Contributing
+
+school-os is in planning, so most help right now is ideas and feedback, not code.
+
+- **Feature ideas and problems.** Start a thread in [Ideas](https://github.com/Today20092/school-os/discussions/categories/ideas).
+- **Questions.** Ask in [Q&A](https://github.com/Today20092/school-os/discussions/categories/q-a).
+- **Pilot schools and testers.** Reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58).
+
+Issues hold the project's own decisions (the [decision map](https://github.com/Today20092/school-os/issues/1)), so please start in Discussions.
+
+## Never post real people's data
+
+Don't put real student, parent or staff information in issues, discussions, commits, screenshots or test data. Use made-up names and numbers.
+
+## Sign off every commit
+
+This project uses the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). When you sign off a commit, you state that you wrote the change or have the right to submit it under the project's licence, [AGPL-3.0](LICENSE).
+
+To sign off, commit with `-s`:
+
+```sh
+git commit -s -m "docs: fix a typo in the roadmap"
+```
+
+Git adds a line with the name and email from your Git settings:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+If you forgot, add the line to your last commit with `git commit --amend -s --no-edit`. For several commits, run `git rebase --signoff main`.
+
+We won't merge a pull request that has a commit without a sign-off.
+
+## Pull requests
+
+- Keep each pull request to one change.
+- Follow [AGENTS.md](AGENTS.md). It holds the working rules for people and AI agents alike.
+- Write commit messages as `type: summary`, for example `docs: add attendance research note`.
