@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Suggest a feature
+    url: https://github.com/Today20092/school-os/discussions/categories/ideas
+    about: Share an idea or a problem your school has. Issues are kept for the project's own decisions.
+  - name: Join the pilot or test early
+    url: https://github.com/Today20092/school-os/discussions/58
+    about: Tell us about your school and what you use today.
+  - name: Ask a question
+    url: https://github.com/Today20092/school-os/discussions/categories/q-a
+    about: Questions about the project or the plan.
