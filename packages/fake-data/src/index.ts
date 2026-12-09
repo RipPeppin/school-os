@@ -4,6 +4,7 @@ import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import { contract } from "@school-os/contract";
 import type {
   ApiClient,
+  CalendarEvent,
   Class,
   ClassColor,
   Enrolment,
@@ -21,12 +22,21 @@ export type FakeSchool = {
   enrolments: Enrolment[];
   todo: TodoItem[];
   upcoming: UpcomingEvent[];
+  /** Calendar events; personal events are added here at run time. */
+  events: CalendarEvent[];
+  feedToken: string;
 };
 
 const SUBJECTS = ["Maths", "English", "Science", "History", "Arabic", "Quran", "Art"];
 const COLORS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
 const TASKS = ["Homework", "Quiz", "Essay", "Worksheet", "Project draft", "Lab report"];
 const EVENTS = ["Unit test", "Field trip", "Guest speaker", "Presentations", "Review day"];
+const HOLIDAYS = [
+  "No school: staff training",
+  "Early dismissal",
+  "Open house",
+  "No school: holiday",
+];
 
 function startOfToday() {
   const d = new Date();
@@ -63,6 +73,12 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
   // A school day at a given hour, `days` from today.
   const at = (days: number, hour: number) =>
     new Date(today.getTime() + days * 86_400_000 + hour * 3_600_000).toISOString();
+  // Like `at`, but a Saturday or Sunday moves to the Monday after.
+  const onSchoolDay = (days: number, hour: number) => {
+    const dow = (today.getDay() + days) % 7;
+    const n = (dow + 7) % 7;
+    return at(days + (n === 6 ? 2 : n === 0 ? 1 : 0), hour);
+  };
 
   const todo: TodoItem[] = classes
     .flatMap((c, i) =>
@@ -83,7 +99,7 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
       schoolId,
       classId: c.id,
       title: faker.helpers.arrayElement(EVENTS),
-      startsAt: at(i + 1, 8 + i),
+      startsAt: onSchoolDay(i + 1, 8 + i),
     }))
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
@@ -103,7 +119,55 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
       .map((s) => enrolment(c.id, s.id, "student")),
   ]);
 
-  return { school, teacher, people: [teacher, ...students], classes, enrolments, todo, upcoming };
+  // After enrolments, so adding events does not reshuffle the seeded rosters.
+  const days = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, k) => from + k);
+  const events: CalendarEvent[] = [
+    // The dashboard's "Coming up" items are class events on the calendar too.
+    ...upcoming.map((e) => ({ ...e, kind: "class" as const, allDay: false })),
+    // A weekly due date per class over roughly three months around today.
+    ...classes.flatMap((c, i) =>
+      days(-5, 8).map((w) => ({
+        id: `cal_asg_${c.id}_${w}`,
+        schoolId,
+        kind: "assignment" as const,
+        classId: c.id,
+        title: `${faker.helpers.arrayElement(TASKS)} due`,
+        startsAt: onSchoolDay(w * 7 + i, 15),
+        allDay: false,
+      })),
+    ),
+    // One busy day, so month view shows "+N more".
+    ...classes.map((c) => ({
+      id: `cal_review_${c.id}`,
+      schoolId,
+      kind: "class" as const,
+      classId: c.id,
+      title: `${c.subject} review`,
+      startsAt: onSchoolDay(4, 9),
+      allDay: false,
+    })),
+    ...days(-2, 3).map((m) => ({
+      id: `cal_sch_${m}`,
+      schoolId,
+      kind: "school" as const,
+      title: faker.helpers.arrayElement(HOLIDAYS),
+      startsAt: onSchoolDay(m * 13 + 6, 0),
+      allDay: true,
+    })),
+  ].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+
+  return {
+    school,
+    teacher,
+    people: [teacher, ...students],
+    classes,
+    enrolments,
+    todo,
+    upcoming,
+    events,
+    feedToken: faker.string.alphanumeric(32),
+  };
 }
 
 /** The contract answered from memory, signed in as the fake teacher. */
@@ -114,6 +178,12 @@ export function createFakeRouter(data: FakeSchool = generateSchool()) {
     data.enrolments.some(
       (e) => e.classId === classId && e.personId === data.teacher.id && e.role === "teacher",
     );
+
+  // shortcut: a made-up host and no real feed yet (#36).
+  const feed = () => ({
+    schoolId: data.school.schoolId,
+    url: `https://calendar.school-os.example/feed/${data.feedToken}.ics`,
+  });
 
   return os.router({
     school: { current: os.school.current.handler(() => data.school) },
@@ -139,6 +209,33 @@ export function createFakeRouter(data: FakeSchool = generateSchool()) {
         todo: data.todo.filter((t) => teaches(t.classId)),
         upcoming: data.upcoming.filter((e) => teaches(e.classId)),
       })),
+    },
+    calendar: {
+      // shortcut: one signed-in person, so every personal event is theirs; filter by owner once there are real accounts.
+      events: os.calendar.events.handler(({ input }) =>
+        data.events.filter(
+          (e) =>
+            e.startsAt >= input.from &&
+            e.startsAt < input.to &&
+            (e.classId === undefined || teaches(e.classId)),
+        ),
+      ),
+      createPersonal: os.calendar.createPersonal.handler(({ input }) => {
+        const event: CalendarEvent = {
+          id: `cal_per_${crypto.randomUUID()}`,
+          schoolId: data.school.schoolId,
+          kind: "personal",
+          ...input,
+        };
+        const at = data.events.findIndex((e) => e.startsAt > event.startsAt);
+        data.events.splice(at === -1 ? data.events.length : at, 0, event);
+        return event;
+      }),
+      feed: os.calendar.feed.handler(() => feed()),
+      resetFeed: os.calendar.resetFeed.handler(() => {
+        data.feedToken = crypto.randomUUID().replaceAll("-", "");
+        return feed();
+      }),
     },
   });
 }
