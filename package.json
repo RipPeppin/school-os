@@ -1,0 +1,31 @@
+{
+  "name": "school-os",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @school-os/web dev",
+    "build": "pnpm --filter @school-os/web build",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "test": "vitest run",
+    "openapi": "pnpm --filter @school-os/contract openapi",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
+    "fix": "oxfmt && oxlint --fix"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "~6.0.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.21.0"
+}

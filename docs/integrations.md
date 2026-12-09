@@ -33,9 +33,9 @@ These doors are what make "integrate with anything" true. The column "In feature
 | CSV import and export | The floor for every product with no API: School Pro, MealTime, transport, PhotoDay, payroll, library | Import: yes (core import). Grade export, full data export: yes. CSV export on every list: covered by full data export | pilot | [#22](https://github.com/Today20092/school-os/issues/22) (import) |
 | OneRoster 1.2 CSV export, pushed by SFTP on a schedule | Clever and ClassLink read it, and through them MindPlay, IXL, Khan Academy, MAP Growth, Star, i-Ready, Seesaw, GoGuardian, Raptor and many more. Clever accepts OneRoster files over SFTP ([Clever](https://support.clever.com/hc/s/articles/115001975103?language=en_US)). | Export: yes. Scheduled SFTP drop: **new** | beta | [#35](https://github.com/Today20092/school-os/issues/35) |
 | OneRoster 1.2 REST API | Live rostering for Microsoft School Data Sync, Clever, ClassLink and tools that read OneRoster directly | Yes | later | [#35](https://github.com/Today20092/school-os/issues/35) (REST part later) |
-| iCal feeds | Google Calendar, Outlook, Apple Calendar, the school website's calendar | Yes (Calendar feed) | beta | [#36](https://github.com/Today20092/school-os/issues/36) |
+| iCal feeds | Google Calendar, Outlook, Apple Calendar, the school website's calendar | Yes (Calendar feed) | pilot (per #4) | [#36](https://github.com/Today20092/school-os/issues/36) |
 | SMTP email out | Workspace relay, SES, Postmark, Resend, Brevo, Cloudflare Email: any provider | Yes (Notifications) | alpha | [#27](https://github.com/Today20092/school-os/issues/27) |
-| LTI 1.3 platform (with Deep Linking, grade return, roster service) | Kahoot, Nearpod, Edpuzzle, Turnitin, Book Creator and hundreds of other tools | Yes | later | [#37](https://github.com/Today20092/school-os/issues/37) |
+| LTI 1.3 platform (with Deep Linking, grade return, roster service) | Kahoot, Nearpod, Edpuzzle, Turnitin, Book Creator and hundreds of other tools | Yes | 1.0 | [#37](https://github.com/Today20092/school-os/issues/37) |
 | MCP server over the public API | AI assistants (Claude, ChatGPT, Copilot and teachers' own tools) act with the user's permissions | Yes (Agent-ready actions) | 1.0 | [#30](https://github.com/Today20092/school-os/issues/30) |
 | Automation apps: n8n node, Zapier app, Make app, Activepieces piece | A school connects any of the thousands of apps these hubs already support, with no school-os code. n8n and Activepieces are open source. | **New** | 1.0 (n8n), later (Zapier, Make, Activepieces) | [#38](https://github.com/Today20092/school-os/issues/38) |
 | S3-compatible storage | File uploads and backups to AWS S3, Cloudflare R2, Backblaze B2, MinIO | Yes (File uploads) | pilot | [#11](https://github.com/Today20092/school-os/issues/11) (backups) |
@@ -61,7 +61,7 @@ These doors are what make "integrate with anything" true. The column "In feature
 | Product | What it does | OSS | Route | Public API | Stage | Priority |
 |---|---|---|---|---|---|---|
 | Google Workspace (Directory, Drive, Calendar, Classroom) | Accounts, mail, files, calendars | No | `google-workspace` module: Admin SDK Directory sync, Drive copy per student, Calendar push; Classroom import is in [#22](https://github.com/Today20092/school-os/issues/22) | [Admin SDK Directory](https://developers.google.com/admin-sdk/directory) | beta (Calendar push later) | high (pilot school) |
-| Microsoft 365 | Accounts, Outlook, OneDrive, Teams | No | `microsoft-365` module through Microsoft Graph; School Data Sync reads OneRoster | [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview) | later | high (most schools) |
+| Microsoft 365 | Accounts, Outlook, OneDrive, Teams | No | `microsoft-365` module through Microsoft Graph; School Data Sync takes SDS v2.1 CSV or the OneRoster REST API, not OneRoster CSV ([#40](https://github.com/Today20092/school-os/issues/40)) | [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview) | later | high (most schools) |
 | Zoho Workplace | Mail and office suite, common outside the US | No | OIDC, SMTP, iCal (unverified for schools) | not checked | later | low |
 
 ### Video meetings
@@ -87,10 +87,10 @@ These doors are what make "integrate with anything" true. The column "In feature
 
 | Product | What it does | OSS | Route | Public API | Stage | Priority |
 |---|---|---|---|---|---|---|
-| Google Calendar | Personal and shared calendars | No | iCal feed first; Calendar API push later | [Calendar API](https://developers.google.com/calendar/api/guides/overview) | beta (feed), later (push) | high (pilot school) |
-| Outlook calendar | Microsoft calendars | No | iCal feed; Graph later | [Graph](https://learn.microsoft.com/en-us/graph/overview) | beta (feed) | medium |
-| Apple Calendar and any iCal app | Phone calendars | No | iCal feed ([RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545)) | standard | beta | high |
-| School website calendar (the pilot school's Astro site) | Public events | Yes (the pilot school's own) | Public iCal feed of school events | standard | beta | high (pilot school) |
+| Google Calendar | Personal and shared calendars | No | iCal feed first; Calendar API push later | [Calendar API](https://developers.google.com/calendar/api/guides/overview) | pilot (feed), later (push) | high (pilot school) |
+| Outlook calendar | Microsoft calendars | No | iCal feed; Graph later | [Graph](https://learn.microsoft.com/en-us/graph/overview) | pilot (feed) | medium |
+| Apple Calendar and any iCal app | Phone calendars | No | iCal feed ([RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545)) | standard | pilot | high |
+| School website calendar (the pilot school's Astro site) | Public events | Yes (the pilot school's own) | Public iCal feed of school events | standard | pilot | high (pilot school) |
 
 ### Accounting
 
@@ -137,7 +137,7 @@ school-os keeps staff records; payroll stays in the payroll product. The connect
 | FACTS Management (tuition, aid, FACTS SIS) | Tuition plans, incidental billing, financial aid; very common in US private and faith schools (unverified share) | No | A school uses FACTS **instead of** `billing`: CSV import of balances and aid awards, CSV export of families and students. FACTS lists API partners ([partners](https://factsmgt.com/partners/), fetch blocked); a FACTS API Library exists for FACTS SchoolManagement in Australia ([API Library](https://fsm-support.factsmgt.com.au/hc/en-us/articles/26734108446989-API-Library)). No US API docs found. | partner-only (unverified) | 1.0 (CSV) | high |
 | Blackbaud Tuition Management (Smart Tuition) | Tuition billing within Blackbaud | No | CSV. SKY API has a School API; no tuition endpoints found ([SKY API](https://developer.blackbaud.com/skyapi/)) | SKY API (no tuition endpoints found) | later | medium |
 | Step Up For Students (EMA) | Florida scholarships (FTC, FES-EO, FES-UA); schools confirm enrolment and invoice in EMA | No | No API found (background note §6). school-os records expected and received scholarship money per quarter on the family ledger, and exports the enrolment, fee and attendance numbers the office types into EMA | none found | 1.0 | high (pilot school) |
-| SSS by NAIS | Financial-aid need assessment for independent schools | No | CSV import of award decisions (unverified export format) | none found | later | medium |
+| Ravenna Financial Aid (formerly SSS by NAIS, renamed 2026-07-01) | Financial-aid need assessment for independent schools | No | CSV import of award decisions (unverified export format) | none found | later | medium |
 | Clarity | Financial aid, contracts and billing for private schools | No | CSV; Clarity syncs aid awards with Finalsite Enrollment ([Finalsite help](https://schooladmin.zendesk.com/hc/en-us/articles/39654487147277-Overview-of-the-Clarity-Financial-Aid-Integration)), so a partner API exists (unverified for others) | not public | later | low |
 | TADS | Tuition and aid (now with SSS in the same group, unverified) | No | CSV | not checked | later | low |
 
@@ -161,7 +161,7 @@ school-os records gifts on the family record; it does not process them ([#32](ht
 | OneRoster 1.2 | 1EdTech standard for rosters, classes and grades, as CSV or REST | standard | school-os exports CSV (beta) and later serves REST | [1EdTech](https://www.1edtech.org/standards/oneroster) | beta (CSV), later (REST) | high |
 | Clever | Rostering hub and SSO portal used by many K–12 tools | No | OneRoster CSV over SFTP into Clever ([Clever](https://support.clever.com/hc/s/articles/115001975103?language=en_US)) | [Clever API](https://dev.clever.com/docs) | beta | high (MindPlay, MAP, IXL, Khan all roster through it) |
 | ClassLink | Rostering hub (Roster Server, built on OneRoster) and LaunchPad SSO | No | OneRoster CSV or REST into Roster Server (unverified that ClassLink ingests a CSV from a small SIS without a partner step) | [Roster Server](https://www.classlink.com/products/roster-server), [developer](https://developer.classlink.com/) | beta | high (MindPlay supports it) |
-| Microsoft School Data Sync | Builds Teams classes from SIS data | No | OneRoster CSV or REST | [Graph](https://learn.microsoft.com/en-us/graph/overview) | later | medium |
+| Microsoft School Data Sync | Builds Teams classes from SIS data | No | SDS v2.1 CSV (a small extra export) or OneRoster REST, which needs Microsoft's partner sign-up ([#40](https://github.com/Today20092/school-os/issues/40)) | [Graph](https://learn.microsoft.com/en-us/graph/overview) | later | medium |
 | Google Classroom SIS roster sync | Google's own SIS import to Classroom | No | Not for a new SIS without Google partnership (background note) | — | later | low |
 
 ### Learning tools (LTI 1.3 and rostered apps)
@@ -326,7 +326,7 @@ Migration in is [#22](https://github.com/Today20092/school-os/issues/22) and [#1
 - Whether Clever and ClassLink accept a OneRoster feed from a small, unlisted SIS without a partner agreement. Clever documents OneRoster SFTP files; the partner terms were not read.
 - Whether Clever or ClassLink can add school-os as an OIDC sign-in app.
 - FACTS: no US public API docs. Blackbaud: no tuition endpoints found in SKY API.
-- SSS by NAIS and Clarity export formats; LINQ, MealTime-with-Heartland, Transfinder, Traversa and Edulog import formats.
+- Ravenna (formerly SSS) and Clarity export formats; LINQ, MealTime-with-Heartland, Transfinder, Traversa and Edulog import formats.
 - LTI versions for Edpuzzle and Book Creator; Quizlet's LTI withdrawal is reported only by a university page.
 - ParentSquare's accepted roster formats; ClassDojo's formats.
 - Payroll partner API terms (Paychex, ADP, Gusto, Rippling).

@@ -1,0 +1,28 @@
+{
+  "name": "@school-os/contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react.tsx"
+  },
+  "scripts": {
+    "openapi": "node scripts/openapi.ts"
+  },
+  "dependencies": {
+    "@orpc/client": "^1.17.3",
+    "@orpc/contract": "^1.17.3",
+    "@orpc/tanstack-query": "^1.17.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@orpc/openapi": "^1.17.3",
+    "@orpc/zod": "^1.17.3",
+    "@types/react": "^19.3.3"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "react": "^19.3.1"
+  }
+}

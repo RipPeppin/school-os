@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <!-- Theme boot: runs before CSS so the first paint has the right theme. Keep COLORS equal to --background. -->
+    <script>
+      (() => {
+        const KEY = "theme";
+        const COLORS = { light: "#ffffff", dark: "#0a0a0a" };
+        const media = matchMedia("(prefers-color-scheme: dark)");
+        const read = () => {
+          try {
+            const v = localStorage.getItem(KEY);
+            return v === "light" || v === "dark" ? v : "system";
+          } catch {
+            return "system";
+          }
+        };
+        const apply = (pref = read()) => {
+          const dark = pref === "dark" || (pref === "system" && media.matches);
+          const root = document.documentElement;
+          root.classList.toggle("dark", dark);
+          root.style.colorScheme = dark ? "dark" : "light";
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+            meta.content =
+              pref === "system"
+                ? meta.media.includes("dark")
+                  ? COLORS.dark
+                  : COLORS.light
+                : COLORS[pref];
+          }
+        };
+        const set = (pref) => {
+          try {
+            pref === "system" ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, pref);
+          } catch {}
+          const root = document.documentElement;
+          root.classList.add("no-transitions");
+          apply(pref);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => root.classList.remove("no-transitions")),
+          );
+        };
+        window.__theme = { read, set };
+        apply();
+        media.addEventListener("change", () => read() === "system" && apply());
+        addEventListener("storage", (e) => e.key === KEY && apply());
+      })();
+    </script>
+    <title>school-os</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
