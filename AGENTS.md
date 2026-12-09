@@ -17,10 +17,10 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - `apps/web`: the Vite app. Routes, the shell (sidebar built from module manifests, theme, language, View as, help and feedback), translations (`src/locales`) and the choice of API client. No feature screens.
 - `packages/contract`: the oRPC + Zod contract, record types, `ModuleManifest`, and `ApiProvider`/`useApi` (`@school-os/contract/react`).
 - `packages/fake-data`: seeded generated data that implements the contract in-process, plus the contract test.
-- `packages/ui`: shadcn components on Base UI, the app shell and the theme tokens (`src/styles/tokens.css`, the only file with raw colours).
+- `packages/ui`: shadcn components on UI SDK ([ADR 0012](docs/adr/0012-ui-sdk-instead-of-base-ui.md)), the app shell and the theme tokens (`src/styles/tokens.css`, the only file with raw colours).
 - `modules/<name>`: one package per module, `@school-os/module-<name>`: `manifest.ts`, `hooks.ts` (the only file that calls the API), `pages/`.
 - Import other packages only through their `exports`. Lint blocks oRPC outside the contract and fake data, and API access from module pages.
-- Add components with `pnpm ui:add <name>` (shadcn) or `pnpm ui:add @cnippet/<name>` ([Cnippet](https://ui.cnippet.dev), Base UI). Preview with `--dry-run` first. Don't use `npx shadcn`: the local CLI carries a patch (`patches/@shadcn__registry@0.3.1.patch`) that fixes Windows paths with a dot folder such as `.t3`, which made the stock CLI write files to the home folder. Drop the patch once upstream fixes it.
+- Add components with `pnpm ui:add <name>` (shadcn) or `pnpm ui:add @cnippet/<name>` ([Cnippet](https://ui.cnippet.dev), built for Base UI, so port it to UI SDK). Preview with `--dry-run` first. Don't use `npx shadcn`: the local CLI carries a patch (`patches/@shadcn__registry@0.3.1.patch`) that fixes Windows paths with a dot folder such as `.t3`, which made the stock CLI write files to the home folder. Drop the patch once upstream fixes it.
 
 - **Principles**: before you design or build anything people use, read [What we care about](docs/principles.md) and check hard decisions against it.
 - **Screens and data**: before you add or change a screen, read [Building screens on the fake school](docs/development.md): the people to view as, and how a screen gets its data.

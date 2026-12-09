@@ -1,26 +1,20 @@
 "use client";
 
-import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import * as MenuPrimitive from "@ui-sdk/react/menu";
 import { ChevronRightIcon } from "lucide-react";
-import type * as React from "react";
+import * as React from "react";
 import { cn } from "@school-os/ui/lib/utils";
 
-export const MenuCreateHandle: typeof MenuPrimitive.createHandle = MenuPrimitive.createHandle;
+// UI SDK's controller replaces Base UI's createHandle: pass it as `controller` to `Menu` and to triggers outside it.
+export const MenuCreateHandle: typeof MenuPrimitive.createMenuController =
+  MenuPrimitive.createMenuController;
 
-export const Menu: typeof MenuPrimitive.Root = MenuPrimitive.Root;
+export const Menu: typeof MenuPrimitive.Menu = MenuPrimitive.Menu;
 
-export const MenuPortal: typeof MenuPrimitive.Portal = MenuPrimitive.Portal;
-
-export function MenuTrigger({
-  className,
-  children,
-  ...props
-}: MenuPrimitive.Trigger.Props): React.ReactElement {
-  return (
-    <MenuPrimitive.Trigger className={className} data-slot="menu-trigger" {...props}>
-      {children}
-    </MenuPrimitive.Trigger>
-  );
+export function MenuTrigger(
+  props: React.ComponentProps<typeof MenuPrimitive.MenuTrigger>,
+): React.ReactElement {
+  return <MenuPrimitive.MenuTrigger {...props} />;
 }
 
 export function MenuPopup({
@@ -28,47 +22,31 @@ export function MenuPopup({
   className,
   sideOffset = 4,
   align = "center",
-  alignOffset,
   side = "bottom",
-  anchor,
-  portalProps,
   ...props
-}: MenuPrimitive.Popup.Props & {
-  align?: MenuPrimitive.Positioner.Props["align"];
-  sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
-  alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];
-  side?: MenuPrimitive.Positioner.Props["side"];
-  anchor?: MenuPrimitive.Positioner.Props["anchor"];
-  portalProps?: MenuPrimitive.Portal.Props;
+}: Omit<React.ComponentProps<typeof MenuPrimitive.MenuContent>, "children"> & {
+  children?: React.ReactNode;
 }): React.ReactElement {
   return (
-    <MenuPortal {...portalProps}>
-      <MenuPrimitive.Positioner
-        align={align}
-        alignOffset={alignOffset}
-        anchor={anchor}
-        className="z-50"
-        data-slot="menu-positioner"
-        side={side}
-        sideOffset={sideOffset}
-      >
-        <MenuPrimitive.Popup
-          className={cn(
-            "relative flex not-[class*='w-']:min-w-32 origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-lg/5 outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-            className,
-          )}
-          data-slot="menu-popup"
-          {...props}
-        >
-          <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
-        </MenuPrimitive.Popup>
-      </MenuPrimitive.Positioner>
-    </MenuPortal>
+    <MenuPrimitive.MenuContent
+      align={align}
+      className={cn(
+        "relative z-50 flex not-[class*='w-']:min-w-32 origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-lg/5 outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+        className,
+      )}
+      side={side}
+      sideOffset={sideOffset}
+      {...props}
+    >
+      <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
+    </MenuPrimitive.MenuContent>
   );
 }
 
-export function MenuGroup(props: MenuPrimitive.Group.Props): React.ReactElement {
-  return <MenuPrimitive.Group data-slot="menu-group" {...props} />;
+export function MenuGroup(
+  props: React.ComponentProps<typeof MenuPrimitive.MenuGroup>,
+): React.ReactElement {
+  return <MenuPrimitive.MenuGroup {...props} />;
 }
 
 export function MenuItem({
@@ -76,18 +54,17 @@ export function MenuItem({
   inset,
   variant = "default",
   ...props
-}: MenuPrimitive.Item.Props & {
+}: React.ComponentProps<typeof MenuPrimitive.MenuItem> & {
   inset?: boolean;
   variant?: "default" | "destructive";
 }): React.ReactElement {
   return (
-    <MenuPrimitive.Item
+    <MenuPrimitive.MenuItem
       className={cn(
         "flex min-h-8 cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-inset:ps-8 data-[variant=destructive]:text-destructive data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg]:pointer-events-none [&>svg]:-mx-0.5 [&>svg]:shrink-0",
         className,
       )}
       data-inset={inset}
-      data-slot="menu-item"
       data-variant={variant}
       {...props}
     />
@@ -98,35 +75,41 @@ export function MenuCheckboxItem({
   className,
   children,
   checked,
+  value,
   variant = "default",
   ...props
-}: MenuPrimitive.CheckboxItem.Props & {
+}: Omit<React.ComponentProps<typeof MenuPrimitive.MenuCheckboxItem>, "children" | "value"> & {
+  children?: React.ReactNode;
+  // UI SDK needs a value per checkbox item; callers may omit it.
+  value?: string;
   variant?: "default" | "switch";
 }): React.ReactElement {
+  const id = React.useId();
+
   return (
-    <MenuPrimitive.CheckboxItem
-      checked={checked}
+    <MenuPrimitive.MenuCheckboxItem
+      {...(checked !== undefined && { checked })}
       className={cn(
-        "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-default items-center gap-2 rounded-sm py-1 ps-2 text-base text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "grid min-h-8 cursor-default items-center gap-2 rounded-sm py-1 ps-2 text-base text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         variant === "switch" ? "grid-cols-[1fr_auto] gap-4 pe-1.5" : "grid-cols-[.75rem_1fr] pe-4",
         className,
       )}
-      data-slot="menu-checkbox-item"
+      value={value ?? id}
       {...props}
     >
       {variant === "switch" ? (
         <>
           <span className="col-start-1">{children}</span>
-          <MenuPrimitive.CheckboxItemIndicator
+          <MenuPrimitive.MenuItemIndicator
             className="inset-shadow-[0_1px_--theme(--color-black/4%)] inline-flex h-[calc(var(--thumb-size)+2px)] w-[calc(var(--thumb-size)*2-2px)] shrink-0 items-center rounded-full p-px outline-none transition-[background-color,box-shadow] duration-200 [--thumb-size:--spacing(4)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background data-checked:bg-primary data-unchecked:bg-input data-disabled:opacity-64 sm:[--thumb-size:--spacing(3)]"
             keepMounted
           >
             <span className="pointer-events-none block aspect-square h-full in-[[data-slot=menu-checkbox-item][data-checked]]:origin-[var(--thumb-size)_50%] origin-start in-[[data-slot=menu-checkbox-item][data-checked]]:translate-x-[calc(var(--thumb-size)-4px)] rtl:in-[[data-slot=menu-checkbox-item][data-checked]]:-translate-x-[calc(var(--thumb-size)-4px)] in-[[data-slot=menu-checkbox-item]:active]:not-data-disabled:scale-x-110 in-[[data-slot=menu-checkbox-item]:active]:rounded-[var(--thumb-size)/calc(var(--thumb-size)*1.10)] rounded-(--thumb-size) bg-background shadow-sm/5 will-change-transform [transition:translate_.15s,border-radius_.15s,scale_.1s_.1s,transform-origin_.15s]" />
-          </MenuPrimitive.CheckboxItemIndicator>
+          </MenuPrimitive.MenuItemIndicator>
         </>
       ) : (
         <>
-          <MenuPrimitive.CheckboxItemIndicator className="col-start-1 -ms-0.5">
+          <MenuPrimitive.MenuItemIndicator className="col-start-1 -ms-0.5">
             <svg
               aria-hidden="true"
               fill="none"
@@ -141,33 +124,36 @@ export function MenuCheckboxItem({
             >
               <path d="M5.252 12.7 10.2 18.63 18.748 5.37" />
             </svg>
-          </MenuPrimitive.CheckboxItemIndicator>
+          </MenuPrimitive.MenuItemIndicator>
           <span className="col-start-2">{children}</span>
         </>
       )}
-    </MenuPrimitive.CheckboxItem>
+    </MenuPrimitive.MenuCheckboxItem>
   );
 }
 
-export function MenuRadioGroup(props: MenuPrimitive.RadioGroup.Props): React.ReactElement {
-  return <MenuPrimitive.RadioGroup data-slot="menu-radio-group" {...props} />;
+export function MenuRadioGroup(
+  props: React.ComponentProps<typeof MenuPrimitive.MenuRadioGroup>,
+): React.ReactElement {
+  return <MenuPrimitive.MenuRadioGroup {...props} />;
 }
 
 export function MenuRadioItem({
   className,
   children,
   ...props
-}: MenuPrimitive.RadioItem.Props): React.ReactElement {
+}: Omit<React.ComponentProps<typeof MenuPrimitive.MenuRadioItem>, "children"> & {
+  children?: React.ReactNode;
+}): React.ReactElement {
   return (
-    <MenuPrimitive.RadioItem
+    <MenuPrimitive.MenuRadioItem
       className={cn(
-        "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-default grid-cols-[.75rem_1fr] items-center gap-2 rounded-sm py-1 ps-2 pe-4 text-base text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "grid min-h-8 cursor-default grid-cols-[.75rem_1fr] items-center gap-2 rounded-sm py-1 ps-2 pe-4 text-base text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
       )}
-      data-slot="menu-radio-item"
       {...props}
     >
-      <MenuPrimitive.RadioItemIndicator className="col-start-1 -ms-0.5">
+      <MenuPrimitive.MenuItemIndicator className="col-start-1 -ms-0.5">
         <svg
           aria-hidden="true"
           fill="none"
@@ -182,9 +168,9 @@ export function MenuRadioItem({
         >
           <path d="M5.252 12.7 10.2 18.63 18.748 5.37" />
         </svg>
-      </MenuPrimitive.RadioItemIndicator>
+      </MenuPrimitive.MenuItemIndicator>
       <span className="col-start-2">{children}</span>
-    </MenuPrimitive.RadioItem>
+    </MenuPrimitive.MenuRadioItem>
   );
 }
 
@@ -192,17 +178,16 @@ export function MenuGroupLabel({
   className,
   inset,
   ...props
-}: MenuPrimitive.GroupLabel.Props & {
+}: React.ComponentProps<typeof MenuPrimitive.MenuGroupLabel> & {
   inset?: boolean;
 }): React.ReactElement {
   return (
-    <MenuPrimitive.GroupLabel
+    <MenuPrimitive.MenuGroupLabel
       className={cn(
         "px-2 py-1.5 font-medium text-muted-foreground text-xs data-inset:ps-9 sm:data-inset:ps-8",
         className,
       )}
       data-inset={inset}
-      data-slot="menu-label"
       {...props}
     />
   );
@@ -211,13 +196,9 @@ export function MenuGroupLabel({
 export function MenuSeparator({
   className,
   ...props
-}: MenuPrimitive.Separator.Props): React.ReactElement {
+}: React.ComponentProps<typeof MenuPrimitive.MenuSeparator>): React.ReactElement {
   return (
-    <MenuPrimitive.Separator
-      className={cn("mx-2 my-1 h-px bg-border", className)}
-      data-slot="menu-separator"
-      {...props}
-    />
+    <MenuPrimitive.MenuSeparator className={cn("mx-2 my-1 h-px bg-border", className)} {...props} />
   );
 }
 
@@ -237,8 +218,10 @@ export function MenuShortcut({
   );
 }
 
-export function MenuSub(props: MenuPrimitive.SubmenuRoot.Props): React.ReactElement {
-  return <MenuPrimitive.SubmenuRoot data-slot="menu-sub" {...props} />;
+export function MenuSub(
+  props: React.ComponentProps<typeof MenuPrimitive.MenuSub>,
+): React.ReactElement {
+  return <MenuPrimitive.MenuSub {...props} />;
 }
 
 export function MenuSubTrigger({
@@ -246,48 +229,51 @@ export function MenuSubTrigger({
   inset,
   children,
   ...props
-}: MenuPrimitive.SubmenuTrigger.Props & {
+}: Omit<React.ComponentProps<typeof MenuPrimitive.MenuSubTrigger>, "children"> & {
+  children?: React.ReactNode;
   inset?: boolean;
 }): React.ReactElement {
   return (
-    <MenuPrimitive.SubmenuTrigger
+    <MenuPrimitive.MenuSubTrigger
       className={cn(
-        "flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-popup-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-popup-open:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not(:last-child)]:-mx-0.5 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none",
+        "flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-open:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not(:last-child)]:-mx-0.5 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none",
         className,
       )}
       data-inset={inset}
-      data-slot="menu-sub-trigger"
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ms-auto -me-0.5 opacity-80" />
-    </MenuPrimitive.SubmenuTrigger>
+      <ChevronRightIcon className="ms-auto -me-0.5 opacity-80 rtl:rotate-180" />
+    </MenuPrimitive.MenuSubTrigger>
   );
 }
 
 export function MenuSubPopup({
+  children,
   className,
   sideOffset = 0,
   alignOffset,
   align = "start",
   ...props
-}: MenuPrimitive.Popup.Props & {
-  align?: MenuPrimitive.Positioner.Props["align"];
-  sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
-  alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];
+}: Omit<React.ComponentProps<typeof MenuPrimitive.MenuSubContent>, "children"> & {
+  children?: React.ReactNode;
 }): React.ReactElement {
   const defaultAlignOffset = align !== "center" ? -5 : undefined;
 
   return (
-    <MenuPopup
+    <MenuPrimitive.MenuSubContent
       align={align}
-      alignOffset={alignOffset ?? defaultAlignOffset}
-      className={className}
-      data-slot="menu-sub-content"
+      alignOffset={alignOffset ?? defaultAlignOffset ?? 0}
+      className={cn(
+        "relative z-50 flex not-[class*='w-']:min-w-32 origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-lg/5 outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+        className,
+      )}
       side="inline-end"
       sideOffset={sideOffset}
       {...props}
-    />
+    >
+      <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
+    </MenuPrimitive.MenuSubContent>
   );
 }
 
@@ -299,7 +285,6 @@ export {
   MenuGroupLabel as DropdownMenuLabel,
   MenuItem as DropdownMenuItem,
   MenuPopup as DropdownMenuContent,
-  MenuPortal as DropdownMenuPortal,
   MenuPrimitive,
   MenuRadioGroup as DropdownMenuRadioGroup,
   MenuRadioItem as DropdownMenuRadioItem,

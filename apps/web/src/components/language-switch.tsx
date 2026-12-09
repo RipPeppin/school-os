@@ -28,9 +28,11 @@ export function LanguageSwitch() {
       <DropdownMenuContent align="end">
         <DropdownMenuRadioGroup
           value={i18n.language}
-          onValueChange={(v: "en" | "ar") => {
-            void i18n.changeLanguage(v);
-            save.mutate({ language: v });
+          onValueChange={(value) => {
+            const lang = languages.find((l) => l.code === value);
+            if (!lang) return;
+            void i18n.changeLanguage(lang.code);
+            save.mutate({ language: lang.code });
           }}
         >
           {languages.map((l) => (

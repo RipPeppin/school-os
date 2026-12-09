@@ -55,7 +55,7 @@ export function InboxPage({
         title={t("messages.title")}
         actions={
           canWrite && (
-            <Button nativeButton={false} render={<Link to="/inbox" search={{ compose: true }} />}>
+            <Button render={<Link to="/inbox" search={{ compose: true }} />}>
               <PencilIcon data-icon="inline-start" aria-hidden="true" />
               {t("messages.compose")}
             </Button>
