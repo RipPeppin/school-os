@@ -11,7 +11,7 @@ export function useMyClasses() {
 export function useCalendarEvents(from: string, to: string) {
   const api = useApi();
   return useQuery({
-    ...api.calendar.events.queryOptions({ input: { from, to } }),
+    ...api.calendar.legacyEvents.queryOptions({ input: { from, to } }),
     placeholderData: keepPreviousData,
   });
 }
@@ -21,7 +21,7 @@ export function useAddPersonalEvent() {
   const queryClient = useQueryClient();
   return useMutation(
     api.calendar.createPersonal.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.calendar.events.key() }),
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.calendar.legacyEvents.key() }),
     }),
   );
 }

@@ -1,7 +1,19 @@
 import { oc } from "@orpc/contract";
 import type { ContractRouterClient } from "@orpc/contract";
 import * as z from "zod";
-import { Language, Person, School } from "./schemas.ts";
+import {
+  Announcement,
+  AttendanceRecord,
+  AttendanceStatus,
+  CalendarEvent,
+  Language,
+  LineItem,
+  Person,
+  Result,
+  School,
+  Section,
+  Thread,
+} from "./schemas.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
 const id = z.string().min(1);
@@ -46,30 +58,34 @@ export const RosterEntry = z.object({
   person: LegacyPerson,
 });
 
-/** Work waiting on the signed-in person, such as submissions to grade. */
-export const TodoItem = z.object({
-  id,
-  schoolId: id,
-  classId: id,
-  title: z.string().min(1),
-  detail: z.string().min(1),
-  dueAt: z.iso.datetime(),
+/** A student's standing in one class this grading period. */
+export const ClassGrade = z.object({
+  section: Section,
+  teacherNames: z.array(z.string()),
+  /** Null until the first graded result. Never show a missing grade as 0. */
+  percent: z.number().nullable(),
+  letter: z.string().nullable(),
+  missingCount: z.number().int(),
+  /** Most recent graded results, newest first. */
+  recent: z.array(z.object({ lineItem: LineItem, result: Result })),
 });
 
-/** A dated item in the next few days, such as a test or a trip. */
-export const UpcomingEvent = z.object({
-  id,
-  schoolId: id,
-  classId: id,
-  title: z.string().min(1),
-  startsAt: z.iso.datetime(),
+/** One piece of a student's work, with where it stands. */
+export const TodoItem = z.object({
+  lineItem: LineItem,
+  section: Section,
+  result: Result.nullable(),
+  /** "overdue" is past due and not turned in. */
+  state: z.enum(["overdue", "dueToday", "upcoming", "done"]),
 });
+
+export const ThreadWithPeople = Thread.extend({ participants: z.array(Person) });
 
 /**
  * One dated item on the calendar. Other modules add events (ADR 0005): assignments add due dates,
  * classes add class events, the school adds holidays, and each person can add their own.
  */
-export const CalendarEvent = z.object({
+export const LegacyCalendarEvent = z.object({
   id,
   schoolId: id,
   kind: z.enum(["assignment", "class", "school", "personal"]),
@@ -98,7 +114,7 @@ export const NewPersonalEvent = z.object({
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeed = z.object({ schoolId: id, url: z.url() });
 /** One message in a conversation. */
-export const Message = z.object({
+export const LegacyMessage = z.object({
   id,
   schoolId: id,
   conversationId: id,
@@ -121,7 +137,7 @@ export const Conversation = z.object({
   subject: z.string().trim().min(1).max(200),
   /** Everyone in it, the signed-in person included. */
   participants: z.array(LegacyPerson),
-  lastMessage: Message,
+  lastMessage: LegacyMessage,
   messageCount: z.number().int().positive(),
   unread: z.boolean(),
   starred: z.boolean(),
@@ -180,7 +196,7 @@ const CardFields = BoardCard.pick({
 });
 
 export type LegacySchool = z.infer<typeof LegacySchool>;
-export type CalendarEvent = z.infer<typeof CalendarEvent>;
+export type LegacyCalendarEvent = z.infer<typeof LegacyCalendarEvent>;
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type CalendarFeed = z.infer<typeof CalendarFeed>;
 export type Board = z.infer<typeof Board>;
@@ -193,13 +209,16 @@ export type Enrolment = z.infer<typeof Enrolment>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
-export type UpcomingEvent = z.infer<typeof UpcomingEvent>;
-export type Message = z.infer<typeof Message>;
+export type ClassGrade = z.infer<typeof ClassGrade>;
+export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
+export type LegacyMessage = z.infer<typeof LegacyMessage>;
 export type Folder = z.infer<typeof Folder>;
 export type Conversation = z.infer<typeof Conversation>;
 export type Recipient = z.infer<typeof Recipient>;
 
 const ByConversation = z.object({ conversationId: id });
+const ByStudent = z.object({ studentId: id });
+const BySection = z.object({ sectionId: id });
 
 export const contract = {
   core: {
@@ -234,6 +253,111 @@ export const contract = {
       })
       .input(z.object({ language: Language }))
       .output(z.object({ ok: z.boolean() })),
+    sections: oc
+      .route({
+        method: "GET",
+        path: "/me/sections",
+        summary: "Classes the signed-in person may see: their own, or one child's",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(ByStudent.partial())
+      .output(z.array(Section)),
+  },
+  gradebook: {
+    studentGrades: oc
+      .route({
+        method: "GET",
+        path: "/students/{studentId}/grades",
+        summary: "A student's grade in each class this grading period",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(ByStudent)
+      .output(z.array(ClassGrade)),
+  },
+  assignments: {
+    todo: oc
+      .route({
+        method: "GET",
+        path: "/students/{studentId}/todo",
+        summary: "A student's due and overdue work, soonest first",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(ByStudent)
+      .output(z.array(TodoItem)),
+    toGrade: oc
+      .route({
+        method: "GET",
+        path: "/me/to-grade",
+        summary: "Work in the signed-in teacher's classes waiting to be graded",
+      })
+      .output(
+        z.array(z.object({ lineItem: LineItem, section: Section, waiting: z.number().int() })),
+      ),
+  },
+  attendance: {
+    forStudent: oc
+      .route({
+        method: "GET",
+        path: "/students/{studentId}/attendance",
+        summary: "A student's daily register this grading period, newest first, with totals",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(ByStudent)
+      .output(
+        z.object({
+          records: z.array(AttendanceRecord),
+          /** Days this grading period by status. */
+          summary: z.record(AttendanceStatus, z.number().int()),
+        }),
+      ),
+    sectionToday: oc
+      .route({
+        method: "GET",
+        path: "/sections/{sectionId}/attendance/today",
+        summary: "Today's attendance in one class, and whether it has been taken",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(BySection)
+      .output(
+        z.object({
+          date: z.string(),
+          taken: z.boolean(),
+          entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
+        }),
+      ),
+    absencesToday: oc
+      .route({
+        method: "GET",
+        path: "/attendance/absences/today",
+        summary: "The office's list of today's absences, unexplained first",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(
+        z.array(
+          z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) }),
+        ),
+      ),
+  },
+  messaging: {
+    threads: oc
+      .route({
+        method: "GET",
+        path: "/me/threads",
+        summary: "The signed-in person's conversations, newest first, with everyone in them",
+      })
+      .output(z.array(ThreadWithPeople)),
+  },
+  announcements: {
+    list: oc
+      .route({
+        method: "GET",
+        path: "/announcements",
+        summary:
+          "Announcements the signed-in person, or one of their students, receives, newest first",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(ByStudent.partial())
+      .output(z.array(Announcement)),
   },
   school: {
     current: oc
@@ -321,24 +445,33 @@ export const contract = {
       .input(z.object({ classId: id }))
       .output(z.object({ class: Class, students: z.array(RosterEntry) })),
   },
-  agenda: {
-    mine: oc
-      .route({
-        method: "GET",
-        path: "/me/agenda",
-        summary: "The signed-in person's to-do list and what is coming up, soonest first",
-      })
-      .output(z.object({ todo: z.array(TodoItem), upcoming: z.array(UpcomingEvent) })),
-  },
   calendar: {
     events: oc
+      .route({
+        method: "GET",
+        path: "/calendar/events",
+        summary:
+          "School, grade and class events the signed-in person (or one of their students) sees between two dates, inclusive, soonest first",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(
+        z.object({
+          /** YYYY-MM-DD */
+          from: z.iso.date(),
+          to: z.iso.date(),
+          studentId: id.optional(),
+        }),
+      )
+      .output(z.array(CalendarEvent)),
+    // shortcut: the older calendar screen's events, until the calendar port (PR 4) moves it to `events`.
+    legacyEvents: oc
       .route({
         method: "GET",
         path: "/me/calendar/events",
         summary: "Events the signed-in person sees between from (inclusive) and to, soonest first",
       })
       .input(CalendarRange)
-      .output(z.array(CalendarEvent)),
+      .output(z.array(LegacyCalendarEvent)),
     createPersonal: oc
       .route({
         method: "POST",
@@ -346,7 +479,7 @@ export const contract = {
         summary: "Add a personal event only the signed-in person sees",
       })
       .input(NewPersonalEvent)
-      .output(CalendarEvent),
+      .output(LegacyCalendarEvent),
     feed: oc
       .route({
         method: "GET",
@@ -393,7 +526,7 @@ export const contract = {
       })
       .errors({ NOT_FOUND: {} })
       .input(ByConversation)
-      .output(z.object({ conversation: Conversation, messages: z.array(Message) })),
+      .output(z.object({ conversation: Conversation, messages: z.array(LegacyMessage) })),
     recipients: oc
       .route({
         method: "GET",
@@ -415,15 +548,15 @@ export const contract = {
           classId: id,
           recipientIds: z.array(id).min(1).max(100),
           subject: Conversation.shape.subject,
-          body: Message.shape.body,
+          body: LegacyMessage.shape.body,
         }),
       )
       .output(z.array(Conversation)),
     reply: oc
       .route({ method: "POST", path: "/conversations/{conversationId}/messages", summary: "Reply" })
       .errors({ NOT_FOUND: {} })
-      .input(ByConversation.extend({ body: Message.shape.body }))
-      .output(Message),
+      .input(ByConversation.extend({ body: LegacyMessage.shape.body }))
+      .output(LegacyMessage),
     update: oc
       .route({
         method: "PATCH",

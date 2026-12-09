@@ -1,6 +1,6 @@
 import type { Person } from "@school-os/contract";
 
-import { gradeName } from "./format.ts";
+import { gradeName } from "@school-os/ui/lib/format";
 import i18n from "./i18n.ts";
 
 /** "Parent", "Student · Grade 7", "Math teacher", "Principal". */

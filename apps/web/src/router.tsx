@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import { CalendarPage } from "@school-os/module-calendar";
-import { DashboardPage } from "@school-os/module-dashboard";
+import { HomePage } from "@school-os/module-home";
 import { InboxPage } from "@school-os/module-messages";
 import { BoardPage, BoardsPage } from "@school-os/module-projects";
 import { ClassLayout, MyClassesPage, RosterPage } from "@school-os/module-roster";
@@ -9,10 +9,17 @@ import { Shell } from "./shell.tsx";
 
 const rootRoute = createRootRoute({ component: Shell });
 
-const dashboardRoute = createRoute({
+const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: DashboardPage,
+  // ?student= is the child a parent picked, so Back and shared links keep it.
+  validateSearch: (search: Record<string, unknown>): { student?: string | undefined } => ({
+    student: typeof search.student === "string" ? search.student : undefined,
+  }),
+  component: function Home() {
+    const { student } = homeRoute.useSearch();
+    return <HomePage studentId={student} />;
+  },
 });
 
 const classesRoute = createRoute({
@@ -113,7 +120,7 @@ const peopleRoute = createRoute({
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
-    dashboardRoute,
+    homeRoute,
     classesRoute,
     calendarRoute,
     inboxRoute,
