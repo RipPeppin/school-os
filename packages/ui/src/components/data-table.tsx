@@ -41,7 +41,7 @@ import {
 import {
   Select,
   SelectItem,
-  SelectPopup,
+  SelectContent,
   SelectTrigger,
   SelectValue,
 } from "@school-os/ui/components/select";
@@ -52,7 +52,6 @@ import {
   TableHeader,
   Table as TableRoot,
   TableRow,
-  type TableVariant,
 } from "@school-os/ui/components/table";
 
 // TanStack Table v9 only installs a feature's APIs when that feature is
@@ -91,7 +90,6 @@ export interface DataTableProps<
   table: ReactTable<TFeatures, TData, TSelected>;
   /** Shown in a full-width row when there are no rows to display. */
   emptyMessage?: React.ReactNode;
-  variant?: TableVariant;
 }
 
 export function DataTable<TFeatures extends TableFeatures, TData extends RowData, TSelected>({
@@ -306,7 +304,6 @@ export function DataTableSearch<
             aria-label={placeholder}
             onChange={(event) => table.setGlobalFilter(event.target.value)}
             placeholder={placeholder}
-            size="sm"
             type="search"
             value={(globalFilter as string | undefined) ?? ""}
           />
@@ -371,7 +368,7 @@ export function DataTableFacetedFilter<
               <PlusCircleIcon aria-hidden="true" />
               {title}
               {selected.length > 0 && (
-                <Badge className="ms-0.5" size="sm" variant="secondary">
+                <Badge className="ms-0.5" variant="secondary">
                   {selected.length > 2
                     ? `${selected.length} selected`
                     : options
@@ -510,13 +507,13 @@ export function DataTablePagination<
                 <SelectTrigger aria-label="Rows per page" className="w-18 min-w-0" size="sm">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectPopup>
+                <SelectContent>
                   {pageSizeOptions.map((size) => (
                     <SelectItem key={size} value={size}>
                       {size}
                     </SelectItem>
                   ))}
-                </SelectPopup>
+                </SelectContent>
               </Select>
             </div>
             <span className="whitespace-nowrap tabular-nums">

@@ -170,7 +170,7 @@ export function Compose({ classes }: { classes: Class[] }) {
             </>
           )}
           {errors.to && (
-            <p id="compose-to-error" className="text-sm text-destructive-foreground">
+            <p id="compose-to-error" className="text-sm text-destructive">
               {errors.to}
             </p>
           )}
@@ -209,7 +209,7 @@ export function Compose({ classes }: { classes: Class[] }) {
 
       <div className="flex items-center justify-end gap-3 border-t p-4">
         {send.isError && (
-          <p role="alert" className="me-auto text-sm text-destructive-foreground">
+          <p role="alert" className="me-auto text-sm text-destructive">
             Couldn't send. Your message is still here; try again.
           </p>
         )}
@@ -242,7 +242,7 @@ function Field({
       </label>
       {children}
       {error && (
-        <p id={`${id}-error`} className="text-sm text-destructive-foreground">
+        <p id={`${id}-error`} className="text-sm text-destructive">
           {error}
         </p>
       )}

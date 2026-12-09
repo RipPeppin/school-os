@@ -1,16 +1,18 @@
 import { oc } from "@orpc/contract";
 import type { ContractRouterClient } from "@orpc/contract";
 import * as z from "zod";
+import { Language, Person, School } from "./schemas.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
 const id = z.string().min(1);
 
-export const School = z.object({
+// Legacy* types serve the screens not yet moved to the new model (schemas.ts); each area's port deletes them.
+export const LegacySchool = z.object({
   schoolId: id,
   name: z.string().min(1),
 });
 
-export const Person = z.object({
+export const LegacyPerson = z.object({
   id,
   schoolId: id,
   givenName: z.string().min(1),
@@ -41,7 +43,7 @@ export const Enrolment = z.object({
 
 export const RosterEntry = z.object({
   enrolment: Enrolment,
-  person: Person,
+  person: LegacyPerson,
 });
 
 /** Work waiting on the signed-in person, such as submissions to grade. */
@@ -118,7 +120,7 @@ export const Conversation = z.object({
   classId: id,
   subject: z.string().trim().min(1).max(200),
   /** Everyone in it, the signed-in person included. */
-  participants: z.array(Person),
+  participants: z.array(LegacyPerson),
   lastMessage: Message,
   messageCount: z.number().int().positive(),
   unread: z.boolean(),
@@ -128,10 +130,10 @@ export const Conversation = z.object({
 
 /** Someone the signed-in person may write to about a class. Guardians are reached through their child. */
 export const Recipient = z.object({
-  person: Person,
+  person: LegacyPerson,
   role: z.enum(["student", "guardian", "teacher"]),
   /** For a guardian: the child in this class. */
-  child: Person.optional(),
+  child: LegacyPerson.optional(),
 });
 
 /** A staff projects board (issue #31). Staff work only: never student details. */
@@ -177,7 +179,7 @@ const CardFields = BoardCard.pick({
   labels: true,
 });
 
-export type School = z.infer<typeof School>;
+export type LegacySchool = z.infer<typeof LegacySchool>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type CalendarFeed = z.infer<typeof CalendarFeed>;
@@ -185,7 +187,7 @@ export type Board = z.infer<typeof Board>;
 export type BoardColumn = z.infer<typeof BoardColumn>;
 export type BoardCard = z.infer<typeof BoardCard>;
 export type CardLabel = z.infer<typeof CardLabel>;
-export type Person = z.infer<typeof Person>;
+export type LegacyPerson = z.infer<typeof LegacyPerson>;
 export type Class = z.infer<typeof Class>;
 export type Enrolment = z.infer<typeof Enrolment>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
@@ -200,16 +202,51 @@ export type Recipient = z.infer<typeof Recipient>;
 const ByConversation = z.object({ conversationId: id });
 
 export const contract = {
+  core: {
+    me: oc
+      .route({
+        method: "GET",
+        path: "/me/context",
+        summary: "Who is signed in, their school, and the students they can see",
+      })
+      .output(
+        z.object({
+          person: Person,
+          school: School,
+          /** A parent's children, or the student themself. Empty for staff. */
+          students: z.array(Person),
+          /** The day the school is on, YYYY-MM-DD. Screens treat it as today. */
+          today: z.string(),
+        }),
+      ),
+    viewers: oc
+      .route({
+        method: "GET",
+        path: "/dev/viewers",
+        summary: "Development only: the people the View as switch offers",
+      })
+      .output(z.array(Person)),
+    setLanguage: oc
+      .route({
+        method: "PUT",
+        path: "/me/language",
+        summary: "Save the signed-in person's language on their account (#25)",
+      })
+      .input(z.object({ language: Language }))
+      .output(z.object({ ok: z.boolean() })),
+  },
   school: {
     current: oc
       .route({ method: "GET", path: "/school", summary: "The school this server runs" })
-      .output(School),
+      .output(LegacySchool),
   },
   people: {
-    me: oc.route({ method: "GET", path: "/me", summary: "The signed-in person" }).output(Person),
+    me: oc
+      .route({ method: "GET", path: "/me", summary: "The signed-in person" })
+      .output(LegacyPerson),
     staff: oc
       .route({ method: "GET", path: "/staff", summary: "Staff members, by family name" })
-      .output(z.array(Person)),
+      .output(z.array(LegacyPerson)),
   },
   projects: {
     boards: {
@@ -407,4 +444,6 @@ export const contract = {
 
 export type Contract = typeof contract;
 export type ApiClient = ContractRouterClient<Contract>;
-export type { ModuleManifest } from "./module.ts";
+export type { ModuleManifest, ModuleNavItem } from "./module.ts";
+export { navFor } from "./module.ts";
+export * from "./schemas.ts";

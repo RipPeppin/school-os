@@ -9,7 +9,7 @@ import {
   StarIcon,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import type { Class, Conversation, Folder, Person } from "@school-os/contract";
+import type { Class, Conversation, Folder, LegacyPerson as Person } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Empty,
@@ -407,13 +407,13 @@ function Thread({
           rows={3}
         />
         {error && (
-          <p id="reply-error" className="text-sm text-destructive-foreground">
+          <p id="reply-error" className="text-sm text-destructive">
             {error}
           </p>
         )}
         <div className="flex items-center justify-end gap-3">
           {reply.isError && (
-            <p role="alert" className="me-auto text-sm text-destructive-foreground">
+            <p role="alert" className="me-auto text-sm text-destructive">
               Couldn't send. Your reply is still here; try again.
             </p>
           )}

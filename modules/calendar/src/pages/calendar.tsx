@@ -12,8 +12,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogPanel,
-  DialogPopup,
+  DialogContent,
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@school-os/ui/components/empty";
@@ -469,14 +468,14 @@ function EventDialog({
   const cls = event?.classId ? classes.get(event.classId) : undefined;
   return (
     <Dialog open={event !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogPopup>
+      <DialogContent>
         {event && (
           <>
             <DialogHeader>
               <DialogTitle>{event.title}</DialogTitle>
               <DialogDescription>{KIND_LABEL[event.kind]}</DialogDescription>
             </DialogHeader>
-            <DialogPanel>
+            <div className="flex flex-col gap-3">
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                 <dt className="text-muted-foreground">When</dt>
                 <dd>
@@ -506,10 +505,10 @@ function EventDialog({
                   </>
                 )}
               </dl>
-            </DialogPanel>
+            </div>
           </>
         )}
-      </DialogPopup>
+      </DialogContent>
     </Dialog>
   );
 }
@@ -529,18 +528,18 @@ function DayDialog({
 }) {
   return (
     <Dialog open={day !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogPopup>
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{day ? fmt.day.format(day) : ""}</DialogTitle>
         </DialogHeader>
-        <DialogPanel>
+        <div className="flex flex-col gap-3">
           {events.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nothing on this day.</p>
           ) : (
             <EventList events={events} classes={classes} onSelect={onSelect} />
           )}
-        </DialogPanel>
-      </DialogPopup>
+        </div>
+      </DialogContent>
     </Dialog>
   );
 }
@@ -584,13 +583,13 @@ function AddEventDialog({
         add.reset();
       }}
     >
-      <DialogPopup>
+      <DialogContent>
         <form onSubmit={submit} className="contents">
           <DialogHeader>
             <DialogTitle>Add personal event</DialogTitle>
             <DialogDescription>Only you see personal events.</DialogDescription>
           </DialogHeader>
-          <DialogPanel className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4">
             <Field label="Title" htmlFor="event-title">
               <Input id="event-title" name="title" required maxLength={200} autoComplete="off" />
             </Field>
@@ -609,11 +608,11 @@ function AddEventDialog({
               </Field>
             </div>
             {add.isError && (
-              <p role="alert" className="text-sm text-destructive-foreground">
+              <p role="alert" className="text-sm text-destructive">
                 The event could not be saved. Check the title and date, then try again.
               </p>
             )}
-          </DialogPanel>
+          </div>
           <DialogFooter>
             <DialogClose render={<Button variant="ghost" type="button" />}>Cancel</DialogClose>
             <Button type="submit" disabled={add.isPending}>
@@ -621,7 +620,7 @@ function AddEventDialog({
             </Button>
           </DialogFooter>
         </form>
-      </DialogPopup>
+      </DialogContent>
     </Dialog>
   );
 }
@@ -678,7 +677,7 @@ function FeedLink() {
           <RssIcon aria-hidden="true" />
           Get feed link
         </Button>
-        <DialogPopup>
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Your calendar feed</DialogTitle>
             <DialogDescription>
@@ -686,7 +685,7 @@ function FeedLink() {
               this works only on a computer, and updates can take hours.
             </DialogDescription>
           </DialogHeader>
-          <DialogPanel className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3">
             {feed.isPending ? (
               <Skeleton className="h-9" />
             ) : feed.isError ? (
@@ -715,7 +714,7 @@ function FeedLink() {
             <p className="text-xs text-muted-foreground">
               Preview only: no feed is served at this link yet.
             </p>
-          </DialogPanel>
+          </div>
           <DialogFooter>
             {confirming ? (
               <>
@@ -744,7 +743,7 @@ function FeedLink() {
               </Button>
             )}
           </DialogFooter>
-        </DialogPopup>
+        </DialogContent>
       </Dialog>
     </section>
   );

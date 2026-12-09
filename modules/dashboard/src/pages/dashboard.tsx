@@ -172,7 +172,7 @@ function Agenda({ byId }: { byId: Map<string, Class> }) {
                 <>
                   {t.detail} ·{" "}
                   {overdue && (
-                    <Badge size="sm" variant="error" className="me-1">
+                    <Badge variant="destructive" className="me-1">
                       Overdue
                     </Badge>
                   )}

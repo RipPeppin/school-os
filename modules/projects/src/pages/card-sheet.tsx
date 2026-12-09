@@ -1,14 +1,14 @@
 import { ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { CardLabel } from "@school-os/contract";
-import type { BoardCard, BoardColumn, Person } from "@school-os/contract";
+import type { BoardCard, BoardColumn, LegacyPerson as Person } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { Input } from "@school-os/ui/components/input";
 import {
   Select,
+  SelectContent,
   SelectItem,
-  SelectPopup,
   SelectTrigger,
   SelectValue,
 } from "@school-os/ui/components/select";
@@ -17,8 +17,7 @@ import {
   SheetDescription,
   SheetFooter,
   SheetHeader,
-  SheetPanel,
-  SheetPopup,
+  SheetContent,
   SheetTitle,
 } from "@school-os/ui/components/sheet";
 import { Textarea } from "@school-os/ui/components/textarea";
@@ -45,7 +44,7 @@ export function CardSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetPopup>
+      <SheetContent>
         {target && (
           <CardForm
             // A fresh form for each card, so edits never leak between cards.
@@ -56,7 +55,7 @@ export function CardSheet({
             onArchive={onArchive}
           />
         )}
-      </SheetPopup>
+      </SheetContent>
     </Sheet>
   );
 }
@@ -110,8 +109,8 @@ function CardForm({
           {card ? `In ${column.name}.` : `Adds a card at the end of ${column.name}.`}
         </SheetDescription>
       </SheetHeader>
-      <SheetPanel className="flex flex-col gap-5">
-        <p className="flex gap-2 rounded-lg border border-warning/32 bg-warning/8 p-3 text-sm text-warning-foreground">
+      <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-4">
+        <p className="flex gap-2 rounded-lg border border-warning bg-warning/8 p-3 text-sm text-foreground">
           <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>
             Staff work only. Don't put student details here. Health or custody details belong in
@@ -149,13 +148,13 @@ function CardForm({
             <SelectTrigger id="card-assignee">
               <SelectValue />
             </SelectTrigger>
-            <SelectPopup>
+            <SelectContent>
               {people.map((p) => (
                 <SelectItem key={p.value ?? "none"} value={p.value}>
                   {p.label}
                 </SelectItem>
               ))}
-            </SelectPopup>
+            </SelectContent>
           </Select>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -187,12 +186,12 @@ function CardForm({
           ))}
         </fieldset>
         {failed && <p role="alert">The card was not saved. Try again.</p>}
-      </SheetPanel>
+      </div>
       <SheetFooter>
         {card && (
           <Button
             type="button"
-            variant="destructive-outline"
+            variant="destructive"
             className="sm:me-auto"
             onClick={() => {
               onArchive(card);

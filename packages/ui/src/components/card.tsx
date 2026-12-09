@@ -1,5 +1,5 @@
 import * as React from "react";
-import { cn } from "cn";
+import { cn } from "@school-os/ui/lib/utils";
 
 function Card({
   className,

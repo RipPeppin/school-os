@@ -2,6 +2,9 @@
 import { Faker, en } from "@faker-js/faker";
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import { contract } from "@school-os/contract";
+import { DEMO, SCHOOL_ID, generateDataset, type Dataset } from "./generate.ts";
+
+export { DEMO, TODAY, generateDataset } from "./generate.ts";
 import type {
   ApiClient,
   CalendarEvent,
@@ -13,10 +16,10 @@ import type {
   ClassColor,
   Conversation,
   Enrolment,
+  LegacyPerson as Person,
+  LegacySchool as School,
   Message,
-  Person,
   Recipient,
-  School,
   TodoItem,
   UpcomingEvent,
 } from "@school-os/contract";
@@ -95,8 +98,10 @@ function startOfToday() {
 /** Same seed and day, same school: tests and screenshots stay stable. Dates are relative to `today`. */
 export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
   const faker = new Faker({ locale: [en], seed });
-  const schoolId = "sch_demo";
-  const school: School = { schoolId, name: `${faker.location.city()} Academy` };
+  const schoolId = SCHOOL_ID;
+  faker.location.city(); // keeps the seeded sequence, so the rest of the school stays the same
+  // The same school and teacher as the new model (generate.ts), so the shell and these screens agree.
+  const school: School = { schoolId, name: "Cedar Hill Academy" };
 
   const person = (kind: Person["kind"]): Person => ({
     id: `per_${faker.string.alphanumeric(8)}`,
@@ -106,7 +111,12 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
     kind,
   });
 
-  const teacher = person("staff");
+  const teacher: Person = {
+    ...person("staff"),
+    id: DEMO.teacher,
+    givenName: "Sara",
+    familyName: "Mansour",
+  };
   const students = Array.from({ length: 60 }, () => person("student"));
   const classes: Class[] = SUBJECTS.slice(0, 4).map((subject, i) => ({
     id: `cls_${i + 1}`,
@@ -414,9 +424,28 @@ type StoredConversation = {
   archivedBy: string[];
 };
 
-/** The contract answered from memory, signed in as the fake teacher. */
-export function createFakeRouter(data: FakeSchool = generateSchool()) {
-  const os = implement(contract);
+export type FakeContext = { viewerId: string };
+
+/**
+ * The contract answered from memory. `core` follows the viewer (View as); the older procedures
+ * still answer as the fake teacher until each area moves to the new model.
+ */
+export function createFakeRouter(
+  data: FakeSchool = generateSchool(),
+  db: Dataset = generateDataset(),
+) {
+  const os = implement(contract).$context<FakeContext>();
+  const viewer = ({ viewerId }: FakeContext) => {
+    const person = db.people.find((p) => p.id === viewerId);
+    if (!person) throw new ORPCError("UNAUTHORIZED");
+    return person;
+  };
+  const childrenOf = (guardianId: string) => {
+    const ids = new Set(
+      db.families.filter((f) => f.guardianIds.includes(guardianId)).flatMap((f) => f.studentIds),
+    );
+    return db.people.filter((p) => ids.has(p.id));
+  };
   const me = data.teacher.id;
   const byId = new Map(data.people.map((p) => [p.id, p]));
   const teaches = (classId: string) =>
@@ -431,6 +460,25 @@ export function createFakeRouter(data: FakeSchool = generateSchool()) {
   });
 
   return os.router({
+    core: {
+      me: os.core.me.handler(({ context }) => {
+        const person = viewer(context);
+        const students =
+          person.role === "parent"
+            ? childrenOf(person.id)
+            : person.role === "student"
+              ? [person]
+              : [];
+        return { person, school: db.school, students, today: db.today };
+      }),
+      viewers: os.core.viewers.handler(() =>
+        Object.values(DEMO).flatMap((id) => db.people.filter((p) => p.id === id)),
+      ),
+      setLanguage: os.core.setLanguage.handler(({ context, input }) => {
+        viewer(context).language = input.language;
+        return { ok: true };
+      }),
+    },
     school: { current: os.school.current.handler(() => data.school) },
     people: {
       me: os.people.me.handler(() => data.teacher),
@@ -733,6 +781,14 @@ export function createFakeRouter(data: FakeSchool = generateSchool()) {
   }
 }
 
-export function createFakeClient(data?: FakeSchool): ApiClient {
-  return createRouterClient(createFakeRouter(data));
+/**
+ * A client that answers the contract in the browser. `getViewerId` is read on every call,
+ * so the View as switch takes effect at once. Default: the demo teacher.
+ */
+export function createFakeClient(
+  options: { data?: FakeSchool; getViewerId?: () => string | undefined } = {},
+): ApiClient {
+  return createRouterClient(createFakeRouter(options.data), {
+    context: () => ({ viewerId: options.getViewerId?.() ?? DEMO.teacher }),
+  });
 }
