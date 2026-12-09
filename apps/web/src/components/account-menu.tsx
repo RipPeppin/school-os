@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@school-os/ui/components/dropdown-menu";
 
-import { initials, personName } from "../lib/format.ts";
+import { initials, personName } from "@school-os/ui/lib/format";
 import { roleLabel } from "../lib/roles.ts";
 import { useSetViewer, useViewers } from "../core/hooks.ts";
 

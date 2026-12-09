@@ -13,7 +13,7 @@
     "@school-os/contract": "workspace:*",
     "@school-os/fake-data": "workspace:*",
     "@school-os/module-calendar": "workspace:*",
-    "@school-os/module-dashboard": "workspace:*",
+    "@school-os/module-home": "workspace:*",
     "@school-os/module-messages": "workspace:*",
     "@school-os/module-projects": "workspace:*",
     "@school-os/module-roster": "workspace:*",

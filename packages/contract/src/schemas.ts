@@ -4,6 +4,7 @@ import * as z from "zod";
 const Id = z.string();
 const SchoolScoped = z.object({ id: Id, schoolId: Id });
 const IsoDate = z.string().describe("YYYY-MM-DD");
+const IsoDateTime = z.string().describe("ISO 8601 date and time");
 
 export const School = z.object({
   id: Id,
@@ -50,9 +51,128 @@ export const Family = SchoolScoped.extend({
   studentIds: z.array(Id),
 });
 
+/** A section of a course: what people call "a class". */
+export const Section = SchoolScoped.extend({
+  courseName: z.string(),
+  subject: z.string(),
+  gradeLevel: z.number().int().min(0).max(12),
+  teacherIds: z.array(Id),
+  studentIds: z.array(Id),
+  room: z.string(),
+  /** Minutes after midnight, school time. */
+  startsAt: z.number().int(),
+  endsAt: z.number().int(),
+  /** Days the class meets, 1 = Monday … 5 = Friday. */
+  days: z.array(z.number().int().min(1).max(7)),
+});
+
+/** OneRoster 1.2 terms (GLOSSARY.md). */
+export const Category = SchoolScoped.extend({
+  sectionId: Id,
+  name: z.string(),
+  /** Share of the grade, 0–1. A section's weights add up to 1. */
+  weight: z.number().min(0).max(1),
+});
+
+export const LineItem = SchoolScoped.extend({
+  sectionId: Id,
+  categoryId: Id,
+  gradingPeriodId: Id,
+  title: z.string(),
+  description: z.string().optional(),
+  assignedAt: IsoDateTime,
+  dueAt: IsoDateTime,
+  pointsPossible: z.number().positive(),
+  source: z.enum(["assignments", "quizzes", "hifdh", "import", "lti"]),
+});
+
+export const ResultStatus = z.enum([
+  "notSubmitted",
+  "submitted",
+  "graded",
+  "missing",
+  "late",
+  "excused",
+]);
+
+export const Result = SchoolScoped.extend({
+  lineItemId: Id,
+  studentId: Id,
+  status: ResultStatus,
+  score: z.number().nullable(),
+  submittedAt: IsoDateTime.nullable(),
+  gradedAt: IsoDateTime.nullable(),
+  comment: z.string().optional(),
+});
+
+export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);
+
+export const AttendanceRecord = SchoolScoped.extend({
+  studentId: Id,
+  date: IsoDate,
+  /** Null for the daily register the office keeps. */
+  sectionId: Id.nullable(),
+  status: AttendanceStatus,
+  /** Set when a parent or the office gave a reason. */
+  reason: z.string().optional(),
+});
+
+export const Message = z.object({
+  id: Id,
+  authorId: Id,
+  body: z.string(),
+  sentAt: IsoDateTime,
+});
+
+export const Thread = SchoolScoped.extend({
+  subject: z.string(),
+  participantIds: z.array(Id),
+  /** The student the conversation is about, if any. */
+  studentId: Id.optional(),
+  messages: z.array(Message),
+  /** Last time each participant opened the thread. */
+  readAt: z.record(Id, IsoDateTime),
+});
+
+export const Audience = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("school") }),
+  z.object({ scope: z.literal("grade"), gradeLevel: z.number().int() }),
+  z.object({ scope: z.literal("section"), sectionId: Id }),
+]);
+
+export const Announcement = SchoolScoped.extend({
+  authorId: Id,
+  audience: Audience,
+  title: z.string(),
+  body: z.string(),
+  publishedAt: IsoDateTime,
+  urgent: z.boolean(),
+});
+
+export const CalendarEvent = SchoolScoped.extend({
+  title: z.string(),
+  startsAt: IsoDateTime,
+  endsAt: IsoDateTime,
+  allDay: z.boolean(),
+  audience: Audience,
+  kind: z.enum(["event", "holiday", "exam", "trip", "meeting", "project"]),
+});
+
 export type School = z.infer<typeof School>;
 export type Role = z.infer<typeof Role>;
 export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;
 export type Person = z.infer<typeof Person>;
 export type Family = z.infer<typeof Family>;
+export type Section = z.infer<typeof Section>;
+export type Category = z.infer<typeof Category>;
+export type LineItem = z.infer<typeof LineItem>;
+export type ResultStatus = z.infer<typeof ResultStatus>;
+export type Result = z.infer<typeof Result>;
+export type AttendanceStatus = z.infer<typeof AttendanceStatus>;
+export type AttendanceRecord = z.infer<typeof AttendanceRecord>;
+export type Message = z.infer<typeof Message>;
+export type Thread = z.infer<typeof Thread>;
+export type Audience = z.infer<typeof Audience>;
+export type Announcement = z.infer<typeof Announcement>;
+export type CalendarEvent = z.infer<typeof CalendarEvent>;

@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, PlusIcon, RssIcon } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import type { CalendarEvent, Class } from "@school-os/contract";
+import type { Class, LegacyCalendarEvent as CalendarEvent } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Calendar } from "@school-os/ui/components/calendar";
 import { Checkbox } from "@school-os/ui/components/checkbox";

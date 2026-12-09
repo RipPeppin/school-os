@@ -1,5 +1,5 @@
 {
-  "name": "@school-os/module-dashboard",
+  "name": "@school-os/module-home",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -17,6 +17,7 @@
   "peerDependencies": {
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
-    "react": "^19.3.1"
+    "react": "^19.3.1",
+    "react-i18next": "^18.0.3"
   }
 }
