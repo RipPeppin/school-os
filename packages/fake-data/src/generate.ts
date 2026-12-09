@@ -1029,18 +1029,30 @@ function buildEvents(sections: Section[], lineItems: LineItem[]): CalendarEvent[
     audience,
     kind,
   });
-  const tests = lineItems
-    .filter((li) => li.title.startsWith("Test") && li.dueAt.slice(0, 10) >= TODAY)
-    .map((li) =>
-      e(
-        `event-${li.id}`,
-        `${sections.find((s) => s.id === li.sectionId)!.courseName} test`,
-        li.dueAt.slice(0, 10) + "T09:00:00",
-        li.dueAt.slice(0, 10) + "T10:00:00",
-        "exam",
-        { scope: "section", sectionId: li.sectionId },
-      ),
-    );
+  // Every piece of work is on the calendar on its due date; tests get a morning slot.
+  const tests = lineItems.map((li) => {
+    const day = li.dueAt.slice(0, 10);
+    const course = sections.find((s) => s.id === li.sectionId)!.courseName;
+    const audience = { scope: "section", sectionId: li.sectionId } as const;
+    return li.title.startsWith("Test")
+      ? e(
+          `event-${li.id}`,
+          `${course} test`,
+          `${day}T09:00:00`,
+          `${day}T10:00:00`,
+          "exam",
+          audience,
+        )
+      : e(
+          `due-${li.id}`,
+          `${course}: ${li.title}`,
+          `${day}T00:00:00`,
+          `${day}T23:59:00`,
+          "due",
+          audience,
+          true,
+        );
+  });
   return [
     e(
       "event-conferences",

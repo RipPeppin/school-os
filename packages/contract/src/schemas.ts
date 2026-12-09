@@ -161,7 +161,7 @@ export const CalendarEvent = SchoolScoped.extend({
   endsAt: z.string(),
   allDay: z.boolean(),
   audience: Audience,
-  kind: z.enum(["event", "holiday", "exam", "trip", "meeting", "project", "personal"]),
+  kind: z.enum(["event", "holiday", "exam", "due", "trip", "meeting", "project", "personal"]),
   /** Personal events only: the one person who sees it. */
   ownerId: Id.optional(),
 });

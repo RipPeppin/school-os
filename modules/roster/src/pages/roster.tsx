@@ -11,8 +11,8 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import { UsersIcon } from "lucide-react";
-import { useMemo } from "react";
-import type { LegacyPerson as Person } from "@school-os/contract";
+import { useTranslation } from "react-i18next";
+import type { Person } from "@school-os/contract";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import {
   DataTable,
@@ -26,7 +26,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@school-os/ui/components/empty";
-import { Skeleton } from "@school-os/ui/components/skeleton";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { PageSection } from "@school-os/ui/components/page";
+import { initials } from "@school-os/ui/lib/format";
+
 import { useRoster } from "../hooks.ts";
 
 const features = tableFeatures({
@@ -41,17 +44,22 @@ const features = tableFeatures({
 
 const col = createColumnHelper<typeof features, Person>();
 
+/** A column title in the current language; columns are defined once, outside render. */
+function Title({ k }: { k: "familyName" | "givenName" }) {
+  const { t } = useTranslation();
+  return t(`classes.people.${k}`);
+}
+
 const columns = col.columns([
   col.accessor("familyName", {
     sortFn: "alphanumeric",
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Family name" />,
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title={<Title k="familyName" />} />
+    ),
     cell: ({ row }) => (
       <span className="flex items-center gap-3">
         <Avatar aria-hidden="true">
-          <AvatarFallback>
-            {row.original.givenName[0]}
-            {row.original.familyName[0]}
-          </AvatarFallback>
+          <AvatarFallback>{initials(row.original)}</AvatarFallback>
         </Avatar>
         {row.original.familyName}
       </span>
@@ -59,60 +67,42 @@ const columns = col.columns([
   }),
   col.accessor("givenName", {
     sortFn: "alphanumeric",
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Given name" />,
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title={<Title k="givenName" />} />
+    ),
   }),
 ]);
 
-export function RosterPage({ classId }: { classId: string }) {
-  const roster = useRoster(classId);
-
+/** The class's People tab: its students, sortable and filterable by name. */
+export function RosterPage({ sectionId }: { sectionId: string }) {
+  const { t } = useTranslation();
+  const roster = useRoster(sectionId);
   return (
-    <section aria-labelledby="roster" className="flex flex-col gap-4">
-      {roster.isPending ? (
-        <div aria-busy="true" aria-label="Loading roster" className="flex flex-col gap-2">
-          <Skeleton className="h-8 w-48" />
-          {[1, 2, 3, 4, 5].map((n) => (
-            <Skeleton key={n} className="h-10" />
-          ))}
-        </div>
-      ) : roster.isError ? (
-        <>
-          <h1 id="roster" className="text-2xl font-semibold">
-            Class not found
-          </h1>
-          <p role="alert">This class doesn't exist, or you don't teach it.</p>
-        </>
+    <PageSection title={t("classes.tabs.people")}>
+      {!roster.data ? (
+        <ListSkeleton rows={5} />
+      ) : roster.data.length === 0 ? (
+        <Empty className="rounded-xl border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <UsersIcon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>{t("classes.people.empty")}</EmptyTitle>
+            <EmptyDescription>{t("classes.people.emptyDetail")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
-        <>
-          <h1 id="roster" className="text-2xl font-semibold">
-            People
-          </h1>
-          {roster.data.students.length === 0 ? (
-            <Empty className="rounded-xl border border-dashed">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <UsersIcon aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>No students yet</EmptyTitle>
-                <EmptyDescription>
-                  Students appear here once the school office enrols them in this class.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <People students={roster.data.students} />
-          )}
-        </>
+        <People students={roster.data} />
       )}
-    </section>
+    </PageSection>
   );
 }
 
-function People({ students }: { students: { person: Person }[] }) {
-  const people = useMemo(() => students.map((s) => s.person), [students]);
+function People({ students }: { students: Person[] }) {
+  const { t } = useTranslation();
   const table = useTable({
     columns,
-    data: people,
+    data: students,
     features,
     getRowId: (p) => p.id,
     globalFilterFn: "includesString",
@@ -122,19 +112,19 @@ function People({ students }: { students: { person: Person }[] }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <DataTableSearch placeholder="Filter by name" table={table} />
+        <DataTableSearch placeholder={t("classes.people.filter")} table={table} />
         <table.Subscribe selector={() => table.getFilteredRowModel().rows.length}>
           {(shown) => (
             <p aria-live="polite" className="text-sm text-muted-foreground">
-              {shown === people.length
-                ? `${people.length} students`
-                : `${shown} of ${people.length} students`}
+              {shown === students.length
+                ? t("classes.people.count", { count: students.length })
+                : t("classes.people.shown", { shown, total: students.length })}
             </p>
           )}
         </table.Subscribe>
       </div>
       <div className="rounded-xl border bg-card">
-        <DataTable emptyMessage="No students match that name." table={table} />
+        <DataTable emptyMessage={t("classes.people.noMatch")} table={table} />
       </div>
     </div>
   );

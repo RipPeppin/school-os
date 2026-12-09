@@ -16,7 +16,7 @@ import {
 } from "@school-os/ui/lib/format";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
-import { ListSkeleton } from "../widgets/list-skeleton.tsx";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { useAbsencesToday, useAnnouncements, useEvents, useMe } from "../hooks.ts";
 
 /**

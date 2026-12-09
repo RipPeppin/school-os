@@ -9,7 +9,7 @@ import { AttendanceSummary } from "../widgets/attendance-summary.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { Attention, type AttentionItem } from "../widgets/attention.tsx";
 import { ChildSwitcher } from "../widgets/child-switcher.tsx";
-import { ListSkeleton } from "../widgets/list-skeleton.tsx";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { GradeList } from "../widgets/grade-list.tsx";
 import { addDays, firstName, greetingKey, longDate } from "@school-os/ui/lib/format";
 import {
@@ -118,8 +118,11 @@ function ChildOverview({ child }: { child: Person }) {
       id: "missing",
       tone: "warning",
       title: t("home.parent.missingWork", { name, count: missing }),
-      // shortcut: no "See grades" button until the grades screen arrives (PR 3).
       detail: t("home.parent.missingWorkDetail"),
+      action: {
+        label: t("home.parent.seeGrades"),
+        link: { to: "/grades", search: { student: child.id } },
+      },
     });
   }
 

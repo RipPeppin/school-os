@@ -21,9 +21,6 @@ import type {
   BoardCard,
   BoardColumn,
   CardLabel,
-  Class,
-  ClassColor,
-  Enrolment,
   LegacyPerson as Person,
   LegacySchool as School,
   Person as SchoolPerson,
@@ -36,15 +33,11 @@ export type FakeSchool = {
   school: School;
   teacher: Person;
   people: Person[];
-  classes: Class[];
-  enrolments: Enrolment[];
   boards: Board[];
   columns: BoardColumn[];
   cards: BoardCard[];
 };
 
-const SUBJECTS = ["Maths", "English", "Science", "History", "Arabic", "Quran", "Art"];
-const COLORS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
 const COLUMN_NAMES = ["To do", "Doing", "Waiting", "Done"];
 // Staff work only (issue #31): no student names or details on cards.
 const BOARDS: { name: string; cards: [title: string, labels: CardLabel[]][] }[] = [
@@ -109,44 +102,10 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
     givenName: "Sara",
     familyName: "Mansour",
   };
-  const students = Array.from({ length: 60 }, () => person("student"));
-  const classes: Class[] = SUBJECTS.slice(0, 4).map((subject, i) => ({
-    id: `cls_${i + 1}`,
-    schoolId,
-    name: `${subject} ${faker.number.int({ min: 6, max: 9 })}${faker.string.alpha({ casing: "upper" })}`,
-    subject,
-    room: `Room ${faker.number.int({ min: 1, max: 40 })}`,
-    period: `Period ${i + 1}`,
-    color: COLORS[i % COLORS.length] ?? "blue",
-  }));
-
   // A school day at a given hour, `days` from today.
   const at = (days: number, hour: number) =>
     new Date(today.getTime() + days * 86_400_000 + hour * 3_600_000).toISOString();
 
-  let n = 0;
-  const enrolment = (classId: string, personId: string, role: Enrolment["role"]): Enrolment => ({
-    id: `enr_${++n}`,
-    schoolId,
-    classId,
-    personId,
-    role,
-  });
-
-  const enrolments = classes.flatMap((c) => [
-    enrolment(c.id, teacher.id, "teacher"),
-    ...faker.helpers
-      .arrayElements(students, { min: 12, max: 28 })
-      .map((s) => enrolment(c.id, s.id, "student")),
-  ]);
-
-  const coTeachers = Array.from({ length: 2 }, () => person("staff"));
-  for (const [i, c] of classes.entries())
-    enrolments.push(
-      enrolment(c.id, coTeachers[i % coTeachers.length]?.id ?? teacher.id, "teacher"),
-    );
-
-  // Generated last, so adding boards did not change the classes and rosters above.
   const staff = [teacher, ...Array.from({ length: 7 }, () => person("staff"))];
   const boards: Board[] = [];
   const columns: BoardColumn[] = [];
@@ -185,9 +144,7 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
   return {
     school,
     teacher,
-    people: [...staff, ...students, ...coTeachers],
-    classes,
-    enrolments,
+    people: staff,
     boards,
     columns,
     cards,
@@ -253,13 +210,28 @@ export function createFakeRouter(
     if (!ok) throw new ORPCError("FORBIDDEN");
     return viewing;
   };
-  const sectionFor = (context: FakeContext, sectionId: string) => {
+  /** A class the viewer teaches, or any class for the principal; the office may read but not grade (#26). */
+  const sectionFor = (
+    context: FakeContext,
+    sectionId: string,
+    action: "read" | "grade" = "read",
+  ) => {
     const viewing = viewer(context);
     const section = db.sections.find((s) => s.id === sectionId);
     if (!section) throw new ORPCError("NOT_FOUND");
-    if (!teachesSection(section, viewing.id) && !isAdmin(viewing, "office"))
-      throw new ORPCError("FORBIDDEN");
+    const admin = action === "grade" ? isAdmin(viewing) : isAdmin(viewing, "office");
+    if (!teachesSection(section, viewing.id) && !admin) throw new ORPCError("FORBIDDEN");
     return section;
+  };
+  /** Categories, work and results of one class. */
+  const bookOf = (section: Section) => {
+    const categories = db.categories.filter((c) => c.sectionId === section.id);
+    const lineItems = db.lineItems
+      .filter((li) => li.sectionId === section.id)
+      .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    const itemIds = new Set(lineItems.map((li) => li.id));
+    const results = db.results.filter((r) => itemIds.has(r.lineItemId));
+    return { categories, lineItems, results };
   };
   /** Students and sections an announcement or event can reach for this viewer. */
   const reach = (context: FakeContext, studentId?: string) => {
@@ -315,12 +287,6 @@ export function createFakeRouter(
     };
   };
 
-  const byId = new Map(data.people.map((p) => [p.id, p]));
-  const teaches = (classId: string) =>
-    data.enrolments.some(
-      (e) => e.classId === classId && e.personId === data.teacher.id && e.role === "teacher",
-    );
-
   return os.router({
     core: {
       me: os.core.me.handler(({ context }) => {
@@ -347,11 +313,17 @@ export function createFakeRouter(
           assertCanSeeStudent(context, studentId);
           return db.sections.filter((s) => s.studentIds.includes(studentId));
         }
-        if (viewing.role === "admin") return db.sections;
+        // Billing sees no class lists (docs/privacy.md).
+        if (isAdmin(viewing, "office")) return db.sections;
         return db.sections.filter(
           (s) => teachesSection(s, viewing.id) || s.studentIds.includes(viewing.id),
         );
       }),
+      roster: os.core.roster.handler(({ context, input }) =>
+        sectionFor(context, input.sectionId)
+          .studentIds.map(personById)
+          .sort((a, b) => a.familyName.localeCompare(b.familyName)),
+      ),
     },
     gradebook: {
       studentGrades: os.gradebook.studentGrades.handler(({ context, input }) => {
@@ -383,6 +355,118 @@ export function createFakeRouter(
               recent,
             };
           });
+      }),
+      section: os.gradebook.section.handler(({ context, input }) => {
+        const section = sectionFor(context, input.sectionId);
+        const { categories, lineItems, results } = bookOf(section);
+        const students = section.studentIds
+          .map(personById)
+          .sort((a, b) => a.familyName.localeCompare(b.familyName));
+        const averages = Object.fromEntries(
+          students.map((s) => [
+            s.id,
+            weightedPercent(
+              categories,
+              lineItems,
+              results.filter((r) => r.studentId === s.id),
+            ),
+          ]),
+        );
+        return { section, categories, lineItems, students, results, averages };
+      }),
+      setResult: os.gradebook.setResult.handler(({ context, input }) => {
+        const item = db.lineItems.find((li) => li.id === input.lineItemId);
+        if (!item) throw new ORPCError("NOT_FOUND");
+        const section = sectionFor(context, item.sectionId, "grade");
+        if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+        const now = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
+        let result = db.results.find(
+          (r) => r.lineItemId === item.id && r.studentId === input.studentId,
+        );
+        if (!result) {
+          result = {
+            id: `${item.id}-${input.studentId}`,
+            schoolId: db.school.id,
+            lineItemId: item.id,
+            studentId: input.studentId,
+            status: "notSubmitted",
+            score: null,
+            submittedAt: null,
+            gradedAt: null,
+          };
+          db.results.push(result);
+        }
+        result.score = input.score;
+        result.status = input.status ?? (input.score === null ? result.status : "graded");
+        result.gradedAt = input.score === null ? result.gradedAt : now;
+        return result;
+      }),
+      trend: os.gradebook.trend.handler(({ context, input }) => {
+        assertCanSeeStudent(context, input.studentId);
+        return db.sections
+          .filter((s) => s.studentIds.includes(input.studentId))
+          .map((section) => {
+            const { categories, lineItems, results } = bookOf(section);
+            const own = results.filter((r) => r.studentId === input.studentId);
+            // Missing work counts from its due date; graded work from when it was graded.
+            const dateOf = (r: (typeof own)[number]) =>
+              r.status === "missing"
+                ? lineItems.find((li) => li.id === r.lineItemId)!.dueAt.slice(0, 10)
+                : r.gradedAt?.slice(0, 10);
+            const dates = [
+              ...new Set(own.map(dateOf).filter((d): d is string => Boolean(d))),
+            ].sort();
+            const points = dates.flatMap((date) => {
+              const p = weightedPercent(
+                categories,
+                lineItems,
+                own.filter((r) => (dateOf(r) ?? "9999") <= date),
+              );
+              return p === null ? [] : [{ date, percent: p }];
+            });
+            return { sectionId: section.id, points };
+          });
+      }),
+      glance: os.gradebook.glance.handler(({ context, input }) => {
+        const section = sectionFor(context, input.sectionId);
+        const { categories, lineItems, results } = bookOf(section);
+        const perStudent = section.studentIds.map((id) => {
+          const own = results.filter((r) => r.studentId === id);
+          return {
+            student: personById(id),
+            percent: weightedPercent(categories, lineItems, own),
+            missing: own.filter((r) => r.status === "missing").length,
+          };
+        });
+        const distribution = db.school.scoreScale.map(({ label }) => ({
+          letter: label,
+          count: perStudent.filter((s) => letterFor(s.percent, db.school.scoreScale) === label)
+            .length,
+        }));
+        const struggling = perStudent
+          .filter((s) => (s.percent !== null && s.percent < 75) || s.missing >= 2)
+          .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100));
+        const hardest = lineItems
+          .flatMap((lineItem) => {
+            const scored = results.filter((r) => r.lineItemId === lineItem.id && r.score !== null);
+            if (scored.length === 0) return [];
+            const total = scored.reduce((n, r) => n + r.score!, 0);
+            return [
+              { lineItem, averagePercent: (total / scored.length / lineItem.pointsPossible) * 100 },
+            ];
+          })
+          .sort((a, b) => a.averagePercent - b.averagePercent)
+          .slice(0, 3)
+          .map((x) => ({ ...x, averagePercent: Math.round(x.averagePercent) }));
+        const missingByItem = lineItems
+          .map((lineItem) => ({
+            lineItem,
+            missing: results.filter((r) => r.lineItemId === lineItem.id && r.status === "missing")
+              .length,
+          }))
+          .filter((x) => x.missing > 0)
+          .sort((a, b) => b.missing - a.missing);
+        return { section, distribution, struggling, hardest, missingByItem };
       }),
     },
     assignments: {
@@ -463,6 +547,25 @@ export function createFakeRouter(
             status: taken.find((a) => a.studentId === id)?.status ?? null,
           })),
         };
+      }),
+      take: os.attendance.take.handler(({ context, input }) => {
+        const section = sectionFor(context, input.sectionId);
+        for (const entry of input.entries) {
+          if (!section.studentIds.includes(entry.studentId)) throw new ORPCError("FORBIDDEN");
+        }
+        for (const entry of input.entries) {
+          const id = `att-${entry.studentId}-${section.id}-${db.today}`;
+          db.attendance = db.attendance.filter((a) => a.id !== id);
+          db.attendance.push({
+            id,
+            schoolId: db.school.id,
+            studentId: entry.studentId,
+            date: db.today,
+            sectionId: section.id,
+            status: entry.status,
+          });
+        }
+        return { saved: input.entries.length };
       }),
       absencesToday: os.attendance.absencesToday.handler(({ context }) => {
         if (!isAdmin(viewer(context), "office")) throw new ORPCError("FORBIDDEN");
@@ -590,22 +693,6 @@ export function createFakeRouter(
           return { ...moveCard(data.cards, card, column.id, input.position) };
         }),
       },
-    },
-    classes: {
-      mine: os.classes.mine.handler(() => data.classes.filter((c) => teaches(c.id))),
-      roster: os.classes.roster.handler(({ input }) => {
-        const cls = data.classes.find((c) => c.id === input.classId);
-        // Same answer for "missing" and "not yours", so ids can't be probed.
-        if (!cls || !teaches(cls.id)) throw new ORPCError("NOT_FOUND");
-        const students = data.enrolments
-          .filter((e) => e.classId === cls.id && e.role === "student")
-          .flatMap((e) => {
-            const p = byId.get(e.personId);
-            return p ? [{ enrolment: e, person: p }] : [];
-          })
-          .sort((a, b) => a.person.familyName.localeCompare(b.person.familyName));
-        return { class: cls, students };
-      }),
     },
     calendar: {
       events: os.calendar.events.handler(({ context, input }) =>

@@ -1,0 +1,25 @@
+{
+  "name": "@school-os/module-gradebook",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@school-os/contract": "workspace:*",
+    "@school-os/module-home": "workspace:*",
+    "@school-os/ui": "workspace:*",
+    "@tanstack/charts": "^1.5.0",
+    "lucide-react": "^1.89.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-router": "^1.171.0",
+    "react": "^19.3.1",
+    "react-i18next": "^18.0.3"
+  }
+}
