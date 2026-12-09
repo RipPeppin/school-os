@@ -65,11 +65,11 @@ Also in the pilot: emergency text alerts to every parent; the privacy rules (who
 |---|---|---|---|
 | 5 | `timetable`, `islamic-calendar` | One master timetable with teacher, room and class views made from it; cover list; Hijri dates on the school calendar; prayer times and the Ramadan timetable | About 45 Word schedules that disagree |
 | 6 | `hifdh` | Session record with ayah ranges and mistake counts; same-day view for parents; class progress | Hifdh progress hard for parents to see |
-| 7 | `report-cards` | Report cards from the gradebook; quarterly progress reports for scholarship students; honour roll | Each term's report cards and honour roll compiled by hand |
+| 7 | `report-cards` | Report cards from the gradebook, which also serve as the scholarship quarterly progress report; honour roll | Each term's report cards and honour roll compiled by hand |
 | — | `arabic` | Right-to-left writing in the editor; Arabic on printed report cards | Arabic and Qur'an teachers need right-to-left text |
 | — | `google-workspace` | Directory sync; a Drive copy for each student | Accounts made by hand; work stuck in Classroom |
 
-Also in beta: the `staff-records` module (contracts, certifications and background checks with expiry reminders), the help site and help from each screen, the translate button, the test and homework load warning, contributor docs and runbooks, custom roles, notification settings, the new school year rollover, OneRoster export, and the system health screen.
+Also in beta: the `staff-records` module (contracts, certifications and background checks with expiry reminders), the help site and help from each screen, the translate button, the test and homework load warning, contributor docs and runbooks, custom roles, notification settings, the new school year rollover, OneRoster export, the system health screen, the progress charts ("How am I doing" for students and parents, "Class at a glance" for teachers), and the permanent student record rules.
 
 **Done means:**
 
@@ -87,7 +87,7 @@ Also in beta: the `staff-records` module (contracts, certifications and backgrou
 
 | Order | Module | Headline features | Pain it removes |
 |---|---|---|---|
-| 7 | `report-cards` (rest) | Transcripts with credits and GPA; certificates | High school transcripts made by hand |
+| 7 | `report-cards` (rest) | Transcripts with credits and three GPAs; Bright Futures checklist; service hours log; test scores (scholarship test, SAT, ACT, CLT, PERT); certificates | High school transcripts and Bright Futures tracking done by hand |
 | 8 | `billing` | Fee schedule; family accounts; payment plans; online payment; scholarship portion; discounts, deposits, refunds and late fees; aftercare and summer billing; receipts and year-end statements; donations on the family record; money report; export to accounting software | Chasing payments; checking scholarship payments by hand; money tracked in several places |
 | 9 | `admissions` | Online application; review queue; accepting a student creates the records; re-enrolment | Application data retyped after acceptance |
 | 10 | `behaviour`, `health`, `documents`, `state-reports` | Incident log with parent notice; health records; one document library and online forms; Florida and scholarship report numbers | About 12 copies of the incident form; paper health records; state reports built by hand |
@@ -95,7 +95,7 @@ Also in beta: the `staff-records` module (contracts, certifications and backgrou
 | — | `quizzes` | Auto-graded quizzes that send scores to the gradebook | Quizzes in Google Forms outside the gradebook |
 | — | `reports` | A school dashboard | Numbers gathered by hand |
 
-Also in 1.0: agent-ready actions and the in-app helper (with the agent safety rules), e-signature permission slips, the public API and webhooks, late and missing rules, rubrics, conference booking, and parent updates to their own details.
+Also in 1.0: agent-ready actions through an MCP server, "ask about my class", bulk changes and reports by agent, the school agent policy and the in-app helper (with the agent safety rules); AI drafting help under the same rules; LTI 1.3 for one tool the school already uses; e-signature permission slips, the public API and webhooks, late and missing rules, rubrics with "strengths and weak spots", conference booking, and parent updates to their own details.
 
 **Done means:**
 
@@ -111,7 +111,7 @@ Also in 1.0: agent-ready actions and the in-app helper (with the agent safety ru
 
 **What is in it:**
 
-- **Learning tools:** LTI 1.3 for outside tools, course and quiz import and export, question banks, discussions, standards-based grading, group assignments.
+- **Learning tools:** more LTI 1.3 tools, course and quiz import and export, question banks, discussions, standards-based grading, group assignments.
 - **Google and Microsoft:** Google Classroom sync, Google Calendar push, the `microsoft-365` module, other sign-in providers.
 - **Messages:** the `sms-whatsapp` module for ordinary texts and WhatsApp, and the `zulip` module for staff chat.
 - **Attendance:** pickup and early dismissal notices, if the school wants them.
@@ -119,7 +119,6 @@ Also in 1.0: agent-ready actions and the in-app helper (with the agent safety ru
 - **School-specific:** Hifdh page markup.
 - **Office:** custom reports, class analytics, visit booking, vaccination and medication logs, positive behaviour notes.
 - **Smaller modules:** `volunteers`, `library`, `cafeteria`.
-- **AI:** lesson plan drafting, after the AI privacy decision on the map.
 - **Hosting:** a live OneRoster API and a store-installed phone app, if parents need one.
 
 **Done means:** each feature here gets its own done line when a school asks for it and it moves into a release.
