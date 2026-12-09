@@ -1,5 +1,6 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import type {
+  Alert,
   Announcement,
   AttendanceRecord,
   AuditEntry,
@@ -13,6 +14,8 @@ import type {
   School,
   Section,
   Thread,
+  WebhookDelivery,
+  WebhookEndpoint,
 } from "@school-os/contract";
 
 import { boys, familyNames, fathers, girls, mothers } from "./names.ts";
@@ -670,6 +673,9 @@ export function generateDataset(seed = 20261209): Dataset {
     events,
     projects: staffProjects,
     auditLog: [],
+    alerts: [],
+    webhookEndpoints: [],
+    webhookDeliveries: [],
     today: TODAY,
   };
 }
@@ -690,6 +696,9 @@ export type Dataset = {
   projects: Project[];
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
+  alerts: Alert[];
+  webhookEndpoints: WebhookEndpoint[];
+  webhookDeliveries: WebhookDelivery[];
   /** The day the fake school is "on". Screens treat it as today. */
   today: string;
 };

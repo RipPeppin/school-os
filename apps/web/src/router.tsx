@@ -1,6 +1,15 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+import {
+  EmergencyAlertsPage,
+  ExportsPage,
+  ImportPage,
+  PermissionsPage,
+  WebhooksPage,
+} from "@school-os/module-admin";
 import { CalendarPage } from "@school-os/module-calendar";
 import { HomePage } from "@school-os/module-home";
+import { AlertTemplate } from "@school-os/contract";
+
 import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
 import { AttendancePage } from "@school-os/module-attendance";
@@ -13,7 +22,6 @@ import {
   RosterPage,
 } from "@school-os/module-roster";
 import type { ReactNode } from "react";
-import { Placeholder } from "./placeholder.tsx";
 import { Shell } from "./shell.tsx";
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -81,10 +89,40 @@ const projectsRoute = createRoute({
   component: ProjectsPage,
 });
 
-const helpRoute = createRoute({
+const importRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/help",
-  component: () => <Placeholder page="help" />,
+  path: "/import",
+  component: ImportPage,
+});
+
+const exportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/exports",
+  component: ExportsPage,
+});
+
+const permissionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/permissions",
+  component: PermissionsPage,
+});
+
+const webhooksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/webhooks",
+  component: WebhooksPage,
+});
+
+const alertsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/alerts",
+  // ?template= opens the alert on that template, for example "All clear" from Home.
+  validateSearch: (search: Record<string, unknown>): { template?: AlertTemplate | undefined } => ({
+    template: AlertTemplate.safeParse(search.template).data,
+  }),
+  component: function Alerts() {
+    return <EmergencyAlertsPage template={alertsRoute.useSearch().template} />;
+  },
 });
 
 // Every page inside a class shares the breadcrumb, heading and tabs. Each tab comes from its module.
@@ -123,8 +161,12 @@ export const router = createRouter({
     calendarRoute,
     inboxRoute,
     projectsRoute,
-    helpRoute,
     gradesRoute,
+    importRoute,
+    exportsRoute,
+    permissionsRoute,
+    webhooksRoute,
+    alertsRoute,
     classRoute.addChildren([
       classTab("/", GlancePage),
       classTab("/announcements", AnnouncementsPage),

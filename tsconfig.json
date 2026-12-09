@@ -21,5 +21,11 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["apps/*/src", "apps/*/*.ts", "packages/*/src", "packages/*/scripts", "modules/*/src"]
+  "include": [
+    "apps/web/src",
+    "apps/web/*.ts",
+    "packages/*/src",
+    "packages/*/scripts",
+    "modules/*/src"
+  ]
 }

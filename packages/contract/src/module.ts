@@ -21,7 +21,8 @@ export type ModuleManifest = {
   name: string;
   /** Roles that see this module. Nobody else loads it. */
   roles: readonly Role[];
-  pages: ReadonlyArray<{ path: string; title: string }>;
+  /** Screens; `helpSlug` names the help page for one reached from inside the module, not the menu. */
+  pages: ReadonlyArray<{ path: string; title: string; helpSlug?: string }>;
   /** Menu entries, in menu order within the module. */
   nav?: readonly ModuleNavItem[];
   permissions: readonly string[];

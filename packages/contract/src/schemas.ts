@@ -236,3 +236,84 @@ export type Thread = z.infer<typeof Thread>;
 export type Audience = z.infer<typeof Audience>;
 export type Announcement = z.infer<typeof Announcement>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
+
+export const AlertTemplate = z.enum([
+  "closure",
+  "lockdown",
+  "weather",
+  "earlyDismissal",
+  "allClear",
+  "custom",
+]);
+
+/** An emergency text to every family, and what happened to it (#23). */
+export const Alert = SchoolScoped.extend({
+  senderId: Id,
+  template: AlertTemplate,
+  message: z.string(),
+  sentAt: IsoDateTime,
+  /** A test goes only to the sender's own phone. */
+  test: z.boolean(),
+  segments: z.number().int(),
+  report: z.object({
+    sent: z.number().int(),
+    delivered: z.number().int(),
+    failed: z.number().int(),
+    optedOut: z.number().int(),
+    noMobile: z.number().int(),
+    /** Families none of whose phones got the text, so the office can call them. */
+    notReached: z.array(
+      z.object({
+        familyId: Id,
+        name: z.string(),
+        reason: z.enum(["failed", "optedOut", "noMobile"]),
+      }),
+    ),
+  }),
+});
+
+/** Events other systems can subscribe to (#34). Each is listed in the OpenAPI file's `webhooks`. */
+export const WebhookEventType = z.enum([
+  "student.enrolled",
+  "attendance.recorded",
+  "announcement.published",
+  "alert.sent",
+]);
+
+/** What every webhook body looks like: the event, when, and the record's ids. Never names or grades. */
+export const WebhookEvent = z.object({
+  type: WebhookEventType,
+  timestamp: IsoDateTime,
+  data: z.record(z.string(), z.string()),
+});
+
+/** Where the school sends events (#34). The secret is shown once, when it is created. */
+export const WebhookEndpoint = SchoolScoped.extend({
+  url: z.string(),
+  events: z.array(WebhookEventType).min(1),
+  paused: z.boolean(),
+  /** Allowed to reach an address on the school's own network. */
+  allowPrivate: z.boolean(),
+  /** The last 4 characters, so the admin can tell secrets apart. */
+  secretEnd: z.string(),
+  createdAt: IsoDateTime,
+});
+
+export const WebhookDelivery = SchoolScoped.extend({
+  endpointId: Id,
+  event: WebhookEventType,
+  at: IsoDateTime,
+  test: z.boolean(),
+  status: z.enum(["delivered", "failed"]),
+  /** The receiver's HTTP status, or null when it couldn't be reached. */
+  responseCode: z.number().nullable(),
+  /** The signed headers that were sent, for checking a receiver. */
+  headers: z.record(z.string(), z.string()),
+  body: z.string(),
+});
+
+export type AlertTemplate = z.infer<typeof AlertTemplate>;
+export type Alert = z.infer<typeof Alert>;
+export type WebhookEventType = z.infer<typeof WebhookEventType>;
+export type WebhookEndpoint = z.infer<typeof WebhookEndpoint>;
+export type WebhookDelivery = z.infer<typeof WebhookDelivery>;

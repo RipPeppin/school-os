@@ -2,23 +2,29 @@ import { oc } from "@orpc/contract";
 import type { ContractRouterClient } from "@orpc/contract";
 import * as z from "zod";
 import {
+  AdminPermission,
+  Alert,
+  AlertTemplate,
   Announcement,
   AttendanceRecord,
   AttendanceStatus,
+  AuditEntry,
   CalendarEvent,
   Category,
-  ResultStatus,
   Language,
   LineItem,
   Person,
-  Result,
-  School,
-  Section,
-  Thread,
-  AuditEntry,
   Project,
   ProjectLabel,
   ProjectStage,
+  Result,
+  ResultStatus,
+  School,
+  Section,
+  Thread,
+  WebhookDelivery,
+  WebhookEndpoint,
+  WebhookEventType,
 } from "./schemas.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
@@ -96,6 +102,51 @@ export type RecipientClass = z.infer<typeof RecipientClass>;
 const ByStudent = z.object({ studentId: id });
 const BySection = z.object({ sectionId: id });
 
+const ImportInput = z.object({ csv: z.string().max(2_000_000) });
+const Contact = z.string().optional();
+export const ImportPreview = z.object({
+  rows: z.array(
+    z.object({
+      line: z.number(),
+      student: z.object({ givenName: z.string(), familyName: z.string(), gradeLevel: z.number() }),
+      guardian: z.object({
+        givenName: z.string(),
+        familyName: z.string(),
+        email: Contact,
+        phone: Contact,
+      }),
+    }),
+  ),
+  problems: z.array(
+    z.object({
+      line: z.number(),
+      level: z.enum(["error", "warning"]),
+      code: z.string(),
+      detail: z.string().optional(),
+    }),
+  ),
+  families: z.array(
+    z.object({ key: z.string(), rowLines: z.array(z.number()), matchedBy: z.array(z.string()) }),
+  ),
+  uncertain: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(["sameSurnameNoContact", "sharedPhoneDifferentSurnames", "possibleDuplicate"]),
+      lines: z.array(z.number()),
+      familyKeys: z.array(z.string()),
+      detail: z.string(),
+    }),
+  ),
+});
+export const ImportReport = z.object({
+  studentsAdded: z.number(),
+  guardiansAdded: z.number(),
+  familiesAdded: z.number(),
+  rowsSkipped: z.array(z.number()),
+});
+export type ImportPreview = z.infer<typeof ImportPreview>;
+export type ImportReport = z.infer<typeof ImportReport>;
+
 export const contract = {
   core: {
     me: oc
@@ -129,6 +180,25 @@ export const contract = {
       })
       .input(z.object({ language: Language }))
       .output(z.object({ ok: z.boolean() })),
+    permissions: oc
+      .route({
+        method: "GET",
+        path: "/admin/permissions",
+        summary:
+          "Admin staff with their permission sets, and the change log newest first. Principal only",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(z.object({ admins: z.array(Person), log: z.array(AuditEntry) })),
+    setPermissions: oc
+      .route({
+        method: "PUT",
+        path: "/admin/permissions/{personId}",
+        summary:
+          "Grant or remove admin permission sets. Principal only; logged; the last principal can't be removed (#26)",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(z.object({ personId: id, permissions: z.array(AdminPermission) }))
+      .output(Person),
     sections: oc
       .route({
         method: "GET",
@@ -506,6 +576,141 @@ export const contract = {
       )
       .output(ThreadWithPeople),
   },
+  webhooks: {
+    list: oc
+      .route({
+        method: "GET",
+        path: "/webhooks",
+        summary: "Endpoints, and deliveries newest first",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(
+        z.object({ endpoints: z.array(WebhookEndpoint), deliveries: z.array(WebhookDelivery) }),
+      ),
+    create: oc
+      .route({
+        method: "POST",
+        path: "/webhooks",
+        summary:
+          "Add an endpoint. Refuses an address on the school's own network unless allowPrivate is set",
+      })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
+      .input(
+        z.object({
+          url: z.url({ protocol: /^https?$/ }),
+          events: z.array(WebhookEventType).min(1),
+          allowPrivate: z.boolean().default(false),
+        }),
+      )
+      .output(z.object({ endpoint: WebhookEndpoint, secret: z.string() })),
+    setPaused: oc
+      .route({ method: "PATCH", path: "/webhooks/{id}", summary: "Pause or resume an endpoint" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ id, paused: z.boolean() }))
+      .output(WebhookEndpoint),
+    delete: oc
+      .route({ method: "DELETE", path: "/webhooks/{id}", summary: "Remove an endpoint" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ id }))
+      .output(z.object({ ok: z.boolean() })),
+    test: oc
+      .route({
+        method: "POST",
+        path: "/webhooks/{id}/test",
+        summary: "Send a signed test event now",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ id }))
+      .output(WebhookDelivery),
+    resend: oc
+      .route({
+        method: "POST",
+        path: "/webhook-deliveries/{deliveryId}/resend",
+        summary: "Send a logged delivery again, with a fresh timestamp and signature",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ deliveryId: id }))
+      .output(WebhookDelivery),
+  },
+  /** Emergency texts to every family (#23). Principal only. */
+  alerts: {
+    audience: oc
+      .route({
+        method: "GET",
+        path: "/alerts/audience",
+        summary: "Who an alert would reach right now",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(
+        z.object({
+          families: z.number().int(),
+          phones: z.number().int(),
+          noMobile: z.number().int(),
+          optedOut: z.number().int(),
+        }),
+      ),
+    send: oc
+      .route({
+        method: "POST",
+        path: "/alerts",
+        summary:
+          "Text every family (or only the sender, for a test) and post an urgent announcement",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(
+        z.object({
+          template: AlertTemplate,
+          message: z.string().trim().min(1).max(1000),
+          test: z.boolean(),
+        }),
+      )
+      .output(Alert),
+    latest: oc
+      .route({
+        method: "GET",
+        path: "/alerts/latest",
+        summary: "The most recent real alert, so the principal is reminded to send All clear",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(Alert.nullable()),
+  },
+  exports: {
+    oneRoster: oc
+      .route({
+        method: "POST",
+        path: "/exports/oneroster",
+        summary:
+          "A bulk OneRoster 1.2 CSV export (file name to contents). Principal only; it sends data outside the school",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(z.object({ email: z.boolean(), parents: z.boolean() }))
+      .output(z.record(z.string(), z.string())),
+  },
+  imports: {
+    preview: oc
+      .route({
+        method: "POST",
+        path: "/imports/preview",
+        summary: "Read a students-and-families CSV and propose families. Changes nothing",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(ImportInput)
+      .output(ImportPreview),
+    commit: oc
+      .route({
+        method: "POST",
+        path: "/imports",
+        summary:
+          "Add the students and families. Refuses while any uncertain case has no decision. Sends no messages",
+      })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
+      .input(
+        ImportInput.extend({
+          decisions: z.record(z.string(), z.enum(["join", "separate", "skip", "add"])),
+        }),
+      )
+      .output(ImportReport),
+  },
 };
 
 export type Contract = typeof contract;
@@ -514,3 +719,4 @@ export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./projects.ts";
+export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";

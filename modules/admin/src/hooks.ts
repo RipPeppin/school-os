@@ -1,0 +1,98 @@
+// The only file in this module that talks to the API (ADR 0002).
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useApi } from "@school-os/contract/react";
+
+/** Who is signed in. The shell has already loaded it, so this never waits. */
+export function useMe() {
+  const api = useApi();
+  return useSuspenseQuery(api.core.me.queryOptions()).data;
+}
+
+export function usePermissions() {
+  const api = useApi();
+  return useQuery(api.core.permissions.queryOptions());
+}
+
+/** Refreshes core too, so a change to the viewer's own permissions updates the menu. */
+export function useSetPermissions() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setPermissions.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
+export function useWebhooks() {
+  const api = useApi();
+  return useQuery(api.webhooks.list.queryOptions());
+}
+
+function useWebhookRefresh() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return { onSuccess: () => queryClient.invalidateQueries({ queryKey: api.webhooks.key() }) };
+}
+
+export function useCreateWebhook() {
+  const api = useApi();
+  return useMutation(api.webhooks.create.mutationOptions(useWebhookRefresh()));
+}
+
+export function usePauseWebhook() {
+  const api = useApi();
+  return useMutation(api.webhooks.setPaused.mutationOptions(useWebhookRefresh()));
+}
+
+export function useDeleteWebhook() {
+  const api = useApi();
+  return useMutation(api.webhooks.delete.mutationOptions(useWebhookRefresh()));
+}
+
+export function useTestWebhook() {
+  const api = useApi();
+  return useMutation(api.webhooks.test.mutationOptions(useWebhookRefresh()));
+}
+
+export function useResendWebhook() {
+  const api = useApi();
+  return useMutation(api.webhooks.resend.mutationOptions(useWebhookRefresh()));
+}
+
+/** Reads an import file and proposes families. Changes nothing, so it is safe to repeat. */
+export function useImportPreview() {
+  const api = useApi();
+  return useMutation(api.imports.preview.mutationOptions());
+}
+
+/** Adds the imported students and families, then refreshes every screen. */
+export function useImportCommit() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.imports.commit.mutationOptions({ onSuccess: () => queryClient.invalidateQueries() }),
+  );
+}
+
+export function useAlertAudience() {
+  const api = useApi();
+  return useQuery(api.alerts.audience.queryOptions());
+}
+
+/** Sends an emergency alert (or a test to the sender). */
+export function useSendAlert() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.alerts.send.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.alerts.key() }),
+    }),
+  );
+}
+
+/** Builds the OneRoster files on demand, for download. */
+export function useOneRosterExport() {
+  const api = useApi();
+  return useMutation(api.exports.oneRoster.mutationOptions());
+}
