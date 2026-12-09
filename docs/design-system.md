@@ -1,6 +1,6 @@
 # Design system
 
-Read this before any styling, colour, theme, layout or shared-component change. Decided in [ADR 0001](adr/0001-frontend-stack.md) (shadcn on Base UI in `packages/ui`) and [ADR 0006](adr/0006-school-theming-with-semantic-oklch-tokens.md) (semantic OKLCH tokens).
+Read this before any styling, colour, theme, layout or shared-component change. Decided in [ADR 0001](adr/0001-frontend-stack.md) (shadcn in `packages/ui`, now on UI SDK per [ADR 0012](adr/0012-ui-sdk-instead-of-base-ui.md)) and [ADR 0006](adr/0006-school-theming-with-semantic-oklch-tokens.md) (semantic OKLCH tokens).
 
 Tokens live in [`packages/ui/src/styles/tokens.css`](../packages/ui/src/styles/tokens.css). Components use semantic tokens only. A theme is a complete set of values for these names, so theme changes are token swaps, never component edits.
 
@@ -61,7 +61,7 @@ All shared UI lives in `packages/ui` and is imported as `@school-os/ui/component
 
 Add a shadcn component from the repo root: `pnpm ui:add <name>`. It lands in `packages/ui`. Then run `pnpm check:ui` and swap any raw colour it reports for a token (as done for `bg-overlay` in sheet and dialog).
 
-Follow the shadcn rules: `gap-*` not `space-*`, full Card composition, `FieldGroup` + `Field` for forms, `Empty` for empty states, `Skeleton` for loading, icons in buttons with `data-icon`, `render` (Base UI) for custom triggers.
+Follow the shadcn rules: `gap-*` not `space-*`, full Card composition, `FieldGroup` + `Field` for forms, `Empty` for empty states, `Skeleton` for loading, icons in buttons with `data-icon`, `render` (UI SDK) for custom triggers.
 
 ## Theme
 

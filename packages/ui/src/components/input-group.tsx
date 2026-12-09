@@ -53,7 +53,14 @@ function InputGroupAddon({
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("button")) {
+        const target = e.target as HTMLElement;
+        if (target.closest("button")) {
+          return;
+        }
+        // Popups render in place, so clicks inside one opened from this
+        // addon bubble here. Leave them to the popup.
+        const popup = target.closest("[popover]");
+        if (popup && e.currentTarget.contains(popup)) {
           return;
         }
         e.currentTarget.parentElement?.querySelector("input")?.focus();
@@ -110,10 +117,11 @@ function InputGroupText({ className, ...props }: React.ComponentProps<"span">) {
   );
 }
 
-function InputGroupInput({ className, ...props }: React.ComponentProps<"input">) {
+function InputGroupInput({ className, ...props }: React.ComponentProps<typeof Input>) {
   return (
     <Input
-      data-slot="input-group-control"
+      // The group's focus and invalid styles find its control by this slot.
+      render={<input data-slot="input-group-control" />}
       className={cn(
         "flex-1 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent",
         className,

@@ -1,6 +1,6 @@
 # Translations with i18next, Arabic from the first screen
 
-Every string on screen comes from a translation file in `apps/web/src/locales/`, read through react-i18next. English and Arabic ship together from the first screen (#25), and the page direction follows the language: `<html dir>` and Base UI's direction provider flip together, and components use logical CSS (`ps-`, `ms-`, `start-`) so layouts mirror without separate styles. We chose i18next because it handles Arabic's six plural forms, is widely known to people and agents, and needs no build step. Numbers and dates in Arabic use Western digits, so grades and dates match what the school prints in English.
+Every string on screen comes from a translation file in `apps/web/src/locales/`, read through react-i18next. English and Arabic ship together from the first screen (#25), and the page direction follows the language: `<html dir>` and `AppShell`'s `dir` flip together, and components use logical CSS (`ps-`, `ms-`, `start-`) so layouts mirror without separate styles. We chose i18next because it handles Arabic's six plural forms, is widely known to people and agents, and needs no build step. Numbers and dates in Arabic use Western digits, so grades and dates match what the school prints in English.
 
 ## Consequences
 

@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useDirection } from "@base-ui/react/direction-provider";
 
 import {
   Sidebar,
@@ -54,6 +53,8 @@ type AppShellProps = {
   skipLinkLabel?: string;
   /** Screen-reader name of the button that opens and closes the sidebar. */
   menuLabel?: string;
+  /** Page direction. UI SDK reads it from the page; the sidebar needs it to pick its side. */
+  dir?: "ltr" | "rtl";
   children: React.ReactNode;
 };
 
@@ -74,10 +75,11 @@ export function AppShell({
   footer,
   skipLinkLabel = "Skip to main content",
   menuLabel,
+  dir = "ltr",
   children,
 }: AppShellProps) {
   // The sidebar's side is physical: put it at the start edge for right-to-left languages.
-  const side = useDirection() === "rtl" ? "right" : "left";
+  const side = dir === "rtl" ? "right" : "left";
   return (
     <TooltipProvider>
       <SidebarProvider>

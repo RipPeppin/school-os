@@ -1,4 +1,5 @@
-import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import * as React from "react";
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@school-os/ui/lib/utils";
 import { Spinner } from "@school-os/ui/components/spinner";
@@ -50,19 +51,23 @@ function Button({
   loading = false,
   disabled,
   children,
+  onClick,
   ...props
-}: ButtonPrimitive.Props &
+}: Omit<React.ComponentProps<typeof ButtonPrimitive>, "children" | "onClick"> &
   VariantProps<typeof buttonVariants> & {
+    children?: React.ReactNode;
+    // Accepts undefined so handlers that may be missing (e.g. TanStack's sort toggle) pass straight through.
+    onClick?: React.ComponentProps<typeof ButtonPrimitive>["onClick"] | undefined;
     /** school-os: disables the button and shows a spinner while an action runs. */
     loading?: boolean;
   }) {
   return (
     <ButtonPrimitive
-      data-slot="button"
       data-loading={loading ? "" : undefined}
       aria-disabled={loading || undefined}
-      disabled={loading || disabled}
+      disabled={loading || !!disabled}
       className={cn(buttonVariants({ variant, size, className }))}
+      {...(onClick && { onClick })}
       {...props}
     >
       {children}

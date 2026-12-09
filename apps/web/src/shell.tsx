@@ -1,4 +1,3 @@
-import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -54,43 +53,41 @@ function Frame() {
   });
 
   return (
-    // Menus, sheets and popovers flip for right-to-left languages.
-    <DirectionProvider direction={i18n.dir()}>
-      <AppShell
-        brand={<SchoolBrand school={me.school} />}
-        nav={[{ items }]}
-        renderLink={(item) => <Link to={item.href} />}
-        headerActions={
-          <>
-            <HelpButton />
-            <FeedbackButton />
-            <LanguageSwitch />
-          </>
-        }
-        sidebarFooter={
-          <div className="flex flex-col gap-3">
-            <ThemeToggle
-              labels={{
-                group: t("theme.group"),
-                system: t("theme.system"),
-                light: t("theme.light"),
-                dark: t("theme.dark"),
-              }}
-            />
-            <AccountMenu person={me.person} />
-          </div>
-        }
-        skipLinkLabel={t("common.skipToContent")}
-        menuLabel={t("common.menu")}
-      >
-        {/* Pages not yet on the Page component get its gutters here. */}
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
-          <Suspense fallback={<FullPageSpinner />}>
-            <Outlet />
-          </Suspense>
+    <AppShell
+      dir={i18n.dir()}
+      brand={<SchoolBrand school={me.school} />}
+      nav={[{ items }]}
+      renderLink={(item) => <Link to={item.href} />}
+      headerActions={
+        <>
+          <HelpButton />
+          <FeedbackButton />
+          <LanguageSwitch />
+        </>
+      }
+      sidebarFooter={
+        <div className="flex flex-col gap-3">
+          <ThemeToggle
+            labels={{
+              group: t("theme.group"),
+              system: t("theme.system"),
+              light: t("theme.light"),
+              dark: t("theme.dark"),
+            }}
+          />
+          <AccountMenu person={me.person} />
         </div>
-      </AppShell>
-    </DirectionProvider>
+      }
+      skipLinkLabel={t("common.skipToContent")}
+      menuLabel={t("common.menu")}
+    >
+      {/* Pages not yet on the Page component get its gutters here. */}
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+        <Suspense fallback={<FullPageSpinner />}>
+          <Outlet />
+        </Suspense>
+      </div>
+    </AppShell>
   );
 }
 
