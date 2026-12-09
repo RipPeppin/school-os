@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/re
 import { CalendarPage } from "@school-os/module-calendar";
 import { DashboardPage } from "@school-os/module-dashboard";
 import { InboxPage } from "@school-os/module-messages";
+import { BoardPage, BoardsPage } from "@school-os/module-projects";
 import { ClassLayout, MyClassesPage, RosterPage } from "@school-os/module-roster";
 import { AccountPage } from "./account.tsx";
 import { Placeholder } from "./placeholder.tsx";
@@ -46,6 +47,21 @@ const inboxRoute = createRoute({
   component: function Inbox() {
     const { c, compose } = inboxRoute.useSearch();
     return <InboxPage conversationId={c} compose={compose} />;
+  },
+});
+
+const projectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/projects",
+  component: BoardsPage,
+});
+
+const boardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/projects/$boardId",
+  component: function Board() {
+    const { boardId } = boardRoute.useParams();
+    return <BoardPage boardId={boardId} />;
   },
 });
 
@@ -134,6 +150,8 @@ export const router = createRouter({
     accountRoute,
     calendarRoute,
     inboxRoute,
+    projectsRoute,
+    boardRoute,
     helpRoute,
     classRoute.addChildren([
       classHomeRoute,

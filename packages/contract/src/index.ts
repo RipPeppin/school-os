@@ -134,10 +134,57 @@ export const Recipient = z.object({
   child: Person.optional(),
 });
 
+/** A staff projects board (issue #31). Staff work only: never student details. */
+export const Board = z.object({
+  id,
+  schoolId: id,
+  name: z.string().trim().min(1).max(80),
+});
+
+export const BoardColumn = z.object({
+  id,
+  schoolId: id,
+  boardId: id,
+  name: z.string().trim().min(1).max(40),
+  /** 0-based order on the board. */
+  position: z.number().int().min(0),
+});
+
+// shortcut: a fixed label set, so each has a tint that passes contrast; make labels per board if schools ask.
+export const CardLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);
+
+export const BoardCard = z.object({
+  id,
+  schoolId: id,
+  boardId: id,
+  columnId: id,
+  /** 0-based order in its column; the server keeps each column's positions 0..n-1. */
+  position: z.number().int().min(0),
+  title: z.string().trim().min(1).max(120),
+  description: z.string().max(2000),
+  /** A staff member, or null when nobody owns it yet. */
+  assigneeId: id.nullable(),
+  dueOn: z.iso.date().nullable(),
+  labels: z.array(CardLabel),
+  archived: z.boolean(),
+});
+
+const CardFields = BoardCard.pick({
+  title: true,
+  description: true,
+  assigneeId: true,
+  dueOn: true,
+  labels: true,
+});
+
 export type School = z.infer<typeof School>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type CalendarFeed = z.infer<typeof CalendarFeed>;
+export type Board = z.infer<typeof Board>;
+export type BoardColumn = z.infer<typeof BoardColumn>;
+export type BoardCard = z.infer<typeof BoardCard>;
+export type CardLabel = z.infer<typeof CardLabel>;
 export type Person = z.infer<typeof Person>;
 export type Class = z.infer<typeof Class>;
 export type Enrolment = z.infer<typeof Enrolment>;
@@ -160,6 +207,68 @@ export const contract = {
   },
   people: {
     me: oc.route({ method: "GET", path: "/me", summary: "The signed-in person" }).output(Person),
+    staff: oc
+      .route({ method: "GET", path: "/staff", summary: "Staff members, by family name" })
+      .output(z.array(Person)),
+  },
+  projects: {
+    boards: {
+      list: oc
+        .route({ method: "GET", path: "/boards", summary: "Project boards, with open card counts" })
+        .output(z.array(Board.extend({ openCards: z.number().int().min(0) }))),
+      get: oc
+        .route({
+          method: "GET",
+          path: "/boards/{boardId}",
+          summary: "A board with its columns and cards that are not archived, in order",
+        })
+        .errors({ NOT_FOUND: {} })
+        .input(z.object({ boardId: id }))
+        .output(
+          z.object({ board: Board, columns: z.array(BoardColumn), cards: z.array(BoardCard) }),
+        ),
+      create: oc
+        .route({
+          method: "POST",
+          path: "/boards",
+          summary: "A new board with the columns To do, Doing, Waiting and Done",
+        })
+        .input(Board.pick({ name: true }))
+        .output(Board),
+    },
+    columns: {
+      update: oc
+        .route({ method: "PATCH", path: "/columns/{columnId}", summary: "Rename a column" })
+        .errors({ NOT_FOUND: {} })
+        .input(z.object({ columnId: id, name: BoardColumn.shape.name }))
+        .output(BoardColumn),
+    },
+    cards: {
+      create: oc
+        .route({
+          method: "POST",
+          path: "/columns/{columnId}/cards",
+          summary: "Add a card at the end of a column",
+        })
+        .errors({ NOT_FOUND: {} })
+        .input(CardFields.extend({ columnId: id }))
+        .output(BoardCard),
+      update: oc
+        .route({ method: "PATCH", path: "/cards/{cardId}", summary: "Edit or archive a card" })
+        .errors({ NOT_FOUND: {} })
+        .input(CardFields.extend({ archived: z.boolean() }).partial().extend({ cardId: id }))
+        .output(BoardCard),
+      move: oc
+        .route({
+          method: "POST",
+          path: "/cards/{cardId}/move",
+          summary:
+            "Put a card at a position in a column on the same board; the rest shift to make room",
+        })
+        .errors({ NOT_FOUND: {} })
+        .input(z.object({ cardId: id, columnId: id, position: z.number().int().min(0) }))
+        .output(BoardCard),
+    },
   },
   classes: {
     mine: oc

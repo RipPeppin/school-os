@@ -5,6 +5,10 @@ import { contract } from "@school-os/contract";
 import type {
   ApiClient,
   CalendarEvent,
+  Board,
+  BoardCard,
+  BoardColumn,
+  CardLabel,
   Class,
   ClassColor,
   Conversation,
@@ -31,6 +35,9 @@ export type FakeSchool = {
   guardianships: { guardianId: string; studentId: string }[];
   conversations: StoredConversation[];
   messages: Message[];
+  boards: Board[];
+  columns: BoardColumn[];
+  cards: BoardCard[];
 };
 
 const SUBJECTS = ["Maths", "English", "Science", "History", "Arabic", "Quran", "Art"];
@@ -42,6 +49,41 @@ const HOLIDAYS = [
   "Early dismissal",
   "Open house",
   "No school: holiday",
+];
+const COLUMN_NAMES = ["To do", "Doing", "Waiting", "Done"];
+// Staff work only (issue #31): no student names or details on cards.
+const BOARDS: { name: string; cards: [title: string, labels: CardLabel[]][] }[] = [
+  {
+    name: "Spring open house",
+    cards: [
+      ["Book the hall", ["event"]],
+      ["Print flyers", ["event", "urgent"]],
+      ["Order refreshments", ["fundraising"]],
+      ["Plan classroom tours", []],
+      ["Set up sign-in table", ["admin"]],
+      ["Send invitations", ["event"]],
+      ["Ask for parent volunteers", []],
+    ],
+  },
+  {
+    name: "Quran competition",
+    cards: [
+      ["Choose judges", ["event"]],
+      ["Write the scoring sheet", ["admin"]],
+      ["Buy prizes", ["fundraising"]],
+      ["Reserve the masjid hall", ["facilities", "urgent"]],
+      ["Announce the rules", []],
+    ],
+  },
+  {
+    name: "Library move",
+    cards: [
+      ["Measure the new room", ["facilities"]],
+      ["Pack fiction shelves", []],
+      ["Hire movers", ["facilities", "urgent"]],
+      ["Update the catalogue", ["admin"]],
+    ],
+  },
 ];
 
 function startOfToday() {
@@ -222,10 +264,46 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
     });
   }
 
+  // Generated last, so adding boards did not change the classes and rosters above.
+  const staff = [teacher, ...Array.from({ length: 7 }, () => person("staff"))];
+  const boards: Board[] = [];
+  const columns: BoardColumn[] = [];
+  const cards: BoardCard[] = [];
+  BOARDS.forEach((b, i) => {
+    const boardId = `brd_${i + 1}`;
+    boards.push({ id: boardId, schoolId, name: b.name });
+    const cols = COLUMN_NAMES.map((name, position) => ({
+      id: `${boardId}_col_${position + 1}`,
+      schoolId,
+      boardId,
+      name,
+      position,
+    }));
+    columns.push(...cols);
+    b.cards.forEach(([title, labels], j) => {
+      const columnId = cols[j % cols.length]?.id ?? "";
+      cards.push({
+        id: `${boardId}_card_${j + 1}`,
+        schoolId,
+        boardId,
+        columnId,
+        position: cards.filter((c) => c.columnId === columnId).length,
+        title,
+        description: "",
+        assigneeId: faker.helpers.maybe(() => faker.helpers.arrayElement(staff).id) ?? null,
+        dueOn:
+          faker.helpers.maybe(() => at(faker.number.int({ min: -4, max: 21 }), 0).slice(0, 10)) ??
+          null,
+        labels,
+        archived: false,
+      });
+    });
+  });
+
   return {
     school,
     teacher,
-    people: [teacher, ...students, ...guardians, ...coTeachers],
+    people: [...staff, ...students, ...guardians, ...coTeachers],
     classes,
     enrolments,
     todo,
@@ -238,7 +316,25 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
     })),
     conversations,
     messages,
+    boards,
+    columns,
+    cards,
   };
+}
+
+/** Puts a card at `position` in `columnId` and renumbers both columns 0..n-1. Returns the moved card. */
+function moveCard(cards: BoardCard[], card: BoardCard, columnId: string, position: number) {
+  const inColumn = (colId: string) =>
+    cards
+      .filter((c) => c.columnId === colId && !c.archived && c !== card)
+      .sort((a, b) => a.position - b.position);
+  const from = card.columnId;
+  const target = inColumn(columnId);
+  target.splice(Math.min(position, target.length), 0, card);
+  card.columnId = columnId;
+  target.forEach((c, i) => (c.position = i));
+  if (from !== columnId) inColumn(from).forEach((c, i) => (c.position = i));
+  return card;
 }
 
 /** Lines are subject, then the messages in turn: the other person first, then the teacher. */
@@ -336,7 +432,110 @@ export function createFakeRouter(data: FakeSchool = generateSchool()) {
 
   return os.router({
     school: { current: os.school.current.handler(() => data.school) },
-    people: { me: os.people.me.handler(() => data.teacher) },
+    people: {
+      me: os.people.me.handler(() => data.teacher),
+      staff: os.people.staff.handler(() =>
+        data.people
+          .filter((p) => p.kind === "staff")
+          .sort((a, b) => a.familyName.localeCompare(b.familyName)),
+      ),
+    },
+    projects: {
+      boards: {
+        list: os.projects.boards.list.handler(() =>
+          data.boards.map((b) => ({
+            ...b,
+            openCards: data.cards.filter((c) => c.boardId === b.id && !c.archived).length,
+          })),
+        ),
+        get: os.projects.boards.get.handler(({ input }) => {
+          const board = data.boards.find((b) => b.id === input.boardId);
+          if (!board) throw new ORPCError("NOT_FOUND");
+          const byPosition = (a: { position: number }, b: { position: number }) =>
+            a.position - b.position;
+          return {
+            board: { ...board },
+            columns: data.columns
+              .filter((c) => c.boardId === board.id)
+              .sort(byPosition)
+              .map((c) => ({ ...c })),
+            cards: data.cards
+              .filter((c) => c.boardId === board.id && !c.archived)
+              .sort(byPosition)
+              .map((c) => ({ ...c, labels: [...c.labels] })),
+          };
+        }),
+        create: os.projects.boards.create.handler(({ input }) => {
+          const board: Board = {
+            id: `brd_${data.boards.length + 1}`,
+            schoolId: data.school.schoolId,
+            name: input.name,
+          };
+          data.boards.push(board);
+          COLUMN_NAMES.forEach((name, position) =>
+            data.columns.push({
+              id: `${board.id}_col_${position + 1}`,
+              schoolId: board.schoolId,
+              boardId: board.id,
+              name,
+              position,
+            }),
+          );
+          return { ...board };
+        }),
+      },
+      columns: {
+        update: os.projects.columns.update.handler(({ input }) => {
+          const column = data.columns.find((c) => c.id === input.columnId);
+          if (!column) throw new ORPCError("NOT_FOUND");
+          column.name = input.name;
+          return { ...column };
+        }),
+      },
+      cards: {
+        create: os.projects.cards.create.handler(({ input }) => {
+          const { columnId, ...fields } = input;
+          const column = data.columns.find((c) => c.id === columnId);
+          if (!column) throw new ORPCError("NOT_FOUND");
+          const card: BoardCard = {
+            ...fields,
+            id: `card_${data.cards.length + 1}_${Date.now().toString(36)}`,
+            schoolId: column.schoolId,
+            boardId: column.boardId,
+            columnId,
+            position: data.cards.filter((c) => c.columnId === columnId && !c.archived).length,
+            archived: false,
+          };
+          data.cards.push(card);
+          return { ...card };
+        }),
+        update: os.projects.cards.update.handler(({ input }) => {
+          const { cardId, ...fields } = input;
+          const card = data.cards.find((c) => c.id === cardId);
+          if (!card) throw new ORPCError("NOT_FOUND");
+          const wasArchived = card.archived;
+          Object.assign(card, fields);
+          // Close the gap an archived card leaves, so positions stay 0..n-1.
+          if (card.archived && !wasArchived)
+            data.cards
+              .filter((c) => c.columnId === card.columnId && !c.archived)
+              .sort((a, b) => a.position - b.position)
+              .forEach((c, i) => (c.position = i));
+          if (!card.archived && wasArchived)
+            card.position = data.cards.filter(
+              (c) => c.columnId === card.columnId && !c.archived && c !== card,
+            ).length;
+          return { ...card };
+        }),
+        move: os.projects.cards.move.handler(({ input }) => {
+          const card = data.cards.find((c) => c.id === input.cardId && !c.archived);
+          const column = data.columns.find((c) => c.id === input.columnId);
+          // A card only moves within its own board.
+          if (!card || !column || column.boardId !== card.boardId) throw new ORPCError("NOT_FOUND");
+          return { ...moveCard(data.cards, card, column.id, input.position) };
+        }),
+      },
+    },
     classes: {
       mine: os.classes.mine.handler(() => data.classes.filter((c) => teaches(c.id))),
       roster: os.classes.roster.handler(({ input }) => {

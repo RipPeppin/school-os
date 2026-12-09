@@ -5,6 +5,7 @@ import {
   CircleHelpIcon,
   CircleUserIcon,
   InboxIcon,
+  KanbanSquareIcon,
   LayoutDashboardIcon,
   MenuIcon,
   MessageSquareIcon,
@@ -38,6 +39,7 @@ const NAV = [
   { to: "/classes", label: "Classes", Icon: BookOpenIcon, exact: false },
   { to: "/calendar", label: "Calendar", Icon: CalendarIcon, exact: false },
   { to: "/inbox", label: "Inbox", Icon: InboxIcon, exact: false },
+  { to: "/projects", label: "Projects", Icon: KanbanSquareIcon, exact: false },
   { to: "/help", label: "Help", Icon: CircleHelpIcon, exact: false },
 ] as const;
 
