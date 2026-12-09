@@ -12,6 +12,7 @@
     "@base-ui/react": "^1.9.0",
     "@school-os/contract": "workspace:*",
     "@school-os/fake-data": "workspace:*",
+    "@school-os/module-dashboard": "workspace:*",
     "@school-os/module-roster": "workspace:*",
     "@school-os/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.7",

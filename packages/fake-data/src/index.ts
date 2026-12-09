@@ -2,7 +2,16 @@
 import { Faker, en } from "@faker-js/faker";
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import { contract } from "@school-os/contract";
-import type { ApiClient, Class, Enrolment, Person, School } from "@school-os/contract";
+import type {
+  ApiClient,
+  Class,
+  ClassColor,
+  Enrolment,
+  Person,
+  School,
+  TodoItem,
+  UpcomingEvent,
+} from "@school-os/contract";
 
 export type FakeSchool = {
   school: School;
@@ -10,12 +19,23 @@ export type FakeSchool = {
   people: Person[];
   classes: Class[];
   enrolments: Enrolment[];
+  todo: TodoItem[];
+  upcoming: UpcomingEvent[];
 };
 
 const SUBJECTS = ["Maths", "English", "Science", "History", "Arabic", "Quran", "Art"];
+const COLORS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
+const TASKS = ["Homework", "Quiz", "Essay", "Worksheet", "Project draft", "Lab report"];
+const EVENTS = ["Unit test", "Field trip", "Guest speaker", "Presentations", "Review day"];
 
-/** Same seed, same school: tests and screenshots stay stable. */
-export function generateSchool(seed = 1): FakeSchool {
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/** Same seed and day, same school: tests and screenshots stay stable. Dates are relative to `today`. */
+export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
   const faker = new Faker({ locale: [en], seed });
   const schoolId = "sch_demo";
   const school: School = { schoolId, name: `${faker.location.city()} Academy` };
@@ -36,7 +56,36 @@ export function generateSchool(seed = 1): FakeSchool {
     name: `${subject} ${faker.number.int({ min: 6, max: 9 })}${faker.string.alpha({ casing: "upper" })}`,
     subject,
     room: `Room ${faker.number.int({ min: 1, max: 40 })}`,
+    period: `Period ${i + 1}`,
+    color: COLORS[i % COLORS.length] ?? "blue",
   }));
+
+  // A school day at a given hour, `days` from today.
+  const at = (days: number, hour: number) =>
+    new Date(today.getTime() + days * 86_400_000 + hour * 3_600_000).toISOString();
+
+  const todo: TodoItem[] = classes
+    .flatMap((c, i) =>
+      Array.from({ length: (i % 2) + 1 }, (_, j) => ({
+        id: `todo_${c.id}_${j}`,
+        schoolId,
+        classId: c.id,
+        title: `${faker.helpers.arrayElement(TASKS)} ${faker.number.int({ min: 1, max: 9 })}`,
+        detail: `${faker.number.int({ min: 3, max: 20 })} to grade`,
+        dueAt: at(faker.number.int({ min: -2, max: 3 }), 15),
+      })),
+    )
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+
+  const upcoming: UpcomingEvent[] = classes
+    .map((c, i) => ({
+      id: `evt_${c.id}`,
+      schoolId,
+      classId: c.id,
+      title: faker.helpers.arrayElement(EVENTS),
+      startsAt: at(i + 1, 8 + i),
+    }))
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
   let n = 0;
   const enrolment = (classId: string, personId: string, role: Enrolment["role"]): Enrolment => ({
@@ -54,7 +103,7 @@ export function generateSchool(seed = 1): FakeSchool {
       .map((s) => enrolment(c.id, s.id, "student")),
   ]);
 
-  return { school, teacher, people: [teacher, ...students], classes, enrolments };
+  return { school, teacher, people: [teacher, ...students], classes, enrolments, todo, upcoming };
 }
 
 /** The contract answered from memory, signed in as the fake teacher. */
@@ -84,6 +133,12 @@ export function createFakeRouter(data: FakeSchool = generateSchool()) {
           .sort((a, b) => a.person.familyName.localeCompare(b.person.familyName));
         return { class: cls, students };
       }),
+    },
+    agenda: {
+      mine: os.agenda.mine.handler(() => ({
+        todo: data.todo.filter((t) => teaches(t.classId)),
+        upcoming: data.upcoming.filter((e) => teaches(e.classId)),
+      })),
     },
   });
 }

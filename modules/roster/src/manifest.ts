@@ -6,7 +6,7 @@ export const manifest = {
   roles: ["teacher"],
   pages: [
     { path: "/classes", title: "My classes" },
-    { path: "/classes/$classId", title: "Class roster" },
+    { path: "/classes/$classId/people", title: "People" },
   ],
   permissions: ["classes.read.own", "roster.read.own"],
   events: { sends: [], receives: [] },
