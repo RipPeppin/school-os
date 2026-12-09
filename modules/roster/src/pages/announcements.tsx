@@ -1,8 +1,8 @@
-import { MegaphoneIcon, SirenIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { shortDate } from "@school-os/ui/lib/format";
+import { messageIcon } from "@school-os/ui/lib/icons";
 
 import { useClassAnnouncements } from "../hooks.ts";
 
@@ -19,7 +19,7 @@ export function AnnouncementsPage({ sectionId }: { sectionId: string }) {
       ) : (
         <ul className="flex flex-col gap-3">
           {announcements.data.map((a) => {
-            const Icon = a.urgent ? SirenIcon : MegaphoneIcon;
+            const Icon = a.urgent ? messageIcon.urgent : messageIcon.announcement;
             return (
               <li key={a.id} className="flex gap-3 rounded-xl border bg-card p-4">
                 <Icon

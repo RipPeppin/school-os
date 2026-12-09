@@ -1,16 +1,6 @@
-import type { Person, ProjectLabel, ProjectStage } from "@school-os/contract";
-import type { tint } from "@school-os/ui/lib/tint";
+import type { Person, ProjectStage } from "@school-os/contract";
 
 export const STAGES: ProjectStage[] = ["idea", "doing", "waiting", "done"];
-
-/** Each label's tint; its name is `projects.label.<key>`. */
-export const LABEL_TINT: Record<ProjectLabel, keyof typeof tint> = {
-  urgent: "rose",
-  event: "blue",
-  admin: "violet",
-  facilities: "amber",
-  fundraising: "green",
-};
 
 // Noon UTC, so a date never shifts a day in any time zone.
 const parse = (isoDate: string) => new Date(`${isoDate.slice(0, 10)}T12:00:00Z`);

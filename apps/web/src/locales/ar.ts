@@ -344,6 +344,9 @@ export const ar = {
       done: "تم التسليم",
     },
   },
+  work: {
+    kind: { test: "اختبار", quiz: "اختبار قصير", homework: "واجب منزلي", classwork: "عمل صفي" },
+  },
   grades: {
     titleSelf: "كيف أدائي",
     titleChild: "كيف أداء {{name}}",

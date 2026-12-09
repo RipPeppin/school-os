@@ -1,6 +1,6 @@
 import type { Announcement } from "@school-os/contract";
-import { MegaphoneIcon, SirenIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { messageIcon } from "@school-os/ui/lib/icons";
 
 import { relativeDay } from "@school-os/ui/lib/format";
 
@@ -20,7 +20,7 @@ export function AnnouncementList({
   return (
     <ul className="flex flex-col gap-3">
       {items.slice(0, limit).map((a) => {
-        const Icon = a.urgent ? SirenIcon : MegaphoneIcon;
+        const Icon = a.urgent ? messageIcon.urgent : messageIcon.announcement;
         return (
           <li key={a.id} className="flex gap-3 rounded-xl border bg-card p-3">
             <Icon

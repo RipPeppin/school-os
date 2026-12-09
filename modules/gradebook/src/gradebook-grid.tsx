@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import type { Category, LineItem, Person, Result } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { toast } from "@school-os/ui/components/toast";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { percent, personName, shortDate } from "@school-os/ui/lib/format";
 
 import { useSetResult } from "./hooks.ts";
@@ -57,6 +59,7 @@ export function GradebookGrid({ book, today }: { book: Book; today: string }) {
                 scope="col"
                 className="min-w-28 p-3 text-start align-bottom font-normal"
               >
+                <WorkKindIcon kind={item.kind} size="sm" className="mb-1.5" />
                 <span className="line-clamp-2 font-medium" dir="auto">
                   {item.title}
                 </span>
@@ -172,7 +175,8 @@ function GradeCell({
             setValue(saved);
           }
         }}
-        className="h-9 w-full rounded-md border border-transparent bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-destructive hover:border-input focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60 data-[waiting=true]:bg-info/10"
+        className="h-9 w-full rounded-md border border-transparent bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground hover:border-input data-[missing=true]:placeholder:text-destructive focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60 data-[waiting=true]:bg-info/10"
+        data-missing={status === "missing"}
         data-waiting={waiting}
         data-saving={save.isPending}
       />
@@ -181,10 +185,16 @@ function GradeCell({
           {waiting ? t("classes.gradebook.waiting") : t("classes.gradebook.missing")}
         </span>
       )}
-      {waiting && (
-        <span
+      {status === "missing" && !value && (
+        <statusIcon.destructive
           aria-hidden
-          className="pointer-events-none absolute start-2 top-1/2 size-2 -translate-y-1/2 rounded-full bg-info"
+          className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-destructive"
+        />
+      )}
+      {(waiting || (status === "excused" && !value)) && (
+        <statusIcon.info
+          aria-hidden
+          className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-info"
         />
       )}
     </div>

@@ -18,6 +18,7 @@ const item = (id: string, categoryId: string, pointsPossible = 10) =>
     categoryId,
     gradingPeriodId: "q2",
     title: id,
+    kind: "homework",
     assignedAt: "2026-12-01T08:00:00",
     dueAt: "2026-12-02T23:59:00",
     pointsPossible,

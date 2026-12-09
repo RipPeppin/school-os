@@ -8,6 +8,7 @@ import {
   type Project,
   type ProjectStage,
 } from "@school-os/contract";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
@@ -28,8 +29,6 @@ import {
   SheetTitle,
 } from "@school-os/ui/components/sheet";
 import { Textarea } from "@school-os/ui/components/textarea";
-import { cn } from "@school-os/ui/lib/utils";
-import { tint } from "@school-os/ui/lib/tint";
 import {
   useCommentProject,
   useCreateProject,
@@ -37,7 +36,7 @@ import {
   useMoveProject,
   useUpdateProject,
 } from "../hooks.ts";
-import { LABEL_TINT, nameOf, personName, shortDate } from "../labels.ts";
+import { nameOf, personName, shortDate } from "../labels.ts";
 
 /** A move that needs a next step or who it waits on; from a drag it also carries the drop position. */
 export type PendingMove = { stage: ProjectStage; position?: number | undefined };
@@ -48,14 +47,8 @@ export function LabelChips({ labels }: { labels: Project["labels"] }) {
   return (
     <ul aria-label={t("projects.labels")} className="flex flex-wrap gap-1">
       {labels.map((l) => (
-        <li
-          key={l}
-          className={cn(
-            "rounded-sm border px-1.5 text-xs font-medium",
-            tint[LABEL_TINT[l]].border,
-            tint[LABEL_TINT[l]].text,
-          )}
-        >
+        // Labels are categories, so they stay neutral (docs/design-system.md).
+        <li key={l} className="rounded-sm border px-1.5 text-xs font-medium">
           {t(`projects.label.${l}`)}
         </li>
       ))}
@@ -99,7 +92,7 @@ export function ChangeLog({ log, staff }: { log: AuditEntry[]; staff: Person[] }
 function PrivacyNote() {
   const { t } = useTranslation();
   return (
-    <p className="flex gap-2 rounded-lg border border-warning bg-warning/8 p-3 text-sm text-foreground">
+    <p className="flex gap-2 rounded-lg border bg-muted p-3 text-sm text-foreground">
       <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span>{t("projects.privacy")}</span>
     </p>
@@ -125,9 +118,7 @@ function LabelPicker({
               onChange(checked ? [...value, key] : value.filter((l) => l !== key))
             }
           />
-          <span className={cn("font-medium", tint[LABEL_TINT[key]].text)}>
-            {t(`projects.label.${key}`)}
-          </span>
+          <span className="font-medium">{t(`projects.label.${key}`)}</span>
         </label>
       ))}
     </fieldset>
@@ -248,11 +239,7 @@ function Details({
                 onChange={(e) => setDetail(e.target.value)}
               />
             </Field>
-            {move.isError && (
-              <p role="alert" className="text-destructive">
-                {t("projects.notSaved")}
-              </p>
-            )}
+            {move.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
             <Button type="submit" disabled={move.isPending}>
               {t("projects.moveButton", { stage: t(`projects.stage.${asking.stage}`) })}
             </Button>
@@ -333,11 +320,7 @@ function Details({
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
-            {comment.isError && (
-              <p role="alert" className="text-destructive">
-                {t("projects.notSaved")}
-              </p>
-            )}
+            {comment.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
             <Button
               type="submit"
               variant="outline"
@@ -373,11 +356,7 @@ function Details({
                     {t("projects.keep")}
                   </Button>
                 </div>
-                {remove.isError && (
-                  <p role="alert" className="text-destructive">
-                    {t("projects.notSaved")}
-                  </p>
-                )}
+                {remove.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
               </>
             ) : (
               <Button
@@ -489,11 +468,7 @@ function EditForm({
           value={form.labels}
           onChange={(labels) => setForm((f) => ({ ...f, labels }))}
         />
-        {update.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("projects.notSaved")}
-          </p>
-        )}
+        {update.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
       </div>
       <SheetFooter>
         <Button type="button" variant="outline" onClick={onDone}>
@@ -595,11 +570,7 @@ export function NewProjectSheet({
               />
             </Field>
             <LabelPicker value={labels} onChange={setLabels} />
-            {create.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                {t("projects.notSaved")}
-              </p>
-            )}
+            {create.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
           </div>
           <SheetFooter>
             <Button type="submit" disabled={create.isPending}>

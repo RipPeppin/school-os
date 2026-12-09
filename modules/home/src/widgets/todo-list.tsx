@@ -1,7 +1,8 @@
 import type { TodoItem } from "@school-os/contract";
-import { CheckCircle2Icon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
+import { statusIcon } from "@school-os/ui/lib/icons";
 
 import { relativeDay, shortDate } from "@school-os/ui/lib/format";
 
@@ -33,7 +34,7 @@ export function TodoList({
   if (shown.length === 0) {
     return (
       <p className="flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-        <CheckCircle2Icon className="size-4 text-success" aria-hidden />
+        <statusIcon.success className="size-4 text-success" aria-hidden />
         {t("todo.allDone")}
       </p>
     );
@@ -43,10 +44,11 @@ export function TodoList({
     <ul className="flex flex-col divide-y rounded-xl border bg-card">
       {shown.map((item) => (
         <li key={item.lineItem.id} className="flex items-center gap-3 p-3">
+          <WorkKindIcon kind={item.lineItem.kind} />
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-medium">{item.lineItem.title}</span>
             <span className="truncate text-sm text-muted-foreground">
-              {item.section.courseName}
+              {t(`work.kind.${item.lineItem.kind}`)} · {item.section.courseName}
             </span>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">

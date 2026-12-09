@@ -74,11 +74,16 @@ export const Category = SchoolScoped.extend({
   weight: z.number().min(0).max(1),
 });
 
+/** What kind of work a line item is, so screens can mark tests apart from homework. */
+export const WorkKind = z.enum(["test", "quiz", "homework", "classwork"]);
+
 export const LineItem = SchoolScoped.extend({
   sectionId: Id,
   categoryId: Id,
   gradingPeriodId: Id,
+  /** The topic, without the kind ("Revision", not "Test: Revision"). */
   title: z.string(),
+  kind: WorkKind,
   description: z.string().optional(),
   assignedAt: IsoDateTime,
   dueAt: IsoDateTime,
@@ -162,6 +167,8 @@ export const CalendarEvent = SchoolScoped.extend({
   allDay: z.boolean(),
   audience: Audience,
   kind: z.enum(["event", "holiday", "exam", "due", "trip", "meeting", "project", "personal"]),
+  /** Exam and due events only: the kind of work, for its icon. */
+  workKind: WorkKind.optional(),
   /** Personal events only: the one person who sees it. */
   ownerId: Id.optional(),
 });
@@ -227,6 +234,7 @@ export type Family = z.infer<typeof Family>;
 export type Section = z.infer<typeof Section>;
 export type Category = z.infer<typeof Category>;
 export type LineItem = z.infer<typeof LineItem>;
+export type WorkKind = z.infer<typeof WorkKind>;
 export type ResultStatus = z.infer<typeof ResultStatus>;
 export type Result = z.infer<typeof Result>;
 export type AttendanceStatus = z.infer<typeof AttendanceStatus>;

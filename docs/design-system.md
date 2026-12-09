@@ -37,12 +37,54 @@ A school sets one value: `--brand-hue` (OKLCH hue 0–360, from `school.accentHu
 | Card or panel | `<Card>` (uses `bg-card text-card-foreground`) |
 | Hover or selected row | `bg-accent text-accent-foreground` |
 | Secondary text | `text-muted-foreground` |
-| Status label | `<Badge variant="success \| warning \| info \| destructive \| secondary">` |
+| Status label | `<Badge variant="success \| warning \| info \| destructive">` (adds the status icon). Neutral labels and counts: `secondary` or `outline`. See "What colour, shape and size mean". |
+| Kind of thing in a row | `<IconTile icon={…} tone="quiet">` with an icon from `@school-os/ui/lib/icons`; `<WorkKindIcon kind>` for work |
 | Callout | `<Alert>` |
 | Final step of a serious action (send an alert, delete) | `<Button variant="danger">` (solid red). The way into it uses `variant="destructive"` (tinted), so it doesn't alarm people every day. |
 | Selected option | `ToggleGroup` / `Toggle`: selected shows a 2px `primary` ring and a light tint. Don't override it with `className`. |
 | Link | `text-primary` |
 | Focus | `ring-ring` (outline kept for forced colours) |
+
+## What colour, shape and size mean
+
+Every visual property carries one meaning, the same on every screen, so people learn it once. If a property has no meaning in a place, leave it neutral.
+
+**Hue says status, nothing else.** A status colour always appears with its status icon (`statusIcon` in `@school-os/ui/lib/icons`), so colour is never the only cue. `<Badge>` adds the icon for you.
+
+| Hue | Means | Examples |
+| --- | --- | --- |
+| `destructive` (red) | Wrong now, or needs action now | Missing work, absent, failed delivery, urgent alert, error |
+| `warning` (amber) | Becomes a problem soon if ignored | Due today, late, tardy, stale project |
+| `success` (green) | Done, or fine | Turned in, present, attendance taken, delivered |
+| `info` (blue) | Worth knowing, no action needed | Excused, notices |
+| `primary` (school colour) | You can act here | Main button, links, active nav, selected option |
+| `tint-*` | Which class | Class name, class colour bar. Never a status. |
+| neutral (`foreground`, `muted-*`) | Everything else, including categories | Event kinds, stages, counts, "Coming up" |
+
+Don't use a status hue for a category. A holiday is not "success", a test is not "warning", and a count of work to grade is not "info". Categories get a shape instead.
+
+**Contrast and size say how much it matters.** Rank on one scale wherever it applies:
+
+| Level | Text | Icon tile (`IconTile` tone) |
+| --- | --- | --- |
+| Act now | The attention list on home screens, and only there | status tone (`destructive`, `warning`, `info`) |
+| Prepare for | `font-medium` title | `strong` (solid foreground): tests |
+| Notice | `font-medium` title | `medium`: quizzes |
+| Routine | `font-medium` title, `text-sm text-muted-foreground` meta line | `quiet`: homework, classwork, events |
+
+Type sizes: `h1` page title (`PageHeader`), `h2` section (`PageSection`), row title `font-medium`, meta `text-sm text-muted-foreground`, fine print `text-xs text-muted-foreground`. Icon tiles are `md` (32px) in lists, `sm` in dense tables, and `lg` only on the K–5 home.
+
+**Shape says what kind of thing it is.** Each noun has one icon, taken from `@school-os/ui/lib/icons`. Never use one shape for two meanings (homework is a backpack because the house is Home):
+
+| Map | Shapes |
+| --- | --- |
+| `workKindIcon` | test clipboard-check, quiz list-checks, homework backpack, classwork pencil |
+| `eventKindIcon` | event, holiday sun, exam (the test shape), due clock, trip bus, meeting, project kanban, personal |
+| `attendanceIcon` | present check, absent x, tardy clock, excused file |
+| `messageIcon` | announcement megaphone, urgent siren, message speech bubble (also the Messages nav icon) |
+| `statusIcon` | destructive circle-alert, warning triangle-alert, success circle-check, info |
+
+A row that lists things of mixed kinds starts with an `IconTile` (or `WorkKindIcon`) and names the kind in its meta line, so the tile stays decorative (`aria-hidden`). Rows that are all the same kind don't need a tile.
 
 ## Components and layout
 

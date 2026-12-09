@@ -7,12 +7,15 @@ import {
   PlusIcon,
   RssIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { createElement, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { arSA, enUS } from "react-day-picker/locale";
 import type { CalendarEvent, ClassColor, Person } from "@school-os/contract";
+import { ErrorText } from "@school-os/ui/components/error-text";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
+import { IconTile } from "@school-os/ui/components/icon-tile";
 import { Button } from "@school-os/ui/components/button";
 import { Calendar } from "@school-os/ui/components/calendar";
 import { Checkbox } from "@school-os/ui/components/checkbox";
@@ -31,6 +34,7 @@ import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
+import { eventKindIcon, workKindIcon } from "@school-os/ui/lib/icons";
 import { tint } from "@school-os/ui/lib/tint";
 import { cn } from "@school-os/ui/lib/utils";
 import {
@@ -324,8 +328,21 @@ function useTimeLabel(fmt: Formats) {
     e.allDay ? t("calendar.allDay") : fmt.time.format(parseLocal(e.startsAt));
 }
 
-function kindVariant(kind: CalendarEvent["kind"]) {
-  return kind === "holiday" ? "success" : kind === "exam" ? "warning" : "secondary";
+// Event kinds are categories, so they get a shape, not a status hue. Work uses its work-kind shape.
+const kindIcon = (e: CalendarEvent) =>
+  e.workKind ? workKindIcon[e.workKind] : eventKindIcon[e.kind];
+
+/** The event's kind as a tile. Exams are tests, so they get the strong tile like tests elsewhere. */
+function KindTile({ event, size }: { event: CalendarEvent; size?: "sm" | "md" }) {
+  return event.workKind ? (
+    <WorkKindIcon kind={event.workKind} size={size} />
+  ) : (
+    <IconTile
+      icon={eventKindIcon[event.kind]}
+      tone={event.kind === "exam" ? "strong" : "quiet"}
+      size={size}
+    />
+  );
 }
 
 function Chip({
@@ -343,6 +360,10 @@ function Chip({
         calOf(event).border,
       )}
     >
+      {createElement(kindIcon(event), {
+        "aria-hidden": true,
+        className: "mt-0.5 size-3 shrink-0 text-muted-foreground",
+      })}
       {!event.allDay && (
         <span className="shrink-0 text-muted-foreground">
           {fmt.time.format(parseLocal(event.startsAt))}
@@ -544,13 +565,16 @@ function EventList({
             <span className="w-16 shrink-0 text-sm text-muted-foreground tabular-nums sm:w-20">
               {timeLabel(e)}
             </span>
+            <KindTile event={e} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span dir="auto">{e.title}</span>
-              <span className="truncate text-xs text-muted-foreground">
+              <span dir="auto" className="font-medium">
+                {e.title}
+              </span>
+              <span className="truncate text-sm text-muted-foreground">
                 <bdi>{calOf(e).label}</bdi>
               </span>
             </span>
-            <Badge variant={kindVariant(e.kind)}>{t(`calendar.kind.${e.kind}`)}</Badge>
+            <Badge variant="secondary">{t(`calendar.kind.${e.kind}`)}</Badge>
           </button>
         </li>
       ))}
@@ -584,7 +608,10 @@ function EventDialog({
           <>
             <DialogHeader>
               <DialogTitle dir="auto">{event.title}</DialogTitle>
-              <DialogDescription>{t(`calendar.kind.${event.kind}`)}</DialogDescription>
+              <DialogDescription className="flex items-center gap-2">
+                <KindTile event={event} size="sm" />
+                {t(`calendar.kind.${event.kind}`)}
+              </DialogDescription>
             </DialogHeader>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">{t("calendar.detail.when")}</dt>
@@ -718,11 +745,7 @@ function AddEventDialog({
                 <Input id="event-time" name="time" type="time" />
               </Field>
             </div>
-            {add.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                {t("calendar.newEvent.failed")}
-              </p>
-            )}
+            {add.isError && <ErrorText>{t("calendar.newEvent.failed")}</ErrorText>}
           </FieldGroup>
           <DialogFooter>
             <DialogClose render={<Button variant="ghost" type="button" />}>
@@ -766,11 +789,7 @@ function AddToCalendar() {
           {t("calendar.add.school")}
         </Button>
       </div>
-      {file.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {t("calendar.add.failed")}
-        </p>
-      )}
+      {file.isError && <ErrorText>{t("calendar.add.failed")}</ErrorText>}
       <p className="text-sm text-muted-foreground">{t("calendar.add.snapshot")}</p>
     </PageSection>
   );

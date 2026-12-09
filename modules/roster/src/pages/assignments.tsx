@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { shortDate } from "@school-os/ui/lib/format";
@@ -13,7 +14,6 @@ export function AssignmentsPage({ sectionId }: { sectionId: string }) {
   const work = useClassWork(sectionId);
   if (!work.data) return <ListSkeleton rows={6} />;
   const { lineItems, results, students } = work.data;
-  const categoryName = new Map(work.data.categories.map((c) => [c.id, c.name]));
   return (
     <PageSection title={t("classes.tabs.assignments")} className="max-w-3xl">
       {lineItems.length === 0 ? (
@@ -26,13 +26,14 @@ export function AssignmentsPage({ sectionId }: { sectionId: string }) {
             ).length;
             return (
               <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
+                <WorkKindIcon kind={item.kind} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="font-medium" dir="auto">
                     {item.title}
                   </span>
                   <span className="text-sm text-muted-foreground">
+                    {t(`work.kind.${item.kind}`)} ·{" "}
                     {t("classes.assignments.due", { date: shortDate(item.dueAt) })} ·{" "}
-                    {categoryName.get(item.categoryId)} ·{" "}
                     {t("classes.assignments.outOf", { points: item.pointsPossible })}
                   </span>
                 </span>

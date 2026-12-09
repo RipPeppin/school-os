@@ -5,12 +5,22 @@ import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { toast } from "@school-os/ui/components/toast";
+import { IconTile } from "@school-os/ui/components/icon-tile";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { longDate, personName } from "@school-os/ui/lib/format";
+import { attendanceIcon } from "@school-os/ui/lib/icons";
 
 import { useSectionAttendance, useTakeAttendance } from "../hooks.ts";
 
 const statuses: AttendanceStatus[] = ["present", "absent", "tardy", "excused"];
+/** Every option shows its shape; only the chosen mark shows its status colour, so the set marks stand out. */
+const markTone = {
+  present: "group-aria-pressed/toggle:bg-success group-aria-pressed/toggle:text-success-foreground",
+  absent:
+    "group-aria-pressed/toggle:bg-destructive group-aria-pressed/toggle:text-destructive-foreground",
+  tardy: "group-aria-pressed/toggle:bg-warning group-aria-pressed/toggle:text-warning-foreground",
+  excused: "group-aria-pressed/toggle:bg-info group-aria-pressed/toggle:text-info-foreground",
+};
 
 /**
  * Everyone starts as present, so the teacher only taps the exceptions and saves.
@@ -79,6 +89,11 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
                 >
                   {statuses.map((s) => (
                     <ToggleGroupItem key={s} value={s}>
+                      <IconTile
+                        icon={attendanceIcon[s]}
+                        size="sm"
+                        className={`size-5 rounded-full ${markTone[s]}`}
+                      />
                       {t(`classes.attendance.status.${s}`)}
                     </ToggleGroupItem>
                   ))}

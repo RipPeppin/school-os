@@ -8,6 +8,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import { workKindEmphasis } from "@school-os/ui/components/work-kind";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
 import { firstName, relativeDay } from "@school-os/ui/lib/format";
@@ -21,6 +23,7 @@ const subjectIcon: Record<string, LucideIcon> = {
   islamic: MoonStarIcon,
   quran: SparklesIcon,
 };
+// The tile shows the subject; its contrast follows the work kind, as WorkKindIcon does.
 
 /**
  * Kindergarten to 5th grade: few words, big touch targets, an icon for each
@@ -53,12 +56,11 @@ export function K5Home() {
                   key={item.lineItem.id}
                   className="flex items-center gap-4 rounded-2xl border bg-card p-5"
                 >
-                  <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-                    <Icon className="size-7" aria-hidden />
-                  </span>
+                  <IconTile icon={Icon} size="lg" tone={workKindEmphasis[item.lineItem.kind]} />
                   <span className="flex min-w-0 flex-col">
                     <span className="text-lg font-semibold">{item.lineItem.title}</span>
                     <span className="text-muted-foreground">
+                      {t(`work.kind.${item.lineItem.kind}`)} ·{" "}
                       {item.state === "upcoming"
                         ? relativeDay(item.lineItem.dueAt, me.today)
                         : t(`todo.state.${item.state}`)}

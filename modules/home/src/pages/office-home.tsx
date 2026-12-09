@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { CheckCircle2Icon, MessageSquareIcon, PhoneIcon, SirenIcon } from "lucide-react";
+import { PhoneIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { buttonVariants } from "@school-os/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@school-os/ui/components/empty";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import {
   addDays,
@@ -39,7 +40,7 @@ export function OfficeHome() {
         actions={
           principal && (
             <Link to="/alerts" className={buttonVariants({ variant: "destructive" })}>
-              <SirenIcon data-icon="inline-start" />
+              <messageIcon.urgent data-icon="inline-start" />
               {t("alerts.homeButton")}
             </Link>
           )
@@ -47,6 +48,7 @@ export function OfficeHome() {
       />
       {open && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive bg-card p-4">
+          <statusIcon.destructive className="size-5 shrink-0 text-destructive" aria-hidden />
           <p dir="auto" className="min-w-0 flex-1">
             {t("alerts.stillOpen", { message: latest.message })}
           </p>
@@ -86,7 +88,7 @@ function Absences() {
         <ListSkeleton rows={4} />
       ) : absences.data.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <CheckCircle2Icon className="size-4 text-success" aria-hidden />
+          <statusIcon.success className="size-4 text-success" aria-hidden />
           {t("home.office.everyoneHere")}
         </p>
       ) : (
@@ -104,11 +106,7 @@ function Absences() {
                 </span>
                 <Badge
                   variant={
-                    record.reason
-                      ? "secondary"
-                      : record.status === "tardy"
-                        ? "warning"
-                        : "destructive"
+                    record.reason ? "info" : record.status === "tardy" ? "warning" : "destructive"
                   }
                 >
                   {record.reason
@@ -142,7 +140,7 @@ function Absences() {
                         name: personName(student),
                       })}
                     >
-                      <MessageSquareIcon />
+                      <messageIcon.message />
                     </Link>
                   </span>
                 )}

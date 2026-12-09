@@ -1,7 +1,9 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { CircleAlertIcon, MailIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@school-os/ui/components/button";
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 export type AttentionItem = {
   id: string;
@@ -11,16 +13,13 @@ export type AttentionItem = {
   action?: { label: string; link: LinkProps };
 };
 
+// Info items are unread messages, so they take the message shape.
 const icons: Record<AttentionItem["tone"], LucideIcon> = {
-  urgent: CircleAlertIcon,
-  warning: TriangleAlertIcon,
-  info: MailIcon,
+  urgent: statusIcon.destructive,
+  warning: statusIcon.warning,
+  info: messageIcon.message,
 };
-const iconTone: Record<AttentionItem["tone"], string> = {
-  urgent: "bg-destructive text-destructive-foreground",
-  warning: "bg-warning text-warning-foreground",
-  info: "bg-info text-info-foreground",
-};
+const tileTone = { urgent: "destructive", warning: "warning", info: "info" } as const;
 
 /**
  * What needs this person now. It is the loudest part of a home screen and only
@@ -34,18 +33,13 @@ export function Attention({ items }: { items: AttentionItem[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {items.map((item) => {
-        const Icon = icons[item.tone];
         return (
           <li
             key={item.id}
             className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 data-[tone=urgent]:border-destructive"
             data-tone={item.tone}
           >
-            <span
-              className={`flex size-9 shrink-0 items-center justify-center rounded-full ${iconTone[item.tone]}`}
-            >
-              <Icon className="size-5" aria-hidden />
-            </span>
+            <IconTile icon={icons[item.tone]} tone={tileTone[item.tone]} />
             <div className="flex min-w-0 flex-1 flex-col">
               <p className="font-medium">{item.title}</p>
               {item.detail && (

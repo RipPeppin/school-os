@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
@@ -47,10 +48,12 @@ export function StudentHome() {
               <ul className="flex flex-col divide-y rounded-xl border bg-card">
                 {recent.map(({ lineItem, result, course }) => (
                   <li key={result.id} className="flex items-center gap-3 p-3">
+                    <WorkKindIcon kind={lineItem.kind} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate font-medium">{lineItem.title}</span>
                       <span className="truncate text-sm text-muted-foreground">
-                        {course} · {relativeDay(result.gradedAt!, me.today)}
+                        {t(`work.kind.${lineItem.kind}`)} · {course} ·{" "}
+                        {relativeDay(result.gradedAt!, me.today)}
                       </span>
                     </span>
                     <span className="shrink-0 font-heading font-semibold tabular-nums">

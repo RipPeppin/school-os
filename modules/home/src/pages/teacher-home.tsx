@@ -1,10 +1,12 @@
 import type { Section } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { statusIcon } from "@school-os/ui/lib/icons";
 
 import {
   addDays,
@@ -83,16 +85,19 @@ export function TeacherHome() {
                       params={{ sectionId: section.id }}
                       className="flex items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
                     >
+                      <WorkKindIcon kind={lineItem.kind} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate font-medium">{lineItem.title}</span>
                         <span className="truncate text-sm text-muted-foreground">
-                          {section.courseName} ·{" "}
+                          {t(`work.kind.${lineItem.kind}`)} · {section.courseName} ·{" "}
                           {t("home.teacher.due", {
                             when: relativeDay(lineItem.dueAt, me.today),
                           })}
                         </span>
                       </span>
-                      <Badge variant="info">{t("home.teacher.waiting", { count: waiting })}</Badge>
+                      <Badge variant="secondary">
+                        {t("home.teacher.waiting", { count: waiting })}
+                      </Badge>
                       <ChevronRightIcon
                         className="size-4 text-muted-foreground rtl:rotate-180"
                         aria-hidden
@@ -169,7 +174,7 @@ function TodayClass({
       </span>
       {taken ? (
         <span className="flex items-center gap-1 text-sm text-success">
-          <CheckIcon className="size-4" aria-hidden />
+          <statusIcon.success className="size-4" aria-hidden />
           {t("home.teacher.attendanceTaken")}
         </span>
       ) : (

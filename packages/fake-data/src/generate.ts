@@ -566,24 +566,25 @@ export function generateDataset(seed = 20261209): Dataset {
       n++;
       const category = n % 6 === 0 ? cats[2]! : n % 3 === 0 ? cats[1]! : cats[0]!;
       const topic = topicList[n % topicList.length]!;
-      const kind =
+      const kind: LineItem["kind"] =
         category.name === "Tests" || category.name === "Assessments"
-          ? "Test"
+          ? "test"
           : category.name === "Quizzes"
-            ? "Quiz"
+            ? "quiz"
             : category.name === "Homework"
-              ? "Homework"
-              : "Classwork";
-      const pointsPossible = kind === "Test" ? 100 : kind === "Quiz" ? 20 : 10;
+              ? "homework"
+              : "classwork";
+      const pointsPossible = kind === "test" ? 100 : kind === "quiz" ? 20 : 10;
       const item: LineItem = {
         id: `${section.id}-item-${n}`,
         schoolId: SCHOOL_ID,
         sectionId: section.id,
         categoryId: category.id,
         gradingPeriodId: Q2.id,
-        title: `${kind}: ${topic}`,
+        title: topic,
+        kind,
         description:
-          kind === "Test" ? `Covers everything since the last test. Bring a pencil.` : undefined,
+          kind === "test" ? `Covers everything since the last test. Bring a pencil.` : undefined,
         assignedAt: at(assignedOn, 8 * 60),
         dueAt: at(dueOn, 23 * 60 + 59),
         pointsPossible,
@@ -1051,28 +1052,30 @@ function buildEvents(
     kind,
   });
   // Every piece of work is on the calendar on its due date; tests get a morning slot.
-  const tests = lineItems.map((li) => {
+  const tests = lineItems.map((li): CalendarEvent => {
     const day = li.dueAt.slice(0, 10);
     const course = sections.find((s) => s.id === li.sectionId)!.courseName;
     const audience = { scope: "section", sectionId: li.sectionId } as const;
-    return li.title.startsWith("Test")
-      ? e(
-          `event-${li.id}`,
-          `${course} test`,
-          `${day}T09:00:00`,
-          `${day}T10:00:00`,
-          "exam",
-          audience,
-        )
-      : e(
-          `due-${li.id}`,
-          `${course}: ${li.title}`,
-          `${day}T00:00:00`,
-          `${day}T23:59:00`,
-          "due",
-          audience,
-          true,
-        );
+    const event =
+      li.kind === "test"
+        ? e(
+            `event-${li.id}`,
+            `${course} test`,
+            `${day}T09:00:00`,
+            `${day}T10:00:00`,
+            "exam",
+            audience,
+          )
+        : e(
+            `due-${li.id}`,
+            `${course} ${li.kind}: ${li.title}`,
+            `${day}T00:00:00`,
+            `${day}T23:59:00`,
+            "due",
+            audience,
+            true,
+          );
+    return { ...event, workKind: li.kind };
   });
   return [
     e(
