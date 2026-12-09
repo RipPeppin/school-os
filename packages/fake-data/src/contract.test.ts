@@ -2,6 +2,9 @@
 // shortcut: runs in-process against the fake only; move into a shared suite over HTTP (OpenAPILink) when a real server exists.
 import { describe, expect, it } from "vitest";
 import {
+  Board,
+  BoardCard,
+  BoardColumn,
   CalendarEvent,
   CalendarFeed,
   Class,
@@ -187,6 +190,110 @@ describe("fake data answers the contract", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(client.messages.get({ conversationId: "cnv_missing" })).rejects.toMatchObject({
       code: "NOT_FOUND",
+    });
+  });
+
+  it("lists staff only", async () => {
+    const staff = (await client.people.staff()).map((p) => Person.parse(p));
+    expect(staff.length).toBeGreaterThan(1);
+    for (const p of staff) expect(p.kind).toBe("staff");
+  });
+
+  describe("project boards", () => {
+    // Each test gets its own school, because moves change it.
+    const open = async () => {
+      const api = createFakeClient();
+      const [first] = await api.projects.boards.list();
+      if (!first) throw new Error("no boards");
+      const get = () => api.projects.boards.get({ boardId: first.id });
+      return { api, get, first };
+    };
+    const order = (cards: BoardCard[], columnId: string) =>
+      cards.filter((c) => c.columnId === columnId).map((c) => c.id);
+    const expectConsistent = (cards: BoardCard[]) => {
+      for (const columnId of new Set(cards.map((c) => c.columnId))) {
+        const positions = cards.filter((c) => c.columnId === columnId).map((c) => c.position);
+        expect(positions).toEqual(positions.map((_, i) => i));
+      }
+    };
+
+    it("returns boards, columns and cards that match the contract", async () => {
+      const { get, first } = await open();
+      const { board, columns, cards } = await get();
+      Board.parse(board);
+      expect(columns.map((c) => BoardColumn.parse(c).name)).toEqual([
+        "To do",
+        "Doing",
+        "Waiting",
+        "Done",
+      ]);
+      for (const c of cards) expect(BoardCard.parse(c).schoolId).toBe(board.schoolId);
+      expect(first.openCards).toBe(cards.length);
+      expectConsistent(cards);
+    });
+
+    it("moves a card within and between columns and keeps order consistent", async () => {
+      const { api, get } = await open();
+      const { columns, cards } = await get();
+      const [todo, doing] = columns;
+      if (!todo || !doing) throw new Error("missing columns");
+      const before = order(cards, todo.id);
+      const last = before.at(-1) ?? "";
+
+      // Within a column: last card to the top.
+      await api.projects.cards.move({ cardId: last, columnId: todo.id, position: 0 });
+      let after = (await get()).cards;
+      expect(order(after, todo.id)).toEqual([last, ...before.slice(0, -1)]);
+      expectConsistent(after);
+
+      // Between columns: into the middle of another column; a too-large position goes last.
+      const doingBefore = order(after, doing.id);
+      await api.projects.cards.move({ cardId: last, columnId: doing.id, position: 1 });
+      after = (await get()).cards;
+      expect(order(after, doing.id)).toEqual([doingBefore[0], last, ...doingBefore.slice(1)]);
+      expect(order(after, todo.id)).toEqual(before.slice(0, -1));
+      expectConsistent(after);
+
+      await api.projects.cards.move({ cardId: last, columnId: todo.id, position: 99 });
+      after = (await get()).cards;
+      expect(order(after, todo.id)).toEqual(before);
+      expectConsistent(after);
+    });
+
+    it("adds, edits and archives cards, and closes the gap", async () => {
+      const { api, get } = await open();
+      const { columns } = await get();
+      const columnId = columns[0]?.id ?? "";
+      const card = await api.projects.cards.create({
+        columnId,
+        title: "Book the bus",
+        description: "",
+        assigneeId: null,
+        dueOn: "2026-03-01",
+        labels: ["event"],
+      });
+      expect(order((await get()).cards, columnId).at(-1)).toBe(card.id);
+      const edited = await api.projects.cards.update({ cardId: card.id, title: "Book two buses" });
+      expect(edited.title).toBe("Book two buses");
+      const first = order((await get()).cards, columnId)[0] ?? "";
+      await api.projects.cards.update({ cardId: first, archived: true });
+      const after = (await get()).cards;
+      expect(after.some((c) => c.id === first)).toBe(false);
+      expectConsistent(after);
+    });
+
+    it("refuses to move a card to another board's column", async () => {
+      const { api, get } = await open();
+      const { cards } = await get();
+      const other = (await api.projects.boards.list())[1];
+      const { columns } = await api.projects.boards.get({ boardId: other?.id ?? "" });
+      await expect(
+        api.projects.cards.move({
+          cardId: cards[0]?.id ?? "",
+          columnId: columns[0]?.id ?? "",
+          position: 0,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
   });
 
