@@ -30,7 +30,7 @@ Signed-off-by: Your Name <you@example.com>
 
 If you forgot, add the line to your last commit with `git commit --amend -s --no-edit`. For several commits, run `git rebase --signoff main`.
 
-We won't merge a pull request that has a commit without a sign-off.
+We won't merge a pull request that has a commit without a sign-off. Dependabot's dependency updates are the one exception: a bot can't make the statement, and a maintainer reviews each one before it merges.
 
 ## Pull requests
 
