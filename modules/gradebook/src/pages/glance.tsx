@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
@@ -55,8 +56,14 @@ export function GlancePage({ sectionId }: { sectionId: string }) {
         <ul className="flex flex-col divide-y rounded-xl border bg-card">
           {data.hardest.map(({ lineItem, averagePercent }) => (
             <li key={lineItem.id} className="flex items-center gap-3 p-3">
-              <span className="min-w-0 flex-1 truncate" dir="auto">
-                {lineItem.title}
+              <WorkKindIcon kind={lineItem.kind} />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium" dir="auto">
+                  {lineItem.title}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  {t(`work.kind.${lineItem.kind}`)}
+                </span>
               </span>
               <span className="font-medium tabular-nums">
                 {t("classes.glance.average", { value: averagePercent })}
@@ -72,8 +79,14 @@ export function GlancePage({ sectionId }: { sectionId: string }) {
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
             {data.missingByItem.slice(0, 5).map(({ lineItem, missing }) => (
               <li key={lineItem.id} className="flex items-center gap-3 p-3">
-                <span className="min-w-0 flex-1 truncate" dir="auto">
-                  {lineItem.title}
+                <WorkKindIcon kind={lineItem.kind} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium" dir="auto">
+                    {lineItem.title}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {t(`work.kind.${lineItem.kind}`)}
+                  </span>
                 </span>
                 <Badge variant="destructive">
                   {t("classes.grades.missing", { count: missing })}

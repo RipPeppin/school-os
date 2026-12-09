@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { InboxIcon, MailIcon, PencilIcon, SearchIcon, StarIcon } from "lucide-react";
+import { InboxIcon, PencilIcon, SearchIcon, StarIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ThreadWithPeople } from "@school-os/contract";
@@ -14,6 +14,7 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@school-os/ui/components/input-group";
 import { Page, PageHeader } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
+import { messageIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
 import { FOLDERS, filterThreads, threadClasses, type Folder } from "../filter.ts";
 import { useMe, useRecipients, useThreads } from "../hooks.ts";
@@ -146,7 +147,7 @@ export function InboxPage({
             <Empty className="hidden rounded-xl border border-dashed lg:flex">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
-                  <MailIcon aria-hidden="true" />
+                  <messageIcon.message aria-hidden="true" />
                 </EmptyMedia>
                 <EmptyTitle>{t("messages.pick")}</EmptyTitle>
                 <EmptyDescription>
@@ -221,7 +222,10 @@ function ThreadRow({
           )}
         </div>
         {th.unread && (
-          <span aria-hidden="true" className="mt-1.5 size-2.5 shrink-0 rounded-full bg-primary" />
+          <span
+            aria-hidden="true"
+            className="mt-1.5 size-2.5 shrink-0 rounded-full bg-foreground"
+          />
         )}
       </Link>
     </li>

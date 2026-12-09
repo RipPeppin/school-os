@@ -306,6 +306,9 @@ export const en = {
       done: "Turned in",
     },
   },
+  work: {
+    kind: { test: "Test", quiz: "Quiz", homework: "Homework", classwork: "Classwork" },
+  },
   grades: {
     titleSelf: "How am I doing",
     titleChild: "How {{name}} is doing",

@@ -1,4 +1,4 @@
-import { KanbanIcon } from "lucide-react";
+import { eventKindIcon } from "@school-os/ui/lib/icons";
 import type { ModuleManifest } from "@school-os/contract";
 
 // Staff only: parents and students never load this module (issue #31).
@@ -7,7 +7,14 @@ export const manifest = {
   name: "Projects",
   roles: ["teacher", "admin"],
   pages: [{ path: "/projects", title: "Projects" }],
-  nav: [{ to: "/projects", labelKey: "nav.projects", icon: KanbanIcon, helpSlug: "projects" }],
+  nav: [
+    {
+      to: "/projects",
+      labelKey: "nav.projects",
+      icon: eventKindIcon.project,
+      helpSlug: "projects",
+    },
+  ],
   permissions: ["projects.read", "projects.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

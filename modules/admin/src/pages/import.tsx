@@ -1,12 +1,14 @@
 import type { ImportPreview, ImportReport } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
-import { CircleCheckIcon, DownloadIcon, FileUpIcon } from "lucide-react";
+import { statusIcon } from "@school-os/ui/lib/icons";
+import { DownloadIcon, FileUpIcon } from "lucide-react";
 
 import { useFormat } from "../format.ts";
 import { useImportCommit, useImportPreview, useMe } from "../hooks.ts";
@@ -170,6 +172,7 @@ function Review({
   if (fileError)
     return (
       <Alert variant="destructive">
+        <statusIcon.destructive aria-hidden />
         <AlertTitle>{t("import.cantRead")}</AlertTitle>
         <AlertDescription>
           {t(`import.problem.${fileError.code}`, { detail: fileError.detail })}
@@ -271,11 +274,7 @@ function Review({
 
       <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
         <p className="text-sm text-muted-foreground">{t("import.noMessages")}</p>
-        {failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("import.failed")}
-          </p>
-        )}
+        {failed && <ErrorText>{t("import.failed")}</ErrorText>}
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={onImport} disabled={left > 0 || importing || data.rows.length === 0}>
             {importing
@@ -313,7 +312,7 @@ function Done({ report, onAgain }: { report: ImportReport; onAgain: () => void }
   return (
     <div className="flex flex-col gap-4 rounded-xl border bg-card p-6" aria-live="polite">
       <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
-        <CircleCheckIcon className="size-5 text-success" aria-hidden />
+        <statusIcon.success className="size-5 text-success" aria-hidden />
         {t("import.doneTitle")}
       </h2>
       <ul className="flex flex-col gap-1">

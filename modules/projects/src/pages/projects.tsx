@@ -16,7 +16,9 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CalendarIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ErrorText } from "@school-os/ui/components/error-text";
+import { eventKindIcon } from "@school-os/ui/lib/icons";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isStale, type Person, type Project, type ProjectStage } from "@school-os/contract";
@@ -357,11 +359,7 @@ function Board({
           </Lane>
         ))}
       </div>
-      {move.isError && (
-        <p role="alert" className="mt-3 text-sm text-destructive">
-          {t("projects.notSaved")}
-        </p>
-      )}
+      {move.isError && <ErrorText className="mt-3">{t("projects.notSaved")}</ErrorText>}
     </DndContext>
   );
 }
@@ -480,7 +478,8 @@ function ProjectCard({
             variant={overdue ? "destructive" : "outline"}
             title={shortDate(p.dueOn, i18n.language)}
           >
-            <CalendarIcon aria-hidden="true" />
+            {/* Overdue already leads with the status icon. */}
+            {!overdue && <eventKindIcon.due aria-hidden="true" />}
             {overdue
               ? t("projects.overdue", { date: shortDate(p.dueOn, i18n.language) })
               : t("projects.dueOn", { date: relativeDay(p.dueOn, today, i18n.language) })}
@@ -512,11 +511,7 @@ function ProjectCard({
           </DropdownMenu>
         )}
       </div>
-      {move.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {t("projects.notSaved")}
-        </p>
-      )}
+      {move.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
     </article>
   );
 }

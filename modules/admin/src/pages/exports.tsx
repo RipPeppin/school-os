@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { DownloadIcon } from "lucide-react";
@@ -82,11 +83,7 @@ export function ExportsPage() {
             {t("exports.download")}
           </Button>
         </div>
-        {exp.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("exports.failed")}
-          </p>
-        )}
+        {exp.isError && <ErrorText>{t("exports.failed")}</ErrorText>}
         {exp.data && (
           <ul
             className="flex flex-col divide-y rounded-xl border bg-card text-sm"
@@ -97,7 +94,9 @@ export function ExportsPage() {
               .map(([name, text]) => (
                 <li key={name} className="flex justify-between gap-3 p-3">
                   <span className="font-mono">{name}</span>
-                  <span className="tabular-nums">{t("exports.rows", { count: rows(text) })}</span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {t("exports.rows", { count: rows(text) })}
+                  </span>
                 </li>
               ))}
           </ul>

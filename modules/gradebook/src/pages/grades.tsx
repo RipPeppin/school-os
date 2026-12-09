@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageHeader, PageSection } from "@school-os/ui/components/page";
@@ -151,12 +152,14 @@ function ClassDetails({
               <ul className="flex flex-col divide-y rounded-xl border bg-card">
                 {current.recent.map(({ lineItem, result }) => (
                   <li key={result.id} className="flex items-center gap-3 p-3">
+                    <WorkKindIcon kind={lineItem.kind} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate font-medium" dir="auto">
                         {lineItem.title}
                       </span>
                       <span className="text-sm text-muted-foreground">
-                        {result.gradedAt && shortDate(result.gradedAt)}
+                        {t(`work.kind.${lineItem.kind}`)}
+                        {result.gradedAt && ` · ${shortDate(result.gradedAt)}`}
                         {result.comment && (
                           <>
                             {" · “"}
@@ -186,11 +189,8 @@ function Change({ delta }: { delta: number }) {
   const up = delta > 0;
   const Icon = up ? ArrowUpIcon : ArrowDownIcon;
   return (
-    <span
-      className={
-        up ? "flex items-center text-sm text-success" : "flex items-center text-sm text-destructive"
-      }
-    >
+    // Neutral: a trend is not a status (no status icon), so the arrow shape carries the meaning.
+    <span className="flex items-center text-sm text-muted-foreground">
       <Icon className="size-4" aria-hidden />
       <span className="sr-only">{up ? t("classes.grades.up") : t("classes.grades.down")}</span>
       {Math.abs(delta)}

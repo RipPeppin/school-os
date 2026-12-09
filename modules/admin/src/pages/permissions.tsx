@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AdminPermission, AuditEntry, Person } from "@school-os/contract";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
@@ -36,11 +37,7 @@ export function PermissionsPage() {
       <PageHeader title={t("permissions.title")} description={t("permissions.description")} />
       <PageSection title={t("permissions.staff")}>
         {data.isPending && <p className="text-muted-foreground">{t("permissions.loading")}</p>}
-        {data.isError && (
-          <p role="alert" className="text-destructive">
-            {t("permissions.failed")}
-          </p>
-        )}
+        {data.isError && <ErrorText>{t("permissions.failed")}</ErrorText>}
         <ul className="flex flex-col gap-3">
           {admins.map((person) => (
             <li key={person.id}>

@@ -2,14 +2,16 @@ import { AlertTemplate, SMS_COST_PER_SEGMENT, smsSegments, type Alert } from "@s
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Alert as Callout, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
+import { Badge } from "@school-os/ui/components/badge";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
-import { SirenIcon } from "lucide-react";
+import { messageIcon } from "@school-os/ui/lib/icons";
 
 import { useFormat } from "../format.ts";
 import { useAlertAudience, useMe, useSendAlert } from "../hooks.ts";
@@ -129,14 +131,10 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
             <li>{t("alerts.optedOut", { count: audience.data?.optedOut ?? 0 })}</li>
           </ul>
           <p className="text-sm text-muted-foreground">{t("alerts.cantRecall")}</p>
-          {send.isError && (
-            <p role="alert" className="text-sm text-destructive">
-              {t("alerts.failed")}
-            </p>
-          )}
+          {send.isError && <ErrorText>{t("alerts.failed")}</ErrorText>}
           <div className="flex flex-wrap gap-3">
-            <Button variant="destructive" onClick={sendAll} disabled={send.isPending}>
-              <SirenIcon data-icon="inline-start" />
+            <Button variant="danger" onClick={sendAll} disabled={send.isPending}>
+              <messageIcon.urgent data-icon="inline-start" />
               {send.isPending ? t("alerts.sending") : t("alerts.sendNow", { count: sendable })}
             </Button>
             <Button variant="ghost" onClick={() => setStep("write")} disabled={send.isPending}>
@@ -199,9 +197,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
           <FieldDescription id="alert-length" aria-live="polite">
             {t("alerts.length", { length: sms.length, single: sms.single })}{" "}
             {sms.segments > 1 && (
-              <span className="rounded bg-warning px-1 font-medium text-warning-foreground">
-                {t("alerts.multiPart", { count: sms.segments })}
-              </span>
+              <Badge variant="warning">{t("alerts.multiPart", { count: sms.segments })}</Badge>
             )}
           </FieldDescription>
         </Field>

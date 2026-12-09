@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { WebhookEventType, type WebhookDelivery, type WebhookEndpoint } from "@school-os/contract";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
@@ -45,11 +46,7 @@ export function WebhooksPage() {
     <Page width="narrow">
       <PageHeader title={t("webhooks.title")} description={t("webhooks.description")} />
       <PageSection title={t("webhooks.endpoints")}>
-        {data.isError && (
-          <p role="alert" className="text-destructive">
-            {t("webhooks.failed")}
-          </p>
-        )}
+        {data.isError && <ErrorText>{t("webhooks.failed")}</ErrorText>}
         {data.data && endpoints.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("webhooks.none")}</p>
         )}
@@ -250,11 +247,11 @@ function AddEndpoint() {
         </span>
       </label>
       {create.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <ErrorText>
           {create.error.message.includes("own network")
             ? t("webhooks.private")
             : t("webhooks.notSaved")}
-        </p>
+        </ErrorText>
       )}
       <div>
         <Button type="submit" disabled={create.isPending || !events.length}>

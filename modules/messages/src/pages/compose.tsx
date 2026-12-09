@@ -2,11 +2,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RecipientClass } from "@school-os/contract";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { Input } from "@school-os/ui/components/input";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { useStart } from "../hooks.ts";
 import { BackLink, LabeledSelect, usePersonName } from "./parts.tsx";
 
@@ -197,11 +199,7 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-3">
-        {start.isError && (
-          <p role="alert" className="me-auto text-sm text-destructive">
-            {t("messages.notSentKept")}
-          </p>
-        )}
+        {start.isError && <ErrorText className="me-auto">{t("messages.notSentKept")}</ErrorText>}
         <Button variant="ghost" type="button" onClick={() => void navigate({ to: "/inbox" })}>
           {t("messages.cancel")}
         </Button>
@@ -216,7 +214,8 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
 function FieldError({ id, children }: { id: string; children: ReactNode }) {
   if (!children) return null;
   return (
-    <p id={id} className="text-sm text-destructive">
+    <p id={id} className="flex items-center gap-1.5 text-sm text-destructive">
+      <statusIcon.destructive aria-hidden="true" className="size-4 shrink-0" />
       {children}
     </p>
   );
