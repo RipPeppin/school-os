@@ -13,7 +13,6 @@ import {
   longDate,
   relativeDay,
 } from "@school-os/ui/lib/format";
-import { isUnread } from "../threads.ts";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "../widgets/list-skeleton.tsx";
 import {
@@ -43,7 +42,7 @@ export function TeacherHome() {
   const attendance = useSectionsAttendance(today.map((s) => s.id));
   // Only the first class still waiting for attendance gets the loud status.
   const nextToTake = today.find((_, i) => attendance[i]?.data?.taken === false);
-  const unread = (threads.data ?? []).filter((th) => isUnread(th, me.person.id));
+  const unread = (threads.data ?? []).filter((th) => th.unread && !th.archived);
 
   return (
     <Page>
@@ -115,6 +114,7 @@ export function TeacherHome() {
                   <li key={th.id}>
                     <Link
                       to="/inbox"
+                      search={{ c: th.id }}
                       className="flex flex-col rounded-xl border bg-card p-3 hover:bg-muted/60"
                     >
                       <span dir="auto" className="font-medium">

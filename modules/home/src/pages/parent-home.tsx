@@ -12,7 +12,6 @@ import { ChildSwitcher } from "../widgets/child-switcher.tsx";
 import { ListSkeleton } from "../widgets/list-skeleton.tsx";
 import { GradeList } from "../widgets/grade-list.tsx";
 import { addDays, firstName, greetingKey, longDate } from "@school-os/ui/lib/format";
-import { isUnread } from "../threads.ts";
 import {
   useAnnouncements,
   useEvents,
@@ -76,7 +75,7 @@ function ChildOverview({ child }: { child: Person }) {
       });
   }
   const unreadAboutChild = (threads.data ?? []).filter(
-    (th) => th.studentId === child.id && isUnread(th, me.person.id),
+    (th) => th.studentId === child.id && th.unread && !th.archived,
   );
   const todayRecord = attendance.data?.records.find((r) => r.date === me.today);
   // The office's message about today's absence is answered from the absence item, not listed twice.
@@ -93,8 +92,14 @@ function ChildOverview({ child }: { child: Person }) {
       id: "absent-today",
       tone: "urgent",
       title: t(`home.parent.${todayRecord.status}Today`, { name }),
-      // shortcut: no "Give a reason" button until parents have the messages screen (PR 5).
       detail: t("home.parent.tellOffice"),
+      // shortcut: replying to the office's message is the reason; a reason form comes with the attendance port.
+      ...(absenceThreadId && {
+        action: {
+          label: t("home.parent.giveReason"),
+          link: { to: "/inbox", search: { c: absenceThreadId } },
+        },
+      }),
     });
   }
   for (const th of unreadAboutChild) {
@@ -103,8 +108,8 @@ function ChildOverview({ child }: { child: Person }) {
       id: th.id,
       tone: "info",
       title: t("home.parent.newMessage", { subject: th.subject }),
-      // shortcut: no "Read" button until parents have the messages screen (PR 5).
       detail: th.messages.at(-1)?.body,
+      action: { label: t("home.parent.read"), link: { to: "/inbox", search: { c: th.id } } },
     });
   }
   const missing = grades.data?.reduce((n, g) => n + g.missingCount, 0) ?? 0;
