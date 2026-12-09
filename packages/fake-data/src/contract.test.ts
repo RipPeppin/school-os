@@ -202,6 +202,13 @@ describe("calendar", () => {
     expect(maryam.map((e) => e.id)).not.toContain("event-trip");
   });
 
+  it("shows project due dates to staff only (#31)", async () => {
+    const kinds = async (id: string) => (await as(id).calendar.events(range)).map((e) => e.kind);
+    expect(await kinds(DEMO.teacher)).toContain("project");
+    expect(await kinds(DEMO.parent)).not.toContain("project");
+    expect(await kinds(DEMO.student612)).not.toContain("project");
+  });
+
   it("refuses another family's child", async () => {
     await expect(
       as(DEMO.parent).calendar.events({ ...range, studentId: "student-1" }),

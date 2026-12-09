@@ -16,6 +16,7 @@ import type {
   Section,
   ApiClient,
   CalendarEvent,
+  Project,
   Person as SchoolPerson,
   RecipientClass,
   Thread,
@@ -147,9 +148,12 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       .filter((e) =>
         e.ownerId !== undefined
           ? e.ownerId === person.id && !studentId
-          : // The office sees school and grade events, not every class test.
-            (everything && e.audience.scope !== "section") ||
-            audienceIncludes(e.audience, students, sectionIds),
+          : // Project due dates are staff work (#31).
+            e.kind === "project"
+            ? isStaff(person) && !studentId
+            : // The office sees school and grade events, not every class test.
+              (everything && e.audience.scope !== "section") ||
+              audienceIncludes(e.audience, students, sectionIds),
       )
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   };
@@ -630,7 +634,8 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         if (input.scope === "public") {
           // shortcut: school-wide events count as public until admins can mark events public (#36).
           const events = db.events.filter(
-            (e) => !e.ownerId && e.audience.scope === "school" && inRange(e),
+            (e) =>
+              !e.ownerId && e.kind !== "project" && e.audience.scope === "school" && inRange(e),
           );
           return build(
             db.school.name,

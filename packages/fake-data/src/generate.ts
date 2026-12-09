@@ -1100,7 +1100,15 @@ function buildEvents(
     ...staffProjects
       .filter((p) => p.dueOn && p.stage !== "done")
       .map((p) =>
-        e(`due-${p.id}`, p.title, `${p.dueOn}T00:00:00`, `${p.dueOn}T23:59:00`, "project", { scope: "school" }, true),
+        e(
+          `due-${p.id}`,
+          p.title,
+          `${p.dueOn}T00:00:00`,
+          `${p.dueOn}T23:59:00`,
+          "project",
+          { scope: "school" },
+          true,
+        ),
       ),
   ];
 }
