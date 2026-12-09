@@ -1,0 +1,34 @@
+# Git workflow
+
+One task, one branch, one pull request into `main`. There is no `development` branch and no stacked pull requests unless the owner asks for one.
+
+## Worktrees
+
+A thread that changes files works in its own worktree, based on the current `main`. Several threads often run at once. If two of them edit the main checkout, one switches the branch under the other, and work gets mixed up or lost.
+
+A thread that only reads, answers questions or plans can stay in the main checkout. It moves to a worktree when it starts to edit.
+
+- **T3 Code:** let T3 create the worktree. A thread that started in the main checkout moves itself with `t3_worktree_handoff` before it edits.
+- **Without T3:** `git worktree add -b <branch> ../school-os-<task> origin/main`, then `pnpm install` in the new folder.
+
+Git-ignored files, such as `.env` files, do not reach a new worktree. Copy one from the main checkout if the task needs it, and never commit it.
+
+## Each task
+
+1. **Commit, never stash.** Every worktree shares the same stash list, so a stash can end up in the wrong task. Commit work in progress instead.
+2. **Run `pnpm check`** before you say a change is done.
+3. **End with a pull request.** Every code or docs task ends with a signed-off commit (`git commit -s`, see [CONTRIBUTING.md](../CONTRIBUTING.md)) and a pull request to `main`. Opening a pull request is safe. Nothing reaches `main` until it is merged.
+4. **Get CI green.** Watch the pull request's checks and fix failures until they pass.
+5. **Merge only when the owner asks.** Queue it with `gh pr merge --auto --merge`, which merges once CI passes. Advance a local `main` with `git pull --ff-only`, and never force-push it.
+6. **Clean up.** After the merge, remove the worktree (through T3, or `git worktree remove <path>`) once it has no uncommitted or unmerged work. GitHub deletes the remote branch.
+
+## What a merge runs
+
+- CI (`.github/workflows/ci.yml`) runs `pnpm check` and `pnpm build` on every pull request and on every push to `main`.
+- Nothing deploys yet, and there are no tags or releases. For version numbers, stages and releases, see [the versioning policy](releasing.md).
+
+## Repository settings
+
+- `main` needs a pull request and a passing `check` job. Force pushes and deleting `main` are blocked.
+- A branch does not have to be up to date with `main` before it merges. CI runs again on `main` after each merge, so a conflict shows there, and with many open pull requests this saves a round of updates and re-runs for each one. Turn the rule on if a deploy ever runs from `main` without waiting for that CI run.
+- Auto-merge is on, and merged branches are deleted.
