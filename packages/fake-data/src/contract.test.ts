@@ -12,7 +12,6 @@ import {
   LegacySchool,
   Person,
   RecipientClass,
-  RosterEntry,
   School,
   ThreadWithPeople,
 } from "@school-os/contract";
@@ -176,27 +175,6 @@ describe("fake data answers the contract", () => {
     const me = LegacyPerson.parse(await client.people.me());
     expect(me.schoolId).toBe(school.schoolId);
     expect(me.kind).toBe("staff");
-  });
-
-  it("returns a roster of students for each class the teacher teaches", async () => {
-    const classes = (await client.classes.mine()).map((c) => Class.parse(c));
-    expect(classes.length).toBeGreaterThan(0);
-    for (const c of classes) {
-      const roster = await client.classes.roster({ classId: c.id });
-      expect(roster.class.id).toBe(c.id);
-      expect(roster.students.length).toBeGreaterThan(0);
-      for (const entry of roster.students) {
-        RosterEntry.parse(entry);
-        expect(entry.person.kind).toBe("student");
-        expect(entry.enrolment.classId).toBe(c.id);
-      }
-    }
-  });
-
-  it("answers NOT_FOUND for an unknown class", async () => {
-    await expect(client.classes.roster({ classId: "cls_missing" })).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
   });
 
   it("lists staff only", async () => {

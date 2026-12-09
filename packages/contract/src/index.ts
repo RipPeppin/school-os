@@ -6,6 +6,8 @@ import {
   AttendanceRecord,
   AttendanceStatus,
   CalendarEvent,
+  Category,
+  ResultStatus,
   Language,
   LineItem,
   Person,
@@ -51,11 +53,6 @@ export const Enrolment = z.object({
   classId: id,
   personId: id,
   role: z.enum(["student", "teacher"]),
-});
-
-export const RosterEntry = z.object({
-  enrolment: Enrolment,
-  person: LegacyPerson,
 });
 
 /** A student's standing in one class this grading period. */
@@ -169,7 +166,6 @@ export type CardLabel = z.infer<typeof CardLabel>;
 export type LegacyPerson = z.infer<typeof LegacyPerson>;
 export type Class = z.infer<typeof Class>;
 export type Enrolment = z.infer<typeof Enrolment>;
-export type RosterEntry = z.infer<typeof RosterEntry>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
@@ -221,6 +217,15 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(ByStudent.partial())
       .output(z.array(Section)),
+    roster: oc
+      .route({
+        method: "GET",
+        path: "/sections/{sectionId}/roster",
+        summary: "Students in a class, for its teachers, the principal and the office",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(BySection)
+      .output(z.array(Person)),
   },
   gradebook: {
     studentGrades: oc
@@ -232,6 +237,81 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(ByStudent)
       .output(z.array(ClassGrade)),
+    section: oc
+      .route({
+        method: "GET",
+        path: "/sections/{sectionId}/gradebook",
+        summary:
+          "A class's gradebook: categories, work, students, results and each student's average",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(BySection)
+      .output(
+        z.object({
+          section: Section,
+          categories: z.array(Category),
+          lineItems: z.array(LineItem),
+          students: z.array(Person),
+          results: z.array(Result),
+          /** Weighted percent per student ID; null when nothing is graded. */
+          averages: z.record(z.string(), z.number().nullable()),
+        }),
+      ),
+    setResult: oc
+      .route({
+        method: "PUT",
+        path: "/line-items/{lineItemId}/results/{studentId}",
+        summary: "Enter or clear one score; the class's teachers and the principal only",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(
+        z.object({
+          lineItemId: id,
+          studentId: id,
+          score: z.number().min(0).nullable(),
+          status: ResultStatus.optional(),
+        }),
+      )
+      .output(Result),
+    trend: oc
+      .route({
+        method: "GET",
+        path: "/students/{studentId}/grades/trend",
+        summary: "A student's grade in each class after each graded piece of work this quarter",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(ByStudent)
+      .output(
+        z.array(
+          z.object({
+            sectionId: id,
+            points: z.array(z.object({ date: z.string(), percent: z.number() })),
+          }),
+        ),
+      ),
+    glance: oc
+      .route({
+        method: "GET",
+        path: "/sections/{sectionId}/glance",
+        summary: "Class at a glance: grade spread, who is falling behind, and the hardest work",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(BySection)
+      .output(
+        z.object({
+          section: Section,
+          distribution: z.array(z.object({ letter: z.string(), count: z.number().int() })),
+          struggling: z.array(
+            z.object({
+              student: Person,
+              percent: z.number().nullable(),
+              missing: z.number().int(),
+            }),
+          ),
+          hardest: z.array(z.object({ lineItem: LineItem, averagePercent: z.number() })),
+          missingByItem: z.array(z.object({ lineItem: LineItem, missing: z.number().int() })),
+        }),
+      ),
   },
   assignments: {
     todo: oc
@@ -284,6 +364,19 @@ export const contract = {
           entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
         }),
       ),
+    take: oc
+      .route({
+        method: "PUT",
+        path: "/sections/{sectionId}/attendance/today",
+        summary: "Save today's attendance for students in one class",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(
+        BySection.extend({
+          entries: z.array(z.object({ studentId: id, status: AttendanceStatus })).max(200),
+        }),
+      )
+      .output(z.object({ saved: z.number().int() })),
     absencesToday: oc
       .route({
         method: "GET",
@@ -389,11 +482,6 @@ export const contract = {
         summary: "Classes the signed-in person teaches",
       })
       .output(z.array(Class)),
-    roster: oc
-      .route({ method: "GET", path: "/classes/{classId}/roster", summary: "Students in a class" })
-      .errors({ NOT_FOUND: {} })
-      .input(z.object({ classId: id }))
-      .output(z.object({ class: Class, students: z.array(RosterEntry) })),
   },
   calendar: {
     events: oc

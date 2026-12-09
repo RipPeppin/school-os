@@ -3,7 +3,16 @@ import { CalendarPage } from "@school-os/module-calendar";
 import { HomePage } from "@school-os/module-home";
 import { InboxPage } from "@school-os/module-messages";
 import { BoardPage, BoardsPage } from "@school-os/module-projects";
-import { ClassLayout, MyClassesPage, RosterPage } from "@school-os/module-roster";
+import { AttendancePage } from "@school-os/module-attendance";
+import { GlancePage, GradebookPage, GradesPage } from "@school-os/module-gradebook";
+import {
+  AnnouncementsPage,
+  AssignmentsPage,
+  ClassesPage,
+  ClassLayout,
+  RosterPage,
+} from "@school-os/module-roster";
+import type { ReactNode } from "react";
 import { Placeholder } from "./placeholder.tsx";
 import { Shell } from "./shell.tsx";
 
@@ -25,7 +34,23 @@ const homeRoute = createRoute({
 const classesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes",
-  component: MyClassesPage,
+  component: ClassesPage,
+});
+
+const gradesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/grades",
+  // ?student= picks a parent's child, ?class= the class shown, so links and Back work.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { student?: string | undefined; class?: string | undefined } => ({
+    student: typeof search.student === "string" ? search.student : undefined,
+    class: typeof search.class === "string" ? search.class : undefined,
+  }),
+  component: function Grades() {
+    const search = gradesRoute.useSearch();
+    return <GradesPage studentId={search.student} classId={search.class} />;
+  },
 });
 
 const calendarRoute = createRoute({
@@ -71,52 +96,34 @@ const helpRoute = createRoute({
   component: () => <Placeholder page="help" />,
 });
 
-// Every page inside a class shares the breadcrumb and class navigation.
+// Every page inside a class shares the breadcrumb, heading and tabs. Each tab comes from its module.
 const classRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/classes/$classId",
+  path: "/classes/$sectionId",
   component: function Class() {
-    const { classId } = classRoute.useParams();
+    const { sectionId } = classRoute.useParams();
     return (
-      <ClassLayout classId={classId}>
+      <ClassLayout sectionId={sectionId}>
         <Outlet />
       </ClassLayout>
     );
   },
 });
 
-const classHomeRoute = createRoute({
-  getParentRoute: () => classRoute,
-  path: "/",
-  component: () => <Placeholder page="classHome" />,
-});
-
-const announcementsRoute = createRoute({
-  getParentRoute: () => classRoute,
-  path: "/announcements",
-  component: () => <Placeholder page="announcements" />,
-});
-
-const assignmentsRoute = createRoute({
-  getParentRoute: () => classRoute,
-  path: "/assignments",
-  component: () => <Placeholder page="assignments" />,
-});
-
-const gradesRoute = createRoute({
-  getParentRoute: () => classRoute,
-  path: "/grades",
-  component: () => <Placeholder page="grades" />,
-});
-
-const peopleRoute = createRoute({
-  getParentRoute: () => classRoute,
-  path: "/people",
-  component: function People() {
-    const { classId } = peopleRoute.useParams();
-    return <RosterPage classId={classId} />;
-  },
-});
+/** A tab inside a class: its module page, given the class. */
+function classTab<const P extends string>(
+  path: P,
+  Page: (props: { sectionId: string }) => ReactNode,
+) {
+  return createRoute({
+    getParentRoute: () => classRoute,
+    path,
+    component: function ClassTab() {
+      const { sectionId } = classRoute.useParams();
+      return <Page sectionId={sectionId} />;
+    },
+  });
+}
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
@@ -127,12 +134,14 @@ export const router = createRouter({
     projectsRoute,
     boardRoute,
     helpRoute,
+    gradesRoute,
     classRoute.addChildren([
-      classHomeRoute,
-      announcementsRoute,
-      assignmentsRoute,
-      gradesRoute,
-      peopleRoute,
+      classTab("/", GlancePage),
+      classTab("/announcements", AnnouncementsPage),
+      classTab("/assignments", AssignmentsPage),
+      classTab("/grades", GradebookPage),
+      classTab("/attendance", AttendancePage),
+      classTab("/people", RosterPage),
     ]),
   ]),
 });

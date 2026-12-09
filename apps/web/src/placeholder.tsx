@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-type Page = "help" | "classHome" | "announcements" | "assignments" | "grades";
+type Page = "help";
 
 /** A clearly marked stand-in for a screen that a later module will provide. */
 export function Placeholder({ page }: { page: Page }) {
