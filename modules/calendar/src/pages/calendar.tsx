@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -277,7 +278,13 @@ export function CalendarPage() {
         </aside>
       </div>
 
-      <EventDialog event={selected} calOf={calOf} fmt={fmt} onClose={() => setSelected(null)} />
+      <EventDialog
+        event={selected}
+        calOf={calOf}
+        fmt={fmt}
+        staff={staff}
+        onClose={() => setSelected(null)}
+      />
       <DayDialog
         day={openDay}
         events={openDay ? onDay(openDay) : []}
@@ -555,11 +562,13 @@ function EventDialog({
   event,
   calOf,
   fmt,
+  staff,
   onClose,
 }: {
   event: CalendarEvent | null;
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
+  staff: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -587,6 +596,27 @@ function EventDialog({
                 <span aria-hidden="true" className={cn("size-3 rounded-full", calOf(event).bg)} />
                 <bdi>{calOf(event).label}</bdi>
               </dd>
+              {event.audience.scope === "section" && (
+                <>
+                  <dt className="text-muted-foreground">{t("calendar.detail.class")}</dt>
+                  <dd>
+                    {/* Staff open the class; families see it on their Grades page. */}
+                    {staff ? (
+                      <Link
+                        to="/classes/$sectionId"
+                        params={{ sectionId: event.audience.sectionId }}
+                        className="font-medium underline underline-offset-4"
+                      >
+                        {t("calendar.detail.openClass")}
+                      </Link>
+                    ) : (
+                      <Link to="/grades" className="font-medium underline underline-offset-4">
+                        {t("calendar.detail.seeGrades")}
+                      </Link>
+                    )}
+                  </dd>
+                </>
+              )}
             </dl>
           </>
         )}

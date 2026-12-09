@@ -78,6 +78,7 @@ export const ar = {
       event: "فعالية",
       holiday: "عطلة",
       exam: "اختبار",
+      due: "موعد التسليم",
       trip: "رحلة",
       meeting: "اجتماع",
       project: "مشروع",
@@ -88,7 +89,13 @@ export const ar = {
       school: "مناسبات المدرسة",
       personal: "شخصي",
     },
-    detail: { when: "الموعد", calendar: "التقويم" },
+    detail: {
+      when: "الموعد",
+      calendar: "التقويم",
+      class: "الصف",
+      openClass: "افتح الصف",
+      seeGrades: "اطّلع على الدرجات",
+    },
     newEvent: {
       button: "أضف مناسبة",
       title: "أضف مناسبة شخصية",
@@ -229,7 +236,6 @@ export const ar = {
     grades: {
       titleSelf: "كيف أدائي",
       titleChild: "كيف أداء {{name}}",
-      chooseChild: "اختر أحد الأبناء",
       classes: "الفصول",
       noneYet: "لا درجات بعد",
       missing_zero: "لا نواقص",
@@ -245,15 +251,6 @@ export const ar = {
       toRaise: "لرفع هذه الدرجة",
       toRaiseDetail: "الواجبات الناقصة أولًا، ثم المطلوب بعدها.",
       recent: "أحدث الدرجات",
-    },
-    todo: {
-      allDone: "لا شيء مطلوب الآن.",
-      state: {
-        overdue: "ناقص",
-        dueToday: "مطلوب اليوم",
-        upcoming: "قادم",
-        done: "تم التسليم",
-      },
     },
   },
   home: {

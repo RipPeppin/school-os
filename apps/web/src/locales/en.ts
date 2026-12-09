@@ -67,6 +67,7 @@ export const en = {
       event: "Event",
       holiday: "Holiday",
       exam: "Test",
+      due: "Due",
       trip: "Trip",
       meeting: "Meeting",
       project: "Project",
@@ -77,7 +78,13 @@ export const en = {
       school: "School events",
       personal: "Personal",
     },
-    detail: { when: "When", calendar: "Calendar" },
+    detail: {
+      when: "When",
+      calendar: "Calendar",
+      class: "Class",
+      openClass: "Open the class",
+      seeGrades: "See grades",
+    },
     newEvent: {
       button: "Add event",
       title: "Add personal event",
@@ -207,7 +214,6 @@ export const en = {
     grades: {
       titleSelf: "How am I doing",
       titleChild: "How {{name}} is doing",
-      chooseChild: "Choose a child",
       classes: "Classes",
       noneYet: "No grades yet",
       missing_one: "{{count}} missing",
@@ -219,15 +225,6 @@ export const en = {
       toRaise: "To raise this grade",
       toRaiseDetail: "Missing work first, then what's due next.",
       recent: "Recent grades",
-    },
-    todo: {
-      allDone: "Nothing due right now.",
-      state: {
-        overdue: "Missing",
-        dueToday: "Due today",
-        upcoming: "Coming up",
-        done: "Turned in",
-      },
     },
   },
   home: {

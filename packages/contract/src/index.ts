@@ -37,24 +37,6 @@ export const LegacyPerson = z.object({
 // A small fixed palette, so every tint has a token that passes contrast in both themes (ADR 0006).
 export const ClassColor = z.enum(["blue", "teal", "green", "amber", "rose", "violet"]);
 
-export const Class = z.object({
-  id,
-  schoolId: id,
-  name: z.string().min(1),
-  subject: z.string().min(1),
-  room: z.string().min(1),
-  period: z.string().min(1),
-  color: ClassColor,
-});
-
-export const Enrolment = z.object({
-  id,
-  schoolId: id,
-  classId: id,
-  personId: id,
-  role: z.enum(["student", "teacher"]),
-});
-
 /** A student's standing in one class this grading period. */
 export const ClassGrade = z.object({
   section: Section,
@@ -164,8 +146,6 @@ export type BoardColumn = z.infer<typeof BoardColumn>;
 export type BoardCard = z.infer<typeof BoardCard>;
 export type CardLabel = z.infer<typeof CardLabel>;
 export type LegacyPerson = z.infer<typeof LegacyPerson>;
-export type Class = z.infer<typeof Class>;
-export type Enrolment = z.infer<typeof Enrolment>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
@@ -473,15 +453,6 @@ export const contract = {
         .input(z.object({ cardId: id, columnId: id, position: z.number().int().min(0) }))
         .output(BoardCard),
     },
-  },
-  classes: {
-    mine: oc
-      .route({
-        method: "GET",
-        path: "/me/classes",
-        summary: "Classes the signed-in person teaches",
-      })
-      .output(z.array(Class)),
   },
   calendar: {
     events: oc

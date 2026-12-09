@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@school-os/contract": "workspace:*",
+    "@school-os/module-home": "workspace:*",
     "@school-os/ui": "workspace:*",
     "@tanstack/charts": "^1.5.0",
     "lucide-react": "^1.89.0"

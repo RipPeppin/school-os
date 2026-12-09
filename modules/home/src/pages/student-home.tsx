@@ -6,7 +6,7 @@ import { addDays, firstName, greetingKey, longDate, relativeDay } from "@school-
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { TodoList } from "../widgets/todo-list.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
-import { ListSkeleton } from "../widgets/list-skeleton.tsx";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { useAnnouncements, useEvents, useMe, useStudentGrades, useTodo } from "../hooks.ts";
 
 /**

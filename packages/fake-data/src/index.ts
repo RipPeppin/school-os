@@ -21,9 +21,6 @@ import type {
   BoardCard,
   BoardColumn,
   CardLabel,
-  Class,
-  ClassColor,
-  Enrolment,
   LegacyPerson as Person,
   LegacySchool as School,
   Person as SchoolPerson,
@@ -36,15 +33,11 @@ export type FakeSchool = {
   school: School;
   teacher: Person;
   people: Person[];
-  classes: Class[];
-  enrolments: Enrolment[];
   boards: Board[];
   columns: BoardColumn[];
   cards: BoardCard[];
 };
 
-const SUBJECTS = ["Maths", "English", "Science", "History", "Arabic", "Quran", "Art"];
-const COLORS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
 const COLUMN_NAMES = ["To do", "Doing", "Waiting", "Done"];
 // Staff work only (issue #31): no student names or details on cards.
 const BOARDS: { name: string; cards: [title: string, labels: CardLabel[]][] }[] = [
@@ -109,44 +102,10 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
     givenName: "Sara",
     familyName: "Mansour",
   };
-  const students = Array.from({ length: 60 }, () => person("student"));
-  const classes: Class[] = SUBJECTS.slice(0, 4).map((subject, i) => ({
-    id: `cls_${i + 1}`,
-    schoolId,
-    name: `${subject} ${faker.number.int({ min: 6, max: 9 })}${faker.string.alpha({ casing: "upper" })}`,
-    subject,
-    room: `Room ${faker.number.int({ min: 1, max: 40 })}`,
-    period: `Period ${i + 1}`,
-    color: COLORS[i % COLORS.length] ?? "blue",
-  }));
-
   // A school day at a given hour, `days` from today.
   const at = (days: number, hour: number) =>
     new Date(today.getTime() + days * 86_400_000 + hour * 3_600_000).toISOString();
 
-  let n = 0;
-  const enrolment = (classId: string, personId: string, role: Enrolment["role"]): Enrolment => ({
-    id: `enr_${++n}`,
-    schoolId,
-    classId,
-    personId,
-    role,
-  });
-
-  const enrolments = classes.flatMap((c) => [
-    enrolment(c.id, teacher.id, "teacher"),
-    ...faker.helpers
-      .arrayElements(students, { min: 12, max: 28 })
-      .map((s) => enrolment(c.id, s.id, "student")),
-  ]);
-
-  const coTeachers = Array.from({ length: 2 }, () => person("staff"));
-  for (const [i, c] of classes.entries())
-    enrolments.push(
-      enrolment(c.id, coTeachers[i % coTeachers.length]?.id ?? teacher.id, "teacher"),
-    );
-
-  // Generated last, so adding boards did not change the classes and rosters above.
   const staff = [teacher, ...Array.from({ length: 7 }, () => person("staff"))];
   const boards: Board[] = [];
   const columns: BoardColumn[] = [];
@@ -185,9 +144,7 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
   return {
     school,
     teacher,
-    people: [...staff, ...students, ...coTeachers],
-    classes,
-    enrolments,
+    people: staff,
     boards,
     columns,
     cards,
@@ -329,12 +286,6 @@ export function createFakeRouter(
       url: `https://calendar.school-os.example/feed/${feedTokens.get(id)}.ics`,
     };
   };
-
-  const byId = new Map(data.people.map((p) => [p.id, p]));
-  const teaches = (classId: string) =>
-    data.enrolments.some(
-      (e) => e.classId === classId && e.personId === data.teacher.id && e.role === "teacher",
-    );
 
   return os.router({
     core: {
@@ -742,9 +693,6 @@ export function createFakeRouter(
           return { ...moveCard(data.cards, card, column.id, input.position) };
         }),
       },
-    },
-    classes: {
-      mine: os.classes.mine.handler(() => data.classes.filter((c) => teaches(c.id))),
     },
     calendar: {
       events: os.calendar.events.handler(({ context, input }) =>

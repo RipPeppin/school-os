@@ -7,7 +7,6 @@ import {
   BoardColumn,
   CalendarEvent,
   CalendarFeedLink,
-  Class,
   LegacyPerson,
   LegacySchool,
   Person,

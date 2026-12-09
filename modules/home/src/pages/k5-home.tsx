@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
 import { firstName, relativeDay } from "@school-os/ui/lib/format";
-import { ListSkeleton } from "../widgets/list-skeleton.tsx";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { useAnnouncements, useMe, useTodo } from "../hooks.ts";
 
 const subjectIcon: Record<string, LucideIcon> = {

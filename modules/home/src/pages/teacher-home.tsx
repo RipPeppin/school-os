@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
+import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
 import {
@@ -14,7 +15,7 @@ import {
   relativeDay,
 } from "@school-os/ui/lib/format";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
-import { ListSkeleton } from "../widgets/list-skeleton.tsx";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import {
   useEvents,
   useMe,
@@ -78,7 +79,8 @@ export function TeacherHome() {
                 {toGrade.data.slice(0, 6).map(({ lineItem, section, waiting }) => (
                   <li key={lineItem.id}>
                     <Link
-                      to="/classes"
+                      to="/classes/$sectionId/grades"
+                      params={{ sectionId: section.id }}
                       className="flex items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="flex min-w-0 flex-1 flex-col">
@@ -154,7 +156,11 @@ function TodayClass({
         {clock(section.startsAt)}
       </span>
       <span className="flex min-w-40 flex-1 flex-col">
-        <Link to="/classes" className="truncate font-medium hover:underline">
+        <Link
+          to="/classes/$sectionId"
+          params={{ sectionId: section.id }}
+          className="truncate font-medium hover:underline"
+        >
           {section.courseName}
         </Link>
         <span className="text-sm text-muted-foreground">
@@ -167,10 +173,13 @@ function TodayClass({
           {t("home.teacher.attendanceTaken")}
         </span>
       ) : (
-        // shortcut: a status, not a "Take attendance" button, until attendance taking arrives (PR 3).
-        <Badge variant={isNext ? "warning" : "outline"}>
-          {t("home.teacher.attendanceNotTaken")}
-        </Badge>
+        <Button
+          size="sm"
+          variant={isNext ? "default" : "outline"}
+          render={<Link to="/classes/$sectionId/attendance" params={{ sectionId: section.id }} />}
+        >
+          {t("home.teacher.takeAttendance")}
+        </Button>
       )}
     </li>
   );

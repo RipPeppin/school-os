@@ -7,9 +7,8 @@ import { PageHeader, PageSection } from "@school-os/ui/components/page";
 import { addDays, firstName, percent, shortDate } from "@school-os/ui/lib/format";
 
 import { GradeTrendChart } from "../charts.tsx";
-import { ChildSwitcher } from "../child-switcher.tsx";
+import { ChildSwitcher, TodoList } from "@school-os/module-home";
 import { useGradeTrend, useMe, useStudentGrades, useTodo } from "../hooks.ts";
-import { TodoList } from "../todo-list.tsx";
 
 /**
  * "How am I doing": for each class, the grade, which way it is moving, and the
