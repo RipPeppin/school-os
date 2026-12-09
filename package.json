@@ -13,6 +13,7 @@
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "openapi": "pnpm --filter @school-os/contract openapi",
+    "ui:add": "pnpm --filter @school-os/ui exec shadcn add",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "fix": "oxfmt && oxlint --fix"
   },

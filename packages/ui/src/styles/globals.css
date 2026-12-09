@@ -27,6 +27,7 @@
   --brand-600: oklch(0.49 0.17 255);
   --red-400: oklch(0.7 0.19 22);
   --red-600: oklch(0.577 0.245 27);
+  --red-700: oklch(0.505 0.213 27.5);
   --green-300: oklch(0.87 0.14 155);
   --green-700: oklch(0.45 0.12 155);
   --amber-300: oklch(0.88 0.15 90);
@@ -48,7 +49,7 @@
   --tint-violet-300: oklch(0.78 0.11 295);
 }
 
-/* Tier 2: semantic, light. */
+/* Tier 2: semantic, light. `*-foreground` is readable coloured text on the page or a light tint (Cnippet's meaning), not text on the solid colour. */
 :root {
   color-scheme: light;
   --radius: 0.625rem;
@@ -67,13 +68,13 @@
   --accent: var(--neutral-100);
   --accent-foreground: var(--neutral-900);
   --destructive: var(--red-600);
-  --destructive-foreground: var(--neutral-0);
+  --destructive-foreground: var(--red-700);
   --success: var(--green-700);
-  --success-foreground: var(--neutral-0);
+  --success-foreground: var(--green-700);
   --warning: var(--amber-300);
   --warning-foreground: var(--amber-800);
   --info: var(--blue-700);
-  --info-foreground: var(--neutral-0);
+  --info-foreground: var(--blue-700);
   --border: var(--neutral-200);
   --input: var(--neutral-500);
   --ring: var(--brand-600);
@@ -108,13 +109,13 @@
   --accent: var(--neutral-800);
   --accent-foreground: var(--neutral-50);
   --destructive: var(--red-400);
-  --destructive-foreground: var(--neutral-950);
+  --destructive-foreground: var(--red-400);
   --success: var(--green-300);
-  --success-foreground: var(--neutral-950);
+  --success-foreground: var(--green-300);
   --warning: var(--amber-300);
-  --warning-foreground: var(--neutral-950);
+  --warning-foreground: var(--amber-300);
   --info: var(--blue-300);
-  --info-foreground: var(--neutral-950);
+  --info-foreground: var(--blue-300);
   --border: var(--neutral-800);
   --input: var(--neutral-500);
   --ring: var(--brand-400);
@@ -172,6 +173,12 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
+  --animate-skeleton: skeleton 2s -1s infinite linear;
+  @keyframes skeleton {
+    to {
+      background-position: -200% 0;
+    }
+  }
 }
 
 @layer base {
