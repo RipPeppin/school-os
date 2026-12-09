@@ -54,3 +54,20 @@ The release tooling does not exist yet. When it does, this section names the rea
 3. Run the project's checks (types, lint, tests) and an upgrade test that restores a backup of the previous version. Say which checks did not run.
 4. Check that the tag suffix matches the stage.
 5. Publish only when the owner asks. Afterwards, confirm the published image and release page show the new version.
+
+## Upgrade schedule
+
+This is a plan. There is no server or `upgrade` command yet. When there is, move this section into the admin guide next to that command.
+
+A release only publishes a version. Each school's server upgrades separately, with `upgrade` ([ADR 0008](adr/0008-install-and-admin-command-line.md)): it backs up first and rolls back by itself if the upgrade fails. Plan upgrades around the school calendar, not a fixed weekday:
+
+| Change | When to upgrade |
+| --- | --- |
+| Security fix | As soon as possible, even midweek. Use after-school hours if you can, but do not wait for the weekend. |
+| Patch (bug fix) | The next quiet window, for example a weeknight after 9 pm school time. |
+| Minor (new features) | The weekend window, Friday or Saturday night, so problems show before Monday. Tell staff what changes a few days before. |
+
+- **Freeze weeks:** no feature upgrades during exams, report-card weeks or the first week of a term. Security fixes still go out.
+- **One school at a time:** first upgrade a test copy restored from a real backup, then the pilot school. Wait a day or two, then upgrade the other schools a few at a time ([ADR 0004](adr/0004-one-database-per-school.md)).
+- **Downtime:** expect a minute or two. Turn on maintenance mode so people see a "back soon" page.
+- **Self-hosted schools** choose their own window. An optional scheduled upgrade (for example, patches only, Saturday 11 pm) is an idea, not yet planned.
