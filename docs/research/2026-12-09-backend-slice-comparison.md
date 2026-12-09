@@ -48,10 +48,43 @@ Every builder made the same slice, using fake data only:
 - **Laravel Go** was the most complete "framework" experience: built-in queues, a fake Google provider for tests, CSRF, and docs inside the module that matched the code. It has no OpenAPI or TypeScript type generation, so the React client's types would be written by hand. The skeleton assumes Inertia and React, with no API-only starter.
 - **Laravel Rust** gave the same framework experience with stronger compile-time checks on queries, and the fastest, smallest server. It costs slow builds and 3.7 GB of build output for a slice this small. It has no OpenAPI or TypeScript types either, so we would add `utoipa` or `ts-rs`. Its test helper leaves database copies (`lrust_1` to `lrust_9`) behind.
 
+## Follow-up tests
+
+Run 2026-12-09, after the slice. The prototype code for these tests was not committed.
+
+### Can a Go server keep to the contract without shared types?
+
+The Laravel Go server served `core.roster` and `gradebook.setResult` through oRPC's OpenAPI link, and the real Vite app used it. A contract test that parses every response passed all 12 checks. Then each mistake below was made on the Go side only:
+
+| Mistake on the Go side | TypeScript build | Contract test (full parse) | Browser |
+|---|---|---|---|
+| Rename a field (`familyName` to `lastName`) | missed | caught | People page crashed |
+| Send a number as a string | missed | caught | nothing wrong shown |
+| Drop a required field | missed | caught (the existing check alone missed it) | nothing wrong shown |
+| Add an optional field | missed | missed | harmless |
+
+A check built only from `openapi.json` caught the same mistakes. The oRPC client never checks responses, so wrong data reaches the screens. The Go server repeats the contract by hand in about 75 lines across 3 files; a TypeScript server using `implement(contract)` writes none. Input checks were not tested.
+
+### How little memory does the TypeScript server need?
+
+Production build, one setup at a time, median of 3 runs.
+
+| Setup | Idle MB | After 10k mixed requests MB |
+|---|---|---|
+| Node, default (Windows / Linux) | 221 / 124 | 253 / 235 |
+| Node, 64 MB heap cap (Windows / Linux) | 188 / 123 | 138 / 133, about 2× slower |
+| Bun, no code changes (Windows / Linux) | 339 / 129 | 436 / 232 |
+| 10 schools, 1 process (Windows / Linux) | 226 / 140 | 234 / 252 |
+| 10 schools, 10 processes (Windows) | 2,206 | 1,781 |
+| Postgres | about 130 shared, plus 5–12 per school database | |
+
+Live JavaScript objects are about 29 MB; the rest is the Node runtime and spare heap. With default settings the pg-boss worker finished only about 100–180 of 5,000 queued grade jobs per run, and one baseline run had 3 unexplained errors in 33,000 requests.
+
 ## Verdict (analysis)
 
 All four can build the slice today. This run supports the 2026-12-08 verdict: **keep TypeScript lean as the default.** It is the only stack that keeps one typed contract from the database to the screen, which ADR 0002 relies on. It was also the quickest for an agent and the cheapest on disk.
 
-- The compiled servers use about a tenth of the memory and ship one binary. That matters for cheap self-hosting, but not at one school's load.
-- Laravel Go is still the compiled option to watch. It had zero fix iterations and needs much less disk and build time than Rust. To adopt it, school-os would need an OpenAPI or TypeScript type generator, a 1.0 release, SAML and tenancy.
+- The compiled servers use about a tenth of the memory per process and ship one binary. That matters only with one server per school.
+- The follow-up tests show that a contract test that parses every response, not shared types, is what keeps a server in another language honest. One Node process serving many schools makes the memory gap small.
+- Laravel Rust is the compiled option to revisit on 2027-06-01 (see ADR 0010 for the triggers). Laravel Go had zero fix iterations and much smaller builds, and stays the fallback. Either needs an OpenAPI or TypeScript type generator, a 1.0 release, SAML and tenancy.
 - Effect 4 is not worth it yet. It was the slowest to build and gave no type-safety gain over Drizzle from database to handler, until `@effect/sql` and the HTTP API are stable.
