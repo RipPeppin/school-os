@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+import { CalendarPage } from "@school-os/module-calendar";
 import { DashboardPage } from "@school-os/module-dashboard";
 import { ClassLayout, MyClassesPage, RosterPage } from "@school-os/module-roster";
 import { AccountPage } from "./account.tsx";
@@ -28,14 +29,7 @@ const accountRoute = createRoute({
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/calendar",
-  component: function Calendar() {
-    return (
-      <Placeholder
-        title="Calendar"
-        purpose="Every class's dates in one place, with a feed for Google Calendar."
-      />
-    );
-  },
+  component: CalendarPage,
 });
 
 const inboxRoute = createRoute({

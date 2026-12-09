@@ -63,7 +63,43 @@ export const UpcomingEvent = z.object({
   startsAt: z.iso.datetime(),
 });
 
+/**
+ * One dated item on the calendar. Other modules add events (ADR 0005): assignments add due dates,
+ * classes add class events, the school adds holidays, and each person can add their own.
+ */
+export const CalendarEvent = z.object({
+  id,
+  schoolId: id,
+  kind: z.enum(["assignment", "class", "school", "personal"]),
+  /** Set for assignment and class events only. */
+  classId: id.optional(),
+  title: z.string().min(1).max(200),
+  startsAt: z.iso.datetime(),
+  allDay: z.boolean(),
+});
+
+const MAX_RANGE_DAYS = 100;
+const CalendarRange = z
+  .object({ from: z.iso.datetime(), to: z.iso.datetime() })
+  .refine((r) => r.from < r.to, "from must be before to")
+  .refine(
+    (r) => Date.parse(r.to) - Date.parse(r.from) <= MAX_RANGE_DAYS * 86_400_000,
+    `A range covers at most ${MAX_RANGE_DAYS} days`,
+  );
+
+export const NewPersonalEvent = z.object({
+  title: z.string().trim().min(1).max(200),
+  startsAt: z.iso.datetime(),
+  allDay: z.boolean(),
+});
+
+/** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
+export const CalendarFeed = z.object({ schoolId: id, url: z.url() });
+
 export type School = z.infer<typeof School>;
+export type CalendarEvent = z.infer<typeof CalendarEvent>;
+export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
+export type CalendarFeed = z.infer<typeof CalendarFeed>;
 export type Person = z.infer<typeof Person>;
 export type Class = z.infer<typeof Class>;
 export type Enrolment = z.infer<typeof Enrolment>;
@@ -103,6 +139,38 @@ export const contract = {
         summary: "The signed-in person's to-do list and what is coming up, soonest first",
       })
       .output(z.object({ todo: z.array(TodoItem), upcoming: z.array(UpcomingEvent) })),
+  },
+  calendar: {
+    events: oc
+      .route({
+        method: "GET",
+        path: "/me/calendar/events",
+        summary: "Events the signed-in person sees between from (inclusive) and to, soonest first",
+      })
+      .input(CalendarRange)
+      .output(z.array(CalendarEvent)),
+    createPersonal: oc
+      .route({
+        method: "POST",
+        path: "/me/calendar/events",
+        summary: "Add a personal event only the signed-in person sees",
+      })
+      .input(NewPersonalEvent)
+      .output(CalendarEvent),
+    feed: oc
+      .route({
+        method: "GET",
+        path: "/me/calendar/feed",
+        summary: "The person's private feed link",
+      })
+      .output(CalendarFeed),
+    resetFeed: oc
+      .route({
+        method: "POST",
+        path: "/me/calendar/feed/reset",
+        summary: "Replace the feed link; the old link stops working",
+      })
+      .output(CalendarFeed),
   },
 };
 
