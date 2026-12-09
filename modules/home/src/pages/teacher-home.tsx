@@ -176,6 +176,7 @@ function TodayClass({
         <Button
           size="sm"
           variant={isNext ? "default" : "outline"}
+          nativeButton={false}
           render={<Link to="/classes/$sectionId/attendance" params={{ sectionId: section.id }} />}
         >
           {t("home.teacher.takeAttendance")}
