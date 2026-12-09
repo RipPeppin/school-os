@@ -4,6 +4,10 @@ import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import { contract } from "@school-os/contract";
 import { DEMO, SCHOOL_ID, addDays, generateDataset, type Dataset } from "./generate.ts";
 import { letterFor, weightedPercent } from "./grading.ts";
+import { type FeedEvent, toICalendar } from "./ical.ts";
+
+// shortcut: a fixed host for feed UIDs; the real server uses the school's own domain.
+const FEED_HOST = "school-os.example";
 
 export { DEMO, TODAY, generateDataset, type Dataset } from "./generate.ts";
 import type {
@@ -12,7 +16,7 @@ import type {
   Person as NewPerson,
   Section,
   ApiClient,
-  LegacyCalendarEvent as CalendarEvent,
+  CalendarEvent,
   Board,
   BoardCard,
   BoardColumn,
@@ -34,9 +38,6 @@ export type FakeSchool = {
   people: Person[];
   classes: Class[];
   enrolments: Enrolment[];
-  /** Calendar events; personal events are added here at run time. */
-  events: CalendarEvent[];
-  feedToken: string;
   boards: Board[];
   columns: BoardColumn[];
   cards: BoardCard[];
@@ -44,14 +45,6 @@ export type FakeSchool = {
 
 const SUBJECTS = ["Maths", "English", "Science", "History", "Arabic", "Quran", "Art"];
 const COLORS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
-const TASKS = ["Homework", "Quiz", "Essay", "Worksheet", "Project draft", "Lab report"];
-const EVENTS = ["Unit test", "Field trip", "Guest speaker", "Presentations", "Review day"];
-const HOLIDAYS = [
-  "No school: staff training",
-  "Early dismissal",
-  "Open house",
-  "No school: holiday",
-];
 const COLUMN_NAMES = ["To do", "Doing", "Waiting", "Done"];
 // Staff work only (issue #31): no student names or details on cards.
 const BOARDS: { name: string; cards: [title: string, labels: CardLabel[]][] }[] = [
@@ -130,22 +123,6 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
   // A school day at a given hour, `days` from today.
   const at = (days: number, hour: number) =>
     new Date(today.getTime() + days * 86_400_000 + hour * 3_600_000).toISOString();
-  // Like `at`, but a Saturday or Sunday moves to the Monday after.
-  const onSchoolDay = (days: number, hour: number) => {
-    const dow = (today.getDay() + days) % 7;
-    const n = (dow + 7) % 7;
-    return at(days + (n === 6 ? 2 : n === 0 ? 1 : 0), hour);
-  };
-
-  const upcoming = classes
-    .map((c, i) => ({
-      id: `evt_${c.id}`,
-      schoolId,
-      classId: c.id,
-      title: faker.helpers.arrayElement(EVENTS),
-      startsAt: onSchoolDay(i + 1, 8 + i),
-    }))
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
   let n = 0;
   const enrolment = (classId: string, personId: string, role: Enrolment["role"]): Enrolment => ({
@@ -163,43 +140,6 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
       .map((s) => enrolment(c.id, s.id, "student")),
   ]);
 
-  // After enrolments, so adding events does not reshuffle the seeded rosters.
-  const days = (from: number, to: number) =>
-    Array.from({ length: to - from + 1 }, (_, k) => from + k);
-  const events: CalendarEvent[] = [
-    // The dashboard's "Coming up" items are class events on the calendar too.
-    ...upcoming.map((e) => ({ ...e, kind: "class" as const, allDay: false })),
-    // A weekly due date per class over roughly three months around today.
-    ...classes.flatMap((c, i) =>
-      days(-5, 8).map((w) => ({
-        id: `cal_asg_${c.id}_${w}`,
-        schoolId,
-        kind: "assignment" as const,
-        classId: c.id,
-        title: `${faker.helpers.arrayElement(TASKS)} due`,
-        startsAt: onSchoolDay(w * 7 + i, 15),
-        allDay: false,
-      })),
-    ),
-    // One busy day, so month view shows "+N more".
-    ...classes.map((c) => ({
-      id: `cal_review_${c.id}`,
-      schoolId,
-      kind: "class" as const,
-      classId: c.id,
-      title: `${c.subject} review`,
-      startsAt: onSchoolDay(4, 9),
-      allDay: false,
-    })),
-    ...days(-2, 3).map((m) => ({
-      id: `cal_sch_${m}`,
-      schoolId,
-      kind: "school" as const,
-      title: faker.helpers.arrayElement(HOLIDAYS),
-      startsAt: onSchoolDay(m * 13 + 6, 0),
-      allDay: true,
-    })),
-  ].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const coTeachers = Array.from({ length: 2 }, () => person("staff"));
   for (const [i, c] of classes.entries())
     enrolments.push(
@@ -248,8 +188,6 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
     people: [...staff, ...students, ...coTeachers],
     classes,
     enrolments,
-    events,
-    feedToken: faker.string.alphanumeric(32),
     boards,
     columns,
     cards,
@@ -351,18 +289,37 @@ export function createFakeRouter(
       return students.some((s) => s.gradeLevel === audience.gradeLevel);
     return sectionIds.has(audience.sectionId);
   };
+  /** Calendar events this viewer sees on school dates from..to, both inclusive. */
+  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: string) => {
+    const person = viewer(context);
+    const { students, sectionIds, everything } = reach(context, studentId);
+    return db.events
+      .filter((e) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
+      .filter((e) =>
+        e.ownerId !== undefined
+          ? e.ownerId === person.id && !studentId
+          : // The office sees school and grade events, not every class test.
+            (everything && e.audience.scope !== "section") ||
+            audienceIncludes(e.audience, students, sectionIds),
+      )
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  };
+  // shortcut: a made-up host and no feed served at the link yet (#36).
+  const feedTokens = new Map<string, string>();
+  const feedLink = (context: FakeContext) => {
+    const { id } = viewer(context);
+    if (!feedTokens.has(id)) feedTokens.set(id, crypto.randomUUID().replaceAll("-", ""));
+    return {
+      schoolId: db.school.id,
+      url: `https://calendar.school-os.example/feed/${feedTokens.get(id)}.ics`,
+    };
+  };
 
   const byId = new Map(data.people.map((p) => [p.id, p]));
   const teaches = (classId: string) =>
     data.enrolments.some(
       (e) => e.classId === classId && e.personId === data.teacher.id && e.role === "teacher",
     );
-
-  // shortcut: a made-up host and no real feed yet (#36).
-  const feed = () => ({
-    schoolId: data.school.schoolId,
-    url: `https://calendar.school-os.example/feed/${data.feedToken}.ics`,
-  });
 
   return os.router({
     core: {
@@ -651,42 +608,109 @@ export function createFakeRouter(
       }),
     },
     calendar: {
-      // shortcut: one signed-in person, so every personal event is theirs; filter by owner once there are real accounts.
-      events: os.calendar.events.handler(({ context, input }) => {
-        const { students, sectionIds, everything } = reach(context, input.studentId);
-        return db.events
-          .filter((e) => e.endsAt.slice(0, 10) >= input.from && e.startsAt.slice(0, 10) <= input.to)
-          .filter(
-            (e) =>
-              // The office sees school and grade events, not every class test.
-              (everything && e.audience.scope !== "section") ||
-              audienceIncludes(e.audience, students, sectionIds),
-          )
-          .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-      }),
-      legacyEvents: os.calendar.legacyEvents.handler(({ input }) =>
-        data.events.filter(
-          (e) =>
-            e.startsAt >= input.from &&
-            e.startsAt < input.to &&
-            (e.classId === undefined || teaches(e.classId)),
-        ),
+      events: os.calendar.events.handler(({ context, input }) =>
+        eventsFor(context, input.from, input.to, input.studentId),
       ),
-      createPersonal: os.calendar.createPersonal.handler(({ input }) => {
+      sections: os.calendar.sections.handler(({ context }) => {
+        const { students, sectionIds } = reach(context);
+        const sections = db.sections.filter((s) => sectionIds.has(s.id));
+        return sections.map((s) => ({
+          id: s.id,
+          courseName: s.courseName,
+          gradeLevel: s.gradeLevel,
+          studentIds: students.filter((st) => s.studentIds.includes(st.id)).map((st) => st.id),
+        }));
+      }),
+      createPersonal: os.calendar.createPersonal.handler(({ context, input }) => {
+        const startsAt = `${input.date}T${input.time ?? "00:00"}:00`;
         const event: CalendarEvent = {
-          id: `cal_per_${crypto.randomUUID()}`,
-          schoolId: data.school.schoolId,
+          id: `event-personal-${crypto.randomUUID()}`,
+          schoolId: db.school.id,
+          title: input.title,
+          startsAt,
+          endsAt: input.time ? startsAt : `${input.date}T23:59:00`,
+          allDay: !input.time,
+          audience: { scope: "school" },
           kind: "personal",
-          ...input,
+          ownerId: viewer(context).id,
         };
-        const at = data.events.findIndex((e) => e.startsAt > event.startsAt);
-        data.events.splice(at === -1 ? data.events.length : at, 0, event);
+        db.events.push(event);
         return event;
       }),
-      feed: os.calendar.feed.handler(() => feed()),
-      resetFeed: os.calendar.resetFeed.handler(() => {
-        data.feedToken = crypto.randomUUID().replaceAll("-", "");
-        return feed();
+      feed: os.calendar.feed.handler(({ context, input }) => {
+        const person = viewer(context);
+        const from = addDays(db.today, -30);
+        const to = addDays(db.today, 365);
+        const toFeed = (e: CalendarEvent, title = e.title): FeedEvent => ({
+          id: e.id,
+          title,
+          start: e.startsAt,
+          end: e.endsAt,
+          allDay: e.allDay,
+        });
+        const build = (name: string, filename: string, events: FeedEvent[]) => ({
+          name,
+          filename,
+          ics: toICalendar({
+            name,
+            host: FEED_HOST,
+            timeZone: db.school.timeZone,
+            stamp: `${db.today}T${new Date().toTimeString().slice(0, 8)}`,
+            events,
+          }),
+        });
+        const inRange = (e: CalendarEvent) =>
+          e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to;
+
+        if (input.scope === "public") {
+          // shortcut: school-wide events count as public until admins can mark events public (#36).
+          const events = db.events.filter(
+            (e) => !e.ownerId && e.audience.scope === "school" && inRange(e),
+          );
+          return build(
+            db.school.name,
+            "school-events.ics",
+            events.map((e) => toFeed(e)),
+          );
+        }
+
+        const { students, sectionIds } = reach(context);
+        const sections = db.sections.filter((s) => sectionIds.has(s.id));
+        if (input.scope === "section") {
+          const section = db.sections.find((s) => s.id === input.sectionId);
+          if (!section) throw new ORPCError("NOT_FOUND");
+          if (!sections.includes(section)) throw new ORPCError("FORBIDDEN");
+          const events = db.events.filter(
+            (e) =>
+              e.audience.scope === "section" && e.audience.sectionId === section.id && inRange(e),
+          );
+          return build(
+            section.courseName,
+            `${section.id}.ics`,
+            events.map((e) => toFeed(e)),
+          );
+        }
+
+        // A parent's feed names the child on each class date; no grades, no notes.
+        const events = eventsFor(context, from, to).flatMap((e) => {
+          const a = e.audience;
+          const section =
+            a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
+          if (person.role !== "parent" || !section) return [toFeed(e)];
+          return students
+            .filter((st) => section.studentIds.includes(st.id))
+            .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
+        });
+        return build(
+          `${db.school.shortName}: ${person.givenName} ${person.familyName}`,
+          "my-school-calendar.ics",
+          events,
+        );
+      }),
+      feedLink: os.calendar.feedLink.handler(({ context }) => feedLink(context)),
+      resetFeed: os.calendar.resetFeed.handler(({ context }) => {
+        feedTokens.delete(viewer(context).id);
+        return feedLink(context);
       }),
     },
     messaging: {

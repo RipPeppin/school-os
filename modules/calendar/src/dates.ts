@@ -1,7 +1,16 @@
 // Local-time date maths for the calendar views. Days start at local midnight.
 export type View = "month" | "week" | "agenda";
 
-export const AGENDA_DAYS = 28;
+/** The agenda shows six weeks: what most people need is "what's next". */
+export const AGENDA_DAYS = 42;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** A local date as YYYY-MM-DD, the form school dates take. */
+export const isoDate = (d: Date) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** A school date or school-local wall time ("2026-12-11T13:00:00") as a local Date. */
+// shortcut: reads school time as the browser's time; fine while the school and its families share a zone.
+export const parseLocal = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00` : s);
 
 export function startOfDay(d: Date): Date {
   const x = new Date(d);

@@ -156,11 +156,14 @@ export const Announcement = SchoolScoped.extend({
 
 export const CalendarEvent = SchoolScoped.extend({
   title: z.string(),
-  startsAt: IsoDateTime,
-  endsAt: IsoDateTime,
+  /** School-local wall time, "2026-12-11T13:00:00". */
+  startsAt: z.string(),
+  endsAt: z.string(),
   allDay: z.boolean(),
   audience: Audience,
-  kind: z.enum(["event", "holiday", "exam", "trip", "meeting", "project"]),
+  kind: z.enum(["event", "holiday", "exam", "trip", "meeting", "project", "personal"]),
+  /** Personal events only: the one person who sees it. */
+  ownerId: Id.optional(),
 });
 
 export type School = z.infer<typeof School>;

@@ -1,17 +1,30 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { useApi } from "@school-os/contract/react";
 
-export function useMyClasses() {
+/** Who is signed in, their children and the school's today. The shell has already loaded it. */
+export function useMe() {
   const api = useApi();
-  return useQuery(api.classes.mine.queryOptions());
+  return useSuspenseQuery(api.core.me.queryOptions()).data;
 }
 
-/** Events from `from` (inclusive) to `to`, both ISO datetimes. Keeps the last range on screen while the next loads. */
+/** The classes whose events this person sees, for the calendar checkboxes. */
+export function useCalendarSections() {
+  const api = useApi();
+  return useQuery(api.calendar.sections.queryOptions());
+}
+
+/** Events on school dates from `from` to `to` (YYYY-MM-DD, inclusive). Keeps the last range on screen while the next loads. */
 export function useCalendarEvents(from: string, to: string) {
   const api = useApi();
   return useQuery({
-    ...api.calendar.legacyEvents.queryOptions({ input: { from, to } }),
+    ...api.calendar.events.queryOptions({ input: { from, to } }),
     placeholderData: keepPreviousData,
   });
 }
@@ -21,14 +34,20 @@ export function useAddPersonalEvent() {
   const queryClient = useQueryClient();
   return useMutation(
     api.calendar.createPersonal.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.calendar.legacyEvents.key() }),
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.calendar.events.key() }),
     }),
   );
 }
 
-export function useCalendarFeed() {
+/** An iCal file to download: the viewer's dates or the school's public events. */
+export function useCalendarFile() {
   const api = useApi();
-  return useQuery(api.calendar.feed.queryOptions());
+  return useMutation(api.calendar.feed.mutationOptions());
+}
+
+export function useCalendarFeedLink(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.calendar.feedLink.queryOptions(), enabled });
 }
 
 export function useResetCalendarFeed() {
@@ -36,7 +55,7 @@ export function useResetCalendarFeed() {
   const queryClient = useQueryClient();
   return useMutation(
     api.calendar.resetFeed.mutationOptions({
-      onSuccess: (feed) => queryClient.setQueryData(api.calendar.feed.queryKey(), feed),
+      onSuccess: (feed) => queryClient.setQueryData(api.calendar.feedLink.queryKey(), feed),
     }),
   );
 }

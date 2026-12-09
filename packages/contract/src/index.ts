@@ -79,38 +79,25 @@ export const TodoItem = z.object({
   state: z.enum(["overdue", "dueToday", "upcoming", "done"]),
 });
 
-/**
- * One dated item on the calendar. Other modules add events (ADR 0005): assignments add due dates,
- * classes add class events, the school adds holidays, and each person can add their own.
- */
-export const LegacyCalendarEvent = z.object({
-  id,
-  schoolId: id,
-  kind: z.enum(["assignment", "class", "school", "personal"]),
-  /** Set for assignment and class events only. */
-  classId: id.optional(),
-  title: z.string().min(1).max(200),
-  startsAt: z.iso.datetime(),
-  allDay: z.boolean(),
-});
-
 const MAX_RANGE_DAYS = 100;
+/** School dates, YYYY-MM-DD, both inclusive. */
 const CalendarRange = z
-  .object({ from: z.iso.datetime(), to: z.iso.datetime() })
-  .refine((r) => r.from < r.to, "from must be before to")
+  .object({ from: z.iso.date(), to: z.iso.date(), studentId: id.optional() })
+  .refine((r) => r.from <= r.to, "from must not be after to")
   .refine(
     (r) => Date.parse(r.to) - Date.parse(r.from) <= MAX_RANGE_DAYS * 86_400_000,
     `A range covers at most ${MAX_RANGE_DAYS} days`,
   );
 
+/** A personal event: no time means all day. */
 export const NewPersonalEvent = z.object({
   title: z.string().trim().min(1).max(200),
-  startsAt: z.iso.datetime(),
-  allDay: z.boolean(),
+  date: z.iso.date(),
+  time: z.iso.time({ precision: -1 }).optional(),
 });
 
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
-export const CalendarFeed = z.object({ schoolId: id, url: z.url() });
+export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
 const MessageBody = z.string().trim().min(1).max(5000);
 
 /** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
@@ -173,9 +160,8 @@ const CardFields = BoardCard.pick({
 });
 
 export type LegacySchool = z.infer<typeof LegacySchool>;
-export type LegacyCalendarEvent = z.infer<typeof LegacyCalendarEvent>;
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
-export type CalendarFeed = z.infer<typeof CalendarFeed>;
+export type CalendarFeedLink = z.infer<typeof CalendarFeedLink>;
 export type Board = z.infer<typeof Board>;
 export type BoardColumn = z.infer<typeof BoardColumn>;
 export type BoardCard = z.infer<typeof BoardCard>;
@@ -413,29 +399,27 @@ export const contract = {
     events: oc
       .route({
         method: "GET",
-        path: "/calendar/events",
+        path: "/me/calendar/events",
         summary:
-          "School, grade and class events the signed-in person (or one of their students) sees between two dates, inclusive, soonest first",
+          "Events the signed-in person sees on school dates from to to (both inclusive), soonest first. A parent may narrow to one child.",
       })
       .errors({ FORBIDDEN: {} })
-      .input(
-        z.object({
-          /** YYYY-MM-DD */
-          from: z.iso.date(),
-          to: z.iso.date(),
-          studentId: id.optional(),
-        }),
-      )
+      .input(CalendarRange)
       .output(z.array(CalendarEvent)),
-    // shortcut: the older calendar screen's events, until the calendar port (PR 4) moves it to `events`.
-    legacyEvents: oc
+    sections: oc
       .route({
         method: "GET",
-        path: "/me/calendar/events",
-        summary: "Events the signed-in person sees between from (inclusive) and to, soonest first",
+        path: "/me/calendar/sections",
+        summary:
+          "Classes whose events the signed-in person sees: taught, taken, or a child's. For a parent, studentIds names which of their children take it.",
       })
-      .input(CalendarRange)
-      .output(z.array(LegacyCalendarEvent)),
+      .output(
+        z.array(
+          Section.pick({ id: true, courseName: true, gradeLevel: true }).extend({
+            studentIds: z.array(id),
+          }),
+        ),
+      ),
     createPersonal: oc
       .route({
         method: "POST",
@@ -443,21 +427,35 @@ export const contract = {
         summary: "Add a personal event only the signed-in person sees",
       })
       .input(NewPersonalEvent)
-      .output(LegacyCalendarEvent),
+      .output(CalendarEvent),
+    /**
+     * An iCal (RFC 5545) feed: "me" is everything the viewer sees plus due dates,
+     * "section" is one class, "public" is school-wide events with no student names.
+     */
     feed: oc
+      .route({ method: "GET", path: "/me/calendar/feed.ics", summary: "A calendar file to import" })
+      .errors({ NOT_FOUND: {}, FORBIDDEN: {} })
+      .input(
+        z.object({
+          scope: z.enum(["me", "section", "public"]),
+          sectionId: id.optional(),
+        }),
+      )
+      .output(z.object({ name: z.string(), filename: z.string(), ics: z.string() })),
+    feedLink: oc
       .route({
         method: "GET",
         path: "/me/calendar/feed",
         summary: "The person's private feed link",
       })
-      .output(CalendarFeed),
+      .output(CalendarFeedLink),
     resetFeed: oc
       .route({
         method: "POST",
         path: "/me/calendar/feed/reset",
         summary: "Replace the feed link; the old link stops working",
       })
-      .output(CalendarFeed),
+      .output(CalendarFeedLink),
   },
   messaging: {
     threads: oc

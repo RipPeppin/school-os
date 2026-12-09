@@ -43,6 +43,8 @@ Also:
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |
 | Messages: a conversation holds at most one family | `contract.test.ts` (messaging) |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
+| Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `contract.test.ts` (calendar) |
+| Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `contract.test.ts` (calendar feeds) |
 
 The rules for grades, attendance, imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
 
