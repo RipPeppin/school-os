@@ -242,34 +242,6 @@ export const en = {
     notSaved: "Attendance wasn't saved. Please try again.",
   },
   announcements: { none: "No announcements.", urgent: "Urgent" },
-  calendar: {
-    title: "Calendar",
-    description: "The next six weeks.",
-    today: "Today",
-    allDay: "All day",
-    nothingSoon: "Nothing on the calendar soon.",
-    kind: {
-      event: "Event",
-      holiday: "Holiday",
-      exam: "Test",
-      trip: "Trip",
-      meeting: "Meeting",
-      project: "Project",
-    },
-    add: {
-      title: "Add to your calendar",
-      description: "Put school events and due dates in Google Calendar, Apple Calendar or Outlook.",
-      mine: "Download my dates",
-      school: "Download school events",
-      failed: "The file couldn't be made. Please try again.",
-      google:
-        "Google Calendar: on a computer, open Settings, then Import & export, and choose the file.",
-      apple: "Apple Calendar: open the file on your iPhone or Mac and tap Add All.",
-      outlook: "Outlook: open the file, or drag it onto your calendar.",
-      snapshot:
-        "This file shows today's dates. Download it again to pick up changes. A link that updates by itself is coming.",
-    },
-  },
   messages: {
     title: "Messages",
     list: "Conversations",
