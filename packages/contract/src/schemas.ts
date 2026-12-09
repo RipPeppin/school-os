@@ -129,9 +129,14 @@ export const Thread = SchoolScoped.extend({
   participantIds: z.array(Id),
   /** The student the conversation is about, if any. */
   studentId: Id.optional(),
+  /** The class it is about, if any. */
+  sectionId: Id.optional(),
   messages: z.array(Message),
-  /** Last time each participant opened the thread. */
+  /** Last time each participant opened the thread. "" means they marked it unread. */
   readAt: z.record(Id, IsoDateTime),
+  /** Each person's own star and archive; nobody else sees them. */
+  starredBy: z.array(Id).default([]),
+  archivedBy: z.array(Id).default([]),
 });
 
 export const Audience = z.discriminatedUnion("scope", [

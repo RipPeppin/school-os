@@ -46,7 +46,7 @@ const inboxRoute = createRoute({
   }),
   component: function Inbox() {
     const { c, compose } = inboxRoute.useSearch();
-    return <InboxPage conversationId={c} compose={compose} />;
+    return <InboxPage threadId={c} compose={compose} />;
   },
 });
 

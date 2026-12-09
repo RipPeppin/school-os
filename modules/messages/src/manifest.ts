@@ -3,9 +3,10 @@ import type { ModuleManifest } from "@school-os/contract";
 
 export const manifest = {
   id: "messages",
-  name: "Inbox",
-  roles: ["teacher", "admin"],
-  pages: [{ path: "/inbox", title: "Inbox" }],
+  name: "Messages",
+  // Students have no messages yet, as in the WIP.
+  roles: ["parent", "teacher", "admin"],
+  pages: [{ path: "/inbox", title: "Messages" }],
   nav: [
     {
       to: "/inbox",

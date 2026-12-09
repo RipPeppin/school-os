@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import type { ThreadWithPeople } from "@school-os/contract";
+import { filterThreads, threadClasses } from "./filter.ts";
+
+const person = (id: string, givenName: string, arabicName?: string) => ({
+  id,
+  schoolId: "s",
+  givenName,
+  familyName: "Haddad",
+  ...(arabicName && { arabicName }),
+  role: "parent" as const,
+  permissions: [],
+});
+
+const thread = (id: string, over: Partial<ThreadWithPeople> = {}): ThreadWithPeople => ({
+  id,
+  schoolId: "s",
+  subject: `Subject ${id}`,
+  participantIds: ["me", "p"],
+  participants: [person("me", "Sara"), person("p", "Nadia", "نادية حداد")],
+  messages: [{ id: `${id}-m0`, authorId: "p", body: "Hello", sentAt: "2026-12-09T08:00:00" }],
+  readAt: {},
+  unread: false,
+  starred: false,
+  archived: false,
+  ...over,
+});
+
+describe("filterThreads", () => {
+  const threads = [
+    thread("a", { unread: true, sectionId: "math", sectionName: "Math 7" }),
+    thread("b", { starred: true, archived: true }),
+    thread("c", {
+      sectionId: "geo",
+      sectionName: "Geometry",
+      messages: [{ id: "c-m0", authorId: "me", body: "Calculator list", sentAt: "2026-12-09" }],
+    }),
+  ];
+  const ids = (f: Parameters<typeof filterThreads>[1]) =>
+    filterThreads(threads, f).map((t) => t.id);
+
+  it("puts each thread in the right folders", () => {
+    expect(ids({ folder: "inbox", meId: "me" })).toEqual(["a", "c"]);
+    expect(ids({ folder: "unread", meId: "me" })).toEqual(["a"]);
+    expect(ids({ folder: "starred", meId: "me" })).toEqual(["b"]);
+    expect(ids({ folder: "sent", meId: "me" })).toEqual(["c"]);
+    expect(ids({ folder: "archived", meId: "me" })).toEqual(["b"]);
+  });
+
+  it("narrows by class and searches subject, text and names in either script", () => {
+    expect(ids({ folder: "inbox", sectionId: "geo", meId: "me" })).toEqual(["c"]);
+    expect(ids({ folder: "inbox", q: "CALCULATOR", meId: "me" })).toEqual(["c"]);
+    expect(ids({ folder: "inbox", q: "subject a", meId: "me" })).toEqual(["a"]);
+    expect(ids({ folder: "inbox", q: "نادية", meId: "me" })).toEqual(["a", "c"]);
+    expect(ids({ folder: "inbox", q: "nothing like this", meId: "me" })).toEqual([]);
+  });
+
+  it("lists each class once, by name", () => {
+    expect(threadClasses(threads)).toEqual([
+      { id: "geo", name: "Geometry" },
+      { id: "math", name: "Math 7" },
+    ]);
+  });
+});
