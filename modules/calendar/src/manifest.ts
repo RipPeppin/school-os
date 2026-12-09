@@ -4,7 +4,8 @@ import type { ModuleManifest } from "@school-os/contract";
 export const manifest = {
   id: "calendar",
   name: "Calendar",
-  roles: ["teacher", "admin"],
+  // Everyone: families see their children's classes and school events (docs/privacy.md).
+  roles: ["parent", "student", "teacher", "admin"],
   pages: [{ path: "/calendar", title: "Calendar" }],
   nav: [
     {
