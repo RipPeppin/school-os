@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": [
+    "**/*.md",
+    "docs/**",
+    ".github/ISSUE_TEMPLATE/**",
+    "pnpm-lock.yaml",
+    "**/dist/**",
+    "packages/contract/openapi.json"
+  ]
+}

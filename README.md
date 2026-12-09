@@ -21,7 +21,7 @@
 </p>
 
 > [!NOTE]
-> school-os is in planning. There is no app to install yet. Watch the repo, or reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) to try it early.
+> school-os is in planning. There is no app for schools yet, only a developer skeleton that runs on fake data. Watch the repo, or reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) to try it early.
 
 ## Why we are building it
 
@@ -88,7 +88,21 @@ Please don't post real student, parent or staff information anywhere in this rep
 
 ## How it is built
 
-AI agents will write and maintain the code. Agents follow [AGENTS.md](AGENTS.md). The tech stack is an open decision on the decision map.
+AI agents will write and maintain the code. Agents follow [AGENTS.md](AGENTS.md). The screens are a React app ([ADR 0001](docs/adr/0001-frontend-stack.md)) that talks only to a typed API contract ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). The server is still an open decision, so generated fake data answers the contract for now.
+
+### Run it locally
+
+You need Node.js 24 or later and pnpm 11.
+
+```sh
+pnpm install
+pnpm dev      # opens the app on http://localhost:5173, also on your network
+pnpm check    # format, lint, types and tests: the same checks CI runs
+pnpm build    # production build in apps/web/dist
+pnpm openapi  # writes packages/contract/openapi.json from the contract
+```
+
+All names in the app are generated. Never load real student, parent or staff data.
 
 ## Licence
 

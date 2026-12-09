@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+*.tsbuildinfo
+*.local
+.env*
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea
+packages/contract/openapi.json
