@@ -1,8 +1,7 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
-import { Faker, en } from "@faker-js/faker";
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { contract } from "@school-os/contract";
-import { DEMO, SCHOOL_ID, addDays, generateDataset, type Dataset } from "./generate.ts";
+import { applyMove, contract } from "@school-os/contract";
+import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
 import { letterFor, weightedPercent } from "./grading.ts";
 import { type FeedEvent, toICalendar } from "./ical.ts";
 
@@ -17,154 +16,12 @@ import type {
   Section,
   ApiClient,
   CalendarEvent,
-  Board,
-  BoardCard,
-  BoardColumn,
-  CardLabel,
-  LegacyPerson as Person,
-  LegacySchool as School,
+  Project,
   Person as SchoolPerson,
   RecipientClass,
   Thread,
   ThreadWithPeople,
 } from "@school-os/contract";
-
-export type FakeSchool = {
-  school: School;
-  teacher: Person;
-  people: Person[];
-  boards: Board[];
-  columns: BoardColumn[];
-  cards: BoardCard[];
-};
-
-const COLUMN_NAMES = ["To do", "Doing", "Waiting", "Done"];
-// Staff work only (issue #31): no student names or details on cards.
-const BOARDS: { name: string; cards: [title: string, labels: CardLabel[]][] }[] = [
-  {
-    name: "Spring open house",
-    cards: [
-      ["Book the hall", ["event"]],
-      ["Print flyers", ["event", "urgent"]],
-      ["Order refreshments", ["fundraising"]],
-      ["Plan classroom tours", []],
-      ["Set up sign-in table", ["admin"]],
-      ["Send invitations", ["event"]],
-      ["Ask for parent volunteers", []],
-    ],
-  },
-  {
-    name: "Quran competition",
-    cards: [
-      ["Choose judges", ["event"]],
-      ["Write the scoring sheet", ["admin"]],
-      ["Buy prizes", ["fundraising"]],
-      ["Reserve the masjid hall", ["facilities", "urgent"]],
-      ["Announce the rules", []],
-    ],
-  },
-  {
-    name: "Library move",
-    cards: [
-      ["Measure the new room", ["facilities"]],
-      ["Pack fiction shelves", []],
-      ["Hire movers", ["facilities", "urgent"]],
-      ["Update the catalogue", ["admin"]],
-    ],
-  },
-];
-
-function startOfToday() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-/** Same seed and day, same school: tests and screenshots stay stable. Dates are relative to `today`. */
-export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
-  const faker = new Faker({ locale: [en], seed });
-  const schoolId = SCHOOL_ID;
-  faker.location.city(); // keeps the seeded sequence, so the rest of the school stays the same
-  // The same school and teacher as the new model (generate.ts), so the shell and these screens agree.
-  const school: School = { schoolId, name: "Cedar Hill Academy" };
-
-  const person = (kind: Person["kind"]): Person => ({
-    id: `per_${faker.string.alphanumeric(8)}`,
-    schoolId,
-    givenName: faker.person.firstName(),
-    familyName: faker.person.lastName(),
-    kind,
-  });
-
-  const teacher: Person = {
-    ...person("staff"),
-    id: DEMO.teacher,
-    givenName: "Sara",
-    familyName: "Mansour",
-  };
-  // A school day at a given hour, `days` from today.
-  const at = (days: number, hour: number) =>
-    new Date(today.getTime() + days * 86_400_000 + hour * 3_600_000).toISOString();
-
-  const staff = [teacher, ...Array.from({ length: 7 }, () => person("staff"))];
-  const boards: Board[] = [];
-  const columns: BoardColumn[] = [];
-  const cards: BoardCard[] = [];
-  BOARDS.forEach((b, i) => {
-    const boardId = `brd_${i + 1}`;
-    boards.push({ id: boardId, schoolId, name: b.name });
-    const cols = COLUMN_NAMES.map((name, position) => ({
-      id: `${boardId}_col_${position + 1}`,
-      schoolId,
-      boardId,
-      name,
-      position,
-    }));
-    columns.push(...cols);
-    b.cards.forEach(([title, labels], j) => {
-      const columnId = cols[j % cols.length]?.id ?? "";
-      cards.push({
-        id: `${boardId}_card_${j + 1}`,
-        schoolId,
-        boardId,
-        columnId,
-        position: cards.filter((c) => c.columnId === columnId).length,
-        title,
-        description: "",
-        assigneeId: faker.helpers.maybe(() => faker.helpers.arrayElement(staff).id) ?? null,
-        dueOn:
-          faker.helpers.maybe(() => at(faker.number.int({ min: -4, max: 21 }), 0).slice(0, 10)) ??
-          null,
-        labels,
-        archived: false,
-      });
-    });
-  });
-
-  return {
-    school,
-    teacher,
-    people: staff,
-    boards,
-    columns,
-    cards,
-  };
-}
-
-/** Puts a card at `position` in `columnId` and renumbers both columns 0..n-1. Returns the moved card. */
-function moveCard(cards: BoardCard[], card: BoardCard, columnId: string, position: number) {
-  const inColumn = (colId: string) =>
-    cards
-      .filter((c) => c.columnId === colId && !c.archived && c !== card)
-      .sort((a, b) => a.position - b.position);
-  const from = card.columnId;
-  const target = inColumn(columnId);
-  target.splice(Math.min(position, target.length), 0, card);
-  card.columnId = columnId;
-  target.forEach((c, i) => (c.position = i));
-  if (from !== columnId) inColumn(from).forEach((c, i) => (c.position = i));
-  return card;
-}
 
 export type FakeContext = { viewerId: string };
 
@@ -172,10 +29,7 @@ export type FakeContext = { viewerId: string };
  * The contract answered from memory. `core` follows the viewer (View as); the older procedures
  * still answer as the fake teacher until each area moves to the new model.
  */
-export function createFakeRouter(
-  data: FakeSchool = generateSchool(),
-  db: Dataset = generateDataset(),
-) {
+export function createFakeRouter(db: Dataset = generateDataset()) {
   const os = implement(contract).$context<FakeContext>();
   const viewer = ({ viewerId }: FakeContext) => {
     const person = db.people.find((p) => p.id === viewerId);
@@ -188,6 +42,30 @@ export function createFakeRouter(
     );
     return db.people.filter((p) => ids.has(p.id));
   };
+  const isStaff = (p: NewPerson) => p.role === "teacher" || p.role === "admin";
+  const isPrincipal = (p: NewPerson) => p.role === "admin" && p.permissions.includes("principal");
+  /** Projects are staff work: parents and students never reach them (#31). */
+  const staffOnly = (context: FakeContext) => {
+    const person = viewer(context);
+    if (!isStaff(person)) throw new ORPCError("FORBIDDEN");
+    return person;
+  };
+  const staffMember = (id: string) => {
+    const person = db.people.find((p) => p.id === id);
+    if (!person || !isStaff(person))
+      throw new ORPCError("BAD_REQUEST", { message: "The owner must be staff." });
+    return person;
+  };
+  const editableProject = (context: FakeContext, id: string) => {
+    const actor = staffOnly(context);
+    const project = db.projects.find((p) => p.id === id);
+    if (!project) throw new ORPCError("NOT_FOUND");
+    const involved = project.ownerId === actor.id || project.helperIds.includes(actor.id);
+    if (!involved && !isPrincipal(actor)) throw new ORPCError("FORBIDDEN");
+    return project;
+  };
+  // The school's fixed "today" with the real clock time, so new changes sort after the seeded ones.
+  const stamp = () => `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
   // Who may see what (ADR 0007, #26). The real server enforces the same rules.
   const isAdmin = (p: NewPerson, ...perms: NewPerson["permissions"]) =>
     p.role === "admin" &&
@@ -270,9 +148,12 @@ export function createFakeRouter(
       .filter((e) =>
         e.ownerId !== undefined
           ? e.ownerId === person.id && !studentId
-          : // The office sees school and grade events, not every class test.
-            (everything && e.audience.scope !== "section") ||
-            audienceIncludes(e.audience, students, sectionIds),
+          : // Project due dates are staff work (#31).
+            e.kind === "project"
+            ? isStaff(person) && !studentId
+            : // The office sees school and grade events, not every class test.
+              (everything && e.audience.scope !== "section") ||
+              audienceIncludes(e.audience, students, sectionIds),
       )
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   };
@@ -589,110 +470,111 @@ export function createFakeRouter(
           .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
       }),
     },
-    school: { current: os.school.current.handler(() => data.school) },
-    people: {
-      me: os.people.me.handler(() => data.teacher),
-      staff: os.people.staff.handler(() =>
-        data.people
-          .filter((p) => p.kind === "staff")
-          .sort((a, b) => a.familyName.localeCompare(b.familyName)),
-      ),
-    },
     projects: {
-      boards: {
-        list: os.projects.boards.list.handler(() =>
-          data.boards.map((b) => ({
-            ...b,
-            openCards: data.cards.filter((c) => c.boardId === b.id && !c.archived).length,
-          })),
-        ),
-        get: os.projects.boards.get.handler(({ input }) => {
-          const board = data.boards.find((b) => b.id === input.boardId);
-          if (!board) throw new ORPCError("NOT_FOUND");
-          const byPosition = (a: { position: number }, b: { position: number }) =>
-            a.position - b.position;
-          return {
-            board: { ...board },
-            columns: data.columns
-              .filter((c) => c.boardId === board.id)
-              .sort(byPosition)
-              .map((c) => ({ ...c })),
-            cards: data.cards
-              .filter((c) => c.boardId === board.id && !c.archived)
-              .sort(byPosition)
-              .map((c) => ({ ...c, labels: [...c.labels] })),
-          };
-        }),
-        create: os.projects.boards.create.handler(({ input }) => {
-          const board: Board = {
-            id: `brd_${data.boards.length + 1}`,
-            schoolId: data.school.schoolId,
-            name: input.name,
-          };
-          data.boards.push(board);
-          COLUMN_NAMES.forEach((name, position) =>
-            data.columns.push({
-              id: `${board.id}_col_${position + 1}`,
-              schoolId: board.schoolId,
-              boardId: board.id,
-              name,
-              position,
-            }),
-          );
-          return { ...board };
-        }),
-      },
-      columns: {
-        update: os.projects.columns.update.handler(({ input }) => {
-          const column = data.columns.find((c) => c.id === input.columnId);
-          if (!column) throw new ORPCError("NOT_FOUND");
-          column.name = input.name;
-          return { ...column };
-        }),
-      },
-      cards: {
-        create: os.projects.cards.create.handler(({ input }) => {
-          const { columnId, ...fields } = input;
-          const column = data.columns.find((c) => c.id === columnId);
-          if (!column) throw new ORPCError("NOT_FOUND");
-          const card: BoardCard = {
-            ...fields,
-            id: `card_${data.cards.length + 1}_${Date.now().toString(36)}`,
-            schoolId: column.schoolId,
-            boardId: column.boardId,
-            columnId,
-            position: data.cards.filter((c) => c.columnId === columnId && !c.archived).length,
-            archived: false,
-          };
-          data.cards.push(card);
-          return { ...card };
-        }),
-        update: os.projects.cards.update.handler(({ input }) => {
-          const { cardId, ...fields } = input;
-          const card = data.cards.find((c) => c.id === cardId);
-          if (!card) throw new ORPCError("NOT_FOUND");
-          const wasArchived = card.archived;
-          Object.assign(card, fields);
-          // Close the gap an archived card leaves, so positions stay 0..n-1.
-          if (card.archived && !wasArchived)
-            data.cards
-              .filter((c) => c.columnId === card.columnId && !c.archived)
-              .sort((a, b) => a.position - b.position)
-              .forEach((c, i) => (c.position = i));
-          if (!card.archived && wasArchived)
-            card.position = data.cards.filter(
-              (c) => c.columnId === card.columnId && !c.archived && c !== card,
-            ).length;
-          return { ...card };
-        }),
-        move: os.projects.cards.move.handler(({ input }) => {
-          const card = data.cards.find((c) => c.id === input.cardId && !c.archived);
-          const column = data.columns.find((c) => c.id === input.columnId);
-          // A card only moves within its own board.
-          if (!card || !column || column.boardId !== card.boardId) throw new ORPCError("NOT_FOUND");
-          return { ...moveCard(data.cards, card, column.id, input.position) };
-        }),
-      },
+      list: os.projects.list.handler(({ context }) => {
+        staffOnly(context);
+        return {
+          projects: [...db.projects].sort(
+            (a, b) => a.stage.localeCompare(b.stage) || a.position - b.position,
+          ),
+          staff: db.people.filter(isStaff),
+          log: db.auditLog.filter((e) => e.action.startsWith("project.")).reverse(),
+        };
+      }),
+      delete: os.projects.delete.handler(({ context, input }) => {
+        const actor = staffOnly(context);
+        const project = db.projects.find((p) => p.id === input.id);
+        if (!project) throw new ORPCError("NOT_FOUND");
+        if (project.ownerId !== actor.id && !isPrincipal(actor))
+          throw new ORPCError("FORBIDDEN", {
+            message: "Only the owner or the principal can delete a project.",
+          });
+        db.projects = applyMove(db.projects, project.id, project.stage, Infinity).filter(
+          (p) => p.id !== project.id,
+        );
+        db.auditLog.push({
+          id: `audit-${db.auditLog.length + 1}`,
+          schoolId: db.school.id,
+          at: stamp(),
+          actorId: actor.id,
+          subjectId: project.id,
+          action: "project.deleted",
+          title: project.title,
+        });
+        return { ok: true };
+      }),
+      create: os.projects.create.handler(({ context, input }) => {
+        staffOnly(context);
+        const owner = staffMember(input.ownerId);
+        const stage = input.nextStep ? ("doing" as const) : ("idea" as const);
+        const project: Project = {
+          id: `project-${db.projects.length + 1}-${Date.now().toString(36)}`,
+          schoolId: db.school.id,
+          title: input.title,
+          description: input.description || undefined,
+          stage,
+          nextStep: input.nextStep || undefined,
+          ownerId: owner.id,
+          helperIds: [],
+          dueOn: input.dueOn || undefined,
+          links: [],
+          comments: [],
+          changedAt: stamp(),
+          labels: input.labels ?? [],
+          position: db.projects.filter((p) => p.stage === stage).length,
+        };
+        db.projects.push(project);
+        return project;
+      }),
+      update: os.projects.update.handler(({ context, input }) => {
+        const project = editableProject(context, input.id);
+        const { id: _, dueOn, ownerId, ...fields } = input;
+        Object.assign(project, fields, {
+          ...(ownerId && { ownerId: staffMember(ownerId).id }),
+          ...(dueOn !== undefined && { dueOn: dueOn || undefined }),
+          ...(fields.description !== undefined && { description: fields.description || undefined }),
+          changedAt: stamp(),
+        });
+        return project;
+      }),
+      move: os.projects.move.handler(({ context, input }) => {
+        const project = editableProject(context, input.id);
+        const nextStep = input.nextStep || project.nextStep;
+        const waitingOn = input.waitingOn || project.waitingOn;
+        if (input.stage === "doing" && !nextStep)
+          throw new ORPCError("BAD_REQUEST", { message: "Add the next step." });
+        if (input.stage === "waiting" && !waitingOn)
+          throw new ORPCError("BAD_REQUEST", { message: "Say who or what you're waiting on." });
+        if (project.stage !== input.stage)
+          db.auditLog.push({
+            id: `audit-${db.auditLog.length + 1}`,
+            schoolId: db.school.id,
+            at: stamp(),
+            actorId: viewer(context).id,
+            subjectId: project.id,
+            action: "project.moved",
+            title: project.title,
+            from: project.stage,
+            to: input.stage,
+          });
+        db.projects = applyMove(db.projects, project.id, input.stage, input.position ?? Infinity);
+        const moved = db.projects.find((p) => p.id === project.id)!;
+        Object.assign(moved, {
+          nextStep,
+          waitingOn: input.stage === "waiting" ? waitingOn : undefined,
+          changedAt: stamp(),
+        });
+        return moved;
+      }),
+      comment: os.projects.comment.handler(({ context, input }) => {
+        const actor = staffOnly(context);
+        const project = db.projects.find((p) => p.id === input.id);
+        if (!project) throw new ORPCError("NOT_FOUND");
+        // Any staff member can comment; editing stays with the owner and helpers.
+        project.comments.push({ authorId: actor.id, at: stamp(), body: input.body });
+        project.changedAt = stamp();
+        return project;
+      }),
     },
     calendar: {
       events: os.calendar.events.handler(({ context, input }) =>
@@ -752,7 +634,8 @@ export function createFakeRouter(
         if (input.scope === "public") {
           // shortcut: school-wide events count as public until admins can mark events public (#36).
           const events = db.events.filter(
-            (e) => !e.ownerId && e.audience.scope === "school" && inRange(e),
+            (e) =>
+              !e.ownerId && e.kind !== "project" && e.audience.scope === "school" && inRange(e),
           );
           return build(
             db.school.name,
@@ -925,9 +808,9 @@ function toggle(ids: string[], id: string, on: boolean | undefined) {
  * so the View as switch takes effect at once. Default: the demo teacher.
  */
 export function createFakeClient(
-  options: { data?: FakeSchool; getViewerId?: () => string | undefined } = {},
+  options: { getViewerId?: () => string | undefined } = {},
 ): ApiClient {
-  return createRouterClient(createFakeRouter(options.data), {
+  return createRouterClient(createFakeRouter(), {
     context: () => ({ viewerId: options.getViewerId?.() ?? DEMO.teacher }),
   });
 }

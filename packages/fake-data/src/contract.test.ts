@@ -2,29 +2,24 @@
 // shortcut: runs in-process against the fake only; move into a shared suite over HTTP (OpenAPILink) when a real server exists.
 import { describe, expect, it } from "vitest";
 import {
-  Board,
-  BoardCard,
-  BoardColumn,
   CalendarEvent,
   CalendarFeedLink,
-  LegacyPerson,
-  LegacySchool,
   Person,
+  Project,
   RecipientClass,
   School,
   ThreadWithPeople,
 } from "@school-os/contract";
-import { DEMO, createFakeClient, generateSchool, generateDataset } from "./index.ts";
+import { DEMO, createFakeClient, generateDataset } from "./index.ts";
 
 describe("core follows the View as switch", () => {
   const as = (id: string) => createFakeClient({ getViewerId: () => id });
 
-  it("signs in as the demo teacher by default, in the same school as the older screens", async () => {
+  it("signs in as the demo teacher by default", async () => {
     const client = createFakeClient();
     const { person, school, students } = await client.core.me();
     expect(Person.parse(person).id).toBe(DEMO.teacher);
-    expect(School.parse(school).id).toBe((await client.school.current()).schoolId);
-    expect((await client.people.me()).id).toBe(person.id);
+    School.parse(school);
     expect(students).toEqual([]);
   });
 
@@ -166,126 +161,6 @@ describe("messaging shows each person only the threads they are in", () => {
   });
 });
 
-describe("fake data answers the contract", () => {
-  const client = createFakeClient();
-
-  it("returns the school and the signed-in teacher", async () => {
-    const school = LegacySchool.parse(await client.school.current());
-    const me = LegacyPerson.parse(await client.people.me());
-    expect(me.schoolId).toBe(school.schoolId);
-    expect(me.kind).toBe("staff");
-  });
-
-  it("lists staff only", async () => {
-    const staff = (await client.people.staff()).map((p) => LegacyPerson.parse(p));
-    expect(staff.length).toBeGreaterThan(1);
-    for (const p of staff) expect(p.kind).toBe("staff");
-  });
-
-  describe("project boards", () => {
-    // Each test gets its own school, because moves change it.
-    const open = async () => {
-      const api = createFakeClient();
-      const [first] = await api.projects.boards.list();
-      if (!first) throw new Error("no boards");
-      const get = () => api.projects.boards.get({ boardId: first.id });
-      return { api, get, first };
-    };
-    const order = (cards: BoardCard[], columnId: string) =>
-      cards.filter((c) => c.columnId === columnId).map((c) => c.id);
-    const expectConsistent = (cards: BoardCard[]) => {
-      for (const columnId of new Set(cards.map((c) => c.columnId))) {
-        const positions = cards.filter((c) => c.columnId === columnId).map((c) => c.position);
-        expect(positions).toEqual(positions.map((_, i) => i));
-      }
-    };
-
-    it("returns boards, columns and cards that match the contract", async () => {
-      const { get, first } = await open();
-      const { board, columns, cards } = await get();
-      Board.parse(board);
-      expect(columns.map((c) => BoardColumn.parse(c).name)).toEqual([
-        "To do",
-        "Doing",
-        "Waiting",
-        "Done",
-      ]);
-      for (const c of cards) expect(BoardCard.parse(c).schoolId).toBe(board.schoolId);
-      expect(first.openCards).toBe(cards.length);
-      expectConsistent(cards);
-    });
-
-    it("moves a card within and between columns and keeps order consistent", async () => {
-      const { api, get } = await open();
-      const { columns, cards } = await get();
-      const [todo, doing] = columns;
-      if (!todo || !doing) throw new Error("missing columns");
-      const before = order(cards, todo.id);
-      const last = before.at(-1) ?? "";
-
-      // Within a column: last card to the top.
-      await api.projects.cards.move({ cardId: last, columnId: todo.id, position: 0 });
-      let after = (await get()).cards;
-      expect(order(after, todo.id)).toEqual([last, ...before.slice(0, -1)]);
-      expectConsistent(after);
-
-      // Between columns: into the middle of another column; a too-large position goes last.
-      const doingBefore = order(after, doing.id);
-      await api.projects.cards.move({ cardId: last, columnId: doing.id, position: 1 });
-      after = (await get()).cards;
-      expect(order(after, doing.id)).toEqual([doingBefore[0], last, ...doingBefore.slice(1)]);
-      expect(order(after, todo.id)).toEqual(before.slice(0, -1));
-      expectConsistent(after);
-
-      await api.projects.cards.move({ cardId: last, columnId: todo.id, position: 99 });
-      after = (await get()).cards;
-      expect(order(after, todo.id)).toEqual(before);
-      expectConsistent(after);
-    });
-
-    it("adds, edits and archives cards, and closes the gap", async () => {
-      const { api, get } = await open();
-      const { columns } = await get();
-      const columnId = columns[0]?.id ?? "";
-      const card = await api.projects.cards.create({
-        columnId,
-        title: "Book the bus",
-        description: "",
-        assigneeId: null,
-        dueOn: "2026-03-01",
-        labels: ["event"],
-      });
-      expect(order((await get()).cards, columnId).at(-1)).toBe(card.id);
-      const edited = await api.projects.cards.update({ cardId: card.id, title: "Book two buses" });
-      expect(edited.title).toBe("Book two buses");
-      const first = order((await get()).cards, columnId)[0] ?? "";
-      await api.projects.cards.update({ cardId: first, archived: true });
-      const after = (await get()).cards;
-      expect(after.some((c) => c.id === first)).toBe(false);
-      expectConsistent(after);
-    });
-
-    it("refuses to move a card to another board's column", async () => {
-      const { api, get } = await open();
-      const { cards } = await get();
-      const other = (await api.projects.boards.list())[1];
-      const { columns } = await api.projects.boards.get({ boardId: other?.id ?? "" });
-      await expect(
-        api.projects.cards.move({
-          cardId: cards[0]?.id ?? "",
-          columnId: columns[0]?.id ?? "",
-          position: 0,
-        }),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    });
-  });
-
-  it("generates the same school from the same seed", () => {
-    const today = new Date("2026-01-05T00:00:00Z");
-    expect(generateSchool(7, today)).toEqual(generateSchool(7, today));
-  });
-});
-
 describe("calendar", () => {
   const as = (id: string) => createFakeClient({ getViewerId: () => id });
   const range = { from: "2026-12-07", to: "2027-01-17" };
@@ -325,6 +200,13 @@ describe("calendar", () => {
     // A child's own view: grade 2 has no museum trip.
     const maryam = await as(DEMO.parent).calendar.events({ ...range, studentId: DEMO.studentK5 });
     expect(maryam.map((e) => e.id)).not.toContain("event-trip");
+  });
+
+  it("shows project due dates to staff only (#31)", async () => {
+    const kinds = async (id: string) => (await as(id).calendar.events(range)).map((e) => e.kind);
+    expect(await kinds(DEMO.teacher)).toContain("project");
+    expect(await kinds(DEMO.parent)).not.toContain("project");
+    expect(await kinds(DEMO.student612)).not.toContain("project");
   });
 
   it("refuses another family's child", async () => {
@@ -402,5 +284,113 @@ describe("calendar feeds", () => {
     await expect(
       as(DEMO.teacher).calendar.feed({ scope: "section", sectionId: notMine.id }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("projects (#31)", () => {
+  const as = (id: string) => createFakeClient({ getViewerId: () => id });
+  const order = (projects: Project[], stage: Project["stage"]) =>
+    projects.filter((p) => p.stage === stage).map((p) => p.id);
+  const expectConsistent = (projects: Project[]) => {
+    for (const stage of new Set(projects.map((p) => p.stage))) {
+      const positions = projects.filter((p) => p.stage === stage).map((p) => p.position);
+      expect(positions).toEqual(positions.map((_, i) => i));
+    }
+  };
+
+  it("is never visible to parents or students", async () => {
+    await expect(as(DEMO.parent).projects.list()).rejects.toThrow(/forbidden/i);
+    await expect(as(DEMO.studentHigh).projects.list()).rejects.toThrow(/forbidden/i);
+    const { projects, staff } = await as(DEMO.billing).projects.list();
+    expect(projects.length).toBeGreaterThan(0);
+    for (const p of projects) Project.parse(p);
+    for (const s of staff) expect(["teacher", "admin"]).toContain(Person.parse(s).role);
+    expectConsistent(projects);
+  });
+
+  it("lets owners and helpers move a project, and asks for what each stage needs", async () => {
+    const teacher = as(DEMO.teacher);
+    await expect(
+      teacher.projects.move({ id: "project-science-fair", stage: "doing" }),
+    ).rejects.toThrow(/next step/);
+    const moved = await teacher.projects.move({
+      id: "project-science-fair",
+      stage: "doing",
+      nextStep: "Book the gym",
+    });
+    expect(moved).toMatchObject({ stage: "doing", nextStep: "Book the gym" });
+    // Not hers, and she isn't a helper: only a comment.
+    await expect(
+      teacher.projects.move({ id: "project-winter-concert", stage: "done" }),
+    ).rejects.toThrow(/forbidden/i);
+    const commented = await teacher.projects.comment({
+      id: "project-winter-concert",
+      body: "Happy to help.",
+    });
+    expect(commented.comments.at(-1)?.authorId).toBe(DEMO.teacher);
+  });
+
+  it("drops a project at a position and keeps every stage in order", async () => {
+    const principal = as(DEMO.principal);
+    const before = (await principal.projects.list()).projects;
+    const ideas = order(before, "idea");
+    const last = ideas.at(-1)!;
+    await principal.projects.move({ id: last, stage: "idea", position: 0 });
+    let after = (await principal.projects.list()).projects;
+    expect(order(after, "idea")).toEqual([last, ...ideas.slice(0, -1)]);
+    expectConsistent(after);
+
+    const done = order(after, "done");
+    await principal.projects.move({ id: last, stage: "done", position: 0 });
+    after = (await principal.projects.list()).projects;
+    expect(order(after, "done")).toEqual([last, ...done]);
+    expect(order(after, "idea")).toEqual(ideas.slice(0, -1));
+    expectConsistent(after);
+  });
+
+  it("adds and edits a project with labels and a due date", async () => {
+    const teacher = as(DEMO.teacher);
+    const created = await teacher.projects.create({
+      title: "Book the bus",
+      ownerId: DEMO.teacher,
+      dueOn: "2026-12-20",
+      labels: ["event"],
+    });
+    expect(created).toMatchObject({ stage: "idea", labels: ["event"] });
+    const { projects } = await teacher.projects.list();
+    expect(order(projects, "idea").at(-1)).toBe(created.id);
+    const edited = await teacher.projects.update({
+      id: created.id,
+      title: "Book two buses",
+      dueOn: null,
+      labels: ["event", "urgent"],
+    });
+    expect(edited).toMatchObject({ title: "Book two buses", labels: ["event", "urgent"] });
+    expect(edited.dueOn).toBeUndefined();
+    await expect(teacher.projects.update({ id: created.id, ownerId: DEMO.parent })).rejects.toThrow(
+      /owner must be staff/i,
+    );
+  });
+
+  it("records stage changes and deletions; only the owner or principal deletes", async () => {
+    let viewerId: string = DEMO.teacher;
+    const client = createFakeClient({ getViewerId: () => viewerId });
+    await client.projects.move({
+      id: "project-science-fair",
+      stage: "doing",
+      nextStep: "Book the gym",
+    });
+    await expect(client.projects.delete({ id: "project-winter-concert" })).rejects.toThrow(
+      /owner or the principal/,
+    );
+    await client.projects.delete({ id: "project-science-fair" });
+    const { projects, log } = await client.projects.list();
+    expect(projects.some((p) => p.id === "project-science-fair")).toBe(false);
+    expectConsistent(projects);
+    expect(log.map((e) => e.action)).toEqual(["project.deleted", "project.moved"]);
+    expect(log[1]).toMatchObject({ actorId: DEMO.teacher, from: "idea", to: "doing" });
+
+    viewerId = DEMO.principal;
+    await client.projects.delete({ id: "project-winter-concert" });
   });
 });
