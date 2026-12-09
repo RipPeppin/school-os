@@ -78,10 +78,13 @@ The core is what every school gets and no school turns off. Every module depends
 | Help site | A separate docs website with how-to guides for each role. It also serves as the knowledge the in-app helper uses. | all | Canvas | beta |
 | Help from each screen | Each screen links to its "how do I…" help. | all | Canvas | beta |
 | Contributor docs and runbooks | Guides for outside contributors and step-by-step runbooks for running a server, so the project does not depend on one person. The licence is AGPL-3.0; contribution sign-off and name protection are still open ([#12](https://github.com/Today20092/school-os/issues/12)). | H | new | beta |
-| Agent-ready actions | Everything a person can do on screen is also available to AI agents, through an MCP server over the app's API and possibly WebMCP or ui-sdk's agent bridge (research: [`research/2026-12-08-laravel-rust-ui-sdk-oxc.md`](research/2026-12-08-laravel-rust-ui-sdk-oxc.md)). | T, A, H | new | 1.0 |
+| Agent-ready actions | Everything a person can do on screen is also available to AI agents. People connect the agent they already use (ChatGPT, Claude or any other) to the school's MCP server, which follows the current MCP specification and sits on the app's own API. WebMCP or ui-sdk's agent bridge may come later (research: [`research/2026-12-08-laravel-rust-ui-sdk-oxc.md`](research/2026-12-08-laravel-rust-ui-sdk-oxc.md)). Tracked in [#30](https://github.com/Today20092/school-os/issues/30). | T, A, H | new | 1.0 |
+| Ask about my class | A teacher asks their agent "how is my class doing?", "what is working and what isn't?" or "who is falling behind?" and gets an answer built from the class's grades, rubric scores, missing work and attendance. | T, A | new | 1.0 |
+| Bulk changes and reports by agent | An agent makes batch changes (move students, fix names, set due dates) and builds reports on request. | T, A | new | 1.0 |
+| School agent policy | Agent access is off until the school turns it on. The admin approves each agent app (for example education accounts whose vendor does not train on school data), chooses which roles may connect (teachers and admins first; parents and students only once the privacy rules cover them), which modules and data an agent may reach, and whether it may change anything or only read. Health, behaviour and billing data stay closed to agents unless the admin opens that module. | A | new | 1.0 |
 | In-app helper | A helper in the app does tasks on request, such as "rename all these students" or "import my class from Classroom". Teachers can also connect their own AI tools. | T, A | new | 1.0 |
-| Agent safety rules | An agent acts only with the signed-in person's permissions. Bulk changes show a preview and need confirmation. Every agent change is in the audit log and can be undone. | all | new | 1.0 |
-| Import students, families, classes and grades | Brings in students, families, classes, rosters and grades from School Pro, Google Classroom and other systems: CSV files at least, and the Classroom API where it helps. The pilot cannot start without it. What School Pro can export is still open ([#17](https://github.com/Today20092/school-os/issues/17)). | A, H | new | pilot |
+| Agent safety rules | An agent acts only with the signed-in person's permissions, narrowed by the school agent policy. Bulk changes show a preview and need confirmation. Every agent change is in the audit log and can be undone. | all | new | 1.0 |
+| Import students, families, classes and grades | Brings in students, families, classes, rosters and grades from School Pro, Google Classroom and other systems: CSV files at least, and the Classroom API where it helps. The pilot cannot start without it. What School Pro can export is still open ([#17](https://github.com/Today20092/school-os/issues/17)). Children who share a parent email or phone join one family; anything uncertain goes to the office to confirm before the import finishes, and nothing merges silently. | A, H | new | pilot |
 
 ### Sign-in and accounts
 
@@ -160,7 +163,7 @@ These rules come from the pilot school's private repo, `05-research/2026-11-30-f
 | Automation apps | A school-os node for n8n at 1.0; apps for Zapier, Make and Activepieces later. Schools connect other software without new code. | H | new | 1.0 |
 | school-os as a sign-in provider | Other tools (for example Zulip or Metabase) let people sign in with their school-os account, through OIDC. | H | new | later |
 | OneRoster API | A live OneRoster 1.2 connection for rostering services. | H | new | later |
-| LTI 1.3 | Teachers add outside learning tools that sign students in and send grades back to the gradebook. | T, 612 | Canvas | later |
+| LTI 1.3 | Teachers add outside learning tools that sign students in and send grades back to the gradebook as line items. Starts with one tool the school already uses. | T, 612 | Canvas | 1.0 |
 | Course and quiz import and export | Moves courses and quizzes in and out in the standard formats (Common Cartridge, QTI). | T, A | Canvas | later |
 
 ## Modules
@@ -242,6 +245,9 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Late and missing rules | The gradebook takes off points for late work and gives a set score for missing work. | T | Canvas | 1.0 |
 | Drop lowest scores | A category can drop its lowest scores. | T | Canvas | 1.0 |
 | Rubrics | The teacher grades against criteria and levels. | T | Canvas, Classroom | 1.0 |
+| How am I doing | A student or parent sees, in charts, their grade over time, each category against its weight, and the work that is missing or late, with what to do next. | P, 612 | new | beta |
+| Strengths and weak spots | Rubric scores add up across assignments, so a student, parent or teacher sees which criteria are strong and which need work. | P, 612, T | new | 1.0 |
+| Class at a glance | The teacher sees the whole class in charts: grade spread, missing work, which assignments and rubric criteria most students struggled with, and who is falling behind. | T, A | Canvas (paid) | beta |
 | Standards-based grading | Work is tagged to standards, and the gradebook shows mastery for each standard. | T, A | Canvas, School Pro, Classroom | later |
 
 ### attendance
@@ -255,9 +261,8 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Today's absences | The office sees which absences have no reason yet. | A | new | pilot |
 | Attendance history | Parents and students see the attendance record. | P, 612 | School Pro | pilot |
 | Report an absence | A parent reports an absence ahead of time, and the office sees it. | P, A | new | beta |
-| Attendance register | The office exports the attendance register for state records. | A | new | beta |
+| Attendance register | Attendance is the school's legal daily register (Florida s. 1002.42(4)). Every change records who made it and when, a past day changes only with a reason, and the office exports the register at any time. | A | new | pilot |
 | Pickup and early dismissal notices | A parent tells the office who picks up a child or that the child leaves early. A proposal; the school may not use it. | P, A | new | later |
-| Scholarship attendance check | The office exports attendance for the scholarship organisation before each payment. | A | new | beta |
 
 ### messaging
 
@@ -330,12 +335,14 @@ Qur'an memorisation. The Qur'an text must match a trusted source exactly.
 
 | Feature | What it does | Roles | Found in | Stage |
 |---|---|---|---|---|
-| Report cards | Builds each term's report card from the gradebook, with teacher comments. | A, T, P | School Pro | beta |
+| Report cards | Builds each term's report card from the gradebook, with teacher comments. The quarterly report card also serves as the scholarship progress report (Florida s. 1002.421(1)(k)), and the system records when each family received it. | A, T, P | School Pro | beta |
 | School's own layout | The school sets the report card layout, with its logo. | A | School Pro | beta |
 | Sign off and publish | The admin checks the report cards and then releases them to parents. | A, P | new | beta |
-| Quarterly progress report | Builds the written progress report that scholarship students' parents get each quarter. | A, P | new | beta |
 | Honour roll | Lists the students who meet the school's honour roll rules. | A | new | beta |
-| Transcripts | Shows credits, GPA and all past courses for grades 9–12. | A, 612, P | School Pro | 1.0 |
+| Transcripts | Shows credits, GPA and all past courses for grades 9–12. Each course can carry its Florida course number, level (regular, honours, AP and so on) and credit value. Shows three GPAs: the school's own, unweighted, and Bright Futures-style weighted. | A, 612, P | School Pro | 1.0 |
+| Service hours log | Students log volunteer and paid hours and upload the proofs Bright Futures asks for (signatures, reflection, letterhead letter); the office approves each entry. | 612, P, A | new | 1.0 |
+| Bright Futures checklist | Tracks each high-school student against the Bright Futures requirements. Award cutoffs are stored as data per graduating class. No connection to the state's site, which needs the school's login. | A, 612, P | new | 1.0 |
+| Test scores | Records each student's standardised test scores: the yearly test for scholarship students in grades 3–10, SAT, ACT, CLT and PERT, each with its test date. The file for the August 15 deadline comes later. | A, P, 612 | new | 1.0 |
 | Certificates | Prints certificates and other school documents from student records. | A | School Pro | 1.0 |
 
 ### arabic
@@ -419,7 +426,7 @@ Florida and scholarship reports. What each report must contain is in the roles n
 | Feature | What it does | Roles | Found in | Stage |
 |---|---|---|---|---|
 | Annual survey numbers | Counts enrolment by grade, graduates, staff and days in session for the state survey. | A | new | 1.0 |
-| Permanent student record | Keeps each student's permanent record in the form the state asks for. | A | new | 1.0 |
+| Permanent student record | Florida s. 1002.42(3): courses and grades, days present and absent, and enrolment, withdrawal and graduation dates are never deleted by the privacy rules, and the office exports them per student. Not a new screen. | A | new | beta |
 | Scholarship numbers | Exports enrolment, fees and attendance for the office to check in the scholarship portal. | A | new | 1.0 |
 | Test score report | Exports yearly test scores for scholarship students. | A | new | 1.0 |
 
@@ -429,7 +436,7 @@ Florida and scholarship reports. What each report must contain is in the roles n
 |---|---|---|---|---|
 | Lesson plans | Teachers write weekly lesson plans for each section. | T | School Pro | 1.0 |
 | Plan review | The principal reads plans and leaves comments. | A, T | new | 1.0 |
-| AI drafting help | Drafts a lesson plan for the teacher to change. | T | School Pro, Classroom | later |
+| AI drafting help | Drafts lesson plans, grading feedback and report card comments for the teacher to change. Same rules as agents: off until the school turns it on, school-approved AI vendors only, student data only under a no-training contract, and a teacher reviews everything before a student or parent sees it. | T | School Pro, Classroom | 1.0 |
 
 ### quizzes
 
@@ -446,7 +453,7 @@ Florida and scholarship reports. What each report must contain is in the roles n
 |---|---|---|---|---|
 | Dashboard | Shows enrolment, attendance and grade numbers for the school. | A | School Pro | 1.0 |
 | Custom reports | The admin builds a report from chosen fields. | A | School Pro | later |
-| Class analytics | Shows trends for a class, for example missing work over time. | T | Canvas (paid), Classroom (paid) | later |
+| Class analytics | Shows trends for a class over the year, for example missing work over time. The everyday view is "Class at a glance" in the gradebook. | T | Canvas (paid), Classroom (paid) | later |
 
 ### discussions
 
