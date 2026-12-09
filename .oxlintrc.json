@@ -1,0 +1,70 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "react", "jsx-a11y", "import", "vitest", "oxc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "ignorePatterns": ["**/dist/**", "packages/ui/src/components/**"],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": ["error", { "ts-expect-error": "allow-with-description" }],
+    "typescript/no-floating-promises": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/react-in-jsx-scope": "off",
+    "import/no-cycle": "error",
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    "no-underscore-dangle": ["error", { "allow": ["__theme"] }],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["@orpc/*"],
+            "message": "Only packages/contract and packages/fake-data use oRPC. Screens use a module data hook such as useRoster() (ADR 0002)."
+          },
+          {
+            "group": ["@school-os/*/src/*", "@school-os/*/src"],
+            "message": "Import a package through its exports, never its files (ADR 0005)."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["packages/contract/**", "packages/fake-data/**"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": ["modules/*/src/pages/**", "modules/*/src/components/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@school-os/contract/react",
+                "message": "Screens get data only from the module's hooks.ts (ADR 0002)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@orpc/*", "@tanstack/react-query"],
+                "message": "Screens get data only from the module's hooks.ts (ADR 0002)."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "Screens get data only from the module's hooks.ts (ADR 0002)."
+          }
+        ]
+      }
+    }
+  ]
+}

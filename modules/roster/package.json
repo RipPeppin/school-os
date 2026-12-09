@@ -1,0 +1,21 @@
+{
+  "name": "@school-os/module-roster",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@school-os/contract": "workspace:*",
+    "@school-os/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-router": "^1.171.0",
+    "react": "^19.3.1"
+  }
+}

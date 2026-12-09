@@ -1,0 +1,14 @@
+{
+  "name": "@school-os/fake-data",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@faker-js/faker": "^10.6.0",
+    "@orpc/server": "^1.17.3",
+    "@school-os/contract": "workspace:*"
+  }
+}
