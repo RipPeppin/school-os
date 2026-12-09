@@ -41,7 +41,7 @@ Also:
 | A parent sees only their own children; a student only themself | `contract.test.ts`: "gives a parent their children and a student themself" |
 | An unknown viewer gets nothing | "refuses an unknown viewer" |
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |
-| Messages: a conversation holds at most one family | `contract.test.ts` (messages) |
+| Messages: a conversation holds at most one family | `contract.test.ts` (messaging) |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
 
 The rules for grades, attendance, imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.

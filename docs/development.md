@@ -29,7 +29,7 @@ Open the address Vite prints. Use the account menu at the bottom of the sidebar 
 
 The data has the hard cases: Arabic names, long names, a family with four children and a child with parents in two homes. Changes you make last until you reload.
 
-**Port in progress.** The data is moving to a new model (`packages/contract/src/schemas.ts`, `packages/fake-data/src/generate.ts`). Today only `core` (who is signed in, the View as list, the saved language) follows the viewer. The older screens (dashboard, classes, calendar, inbox, projects) still answer as Sara Mansour through types named `Legacy*`; each area's port moves it to the new model and deletes its legacy procedures.
+**Port in progress.** The data is moving to a new model (`packages/contract/src/schemas.ts`, `packages/fake-data/src/generate.ts`). Today `core` (who is signed in, the View as list, the saved language) and messages follow the viewer. The older screens (dashboard, classes, calendar, projects) still answer as Sara Mansour through types named `Legacy*`; each area's port moves it to the new model and deletes its legacy procedures.
 
 ## How a screen gets its data
 

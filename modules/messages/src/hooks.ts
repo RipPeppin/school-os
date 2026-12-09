@@ -1,62 +1,51 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Folder } from "@school-os/contract";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useApi } from "@school-os/contract/react";
 
+/** Who is signed in. The shell has loaded it before any screen renders. */
 export function useMe() {
   const api = useApi();
-  return useQuery(api.people.me.queryOptions());
+  return useSuspenseQuery(api.core.me.queryOptions()).data;
 }
 
-export function useMyClasses() {
+export function useThreads() {
   const api = useApi();
-  return useQuery(api.classes.mine.queryOptions());
+  return useQuery(api.messaging.threads.queryOptions());
 }
 
-export function useConversations(input: { folder: Folder; classId?: string; q?: string }) {
-  const api = useApi();
-  return useQuery(api.messages.list.queryOptions({ input }));
-}
-
+/** Unread threads outside Archived: the number beside Messages in the menu. */
 export function useUnreadCount() {
   const api = useApi();
-  return useQuery(api.messages.unreadCount.queryOptions());
-}
-
-export function useConversation(conversationId: string | undefined) {
-  const api = useApi();
   return useQuery({
-    ...api.messages.get.queryOptions({ input: { conversationId: conversationId ?? "" } }),
-    enabled: !!conversationId,
+    ...api.messaging.threads.queryOptions(),
+    select: (threads) => ({ count: threads.filter((t) => t.unread && !t.archived).length }),
   });
 }
 
-export function useRecipients(classId: string | undefined) {
+/** The classes the viewer may write about. Empty for parents, who reply only. */
+export function useRecipients() {
   const api = useApi();
-  return useQuery({
-    ...api.messages.recipients.queryOptions({ input: { classId: classId ?? "" } }),
-    enabled: !!classId,
-  });
+  return useQuery(api.messaging.recipients.queryOptions());
 }
 
-/** Every change refreshes all message queries: lists, counts and the open thread. */
+/** Every change refreshes the thread list, so the menu count follows at once. */
 function useRefresh() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: api.messages.key() });
+  return () => queryClient.invalidateQueries({ queryKey: api.messaging.threads.key() });
+}
+
+export function useStart() {
+  const api = useApi();
+  return useMutation(api.messaging.start.mutationOptions({ onSuccess: useRefresh() }));
 }
 
 export function useSend() {
   const api = useApi();
-  return useMutation(api.messages.send.mutationOptions({ onSuccess: useRefresh() }));
+  return useMutation(api.messaging.send.mutationOptions({ onSuccess: useRefresh() }));
 }
 
-export function useReply() {
+export function useUpdateThread() {
   const api = useApi();
-  return useMutation(api.messages.reply.mutationOptions({ onSuccess: useRefresh() }));
-}
-
-export function useUpdateConversation() {
-  const api = useApi();
-  return useMutation(api.messages.update.mutationOptions({ onSuccess: useRefresh() }));
+  return useMutation(api.messaging.update.mutationOptions({ onSuccess: useRefresh() }));
 }

@@ -19,12 +19,13 @@ import type {
   CardLabel,
   Class,
   ClassColor,
-  Conversation,
   Enrolment,
   LegacyPerson as Person,
   LegacySchool as School,
-  LegacyMessage as Message,
-  Recipient,
+  Person as SchoolPerson,
+  RecipientClass,
+  Thread,
+  ThreadWithPeople,
 } from "@school-os/contract";
 
 export type FakeSchool = {
@@ -36,9 +37,6 @@ export type FakeSchool = {
   /** Calendar events; personal events are added here at run time. */
   events: CalendarEvent[];
   feedToken: string;
-  guardianships: { guardianId: string; studentId: string }[];
-  conversations: StoredConversation[];
-  messages: Message[];
   boards: Board[];
   columns: BoardColumn[];
   cards: BoardCard[];
@@ -202,65 +200,11 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
       allDay: true,
     })),
   ].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  // Generated after everything above, so adding messages left the older fake data unchanged.
-  // shortcut: each student has their own guardians (no siblings); model households when families get a record.
-  const guardianships = students.flatMap((s) =>
-    Array.from({ length: faker.number.int({ min: 1, max: 2 }) }, () => {
-      const g = { ...person("guardian"), familyName: s.familyName };
-      return { guardian: g, studentId: s.id };
-    }),
-  );
-  const guardians = guardianships.map((x) => x.guardian);
   const coTeachers = Array.from({ length: 2 }, () => person("staff"));
   for (const [i, c] of classes.entries())
     enrolments.push(
       enrolment(c.id, coTeachers[i % coTeachers.length]?.id ?? teacher.id, "teacher"),
     );
-
-  const conversations: StoredConversation[] = [];
-  const messages: Message[] = [];
-  for (let i = 0; i < 14; i++) {
-    const c = classes[i % classes.length] ?? classes[0];
-    if (!c) break;
-    const inClass = enrolments.filter((e) => e.classId === c.id && e.role === "student");
-    const studentId = faker.helpers.arrayElement(inClass).personId;
-    const kind = i % 7 === 3 ? "staff" : i % 3 === 2 ? "student" : "guardian";
-    const others =
-      kind === "staff"
-        ? [coTeachers[i % coTeachers.length]?.id ?? teacher.id]
-        : kind === "student"
-          ? [studentId]
-          : guardianships.filter((x) => x.studentId === studentId).map((x) => x.guardian.id);
-    // Some threads start with the teacher and have no answer yet, so Sent has something in it.
-    const teacherFirst = i % 4 === 1 && kind !== "staff";
-    const [subject, ...lines] = teacherFirst
-      ? OPENERS[kind === "student" ? "student" : "guardian"]
-      : faker.helpers.arrayElement(THREADS[kind]);
-    const conversationId = `cnv_${i + 1}`;
-    const count = teacherFirst ? 1 : faker.number.int({ min: 1, max: lines.length });
-    lines.slice(0, count).forEach((body, j) => {
-      const byTeacher = teacherFirst || j % 2 === 1;
-      messages.push({
-        id: `msg_${i + 1}_${j + 1}`,
-        schoolId,
-        conversationId,
-        authorId: byTeacher ? teacher.id : (others[0] ?? teacher.id),
-        body,
-        sentAt: at(-1 - i * 0.6, j * 1.5 - 4),
-      });
-    });
-    const lastByTeacher = messages.at(-1)?.authorId === teacher.id;
-    conversations.push({
-      id: conversationId,
-      schoolId,
-      classId: c.id,
-      subject: subject ?? "Message",
-      participantIds: [teacher.id, ...others],
-      unreadFor: !lastByTeacher && i % 3 !== 1 ? [teacher.id] : [],
-      starredBy: i === 2 || i === 6 ? [teacher.id] : [],
-      archivedBy: i >= 12 ? [teacher.id] : [],
-    });
-  }
 
   // Generated last, so adding boards did not change the classes and rosters above.
   const staff = [teacher, ...Array.from({ length: 7 }, () => person("staff"))];
@@ -301,17 +245,11 @@ export function generateSchool(seed = 1, today = startOfToday()): FakeSchool {
   return {
     school,
     teacher,
-    people: [...staff, ...students, ...guardians, ...coTeachers],
+    people: [...staff, ...students, ...coTeachers],
     classes,
     enrolments,
     events,
     feedToken: faker.string.alphanumeric(32),
-    guardianships: guardianships.map((x) => ({
-      guardianId: x.guardian.id,
-      studentId: x.studentId,
-    })),
-    conversations,
-    messages,
     boards,
     columns,
     cards,
@@ -332,83 +270,6 @@ function moveCard(cards: BoardCard[], card: BoardCard, columnId: string, positio
   if (from !== columnId) inColumn(from).forEach((c, i) => (c.position = i));
   return card;
 }
-
-/** Lines are subject, then the messages in turn: the other person first, then the teacher. */
-const THREADS: Record<"guardian" | "student" | "staff", string[][]> = {
-  guardian: [
-    [
-      "Missed homework this week",
-      "Hi, my child was ill on Tuesday and missed the homework. Could they hand it in on Monday?",
-      "Of course. Monday is fine, and I hope they feel better soon.",
-      "Thank you, that's very kind.",
-    ],
-    [
-      "Question about the field trip",
-      "Is there anything my child needs to bring for the trip on Thursday?",
-      "A packed lunch, a water bottle and a coat. We'll be back by 3.",
-      "Great, thanks for letting me know.",
-    ],
-    [
-      "Reading at home",
-      "Do you have any suggestions for books we could read together at home?",
-      "Yes! I'll send a short list home on Friday. Anything they enjoy reading is a good start.",
-    ],
-    [
-      "Pick-up time on Friday",
-      "We have an appointment on Friday. Could I collect my child at 1:30?",
-      "That's fine. Please let the office know as well so they can sign them out.",
-      "Will do, thank you.",
-    ],
-  ],
-  student: [
-    [
-      "Help with the worksheet",
-      "I don't understand question 4 on the worksheet. Can you explain it again?",
-      "Sure. Come and see me at the start of class tomorrow and we'll go through it together.",
-    ],
-    [
-      "Project deadline",
-      "Can I have one more day for the project? I'm almost finished.",
-      "Yes, you can hand it in on Wednesday. Good work keeping at it.",
-      "Thank you!",
-    ],
-  ],
-  staff: [
-    [
-      "Cover for Thursday",
-      "I can take your class on Thursday period 3. Is there anything I should know?",
-      "Thank you! The plan is on my desk. They're starting the new unit.",
-    ],
-    [
-      "Shared marking",
-      "Shall we split the marking for the last quiz? I can take the second half of the list.",
-      "That works. I'll do the first half by Friday.",
-    ],
-  ],
-};
-
-const OPENERS = {
-  guardian: [
-    "A good week",
-    "Just a quick note to say your child has worked really hard this week. Thank you for your support at home.",
-  ],
-  student: [
-    "Your last essay",
-    "I enjoyed reading your last essay. Have a look at my comments before you start the next one.",
-  ],
-};
-
-type StoredConversation = {
-  id: string;
-  schoolId: string;
-  classId: string;
-  subject: string;
-  participantIds: string[];
-  /** Per-person state: who hasn't read the latest message, who starred it, who archived it. */
-  unreadFor: string[];
-  starredBy: string[];
-  archivedBy: string[];
-};
 
 export type FakeContext = { viewerId: string };
 
@@ -491,7 +352,6 @@ export function createFakeRouter(
     return sectionIds.has(audience.sectionId);
   };
 
-  const me = data.teacher.id;
   const byId = new Map(data.people.map((p) => [p.id, p]));
   const teaches = (classId: string) =>
     data.enrolments.some(
@@ -659,15 +519,6 @@ export function createFakeRouter(
               .flatMap((f) => f.guardianIds.map(personById)),
           }))
           .sort((a, b) => Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)));
-      }),
-    },
-    messaging: {
-      threads: os.messaging.threads.handler(({ context }) => {
-        const viewing = viewer(context);
-        return db.threads
-          .filter((t) => t.participantIds.includes(viewing.id))
-          .sort((a, b) => b.messages.at(-1)!.sentAt.localeCompare(a.messages.at(-1)!.sentAt))
-          .map((t) => ({ ...t, participants: t.participantIds.map(personById) }));
       }),
     },
     announcements: {
@@ -838,152 +689,124 @@ export function createFakeRouter(
         return feed();
       }),
     },
-    messages: {
-      list: os.messages.list.handler(({ input }) => {
-        const q = input.q?.toLowerCase();
-        return mine()
-          .map(view)
-          .filter((c) => {
-            const sent = data.messages.some((m) => m.conversationId === c.id && m.authorId === me);
-            const inFolder = {
-              inbox: !c.archived,
-              unread: c.unread && !c.archived,
-              starred: c.starred,
-              sent,
-              archived: c.archived,
-            }[input.folder];
-            return inFolder && (!input.classId || c.classId === input.classId);
-          })
-          .filter(
-            (c) =>
-              !q ||
-              [
-                c.subject,
-                ...c.participants.map((p) => `${p.givenName} ${p.familyName}`),
-                ...data.messages.filter((m) => m.conversationId === c.id).map((m) => m.body),
-              ].some((s) => s.toLowerCase().includes(q)),
-          )
-          .sort((a, b) => b.lastMessage.sentAt.localeCompare(a.lastMessage.sentAt));
+    messaging: {
+      threads: os.messaging.threads.handler(({ context }) => {
+        const me = viewer(context);
+        return db.threads
+          .filter((t) => t.participantIds.includes(me.id))
+          .sort((a, b) => b.messages.at(-1)!.sentAt.localeCompare(a.messages.at(-1)!.sentAt))
+          .map((t) => threadView(t, me.id));
       }),
-      unreadCount: os.messages.unreadCount.handler(() => ({
-        count: mine().filter((c) => c.unreadFor.includes(me) && !c.archivedBy.includes(me)).length,
-      })),
-      get: os.messages.get.handler(({ input }) => {
-        const c = find(input.conversationId);
-        return {
-          conversation: view(c),
-          messages: data.messages.filter((m) => m.conversationId === c.id),
-        };
+      recipients: os.messaging.recipients.handler(({ context }) => recipients(viewer(context))),
+      start: os.messaging.start.handler(({ context, input }) => {
+        const me = viewer(context);
+        const section = recipients(me).find((r) => r.section.id === input.sectionId);
+        const allowed = new Set(section?.students.map((s) => s.student.id));
+        if (!section || !input.studentIds.every((id) => allowed.has(id)))
+          throw new ORPCError("FORBIDDEN");
+        // One conversation per family, so families never see each other. A child with two homes has two.
+        const chosen = new Set(input.studentIds);
+        return db.families
+          .filter((f) => f.guardianIds.length > 0 && f.studentIds.some((id) => chosen.has(id)))
+          .map((f) => {
+            const thread: Thread = {
+              id: `thread-${crypto.randomUUID()}`,
+              schoolId: db.school.id,
+              subject: input.subject,
+              participantIds: [me.id, ...f.guardianIds],
+              studentId: f.studentIds.find((id) => chosen.has(id)),
+              sectionId: input.sectionId,
+              messages: [],
+              readAt: {},
+              starredBy: [],
+              archivedBy: [],
+            };
+            post(thread, me.id, input.body);
+            db.threads.push(thread);
+            return threadView(thread, me.id);
+          });
       }),
-      recipients: os.messages.recipients.handler(({ input }) => recipients(input.classId)),
-      send: os.messages.send.handler(({ input }) => {
-        const allowed = new Map(recipients(input.classId).map((r) => [r.person.id, r]));
-        if (!input.recipientIds.every((rid) => allowed.has(rid))) throw new ORPCError("FORBIDDEN");
-        // One conversation per family, staff in every one, so families never see each other.
-        const staff: string[] = [];
-        const families = new Map<string, string[]>();
-        for (const rid of new Set(input.recipientIds)) {
-          const r = allowed.get(rid);
-          const family = r?.role === "guardian" ? r.child?.id : r?.role === "student" ? rid : null;
-          if (family) families.set(family, [...(families.get(family) ?? []), rid]);
-          else staff.push(rid);
-        }
-        const groups = families.size ? [...families.values()] : [[]];
-        return groups.map((family) => {
-          const c: StoredConversation = {
-            id: `cnv_${crypto.randomUUID()}`,
-            schoolId: data.school.schoolId,
-            classId: input.classId,
-            subject: input.subject,
-            participantIds: [me, ...family, ...staff],
-            unreadFor: [...family, ...staff],
-            starredBy: [],
-            archivedBy: [],
-          };
-          data.conversations.push(c);
-          post(c, input.body);
-          return view(c);
-        });
+      send: os.messaging.send.handler(({ context, input }) => {
+        const me = viewer(context);
+        const thread = ownThread(input.threadId, me.id);
+        post(thread, me.id, input.body);
+        return threadView(thread, me.id);
       }),
-      reply: os.messages.reply.handler(({ input }) => post(find(input.conversationId), input.body)),
-      update: os.messages.update.handler(({ input }) => {
-        const c = find(input.conversationId);
-        const set = (list: string[], on: boolean | undefined) =>
-          on === undefined ? list : on ? [...new Set([...list, me])] : list.filter((p) => p !== me);
-        c.unreadFor = set(c.unreadFor, input.unread);
-        c.starredBy = set(c.starredBy, input.starred);
-        c.archivedBy = set(c.archivedBy, input.archived);
-        return view(c);
+      update: os.messaging.update.handler(({ context, input }) => {
+        const me = viewer(context);
+        const thread = ownThread(input.threadId, me.id);
+        if (input.unread !== undefined)
+          thread.readAt[me.id] = input.unread ? "" : thread.messages.at(-1)!.sentAt;
+        thread.starredBy = toggle(thread.starredBy, me.id, input.starred);
+        thread.archivedBy = toggle(thread.archivedBy, me.id, input.archived);
+        return threadView(thread, me.id);
       }),
     },
   });
 
-  function mine() {
-    return data.conversations.filter((c) => c.participantIds.includes(me));
+  /** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
+  function ownThread(threadId: string, personId: string) {
+    const thread = db.threads.find((t) => t.id === threadId);
+    if (!thread?.participantIds.includes(personId)) throw new ORPCError("NOT_FOUND");
+    return thread;
   }
 
-  function find(conversationId: string) {
-    const c = mine().find((x) => x.id === conversationId);
-    if (!c) throw new ORPCError("NOT_FOUND");
-    return c;
-  }
-
-  function view(c: StoredConversation): Conversation {
-    const thread = data.messages.filter((m) => m.conversationId === c.id);
-    const lastMessage = thread.at(-1);
-    if (!lastMessage) throw new Error(`Conversation ${c.id} has no messages`);
+  function threadView(t: Thread, personId: string): ThreadWithPeople {
+    const { starredBy, archivedBy, ...rest } = t;
     return {
-      id: c.id,
-      schoolId: c.schoolId,
-      classId: c.classId,
-      subject: c.subject,
-      participants: c.participantIds.flatMap((p) => byId.get(p) ?? []),
-      lastMessage,
-      messageCount: thread.length,
-      unread: c.unreadFor.includes(me),
-      starred: c.starredBy.includes(me),
-      archived: c.archivedBy.includes(me),
+      ...rest,
+      participants: t.participantIds.flatMap((id) => db.people.find((p) => p.id === id) ?? []),
+      sectionName: db.sections.find((s) => s.id === t.sectionId)?.courseName,
+      unread: isUnread(t, personId),
+      starred: starredBy.includes(personId),
+      archived: archivedBy.includes(personId),
     };
   }
 
-  /** A new message is unread for everyone else and brings the conversation back to their inbox. */
-  function post(c: StoredConversation, body: string): Message {
-    const m: Message = {
-      id: `msg_${crypto.randomUUID()}`,
-      schoolId: c.schoolId,
-      conversationId: c.id,
-      authorId: me,
-      body,
-      sentAt: new Date().toISOString(),
-    };
-    data.messages.push(m);
-    c.unreadFor = c.participantIds.filter((p) => p !== me);
-    c.archivedBy = [];
-    return m;
+  /** A new message brings the thread back to everyone's inbox. */
+  function post(thread: Thread, authorId: string, body: string) {
+    const sentAt = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
+    thread.messages.push({ id: `${thread.id}-m${thread.messages.length}`, authorId, body, sentAt });
+    thread.readAt[authorId] = sentAt;
+    thread.archivedBy = [];
   }
 
   /**
-   * Who the teacher may write to about a class: its students, their guardians and its other teachers.
-   * Never another class's people. Students and guardians writing back reach staff only (#27).
+   * Classes a person may write about: a teacher their own, the principal and office every class.
+   * Parents and students reply only. Families are reached through their child.
    */
-  function recipients(classId: string): Recipient[] {
-    if (!teaches(classId)) throw new ORPCError("NOT_FOUND");
-    const inClass = data.enrolments.filter((e) => e.classId === classId && e.personId !== me);
-    return inClass
-      .flatMap((e): Recipient[] => {
-        const person = byId.get(e.personId);
-        if (!person) return [];
-        if (e.role === "teacher") return [{ person, role: "teacher" }];
-        const guardians = data.guardianships
-          .filter((g) => g.studentId === person.id)
-          .flatMap((g): Recipient[] => {
-            const guardian = byId.get(g.guardianId);
-            return guardian ? [{ person: guardian, role: "guardian", child: person }] : [];
-          });
-        return [{ person, role: "student" }, ...guardians];
-      })
-      .sort((a, b) => a.person.familyName.localeCompare(b.person.familyName));
+  function recipients(person: SchoolPerson): RecipientClass[] {
+    const all = person.role === "admin" && person.permissions.some((p) => p !== "billing");
+    if (person.role !== "teacher" && !all) return [];
+    const guardiansOf = (studentId: string) =>
+      db.families
+        .filter((f) => f.studentIds.includes(studentId))
+        .flatMap((f) => f.guardianIds)
+        .flatMap((id) => db.people.find((p) => p.id === id) ?? []);
+    return db.sections
+      .filter((s) => all || s.teacherIds.includes(person.id))
+      .map((s) => ({
+        section: { id: s.id, courseName: s.courseName },
+        students: s.studentIds
+          .flatMap((id) => db.people.find((p) => p.id === id) ?? [])
+          .map((student) => ({ student, guardians: guardiansOf(student.id) }))
+          .filter((r) => r.guardians.length > 0)
+          .sort((a, b) => a.student.familyName.localeCompare(b.student.familyName)),
+      }));
   }
+}
+
+/** Unread when someone else wrote since the person last opened it, or they marked it unread. */
+export function isUnread(thread: Pick<Thread, "messages" | "readAt">, personId: string) {
+  const last = thread.messages.at(-1);
+  if (!last) return false;
+  const read = thread.readAt[personId];
+  return read === undefined ? last.authorId !== personId : read < last.sentAt;
+}
+
+function toggle(ids: string[], id: string, on: boolean | undefined) {
+  if (on === undefined) return ids;
+  return on ? [...new Set([...ids, id])] : ids.filter((x) => x !== id);
 }
 
 /**

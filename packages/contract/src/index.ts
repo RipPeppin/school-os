@@ -79,8 +79,6 @@ export const TodoItem = z.object({
   state: z.enum(["overdue", "dueToday", "upcoming", "done"]),
 });
 
-export const ThreadWithPeople = Thread.extend({ participants: z.array(Person) });
-
 /**
  * One dated item on the calendar. Other modules add events (ADR 0005): assignments add due dates,
  * classes add class events, the school adds holidays, and each person can add their own.
@@ -113,43 +111,22 @@ export const NewPersonalEvent = z.object({
 
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeed = z.object({ schoolId: id, url: z.url() });
-/** One message in a conversation. */
-export const LegacyMessage = z.object({
-  id,
-  schoolId: id,
-  conversationId: id,
-  authorId: id,
-  body: z.string().trim().min(1).max(5000),
-  sentAt: z.iso.datetime(),
-});
+const MessageBody = z.string().trim().min(1).max(5000);
 
-/** Where a conversation shows in the signed-in person's inbox. */
-export const Folder = z.enum(["inbox", "unread", "starred", "sent", "archived"]);
-
-/**
- * A conversation as the signed-in person sees it. `unread`, `starred` and `archived` are theirs alone.
- * A conversation holds at most one family: a student, their guardians, or both, plus staff.
- */
-export const Conversation = z.object({
-  id,
-  schoolId: id,
-  classId: id,
-  subject: z.string().trim().min(1).max(200),
-  /** Everyone in it, the signed-in person included. */
-  participants: z.array(LegacyPerson),
-  lastMessage: LegacyMessage,
-  messageCount: z.number().int().positive(),
+/** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
+export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true }).extend({
+  participants: z.array(Person),
+  /** The class's name, when the thread is about one. */
+  sectionName: z.string().optional(),
   unread: z.boolean(),
   starred: z.boolean(),
   archived: z.boolean(),
 });
 
-/** Someone the signed-in person may write to about a class. Guardians are reached through their child. */
-export const Recipient = z.object({
-  person: LegacyPerson,
-  role: z.enum(["student", "guardian", "teacher"]),
-  /** For a guardian: the child in this class. */
-  child: LegacyPerson.optional(),
+/** A class the signed-in person may write about. Families are reached through their child. */
+export const RecipientClass = z.object({
+  section: Section.pick({ id: true, courseName: true }),
+  students: z.array(z.object({ student: Person, guardians: z.array(Person) })),
 });
 
 /** A staff projects board (issue #31). Staff work only: never student details. */
@@ -211,12 +188,8 @@ export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
 export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
-export type LegacyMessage = z.infer<typeof LegacyMessage>;
-export type Folder = z.infer<typeof Folder>;
-export type Conversation = z.infer<typeof Conversation>;
-export type Recipient = z.infer<typeof Recipient>;
+export type RecipientClass = z.infer<typeof RecipientClass>;
 
-const ByConversation = z.object({ conversationId: id });
 const ByStudent = z.object({ studentId: id });
 const BySection = z.object({ sectionId: id });
 
@@ -337,15 +310,6 @@ export const contract = {
           z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) }),
         ),
       ),
-  },
-  messaging: {
-    threads: oc
-      .route({
-        method: "GET",
-        path: "/me/threads",
-        summary: "The signed-in person's conversations, newest first, with everyone in them",
-      })
-      .output(z.array(ThreadWithPeople)),
   },
   announcements: {
     list: oc
@@ -495,83 +459,58 @@ export const contract = {
       })
       .output(CalendarFeed),
   },
-  messages: {
-    list: oc
+  messaging: {
+    threads: oc
       .route({
         method: "GET",
-        path: "/me/conversations",
-        summary: "The signed-in person's conversations in one folder, newest first",
+        path: "/me/threads",
+        summary: "The signed-in person's conversations, newest first. Only threads they are in.",
       })
-      .input(
-        z.object({
-          folder: Folder.default("inbox"),
-          classId: id.optional(),
-          /** Matches subject, message text and names. */
-          q: z.string().trim().max(100).optional(),
-        }),
-      )
-      .output(z.array(Conversation)),
-    unreadCount: oc
-      .route({
-        method: "GET",
-        path: "/me/conversations/unread-count",
-        summary: "Unread conversations",
-      })
-      .output(z.object({ count: z.number().int().nonnegative() })),
-    get: oc
-      .route({
-        method: "GET",
-        path: "/conversations/{conversationId}",
-        summary: "A conversation and its messages, oldest first",
-      })
-      .errors({ NOT_FOUND: {} })
-      .input(ByConversation)
-      .output(z.object({ conversation: Conversation, messages: z.array(LegacyMessage) })),
+      .output(z.array(ThreadWithPeople)),
     recipients: oc
       .route({
         method: "GET",
-        path: "/classes/{classId}/recipients",
-        summary: "People the signed-in person may message about a class",
+        path: "/me/recipients",
+        summary: "The classes the signed-in person may write about, each with its families",
       })
-      .errors({ NOT_FOUND: {} })
-      .input(z.object({ classId: id }))
-      .output(z.array(Recipient)),
-    send: oc
+      .output(z.array(RecipientClass)),
+    start: oc
       .route({
         method: "POST",
-        path: "/conversations",
+        path: "/threads",
         summary: "Start conversations: one per family, so families never see each other",
       })
-      .errors({ NOT_FOUND: {}, FORBIDDEN: {} })
+      .errors({ FORBIDDEN: {} })
       .input(
         z.object({
-          classId: id,
-          recipientIds: z.array(id).min(1).max(100),
-          subject: Conversation.shape.subject,
-          body: LegacyMessage.shape.body,
+          sectionId: id,
+          studentIds: z.array(id).min(1).max(100),
+          subject: z.string().trim().min(1).max(200),
+          body: MessageBody,
         }),
       )
-      .output(z.array(Conversation)),
-    reply: oc
-      .route({ method: "POST", path: "/conversations/{conversationId}/messages", summary: "Reply" })
+      .output(z.array(ThreadWithPeople)),
+    send: oc
+      .route({ method: "POST", path: "/threads/{threadId}/messages", summary: "Reply" })
       .errors({ NOT_FOUND: {} })
-      .input(ByConversation.extend({ body: LegacyMessage.shape.body }))
-      .output(LegacyMessage),
+      .input(z.object({ threadId: id, body: MessageBody }))
+      .output(ThreadWithPeople),
     update: oc
       .route({
         method: "PATCH",
-        path: "/conversations/{conversationId}",
+        path: "/threads/{threadId}",
         summary: "Mark read or unread, star, or archive, for the signed-in person only",
       })
       .errors({ NOT_FOUND: {} })
       .input(
-        ByConversation.extend({
+        z.object({
+          threadId: id,
           unread: z.boolean().optional(),
           starred: z.boolean().optional(),
           archived: z.boolean().optional(),
         }),
       )
-      .output(Conversation),
+      .output(ThreadWithPeople),
   },
 };
 

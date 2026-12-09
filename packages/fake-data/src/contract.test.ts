@@ -8,14 +8,13 @@ import {
   LegacyCalendarEvent,
   CalendarFeed,
   Class,
-  Conversation,
   LegacyPerson,
   LegacySchool,
-  LegacyMessage as Message,
   Person,
-  Recipient,
+  RecipientClass,
   RosterEntry,
   School,
+  ThreadWithPeople,
 } from "@school-os/contract";
 import { DEMO, createFakeClient, generateSchool } from "./index.ts";
 
@@ -55,6 +54,117 @@ describe("core follows the View as switch", () => {
 
   it("refuses an unknown viewer", async () => {
     await expect(as("nobody").core.me()).rejects.toThrow(/unauthorized/i);
+  });
+});
+
+describe("messaging shows each person only the threads they are in", () => {
+  // One school for the whole block, as with View as: what one person does, the next one sees.
+  let viewer: string = DEMO.teacher;
+  const client = createFakeClient({ getViewerId: () => viewer });
+  const as = (id: string) => {
+    viewer = id;
+    return client;
+  };
+
+  it("lists a person's threads newest first, with everyone in them resolved", async () => {
+    for (const id of Object.values(DEMO)) {
+      const threads = (await as(id).messaging.threads()).map((t) => ThreadWithPeople.parse(t));
+      for (const t of threads) {
+        expect(t.participantIds).toContain(id);
+        expect(t.participants.map((p) => p.id)).toEqual(t.participantIds);
+      }
+      const times = threads.map((t) => t.messages.at(-1)!.sentAt);
+      expect(times).toEqual([...times].sort().reverse());
+    }
+    const teacher = await as(DEMO.teacher).messaging.threads();
+    expect(teacher.length).toBeGreaterThan(4);
+    expect(teacher.some((t) => t.archived) && teacher.some((t) => t.starred)).toBe(true);
+    expect(await as(DEMO.billing).messaging.threads()).toEqual([]);
+  });
+
+  it("keeps read, star and archive per person", async () => {
+    const unread = (await as(DEMO.parent).messaging.threads()).find(
+      (t) => t.id === "thread-missing-work",
+    )!;
+    expect(unread.unread).toBe(true);
+    await as(DEMO.parent).messaging.update({ threadId: unread.id, unread: false, starred: true });
+    await as(DEMO.parent).messaging.update({ threadId: unread.id, archived: true });
+    const after = (await as(DEMO.parent).messaging.threads()).find((t) => t.id === unread.id)!;
+    expect([after.unread, after.starred, after.archived]).toEqual([false, true, true]);
+    const theirs = (await as(DEMO.teacher).messaging.threads()).find((t) => t.id === unread.id)!;
+    expect([theirs.starred, theirs.archived]).toEqual([false, false]);
+    // Marking unread works even when you wrote last.
+    await as(DEMO.teacher).messaging.update({ threadId: unread.id, unread: true });
+    expect(
+      (await as(DEMO.teacher).messaging.threads()).find((t) => t.id === unread.id)!.unread,
+    ).toBe(true);
+  });
+
+  it("puts a reply at the end and brings the thread back to everyone's inbox", async () => {
+    await as(DEMO.parent).messaging.update({ threadId: "thread-geometry", archived: true });
+    const t = await as(DEMO.teacher).messaging.send({ threadId: "thread-geometry", body: "Hi" });
+    expect(t.messages.at(-1)).toMatchObject({ authorId: DEMO.teacher, body: "Hi" });
+    const theirs = (await as(DEMO.parent).messaging.threads()).find((x) => x.id === t.id)!;
+    expect([theirs.unread, theirs.archived]).toEqual([true, false]);
+  });
+
+  it("refuses threads the person is not in, as if they did not exist", async () => {
+    await expect(
+      as(DEMO.office).messaging.send({ threadId: "thread-geometry", body: "x" }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(
+      as(DEMO.office).messaging.update({ threadId: "nope", starred: true }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("offers a teacher their own classes, the office every class, and parents none", async () => {
+    const teacher = (await as(DEMO.teacher).messaging.recipients()).map((r) =>
+      RecipientClass.parse(r),
+    );
+    expect(teacher.map((r) => r.section.courseName)).toContain("Geometry");
+    expect(teacher.map((r) => r.section.courseName)).not.toContain("Biology");
+    expect((await as(DEMO.office).messaging.recipients()).length).toBeGreaterThan(teacher.length);
+    expect(await as(DEMO.parent).messaging.recipients()).toEqual([]);
+    expect(await as(DEMO.billing).messaging.recipients()).toEqual([]);
+    for (const s of teacher.flatMap((r) => r.students))
+      expect(s.guardians.length).toBeGreaterThan(0);
+  });
+
+  it("starts one conversation per family, so families never see each other", async () => {
+    const geometry = (await as(DEMO.teacher).messaging.recipients()).find(
+      (r) => r.section.courseName === "Geometry",
+    )!;
+    const picked = geometry.students.slice(0, 3);
+    const threads = await as(DEMO.teacher).messaging.start({
+      sectionId: geometry.section.id,
+      studentIds: picked.map((s) => s.student.id),
+      subject: "Project",
+      body: "Due Friday.",
+    });
+    expect(threads.length).toBeGreaterThanOrEqual(picked.length);
+    const families = threads.map((t) => t.participantIds.filter((id) => id !== DEMO.teacher));
+    expect(new Set(families.flat()).size).toBe(families.flat().length);
+    for (const t of threads) expect(t.sectionName).toBe("Geometry");
+    await expect(
+      as(DEMO.teacher).messaging.start({
+        sectionId: geometry.section.id,
+        studentIds: [DEMO.studentK5],
+        subject: "x",
+        body: "x",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      as(DEMO.parent).messaging.start({
+        sectionId: geometry.section.id,
+        studentIds: [DEMO.studentHigh],
+        subject: "x",
+        body: "x",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });
 
@@ -138,87 +248,6 @@ describe("fake data answers the contract", () => {
 
   it("answers NOT_FOUND for an unknown class", async () => {
     await expect(client.classes.roster({ classId: "cls_missing" })).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
-  });
-
-  it("lists the teacher's conversations by folder, newest first", async () => {
-    const me = await client.people.me();
-    const inbox = (await client.messages.list({})).map((c) => Conversation.parse(c));
-    expect(inbox.length).toBeGreaterThan(0);
-    const times = inbox.map((c) => c.lastMessage.sentAt);
-    expect(times).toEqual(times.toSorted().toReversed());
-    for (const c of inbox) {
-      expect(c.archived).toBe(false);
-      expect(c.participants.map((p) => p.id)).toContain(me.id);
-      // At most one family per conversation, so no two students' families share one.
-      expect(c.participants.filter((p) => p.kind === "student").length).toBeLessThanOrEqual(1);
-    }
-    const unread = await client.messages.list({ folder: "unread" });
-    expect(unread.every((c) => c.unread)).toBe(true);
-    expect((await client.messages.unreadCount()).count).toBe(unread.length);
-    expect((await client.messages.list({ folder: "archived" })).length).toBeGreaterThan(0);
-    expect((await client.messages.list({ folder: "sent" })).length).toBeGreaterThan(0);
-  });
-
-  it("returns a thread oldest first and keeps read, star and archive per person", async () => {
-    const [first] = await client.messages.list({});
-    if (!first) throw new Error("no conversations");
-    const { messages } = await client.messages.get({ conversationId: first.id });
-    for (const m of messages) Message.parse(m);
-    expect(messages.map((m) => m.sentAt)).toEqual(messages.map((m) => m.sentAt).toSorted());
-
-    const updated = await client.messages.update({
-      conversationId: first.id,
-      unread: true,
-      starred: true,
-      archived: true,
-    });
-    expect(updated).toMatchObject({ unread: true, starred: true, archived: true });
-    const archived = await client.messages.list({ folder: "archived" });
-    expect(archived.map((c) => c.id)).toContain(first.id);
-    await client.messages.update({ conversationId: first.id, archived: false, unread: false });
-  });
-
-  it("sends one conversation per family and puts replies at the end", async () => {
-    const [cls] = await client.classes.mine();
-    if (!cls) throw new Error("no classes");
-    const people = (await client.messages.recipients({ classId: cls.id })).map((r) =>
-      Recipient.parse(r),
-    );
-    const guardians = people.filter((r) => r.role === "guardian");
-    const students = people.filter((r) => r.role === "student");
-    expect(guardians.every((g) => g.child)).toBe(true);
-    const a = guardians[0];
-    const b = students.find((s) => s.person.id !== a?.child?.id);
-    if (!a || !b) throw new Error("not enough people");
-
-    const sent = await client.messages.send({
-      classId: cls.id,
-      recipientIds: [a.person.id, b.person.id],
-      subject: "Trip on Friday",
-      body: "Please return the form by Wednesday.",
-    });
-    expect(sent).toHaveLength(2);
-    const reply = await client.messages.reply({ conversationId: sent[0]!.id, body: "Thanks" });
-    const thread = await client.messages.get({ conversationId: sent[0]!.id });
-    expect(thread.messages.at(-1)).toEqual(reply);
-    const inSent = (await client.messages.list({ folder: "sent", q: "trip on friday" })).length;
-    expect(inSent).toBe(2);
-  });
-
-  it("refuses recipients outside the class and unknown conversations", async () => {
-    const [cls] = await client.classes.mine();
-    if (!cls) throw new Error("no classes");
-    await expect(
-      client.messages.send({
-        classId: cls.id,
-        recipientIds: ["per_nobody"],
-        subject: "Hi",
-        body: "Hi",
-      }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(client.messages.get({ conversationId: "cnv_missing" })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
   });
