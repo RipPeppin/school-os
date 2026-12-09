@@ -5,7 +5,10 @@ import {
   CalendarEvent,
   CalendarFeed,
   Class,
+  Conversation,
+  Message,
   Person,
+  Recipient,
   RosterEntry,
   School,
   TodoItem,
@@ -102,6 +105,87 @@ describe("fake data answers the contract", () => {
 
   it("answers NOT_FOUND for an unknown class", async () => {
     await expect(client.classes.roster({ classId: "cls_missing" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("lists the teacher's conversations by folder, newest first", async () => {
+    const me = await client.people.me();
+    const inbox = (await client.messages.list({})).map((c) => Conversation.parse(c));
+    expect(inbox.length).toBeGreaterThan(0);
+    const times = inbox.map((c) => c.lastMessage.sentAt);
+    expect(times).toEqual(times.toSorted().toReversed());
+    for (const c of inbox) {
+      expect(c.archived).toBe(false);
+      expect(c.participants.map((p) => p.id)).toContain(me.id);
+      // At most one family per conversation, so no two students' families share one.
+      expect(c.participants.filter((p) => p.kind === "student").length).toBeLessThanOrEqual(1);
+    }
+    const unread = await client.messages.list({ folder: "unread" });
+    expect(unread.every((c) => c.unread)).toBe(true);
+    expect((await client.messages.unreadCount()).count).toBe(unread.length);
+    expect((await client.messages.list({ folder: "archived" })).length).toBeGreaterThan(0);
+    expect((await client.messages.list({ folder: "sent" })).length).toBeGreaterThan(0);
+  });
+
+  it("returns a thread oldest first and keeps read, star and archive per person", async () => {
+    const [first] = await client.messages.list({});
+    if (!first) throw new Error("no conversations");
+    const { messages } = await client.messages.get({ conversationId: first.id });
+    for (const m of messages) Message.parse(m);
+    expect(messages.map((m) => m.sentAt)).toEqual(messages.map((m) => m.sentAt).toSorted());
+
+    const updated = await client.messages.update({
+      conversationId: first.id,
+      unread: true,
+      starred: true,
+      archived: true,
+    });
+    expect(updated).toMatchObject({ unread: true, starred: true, archived: true });
+    const archived = await client.messages.list({ folder: "archived" });
+    expect(archived.map((c) => c.id)).toContain(first.id);
+    await client.messages.update({ conversationId: first.id, archived: false, unread: false });
+  });
+
+  it("sends one conversation per family and puts replies at the end", async () => {
+    const [cls] = await client.classes.mine();
+    if (!cls) throw new Error("no classes");
+    const people = (await client.messages.recipients({ classId: cls.id })).map((r) =>
+      Recipient.parse(r),
+    );
+    const guardians = people.filter((r) => r.role === "guardian");
+    const students = people.filter((r) => r.role === "student");
+    expect(guardians.every((g) => g.child)).toBe(true);
+    const a = guardians[0];
+    const b = students.find((s) => s.person.id !== a?.child?.id);
+    if (!a || !b) throw new Error("not enough people");
+
+    const sent = await client.messages.send({
+      classId: cls.id,
+      recipientIds: [a.person.id, b.person.id],
+      subject: "Trip on Friday",
+      body: "Please return the form by Wednesday.",
+    });
+    expect(sent).toHaveLength(2);
+    const reply = await client.messages.reply({ conversationId: sent[0]!.id, body: "Thanks" });
+    const thread = await client.messages.get({ conversationId: sent[0]!.id });
+    expect(thread.messages.at(-1)).toEqual(reply);
+    const inSent = (await client.messages.list({ folder: "sent", q: "trip on friday" })).length;
+    expect(inSent).toBe(2);
+  });
+
+  it("refuses recipients outside the class and unknown conversations", async () => {
+    const [cls] = await client.classes.mine();
+    if (!cls) throw new Error("no classes");
+    await expect(
+      client.messages.send({
+        classId: cls.id,
+        recipientIds: ["per_nobody"],
+        subject: "Hi",
+        body: "Hi",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(client.messages.get({ conversationId: "cnv_missing" })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
   });

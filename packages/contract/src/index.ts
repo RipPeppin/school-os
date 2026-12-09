@@ -95,6 +95,44 @@ export const NewPersonalEvent = z.object({
 
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeed = z.object({ schoolId: id, url: z.url() });
+/** One message in a conversation. */
+export const Message = z.object({
+  id,
+  schoolId: id,
+  conversationId: id,
+  authorId: id,
+  body: z.string().trim().min(1).max(5000),
+  sentAt: z.iso.datetime(),
+});
+
+/** Where a conversation shows in the signed-in person's inbox. */
+export const Folder = z.enum(["inbox", "unread", "starred", "sent", "archived"]);
+
+/**
+ * A conversation as the signed-in person sees it. `unread`, `starred` and `archived` are theirs alone.
+ * A conversation holds at most one family: a student, their guardians, or both, plus staff.
+ */
+export const Conversation = z.object({
+  id,
+  schoolId: id,
+  classId: id,
+  subject: z.string().trim().min(1).max(200),
+  /** Everyone in it, the signed-in person included. */
+  participants: z.array(Person),
+  lastMessage: Message,
+  messageCount: z.number().int().positive(),
+  unread: z.boolean(),
+  starred: z.boolean(),
+  archived: z.boolean(),
+});
+
+/** Someone the signed-in person may write to about a class. Guardians are reached through their child. */
+export const Recipient = z.object({
+  person: Person,
+  role: z.enum(["student", "guardian", "teacher"]),
+  /** For a guardian: the child in this class. */
+  child: Person.optional(),
+});
 
 export type School = z.infer<typeof School>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
@@ -107,6 +145,12 @@ export type RosterEntry = z.infer<typeof RosterEntry>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type UpcomingEvent = z.infer<typeof UpcomingEvent>;
+export type Message = z.infer<typeof Message>;
+export type Folder = z.infer<typeof Folder>;
+export type Conversation = z.infer<typeof Conversation>;
+export type Recipient = z.infer<typeof Recipient>;
+
+const ByConversation = z.object({ conversationId: id });
 
 export const contract = {
   school: {
@@ -171,6 +215,84 @@ export const contract = {
         summary: "Replace the feed link; the old link stops working",
       })
       .output(CalendarFeed),
+  },
+  messages: {
+    list: oc
+      .route({
+        method: "GET",
+        path: "/me/conversations",
+        summary: "The signed-in person's conversations in one folder, newest first",
+      })
+      .input(
+        z.object({
+          folder: Folder.default("inbox"),
+          classId: id.optional(),
+          /** Matches subject, message text and names. */
+          q: z.string().trim().max(100).optional(),
+        }),
+      )
+      .output(z.array(Conversation)),
+    unreadCount: oc
+      .route({
+        method: "GET",
+        path: "/me/conversations/unread-count",
+        summary: "Unread conversations",
+      })
+      .output(z.object({ count: z.number().int().nonnegative() })),
+    get: oc
+      .route({
+        method: "GET",
+        path: "/conversations/{conversationId}",
+        summary: "A conversation and its messages, oldest first",
+      })
+      .errors({ NOT_FOUND: {} })
+      .input(ByConversation)
+      .output(z.object({ conversation: Conversation, messages: z.array(Message) })),
+    recipients: oc
+      .route({
+        method: "GET",
+        path: "/classes/{classId}/recipients",
+        summary: "People the signed-in person may message about a class",
+      })
+      .errors({ NOT_FOUND: {} })
+      .input(z.object({ classId: id }))
+      .output(z.array(Recipient)),
+    send: oc
+      .route({
+        method: "POST",
+        path: "/conversations",
+        summary: "Start conversations: one per family, so families never see each other",
+      })
+      .errors({ NOT_FOUND: {}, FORBIDDEN: {} })
+      .input(
+        z.object({
+          classId: id,
+          recipientIds: z.array(id).min(1).max(100),
+          subject: Conversation.shape.subject,
+          body: Message.shape.body,
+        }),
+      )
+      .output(z.array(Conversation)),
+    reply: oc
+      .route({ method: "POST", path: "/conversations/{conversationId}/messages", summary: "Reply" })
+      .errors({ NOT_FOUND: {} })
+      .input(ByConversation.extend({ body: Message.shape.body }))
+      .output(Message),
+    update: oc
+      .route({
+        method: "PATCH",
+        path: "/conversations/{conversationId}",
+        summary: "Mark read or unread, star, or archive, for the signed-in person only",
+      })
+      .errors({ NOT_FOUND: {} })
+      .input(
+        ByConversation.extend({
+          unread: z.boolean().optional(),
+          starred: z.boolean().optional(),
+          archived: z.boolean().optional(),
+        }),
+      )
+      .output(Conversation),
   },
 };
 

@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import { CalendarPage } from "@school-os/module-calendar";
 import { DashboardPage } from "@school-os/module-dashboard";
+import { InboxPage } from "@school-os/module-messages";
 import { ClassLayout, MyClassesPage, RosterPage } from "@school-os/module-roster";
 import { AccountPage } from "./account.tsx";
 import { Placeholder } from "./placeholder.tsx";
@@ -35,8 +36,16 @@ const calendarRoute = createRoute({
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
+  // ?c= is the open conversation, ?compose a new message, so phone Back and links work.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { c?: string | undefined; compose?: boolean | undefined } => ({
+    c: typeof search.c === "string" ? search.c : undefined,
+    compose: search.compose === true || undefined,
+  }),
   component: function Inbox() {
-    return <Placeholder title="Inbox" purpose="Messages with families, students and staff." />;
+    const { c, compose } = inboxRoute.useSearch();
+    return <InboxPage conversationId={c} compose={compose} />;
   },
 });
 
