@@ -57,13 +57,28 @@ describe("emergency alerts", () => {
     expect(r.notReached.filter((f) => f.reason === "noMobile")).toHaveLength(audience.noMobile);
     expect((await principal.alerts.latest())?.id).toBe(alert.id);
   });
+
+  it("posts a real alert as an urgent announcement families see", async () => {
+    const { viewer, client } = school(DEMO.principal);
+    await client.alerts.send({
+      template: "weather",
+      message: "Closed for the storm.",
+      test: false,
+    });
+    viewer.id = DEMO.parent;
+    const [first] = await client.announcements.list({});
+    expect(first).toMatchObject({ urgent: true, body: "Closed for the storm." });
+  });
 });
 
 describe("OneRoster export", () => {
   it("is for the principal only", async () => {
     const opts = { email: true, parents: false };
     await expect(as(DEMO.office).exports.oneRoster(opts)).rejects.toThrow("Forbidden");
-    expect(Object.keys(await as(DEMO.principal).exports.oneRoster(opts))).toContain("users.csv");
+    const files = await as(DEMO.principal).exports.oneRoster(opts);
+    expect(Object.keys(files)).toContain("users.csv");
+    // Every class is in the export, one row each after the header.
+    expect(files["classes.csv"]?.trim().split("\n").length).toBeGreaterThan(1);
   });
 });
 

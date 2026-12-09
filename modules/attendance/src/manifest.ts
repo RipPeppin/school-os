@@ -5,7 +5,10 @@ export const manifest = {
   id: "attendance",
   name: "Attendance",
   roles: ["teacher", "admin"],
-  pages: [{ path: "/classes/$sectionId/attendance", title: "Attendance" }],
+  pages: [
+    { path: "/classes/$sectionId/attendance", title: "Attendance", helpSlug: "take-attendance" },
+  ],
+  nav: [],
   permissions: ["attendance.read.class", "attendance.write.class"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

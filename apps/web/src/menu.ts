@@ -27,8 +27,12 @@ export function helpSlugFor(pathname: string): string {
     ...(m.nav ?? []),
     ...m.pages.flatMap((p) => ("helpSlug" in p ? [{ to: p.path, helpSlug: p.helpSlug }] : [])),
   ]);
-  const match = screens
-    .filter((s) => (s.to === "/" ? pathname === "/" : `${pathname}/`.startsWith(`${s.to}/`)))
-    .sort((a, b) => b.to.length - a.to.length)[0];
+  const parts = pathname.split("/");
+  // "/classes/$sectionId/grades" matches "/classes/sec-1/grades" and the pages under it.
+  const covers = (to: string) =>
+    to === "/"
+      ? pathname === "/"
+      : to.split("/").every((seg, i) => (seg.startsWith("$") ? !!parts[i] : seg === parts[i]));
+  const match = screens.filter((s) => covers(s.to)).sort((a, b) => b.to.length - a.to.length)[0];
   return match?.helpSlug ?? "getting-started";
 }

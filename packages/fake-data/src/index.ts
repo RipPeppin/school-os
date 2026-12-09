@@ -199,8 +199,8 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     const viewing = viewer(context);
     const section = db.sections.find((s) => s.id === sectionId);
     if (!section) throw new ORPCError("NOT_FOUND");
-    const admin = action === "grade" ? isAdmin(viewing) : isAdmin(viewing, "office");
-    if (!teachesSection(section, viewing.id) && !admin) throw new ORPCError("FORBIDDEN");
+    const allowed = action === "grade" ? isAdmin(viewing) : isAdmin(viewing, "office");
+    if (!teachesSection(section, viewing.id) && !allowed) throw new ORPCError("FORBIDDEN");
     return section;
   };
   /** Categories, work and results of one class. */
@@ -818,9 +818,20 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           },
         };
         db.alerts.push(alert);
-        // shortcut: the WIP also posts an urgent school announcement here; add it when announcements move to the new model.
-        if (!input.test)
+        if (!input.test) {
           await admin.emit("alert.sent", { alertId: alert.id, template: input.template });
+          // Families also see it at the top of the app, so a missed text still reaches them.
+          db.announcements.push({
+            id: `announcement-${alert.id}`,
+            schoolId: db.school.id,
+            authorId: sender.id,
+            audience: { scope: "school" },
+            title: input.message.split(/[.!?\n]/)[0]!.slice(0, 80),
+            body: input.message,
+            publishedAt: sentAt,
+            urgent: true,
+          });
+        }
         return alert;
       }),
       latest: os.alerts.latest.handler(({ context }) => {
@@ -831,9 +842,8 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     exports: {
       oneRoster: os.exports.oneRoster.handler(({ context, input }) => {
         admin.principalOnly(viewer(context));
-        // shortcut: no classes until the classes port adds sections to the dataset; then pass db.sections.
         // The real module also writes this to the disclosure log (ADR 0007) and pushes by SFTP (#35).
-        return buildOneRoster({ ...db, sections: [] }, input);
+        return buildOneRoster(db, input);
       }),
     },
     imports: {

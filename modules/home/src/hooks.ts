@@ -54,6 +54,12 @@ export function useThreads() {
   return useQuery(api.messaging.threads.queryOptions());
 }
 
+/** The last real emergency alert. Only the principal may read it. */
+export function useLatestAlert(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.alerts.latest.queryOptions(), enabled });
+}
+
 export function useAnnouncements(studentId?: string) {
   const api = useApi();
   return useQuery(api.announcements.list.queryOptions({ input: { studentId } }));

@@ -66,6 +66,8 @@ describe("help pages (#29)", () => {
   it("picks the page for each screen, including ones off the menu", () => {
     expect(helpSlugFor("/")).toBe("getting-started");
     expect(helpSlugFor("/classes/sec-1/people")).toBe("take-attendance");
+    expect(helpSlugFor("/classes/sec-1/grades")).toBe("enter-grades");
+    expect(helpSlugFor("/grades")).toBe("see-grades");
     expect(helpSlugFor("/alerts")).toBe("send-emergency-alert");
     expect(helpSlugFor("/import")).toBe("import-students");
     expect(helpSlugFor("/importer")).toBe("getting-started");

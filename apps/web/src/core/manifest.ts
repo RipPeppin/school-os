@@ -6,6 +6,7 @@ export const manifest = {
   name: "Core",
   roles: ["parent", "student", "teacher", "admin"],
   pages: [],
+  nav: [],
   permissions: [],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;
