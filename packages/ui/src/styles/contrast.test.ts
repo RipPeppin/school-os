@@ -76,6 +76,24 @@ describe("token pairs pass WCAG AA (4.5:1)", () => {
     }
   }
 
+  // Non-text indicators need 3:1 (WCAG 1.4.11): the selected-toggle ring, focus ring and field borders.
+  const INDICATORS: [string, string][] = [
+    ["primary", "background"],
+    ["primary", "card"],
+    ["ring", "background"],
+    ["input", "background"],
+  ];
+  for (const [theme, vars] of [
+    ["light", light],
+    ["dark", dark],
+  ] as const) {
+    for (const [fg, bg] of INDICATORS) {
+      it(`${theme}: --${fg} on --${bg} (3:1)`, () => {
+        expect(ratio(vars, fg, bg)).toBeGreaterThanOrEqual(3);
+      });
+    }
+  }
+
   it("measures known values correctly", () => {
     const bw = new Map([
       ["w", "oklch(1 0 0)"],
