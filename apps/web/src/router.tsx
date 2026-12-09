@@ -2,7 +2,7 @@ import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/re
 import { CalendarPage } from "@school-os/module-calendar";
 import { HomePage } from "@school-os/module-home";
 import { InboxPage } from "@school-os/module-messages";
-import { BoardPage, BoardsPage } from "@school-os/module-projects";
+import { ProjectsPage } from "@school-os/module-projects";
 import { AttendancePage } from "@school-os/module-attendance";
 import { GlancePage, GradebookPage, GradesPage } from "@school-os/module-gradebook";
 import {
@@ -78,16 +78,7 @@ const inboxRoute = createRoute({
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects",
-  component: BoardsPage,
-});
-
-const boardRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/projects/$boardId",
-  component: function Board() {
-    const { boardId } = boardRoute.useParams();
-    return <BoardPage boardId={boardId} />;
-  },
+  component: ProjectsPage,
 });
 
 const helpRoute = createRoute({
@@ -132,7 +123,6 @@ export const router = createRouter({
     calendarRoute,
     inboxRoute,
     projectsRoute,
-    boardRoute,
     helpRoute,
     gradesRoute,
     classRoute.addChildren([

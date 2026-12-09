@@ -1,70 +1,65 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { applyMove } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
-import { applyMove } from "./move.ts";
 
-export function useBoards() {
+export function useMe() {
   const api = useApi();
-  return useQuery(api.projects.boards.list.queryOptions());
+  return useQuery(api.core.me.queryOptions());
 }
 
-export function useBoard(boardId: string) {
+/** Projects, the staff who can own or help, and the change log. */
+export function useProjects() {
   const api = useApi();
-  return useQuery(api.projects.boards.get.queryOptions({ input: { boardId } }));
+  return useQuery(api.projects.list.queryOptions());
 }
 
-export function useStaff() {
-  const api = useApi();
-  return useQuery(api.people.staff.queryOptions());
-}
-
-/** Every change refetches the boards and the open board, so counts and order stay true. */
+/** Every change refetches the list, so order, the log and "changed" stay true. */
 function useRefresh() {
   const api = useApi();
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: api.projects.key() });
 }
 
-export function useCreateBoard() {
+export function useCreateProject() {
   const api = useApi();
   const onSettled = useRefresh();
-  return useMutation(api.projects.boards.create.mutationOptions({ onSettled }));
+  return useMutation(api.projects.create.mutationOptions({ onSettled }));
 }
 
-export function useRenameColumn() {
+export function useUpdateProject() {
   const api = useApi();
   const onSettled = useRefresh();
-  return useMutation(api.projects.columns.update.mutationOptions({ onSettled }));
+  return useMutation(api.projects.update.mutationOptions({ onSettled }));
 }
 
-export function useCreateCard() {
+export function useDeleteProject() {
   const api = useApi();
   const onSettled = useRefresh();
-  return useMutation(api.projects.cards.create.mutationOptions({ onSettled }));
+  return useMutation(api.projects.delete.mutationOptions({ onSettled }));
 }
 
-/** Edit or archive. */
-export function useUpdateCard() {
+export function useCommentProject() {
   const api = useApi();
   const onSettled = useRefresh();
-  return useMutation(api.projects.cards.update.mutationOptions({ onSettled }));
+  return useMutation(api.projects.comment.mutationOptions({ onSettled }));
 }
 
-/** Moves show at once; a failed move puts the card back. */
-export function useMoveCard(boardId: string) {
+/** Moves show at once; a refused move puts the project back. */
+export function useMoveProject() {
   const api = useApi();
   const queryClient = useQueryClient();
   const onSettled = useRefresh();
-  const queryKey = api.projects.boards.get.queryKey({ input: { boardId } });
+  const queryKey = api.projects.list.queryKey();
   return useMutation(
-    api.projects.cards.move.mutationOptions({
-      onMutate: async ({ cardId, columnId, position }) => {
+    api.projects.move.mutationOptions({
+      onMutate: async ({ id, stage, position }) => {
         await queryClient.cancelQueries({ queryKey });
         const before = queryClient.getQueryData(queryKey);
         if (before)
           queryClient.setQueryData(queryKey, {
             ...before,
-            cards: applyMove(before.cards, cardId, columnId, position),
+            projects: applyMove(before.projects, id, stage, position ?? Infinity),
           });
         return { before };
       },

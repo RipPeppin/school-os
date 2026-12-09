@@ -15,24 +15,14 @@ import {
   School,
   Section,
   Thread,
+  AuditEntry,
+  Project,
+  ProjectLabel,
+  ProjectStage,
 } from "./schemas.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
 const id = z.string().min(1);
-
-// Legacy* types serve the screens not yet moved to the new model (schemas.ts); each area's port deletes them.
-export const LegacySchool = z.object({
-  schoolId: id,
-  name: z.string().min(1),
-});
-
-export const LegacyPerson = z.object({
-  id,
-  schoolId: id,
-  givenName: z.string().min(1),
-  familyName: z.string().min(1),
-  kind: z.enum(["student", "staff", "guardian"]),
-});
 
 // A small fixed palette, so every tint has a token that passes contrast in both themes (ADR 0006).
 export const ClassColor = z.enum(["blue", "teal", "green", "amber", "rose", "violet"]);
@@ -95,57 +85,8 @@ export const RecipientClass = z.object({
   students: z.array(z.object({ student: Person, guardians: z.array(Person) })),
 });
 
-/** A staff projects board (issue #31). Staff work only: never student details. */
-export const Board = z.object({
-  id,
-  schoolId: id,
-  name: z.string().trim().min(1).max(80),
-});
-
-export const BoardColumn = z.object({
-  id,
-  schoolId: id,
-  boardId: id,
-  name: z.string().trim().min(1).max(40),
-  /** 0-based order on the board. */
-  position: z.number().int().min(0),
-});
-
-// shortcut: a fixed label set, so each has a tint that passes contrast; make labels per board if schools ask.
-export const CardLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);
-
-export const BoardCard = z.object({
-  id,
-  schoolId: id,
-  boardId: id,
-  columnId: id,
-  /** 0-based order in its column; the server keeps each column's positions 0..n-1. */
-  position: z.number().int().min(0),
-  title: z.string().trim().min(1).max(120),
-  description: z.string().max(2000),
-  /** A staff member, or null when nobody owns it yet. */
-  assigneeId: id.nullable(),
-  dueOn: z.iso.date().nullable(),
-  labels: z.array(CardLabel),
-  archived: z.boolean(),
-});
-
-const CardFields = BoardCard.pick({
-  title: true,
-  description: true,
-  assigneeId: true,
-  dueOn: true,
-  labels: true,
-});
-
-export type LegacySchool = z.infer<typeof LegacySchool>;
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type CalendarFeedLink = z.infer<typeof CalendarFeedLink>;
-export type Board = z.infer<typeof Board>;
-export type BoardColumn = z.infer<typeof BoardColumn>;
-export type BoardCard = z.infer<typeof BoardCard>;
-export type CardLabel = z.infer<typeof CardLabel>;
-export type LegacyPerson = z.infer<typeof LegacyPerson>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
@@ -382,77 +323,73 @@ export const contract = {
       .input(ByStudent.partial())
       .output(z.array(Announcement)),
   },
-  school: {
-    current: oc
-      .route({ method: "GET", path: "/school", summary: "The school this server runs" })
-      .output(LegacySchool),
-  },
-  people: {
-    me: oc
-      .route({ method: "GET", path: "/me", summary: "The signed-in person" })
-      .output(LegacyPerson),
-    staff: oc
-      .route({ method: "GET", path: "/staff", summary: "Staff members, by family name" })
-      .output(z.array(LegacyPerson)),
-  },
   projects: {
-    boards: {
-      list: oc
-        .route({ method: "GET", path: "/boards", summary: "Project boards, with open card counts" })
-        .output(z.array(Board.extend({ openCards: z.number().int().min(0) }))),
-      get: oc
-        .route({
-          method: "GET",
-          path: "/boards/{boardId}",
-          summary: "A board with its columns and cards that are not archived, in order",
-        })
-        .errors({ NOT_FOUND: {} })
-        .input(z.object({ boardId: id }))
-        .output(
-          z.object({ board: Board, columns: z.array(BoardColumn), cards: z.array(BoardCard) }),
-        ),
-      create: oc
-        .route({
-          method: "POST",
-          path: "/boards",
-          summary: "A new board with the columns To do, Doing, Waiting and Done",
-        })
-        .input(Board.pick({ name: true }))
-        .output(Board),
-    },
-    columns: {
-      update: oc
-        .route({ method: "PATCH", path: "/columns/{columnId}", summary: "Rename a column" })
-        .errors({ NOT_FOUND: {} })
-        .input(z.object({ columnId: id, name: BoardColumn.shape.name }))
-        .output(BoardColumn),
-    },
-    cards: {
-      create: oc
-        .route({
-          method: "POST",
-          path: "/columns/{columnId}/cards",
-          summary: "Add a card at the end of a column",
-        })
-        .errors({ NOT_FOUND: {} })
-        .input(CardFields.extend({ columnId: id }))
-        .output(BoardCard),
-      update: oc
-        .route({ method: "PATCH", path: "/cards/{cardId}", summary: "Edit or archive a card" })
-        .errors({ NOT_FOUND: {} })
-        .input(CardFields.extend({ archived: z.boolean() }).partial().extend({ cardId: id }))
-        .output(BoardCard),
-      move: oc
-        .route({
-          method: "POST",
-          path: "/cards/{cardId}/move",
-          summary:
-            "Put a card at a position in a column on the same board; the rest shift to make room",
-        })
-        .errors({ NOT_FOUND: {} })
-        .input(z.object({ cardId: id, columnId: id, position: z.number().int().min(0) }))
-        .output(BoardCard),
-    },
+    list: oc
+      .route({
+        method: "GET",
+        path: "/projects",
+        summary: "Every project, for staff only, with the staff who can own or help (#31)",
+      })
+      .output(
+        z.object({
+          projects: z.array(Project),
+          staff: z.array(Person),
+          /** Stage changes and deletions, newest first. */
+          log: z.array(AuditEntry),
+        }),
+      ),
+    /** Deletes a project; the deletion stays in the log. Owner or principal. */
+    delete: oc
+      .route({ method: "DELETE", path: "/projects/{id}", summary: "Delete a project" })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ ok: z.boolean() })),
+    create: oc
+      .route({ method: "POST", path: "/projects", summary: "A new project, last in its stage" })
+      .input(
+        z.object({
+          title: z.string().trim().min(1).max(120),
+          description: z.string().trim().max(1000).optional(),
+          ownerId: z.string(),
+          nextStep: z.string().trim().max(200).optional(),
+          dueOn: z.string().optional(),
+          labels: z.array(ProjectLabel).optional(),
+        }),
+      )
+      .output(Project),
+    /** Edits the details. A null due date clears it. Owner, helpers or principal. */
+    update: oc
+      .route({ method: "PATCH", path: "/projects/{id}", summary: "Edit a project" })
+      .input(
+        z.object({
+          id: z.string(),
+          title: z.string().trim().min(1).max(120).optional(),
+          description: z.string().trim().max(1000).optional(),
+          ownerId: z.string().optional(),
+          dueOn: z.string().nullable().optional(),
+          labels: z.array(ProjectLabel).optional(),
+        }),
+      )
+      .output(Project),
+    /**
+     * Moves a project to a stage, at a position in its column (last when left out).
+     * "doing" needs a next step and "waiting" needs who or what. Owner, helpers or principal.
+     */
+    move: oc
+      .route({ method: "POST", path: "/projects/{id}/move", summary: "Move a project" })
+      .input(
+        z.object({
+          id: z.string(),
+          stage: ProjectStage,
+          position: z.number().int().min(0).optional(),
+          nextStep: z.string().trim().max(200).optional(),
+          waitingOn: z.string().trim().max(200).optional(),
+        }),
+      )
+      .output(Project),
+    comment: oc
+      .route({ method: "POST", path: "/projects/{id}/comments", summary: "Comment on a project" })
+      .input(z.object({ id: z.string(), body: z.string().trim().min(1).max(2000) }))
+      .output(Project),
   },
   calendar: {
     events: oc
@@ -576,3 +513,4 @@ export type ApiClient = ContractRouterClient<Contract>;
 export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
+export * from "./projects.ts";

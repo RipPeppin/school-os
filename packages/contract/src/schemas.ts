@@ -166,7 +166,59 @@ export const CalendarEvent = SchoolScoped.extend({
   ownerId: Id.optional(),
 });
 
+export const ProjectStage = z.enum(["idea", "doing", "waiting", "done"]);
+
+const AuditBase = SchoolScoped.extend({
+  at: IsoDateTime,
+  actorId: Id,
+  subjectId: Id,
+});
+
+/** Who changed what, for changes that must be traceable (ADR 0007, #26, #31). Append-only. */
+export const AuditEntry = z.discriminatedUnion("action", [
+  AuditBase.extend({
+    action: z.literal("permissions.changed"),
+    before: z.array(AdminPermission),
+    after: z.array(AdminPermission),
+  }),
+  AuditBase.extend({
+    action: z.literal("project.moved"),
+    title: z.string(),
+    from: ProjectStage,
+    to: ProjectStage,
+  }),
+  AuditBase.extend({ action: z.literal("project.deleted"), title: z.string() }),
+]);
+
+// shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
+export const ProjectLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);
+
+/** Staff work such as an event, a trip or accreditation (#31). Never student details. */
+export const Project = SchoolScoped.extend({
+  title: z.string(),
+  description: z.string().optional(),
+  stage: ProjectStage,
+  /** Who or what, when the stage is "waiting". */
+  waitingOn: z.string().optional(),
+  /** One line. Required when moving to "doing". */
+  nextStep: z.string().optional(),
+  ownerId: Id,
+  helperIds: z.array(Id),
+  dueOn: IsoDate.optional(),
+  links: z.array(z.object({ label: z.string(), url: z.string() })),
+  comments: z.array(z.object({ authorId: Id, at: IsoDateTime, body: z.string() })),
+  /** Any edit, comment or move. Stale after 14 days without one. */
+  changedAt: IsoDateTime,
+  labels: z.array(ProjectLabel),
+  /** 0-based order in its stage's column; the server keeps each stage's positions 0..n-1. */
+  position: z.number().int().min(0),
+});
+
 export type School = z.infer<typeof School>;
+export type ProjectStage = z.infer<typeof ProjectStage>;
+export type AuditEntry = z.infer<typeof AuditEntry>;
+export type ProjectLabel = z.infer<typeof ProjectLabel>;
+export type Project = z.infer<typeof Project>;
 export type Role = z.infer<typeof Role>;
 export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;
