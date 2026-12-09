@@ -20,7 +20,7 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - `packages/ui`: shadcn components on Base UI and the theme tokens (`src/styles/globals.css`, the only file with raw colours).
 - `modules/<name>`: one package per module, `@school-os/module-<name>`: `manifest.ts`, `hooks.ts` (the only file that calls the API), `pages/`.
 - Import other packages only through their `exports`. Lint blocks oRPC outside the contract and fake data, and API access from module pages.
-- `shadcn add` run in `packages/ui` currently writes files to the wrong folder in this repo. Run it with `--dry-run` first and move the files into `packages/ui/src/components` if needed.
+- Add components with `pnpm ui:add <name>` (shadcn) or `pnpm ui:add @cnippet/<name>` ([Cnippet](https://ui.cnippet.dev), Base UI). Preview with `--dry-run` first. Don't use `npx shadcn`: the local CLI carries a patch (`patches/@shadcn__registry@0.3.1.patch`) that fixes Windows paths with a dot folder such as `.t3`, which made the stock CLI write files to the home folder. Drop the patch once upstream fixes it.
 
 - **Principles**: before you design or build anything people use, read [What we care about](docs/principles.md) and check hard decisions against it.
 - **Fake data only**: use generated fake data everywhere. Never put real student, parent or staff data in this repo or on development machines.

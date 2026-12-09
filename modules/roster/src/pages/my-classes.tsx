@@ -1,5 +1,13 @@
 import { Link } from "@tanstack/react-router";
+import { BookOpenIcon } from "lucide-react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@school-os/ui/components/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@school-os/ui/components/empty";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { useMyClasses } from "../hooks.ts";
 
@@ -20,7 +28,17 @@ export function MyClassesPage() {
       ) : classes.isError ? (
         <p role="alert">Your classes could not load. Refresh the page to try again.</p>
       ) : classes.data.length === 0 ? (
-        <p className="text-muted-foreground">You don't teach any classes yet.</p>
+        <Empty className="rounded-xl border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <BookOpenIcon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No classes yet</EmptyTitle>
+            <EmptyDescription>
+              Classes you teach appear here once the school office adds you to them.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {classes.data.map((c) => (
