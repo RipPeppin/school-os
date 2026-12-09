@@ -8,3 +8,17 @@ Status: planning. No application code yet. The plan is a decision map in this re
 - Research for school-os lives in `docs/research/`, one note per question, indexed in `docs/research/README.md` (question, finding, which ticket it fed). Add new notes there and add a row to the index. Notes about the pilot school itself (Florida privacy, its tools map) stay in that school's private repo.
 - For version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).
 - Don't commit or push unless the user asks. Sign off every commit with `git commit -s` (DCO, see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `Today20092/school-os` (use the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
