@@ -14,6 +14,7 @@
     "@school-os/fake-data": "workspace:*",
     "@school-os/module-calendar": "workspace:*",
     "@school-os/module-dashboard": "workspace:*",
+    "@school-os/module-messages": "workspace:*",
     "@school-os/module-roster": "workspace:*",
     "@school-os/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.7",

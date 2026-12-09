@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import { useMe } from "@school-os/module-dashboard";
+import { useUnreadCount } from "@school-os/module-messages";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import { Button } from "@school-os/ui/components/button";
 import {
@@ -128,6 +129,7 @@ function AppSidebar() {
                 >
                   <Icon aria-hidden="true" strokeWidth={1.75} />
                   <span>{label}</span>
+                  {to === "/inbox" && <UnreadBadge />}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}
@@ -155,6 +157,18 @@ function AppSidebar() {
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+/** Unread conversations, read out as part of the Inbox link's name. Top corner of the icon on the rail; end of the row in the phone sheet. */
+function UnreadBadge() {
+  const count = useUnreadCount().data?.count ?? 0;
+  if (count === 0) return null;
+  return (
+    <span className="absolute top-1.5 start-[calc(50%+0.25rem)] min-w-5 rounded-full bg-primary px-1.5 text-center text-xs leading-5 font-semibold text-primary-foreground in-data-[mobile=true]:static in-data-[mobile=true]:ms-auto">
+      {count > 99 ? "99+" : count}
+      <span className="sr-only"> unread</span>
+    </span>
   );
 }
 
