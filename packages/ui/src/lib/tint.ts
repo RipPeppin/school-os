@@ -1,4 +1,4 @@
-// Class tint utilities, written out in full so Tailwind finds them. Each tint passes 4.5:1 on card and background (contrast.test.ts).
+// Class tint utilities, written out in full so Tailwind finds them. Each tint passes 4.5:1 on card and background (scripts/check-contrast.mjs).
 export const tint = {
   blue: {
     bg: "bg-tint-blue",

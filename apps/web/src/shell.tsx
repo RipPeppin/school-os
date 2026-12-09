@@ -5,6 +5,7 @@ import { navFor } from "@school-os/contract";
 import { useUnreadCount } from "@school-os/module-messages";
 import { AppShell } from "@school-os/ui/components/app-shell";
 import { Spinner } from "@school-os/ui/components/spinner";
+import { applyTheme } from "@school-os/ui/lib/theme";
 import { ThemeToggle } from "@school-os/ui/components/theme-toggle";
 import { AccountMenu } from "./components/account-menu.tsx";
 import { FeedbackButton } from "./components/feedback-button.tsx";
@@ -28,9 +29,8 @@ function Frame() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const unread = useUnreadCount().data?.count ?? 0;
 
-  // The school's one accent colour (ADR 0006): the tokens read --brand-hue.
   useEffect(() => {
-    document.documentElement.style.setProperty("--brand-hue", String(me.school.accentHue));
+    applyTheme(document.documentElement, { accentHue: me.school.accentHue });
     document.title = me.school.shortName;
   }, [me.school]);
 

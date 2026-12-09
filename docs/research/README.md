@@ -2,7 +2,7 @@
 
 The research behind school-os's plan. Each note answers one question, cites a source for each fact, and lists what it could not verify at the top. Decisions are made on the map ([#1](https://github.com/Today20092/school-os/issues/1)), not in these notes; a note's "verdict" or "analysis" section is a recommendation.
 
-All notes were written on 2026-12-08. Versions, prices and activity figures are as of that day.
+Notes are dated in their file names. Versions, prices and activity figures are as of that date.
 
 ## Why school-os, and what it must do
 
@@ -19,6 +19,7 @@ All notes were written on 2026-12-08. Versions, prices and activity figures are 
 | [Module architecture](2026-12-08-school-platform-module-architecture.md) | How should modules work so a role never sees or downloads what it cannot use? | A module manifest read as data, permissions that build each person's menu, modules that own their tables, and one gradebook interface for every grade source. | Modules ([#8](https://github.com/Today20092/school-os/issues/8)) |
 | [Peer-to-peer and multiple servers](2026-12-08-p2p-and-multi-server-hosting.md) | Should iroh or Pears hold school data? | No: student records need one authority that can correct, revoke and delete. "Multiple servers" means a database replica and off-site backups. | Closed ([#19](https://github.com/Today20092/school-os/issues/19)) |
 | [Hosting and licensing](2026-12-08-school-platform-hosting-and-licensing.md) | How should schools install, upgrade and back up, and which licence? | One Docker image with Compose, an admin command line built for agents, one copy per school for paid hosting, and AGPL-3.0. | Ops ([#11](https://github.com/Today20092/school-os/issues/11)), licence ([#12](https://github.com/Today20092/school-os/issues/12)) |
+| [T3 Code theming](2026-12-09-t3code-theming.md) | How does T3 Code define, apply, share and version themes, and what should school, class and personal theming copy? | One versioned JSON file with about 60 colour roles plus free CSS, no contrast check and no migrations. Copy the file, the seed-to-palette generator and the shared parser; replace raw roles and CSS with bounded seeds proven to pass contrast. | Theming plan |
 
 ## Stack
 

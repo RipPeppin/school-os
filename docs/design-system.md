@@ -27,7 +27,11 @@ Tier 1 primitives (`--neutral-*`, `--brand-*`, `--red-*`, `--green-*`, `--amber-
 
 ### School accent
 
-A school sets one value: `--brand-hue` (OKLCH hue 0–360, from `school.accentHue`). The app sets it on `<html>` at runtime; lightness and chroma stay fixed, so contrast holds. Every hue from 0 to 330 in 30° steps passes. Check one: `BRAND_HUE=165 pnpm check:ui`.
+A school sets one value: `--brand-hue` (OKLCH hue 0–360, from `school.accentHue`). Lightness and chroma stay fixed, so contrast holds; `pnpm check:ui` proves it for every hue from 0 to 359. Print every pair for one hue: `BRAND_HUE=165 node scripts/check-contrast.mjs packages/ui/src/styles/tokens.css`.
+
+### Theme seeds
+
+The accent hue is a theme seed ([ADR 0013](adr/0013-theme-seeds-for-schools-classes-and-people.md)): a bounded value that `tokens.css` turns into tokens. Only `applyTheme()` from `@school-os/ui/lib/theme` writes seeds. To add one (a font, a radius, a class colour): add it to `ThemeSeeds` and `applyTheme`, read it in `tokens.css`, make `scripts/check-contrast.mjs` sweep its allowed values, and offer only those values in the picker.
 
 ## Which token for…
 
@@ -115,8 +119,9 @@ System/Light/Dark. An inline script in [`apps/web/index.html`](../apps/web/index
 - `Hex color #3b82f6 outside the token file. Reference a semantic token: var(--background), var(--primary), …`
 - `dark: variant in feature code. Dark mode comes from token values; use semantic utilities so the .dark token set applies automatically.`
 - `.dark selector outside the token file. Move the value into a semantic token defined under :root and .dark.`
+- `CSS variable written from script (.setProperty("--brand-hue…). Theme values go through applyTheme() in @school-os/ui/lib/theme; …`
 
-`dark:` is allowed only in `packages/ui/src/components` (vendored shadcn code). Exempt a justified line with `design-system-allow: <reason>`. Current exemptions: the `@custom-variant dark` line in `globals.css`, and the `COLORS` line of the theme boot script in `apps/web/index.html` (the `theme-color` meta cannot read CSS variables). Exemptions match on the same line, so keep the comment on that line when reformatting.
+`dark:` is allowed only in `packages/ui/src/components` (vendored shadcn code). Exempt a justified line with `design-system-allow: <reason>`. Current exemptions: the `@custom-variant dark` line in `globals.css`, and the `COLORS` line of the theme boot script in `apps/web/index.html` (the `theme-color` meta cannot read CSS variables), and the `setProperty` line in `packages/ui/src/lib/theme.ts` (the one writer of theme seeds). Exemptions match on the same line, so keep the comment on that line when reformatting.
 
 ## Adding a token
 

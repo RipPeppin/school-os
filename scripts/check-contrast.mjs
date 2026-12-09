@@ -26,10 +26,13 @@ function collect(selectorPattern) {
   return vars;
 }
 
-const light = collect(":root");
-// school-os: BRAND_HUE=165 checks a school's accent hue before it is accepted (ADR 0006).
-if (process.env.BRAND_HUE) light["--brand-hue"] = process.env.BRAND_HUE;
-const themes = { light, dark: { ...light, ...collect("\\.dark") } };
+const base = { light: collect(":root") };
+base.dark = { ...base.light, ...collect("\\.dark") };
+// school-os: a school's accent hue is a theme seed (ADR 0013). Prove every allowed value passes,
+// so no school can pick a failing one. BRAND_HUE=165 checks one hue and prints every pair.
+const hues = process.env.BRAND_HUE
+  ? [process.env.BRAND_HUE]
+  : [base.light["--brand-hue"], ...Array.from({ length: 360 }, (_, h) => String(h))];
 
 function resolve(vars, value, depth = 0) {
   if (depth > 20) throw new Error(`var() cycle near ${value}`);
@@ -97,24 +100,34 @@ function pairs(vars) {
 }
 
 let failures = 0;
-for (const [theme, vars] of Object.entries(themes))
-  for (const [fg, bg, min] of pairs(vars)) {
-    const [a, b] = [fg, bg].map((n) => toLinearRgb(resolve(vars, vars[n])));
-    if (!a || !b) {
-      console.log(`SKIP  ${theme}: ${fg} on ${bg} (alpha or unsupported color; check by hand)`);
-      continue;
+hues.forEach((hue, i) => {
+  // Print every pair for the first hue (the default); for the sweep, print only failures.
+  const verbose = i === 0;
+  const label = hues.length > 1 && !verbose ? ` (--brand-hue ${hue})` : "";
+  for (const [theme, themeVars] of Object.entries(base)) {
+    const vars = { ...themeVars, "--brand-hue": hue };
+    for (const [fg, bg, min] of pairs(vars)) {
+      const [a, b] = [fg, bg].map((n) => toLinearRgb(resolve(vars, vars[n])));
+      if (!a || !b) {
+        if (verbose)
+          console.log(`SKIP  ${theme}: ${fg} on ${bg} (alpha or unsupported color; check by hand)`);
+        continue;
+      }
+      const r = ratio(a, b);
+      // WCAG thresholds are not rounded: 4.49 fails 4.5.
+      const ok = r >= min;
+      if (!ok) failures++;
+      if (verbose || !ok)
+        console.log(
+          `${ok ? "PASS" : "FAIL"}  ${theme}: ${fg} on ${bg} ${r.toFixed(2)}:1 (needs ${min}:1)${label}`,
+        );
     }
-    const r = ratio(a, b);
-    // WCAG thresholds are not rounded: 4.49 fails 4.5.
-    const ok = r >= min;
-    if (!ok) failures++;
-    console.log(
-      `${ok ? "PASS" : "FAIL"}  ${theme}: ${fg} on ${bg} ${r.toFixed(2)}:1 (needs ${min}:1)`,
-    );
   }
+});
+if (hues.length > 1 && !failures) console.log(`PASS  every --brand-hue from 0 to 359`);
 if (failures) {
   console.error(
-    `\n${failures} token pair(s) below WCAG minimum. Adjust the primitive the token references, in both themes.`,
+    `\n${failures} token pair(s) below WCAG minimum. Adjust the primitive the token references, in both themes. If only some --brand-hue values fail, change the brand lightness or chroma in tokens.css; don't narrow the hue range.`,
   );
   process.exit(1);
 }

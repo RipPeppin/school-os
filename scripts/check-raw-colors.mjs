@@ -60,6 +60,12 @@ const rules = [
     message: () =>
       ".dark selector outside the token file. Move the value into a semantic token defined under :root and .dark.",
   },
+  {
+    // school-os: theme seeds have one writer, so every seed stays in the contrast sweep (ADR 0013).
+    pattern: /\.setProperty\(\s*["'`]--[\w-]+/,
+    message: (m) =>
+      `CSS variable written from script (${m}…). Theme values go through applyTheme() in @school-os/ui/lib/theme; add a seed there and in tokens.css, never set a token directly.`,
+  },
 ];
 
 function* walk(target) {
