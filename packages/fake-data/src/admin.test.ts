@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { DEMO, createFakeClient } from "./index.ts";
+import { verifyWebhook } from "./webhooks.ts";
+
+/** One fake school whose signed-in person can change mid-test. */
+function school(first: string) {
+  const viewer = { id: first };
+  return { viewer, client: createFakeClient({ getViewerId: () => viewer.id }) };
+}
+const as = (id: string) => school(id).client;
+
+describe("student import", () => {
+  const csv = [
+    "student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone",
+    "Omar,Test,7,Rania,Test,rania@example.com,",
+    "Huda,Test,3,Rania,Test,rania@example.com,",
+    "Ali,Sample,K,Asma,Sample,,813-555-0199",
+  ].join("\n");
+
+  it("is for the office and principal only", async () => {
+    await expect(as(DEMO.teacher).imports.preview({ csv })).rejects.toThrow("Forbidden");
+    await expect(as(DEMO.billing).imports.preview({ csv })).rejects.toThrow("Forbidden");
+  });
+
+  it("adds one family per shared contact and one guardian record per person", async () => {
+    const office = as(DEMO.office);
+    const preview = await office.imports.preview({ csv });
+    expect(preview.families.map((f) => f.rowLines)).toEqual([[2, 3], [4]]);
+    expect(preview.uncertain).toEqual([]);
+    const report = await office.imports.commit({ csv, decisions: {} });
+    expect(report).toMatchObject({ studentsAdded: 3, guardiansAdded: 2, familiesAdded: 2 });
+  });
+});
+
+describe("emergency alerts", () => {
+  it("only the principal can send them", async () => {
+    const send = { template: "closure" as const, message: "School is closed today.", test: false };
+    await expect(as(DEMO.office).alerts.send(send)).rejects.toThrow("Forbidden");
+    await expect(as(DEMO.teacher).alerts.audience()).rejects.toThrow("Forbidden");
+  });
+
+  it("reports delivery and lists families not reached", async () => {
+    const principal = as(DEMO.principal);
+    const audience = await principal.alerts.audience();
+    const test = await principal.alerts.send({ template: "closure", message: "Test", test: true });
+    expect(test.report.sent).toBe(1);
+    expect(await principal.alerts.latest()).toBeNull();
+
+    const alert = await principal.alerts.send({
+      template: "weather",
+      message: "Closed for the storm.",
+      test: false,
+    });
+    const r = alert.report;
+    expect(r.sent + r.optedOut).toBe(audience.phones);
+    expect(r.delivered + r.failed).toBe(r.sent);
+    expect(r.notReached.filter((f) => f.reason === "noMobile")).toHaveLength(audience.noMobile);
+    expect((await principal.alerts.latest())?.id).toBe(alert.id);
+  });
+
+  it("posts a real alert as an urgent announcement families see", async () => {
+    const { viewer, client } = school(DEMO.principal);
+    await client.alerts.send({
+      template: "weather",
+      message: "Closed for the storm.",
+      test: false,
+    });
+    viewer.id = DEMO.parent;
+    const [first] = await client.announcements.list({});
+    expect(first).toMatchObject({ urgent: true, body: "Closed for the storm." });
+  });
+});
+
+describe("OneRoster export", () => {
+  it("is for the principal only", async () => {
+    const opts = { email: true, parents: false };
+    await expect(as(DEMO.office).exports.oneRoster(opts)).rejects.toThrow("Forbidden");
+    const files = await as(DEMO.principal).exports.oneRoster(opts);
+    expect(Object.keys(files)).toContain("users.csv");
+    // Every class is in the export, one row each after the header.
+    expect(files["classes.csv"]?.trim().split("\n").length).toBeGreaterThan(1);
+  });
+});
+
+describe("granting permissions (#26)", () => {
+  it("is for the principal only, logs each change, and keeps one principal", async () => {
+    const { viewer, client } = school(DEMO.office);
+    await expect(
+      client.core.setPermissions({ personId: DEMO.office, permissions: ["office", "principal"] }),
+    ).rejects.toThrow("Forbidden");
+    await expect(client.core.permissions()).rejects.toThrow("Forbidden");
+
+    viewer.id = DEMO.principal;
+    const office = await client.core.setPermissions({
+      personId: DEMO.office,
+      permissions: ["office", "billing"],
+    });
+    expect(office.permissions).toEqual(["billing", "office"]);
+    const [entry] = (await client.core.permissions()).log;
+    expect(entry).toMatchObject({
+      actorId: DEMO.principal,
+      subjectId: DEMO.office,
+      before: ["office"],
+      after: ["billing", "office"],
+    });
+
+    await expect(
+      client.core.setPermissions({ personId: DEMO.principal, permissions: ["office"] }),
+    ).rejects.toThrow("at least one principal");
+    expect((await client.core.permissions()).log).toHaveLength(1);
+
+    // Takes effect on the next request: the office person now has billing too.
+    viewer.id = DEMO.office;
+    expect((await client.core.me()).person.permissions).toEqual(["billing", "office"]);
+  });
+});
+
+describe("webhooks (#34)", () => {
+  it("is for the principal; blocks private addresses; signs, tests, pauses and resends", async () => {
+    const { viewer, client } = school(DEMO.office);
+    const hook = { url: "https://hooks.example.org/school", events: ["alert.sent" as const] };
+    await expect(client.webhooks.create(hook)).rejects.toThrow("Forbidden");
+
+    viewer.id = DEMO.principal;
+    await expect(
+      client.webhooks.create({ ...hook, url: "http://192.168.1.5/hook" }),
+    ).rejects.toThrow("school's own network");
+    const { endpoint, secret } = await client.webhooks.create(hook);
+    expect(secret).toMatch(/^whsec_/);
+    expect(endpoint.secretEnd).toBe(secret.slice(-4));
+
+    const test = await client.webhooks.test({ id: endpoint.id });
+    expect(test).toMatchObject({ test: true, status: "delivered", responseCode: 200 });
+    expect(
+      await verifyWebhook(
+        secret,
+        {
+          "webhook-id": test.headers["webhook-id"] ?? "",
+          "webhook-timestamp": test.headers["webhook-timestamp"] ?? "",
+          "webhook-signature": test.headers["webhook-signature"] ?? "",
+        },
+        test.body,
+        Number(test.headers["webhook-timestamp"]),
+      ),
+    ).toBe(true);
+
+    // A real alert reaches the subscribed endpoint; a paused one gets nothing.
+    await client.alerts.send({ template: "closure", message: "Closed today.", test: false });
+    await client.webhooks.setPaused({ id: endpoint.id, paused: true });
+    await client.alerts.send({ template: "allClear", message: "All clear.", test: false });
+    const { deliveries } = await client.webhooks.list();
+    expect(deliveries.map((d) => d.event)).toEqual(["alert.sent", "alert.sent"]);
+    expect(JSON.parse(deliveries[0]!.body).data.template).toBe("closure");
+
+    const again = await client.webhooks.resend({ deliveryId: deliveries[0]!.id });
+    expect(again.id).not.toBe(deliveries[0]!.id);
+    await client.webhooks.delete({ id: endpoint.id });
+    expect((await client.webhooks.list()).endpoints).toHaveLength(0);
+  });
+});

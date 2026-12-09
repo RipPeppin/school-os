@@ -1,16 +1,137 @@
-import { Link } from "@tanstack/react-router";
-import { CircleHelpIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouterState } from "@tanstack/react-router";
+import { CircleHelpIcon, ExternalLinkIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@school-os/ui/components/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@school-os/ui/components/sheet";
 
-// shortcut: opens the Help page; the in-place help sheet comes with the help site (#29).
+import { type Block, type Inline, parseHelp } from "../lib/help-markdown.ts";
+import { helpSlugFor } from "../menu.ts";
+
+// The help pages ship with the app, so help works offline and before the help site exists (#29).
+const pages = import.meta.glob<string>("../../../help/src/content/docs/**/*.md", {
+  query: "?raw",
+  import: "default",
+});
+const root = "../../../help/src/content/docs";
+
+const helpSite = import.meta.env.VITE_HELP_URL?.replace(/\/$/, "");
+
 /** "?" in the header: how to do what this screen is for. */
 export function HelpButton() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const slug = helpSlugFor(pathname);
+  const [open, setOpen] = useState(false);
+  // The page in the viewer's language when it has been translated, else English.
+  const translated = pages[`${root}/${i18n.language}/${slug}.md`];
+  const lang = translated ? i18n.language : "en";
+  const key = `${lang}/${slug}`;
+  const [loaded, setLoaded] = useState<{ key: string; blocks: Block[] }>();
+  const blocks = loaded?.key === key ? loaded.blocks : undefined;
+
+  useEffect(() => {
+    let live = open;
+    const load = open ? (translated ?? pages[`${root}/${slug}.md`]) : undefined;
+    void load?.().then((md) => {
+      if (live) setLoaded({ key, blocks: parseHelp(md) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, key, translated, slug]);
+
+  const [title, ...body] = blocks ?? [];
   return (
-    <Link to="/help" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-      <CircleHelpIcon />
-      <span className="max-sm:sr-only">{t("help.button")}</span>
-    </Link>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger className={buttonVariants({ variant: "ghost", size: "sm" })}>
+        <CircleHelpIcon />
+        <span className="max-sm:sr-only">{t("help.button")}</span>
+      </SheetTrigger>
+      <SheetContent>
+        <SheetHeader>
+          <SheetTitle>
+            {title?.type === "heading" ? (
+              <span lang={lang} dir={i18n.dir(lang)}>
+                <Text text={title.text} />
+              </span>
+            ) : (
+              t("help.button")
+            )}
+          </SheetTitle>
+          {lang !== i18n.language && <SheetDescription>{t("help.englishOnly")}</SheetDescription>}
+        </SheetHeader>
+        <div
+          lang={lang}
+          dir={i18n.dir(lang)}
+          className="flex flex-col gap-3 overflow-y-auto px-4 pb-6 text-sm leading-relaxed"
+        >
+          {!blocks && <p className="text-muted-foreground">{t("help.loading")}</p>}
+          {body.map((b, i) => (
+            <HelpBlock key={i} block={b} />
+          ))}
+          {helpSite && blocks && (
+            <a
+              href={`${helpSite}/${i18n.language === "en" ? "" : `${i18n.language}/`}${slug === "index" ? "" : `${slug}/`}`}
+              target="_blank"
+              rel="noreferrer"
+              lang={i18n.language}
+              dir={i18n.dir()}
+              className="inline-flex items-center gap-1 self-start font-medium text-primary underline underline-offset-4"
+            >
+              {t("help.fullPage")}
+              <ExternalLinkIcon aria-hidden className="size-4" />
+            </a>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Text({ text }: { text: Inline }) {
+  return text.map((part, i) =>
+    part.bold ? <strong key={i}>{part.text}</strong> : <span key={i}>{part.text}</span>,
+  );
+}
+
+function HelpBlock({ block }: { block: Block }) {
+  if (block.type === "heading")
+    return (
+      <h3 className="font-heading font-semibold">
+        <Text text={block.text} />
+      </h3>
+    );
+  if (block.type === "paragraph")
+    return (
+      <p>
+        <Text text={block.text} />
+      </p>
+    );
+  const List = block.ordered ? "ol" : "ul";
+  return (
+    <List className={`flex flex-col gap-2 ps-5 ${block.ordered ? "list-decimal" : "list-disc"}`}>
+      {block.items.map((item, i) => (
+        <li key={i}>
+          <Text text={item.text} />
+          {item.children.length > 0 && (
+            <ul className="mt-1 flex list-disc flex-col gap-1 ps-5">
+              {item.children.map((c, j) => (
+                <li key={j}>
+                  <Text text={c} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </List>
   );
 }

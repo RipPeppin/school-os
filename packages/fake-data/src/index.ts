@@ -1,6 +1,16 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { applyMove, contract } from "@school-os/contract";
+import {
+  applyMove,
+  contract,
+  smsSegments,
+  WebhookEvent,
+  type WebhookEndpoint,
+  type WebhookEventType,
+} from "@school-os/contract";
+import { applyDecisions, proposeFamilies, readRows } from "./import.ts";
+import { buildOneRoster } from "./oneroster.ts";
+import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
 import { letterFor, weightedPercent } from "./grading.ts";
 import { type FeedEvent, toICalendar } from "./ical.ts";
@@ -25,6 +35,97 @@ import type {
 
 export type FakeContext = { viewerId: string };
 
+// shortcut: delivery outcomes are made up from each guardian's id; the SMS adapter reports real ones (#23).
+const outcome = (id: string) => {
+  const h = Array.from(id).reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7);
+  return h % 41 === 0 ? "optedOut" : h % 53 === 0 ? "failed" : "delivered";
+};
+
+/** Rules and helpers the admin screens share: who may act, alerts' reach, and webhook delivery. */
+function adminArea(db: Dataset) {
+  // Who may see what (ADR 0007, #26). Principal can do everything; the real server enforces the same rules.
+  const allow = (person: NewPerson, ...perms: NewPerson["permissions"]) => {
+    if (
+      person.role !== "admin" ||
+      !(
+        person.permissions.includes("principal") ||
+        perms.some((x) => person.permissions.includes(x))
+      )
+    )
+      throw new ORPCError("FORBIDDEN");
+    return person;
+  };
+  const stamp = () => `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
+  // Secrets stay out of the dataset, as they would stay out of API responses.
+  const secrets = new Map<string, string>();
+
+  /**
+   * Signs and "sends" one event to an endpoint and logs the delivery (#34).
+   * shortcut: nothing leaves the browser; any URL containing "fail" fails. The real sender
+   * posts from an outbox and retries with nextRetry() in webhooks.ts.
+   */
+  async function deliver(
+    endpoint: WebhookEndpoint,
+    event: WebhookEventType,
+    data: Record<string, string>,
+    test: boolean,
+  ) {
+    const at = stamp();
+    const body = JSON.stringify({ type: event, timestamp: at, data });
+    const id = `msg_${db.webhookDeliveries.length + 1}_${Date.now().toString(36)}`;
+    const headers = await webhookHeaders(
+      [secrets.get(endpoint.id) ?? ""],
+      id,
+      Math.floor(Date.now() / 1000),
+      body,
+    );
+    const failed = endpoint.url.includes("fail");
+    const delivery = {
+      id,
+      schoolId: db.school.id,
+      endpointId: endpoint.id,
+      event,
+      at,
+      test,
+      status: failed ? ("failed" as const) : ("delivered" as const),
+      responseCode: failed ? 500 : 200,
+      headers,
+      body,
+    };
+    db.webhookDeliveries.push(delivery);
+    return delivery;
+  }
+
+  return {
+    principalOnly: (person: NewPerson) => allow(person),
+    officeOrPrincipal: (person: NewPerson) => allow(person, "office"),
+    stamp,
+    secrets,
+    deliver,
+    endpoint(id: string) {
+      const endpoint = db.webhookEndpoints.find((e) => e.id === id);
+      if (!endpoint) throw new ORPCError("NOT_FOUND");
+      return endpoint;
+    },
+    /** Sends an event to every unpaused endpoint subscribed to it. */
+    async emit(event: WebhookEventType, data: Record<string, string>) {
+      for (const endpoint of db.webhookEndpoints)
+        if (!endpoint.paused && endpoint.events.includes(event))
+          await deliver(endpoint, event, data, false);
+    },
+    /** Every family and the mobile phones an alert would go to. */
+    alertReach: () =>
+      db.families.map((f) => ({
+        id: f.id,
+        name: f.name,
+        phones: f.guardianIds
+          .map((id) => db.people.find((p) => p.id === id))
+          .filter((g) => g?.phone)
+          .map((g) => ({ outcome: outcome(g!.id) })),
+      })),
+  };
+}
+
 /**
  * The contract answered from memory. `core` follows the viewer (View as); the older procedures
  * still answer as the fake teacher until each area moves to the new model.
@@ -42,6 +143,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     );
     return db.people.filter((p) => ids.has(p.id));
   };
+  const admin = adminArea(db);
   const isStaff = (p: NewPerson) => p.role === "teacher" || p.role === "admin";
   const isPrincipal = (p: NewPerson) => p.role === "admin" && p.permissions.includes("principal");
   /** Projects are staff work: parents and students never reach them (#31). */
@@ -97,8 +199,8 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     const viewing = viewer(context);
     const section = db.sections.find((s) => s.id === sectionId);
     if (!section) throw new ORPCError("NOT_FOUND");
-    const admin = action === "grade" ? isAdmin(viewing) : isAdmin(viewing, "office");
-    if (!teachesSection(section, viewing.id) && !admin) throw new ORPCError("FORBIDDEN");
+    const allowed = action === "grade" ? isAdmin(viewing) : isAdmin(viewing, "office");
+    if (!teachesSection(section, viewing.id) && !allowed) throw new ORPCError("FORBIDDEN");
     return section;
   };
   /** Categories, work and results of one class. */
@@ -186,6 +288,43 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       setLanguage: os.core.setLanguage.handler(({ context, input }) => {
         viewer(context).language = input.language;
         return { ok: true };
+      }),
+      permissions: os.core.permissions.handler(({ context }) => {
+        admin.principalOnly(viewer(context));
+        return {
+          admins: db.people.filter((p) => p.role === "admin"),
+          log: db.auditLog.filter((e) => e.action === "permissions.changed").reverse(),
+        };
+      }),
+      setPermissions: os.core.setPermissions.handler(({ context, input }) => {
+        const actor = admin.principalOnly(viewer(context));
+        const person = db.people.find((p) => p.id === input.personId);
+        if (!person || person.role !== "admin") throw new ORPCError("NOT_FOUND");
+        const after = [...new Set(input.permissions)].sort();
+        const principals = db.people.filter(
+          (p) => p.role === "admin" && p.permissions.includes("principal"),
+        );
+        if (
+          person.permissions.includes("principal") &&
+          !after.includes("principal") &&
+          principals.length === 1
+        )
+          throw new ORPCError("BAD_REQUEST", {
+            message: "The school needs at least one principal.",
+          });
+        db.auditLog.push({
+          id: `audit-${db.auditLog.length + 1}`,
+          schoolId: db.school.id,
+          at: admin.stamp(),
+          actorId: actor.id,
+          action: "permissions.changed",
+          subjectId: person.id,
+          before: [...person.permissions],
+          after,
+        });
+        // shortcut: the real server also tells the person by email (#26).
+        person.permissions = after;
+        return person;
       }),
       sections: os.core.sections.handler(({ context, input }) => {
         const viewing = viewer(context);
@@ -574,6 +713,220 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         project.comments.push({ authorId: actor.id, at: stamp(), body: input.body });
         project.changedAt = stamp();
         return project;
+      }),
+    },
+    webhooks: {
+      list: os.webhooks.list.handler(({ context }) => {
+        admin.principalOnly(viewer(context));
+        return { endpoints: db.webhookEndpoints, deliveries: [...db.webhookDeliveries].reverse() };
+      }),
+      create: os.webhooks.create.handler(({ context, input }) => {
+        admin.principalOnly(viewer(context));
+        if (isPrivateEndpoint(input.url) && !input.allowPrivate)
+          throw new ORPCError("BAD_REQUEST", {
+            message: "That address is on the school's own network.",
+          });
+        const key = crypto.getRandomValues(new Uint8Array(24));
+        const secret = `whsec_${btoa(String.fromCharCode(...key))}`;
+        const endpoint = {
+          id: `endpoint-${db.webhookEndpoints.length + 1}-${Date.now().toString(36)}`,
+          schoolId: db.school.id,
+          url: input.url,
+          events: input.events,
+          paused: false,
+          allowPrivate: input.allowPrivate,
+          secretEnd: secret.slice(-4),
+          createdAt: admin.stamp(),
+        };
+        admin.secrets.set(endpoint.id, secret);
+        db.webhookEndpoints.push(endpoint);
+        return { endpoint, secret };
+      }),
+      setPaused: os.webhooks.setPaused.handler(({ context, input }) => {
+        admin.principalOnly(viewer(context));
+        const endpoint = admin.endpoint(input.id);
+        endpoint.paused = input.paused;
+        return endpoint;
+      }),
+      delete: os.webhooks.delete.handler(({ context, input }) => {
+        admin.principalOnly(viewer(context));
+        db.webhookEndpoints.splice(db.webhookEndpoints.indexOf(admin.endpoint(input.id)), 1);
+        admin.secrets.delete(input.id);
+        return { ok: true };
+      }),
+      test: os.webhooks.test.handler(({ context, input }) => {
+        admin.principalOnly(viewer(context));
+        const endpoint = admin.endpoint(input.id);
+        return admin.deliver(endpoint, endpoint.events[0]!, { test: "true" }, true);
+      }),
+      resend: os.webhooks.resend.handler(({ context, input }) => {
+        admin.principalOnly(viewer(context));
+        const old = db.webhookDeliveries.find((d) => d.id === input.deliveryId);
+        if (!old) throw new ORPCError("NOT_FOUND");
+        const { data: ids } = WebhookEvent.parse(JSON.parse(old.body));
+        return admin.deliver(admin.endpoint(old.endpointId), old.event, ids, old.test);
+      }),
+    },
+    alerts: {
+      audience: os.alerts.audience.handler(({ context }) => {
+        admin.principalOnly(viewer(context));
+        const reached = admin.alertReach();
+        return {
+          families: reached.length,
+          phones: reached.reduce((n, f) => n + f.phones.length, 0),
+          noMobile: reached.filter((f) => !f.phones.length).length,
+          optedOut: reached.reduce(
+            (n, f) => n + f.phones.filter((p) => p.outcome === "optedOut").length,
+            0,
+          ),
+        };
+      }),
+      send: os.alerts.send.handler(async ({ context, input }) => {
+        const sender = admin.principalOnly(viewer(context));
+        const sentAt = admin.stamp();
+        const families = input.test
+          ? [{ id: sender.id, name: sender.familyName, phones: [{ outcome: "delivered" }] }]
+          : admin.alertReach();
+        const phones = families.flatMap((f) => f.phones);
+        const count = (o: string) => phones.filter((p) => p.outcome === o).length;
+        const alert = {
+          id: `alert-${db.alerts.length + 1}`,
+          schoolId: db.school.id,
+          senderId: sender.id,
+          template: input.template,
+          message: input.message,
+          sentAt,
+          test: input.test,
+          segments: smsSegments(input.message).segments,
+          report: {
+            sent: phones.length - count("optedOut"),
+            delivered: count("delivered"),
+            failed: count("failed"),
+            optedOut: count("optedOut"),
+            noMobile: families.filter((f) => !f.phones.length).length,
+            notReached: families
+              .filter((f) => !f.phones.some((p) => p.outcome === "delivered"))
+              .map((f) => ({
+                familyId: f.id,
+                name: f.name,
+                reason: !f.phones.length
+                  ? ("noMobile" as const)
+                  : f.phones.some((p) => p.outcome === "failed")
+                    ? ("failed" as const)
+                    : ("optedOut" as const),
+              })),
+          },
+        };
+        db.alerts.push(alert);
+        if (!input.test) {
+          await admin.emit("alert.sent", { alertId: alert.id, template: input.template });
+          // Families also see it at the top of the app, so a missed text still reaches them.
+          db.announcements.push({
+            id: `announcement-${alert.id}`,
+            schoolId: db.school.id,
+            authorId: sender.id,
+            audience: { scope: "school" },
+            title: input.message.split(/[.!?\n]/)[0]!.slice(0, 80),
+            body: input.message,
+            publishedAt: sentAt,
+            urgent: true,
+          });
+        }
+        return alert;
+      }),
+      latest: os.alerts.latest.handler(({ context }) => {
+        admin.principalOnly(viewer(context));
+        return db.alerts.filter((a) => !a.test).at(-1) ?? null;
+      }),
+    },
+    exports: {
+      oneRoster: os.exports.oneRoster.handler(({ context, input }) => {
+        admin.principalOnly(viewer(context));
+        // The real module also writes this to the disclosure log (ADR 0007) and pushes by SFTP (#35).
+        return buildOneRoster(db, input);
+      }),
+    },
+    imports: {
+      preview: os.imports.preview.handler(({ context, input }) => {
+        admin.officeOrPrincipal(viewer(context));
+        const { rows, problems } = readRows(input.csv);
+        return { rows, problems, ...proposeFamilies(rows, db.people) };
+      }),
+      commit: os.imports.commit.handler(async ({ context, input }) => {
+        admin.officeOrPrincipal(viewer(context));
+        const { rows } = readRows(input.csv);
+        const proposal = proposeFamilies(rows, db.people);
+        const undecided = proposal.uncertain.filter((u) => !input.decisions[u.id]);
+        if (undecided.length)
+          throw new ORPCError("BAD_REQUEST", {
+            message: `${undecided.length} families still need a decision.`,
+          });
+        const { families, skipLines } = applyDecisions(
+          proposal.families,
+          proposal.uncertain,
+          input.decisions,
+        );
+        const report = {
+          studentsAdded: 0,
+          guardiansAdded: 0,
+          familiesAdded: 0,
+          rowsSkipped: [...skipLines].sort((a, b) => a - b),
+        };
+        const batch = Date.now().toString(36);
+        for (const fam of families) {
+          const famRows = rows.filter(
+            (r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line),
+          );
+          if (!famRows.length) continue;
+          const guardianIds: string[] = [];
+          const studentIds: string[] = [];
+          for (const r of famRows) {
+            const id = `import-${batch}-${r.line}`;
+            db.people.push({
+              id: `${id}-s`,
+              schoolId: db.school.id,
+              givenName: r.student.givenName,
+              familyName: r.student.familyName,
+              gradeLevel: r.student.gradeLevel,
+              role: "student",
+              permissions: [],
+            });
+            studentIds.push(`${id}-s`);
+            report.studentsAdded++;
+            // One guardian record per person: the same email or phone is the same guardian.
+            const g = r.guardian;
+            const same = famRows.find(
+              (o) =>
+                o.line < r.line &&
+                ((g.email && o.guardian.email === g.email) ||
+                  (g.phone && o.guardian.phone === g.phone)) &&
+                o.guardian.givenName === g.givenName,
+            );
+            if (!g.givenName || same) continue;
+            db.people.push({
+              id: `${id}-g`,
+              schoolId: db.school.id,
+              givenName: g.givenName,
+              familyName: g.familyName,
+              ...(g.email ? { email: g.email } : {}),
+              ...(g.phone ? { phone: g.phone } : {}),
+              role: "parent",
+              permissions: [],
+            });
+            guardianIds.push(`${id}-g`);
+            report.guardiansAdded++;
+          }
+          db.families.push({
+            id: `family-${batch}-${fam.key}`,
+            schoolId: db.school.id,
+            name: `${famRows[0]!.guardian.familyName || famRows[0]!.student.familyName} family`,
+            guardianIds,
+            studentIds,
+          });
+          report.familiesAdded++;
+          for (const studentId of studentIds) await admin.emit("student.enrolled", { studentId });
+        }
+        return report;
       }),
     },
     calendar: {

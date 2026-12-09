@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CheckCircle2Icon, MessageSquareIcon, PhoneIcon } from "lucide-react";
+import { CheckCircle2Icon, MessageSquareIcon, PhoneIcon, SirenIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { buttonVariants } from "@school-os/ui/components/button";
@@ -17,7 +17,7 @@ import {
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
-import { useAbsencesToday, useAnnouncements, useEvents, useMe } from "../hooks.ts";
+import { useAbsencesToday, useAnnouncements, useEvents, useLatestAlert, useMe } from "../hooks.ts";
 
 /**
  * The office starts the day with absences: unexplained ones first, each with the
@@ -27,13 +27,38 @@ export function OfficeHome() {
   const { t } = useTranslation();
   const me = useMe();
   const billingOnly = !me.person.permissions.some((p) => p !== "billing");
-  // shortcut: the principal's emergency-alert button and "still open" banner come with the alerts screen (PR 7).
+  const principal = me.person.permissions.includes("principal");
+  const latest = useLatestAlert(principal).data;
+  // An emergency sent today stays open until the principal sends "All clear".
+  const open = latest && latest.template !== "allClear" && latest.sentAt.startsWith(me.today);
   return (
     <Page>
       <PageHeader
         title={t(greetingKey(), { name: firstName(me.person) })}
         description={longDate(me.today)}
+        actions={
+          principal && (
+            <Link to="/alerts" className={buttonVariants({ variant: "destructive" })}>
+              <SirenIcon data-icon="inline-start" />
+              {t("alerts.homeButton")}
+            </Link>
+          )
+        }
       />
+      {open && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive bg-card p-4">
+          <p dir="auto" className="min-w-0 flex-1">
+            {t("alerts.stillOpen", { message: latest.message })}
+          </p>
+          <Link
+            to="/alerts"
+            search={{ template: "allClear" }}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            {t("alerts.writeAllClear")}
+          </Link>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[3fr_2fr]">
         {billingOnly ? <BillingNotice /> : <Absences />}
         <SchoolNews />
