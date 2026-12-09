@@ -10,7 +10,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { Link } from "@tanstack/react-router";
 import { CalendarIcon, EllipsisIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import type { BoardCard, BoardColumn, Person } from "@school-os/contract";
+import type { BoardCard, BoardColumn, LegacyPerson as Person } from "@school-os/contract";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
@@ -370,7 +370,6 @@ function ColumnHeader({
           required
           // Select the old name when the field opens, ready to type over.
           ref={(el) => el?.select()}
-          size="sm"
           onKeyDown={(e) => e.key === "Escape" && setRenaming(false)}
         />
         <Button type="submit" size="sm">
@@ -486,7 +485,7 @@ function Card({
       {(card.dueOn || assignee) && (
         <div className="flex items-center gap-2 ps-1">
           {card.dueOn && (
-            <Badge variant={overdue ? "error" : "outline"}>
+            <Badge variant={overdue ? "destructive" : "outline"}>
               <CalendarIcon aria-hidden="true" />
               {overdue ? "Overdue" : "Due"} {formatDue(card.dueOn)}
             </Badge>

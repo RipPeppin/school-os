@@ -9,6 +9,8 @@ import {
   CalendarFeed,
   Class,
   Conversation,
+  LegacyPerson,
+  LegacySchool,
   Message,
   Person,
   Recipient,
@@ -17,14 +19,53 @@ import {
   TodoItem,
   UpcomingEvent,
 } from "@school-os/contract";
-import { createFakeClient, generateSchool } from "./index.ts";
+import { DEMO, createFakeClient, generateSchool } from "./index.ts";
+
+describe("core follows the View as switch", () => {
+  const as = (id: string) => createFakeClient({ getViewerId: () => id });
+
+  it("signs in as the demo teacher by default, in the same school as the older screens", async () => {
+    const client = createFakeClient();
+    const { person, school, students } = await client.core.me();
+    expect(Person.parse(person).id).toBe(DEMO.teacher);
+    expect(School.parse(school).id).toBe((await client.school.current()).schoolId);
+    expect((await client.people.me()).id).toBe(person.id);
+    expect(students).toEqual([]);
+  });
+
+  it("gives a parent their children and a student themself", async () => {
+    const parent = await as(DEMO.parent).core.me();
+    expect(parent.students.map((s) => s.id).sort()).toEqual(
+      [DEMO.student612, DEMO.studentHigh, DEMO.studentK5].sort(),
+    );
+    const student = await as(DEMO.student612).core.me();
+    expect(student.students.map((s) => s.id)).toEqual([DEMO.student612]);
+  });
+
+  it("offers every demo person, each with a valid role", async () => {
+    const viewers = await createFakeClient().core.viewers();
+    expect(viewers.map((v) => v.id)).toEqual(Object.values(DEMO));
+    const principal = viewers.find((v) => v.id === DEMO.principal);
+    expect(principal?.permissions).toEqual(["principal"]);
+  });
+
+  it("saves the language on the account", async () => {
+    const client = as(DEMO.parent);
+    await client.core.setLanguage({ language: "ar" });
+    expect((await client.core.me()).person.language).toBe("ar");
+  });
+
+  it("refuses an unknown viewer", async () => {
+    await expect(as("nobody").core.me()).rejects.toThrow(/unauthorized/i);
+  });
+});
 
 describe("fake data answers the contract", () => {
   const client = createFakeClient();
 
   it("returns the school and the signed-in teacher", async () => {
-    const school = School.parse(await client.school.current());
-    const me = Person.parse(await client.people.me());
+    const school = LegacySchool.parse(await client.school.current());
+    const me = LegacyPerson.parse(await client.people.me());
     expect(me.schoolId).toBe(school.schoolId);
     expect(me.kind).toBe("staff");
   });
@@ -194,7 +235,7 @@ describe("fake data answers the contract", () => {
   });
 
   it("lists staff only", async () => {
-    const staff = (await client.people.staff()).map((p) => Person.parse(p));
+    const staff = (await client.people.staff()).map((p) => LegacyPerson.parse(p));
     expect(staff.length).toBeGreaterThan(1);
     for (const p of staff) expect(p.kind).toBe("staff");
   });

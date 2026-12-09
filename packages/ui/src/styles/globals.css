@@ -1,187 +1,16 @@
-/* Token file: the only place raw colours are allowed (ADR 0006). Components use semantic tokens. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/noto-sans-arabic";
+@import "./tokens.css";
 
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
 @source "../../../../apps";
 @source "../../../../modules";
 @source "..";
 
-/* Tier 1: primitives. Never used in components. */
-:root {
-  --neutral-0: oklch(1 0 0);
-  --neutral-50: oklch(0.985 0 0);
-  --neutral-100: oklch(0.97 0 0);
-  --neutral-200: oklch(0.922 0 0);
-  --neutral-400: oklch(0.708 0 0);
-  --neutral-500: oklch(0.556 0 0);
-  --neutral-600: oklch(0.5 0 0);
-  --neutral-700: oklch(0.371 0 0);
-  --neutral-800: oklch(0.269 0 0);
-  --neutral-900: oklch(0.205 0 0);
-  --neutral-950: oklch(0.145 0 0);
-  /* The school accent. A school changes only this pair; it must pass the contrast check. */
-  --brand-400: oklch(0.7 0.14 250);
-  --brand-600: oklch(0.49 0.17 255);
-  --red-400: oklch(0.7 0.19 22);
-  --red-600: oklch(0.577 0.245 27);
-  --red-700: oklch(0.505 0.213 27.5);
-  --green-300: oklch(0.87 0.14 155);
-  --green-700: oklch(0.45 0.12 155);
-  --amber-300: oklch(0.88 0.15 90);
-  --amber-800: oklch(0.47 0.11 60);
-  --blue-300: oklch(0.81 0.1 250);
-  --blue-700: oklch(0.49 0.17 255);
-  /* Class tints: one hue each, a darker step for light theme and a lighter one for dark. */
-  --tint-blue-500: oklch(0.5 0.16 255);
-  --tint-blue-300: oklch(0.78 0.11 255);
-  --tint-teal-500: oklch(0.5 0.09 195);
-  --tint-teal-300: oklch(0.78 0.1 195);
-  --tint-green-500: oklch(0.5 0.12 150);
-  --tint-green-300: oklch(0.78 0.13 150);
-  --tint-amber-500: oklch(0.52 0.12 65);
-  --tint-amber-300: oklch(0.8 0.13 75);
-  --tint-rose-500: oklch(0.52 0.18 10);
-  --tint-rose-300: oklch(0.78 0.12 10);
-  --tint-violet-500: oklch(0.5 0.18 295);
-  --tint-violet-300: oklch(0.78 0.11 295);
-}
-
-/* Tier 2: semantic, light. `*-foreground` is readable coloured text on the page or a light tint (Cnippet's meaning), not text on the solid colour. */
-:root {
-  color-scheme: light;
-  --radius: 0.625rem;
-  --background: var(--neutral-0);
-  --foreground: var(--neutral-950);
-  --card: var(--neutral-0);
-  --card-foreground: var(--neutral-950);
-  --popover: var(--neutral-0);
-  --popover-foreground: var(--neutral-950);
-  --primary: var(--brand-600);
-  --primary-foreground: var(--neutral-0);
-  --secondary: var(--neutral-100);
-  --secondary-foreground: var(--neutral-900);
-  --muted: var(--neutral-100);
-  --muted-foreground: var(--neutral-600);
-  --accent: var(--neutral-100);
-  --accent-foreground: var(--neutral-900);
-  --destructive: var(--red-600);
-  --destructive-foreground: var(--red-700);
-  --success: var(--green-700);
-  --success-foreground: var(--green-700);
-  --warning: var(--amber-300);
-  --warning-foreground: var(--amber-800);
-  --info: var(--blue-700);
-  --info-foreground: var(--blue-700);
-  --border: var(--neutral-200);
-  --input: var(--neutral-500);
-  --ring: var(--brand-600);
-  /* The global navigation rail stays dark in both themes. */
-  --rail: var(--neutral-900);
-  --rail-foreground: var(--neutral-50);
-  --rail-active: var(--neutral-0);
-  --rail-active-foreground: var(--brand-600);
-  --tint-blue: var(--tint-blue-500);
-  --tint-teal: var(--tint-teal-500);
-  --tint-green: var(--tint-green-500);
-  --tint-amber: var(--tint-amber-500);
-  --tint-rose: var(--tint-rose-500);
-  --tint-violet: var(--tint-violet-500);
-}
-
-/* Tier 2: semantic, dark. Same names, new values. */
-.dark {
-  color-scheme: dark;
-  --background: var(--neutral-950);
-  --foreground: var(--neutral-50);
-  --card: var(--neutral-900);
-  --card-foreground: var(--neutral-50);
-  --popover: var(--neutral-900);
-  --popover-foreground: var(--neutral-50);
-  --primary: var(--brand-400);
-  --primary-foreground: var(--neutral-950);
-  --secondary: var(--neutral-800);
-  --secondary-foreground: var(--neutral-50);
-  --muted: var(--neutral-800);
-  --muted-foreground: var(--neutral-400);
-  --accent: var(--neutral-800);
-  --accent-foreground: var(--neutral-50);
-  --destructive: var(--red-400);
-  --destructive-foreground: var(--red-400);
-  --success: var(--green-300);
-  --success-foreground: var(--green-300);
-  --warning: var(--amber-300);
-  --warning-foreground: var(--amber-300);
-  --info: var(--blue-300);
-  --info-foreground: var(--blue-300);
-  --border: var(--neutral-800);
-  --input: var(--neutral-500);
-  --ring: var(--brand-400);
-  --rail: var(--neutral-900);
-  --rail-foreground: var(--neutral-50);
-  --rail-active: var(--neutral-50);
-  --rail-active-foreground: var(--brand-600);
-  --tint-blue: var(--tint-blue-300);
-  --tint-teal: var(--tint-teal-300);
-  --tint-green: var(--tint-green-300);
-  --tint-amber: var(--tint-amber-300);
-  --tint-rose: var(--tint-rose-300);
-  --tint-violet: var(--tint-violet-300);
-}
-
 @theme inline {
-  --font-sans: "Geist Variable", sans-serif;
-  --font-heading: var(--font-sans);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
-  --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
-  --color-info: var(--info);
-  --color-info-foreground: var(--info-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-rail: var(--rail);
-  --color-rail-foreground: var(--rail-foreground);
-  --color-rail-active: var(--rail-active);
-  --color-rail-active-foreground: var(--rail-active-foreground);
-  /* Cnippet's sidebar is the rail: same dark surface in both themes. */
-  --color-sidebar: var(--rail);
-  --color-sidebar-foreground: var(--rail-foreground);
-  --color-sidebar-accent: var(--rail-active);
-  --color-sidebar-accent-foreground: var(--rail-active-foreground);
-  --color-sidebar-border: var(--rail);
-  --color-sidebar-ring: var(--rail-foreground);
-  /* Matches useMediaQuery's md (800px), which the sidebar uses to switch to the phone sheet. */
-  --breakpoint-md: 50rem;
-  --color-tint-blue: var(--tint-blue);
-  --color-tint-teal: var(--tint-teal);
-  --color-tint-green: var(--tint-green);
-  --color-tint-amber: var(--tint-amber);
-  --color-tint-rose: var(--tint-rose);
-  --color-tint-violet: var(--tint-violet);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
   --animate-skeleton: skeleton 2s -1s infinite linear;
   @keyframes skeleton {
     to {
@@ -197,11 +26,11 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }
-}
-
-.no-transitions,
-.no-transitions * {
-  transition: none !important;
+  /* Set by the theme switch so every surface changes at once. */
+  .no-transitions,
+  .no-transitions * {
+    transition: none !important;
+  }
 }
 
 @layer components {

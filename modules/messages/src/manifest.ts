@@ -1,10 +1,22 @@
+import { MessageSquareIcon } from "lucide-react";
 import type { ModuleManifest } from "@school-os/contract";
 
 export const manifest = {
   id: "messages",
   name: "Inbox",
-  roles: ["teacher"],
+  roles: ["teacher", "admin"],
   pages: [{ path: "/inbox", title: "Inbox" }],
+  nav: [
+    {
+      to: "/inbox",
+      labelKey: "nav.messages",
+      icon: MessageSquareIcon,
+      helpSlug: "messages",
+      // Billing staff handle money only (#26).
+      visible: (p) => p.role !== "admin" || p.permissions.some((x) => x !== "billing"),
+      badge: "unread-messages",
+    },
+  ],
   permissions: ["messages.read.own", "messages.send.class"],
   events: { sends: ["message.sent"], receives: [] },
 } as const satisfies ModuleManifest;

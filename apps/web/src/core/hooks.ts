@@ -1,0 +1,50 @@
+// The shell's data hooks: the only shell file that talks to the API (ADR 0002).
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useApi } from "@school-os/contract/react";
+
+/** Who is signed in and their school. Suspends until loaded, so the shell never renders without them. */
+export function useMe() {
+  const api = useApi();
+  return useSuspenseQuery(api.core.me.queryOptions()).data;
+}
+
+/** Development only: the people the View as switch offers. */
+export function useViewers() {
+  const api = useApi();
+  return useQuery(api.core.viewers.queryOptions());
+}
+
+export function useSetLanguage() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setLanguage.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.me.key() }),
+    }),
+  );
+}
+
+const KEY = "view-as";
+
+/** The fake person chosen with View as, or undefined for the default. */
+export function storedViewerId(): string | undefined {
+  try {
+    return localStorage.getItem(KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Development only: sign in as another fake person. */
+export function useSetViewer() {
+  const queryClient = useQueryClient();
+  return (id: string) => {
+    try {
+      localStorage.setItem(KEY, id);
+    } catch {
+      // Not saved; the switch lasts until reload.
+    }
+    // resetQueries, not clear: clear drops the cache without telling mounted screens, so they kept the old person.
+    void queryClient.resetQueries();
+  };
+}

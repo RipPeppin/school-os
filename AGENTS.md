@@ -7,22 +7,25 @@ Status: planning, with a runnable skeleton: one teacher screen ("My classes" and
 Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the same command and `pnpm build`.
 
 - `pnpm dev`: the app on port 5173, on all interfaces.
-- `pnpm check`: oxfmt check, oxlint (type-aware), `tsc`, Vitest. `pnpm fix` formats and applies lint fixes.
+- `pnpm check`: oxfmt check, oxlint (type-aware), `tsc`, Vitest, then `check:ui` (raw colours, token contrast) and `check:rtl` (no physical left/right classes). `pnpm fix` formats and applies lint fixes.
 - `pnpm build`, `pnpm openapi` (writes `packages/contract/openapi.json`, not committed).
 
 ## Layout
 
 See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 
-- `apps/web`: the Vite app. Routes, the shell (theme, text direction, feedback button) and the choice of API client. No feature screens.
+- `apps/web`: the Vite app. Routes, the shell (sidebar built from module manifests, theme, language, View as, help and feedback), translations (`src/locales`) and the choice of API client. No feature screens.
 - `packages/contract`: the oRPC + Zod contract, record types, `ModuleManifest`, and `ApiProvider`/`useApi` (`@school-os/contract/react`).
 - `packages/fake-data`: seeded generated data that implements the contract in-process, plus the contract test.
-- `packages/ui`: shadcn components on Base UI and the theme tokens (`src/styles/globals.css`, the only file with raw colours).
+- `packages/ui`: shadcn components on Base UI, the app shell and the theme tokens (`src/styles/tokens.css`, the only file with raw colours).
 - `modules/<name>`: one package per module, `@school-os/module-<name>`: `manifest.ts`, `hooks.ts` (the only file that calls the API), `pages/`.
 - Import other packages only through their `exports`. Lint blocks oRPC outside the contract and fake data, and API access from module pages.
 - Add components with `pnpm ui:add <name>` (shadcn) or `pnpm ui:add @cnippet/<name>` ([Cnippet](https://ui.cnippet.dev), Base UI). Preview with `--dry-run` first. Don't use `npx shadcn`: the local CLI carries a patch (`patches/@shadcn__registry@0.3.1.patch`) that fixes Windows paths with a dot folder such as `.t3`, which made the stock CLI write files to the home folder. Drop the patch once upstream fixes it.
 
 - **Principles**: before you design or build anything people use, read [What we care about](docs/principles.md) and check hard decisions against it.
+- **Screens and data**: before you add or change a screen, read [Building screens on the fake school](docs/development.md): the people to view as, and how a screen gets its data.
+- **UI**: before any styling, colour, theme, layout or shared-component change, read [the design system](docs/design-system.md). Every string goes through `t()` in English and Arabic ([ADR 0011](docs/adr/0011-translations-with-i18next.md)).
+- **Privacy**: before you show, export or send personal data, or add a role or permission, read [Privacy rules](docs/privacy.md).
 - **Fake data only**: use generated fake data everywhere. Never put real student, parent or staff data in this repo or on development machines.
 - **Research**: one note per question in `docs/research/`, plus a row in its `README.md` index. Notes about the pilot school itself stay in that school's private repo.
 - **Releases**: for version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).

@@ -1,4 +1,4 @@
-import type { CardLabel, Person } from "@school-os/contract";
+import type { CardLabel, LegacyPerson as Person } from "@school-os/contract";
 import type { tint } from "@school-os/ui/lib/tint";
 
 export const LABELS: Record<CardLabel, { name: string; color: keyof typeof tint }> = {

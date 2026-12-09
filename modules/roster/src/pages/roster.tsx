@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-table";
 import { UsersIcon } from "lucide-react";
 import { useMemo } from "react";
-import type { Person } from "@school-os/contract";
+import type { LegacyPerson as Person } from "@school-os/contract";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import {
   DataTable,

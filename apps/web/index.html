@@ -4,13 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
-    <!-- Theme boot: runs before CSS so the first paint has the right theme. Keep COLORS equal to --background. -->
+    <!-- Filled by the theme boot script below. -->
+    <meta name="theme-color" />
+    <title>school-os</title>
+    <!-- Theme boot: runs before first paint so there is no flash. API: window.__theme (see packages/ui/src/hooks/use-theme.ts). -->
     <script>
       (() => {
         const KEY = "theme";
-        const COLORS = { light: "#ffffff", dark: "#0a0a0a" };
+        const COLORS = { light: "#ffffff", dark: "#0a0a0a" }; // design-system-allow: theme-color cannot read CSS variables
         const media = matchMedia("(prefers-color-scheme: dark)");
         const read = () => {
           try {
@@ -25,14 +26,10 @@
           const root = document.documentElement;
           root.classList.toggle("dark", dark);
           root.style.colorScheme = dark ? "dark" : "light";
-          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-            meta.content =
-              pref === "system"
-                ? meta.media.includes("dark")
-                  ? COLORS.dark
-                  : COLORS.light
-                : COLORS[pref];
-          }
+          root.dataset.themePreference = pref;
+          const meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.content = dark ? COLORS.dark : COLORS.light;
+          dispatchEvent(new Event("themechange"));
         };
         const set = (pref) => {
           try {
@@ -45,13 +42,12 @@
             requestAnimationFrame(() => root.classList.remove("no-transitions")),
           );
         };
-        window.__theme = { read, set };
+        window.__theme = { read, set, apply };
         apply();
         media.addEventListener("change", () => read() === "system" && apply());
         addEventListener("storage", (e) => e.key === KEY && apply());
       })();
     </script>
-    <title>school-os</title>
   </head>
   <body>
     <div id="root"></div>
