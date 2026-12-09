@@ -1,9 +1,25 @@
 import { Link } from "@tanstack/react-router";
-import { ClipboardListIcon, MegaphoneIcon, UsersIcon } from "lucide-react";
+import {
+  BookOpenIcon,
+  CalendarCheckIcon,
+  ClipboardCheckIcon,
+  ClipboardListIcon,
+  MegaphoneIcon,
+  UsersIcon,
+} from "lucide-react";
 import { useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Class } from "@school-os/contract";
+import { Badge } from "@school-os/ui/components/badge";
 import { buttonVariants } from "@school-os/ui/components/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@school-os/ui/components/empty";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { cn } from "@school-os/ui/lib/utils";
 import { tint } from "@school-os/ui/lib/tint";
@@ -42,7 +58,17 @@ export function DashboardPage() {
         ) : classes.isError ? (
           <p role="alert">Your classes could not load. Refresh the page to try again.</p>
         ) : classes.data.length === 0 ? (
-          <p className="text-muted-foreground">You don't teach any classes yet.</p>
+          <Empty className="rounded-xl border border-dashed">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <BookOpenIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>No classes yet</EmptyTitle>
+              <EmptyDescription>
+                Classes you teach appear here once the school office adds you to them.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {classes.data.map((c) => (
@@ -131,7 +157,7 @@ function Agenda({ byId }: { byId: Map<string, Class> }) {
 
   return (
     <aside aria-label="To do and coming up" className="flex flex-col gap-8">
-      <AgendaList title="To do" empty="Nothing to grade right now.">
+      <AgendaList title="To do" empty="Nothing to grade right now." EmptyIcon={ClipboardCheckIcon}>
         {agenda.data.todo.map((t) => {
           const cls = byId.get(t.classId);
           const overdue = t.dueAt < now;
@@ -145,17 +171,25 @@ function Agenda({ byId }: { byId: Map<string, Class> }) {
               meta={
                 <>
                   {t.detail} ·{" "}
-                  <span className={cn(overdue && "font-medium text-destructive")}>
-                    {overdue ? "Overdue, was due " : "Due "}
-                    <time dateTime={t.dueAt}>{when.format(new Date(t.dueAt))}</time>
-                  </span>
+                  {overdue && (
+                    <Badge size="sm" variant="error" className="me-1">
+                      Overdue
+                    </Badge>
+                  )}
+                  {overdue ? "was due " : "Due "}
+                  <time dateTime={t.dueAt}>{when.format(new Date(t.dueAt))}</time>
                 </>
               }
             />
           );
         })}
       </AgendaList>
-      <AgendaList title="Coming up" empty="Nothing in the next week." more>
+      <AgendaList
+        title="Coming up"
+        empty="Nothing in the next week."
+        EmptyIcon={CalendarCheckIcon}
+        more
+      >
         {agenda.data.upcoming.map((e) => (
           <AgendaItem
             key={e.id}
@@ -174,11 +208,13 @@ function Agenda({ byId }: { byId: Map<string, Class> }) {
 function AgendaList({
   title,
   empty,
+  EmptyIcon,
   more = false,
   children,
 }: {
   title: string;
   empty: string;
+  EmptyIcon: LucideIcon;
   more?: boolean;
   children: ReactNode[];
 }) {
@@ -196,7 +232,12 @@ function AgendaList({
         )}
       </div>
       {children.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{empty}</p>
+        <Empty className="gap-2 px-2 py-6 md:py-6">
+          <EmptyMedia variant="icon" className="mb-2">
+            <EmptyIcon aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyDescription>{empty}</EmptyDescription>
+        </Empty>
       ) : (
         <ul className="flex flex-col gap-3">{children}</ul>
       )}

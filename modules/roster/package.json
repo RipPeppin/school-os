@@ -8,7 +8,9 @@
   },
   "dependencies": {
     "@school-os/contract": "workspace:*",
-    "@school-os/ui": "workspace:*"
+    "@school-os/ui": "workspace:*",
+    "@tanstack/react-table": "^9.3.1",
+    "lucide-react": "^1.89.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.3"

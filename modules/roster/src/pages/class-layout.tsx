@@ -1,5 +1,13 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@school-os/ui/components/breadcrumb";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { cn } from "@school-os/ui/lib/utils";
 import { tint } from "@school-os/ui/lib/tint";
@@ -12,6 +20,9 @@ const SECTIONS = [
   { to: "/classes/$classId/grades", label: "Grades" },
   { to: "/classes/$classId/people", label: "People" },
 ] as const;
+
+// The chevron points the reading direction.
+const chevron = "rtl:[&>svg]:rotate-180";
 
 /** Breadcrumb and class navigation around every page inside a class. */
 export function ClassLayout({ classId, children }: { classId: string; children: ReactNode }) {
@@ -47,33 +58,44 @@ export function ClassLayout({ classId, children }: { classId: string; children: 
 
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="Breadcrumb">
-        <ol className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-          <li>
-            <Link to="/classes" className="underline-offset-4 hover:underline">
-              Classes
-            </Link>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li>
-            <Link
-              to="/classes/$classId"
-              params={params}
-              className={cn("font-medium underline-offset-4 hover:underline", tint[cls.color].text)}
+      <Breadcrumb aria-label="Breadcrumb">
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink
+              className="underline-offset-4 hover:underline"
+              render={<Link to="/classes" />}
             >
-              {cls.name}
-            </Link>
-          </li>
+              Classes
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator className={chevron} />
+          <BreadcrumbItem>
+            {current.label === "Home" ? (
+              <BreadcrumbPage className={cn("font-medium", tint[cls.color].text)}>
+                {cls.name}
+              </BreadcrumbPage>
+            ) : (
+              <BreadcrumbLink
+                className={cn(
+                  "font-medium underline-offset-4 hover:underline",
+                  tint[cls.color].text,
+                )}
+                render={<Link to="/classes/$classId" params={params} />}
+              >
+                {cls.name}
+              </BreadcrumbLink>
+            )}
+          </BreadcrumbItem>
           {current.label !== "Home" && (
             <>
-              <li aria-hidden="true">/</li>
-              <li aria-current="page" className="text-foreground">
-                {current.label}
-              </li>
+              <BreadcrumbSeparator className={chevron} />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{current.label}</BreadcrumbPage>
+              </BreadcrumbItem>
             </>
           )}
-        </ol>
-      </nav>
+        </BreadcrumbList>
+      </Breadcrumb>
       <div className="flex flex-col gap-6 md:flex-row">
         <nav aria-label={`${cls.name} sections`} className="md:w-44 md:shrink-0">
           {/* Phones: one scrollable row. Wider screens: a column, like the rail. */}
