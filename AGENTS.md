@@ -22,23 +22,21 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - Import other packages only through their `exports`. Lint blocks oRPC outside the contract and fake data, and API access from module pages.
 - `shadcn add` run in `packages/ui` currently writes files to the wrong folder in this repo. Run it with `--dry-run` first and move the files into `packages/ui/src/components` if needed.
 
-- Read [What we care about](docs/principles.md) before you design or build anything people use. Check hard decisions against it.
-- Decisions are recorded as ADRs in `docs/adr/` once made. Domain terms go in `GLOSSARY.md`.
-- Never put real student, parent or staff data in this repo or on development machines. Use generated fake data.
-- Research for school-os lives in `docs/research/`, one note per question, indexed in `docs/research/README.md` (question, finding, which ticket it fed). Add new notes there and add a row to the index. Notes about the pilot school itself (Florida privacy, its tools map) stay in that school's private repo.
-- For version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).
-- Don't commit or push unless the user asks. Sign off every commit with `git commit -s` (DCO, see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Principles**: before you design or build anything people use, read [What we care about](docs/principles.md) and check hard decisions against it.
+- **Fake data only**: use generated fake data everywhere. Never put real student, parent or staff data in this repo or on development machines.
+- **Research**: one note per question in `docs/research/`, plus a row in its `README.md` index. Notes about the pilot school itself stay in that school's private repo.
+- **Releases**: for version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).
+- **Commits**: commit or push only when the user asks. Sign off with `git commit -s` (DCO), write messages as `type: summary`, and keep each pull request to one change. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Keep the code easy to change
+
+- Keep to the seams already decided. Screens reach the server only through the oRPC contract and each module's data hooks ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). Modules reach core and each other only through typed interfaces and events, never through each other's tables ([ADR 0005](docs/adr/0005-small-core-everything-else-a-module.md)). School logic is plain TypeScript, with one adapter for each outside system.
+- Prefer deep modules: a small interface that hides a lot of behaviour. Before you add a module, wrapper or helper, apply the deletion test: would deleting it put the complexity in one place, or only move it? Add it only if it puts it in one place.
+- Test through a module's interface, so a refactor that keeps behaviour keeps its tests green.
+- After a module has changed in three or more pull requests, run `/improve-codebase-architecture` on it and file its findings as issues.
 
 ## Agent skills
 
-### Issue tracker
-
-Issues live in GitHub Issues for `Today20092/school-os` (use the `gh` CLI). See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+- **Domain docs**: before you name a domain concept or work in an area an ADR covers, read `docs/agents/domain.md`.
+- **Issue tracker**: GitHub Issues through the `gh` CLI. Commands, sub-issues, blocking and wayfinder operations are in `docs/agents/issue-tracker.md`.
+- **Triage labels**: when a skill names a triage role, map it to our label with `docs/agents/triage-labels.md`.
