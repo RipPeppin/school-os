@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /** Phone, tablet (the sidebar's md breakpoint), small laptop, desktop. */
@@ -188,10 +188,10 @@ const screens: Record<string, Screen> = {
 function routerPaths(): Set<string> {
   const source = readFileSync(new URL("../src/router.tsx", import.meta.url), "utf8");
   const paths = new Set<string>();
-  for (const [, parent, path = ""] of source.matchAll(
+  for (const [, parentRoute, path = ""] of source.matchAll(
     /getParentRoute: \(\) => (\w+),\s*path: "([^"]+)"/g,
   )) {
-    paths.add(parent === "classRoute" ? `${inClass}${path}` : path);
+    paths.add(parentRoute === "classRoute" ? `${inClass}${path}` : path);
   }
   for (const [, path = ""] of source.matchAll(/classTab\("([^"]+)"/g)) {
     paths.add(path === "/" ? inClass : `${inClass}${path}`);
