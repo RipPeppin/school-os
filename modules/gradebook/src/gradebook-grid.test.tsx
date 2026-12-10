@@ -168,6 +168,9 @@ describe("GradebookGrid", () => {
     if (!a || !b) throw new Error("no final grade inputs");
     expect(a.placeholder).toBe("80");
     expect(b.value).toBe("70");
+    // The calculated average stays in its own cell, which describes the input once it has a number.
+    const average = document.getElementById(a.getAttribute("aria-describedby") ?? "");
+    expect(average?.textContent).toContain("80");
     for (const [input, value] of [
       [a, "93"],
       [b, ""],

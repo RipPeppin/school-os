@@ -1,4 +1,5 @@
 import type { PersonId, QuizAccommodation, SectionId } from "@school-os/contract";
+import { useId } from "react";
 import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -61,6 +62,7 @@ export function Accommodations({
 }) {
   const { t } = useTranslation();
   const roster = useClassRoster(sectionId);
+  const ids = useId();
   const students = roster.data ?? [];
   const nameOf = (id: string) => {
     const s = students.find((x) => x.id === id);
@@ -71,16 +73,18 @@ export function Accommodations({
     onChange(drafts.map((d) => (d.studentId === id ? { ...d, ...change } : d)));
 
   return (
-    <fieldset className="flex flex-col gap-3">
+    <fieldset className="flex flex-col gap-3" aria-describedby={`${ids}-help`}>
       <legend className="font-medium">{t("quizzes.accommodations")}</legend>
-      <p className="text-sm text-muted-foreground">{t("quizzes.accommodationsHelp")}</p>
+      <p id={`${ids}-help`} className="text-sm text-muted-foreground">
+        {t("quizzes.accommodationsHelp")}
+      </p>
       {roster.isError && <ErrorText>{t("quizzes.rosterFailed")}</ErrorText>}
       {drafts.length > 0 && (
         <ul className="flex flex-col gap-3">
           {drafts.map((d) => {
             const name = nameOf(d.studentId);
             const bad = tried && fromDraft(d) === null;
-            const id = `accommodation-${d.studentId}`;
+            const id = `${ids}-${d.studentId}`;
             return (
               <li key={d.studentId} className="flex flex-col gap-2 rounded-lg border p-3">
                 <div className="flex items-center justify-between gap-2">
@@ -106,6 +110,7 @@ export function Accommodations({
                       max={600}
                       value={d.extraMinutes}
                       aria-invalid={bad || undefined}
+                      aria-describedby={bad ? `${id}-error` : undefined}
                       onChange={(e) => update(d.studentId, { extraMinutes: e.target.value })}
                     />
                   </Field>
@@ -119,6 +124,7 @@ export function Accommodations({
                       max={10}
                       value={d.extraAttempts}
                       aria-invalid={bad || undefined}
+                      aria-describedby={bad ? `${id}-error` : undefined}
                       onChange={(e) => update(d.studentId, { extraAttempts: e.target.value })}
                     />
                   </Field>
@@ -134,7 +140,7 @@ export function Accommodations({
                     />
                   </Field>
                 </div>
-                {bad && <FieldError>{t("quizzes.accommodationBad")}</FieldError>}
+                {bad && <FieldError id={`${id}-error`}>{t("quizzes.accommodationBad")}</FieldError>}
               </li>
             );
           })}
@@ -142,7 +148,7 @@ export function Accommodations({
       )}
       {unused.length > 0 && (
         <Field className="max-w-72">
-          <FieldLabel htmlFor="accommodation-add">{t("quizzes.accommodationAdd")}</FieldLabel>
+          <FieldLabel htmlFor={`${ids}-add`}>{t("quizzes.accommodationAdd")}</FieldLabel>
           <Select
             items={unused.map((s) => ({ value: s.id, label: personName(s) }))}
             value={null}
@@ -155,7 +161,7 @@ export function Accommodations({
                 ]);
             }}
           >
-            <SelectTrigger id="accommodation-add">
+            <SelectTrigger id={`${ids}-add`}>
               <SelectValue placeholder={t("quizzes.accommodationPick")} />
             </SelectTrigger>
             <SelectContent>

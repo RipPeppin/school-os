@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   type Category,
   countedScore,
@@ -45,6 +45,7 @@ export function GradebookGrid({
   gradingPeriodId: string;
 }) {
   const { t } = useTranslation();
+  const gridId = useId();
   // Work that is due, newest first. Work not yet due joins the grid on its due date.
   const items = book.lineItems.filter((li) => li.dueAt.slice(0, 10) <= today).reverse();
   const byKey = new Map(book.results.map((r) => [`${r.lineItemId}:${r.studentId}`, r]));
@@ -111,7 +112,7 @@ export function GradebookGrid({
                     resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
                   />
                 </th>
-                <td className="p-3 text-end tabular-nums">
+                <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
                   {average === null ? (
                     <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
                   ) : (
@@ -125,6 +126,7 @@ export function GradebookGrid({
                     gradingPeriodId={gradingPeriodId}
                     saved={book.overrides[student.id]}
                     average={average}
+                    averageId={`${gridId}-average-${student.id}`}
                   />
                 </td>
                 {items.map((item, col) => (
@@ -159,12 +161,15 @@ function FinalGradeCell({
   gradingPeriodId,
   saved: savedPercent,
   average,
+  averageId,
 }: {
   student: Person;
   sectionId: string;
   gradingPeriodId: string;
   saved: number | undefined;
   average: number | null;
+  /** The row's average cell, which stays in view beside this one once a number is typed. */
+  averageId: string;
 }) {
   const { t } = useTranslation();
   const saved = savedPercent === undefined ? "" : String(savedPercent);
@@ -200,6 +205,7 @@ function FinalGradeCell({
       inputMode="decimal"
       aria-label={t("classes.gradebook.finalGradeLabel", { student: personName(student) })}
       value={value}
+      aria-describedby={averageId}
       placeholder={average === null ? "" : String(average)}
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}

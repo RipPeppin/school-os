@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { type ConferenceSlot, errorKind, hasRole, type Person } from "@school-os/contract";
-import { useMemo } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -185,6 +185,32 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
   const fmt = useFormat();
   const me = useMe();
   const { offer, cancel } = useConferenceChange();
+  const ids = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const noneRef = useRef<HTMLParagraphElement>(null);
+  // After a row goes, focus moves to its neighbour's button, or to "no times" when none is left.
+  const gone = useRef<{ id: string; next: string | null } | null>(null);
+  useEffect(() => {
+    const was = gone.current;
+    if (!was || slots.some((s) => s.id === was.id)) return;
+    gone.current = null;
+    const next = was.next
+      ? listRef.current?.querySelector<HTMLElement>(`[data-slot-id="${CSS.escape(was.next)}"]`)
+      : null;
+    (next ?? noneRef.current)?.focus();
+  }, [slots]);
+  const remove = (slotId: string) => {
+    const i = slots.findIndex((s) => s.id === slotId);
+    gone.current = { id: slotId, next: (slots[i + 1] ?? slots[i - 1])?.id ?? null };
+    cancel.mutate(
+      { slotId },
+      {
+        onError: () => {
+          gone.current = null;
+        },
+      },
+    );
+  };
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -220,9 +246,9 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
           <FieldGroup>
             <div className="grid grid-cols-2 gap-3">
               <Field>
-                <FieldLabel htmlFor="conf-date">{t("conferences.offer.date")}</FieldLabel>
+                <FieldLabel htmlFor={`${ids}-date`}>{t("conferences.offer.date")}</FieldLabel>
                 <Input
-                  id="conf-date"
+                  id={`${ids}-date`}
                   name="date"
                   type="date"
                   required
@@ -231,13 +257,13 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="conf-time">{t("conferences.offer.time")}</FieldLabel>
-                <Input id="conf-time" name="time" type="time" required defaultValue="15:00" />
+                <FieldLabel htmlFor={`${ids}-time`}>{t("conferences.offer.time")}</FieldLabel>
+                <Input id={`${ids}-time`} name="time" type="time" required defaultValue="15:00" />
               </Field>
               <Field>
-                <FieldLabel htmlFor="conf-minutes">{t("conferences.offer.minutes")}</FieldLabel>
+                <FieldLabel htmlFor={`${ids}-minutes`}>{t("conferences.offer.minutes")}</FieldLabel>
                 <Input
-                  id="conf-minutes"
+                  id={`${ids}-minutes`}
                   name="minutes"
                   type="number"
                   inputMode="numeric"
@@ -249,9 +275,9 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="conf-count">{t("conferences.offer.count")}</FieldLabel>
+                <FieldLabel htmlFor={`${ids}-count`}>{t("conferences.offer.count")}</FieldLabel>
                 <Input
-                  id="conf-count"
+                  id={`${ids}-count`}
                   name="count"
                   type="number"
                   inputMode="numeric"
@@ -273,37 +299,50 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
       </PageSection>
       <PageSection title={t("conferences.yours.title")}>
         {cancel.isError && <ErrorText>{t("conferences.failed")}</ErrorText>}
-        {!slots.length ? (
-          <p className="text-muted-foreground">{t("conferences.yours.none")}</p>
-        ) : (
-          [...byDay(slots)].map(([date, list]) => (
-            <div key={date} className="mb-4">
-              <h3 className="mb-2 font-medium">{list[0] && fmt.day(list[0])}</h3>
-              <ul className="divide-y rounded-xl border bg-card">
-                {list.map((s) => (
-                  <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2">
-                    <span>
-                      <span className="tabular-nums">{fmt.time(s)}</span>{" "}
-                      <span className={s.booking ? "" : "text-muted-foreground"}>
-                        <bdi>{s.booking?.studentName ?? t("conferences.yours.open")}</bdi>
+        <div ref={listRef}>
+          {!slots.length ? (
+            <p ref={noneRef} tabIndex={-1} className="text-muted-foreground outline-none">
+              {t("conferences.yours.none")}
+            </p>
+          ) : (
+            [...byDay(slots)].map(([date, list]) => (
+              <div key={date} className="mb-4">
+                <h3 className="mb-2 font-medium">{list[0] && fmt.day(list[0])}</h3>
+                <ul className="divide-y rounded-xl border bg-card">
+                  {list.map((s) => (
+                    <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2">
+                      <span>
+                        <span className="tabular-nums">{fmt.time(s)}</span>{" "}
+                        <span className={s.booking ? "" : "text-muted-foreground"}>
+                          <bdi>{s.booking?.studentName ?? t("conferences.yours.open")}</bdi>
+                        </span>
                       </span>
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={cancel.isPending}
-                      onClick={() => cancel.mutate({ slotId: s.id })}
-                    >
-                      {s.booking
-                        ? t("conferences.yours.cancelBooked")
-                        : t("conferences.yours.remove")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))
-        )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        data-slot-id={s.id}
+                        disabled={cancel.isPending}
+                        aria-label={
+                          s.booking
+                            ? t("conferences.yours.cancelBookedAt", {
+                                time: fmt.time(s),
+                                student: s.booking.studentName,
+                              })
+                            : t("conferences.yours.removeAt", { time: fmt.time(s) })
+                        }
+                        onClick={() => remove(s.id)}
+                      >
+                        {s.booking
+                          ? t("conferences.yours.cancelBooked")
+                          : t("conferences.yours.remove")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </div>
       </PageSection>
     </>
   );
