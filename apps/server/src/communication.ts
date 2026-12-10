@@ -12,11 +12,21 @@ import {
   type FeedEvent,
   hasRole,
   type PersonId,
+  SectionId,
   type ThreadWithPeople,
   toICalendar,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, childrenOf, isAdmin, mustExist, viewer } from "./access.ts";
+import {
+  type Context,
+  can,
+  childrenOf,
+  inForceOn,
+  isAdmin,
+  mustExist,
+  schoolToday,
+  viewer,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -44,7 +54,7 @@ async function stamp(db: SchoolDb) {
     dateStyle: "short",
     timeStyle: "medium",
   })
-    .format()
+    .format(new Date())
     .replace(" ", "T");
 }
 
@@ -61,14 +71,19 @@ async function reach(db: SchoolDb, person: PersonRow, studentId?: PersonId) {
       : hasRole(person, "student")
         ? [person]
         : [];
+  // Only classes the person (or their child) is in today: leaving a class stops its news and feed.
+  const today = await schoolToday(db);
   const members = await db
     .select({ id: t.sectionMember.sectionId })
     .from(t.sectionMember)
     .where(
-      sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
-        t.sectionMember.personId,
-        students.map((s) => s.id),
-      )}`,
+      and(
+        sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
+          t.sectionMember.personId,
+          students.map((s) => s.id),
+        )}`,
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
+      ),
     );
   return {
     students,
@@ -265,27 +280,49 @@ async function eventsFor(
     .map(toEvent);
 }
 
-async function feedTokenOf(db: SchoolDb, personId: PersonId, reset = false) {
+/** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
+async function feedTokenOf(db: SchoolDb, personId: PersonId, sectionId: string, reset: boolean) {
   const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
   if (reset) {
     await db
       .insert(t.calendarFeed)
-      .values({ personId, token })
+      .values({ personId, sectionId, token })
       .onConflictDoUpdate({
-        target: t.calendarFeed.personId,
+        target: [t.calendarFeed.personId, t.calendarFeed.sectionId],
         set: { token, fetchCount: 0, lastUsedAt: null },
       });
     return token;
   }
-  await db.insert(t.calendarFeed).values({ personId, token }).onConflictDoNothing();
-  const [row] = await db.select().from(t.calendarFeed).where(eq(t.calendarFeed.personId, personId));
+  await db.insert(t.calendarFeed).values({ personId, sectionId, token }).onConflictDoNothing();
+  const [row] = await db
+    .select()
+    .from(t.calendarFeed)
+    .where(and(eq(t.calendarFeed.personId, personId), eq(t.calendarFeed.sectionId, sectionId)));
   return mustExist(row).token;
 }
 
-const feedLink = async (context: Context, reset = false) => ({
-  schoolId: context.schoolId,
-  url: `${context.origin}/calendar/feed/${await feedTokenOf(context.db, (await viewer(context)).id, reset)}.ics`,
-});
+/** Private feeds are on unless the admin turned them off school-wide or for any of the person's roles. */
+const feedsOnFor = async (db: SchoolDb, person: PersonRow) => {
+  const { feedSettings: f } = await school(db);
+  return f.enabled && !person.roles.some((r) => f.offForRoles.includes(r));
+};
+
+/** A class the person is in today, or NOT_FOUND / FORBIDDEN. */
+async function classOf(db: SchoolDb, person: PersonRow, sectionId: SectionId) {
+  const [section] = await sectionsWhere(db, [sectionId]);
+  if (!section) throw new ORPCError("NOT_FOUND");
+  if (!(await reach(db, person)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
+  return section;
+}
+
+async function feedLink(context: Context, sectionId: SectionId | undefined, reset = false) {
+  const { db } = context;
+  const person = await viewer(context);
+  if (!(await feedsOnFor(db, person))) throw new ORPCError("FORBIDDEN");
+  if (sectionId) await classOf(db, person, sectionId);
+  const token = await feedTokenOf(db, person.id, sectionId ?? "", reset);
+  return { schoolId: context.schoolId, url: `${context.origin}/calendar/feed/${token}.ics` };
+}
 
 const toFeed = (e: CalendarEvent | EventRow, title = e.title): FeedEvent => ({
   id: e.id,
@@ -337,7 +374,7 @@ async function personalFeed(db: SchoolDb, person: PersonRow) {
 }
 
 /** School events an admin marked public. Never class or personal events, so never a student's name. */
-export async function publicFeed(db: SchoolDb) {
+async function publicFeed(db: SchoolDb) {
   const rows = await db
     .select()
     .from(t.calendarEvent)
@@ -360,7 +397,32 @@ export async function feedForToken(db: SchoolDb, token: string) {
     .returning();
   if (!row) return undefined;
   const person = (await peopleById(db, [row.personId])).get(row.personId);
-  return person && personalFeed(db, person);
+  if (!person || !(await feedsOnFor(db, person))) return undefined;
+  if (!row.sectionId) return personalFeed(db, person);
+  // Leaving the class stops its feed.
+  const section = await classOf(db, person, SectionId.parse(row.sectionId)).catch(() => undefined);
+  return section && classFeed(db, section);
+}
+
+/** The public school feed, or undefined until an admin turns it on (#36). */
+export async function publicFeedIfOn(db: SchoolDb) {
+  return (await school(db)).feedSettings.publicFeed ? publicFeed(db) : undefined;
+}
+
+async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classOf>>) {
+  const rows = await db.select().from(t.calendarEvent).orderBy(asc(t.calendarEvent.startsAt));
+  return buildFeed(
+    db,
+    section.courseName,
+    `${section.id}.ics`,
+    rows
+      .filter((e) => e.audience.scope === "section" && e.audience.sectionId === section.id)
+      .map((e) => toFeed(e)),
+  );
+}
+
+async function principal(context: Context) {
+  if (!isAdmin(await viewer(context), "principal")) throw new ORPCError("FORBIDDEN");
 }
 
 export const calendar = {
@@ -400,21 +462,24 @@ export const calendar = {
     const person = await viewer(context);
     if (input.scope === "public") return publicFeed(db);
     if (input.scope === "me") return personalFeed(db, person);
-    const [section] = input.sectionId ? await sectionsWhere(db, [input.sectionId]) : [];
-    if (!section) throw new ORPCError("NOT_FOUND");
-    if (!(await reach(db, person)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
-    const rows = await db.select().from(t.calendarEvent).orderBy(asc(t.calendarEvent.startsAt));
-    return buildFeed(
-      db,
-      section.courseName,
-      `${section.id}.ics`,
-      rows
-        .filter((e) => e.audience.scope === "section" && e.audience.sectionId === section.id)
-        .map((e) => toFeed(e)),
-    );
+    if (!input.sectionId) throw new ORPCError("NOT_FOUND");
+    return classFeed(db, await classOf(db, person, input.sectionId));
   }),
-  feedLink: os.calendar.feedLink.handler(({ context }) => feedLink(context)),
-  resetFeed: os.calendar.resetFeed.handler(({ context }) => feedLink(context, true)),
+  feedLink: os.calendar.feedLink.handler(({ context, input }) =>
+    feedLink(context, input?.sectionId),
+  ),
+  resetFeed: os.calendar.resetFeed.handler(({ context, input }) =>
+    feedLink(context, input?.sectionId, true),
+  ),
+  feedSettings: os.calendar.feedSettings.handler(async ({ context }) => {
+    await principal(context);
+    return (await school(context.db)).feedSettings;
+  }),
+  setFeedSettings: os.calendar.setFeedSettings.handler(async ({ context, input }) => {
+    await principal(context);
+    await context.db.update(t.school).set({ feedSettings: input });
+    return input;
+  }),
 };
 
 // ---- Messages

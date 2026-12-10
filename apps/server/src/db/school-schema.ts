@@ -15,6 +15,7 @@ import {
   type WorkAttachment,
   type Audience,
   type CalendarEvent,
+  type FeedSettings,
 } from "@school-os/contract";
 import {
   boolean,
@@ -49,6 +50,11 @@ export const school = pgTable("school", {
     .array()
     .notNull()
     .default(["present", "absent", "tardy", "excused"]),
+  /** Calendar feed switches (#36). The public feed starts off until an admin turns it on. */
+  feedSettings: jsonb("feed_settings")
+    .$type<FeedSettings>()
+    .notNull()
+    .default({ enabled: true, offForRoles: [], publicFeed: false }),
 });
 
 const schoolId = () =>
@@ -494,16 +500,19 @@ export const message = pgTable(
   (t) => [index().on(t.threadId, t.sentAt)],
 );
 
-/** A person's secret calendar feed link; resetting replaces the token (#36). */
-export const calendarFeed = pgTable("calendar_feed", {
-  personId: text("person_id")
-    .$type<PersonId>()
-    .primaryKey()
-    .references(() => person.id),
-  token: text().notNull().unique(),
-  fetchCount: integer("fetch_count").notNull().default(0),
-  lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "string" }),
-});
+/** A person's secret calendar feed links, their own and one per class; resetting replaces the token (#36). */
+export const calendarFeed = pgTable(
+  "calendar_feed",
+  {
+    personId: personId(),
+    /** "" for the person's own feed, otherwise the class's section ID. */
+    sectionId: text("section_id").notNull().default(""),
+    token: text().notNull().unique(),
+    fetchCount: integer("fetch_count").notNull().default(0),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "string" }),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.sectionId] })],
+);
 
 /** Changes sent with an Idempotency-Key (ADR 0003): a resend gets the saved answer, not a second run. */
 export const idempotentRequest = pgTable(

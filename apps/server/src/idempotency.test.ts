@@ -99,6 +99,26 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
     expect(await coverCount()).toBe(before + 2);
   });
 
+  it("answers two resends sent at once with one saved change", async () => {
+    const office = await cookieFor(DEMO.office);
+    const principal = await cookieFor(DEMO.principal);
+    const { body: sections } = await rpc("core/sections", {}, principal);
+    const sectionId = z.array(z.object({ id: z.string() })).parse(sections.json)[0]!.id;
+    const grant = {
+      sectionId,
+      teacherId: DEMO.teacher,
+      startsOn: "2026-12-03",
+      endsOn: "2026-12-03",
+    };
+    // The change and its saved answer commit together, so the second waits for the first's answer.
+    const [a, b] = await Promise.all([
+      rpc("core/grantCover", grant, office, "race-key"),
+      rpc("core/grantCover", grant, office, "race-key"),
+    ]);
+    expect(a.status).toBe(200);
+    expect(b).toEqual(a);
+  });
+
   it("keeps one person's key away from another person", async () => {
     const office = await cookieFor(DEMO.office);
     const teacher = await cookieFor(DEMO.teacher);
