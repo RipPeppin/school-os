@@ -4,7 +4,7 @@
 // cover grants (issue 121) all count here.
 import { ORPCError } from "@orpc/server";
 import { hasRole } from "@school-os/contract";
-import { and, eq, gte, inArray, lte, asc } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, or, type Column } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
@@ -32,8 +32,20 @@ export async function childrenOf(db: SchoolDb, guardianId: string) {
   return rows.map((r) => r.person);
 }
 
-/** IDs of the sections a person is in, as teacher or student. */
-export async function sectionIdsOf(db: SchoolDb, personId: string, kind?: "teacher" | "student") {
+/** A dated row is in force on `day`; a missing start or end date is open (issue 121). */
+export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
+  and(or(isNull(startsOn), lte(startsOn, day)), or(isNull(endsOn), gte(endsOn, day)));
+
+const memberOn = (day: string | undefined) =>
+  day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined;
+
+/** IDs of the sections a person is in, as teacher or student; only those in force on `day` if given. */
+export async function sectionIdsOf(
+  db: SchoolDb,
+  personId: string,
+  kind?: "teacher" | "student",
+  day?: string,
+) {
   const rows = await db
     .select({ id: t.sectionMember.sectionId })
     .from(t.sectionMember)
@@ -41,30 +53,39 @@ export async function sectionIdsOf(db: SchoolDb, personId: string, kind?: "teach
       and(
         eq(t.sectionMember.personId, personId),
         kind ? eq(t.sectionMember.kind, kind) : undefined,
+        memberOn(day),
       ),
     );
   return rows.map((r) => r.id);
 }
 
+/** Staff who are also parents never use staff powers on their own child's record (issue 119). */
+const isOwnChild = async (db: SchoolDb, viewing: PersonRow, studentId: string) =>
+  hasRole(viewing, "parent") && (await childrenOf(db, viewing.id)).some((c) => c.id === studentId);
+
 async function canSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: string) {
-  const ok =
+  // A teacher-parent sees their own child as a parent, never through the teacher rule below.
+  if (
     (hasRole(viewing, "student") && viewing.id === studentId) ||
-    (hasRole(viewing, "parent") &&
-      (await childrenOf(db, viewing.id)).some((c) => c.id === studentId)) ||
-    (hasRole(viewing, "teacher") &&
-      (await db
-        .select({ id: t.sectionMember.sectionId })
-        .from(t.sectionMember)
-        .where(
-          and(
-            eq(t.sectionMember.personId, studentId),
-            inArray(t.sectionMember.sectionId, await sectionIdsOf(db, viewing.id, "teacher")),
-          ),
-        )
-        .limit(1)
-        .then((r) => r.length > 0))) ||
-    isAdmin(viewing, "office");
-  return ok;
+    (await isOwnChild(db, viewing, studentId))
+  )
+    return true;
+  if (isAdmin(viewing, "office")) return true;
+  if (!hasRole(viewing, "teacher")) return false;
+  // A teacher sees students enrolled today in classes they teach today.
+  const today = await schoolToday(db);
+  const rows = await db
+    .select({ id: t.sectionMember.sectionId })
+    .from(t.sectionMember)
+    .where(
+      and(
+        eq(t.sectionMember.personId, studentId),
+        memberOn(today),
+        inArray(t.sectionMember.sectionId, await sectionIdsOf(db, viewing.id, "teacher", today)),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 /** The day the school is on, in its own time zone. */
@@ -85,8 +106,7 @@ export async function coveredSectionIds(db: SchoolDb, teacherId: string, day: st
     .where(
       and(
         eq(t.coverGrant.teacherId, teacherId),
-        lte(t.coverGrant.startsOn, day),
-        gte(t.coverGrant.endsOn, day),
+        inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
       ),
     );
   return rows.map((r) => r.id);
@@ -103,7 +123,7 @@ export const can = {
   /** A class register: its teachers, a substitute covering it today, Principal and Office. */
   readRoster: async (db: SchoolDb, viewing: PersonRow, sectionId: string, today: string) =>
     allow(
-      (await sectionIdsOf(db, viewing.id, "teacher")).includes(sectionId) ||
+      (await sectionIdsOf(db, viewing.id, "teacher", today)).includes(sectionId) ||
         (await coveredSectionIds(db, viewing.id, today)).includes(sectionId) ||
         isAdmin(viewing, "office"),
     ),
@@ -111,4 +131,6 @@ export const can = {
   seeAllSections: (viewing: PersonRow) => isAdmin(viewing, "office"),
   /** Granting substitute cover: Principal and Office. */
   grantCover: (actor: PersonRow) => allow(isAdmin(actor, "office")),
+  /** Staff permissions and their audit log: Principal only. */
+  readPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
 };

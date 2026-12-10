@@ -4,6 +4,11 @@ import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
+import { and, eq } from "drizzle-orm";
+import * as z from "zod";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQL", () => {
@@ -117,7 +122,119 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
         startsOn: "2026-12-01",
         endsOn: "2026-12-01",
       }),
+    "core.permissions": (c) => c.core.permissions(),
+    "core.teachers": (c) => c.core.teachers(),
+    "core.inbox": (c) => c.core.inbox(),
+    "core.savePushSubscription": (c) =>
+      c.core.savePushSubscription({
+        endpoint: "https://push.example/x",
+        keys: { p256dh: "k", auth: "a" },
+      }),
   };
+
+  it("uploads and downloads a file for signed-in people of this school only", async () => {
+    process.env.FILE_STORAGE_DIR = join(tmpdir(), `school-os-files-${run}`);
+    const { cookie } = await signIn(DEMO.teacher);
+    const upload = (host: string, type: string, withCookie = cookie) => {
+      const form = new FormData();
+      form.set("file", new File(["hello"], "note.txt", { type }));
+      return app.fetch(
+        new Request(`http://${host}/files`, {
+          method: "POST",
+          headers: withCookie ? { cookie: withCookie } : {},
+          body: form,
+        }),
+      );
+    };
+    expect((await upload(A_HOST, "text/plain", "")).status).toBe(401);
+    expect((await upload(A_HOST, "text/html")).status).toBe(400);
+    const res = await upload(A_HOST, "text/plain");
+    expect(res.status).toBe(201);
+    const { key } = z.object({ key: z.string() }).parse(await res.json());
+    const get = (host: string, withCookie = cookie) =>
+      app.fetch(new Request(`http://${host}/files/${key}`, { headers: { cookie: withCookie } }));
+    const file = await get(A_HOST);
+    expect([file.status, await file.text()]).toEqual([200, "hello"]);
+    expect((await get(A_HOST, "")).status).toBe(401);
+    // School B has no such file, even for its own principal.
+    expect((await get(B_HOST, (await signIn(B_PRINCIPAL, B_HOST)).cookie)).status).toBe(404);
+    await rm(process.env.FILE_STORAGE_DIR, { recursive: true, force: true });
+  });
+
+  it("lists teachers for cover to the office and Principal only", async () => {
+    const teachers = await (await as(DEMO.office)).core.teachers();
+    expect(teachers.map((p) => p.id)).toContain(DEMO.homeroomTeacher);
+    expect(teachers.every((p) => p.roles.includes("teacher"))).toBe(true);
+    for (const who of [DEMO.teacher, DEMO.billing, DEMO.parent])
+      expect([who, await code((await as(who)).core.teachers())]).toEqual([who, "FORBIDDEN"]);
+  });
+
+  it("offers no View as people in production", async () => {
+    const before = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      expect(await clientOn(A_HOST).core.viewers()).toEqual([]);
+    } finally {
+      process.env.NODE_ENV = before;
+    }
+  });
+
+  it("a teacher stops seeing a student once their enrolment ends", async () => {
+    const t = index.schoolSchema;
+    const teacher = await as(DEMO.teacher);
+    const mine = await teacher.core.sections({});
+    const counts = new Map<string, number>();
+    for (const s of mine) for (const id of s.studentIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const section = mine.find((s) => s.studentIds.some((id) => counts.get(id) === 1))!;
+    const studentId = section.studentIds.find((id) => counts.get(id) === 1)!;
+    expect(await code(teacher.core.sections({ studentId }))).toBe("ok");
+    const { today } = await teacher.core.me();
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    await index
+      .schoolDb(dbUrl("a"))
+      .update(t.sectionMember)
+      .set({ endsOn: d.toISOString().slice(0, 10) })
+      .where(
+        and(eq(t.sectionMember.sectionId, section.id), eq(t.sectionMember.personId, studentId)),
+      );
+    expect(await code(teacher.core.sections({ studentId }))).toBe("FORBIDDEN");
+  });
+
+  it("the audit log: Principal reads cover grants, other staff are refused", async () => {
+    const office = await as(DEMO.office);
+    const [section] = await sectionsOf();
+    await office.core.grantCover(cover(section!.id));
+    const { log } = await (await as(DEMO.principal)).core.permissions();
+    expect(log.some((e) => e.action === "cover.granted" && e.actorId === DEMO.office)).toBe(true);
+    expect(await code(office.core.permissions())).toBe("FORBIDDEN");
+  });
+
+  it("a person reads only their own inbox and saves a push subscription", async () => {
+    const parent = await as(DEMO.parent);
+    await parent.core.savePushSubscription({
+      endpoint: `https://push.example/${run}`,
+      keys: { p256dh: "k", auth: "a" },
+    });
+    const t = index.schoolSchema;
+    const a = index.schoolDb(dbUrl("a"));
+    const subs = await a
+      .select()
+      .from(t.pushSubscription)
+      .where(eq(t.pushSubscription.personId, DEMO.parent));
+    expect(subs.map((s) => s.endpoint)).toContain(`https://push.example/${run}`);
+    await a.insert(t.notice).values({
+      id: `n-${run}`,
+      schoolId: schoolA,
+      recipientId: DEMO.parent,
+      title: "Trip",
+      body: "Bring lunch",
+    });
+    expect((await parent.core.inbox()).map((n) => n.title)).toContain("Trip");
+    expect((await (await as(DEMO.teacher)).core.inbox()).map((n) => n.id)).not.toContain(
+      `n-${run}`,
+    );
+  });
 
   it("refuses every served procedure without a session", async () => {
     const served: string[] = [];
@@ -179,7 +296,6 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     // flag, never the court note.
     const t = index.schoolSchema;
     const db = index.schoolDb(dbUrl("a"));
-    const { eq } = await import("drizzle-orm");
     const [split] = await db
       .select()
       .from(t.guardianship)

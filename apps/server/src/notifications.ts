@@ -6,7 +6,7 @@ import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { createTransport } from "nodemailer";
 import { sendNotification } from "web-push";
 import * as z from "zod";
-import type { SchoolConnection } from "./db/index.ts";
+import type { SchoolConnection, SchoolDb } from "./db/index.ts";
 import {
   notice,
   noticeDelivery,
@@ -36,6 +36,26 @@ export type NewNotice = {
 
 export type Notifications = ReturnType<typeof createNotifications>;
 
+/** A person's notices, newest first. Served as `core.inbox`. */
+export async function inbox(db: SchoolDb, personId: string) {
+  return db
+    .select()
+    .from(notice)
+    .where(eq(notice.recipientId, personId))
+    .orderBy(desc(notice.createdAt));
+}
+
+/** Saves one device's subscription; a device that changes hands moves to its new person. */
+export async function savePushSubscription(db: SchoolDb, personId: string, sub: PushSubscription) {
+  await db
+    .insert(pushSubscription)
+    .values({ endpoint: sub.endpoint, personId, keys: sub.keys })
+    .onConflictDoUpdate({
+      target: pushSubscription.endpoint,
+      set: { personId, keys: sub.keys },
+    });
+}
+
 export function createNotifications(deps: {
   schoolFor: (schoolId: string) => Promise<SchoolConnection>;
   enqueue: (job: DeliveryJob) => Promise<unknown>;
@@ -60,6 +80,8 @@ export function createNotifications(deps: {
           );
         for (const { id } of links) recipients.add(id);
       }
+      // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
+      // notice carries no other guardian's contact details (tested with split-household guardians).
       if (recipients.size === 0) return [];
       const rows = [...recipients].map((recipientId) => ({
         id: crypto.randomUUID(),
@@ -74,27 +96,14 @@ export function createNotifications(deps: {
       return rows.map((r) => r.id);
     },
 
-    async inbox({ db }: SchoolConnection, personId: string) {
-      return db
-        .select()
-        .from(notice)
-        .where(eq(notice.recipientId, personId))
-        .orderBy(desc(notice.createdAt));
-    },
+    inbox: (school: SchoolConnection, personId: string) => inbox(school.db, personId),
 
     async deliveries({ db }: SchoolConnection, noticeId: string) {
       return db.select().from(noticeDelivery).where(eq(noticeDelivery.noticeId, noticeId));
     },
 
-    async savePushSubscription({ db }: SchoolConnection, personId: string, sub: PushSubscription) {
-      await db
-        .insert(pushSubscription)
-        .values({ endpoint: sub.endpoint, personId, keys: sub.keys })
-        .onConflictDoUpdate({
-          target: pushSubscription.endpoint,
-          set: { personId, keys: sub.keys },
-        });
-    },
+    savePushSubscription: (school: SchoolConnection, personId: string, sub: PushSubscription) =>
+      savePushSubscription(school.db, personId, sub),
 
     /** The job handler. A channel already sent is skipped, so a retry never sends twice. */
     async deliver({ schoolId, noticeId }: DeliveryJob) {

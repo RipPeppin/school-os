@@ -50,7 +50,9 @@ Also:
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
 
-Not built yet: emailing the person whose permissions changed, a staff member who is also a parent (a person has one role today), an audit log beyond permission changes, recorded reasons for opening others' threads, health, custody, discipline and billing data.
+A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`security.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). The server's audit log records permission changes, cover grants and host access (#123).
+
+Not built yet: emailing the person whose permissions changed, audit entries for grade and attendance edits, recorded reasons for opening others' threads, health, custody, discipline and billing data.
 
 ## Retention
 
@@ -96,8 +98,9 @@ Every outside service that receives family data is listed on the school's parent
 
 | Processor | Data sent | Used by |
 | --- | --- | --- |
-| SMS provider (to be chosen) | Guardian mobile numbers and the alert text | Emergency alerts (#23) |
-| Email provider (to be chosen) | Names, email addresses, message text | Messages, announcements |
+| SMS: Twilio, when the host sets its keys | Guardian mobile numbers and the alert text | Emergency alerts (#23, #124) |
+| Email: the host's SMTP server (`SMTP_URL`) | Names, email addresses, notice text, one-time sign-in links | Notices, sign-in links, messages, announcements (#124) |
+| Web Push: the browser maker's push service (Google, Apple, Mozilla) for each device a person installs the app on | The notice title and text, and the device's push address | Notices (#124) |
 | Rostering tools via Clever or ClassLink (#35) | Names, usernames, class lists, roles; email and parents only if switched on | OneRoster export |
 | Calendar apps (Google, Apple, Outlook) | Event titles and times, due-date titles with a child's first name | Calendar feed (#36) |
 | AI vendors | None: AI features are off by default | — |

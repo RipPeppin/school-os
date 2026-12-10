@@ -79,6 +79,10 @@ export const Guardianship = SchoolScoped.extend({
   custodyNote: z.string().optional(),
 });
 
+/** Staff see only "ask the office" for a student with a custody note or a pickup limit (docs/privacy.md). */
+export const limitsCustody = (g: { custodyNote?: string | null | undefined; canPickUp: boolean }) =>
+  Boolean(g.custodyNote) || !g.canPickUp;
+
 /** A section of a course: what people call "a class". */
 export const Section = SchoolScoped.extend({
   courseName: z.string(),
@@ -105,6 +109,24 @@ export const Enrolment = SchoolScoped.extend({
   /** Last day in the class; null while still enrolled. */
   endsOn: IsoDate.nullable(),
 });
+
+/** One notice in a person's in-app inbox (issue 124). Email, push and SMS are copies of it. */
+export const Notice = z.object({
+  id: Id,
+  title: z.string(),
+  body: z.string(),
+  emergency: z.boolean(),
+  createdAt: z.iso.datetime({ offset: true }),
+  readAt: z.iso.datetime({ offset: true }).optional(),
+});
+export type Notice = z.infer<typeof Notice>;
+
+/** A browser's Web Push subscription, as `PushManager.subscribe()` returns it (issue 124). */
+export const PushSubscription = z.object({
+  endpoint: z.url(),
+  keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+});
+export type PushSubscription = z.infer<typeof PushSubscription>;
 
 /** A substitute's temporary access to one section: the roster and the register, never the gradebook. */
 export const CoverGrant = SchoolScoped.extend({

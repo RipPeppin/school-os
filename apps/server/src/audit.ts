@@ -9,7 +9,8 @@ type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K>
 export type NewAuditEntry = DistributiveOmit<AuditEntry, "id" | "at">;
 export type AuditViewer = Pick<Person, "id" | "roles" | "permissions">;
 
-export async function record(db: SchoolDb, entry: NewAuditEntry) {
+/** `db` may be a transaction, so the entry commits with the change it records. */
+export async function record(db: Pick<SchoolDb, "insert">, entry: NewAuditEntry) {
   const { schoolId, actorId, subjectId, action, ...details } = entry;
   const full = AuditEntry.parse({
     ...entry,

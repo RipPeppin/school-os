@@ -19,7 +19,9 @@ import {
   CoverGrant,
   Language,
   LineItem,
+  Notice,
   Person,
+  PushSubscription,
   Project,
   ProjectLabel,
   ProjectStage,
@@ -250,6 +252,29 @@ export const contract = {
           .refine((r) => r.startsOn <= r.endsOn, "startsOn must not be after endsOn"),
       )
       .output(CoverGrant),
+    teachers: oc
+      .route({
+        method: "GET",
+        path: "/teachers",
+        summary: "Every teacher, to choose a substitute for cover. Principal and office",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(z.array(Person)),
+    inbox: oc
+      .route({
+        method: "GET",
+        path: "/me/inbox",
+        summary: "The signed-in person's notices, newest first (issue 124)",
+      })
+      .output(z.array(Notice)),
+    savePushSubscription: oc
+      .route({
+        method: "PUT",
+        path: "/me/push-subscription",
+        summary: "Save this device's Web Push subscription for the signed-in person (issue 124)",
+      })
+      .input(PushSubscription)
+      .output(z.object({ ok: z.boolean() })),
   },
   gradebook: {
     studentGrades: oc

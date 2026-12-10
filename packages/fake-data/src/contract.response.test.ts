@@ -51,6 +51,13 @@ const cases: Cases = {
         startsOn: TODAY,
         endsOn: TODAY,
       }),
+    teachers: (as) => as(DEMO.office).core.teachers(),
+    inbox: (as) => as(DEMO.parent).core.inbox(),
+    savePushSubscription: (as) =>
+      as(DEMO.parent).core.savePushSubscription({
+        endpoint: "https://push.example/device",
+        keys: { p256dh: "key", auth: "secret" },
+      }),
   },
   gradebook: {
     studentGrades: (as) => as(DEMO.parent).gradebook.studentGrades({ studentId: DEMO.student612 }),

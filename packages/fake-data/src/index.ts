@@ -1,6 +1,6 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { hasRole } from "@school-os/contract";
+import { hasRole, limitsCustody } from "@school-os/contract";
 import {
   applyMove,
   canAnnounce,
@@ -152,9 +152,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     return db.people.filter((p) => ids.has(p.id));
   };
   /** Students with a custody limit on any guardianship: staff ask the office. */
-  const custodyLimited = new Set(
-    db.guardianships.filter((g) => g.custodyNote || !g.canPickUp).map((g) => g.studentId),
-  );
+  const custodyLimited = new Set(db.guardianships.filter(limitsCustody).map((g) => g.studentId));
   const admin = adminArea(db);
   const isStaff = (p: NewPerson) => hasRole(p, "teacher") || hasRole(p, "admin");
   const isPrincipal = (p: NewPerson) => hasRole(p, "admin") && p.permissions.includes("principal");
@@ -472,6 +470,24 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           endsOn: input.endsOn,
         });
         return grant;
+      }),
+      teachers: os.core.teachers.handler(({ context }) => {
+        admin.officeOrPrincipal(viewer(context));
+        return db.people
+          .filter((p) => hasRole(p, "teacher"))
+          .toSorted(
+            (x, y) =>
+              x.familyName.localeCompare(y.familyName) || x.givenName.localeCompare(y.givenName),
+          );
+      }),
+      // shortcut: the fake school sends no notices and keeps no devices; the server does (issue 124).
+      inbox: os.core.inbox.handler(({ context }) => {
+        viewer(context);
+        return [];
+      }),
+      savePushSubscription: os.core.savePushSubscription.handler(({ context }) => {
+        viewer(context);
+        return { ok: true };
       }),
     },
     gradebook: {

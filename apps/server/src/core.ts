@@ -2,13 +2,14 @@
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
 import { hasRole } from "@school-os/contract";
-import { contract, Person, type Section } from "@school-os/contract";
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   type Context,
   can,
   childrenOf,
   coveredSectionIds,
+  inForceOn,
   schoolToday,
   sectionIdsOf,
   todayIn,
@@ -16,6 +17,7 @@ import {
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import * as audit from "./audit.ts";
+import { inbox, savePushSubscription } from "./notifications.ts";
 
 export type { Context };
 
@@ -81,6 +83,8 @@ export const core = {
   }),
 
   viewers: os.core.viewers.handler(async ({ context: { db } }) => {
+    // View as is a development tool: production never lists people, whatever the seed left behind.
+    if (process.env.NODE_ENV === "production") return [];
     const rows = await db
       .select({ person: t.person })
       .from(t.devViewer)
@@ -108,10 +112,14 @@ export const core = {
     }
     // Billing sees no class lists (docs/privacy.md).
     if (can.seeAllSections(viewing)) return sectionsWhere(db);
+    const today = await schoolToday(db);
     const covered = hasRole(viewing, "teacher")
-      ? await coveredSectionIds(db, viewing.id, await schoolToday(db))
+      ? await coveredSectionIds(db, viewing.id, today)
       : [];
-    return sectionsWhere(db, [...(await sectionIdsOf(db, viewing.id)), ...covered]);
+    return sectionsWhere(db, [
+      ...(await sectionIdsOf(db, viewing.id, undefined, today)),
+      ...covered,
+    ]);
   }),
 
   roster: os.core.roster.handler(async ({ context, input }) => {
@@ -133,19 +141,22 @@ export const core = {
         and(
           eq(t.sectionMember.sectionId, section.id),
           eq(t.sectionMember.kind, "student"),
-          or(isNull(t.sectionMember.startsOn), lte(t.sectionMember.startsOn, today)),
-          or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today)),
+          inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
         ),
       );
     // Staff get only the flag; custody notes stay with the office (docs/privacy.md).
-    const limited = new Set(
-      (
-        await db
-          .select({ id: t.guardianship.studentId })
+    const guardianships = rows.length
+      ? await db
+          .select()
           .from(t.guardianship)
-          .where(or(isNotNull(t.guardianship.custodyNote), eq(t.guardianship.canPickUp, false)))
-      ).map((r) => r.id),
-    );
+          .where(
+            inArray(
+              t.guardianship.studentId,
+              rows.map((r) => r.person.id),
+            ),
+          )
+      : [];
+    const limited = new Set(guardianships.filter(limitsCustody).map((g) => g.studentId));
     return rows
       .map((r) => ({
         ...toPerson(r.person),
@@ -167,17 +178,57 @@ export const core = {
     if (!teacher || !hasRole(teacher, "teacher"))
       throw new ORPCError("BAD_REQUEST", { message: "Cover goes to a teacher." });
     const grant = { id: crypto.randomUUID(), schoolId, ...input, grantedBy: actor.id };
-    // shortcut: grant and audit entry aren't in one transaction; wrap them if record() learns to take a tx.
-    await db.insert(t.coverGrant).values(grant);
-    await audit.record(db, {
-      schoolId,
-      actorId: actor.id,
-      action: "cover.granted",
-      subjectId: teacher.id,
-      sectionId: section.id,
-      startsOn: input.startsOn,
-      endsOn: input.endsOn,
+    await db.transaction(async (tx) => {
+      await tx.insert(t.coverGrant).values(grant);
+      await audit.record(tx, {
+        schoolId,
+        actorId: actor.id,
+        action: "cover.granted",
+        subjectId: teacher.id,
+        sectionId: section.id,
+        startsOn: input.startsOn,
+        endsOn: input.endsOn,
+      });
     });
     return grant;
+  }),
+
+  /** The audit log of permission changes and cover grants. Principal only (docs/privacy.md). */
+  permissions: os.core.permissions.handler(async ({ context }) => {
+    const { db } = context;
+    const actor = await viewer(context);
+    can.readPermissions(actor);
+    const admins = (await db.select().from(t.person).orderBy(asc(t.person.familyName))).filter(
+      (p) => hasRole(p, "admin"),
+    );
+    const log = (await audit.read(db, actor)).filter(
+      (e) => e.action === "permissions.changed" || e.action === "cover.granted",
+    );
+    return { admins: admins.map(toPerson), log };
+  }),
+
+  teachers: os.core.teachers.handler(async ({ context }) => {
+    const actor = await viewer(context);
+    can.grantCover(actor);
+    const rows = await context.db
+      .select()
+      .from(t.person)
+      .orderBy(asc(t.person.familyName), asc(t.person.givenName));
+    return rows.filter((p) => hasRole(p, "teacher")).map(toPerson);
+  }),
+
+  inbox: os.core.inbox.handler(async ({ context }) => {
+    const person = await viewer(context);
+    return (await inbox(context.db, person.id)).map(({ readAt, createdAt, ...n }) => ({
+      ...n,
+      createdAt: new Date(createdAt).toISOString(),
+      ...(readAt && { readAt: new Date(readAt).toISOString() }),
+    }));
+  }),
+
+  savePushSubscription: os.core.savePushSubscription.handler(async ({ context, input }) => {
+    const person = await viewer(context);
+    await savePushSubscription(context.db, person.id, input);
+    return { ok: true };
   }),
 };

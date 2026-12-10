@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
 import { core, type Context } from "./core.ts";
 import { schoolForHost } from "./db/index.ts";
+import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
 export const router = { core };
@@ -18,6 +19,55 @@ app.on(["GET", "POST"], "/auth/*", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);
   if (!school) return c.json({ message: "No school on this host." }, 404);
   return authFor(school).handler(c.req.raw);
+});
+
+// Files (issue 123): signed-in people of the school upload and download through one storage adapter.
+// shortcut: any signed-in person of the school can fetch a file by its unguessable key; check per-record access when a module links files to records.
+let files: FileStorage | undefined;
+const storage = () => (files ??= createStorage());
+
+async function signedIn(req: Request) {
+  const school = await schoolForHost(new URL(req.url).hostname);
+  if (!school) return { error: 404 as const };
+  if (!(await signedInPerson(school, req.headers))) return { error: 401 as const };
+  return { school };
+}
+
+app.post("/files", async (c) => {
+  const { school, error } = await signedIn(c.req.raw);
+  if (!school)
+    return c.json({ message: error === 404 ? "No school on this host." : "Sign in first." }, error);
+  const file = (await c.req.formData()).get("file");
+  if (!(file instanceof File)) return c.json({ message: "Send the file in a `file` field." }, 400);
+  const upload = {
+    name: file.name,
+    type: file.type,
+    body: new Uint8Array(await file.arrayBuffer()),
+  };
+  // Size and type are checked here; storage repeats the check for other callers.
+  if (upload.body.byteLength > MAX_FILE_BYTES || !ALLOWED_TYPES.has(upload.type))
+    return c.json(
+      { message: "That file is too large or of a type the school doesn't accept." },
+      400,
+    );
+  return c.json(await storage().put(school.schoolId, upload), 201);
+});
+
+app.get("/files/:key", async (c) => {
+  const { school, error } = await signedIn(c.req.raw);
+  if (!school)
+    return c.json({ message: error === 404 ? "No school on this host." : "Sign in first." }, error);
+  const file = await storage()
+    .get(school.schoolId, c.req.param("key"))
+    .catch(() => undefined); // An invalid key is just a missing file.
+  if (!file) return c.json({ message: "No such file." }, 404);
+  return new Response(new Blob([new Uint8Array(file.body)]), {
+    headers: {
+      "content-type": file.type,
+      "content-disposition": "attachment",
+      "x-content-type-options": "nosniff",
+    },
+  });
 });
 
 function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandler<Context>) {
