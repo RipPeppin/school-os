@@ -92,42 +92,42 @@ describe("useDraft", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   // A fresh mount, as after a page reload.
-  const mount = (key: string, initial?: string) => {
+  const useFreshDraft = (key: string, initial?: string) => {
     react.slot = undefined;
     return useDraft(key, initial);
   };
 
   it("restores what was typed after a reload, under the owner's key", () => {
-    const [, set] = mount("hand-in:a1");
+    const [, set] = useFreshDraft("hand-in:a1");
     set("My essay");
     expect(storage.map.get("school-os:draft:student-a:hand-in:a1")).toBe("My essay");
-    expect(mount("hand-in:a1")[0]).toBe("My essay");
+    expect(useFreshDraft("hand-in:a1")[0]).toBe("My essay");
   });
 
   it("shows another person nothing of the owner's draft", () => {
-    mount("hand-in:a1")[1]("My essay");
+    useFreshDraft("hand-in:a1")[1]("My essay");
     setDraftOwner("student-b");
-    expect(mount("hand-in:a1")[0]).toBe("");
+    expect(useFreshDraft("hand-in:a1")[0]).toBe("");
   });
 
   it("starts an edit from the saved text when there is no draft", () => {
-    expect(mount("assignment:x:title", "Saved title")[0]).toBe("Saved title");
-    mount("assignment:x:title", "Saved title")[1]("Typed title");
-    expect(mount("assignment:x:title", "Saved title")[0]).toBe("Typed title");
+    expect(useFreshDraft("assignment:x:title", "Saved title")[0]).toBe("Saved title");
+    useFreshDraft("assignment:x:title", "Saved title")[1]("Typed title");
+    expect(useFreshDraft("assignment:x:title", "Saved title")[0]).toBe("Typed title");
   });
 
   it("forget removes the owner's key but keeps the field's text", () => {
-    const [, set] = mount("grade:s1");
+    const [, set] = useFreshDraft("grade:s1");
     set("Good work");
     const [text, , forget] = useDraft("grade:s1");
     forget();
     expect(text).toBe("Good work");
     expect(storage.length).toBe(0);
-    expect(mount("grade:s1")[0]).toBe("");
+    expect(useFreshDraft("grade:s1")[0]).toBe("");
   });
 
   it("never shows one assignment's draft on another", () => {
-    mount("hand-in:a1")[1]("For a1");
+    useFreshDraft("hand-in:a1")[1]("For a1");
     expect(useDraft("hand-in:a2")[0]).toBe("");
     useDraft("hand-in:a2")[1]("For a2");
     expect(useDraft("hand-in:a2")[0]).toBe("For a2");
@@ -136,7 +136,7 @@ describe("useDraft", () => {
 
   it("keeps typing in memory when storage throws", () => {
     vi.stubGlobal("localStorage", broken());
-    const [, set, forget] = mount("message:t1");
+    const [, set, forget] = useFreshDraft("message:t1");
     expect(() => set("Hello")).not.toThrow();
     expect(useDraft("message:t1")[0]).toBe("Hello");
     expect(() => forget()).not.toThrow();
