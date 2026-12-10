@@ -510,6 +510,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "gradebook.studentGrades": (f) =>
       as(DEMO.parent).gradebook.studentGrades({ studentId: f.notTaught.student }),
     "gradebook.section": (f) => as(DEMO.teacher).gradebook.section({ sectionId: f.notTaught.id }),
+    "gradebook.setFinalGrade": (f) =>
+      as(DEMO.teacher).gradebook.setFinalGrade({
+        sectionId: f.notTaught.id,
+        studentId: f.notTaught.student,
+        percent: 1,
+      }),
     "gradebook.setResult": (f) =>
       as(DEMO.teacher).gradebook.setResult({
         lineItemId: f.notTaught.assignment,
@@ -611,6 +617,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "attendance.register": "read",
     "gradebook.studentGrades": "read",
     "gradebook.section": "read",
+    "gradebook.setFinalGrade": "grade.overridden",
     "gradebook.setResult": "grade.changed",
     "gradebook.trend": "read",
     "gradebook.glance": "read",
