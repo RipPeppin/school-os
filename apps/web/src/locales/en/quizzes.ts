@@ -128,4 +128,12 @@ export const quizzes = {
   rosterFailed: "The class list didn't load. Reload the page to add a student.",
   dueOwn: "Your due date: {{when}}.",
   dueStudent: "This student's due date: {{when}}.",
+  statsTitle: "Statistics",
+  statsFailed: "The quiz statistics didn't load. Reload the page.",
+  statsStudents_one: "{{count}} student handed in. Each student's latest attempt counts.",
+  statsStudents_other: "{{count}} students handed in. Each student's latest attempt counts.",
+  statsRight: "{{right}} of {{of}} got it right",
+  statsWrong_one: "Wrong answer given most: “{{answer}}” ({{count}} student)",
+  statsWrong_other: "Wrong answer given most: “{{answer}}” ({{count}} students)",
+  statsEssay: "{{marked}} marked, {{unmarked}} not marked yet",
 };

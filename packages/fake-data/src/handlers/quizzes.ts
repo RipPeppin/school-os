@@ -13,6 +13,7 @@ import {
   quizFor,
   type QuizQuestion,
   quizPoints,
+  quizStats,
   shownQuestions,
 } from "@school-os/contract";
 import { type FakeContext, type Helpers } from "./helpers.ts";
@@ -241,6 +242,12 @@ export function quizzesHandlers(h: Helpers) {
       Object.assign(attempt, markQuiz(attempt.questions, attempt.answers, essays));
       scoreResult(lineItem, quizzes.get(lineItem.id), input.studentId);
       return attemptView(attempt, true, true);
+    }),
+    stats: os.quizzes.stats.handler(({ context, input }) => {
+      const lineItem = quizWork(input.assignmentId);
+      const section = sectionFor(context, lineItem.sectionId);
+      const latest = onRegister(section).flatMap((s) => attemptsOf(lineItem.id, s).slice(-1));
+      return quizStats(quizzes.get(lineItem.id)?.questions ?? [], latest);
     }),
   };
 }
