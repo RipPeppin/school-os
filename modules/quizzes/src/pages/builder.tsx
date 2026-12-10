@@ -7,7 +7,13 @@ import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
@@ -122,10 +128,17 @@ function Builder({ assignmentId, quiz }: { assignmentId: string; quiz: Quiz | nu
     quiz ? quiz.questions.map(fromQuestion) : [blank()],
   );
   const [attempts, setAttempts] = useState(String(quiz?.attempts ?? 1));
+  const [timeLimit, setTimeLimit] = useState(quiz?.timeLimit ? String(quiz.timeLimit) : "");
+  const [shuffle, setShuffle] = useState(quiz?.shuffle ?? false);
+  const [oneAtATime, setOneAtATime] = useState(quiz?.oneAtATime ?? false);
+  const [accessCode, setAccessCode] = useState(quiz?.accessCode ?? "");
   const [tried, setTried] = useState(false);
   const questions = drafts.map(toQuestion);
   const attemptCount = Number(attempts);
   const attemptsOk = Number.isInteger(attemptCount) && attemptCount >= 1 && attemptCount <= 10;
+  const minutes = timeLimit.trim() === "" ? null : Number(timeLimit);
+  const timeLimitOk =
+    minutes === null || (Number.isInteger(minutes) && minutes >= 1 && minutes <= 600);
   const ready = questions.filter((q): q is QuizQuestion => q !== null);
 
   const update = (key: string, change: Partial<Draft>) =>
@@ -141,9 +154,18 @@ function Builder({ assignmentId, quiz }: { assignmentId: string; quiz: Quiz | nu
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (ready.length !== drafts.length || !attemptsOk || drafts.length === 0) return;
+    if (ready.length !== drafts.length || !attemptsOk || !timeLimitOk || drafts.length === 0)
+      return;
     save.mutate(
-      { assignmentId, questions: ready, attempts: attemptCount },
+      {
+        assignmentId,
+        questions: ready,
+        attempts: attemptCount,
+        timeLimit: minutes,
+        shuffle,
+        oneAtATime,
+        accessCode: accessCode.trim() || null,
+      },
       { onSuccess: () => toast.add({ title: t("quizzes.saved"), type: "success" }) },
     );
   };
@@ -223,6 +245,51 @@ function Builder({ assignmentId, quiz }: { assignmentId: string; quiz: Quiz | nu
           />
           {tried && !attemptsOk && <FieldError>{t("quizzes.attemptsBad")}</FieldError>}
         </Field>
+        <FieldGroup>
+          <Field data-invalid={tried && !timeLimitOk} className="max-w-60">
+            <FieldLabel htmlFor="quiz-time-limit">{t("quizzes.timeLimit")}</FieldLabel>
+            <Input
+              id="quiz-time-limit"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={600}
+              value={timeLimit}
+              aria-invalid={tried && !timeLimitOk}
+              onChange={(e) => setTimeLimit(e.target.value)}
+            />
+            <FieldDescription>{t("quizzes.timeLimitHelp")}</FieldDescription>
+            {tried && !timeLimitOk && <FieldError>{t("quizzes.timeLimitBad")}</FieldError>}
+          </Field>
+          <Field className="max-w-60">
+            <FieldLabel htmlFor="quiz-access-code">{t("quizzes.accessCode")}</FieldLabel>
+            <Input
+              id="quiz-access-code"
+              autoComplete="off"
+              maxLength={50}
+              value={accessCode}
+              onChange={(e) => setAccessCode(e.target.value)}
+            />
+            <FieldDescription>{t("quizzes.accessCodeHelp")}</FieldDescription>
+          </Field>
+          <Field orientation="horizontal">
+            <Checkbox id="quiz-shuffle" checked={shuffle} onCheckedChange={setShuffle} />
+            <FieldLabel htmlFor="quiz-shuffle" className="font-normal">
+              {t("quizzes.shuffle")}
+            </FieldLabel>
+          </Field>
+          <Field orientation="horizontal">
+            <Checkbox
+              id="quiz-one-at-a-time"
+              checked={oneAtATime}
+              onCheckedChange={setOneAtATime}
+            />
+            <FieldLabel htmlFor="quiz-one-at-a-time" className="font-normal">
+              {t("quizzes.oneAtATime")}
+            </FieldLabel>
+          </Field>
+          <p className="text-sm text-muted-foreground">{t("quizzes.watchNoteTeacher")}</p>
+        </FieldGroup>
         <p className="text-sm text-muted-foreground">{t("quizzes.pointsNote")}</p>
         {save.isError && <ErrorText>{t("quizzes.saveFailed")}</ErrorText>}
         <Button type="submit" className="self-start" disabled={save.isPending}>
