@@ -55,7 +55,7 @@ const cases: Cases = {
     inbox: (as) => as(DEMO.parent).core.inbox(),
     savePushSubscription: (as) =>
       as(DEMO.parent).core.savePushSubscription({
-        endpoint: "https://push.example/device",
+        endpoint: "https://fcm.googleapis.com/fcm/send/device",
         keys: { p256dh: "key", auth: "secret" },
       }),
   },
