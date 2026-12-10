@@ -551,7 +551,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(await b.assignments.todo({ studentId: DEMO.student612 })).toEqual([]);
   });
 
-  it("held scores and other classes' work stay with their teachers (review of #142)", async () => {
+  it("held scores and other classes' work stay with their teachers (review of PR 142)", async () => {
     const sections = await sectionsOf();
     const principal = await as(DEMO.principal);
     const { today } = await principal.core.me();
