@@ -38,3 +38,29 @@ export function isPrivateEndpoint(url: string) {
     );
   return false;
 }
+
+/** Hosts of the browser push services: Chrome, Firefox, Safari and Edge. */
+const pushServiceHosts = [
+  "fcm.googleapis.com",
+  "push.services.mozilla.com",
+  "push.apple.com",
+  "notify.windows.com",
+];
+
+/**
+ * True only for an HTTPS URL on a known browser push service. An allowlist, not a block list,
+ * because a public DNS name can resolve to the server's own network and the server POSTs here.
+ */
+export function isPushServiceEndpoint(url: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  return (
+    parsed.protocol === "https:" &&
+    pushServiceHosts.some((h) => host === h || host.endsWith(`.${h}`))
+  );
+}

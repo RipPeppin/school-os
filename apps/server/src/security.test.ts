@@ -130,7 +130,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.inbox": (c) => c.core.inbox(),
     "core.savePushSubscription": (c) =>
       c.core.savePushSubscription({
-        endpoint: "https://push.example/x",
+        endpoint: "https://fcm.googleapis.com/fcm/send/x",
         keys: { p256dh: "k", auth: "a" },
       }),
   };
@@ -215,7 +215,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   it("a person reads only their own inbox and saves a push subscription", async () => {
     const parent = await as(DEMO.parent);
     await parent.core.savePushSubscription({
-      endpoint: `https://push.example/${run}`,
+      endpoint: `https://fcm.googleapis.com/fcm/send/${run}`,
       keys: { p256dh: "k", auth: "a" },
     });
     const t = index.schoolSchema;
@@ -224,7 +224,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       .select()
       .from(t.pushSubscription)
       .where(eq(t.pushSubscription.personId, DEMO.parent));
-    expect(subs.map((s) => s.endpoint)).toContain(`https://push.example/${run}`);
+    expect(subs.map((s) => s.endpoint)).toContain(`https://fcm.googleapis.com/fcm/send/${run}`);
     await a.insert(t.notice).values({
       id: `n-${run}`,
       schoolId: schoolA,
