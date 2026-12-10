@@ -31,15 +31,20 @@ export function unitsHandlers(h: Helpers) {
     }
     return [item];
   };
+  /** A class whose content this viewer may read: its staff, its students and their parents. */
+  const readerSection = (context: FakeContext, sectionId: string) => {
+    const viewing = viewer(context);
+    const section = db.sections.find((s) => s.id === sectionId);
+    if (!section) throw new ORPCError("NOT_FOUND");
+    const family = [viewing.id, ...childrenOf(viewing.id).map((c) => c.id)];
+    const staff = !family.some((id) => section.studentIds.includes(id));
+    if (staff) sectionFor(context, section.id);
+    return { section, staff };
+  };
   return {
     list: os.units.list.handler(({ context, input }) => {
-      const viewing = viewer(context);
-      const section = db.sections.find((s) => s.id === input.sectionId);
-      if (!section) throw new ORPCError("NOT_FOUND");
-      // Its students and their parents read the class's units; hidden ones are staff-only.
-      const family = [viewing.id, ...childrenOf(viewing.id).map((c) => c.id)];
-      const staff = !family.some((id) => section.studentIds.includes(id));
-      if (staff) sectionFor(context, section.id);
+      // Hidden units are staff-only.
+      const { section, staff } = readerSection(context, input.sectionId);
       return db.units
         .filter((u) => u.sectionId === section.id && (staff || !u.hidden))
         .map((u) => ({ ...u, items: u.items.flatMap(showUnitItem) }));
@@ -82,6 +87,17 @@ export function unitsHandlers(h: Helpers) {
     delete: os.units.delete.handler(({ context, input }) => {
       const unit = openUnit(context, input.id);
       db.units.splice(db.units.indexOf(unit), 1);
+      return { ok: true };
+    }),
+    syllabus: os.units.syllabus.handler(({ context, input }) => {
+      const { section } = readerSection(context, input.sectionId);
+      return { body: db.syllabi.find((s) => s.sectionId === section.id)?.body ?? null };
+    }),
+    saveSyllabus: os.units.saveSyllabus.handler(({ context, input }) => {
+      const section = teacherSection(context, input.sectionId);
+      const existing = db.syllabi.find((s) => s.sectionId === section.id);
+      if (existing) existing.body = input.body;
+      else db.syllabi.push({ sectionId: section.id, body: input.body });
       return { ok: true };
     }),
   };

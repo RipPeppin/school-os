@@ -71,3 +71,29 @@ describe("units", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
+
+// The class syllabus (issue 202): the teacher writes it; the class's students and parents read it.
+describe("syllabus", () => {
+  it("shows the syllabus to the class's teacher, students and parents, and nobody else", async () => {
+    for (const viewer of [DEMO.teacher, "student-demo-10", DEMO.parent]) {
+      const { body } = await as(viewer).units.syllabus({ sectionId: geometry.id });
+      expect(body?.type).toBe("doc");
+    }
+    await expect(
+      as(DEMO.student612).units.syllabus({ sectionId: geometry.id }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("lets only the class's teacher change it", async () => {
+    const body = { type: "doc" as const, content: [{ type: "paragraph" }] };
+    await expect(
+      as("student-demo-10").units.saveSyllabus({ sectionId: geometry.id, body }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // One school whose viewer changes, so the parent reads what the teacher saved.
+    let viewer: string = DEMO.teacher;
+    const school = createFakeClient({ getViewerId: () => viewer });
+    await school.units.saveSyllabus({ sectionId: geometry.id, body });
+    viewer = DEMO.parent;
+    expect(await school.units.syllabus({ sectionId: geometry.id })).toEqual({ body });
+  });
+});
