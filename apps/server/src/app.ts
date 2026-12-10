@@ -3,6 +3,7 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
 import { authFor, signedInPerson } from "./auth.ts";
 import { can } from "./access.ts";
 import { assignments } from "./assignments.ts";
@@ -22,6 +23,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import type { PersonId } from "@school-os/contract";
 import { schoolForHost, schoolSchema, type SchoolDb } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
+import { publicOrigin } from "./origin.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
 export const router = {
@@ -41,6 +43,10 @@ export const setNotifications = (n: Notifications) => {
 };
 
 export const app = new Hono();
+
+// Before every route, so API, sign-in and file responses carry them too. Uploaded files are served
+// as attachments from this origin only, so the cross-origin resource policy stays off for the web app.
+app.use("*", secureHeaders({ crossOriginResourcePolicy: false }));
 
 app.get("/health", (c) => c.text("ok"));
 
@@ -138,7 +144,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
-      origin: new URL(c.req.url).origin,
+      origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && ((notice) => sender.send(school, notice)),
     };
     const key = c.req.header("idempotency-key");

@@ -1,5 +1,5 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonId } from "@school-os/contract";
@@ -256,5 +256,13 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
       reason: "confirmation_required",
       next: expect.any(String),
     });
+  });
+
+  it("backs nothing up on a start with no migrations to apply", async () => {
+    const empty = await mkdtemp(join(tmpdir(), "school-os-upgrade-"));
+    const out = await admin.upgrade({ dir: empty });
+    expect(out.schools).toEqual([]);
+    expect(await readdir(empty)).toEqual([]);
+    await rm(empty, { recursive: true, force: true });
   });
 });
