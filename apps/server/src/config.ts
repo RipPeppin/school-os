@@ -18,6 +18,8 @@ const Env = z.object({
     z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters.").optional(),
   ),
   TRUSTED_ORIGINS: text,
+  // The proxies (CIDR, comma-separated) whose X-Forwarded-For is believed; default: Docker's ranges.
+  TRUSTED_PROXIES: text,
   GOOGLE_CLIENT_ID: text,
   GOOGLE_CLIENT_SECRET: text,
   SMTP_URL: text,

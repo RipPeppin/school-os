@@ -454,12 +454,17 @@ export async function revokeSessions(opts: { school?: string | undefined }) {
     });
   for (const { id } of schools) {
     const { db } = await connect(id);
-    // Calendar feed links read without sign-in, so they go too; people make new ones.
-    await db.delete(schoolSchema.calendarFeed);
-    await logHostAccess(db, id, "revoke-sessions");
+    await db.transaction(async (tx) => {
+      // Calendar feed links read without sign-in, so they go too; people make new ones.
+      await tx.delete(schoolSchema.calendarFeed);
+      // Unused email links (and Google sign-ins in flight) would otherwise mint a fresh session.
+      await tx.delete(schoolSchema.authVerification);
+      await tx.delete(schoolSchema.authSession);
+      await logHostAccess(tx, id, "revoke-sessions");
+    });
   }
   return {
-    message: `Revoked all sessions, keys and calendar feed links in ${schools.length} school(s).`,
+    message: `Revoked all sessions, sign-in links, keys and calendar feed links in ${schools.length} school(s).`,
     schools,
   };
 }
@@ -594,6 +599,51 @@ export async function grantPrincipal(opts: { school: string; person: string; rea
     return row.id;
   });
   return { message: `${opts.person} is now a Principal of ${schoolId}.`, person: { id } };
+}
+
+/**
+ * Locks out a person who left the school, or lets them back in. Their records stay; a disabled
+ * person can't sign in, and their sessions and calendar feed links end now (privacy.md).
+ */
+export async function setPersonDisabled(opts: {
+  school: string;
+  person: string;
+  reason: string;
+  disabled: boolean;
+}) {
+  const { db, schoolId } = await connect(opts.school);
+  const personId = PersonId.parse(opts.person);
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(schoolSchema.person)
+      .set({ disabled: opts.disabled })
+      .where(eq(schoolSchema.person.id, personId))
+      .returning({ id: schoolSchema.person.id });
+    if (!row)
+      throw new AdminError(
+        "unknown_person",
+        `No person ${opts.person} in ${schoolId}.`,
+        "Check the person's ID in the school's people list.",
+      );
+    if (opts.disabled) {
+      const users = tx
+        .select({ id: schoolSchema.authUser.id })
+        .from(schoolSchema.authUser)
+        .where(eq(schoolSchema.authUser.personId, personId));
+      await tx
+        .delete(schoolSchema.authSession)
+        .where(inArray(schoolSchema.authSession.userId, users));
+      await tx
+        .delete(schoolSchema.calendarFeed)
+        .where(eq(schoolSchema.calendarFeed.personId, personId));
+    }
+    const command = opts.disabled ? "disable-person" : "enable-person";
+    await logHostAccess(tx, schoolId, `${command}: ${opts.reason}`);
+  });
+  return {
+    message: `${opts.person} ${opts.disabled ? "is disabled and signed out" : "can sign in again"} in ${schoolId}.`,
+    person: { id: personId, disabled: opts.disabled },
+  };
 }
 
 /** Is everything healthy, and what to do if not (ADR 0008). Read-only: it writes no audit entry. */
@@ -749,6 +799,30 @@ const COMMANDS: Record<
         school: need(v, "school"),
         person: need(v, "person"),
         reason: need(v, "reason"),
+      }),
+  },
+  "admin disable-person": {
+    usage: "--school --person --reason",
+    summary: "Lock out a person who left: no sign-in, sessions end, records stay (logged).",
+    example: 'school-os admin disable-person --school oak --person p-1 --reason "left in June"',
+    run: (v) =>
+      setPersonDisabled({
+        school: need(v, "school"),
+        person: need(v, "person"),
+        reason: need(v, "reason"),
+        disabled: true,
+      }),
+  },
+  "admin enable-person": {
+    usage: "--school --person --reason",
+    summary: "Let a disabled person sign in again (logged).",
+    example: 'school-os admin enable-person --school oak --person p-1 --reason "returned"',
+    run: (v) =>
+      setPersonDisabled({
+        school: need(v, "school"),
+        person: need(v, "person"),
+        reason: need(v, "reason"),
+        disabled: false,
       }),
   },
 };
