@@ -3,20 +3,22 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
+import { authFor, signedInPerson } from "./auth.ts";
 import { core, type Context } from "./core.ts";
 import { schoolForHost } from "./db/index.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
 export const router = { core };
 
-// shortcut: until sign-in exists (issue 109), development trusts the View as person in this header,
-// and production refuses everyone. Remove it when Better Auth lands.
-const DEV_VIEWER_HEADER = "x-viewer-id";
-const trustViewerHeader = process.env.NODE_ENV !== "production";
-
 export const app = new Hono();
 
 app.get("/health", (c) => c.text("ok"));
+
+app.on(["GET", "POST"], "/auth/*", async (c) => {
+  const school = await schoolForHost(new URL(c.req.url).hostname);
+  if (!school) return c.json({ message: "No school on this host." }, 404);
+  return authFor(school).handler(c.req.raw);
+});
 
 function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandler<Context>) {
   app.use(`${prefix}/*`, async (c, next) => {
@@ -24,7 +26,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     if (!school) return c.json({ message: "No school on this host." }, 404);
     const context: Context = {
       ...school,
-      viewerId: trustViewerHeader ? c.req.header(DEV_VIEWER_HEADER) : undefined,
+      viewerId: await signedInPerson(school, c.req.raw.headers),
     };
     const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
     return matched ? c.newResponse(response.body, response) : next();

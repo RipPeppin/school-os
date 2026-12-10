@@ -223,9 +223,22 @@ const targets: [string, As][] = [
 if (url)
   targets.push([
     "http",
-    // shortcut: the viewer goes in x-viewer-id, as in the backend slice; change it to match the server's sign-in (issue 108).
-    (viewerId) =>
-      createORPCClient(new OpenAPILink(contract, { url, headers: { "x-viewer-id": viewerId } })),
+    // Signs in with the server's development picker (issue 109), then sends its session cookie.
+    (viewerId) => {
+      const cookie = fetch(new URL("/auth/dev/sign-in", url), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ personId: viewerId }),
+      }).then((res) =>
+        res.headers
+          .getSetCookie()
+          .map((c) => c.split(";")[0])
+          .join("; "),
+      );
+      return createORPCClient(
+        new OpenAPILink(contract, { url, headers: async () => ({ cookie: await cookie }) }),
+      );
+    },
   ]);
 
 const procedures = Object.entries(contract).flatMap(([group, procs]) =>

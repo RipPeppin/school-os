@@ -4,10 +4,20 @@ import { implement, ORPCError } from "@orpc/server";
 import { hasRole } from "@school-os/contract";
 import { contract, Person, type Section } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import {
+  type Context,
+  can,
+  childrenOf,
+  coveredSectionIds,
+  schoolToday,
+  sectionIdsOf,
+  todayIn,
+  viewer,
+} from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import * as audit from "./audit.ts";
 
-export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
+export type { Context };
 
 const os = implement(contract).$context<Context>();
 
@@ -15,28 +25,6 @@ type PersonRow = typeof t.person.$inferSelect;
 // The contract's optional fields are absent, never null.
 const toPerson = (row: PersonRow) =>
   Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
-
-async function viewer({ db, viewerId }: Context) {
-  if (!viewerId) throw new ORPCError("UNAUTHORIZED");
-  const [row] = await db.select().from(t.person).where(eq(t.person.id, viewerId));
-  if (!row) throw new ORPCError("UNAUTHORIZED");
-  return row;
-}
-
-const isAdmin = (p: PersonRow, ...perms: PersonRow["permissions"]) =>
-  hasRole(p, "admin") &&
-  (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
-
-/** A parent's children through their guardianships, youngest first. */
-async function childrenOf(db: SchoolDb, guardianId: string) {
-  const rows = await db
-    .select({ person: t.person })
-    .from(t.guardianship)
-    .innerJoin(t.person, eq(t.person.id, t.guardianship.studentId))
-    .where(eq(t.guardianship.guardianId, guardianId))
-    .orderBy(asc(t.person.gradeLevel), asc(t.person.givenName));
-  return rows.map((r) => r.person);
-}
 
 /** Sections with their teacher and student IDs, ordered by start time. */
 async function sectionsWhere(db: SchoolDb, ids?: string[]): Promise<Section[]> {
@@ -61,66 +49,6 @@ async function sectionsWhere(db: SchoolDb, ids?: string[]): Promise<Section[]> {
       members.filter((m) => m.sectionId === row.id && m.kind === kind).map((m) => m.personId);
     return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
   });
-}
-
-/** IDs of the sections a person is in, as teacher or student. */
-async function sectionIdsOf(db: SchoolDb, personId: string, kind?: "teacher" | "student") {
-  const rows = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .where(
-      and(
-        eq(t.sectionMember.personId, personId),
-        kind ? eq(t.sectionMember.kind, kind) : undefined,
-      ),
-    );
-  return rows.map((r) => r.id);
-}
-
-/** Can this viewer see this student's classes? Billing can't (#26). */
-async function assertCanSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: string) {
-  const ok =
-    (hasRole(viewing, "student") && viewing.id === studentId) ||
-    (hasRole(viewing, "parent") &&
-      (await childrenOf(db, viewing.id)).some((c) => c.id === studentId)) ||
-    (hasRole(viewing, "teacher") &&
-      (await db
-        .select({ id: t.sectionMember.sectionId })
-        .from(t.sectionMember)
-        .where(
-          and(
-            eq(t.sectionMember.personId, studentId),
-            inArray(t.sectionMember.sectionId, await sectionIdsOf(db, viewing.id, "teacher")),
-          ),
-        )
-        .limit(1)
-        .then((r) => r.length > 0))) ||
-    isAdmin(viewing, "office");
-  if (!ok) throw new ORPCError("FORBIDDEN");
-}
-
-/** The day the school is on, in its own time zone. */
-const todayIn = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone }).format();
-
-async function schoolToday(db: SchoolDb) {
-  const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
-  if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-  return todayIn(school.timeZone);
-}
-
-/** Sections a substitute covers on this day (issue 121). */
-async function coveredSectionIds(db: SchoolDb, teacherId: string, day: string) {
-  const rows = await db
-    .select({ id: t.coverGrant.sectionId })
-    .from(t.coverGrant)
-    .where(
-      and(
-        eq(t.coverGrant.teacherId, teacherId),
-        lte(t.coverGrant.startsOn, day),
-        gte(t.coverGrant.endsOn, day),
-      ),
-    );
-  return rows.map((r) => r.id);
 }
 
 export const core = {
@@ -175,11 +103,11 @@ export const core = {
     const viewing = await viewer(context);
     const { studentId } = input;
     if (studentId) {
-      await assertCanSeeStudent(db, viewing, studentId);
+      await can.seeStudent(db, viewing, studentId);
       return sectionsWhere(db, await sectionIdsOf(db, studentId, "student"));
     }
     // Billing sees no class lists (docs/privacy.md).
-    if (isAdmin(viewing, "office")) return sectionsWhere(db);
+    if (can.seeAllSections(viewing)) return sectionsWhere(db);
     const covered = hasRole(viewing, "teacher")
       ? await coveredSectionIds(db, viewing.id, await schoolToday(db))
       : [];
@@ -195,9 +123,7 @@ export const core = {
       .where(eq(t.section.id, input.sectionId));
     if (!section) throw new ORPCError("NOT_FOUND");
     const today = await schoolToday(db);
-    const teaches = (await sectionIdsOf(db, viewing.id, "teacher")).includes(section.id);
-    const covers = (await coveredSectionIds(db, viewing.id, today)).includes(section.id);
-    if (!teaches && !covers && !isAdmin(viewing, "office")) throw new ORPCError("FORBIDDEN");
+    await can.readRoster(db, viewing, section.id, today);
     // The register: students enrolled today. Past students keep their results elsewhere.
     const rows = await db
       .select({ person: t.person })
@@ -231,7 +157,7 @@ export const core = {
   grantCover: os.core.grantCover.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const actor = await viewer(context);
-    if (!isAdmin(actor, "office")) throw new ORPCError("FORBIDDEN");
+    can.grantCover(actor);
     const [section] = await db
       .select({ id: t.section.id })
       .from(t.section)

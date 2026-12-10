@@ -21,14 +21,52 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
   }, 60_000);
   afterAll(() => closeAll());
 
-  const server = (viewerId?: string, host = "localhost"): ApiClient =>
+  const post = (path: string, body: unknown, cookie?: string) =>
+    app.fetch(
+      new Request(`http://localhost${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(cookie && { cookie }) },
+        body: JSON.stringify(body),
+      }),
+    );
+  const cookieOf = (res: Response) =>
+    res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+  /** Signs in with the development picker, as View as does against a local server. */
+  const signIn = async (personId: string) => {
+    const res = await post("/auth/dev/sign-in", { personId });
+    return { status: res.status, cookie: cookieOf(res) };
+  };
+  const cookies = new Map<string, string>();
+  const clientWith = (headers: Record<string, string>): ApiClient =>
     createORPCClient(
       new RPCLink({
-        url: `http://${host}/rpc`,
-        headers: viewerId ? { "x-viewer-id": viewerId } : {},
+        url: "http://localhost/rpc",
+        headers,
         fetch: (request, init) => Promise.resolve(app.fetch(new Request(request, init))),
       }),
     );
+  const server = (viewerId?: string): ApiClient => {
+    if (!viewerId) return clientWith({});
+    // Signs in lazily, once per person, on the first call.
+    return createORPCClient(
+      new RPCLink({
+        url: "http://localhost/rpc",
+        fetch: async (request, init) => {
+          let cookie = cookies.get(viewerId);
+          if (cookie === undefined) {
+            cookie = (await signIn(viewerId)).cookie;
+            cookies.set(viewerId, cookie);
+          }
+          const req = new Request(request, init);
+          req.headers.set("cookie", cookie);
+          return app.fetch(req);
+        },
+      }),
+    );
+  };
   const fake = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
   // Order of classes and of IDs inside a class isn't part of the contract.
   const byId = (sections: Section[]) =>
@@ -90,11 +128,54 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
     );
     expect(await code(server().core.me())).toBe("UNAUTHORIZED");
     expect(await code(server("someone-else").core.me())).toBe("UNAUTHORIZED");
+    // The old development header is no longer trusted.
+    expect(await code(clientWith({ "x-viewer-id": DEMO.principal }).core.me())).toBe(
+      "UNAUTHORIZED",
+    );
+    // Students and parents read no rosters.
+    for (const who of [DEMO.student612, DEMO.parent])
+      expect(await code(server(who).core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+  });
+
+  it("the development picker signs in only people of this school", async () => {
+    expect((await signIn("someone-else")).status).toBe(404);
+    const { status, cookie } = await signIn(DEMO.teacher);
+    expect(status).toBe(200);
+    const res = await app.fetch(
+      new Request("http://localhost/auth/get-session", { headers: { cookie } }),
+    );
+    expect(await res.json()).toMatchObject({ user: { personId: DEMO.teacher } });
   });
 
   it("serves only the school on the request's host", async () => {
     const res = await app.request("http://other-school.example/rpc/core/me", { method: "POST" });
     expect(res.status).toBe(404);
+  });
+
+  it("signs in a parent by email link, and only people of this school", async () => {
+    const { devOutbox } = await import("./auth.ts");
+    const { person } = await server(DEMO.parent).core.me();
+    const linkFor = async (email: string) => {
+      const res = await post("/auth/sign-in/magic-link", { email });
+      expect(res.status).toBe(200);
+      return devOutbox.findLast((m) => m.email === email)!.url;
+    };
+    const follow = async (url: string) => {
+      const res = await app.fetch(
+        new Request(url.replace(/^https?:\/\/[^/]+/, "http://localhost")),
+      );
+      return cookieOf(res);
+    };
+    const cookie = await follow(await linkFor(person.email!.toUpperCase()));
+    expect((await clientWith({ cookie }).core.me()).person.id).toBe(DEMO.parent);
+    const strangerCookie = await follow(await linkFor("stranger@example.com"));
+    const code = await clientWith({ cookie: strangerCookie })
+      .core.me()
+      .then(
+        () => "ok",
+        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+      );
+    expect(code).toBe("UNAUTHORIZED");
   });
 
   it("saves the viewer's language", async () => {
