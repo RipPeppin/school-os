@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { isPushServiceEndpoint } from "./endpoints.ts";
 
 // The target domain model (the WIP port). Every record carries a school ID (docs/features.md, "Many schools on one install").
 const Id = z.string();
@@ -143,7 +144,10 @@ export type Notice = z.infer<typeof Notice>;
 
 /** A browser's Web Push subscription, as `PushManager.subscribe()` returns it (issue 124). */
 export const PushSubscription = z.object({
-  endpoint: z.url(),
+  // The server POSTs here, so it must be a known browser push service, never an arbitrary host.
+  endpoint: z
+    .url({ protocol: /^https$/ })
+    .refine(isPushServiceEndpoint, "A push endpoint must be on a browser push service."),
   keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
 });
 export type PushSubscription = z.infer<typeof PushSubscription>;
@@ -289,6 +293,9 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("permissions.changed"),
     before: z.array(AdminPermission),
     after: z.array(AdminPermission),
+    /** Set when the change granted a role too, as a host's grant-principal does. */
+    rolesBefore: z.array(Role).optional(),
+    rolesAfter: z.array(Role).optional(),
   }),
   AuditBase.extend({
     action: z.literal("project.moved"),

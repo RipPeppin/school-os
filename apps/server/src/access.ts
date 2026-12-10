@@ -238,6 +238,9 @@ export type Reach = {
 };
 
 /** The students a person acts for: a parent their children, a student themself, staff none. */
+/** Has the admin role (any permission set); add-principal grants it to a person who lacks it. */
+export const isStaffAdmin = (person: Pick<Person, "roles">) => hasRole(person, "admin");
+
 export const studentsOf = async (db: SchoolDb, person: PersonRow) =>
   hasRole(person, "parent")
     ? await childrenOf(db, person.id)

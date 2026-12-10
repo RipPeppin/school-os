@@ -5,6 +5,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
+import { bodyLimit } from "hono/body-limit";
 import { authFor, signedInPerson } from "./auth.ts";
 import { can } from "./access.ts";
 import { assignments } from "./assignments.ts";
@@ -57,6 +58,23 @@ app.use("*", secureHeaders({ crossOriginResourcePolicy: false }));
 
 app.get("/health", (c) => c.text("ok"));
 
+// Refuse oversized bodies before reading them, so one request can't exhaust the process's memory.
+const tooLarge = bodyLimit({
+  maxSize: 1024 * 1024,
+  onError: (c) => c.json({ message: "That request is too large." }, 413),
+});
+app.use("/auth/*", tooLarge);
+app.use("/rpc/*", tooLarge);
+app.use("/api/*", tooLarge);
+app.use(
+  "/files",
+  bodyLimit({
+    // Room for the multipart headers around the largest file storage accepts.
+    maxSize: MAX_FILE_BYTES + 64 * 1024,
+    onError: (c) =>
+      c.json({ message: "That file is too large or of a type the school doesn't accept." }, 413),
+  }),
+);
 // Calendar feeds (#36): calendar apps can't sign in, so the secret token in the link is the key.
 app.get("/calendar/public.ics", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);
@@ -130,9 +148,7 @@ app.get("/files/:key", async (c) => {
     .where(eq(schoolSchema.person.id, personId));
   if (!person || !(await can.readFile(school.db, person, c.req.param("key"))))
     return c.json({ message: "No such file." }, 404);
-  const file = await storage()
-    .get(school.schoolId, c.req.param("key"))
-    .catch(() => undefined); // An invalid key is just a missing file.
+  const file = await storage().get(school.schoolId, c.req.param("key"));
   if (!file) return c.json({ message: "No such file." }, 404);
   return new Response(new Blob([new Uint8Array(file.body)]), {
     headers: {

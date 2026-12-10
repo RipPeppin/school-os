@@ -5,9 +5,10 @@ import { RPCLink } from "@orpc/client/fetch";
 import { IMPORT_COLUMNS, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { desc, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("import on PostgreSQL", () => {
+describePostgres("import on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let schoolDb: import("./db/index.ts").SchoolDb;

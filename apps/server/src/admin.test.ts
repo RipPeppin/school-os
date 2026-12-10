@@ -1,13 +1,14 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonId } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on PostgreSQL", () => {
+describePostgres("admin command line on PostgreSQL", () => {
   let admin: typeof import("./admin.ts");
   let index: typeof import("./db/index.ts");
   let dir: string;
@@ -73,6 +74,31 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     await rm(dir, { recursive: true, force: true });
   }, 60_000);
 
+  it("keeps one person per email address, whatever its case", async () => {
+    const { db } = await admin.connect(b);
+    const t = index.schoolSchema.person;
+    const one = { ...person(`${b}-e1`, b, "Dana"), email: "dana@example.org" };
+    await db.insert(t).values(one);
+    await expect(
+      db.insert(t).values({ ...person(`${b}-e2`, b, "Dana"), email: "Dana@Example.org" }),
+    ).rejects.toMatchObject({ cause: { code: "23505" } });
+    await db.delete(t).where(sql`${t.id} = ${one.id}`);
+  });
+
+  it("keeps serving when Postgres drops an idle connection", async () => {
+    const db = index.controlDb;
+    const [row] = (await db.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows;
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const other = drizzle(index.CONTROL_DATABASE_URL);
+    // Wait for the pool to drop the dead client (not on "error", which would itself be a listener).
+    const removed = new Promise((resolve) => db.$client.once("remove", resolve));
+    await other.execute(sql`select pg_terminate_backend(${row?.pid})`);
+    await other.$client.end();
+    await removed;
+    // Without a pool error listener the drop above is an uncaught error that fails the run.
+    expect((await db.execute(sql`select 1 as ok`)).rows).toEqual([{ ok: 1 }]);
+  });
+
   it("migrates every school and reports each one", async () => {
     const out = await admin.migrate();
     expect(out.schools.map((s) => s.id)).toEqual(expect.arrayContaining([a, b]));
@@ -97,8 +123,9 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
 
   it("backs up stored files with the rows, and restores a lost one", async () => {
     const { createStorage } = await import("./storage.ts");
-    const saved = process.env["FILE_STORAGE_DIR"];
-    process.env["FILE_STORAGE_DIR"] = join(dir, "live-files");
+    const { config } = await import("./config.ts");
+    const saved = config.FILE_STORAGE_DIR;
+    config.FILE_STORAGE_DIR = join(dir, "live-files");
     // Its own backup folder: the other tests back school b up without these files.
     const out = join(dir, "with-files");
     try {
@@ -126,14 +153,75 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
 
       // A backup process that can't see the store (no files volume) refuses instead of
       // deleting every copy.
-      process.env["FILE_STORAGE_DIR"] = join(dir, "not-mounted");
+      config.FILE_STORAGE_DIR = join(dir, "not-mounted");
       await expect(admin.backup({ school: b, dir: out })).rejects.toMatchObject({
         reason: "files_unreachable",
       });
       expect((await copies.list(b)).toSorted()).toEqual([key, other.key].toSorted());
     } finally {
-      process.env["FILE_STORAGE_DIR"] = saved;
+      config.FILE_STORAGE_DIR = saved;
     }
+  });
+
+  it("keeps the school's data when a restore fails partway", async () => {
+    const backup = await admin.backup({ school: b, dir });
+    const file = backup.schools[0]!.file;
+    const content = JSON.parse(await readFile(file, "utf8"));
+    content.tables.person[0].grade_level = "not a number";
+    const broken = join(dir, "broken-backup.json");
+    await writeFile(broken, JSON.stringify(content));
+    await expect(admin.restore({ file: broken, yes: true })).rejects.toMatchObject({
+      reason: "restore_failed",
+    });
+    expect(await names(b)).toEqual(["Amal"]);
+    // A good restore still works afterwards: nothing was left half set aside.
+    await admin.restore({ file, yes: true });
+    expect(await names(b)).toEqual(["Amal"]);
+  });
+
+  it("refuses to restore over data an interrupted restore set aside", async () => {
+    const file = (await admin.backup({ school: b, dir })).schools[0]!.file;
+    const conn = await admin.connect(b);
+    await conn.db.execute("create schema public_before_restore");
+    try {
+      await expect(admin.restore({ file, yes: true })).rejects.toMatchObject({
+        reason: "interrupted_restore",
+      });
+      const left = await conn.db.execute(
+        "select 1 from information_schema.schemata where schema_name = 'public_before_restore'",
+      );
+      expect(left.rows).toHaveLength(1);
+      expect(await names(b)).toEqual(["Amal"]);
+    } finally {
+      await conn.db.execute("drop schema public_before_restore");
+    }
+  });
+
+  it("leaves schools an upgrade never reached alone", async () => {
+    let failed: string | undefined;
+    const upgrading = admin.upgrade({
+      dir,
+      migrateSchool: async (id) => {
+        // Writes that land after the backup, while the upgrade runs.
+        for (const school of [a, b]) {
+          const conn = await admin.connect(school);
+          await conn.db
+            .insert(index.schoolSchema.person)
+            .values(person(`${school}-p9`, school, "Dina"));
+        }
+        failed = id;
+        throw new Error("boom");
+      },
+    });
+    await expect(upgrading).rejects.toMatchObject({ reason: "upgrade_failed" });
+    // The failing school was restored; the upgrade stopped there, so the others kept their writes.
+    const kept = [];
+    for (const id of [a, b]) {
+      kept.push([id, (await names(id)).includes("Dina")]);
+      const conn = await admin.connect(id);
+      await conn.db.delete(index.schoolSchema.person).where(sql`id = ${`${id}-p9`}`);
+    }
+    expect(kept).toEqual([a, b].map((id) => [id, id !== failed]));
   });
 
   it("refuses to restore without --yes", async () => {
@@ -161,14 +249,31 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
   });
 
   it("grants principal access to a locked-out person and logs it", async () => {
-    await admin.grantPrincipal({ school: a, person: `${a}-p1`, reason: "ticket 42" });
     const conn = await admin.connect(a);
+    // A teacher with no admin role: the grant must give the role too, or access.ts ignores it.
+    await conn.db
+      .insert(index.schoolSchema.person)
+      .values({ ...person(`${a}-p4`, a, "Dawud"), roles: ["teacher"] });
+    await admin.grantPrincipal({ school: a, person: `${a}-p4`, reason: "ticket 42" });
     const people = await conn.db.select().from(index.schoolSchema.person);
-    expect(people.find((p) => p.id === `${a}-p1`)!.permissions).toContain("principal");
+    const granted = people.find((p) => p.id === `${a}-p4`)!;
+    const { isPrincipal } = await import("@school-os/contract");
+    expect(isPrincipal(granted)).toBe(true);
+    expect(granted.roles).toEqual(["teacher", "admin"]);
+    await conn.db.delete(index.schoolSchema.person).where(sql`id = ${`${a}-p4`}`);
     const rows = await conn.db.select().from(index.schoolSchema.auditEntry);
     expect(rows.map((r) => r.action)).toEqual(
       expect.arrayContaining(["permissions.changed", "host.accessed"]),
     );
+    const change = rows.find(
+      (r) => r.action === "permissions.changed" && r.subjectId === `${a}-p4`,
+    );
+    expect(change?.details).toMatchObject({
+      before: [],
+      after: ["principal"],
+      rolesBefore: ["teacher"],
+      rolesAfter: ["teacher", "admin"],
+    });
   });
 
   it("adds a school's first Principal once, through the command line", async () => {
@@ -237,8 +342,15 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
   it("exports one school's data to a file and logs it", async () => {
     const { code, out } = await cli("export", "--school", a, "--dir", dir, "--json");
     expect(code).toBe(0);
-    expect(JSON.parse(out).schools).toEqual([expect.objectContaining({ id: a })]);
+    const [school] = JSON.parse(out).schools;
+    expect(school).toEqual(expect.objectContaining({ id: a }));
     expect(await hostEntries(a)).toContain("export");
+    // Sessions, OAuth tokens and push keys aren't the school's data and never leave in an export.
+    const tables = Object.keys(JSON.parse(await readFile(school.file, "utf8")).tables);
+    expect(tables).toContain("person");
+    expect(
+      tables.filter((name) => name.startsWith("auth_") || name === "push_subscription"),
+    ).toEqual([]);
   });
 
   it("runs a command once per idempotency key", async () => {
@@ -252,16 +364,16 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
       `k-${run}`,
       "--json",
     );
-    const again = await cli(
-      ...args,
-      "--database-url",
-      url(id),
-      "--idempotency-key",
-      `k-${run}`,
-      "--json",
-    );
+    // A retry may drop --json; it is still the same command, so it replays instead of adding again.
+    const again = await cli(...args, "--database-url", url(id), "--idempotency-key", `k-${run}`);
     expect([first.code, again.code]).toEqual([0, 0]);
-    expect(again.out).toBe(first.out);
+    // The log keeps a hash of the database URL, never its password.
+    const [stored] = await index.controlDb
+      .select()
+      .from(index.controlSchema.adminRun)
+      .where(sql`${index.controlSchema.adminRun.key} = ${`k-${run}`}`);
+    expect(stored?.command).not.toContain(url(id));
+    expect(stored?.command).toMatch(/--database-url=sha256:/);
     const { inArray } = await import("drizzle-orm");
     await index.controlDb
       .delete(index.controlSchema.school)

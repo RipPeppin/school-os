@@ -4,6 +4,7 @@ import {
   hasRole,
   isOffice,
   isPrincipal,
+  isPrivateEndpoint,
   letterFor,
   limitsCustody,
   periodOn,
@@ -42,7 +43,7 @@ import {
   type Person,
 } from "@school-os/contract";
 import { buildOneRoster } from "@school-os/contract";
-import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
+import { webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
 
 import { type FeedEvent, toICalendar } from "@school-os/contract";

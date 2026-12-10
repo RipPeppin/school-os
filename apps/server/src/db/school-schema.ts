@@ -17,6 +17,7 @@ import {
   type CalendarEvent,
   type FeedSettings,
 } from "@school-os/contract";
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -30,6 +31,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const role = pgEnum("role", Role.enum);
@@ -70,21 +72,27 @@ export const gradingPeriod = pgTable("grading_period", {
   endsOn: date("ends_on", { mode: "string" }).notNull(),
 });
 
-export const person = pgTable("person", {
-  id: text().$type<PersonId>().primaryKey(),
-  schoolId: schoolId(),
-  givenName: text("given_name").notNull(),
-  familyName: text("family_name").notNull(),
-  arabicName: text("arabic_name"),
-  arabicGivenName: text("arabic_given_name"),
-  email: text(),
-  phone: text(),
-  roles: role().array().notNull(),
-  gradeLevel: integer("grade_level"),
-  permissions: adminPermission().array().notNull().default([]),
-  title: text(),
-  language: language(),
-});
+export const person = pgTable(
+  "person",
+  {
+    id: text().$type<PersonId>().primaryKey(),
+    schoolId: schoolId(),
+    givenName: text("given_name").notNull(),
+    familyName: text("family_name").notNull(),
+    arabicName: text("arabic_name"),
+    arabicGivenName: text("arabic_given_name"),
+    email: text(),
+    phone: text(),
+    roles: role().array().notNull(),
+    gradeLevel: integer("grade_level"),
+    permissions: adminPermission().array().notNull().default([]),
+    title: text(),
+    language: language(),
+  },
+  // One person per email address: sign-in finds a person by email, so two rows would make it pick
+  // one at random (an imported parent who is also staff, say).
+  (t) => [uniqueIndex("person_email_unique").on(sql`lower(${t.email})`)],
+);
 
 export const family = pgTable("family", {
   id: text().primaryKey(),

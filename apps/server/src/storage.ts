@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { config, type Config } from "./config.ts";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -18,7 +19,7 @@ export type Upload = StoredFile & { name: string };
 export interface FileStorage {
   /** Validates and stores a file, and returns the key to fetch it with. */
   put(schoolId: string, file: Upload): Promise<{ key: string }>;
-  /** The file, or undefined if this school has no file with this key. */
+  /** The file, or undefined if this school has no file with this key (or the key is invalid). */
   get(schoolId: string, key: string): Promise<StoredFile | undefined>;
   /** Every key this school has, for backup manifests. */
   list(schoolId: string): Promise<string[]>;
@@ -40,10 +41,10 @@ export const ALLOWED_TYPES = new Set([
 ]);
 
 const SAFE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+const isKey = (schoolId: string, key: string) =>
+  SAFE.test(schoolId) && SAFE.test(key) && !key.includes("..");
 function path(schoolId: string, key: string) {
-  if (!SAFE.test(schoolId) || !SAFE.test(key) || key.includes("..")) {
-    throw new Error("Invalid file key");
-  }
+  if (!isKey(schoolId, key)) throw new Error("Invalid file key");
   return `${schoolId}/${key}`;
 }
 
@@ -74,6 +75,7 @@ function diskStorage(root: string): FileStorage {
       return { key };
     },
     async get(schoolId, key) {
+      if (!isKey(schoolId, key)) return undefined;
       const target = join(root, path(schoolId, key));
       try {
         const [body, type] = await Promise.all([
@@ -120,6 +122,7 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
       return { key };
     },
     async get(schoolId, key) {
+      if (!isKey(schoolId, key)) return undefined;
       try {
         const out = await client.send(
           new GetObjectCommand({ Bucket: bucket, Key: path(schoolId, key) }),
@@ -153,15 +156,19 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
 }
 
 /** S3 when S3_BUCKET is set (credentials from the usual AWS_* variables), otherwise local disk. */
-export function createStorage(env: Record<string, string | undefined> = process.env): FileStorage {
-  if (env["S3_BUCKET"]) {
+export function createStorage(
+  env: Partial<
+    Pick<Config, "S3_BUCKET" | "S3_REGION" | "S3_ENDPOINT" | "FILE_STORAGE_DIR">
+  > = config,
+): FileStorage {
+  if (env.S3_BUCKET) {
     return s3Storage(
-      env["S3_BUCKET"],
+      env.S3_BUCKET,
       new S3Client({
-        region: env["S3_REGION"] ?? "auto",
-        ...(env["S3_ENDPOINT"] && { endpoint: env["S3_ENDPOINT"], forcePathStyle: true }),
+        region: env.S3_REGION ?? "auto",
+        ...(env.S3_ENDPOINT && { endpoint: env.S3_ENDPOINT, forcePathStyle: true }),
       }),
     );
   }
-  return diskStorage(env["FILE_STORAGE_DIR"] ?? "files");
+  return diskStorage(env.FILE_STORAGE_DIR ?? "files");
 }
