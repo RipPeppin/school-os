@@ -153,3 +153,18 @@ describe("assignments", () => {
     ).toBe("BAD_REQUEST");
   });
 });
+
+describe("seeded work", () => {
+  it("has what each student turned in, so the grading queue shows it", async () => {
+    const teacher = createFakeClient({ getViewerId: () => DEMO.teacher });
+    const [section] = await teacher.core.sections({});
+    if (!section) throw new Error("The demo teacher has classes.");
+    const { assignments } = await teacher.assignments.list({ sectionId: section.id });
+    for (const { assignment, turnedIn } of assignments) {
+      const { entries } = await teacher.assignments.queue({ assignmentId: assignment.lineItem.id });
+      const handedIn = entries.filter((e) => e.result?.submittedAt);
+      expect(handedIn.every((e) => e.submission?.submittedAt === e.result?.submittedAt)).toBe(true);
+      expect(turnedIn).toBeLessThanOrEqual(entries.length);
+    }
+  });
+});

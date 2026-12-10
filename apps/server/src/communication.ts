@@ -18,19 +18,19 @@ import {
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
+  audienceIncludes,
   type Context,
   can,
-  childrenOf,
-  inForceOn,
-  isAdmin,
   mustExist,
-  schoolToday,
+  reachOf,
+  seesEvent,
   viewer,
 } from "./access.ts";
 import * as audit from "./audit.ts";
-import type { NewNotice } from "./notifications.ts";
+import { addDays, school, schoolNow as stamp } from "./clock.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { noticeText } from "./notice-text.ts";
 
 const os = implement(contract).$context<Context>();
 type PersonRow = typeof t.person.$inferSelect;
@@ -40,65 +40,6 @@ const peopleById = async (db: SchoolDb, ids: PersonId[]) => {
   const rows = ids.length ? await db.select().from(t.person).where(inArray(t.person.id, ids)) : [];
   return new Map(rows.map((r) => [r.id, r]));
 };
-
-async function school(db: SchoolDb) {
-  const [row] = await db.select().from(t.school);
-  if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-  return row;
-}
-
-/** School-local wall time now, "2026-12-09T13:05:00". */
-async function stamp(db: SchoolDb) {
-  const { timeZone } = await school(db);
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone,
-    dateStyle: "short",
-    timeStyle: "medium",
-  })
-    .format(new Date())
-    .replace(" ", "T");
-}
-
-const addDays = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-
-/** Students and sections an announcement or event reaches for this viewer. */
-async function reach(db: SchoolDb, person: PersonRow, studentId?: PersonId) {
-  if (studentId) await can.seeStudent(db, person, studentId);
-  const students = studentId
-    ? [...(await peopleById(db, [studentId])).values()]
-    : hasRole(person, "parent")
-      ? await childrenOf(db, person.id)
-      : hasRole(person, "student")
-        ? [person]
-        : [];
-  // Only classes the person (or their child) is in today: leaving a class stops its news and feed.
-  const today = await schoolToday(db);
-  const members = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .where(
-      and(
-        sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
-          t.sectionMember.personId,
-          students.map((s) => s.id),
-        )}`,
-        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
-      ),
-    );
-  return {
-    students,
-    sectionIds: new Set(members.map((m) => m.id)),
-    // Admins see everything school-wide, unless they ask about one student.
-    everything: hasRole(person, "admin") && !studentId,
-  };
-}
-
-const audienceIncludes = (a: Audience, students: PersonRow[], sectionIds: Set<string>) =>
-  a.scope === "school" ||
-  (a.scope === "grade"
-    ? students.some((s) => s.gradeLevel === a.gradeLevel)
-    : sectionIds.has(a.sectionId));
 
 /** IDs of the students an audience reaches. */
 async function audienceStudents(db: SchoolDb, a: Audience) {
@@ -168,15 +109,11 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
 export const announcements = {
   list: os.announcements.list.handler(async ({ context, input }) => {
     const { db } = context;
-    const { students, sectionIds, everything } = await reach(
-      db,
-      await viewer(context),
-      input.studentId,
-    );
+    const reach = await reachOf(db, await viewer(context), input.studentId);
     const rows = await db.select().from(t.announcement).orderBy(desc(t.announcement.publishedAt));
     return cards(
       db,
-      rows.filter((a) => everything || audienceIncludes(a.audience, students, sectionIds)),
+      rows.filter((a) => reach.everything || audienceIncludes(a.audience, reach)),
     );
   }),
   reach: os.announcements.reach.handler(async ({ context, input }) => {
@@ -255,8 +192,7 @@ async function eventsFor(
   to: string,
   studentId?: PersonId,
 ) {
-  const { students, sectionIds, everything } = await reach(db, person, studentId);
-  const isStaff = hasRole(person, "teacher") || hasRole(person, "admin");
+  const reach = await reachOf(db, person, studentId);
   const rows = await db
     .select()
     .from(t.calendarEvent)
@@ -267,18 +203,7 @@ async function eventsFor(
       ),
     )
     .orderBy(asc(t.calendarEvent.startsAt));
-  return rows
-    .filter((e) =>
-      e.ownerId !== null
-        ? e.ownerId === person.id && !studentId
-        : // Project due dates are staff work (#31).
-          e.kind === "project"
-          ? isStaff && !studentId
-          : // The office sees school and grade events, not every class test.
-            (everything && e.audience.scope !== "section") ||
-            audienceIncludes(e.audience, students, sectionIds),
-    )
-    .map(toEvent);
+  return rows.filter((e) => seesEvent(person, e, reach, studentId)).map(toEvent);
 }
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
@@ -312,7 +237,7 @@ const feedsOnFor = async (db: SchoolDb, person: PersonRow) => {
 async function classOf(db: SchoolDb, person: PersonRow, sectionId: SectionId) {
   const [section] = await sectionsWhere(db, [sectionId]);
   if (!section) throw new ORPCError("NOT_FOUND");
-  if (!(await reach(db, person)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
+  if (!(await reachOf(db, person)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
   return section;
 }
 
@@ -352,7 +277,7 @@ async function buildFeed(db: SchoolDb, name: string, filename: string, events: F
 /** Everything the person sees, a year ahead; a parent's class dates name the child. No grades, no notes. */
 async function personalFeed(db: SchoolDb, person: PersonRow) {
   const today = (await stamp(db)).slice(0, 10);
-  const { students, sectionIds } = await reach(db, person);
+  const { students, sectionIds } = await reachOf(db, person);
   const sections = await sectionsWhere(db, [...sectionIds]);
   const events = (await eventsFor(db, person, addDays(today, -30), addDays(today, 365))).flatMap(
     (e) => {
@@ -422,16 +347,12 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
   );
 }
 
-async function principal(context: Context) {
-  if (!isAdmin(await viewer(context), "principal")) throw new ORPCError("FORBIDDEN");
-}
-
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
     eventsFor(context.db, await viewer(context), input.from, input.to, input.studentId),
   ),
   sections: os.calendar.sections.handler(async ({ context }) => {
-    const { students, sectionIds } = await reach(context.db, await viewer(context));
+    const { students, sectionIds } = await reachOf(context.db, await viewer(context));
     const sections = await sectionsWhere(context.db, [...sectionIds]);
     return sections.map((s) => ({
       id: s.id,
@@ -473,11 +394,11 @@ export const calendar = {
     feedLink(context, input?.sectionId, true),
   ),
   feedSettings: os.calendar.feedSettings.handler(async ({ context }) => {
-    await principal(context);
+    can.setFeeds(await viewer(context));
     return (await school(context.db)).feedSettings;
   }),
   setFeedSettings: os.calendar.setFeedSettings.handler(async ({ context, input }) => {
-    await principal(context);
+    can.setFeeds(await viewer(context));
     await context.db.update(t.school).set({ feedSettings: input });
     return input;
   }),
@@ -514,7 +435,7 @@ async function threadViews(
       .select()
       .from(t.message)
       .where(inArray(t.message.threadId, ids))
-      .orderBy(asc(t.message.sentAt), sql`length(${t.message.id})`, asc(t.message.id)),
+      .orderBy(asc(t.message.sentAt), asc(t.message.id)),
   ]);
   const people = await peopleById(db, [...new Set(participants.map((p) => p.personId))]);
   const sectionIds = threads.flatMap((th) => th.sectionId ?? []);
@@ -561,30 +482,32 @@ async function ownThread(db: SchoolDb, threadId: string, personId: PersonId) {
   if (!row) throw new ORPCError("NOT_FOUND");
 }
 
+type Writer = Pick<SchoolDb, "insert" | "update" | "select">;
+
+/**
+ * A message id that sorts after earlier ones in its thread (the time in milliseconds, never repeated
+ * by this server) and never collides when two people send at once (random characters).
+ */
+let lastMs = 0;
+function messageId(threadId: string) {
+  lastMs = Math.max(Date.now(), lastMs + 1);
+  return `${threadId}-${lastMs.toString(36).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
 /**
  * Adds a message inside the caller's transaction; it brings the thread back to everyone's inbox.
- * Returns the notice for the others, to send once the transaction commits.
+ * Returns the notice to send once the transaction commits.
  */
 async function addMessage(
-  tx: SchoolDb,
+  tx: Writer,
   threadId: string,
   author: PersonRow,
   body: string,
   sentAt: string,
-): Promise<NewNotice> {
-  // Lock the thread so two replies at once get consecutive message IDs instead of colliding.
-  const [thread] = await tx
-    .select()
-    .from(t.messageThread)
-    .where(eq(t.messageThread.id, threadId))
-    .for("update");
-  const [{ count } = { count: 0 }] = await tx
-    .select({ count: sql<number>`count(*)::int` })
-    .from(t.message)
-    .where(eq(t.message.threadId, threadId));
+) {
   await tx
     .insert(t.message)
-    .values({ id: `${threadId}-m${count}`, threadId, authorId: author.id, body, sentAt });
+    .values({ id: messageId(threadId), threadId, authorId: author.id, body, sentAt });
   await tx
     .update(t.threadParticipant)
     .set({ archived: false })
@@ -595,17 +518,14 @@ async function addMessage(
     .where(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
+  const [thread] = await tx.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
   const others = (
     await tx.select().from(t.threadParticipant).where(eq(t.threadParticipant.threadId, threadId))
   )
     .map((p) => p.personId)
     .filter((id) => id !== author.id);
   // The notice says who wrote, not what: the message stays behind sign-in.
-  return {
-    title: `New message: ${mustExist(thread).subject}`,
-    body: `${author.givenName} ${author.familyName} wrote to you. Sign in to read and reply.`,
-    people: others,
-  };
+  return { ...noticeText.newMessage(mustExist(thread).subject, author), people: others };
 }
 
 /** Families of a student, each with its guardians: one family is one household. */
@@ -638,9 +558,11 @@ async function familiesOf(db: SchoolDb, studentIds: PersonId[]) {
  * Parents and students reply only. Families are reached through their child.
  */
 async function recipients(db: SchoolDb, person: PersonRow) {
-  const all = hasRole(person, "admin") && person.permissions.some((p) => p !== "billing");
-  if (!hasRole(person, "teacher") && !all) return [];
-  const sections = (await sectionsWhere(db)).filter((s) => all || s.teacherIds.includes(person.id));
+  const scope = can.messageClasses(person);
+  if (scope === "none") return [];
+  const sections = (await sectionsWhere(db)).filter(
+    (s) => scope === "all" || s.teacherIds.includes(person.id),
+  );
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
   const families = await familiesOf(db, studentIds);
   const people = await peopleById(db, [...studentIds, ...families.flatMap((f) => f.guardianIds)]);
@@ -689,14 +611,14 @@ export const messaging = {
       throw new ORPCError("FORBIDDEN");
     // One conversation per family, so families never see each other. A child with two homes has two.
     const chosen = new Set(input.studentIds);
-    const families = await familiesOf(db, input.studentIds);
+    const families = (await familiesOf(db, input.studentIds)).filter(
+      (f) => f.guardianIds.length > 0,
+    );
     const sentAt = await stamp(db);
-    const ids: string[] = [];
-    // All families or none, so a failure part-way never leaves some families written to twice on retry.
-    const notices = await db.transaction(async (tx) => {
-      const out: NewNotice[] = [];
+    // Every conversation or none: a failure halfway leaves no family without its thread.
+    const started = await db.transaction(async (tx) => {
+      const out: { id: string; notice: Awaited<ReturnType<typeof addMessage>> }[] = [];
       for (const f of families) {
-        if (f.guardianIds.length === 0) continue;
         const id = `thread-${crypto.randomUUID()}`;
         await tx.insert(t.messageThread).values({
           id,
@@ -712,23 +634,27 @@ export const messaging = {
             position,
           })),
         );
-        out.push(await addMessage(tx, id, me, input.body, sentAt));
-        ids.push(id);
+        out.push({ id, notice: await addMessage(tx, id, me, input.body, sentAt) });
       }
       return out;
     });
-    for (const notice of notices) await context.notify?.(notice);
-    return threadViews(db, ids, me.id);
+    for (const { notice } of started) await context.notify?.(notice);
+    return threadViews(
+      db,
+      started.map((s) => s.id),
+      me.id,
+    );
   }),
   send: os.messaging.send.handler(async ({ context, input }) => {
     const me = await viewer(context);
-    await ownThread(context.db, input.threadId, me.id);
-    const sentAt = await stamp(context.db);
-    const notice = await context.db.transaction((tx) =>
+    const { db } = context;
+    await ownThread(db, input.threadId, me.id);
+    const sentAt = await stamp(db);
+    const notice = await db.transaction((tx) =>
       addMessage(tx, input.threadId, me, input.body, sentAt),
     );
     await context.notify?.(notice);
-    return mustExist((await threadViews(context.db, [input.threadId], me.id))[0]);
+    return mustExist((await threadViews(db, [input.threadId], me.id))[0]);
   }),
   update: os.messaging.update.handler(async ({ context, input }) => {
     const { db } = context;
@@ -760,7 +686,7 @@ export const messaging = {
   oversee: os.messaging.oversee.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const me = await viewer(context);
-    if (!isAdmin(me, "office")) throw new ORPCError("FORBIDDEN");
+    can.overseeThreads(me);
     const [thread] = await db
       .select()
       .from(t.messageThread)
