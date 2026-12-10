@@ -344,6 +344,8 @@ export const can = {
         : ("none" as const),
   /** Opening a thread they are not in, with a recorded reason: Principal and Office (docs/privacy.md). */
   overseeThreads: (viewing: PersonRow) => allow(isAdmin(viewing, "office")),
+  /** Calendar feed switches are the principal's alone (#36). */
+  setFeeds: (viewing: PersonRow) => allow(isAdmin(viewing)),
   /** Staff never mark or correct their own child's record (issue 119). */
   markStudent: async (db: SchoolDb, viewing: PersonRow, studentId: PersonId) =>
     allow(!(await isOwnChild(db, viewing, studentId))),

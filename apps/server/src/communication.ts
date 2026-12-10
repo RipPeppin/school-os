@@ -21,7 +21,6 @@ import {
   audienceIncludes,
   type Context,
   can,
-  isAdmin,
   mustExist,
   reachOf,
   seesEvent,
@@ -348,9 +347,6 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
   );
 }
 
-async function principal(context: Context) {
-  if (!isAdmin(await viewer(context), "principal")) throw new ORPCError("FORBIDDEN");
-}
 
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
@@ -399,11 +395,11 @@ export const calendar = {
     feedLink(context, input?.sectionId, true),
   ),
   feedSettings: os.calendar.feedSettings.handler(async ({ context }) => {
-    await principal(context);
+    can.setFeeds(await viewer(context));
     return (await school(context.db)).feedSettings;
   }),
   setFeedSettings: os.calendar.setFeedSettings.handler(async ({ context, input }) => {
-    await principal(context);
+    can.setFeeds(await viewer(context));
     await context.db.update(t.school).set({ feedSettings: input });
     return input;
   }),
