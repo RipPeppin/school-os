@@ -2,6 +2,7 @@
 // (OpenAPI clients and the contract tests). Each request is served from its school's database.
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
+import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
 import { can } from "./access.ts";
@@ -156,6 +157,10 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
         school.db,
         context.viewerId,
         `${new URL(c.req.url).pathname} ${key}`,
+        // A clone, so the handler can still read the body.
+        createHash("sha256")
+          .update(await c.req.raw.clone().text())
+          .digest("hex"),
         async (tx) => {
           const run = await handler.handle(c.req.raw, { prefix, context: { ...context, db: tx } });
           return run.matched ? run.response : c.json({ message: "No such procedure." }, 404);
@@ -186,6 +191,7 @@ async function once(
   db: SchoolDb,
   personId: PersonId,
   key: string,
+  requestHash: string,
   run: (tx: SchoolDb) => Promise<Response>,
 ) {
   const r = schoolSchema.idempotentRequest;
@@ -195,11 +201,16 @@ async function once(
     return await db.transaction(async (tx) => {
       const claimed = await tx
         .insert(r)
-        .values({ personId, key })
+        .values({ personId, key, requestHash })
         .onConflictDoNothing()
         .returning({ key: r.key });
       if (claimed.length === 0) {
         const [saved] = await tx.select().from(r).where(mine);
+        if (saved?.requestHash != null && saved.requestHash !== requestHash)
+          return Response.json(
+            { message: "This Idempotency-Key was used for a different request." },
+            { status: 422 },
+          );
         if (saved?.status == null)
           return Response.json({ message: "This change is still being saved." }, { status: 409 });
         return new Response(saved.body, {
