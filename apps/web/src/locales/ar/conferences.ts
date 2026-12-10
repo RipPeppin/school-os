@@ -36,5 +36,7 @@ export const conferences = {
     open: "متاح",
     remove: "احذف",
     cancelBooked: "ألغِ اللقاء",
+    removeAt: "احذف موعد {{time}}",
+    cancelBookedAt: "ألغِ اللقاء في {{time}} مع {{student}}",
   },
 };

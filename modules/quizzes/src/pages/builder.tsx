@@ -171,6 +171,7 @@ function Builder({
 }) {
   const { t } = useTranslation();
   const save = useSaveQuiz();
+  const ids = useId();
   // Null while a question is unfinished; a new quiz starts with one empty question.
   const [questions, setQuestions] = useState<(QuizQuestion | null)[]>(
     () => quiz?.questions ?? [null],
@@ -227,59 +228,74 @@ function Builder({
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <QuestionList initial={quiz?.questions ?? []} tried={tried} onChange={setQuestions} />
         <Field data-invalid={tried && !attemptsOk} className="max-w-48">
-          <FieldLabel htmlFor="quiz-attempts">{t("quizzes.attempts")}</FieldLabel>
+          <FieldLabel htmlFor={`${ids}-attempts`}>{t("quizzes.attempts")}</FieldLabel>
           <Input
-            id="quiz-attempts"
+            id={`${ids}-attempts`}
             type="number"
             inputMode="numeric"
             min={1}
             max={10}
             value={attempts}
             aria-invalid={tried && !attemptsOk}
+            aria-describedby={tried && !attemptsOk ? `${ids}-attempts-error` : undefined}
             onChange={(e) => setAttempts(e.target.value)}
           />
-          {tried && !attemptsOk && <FieldError>{t("quizzes.attemptsBad")}</FieldError>}
+          {tried && !attemptsOk && (
+            <FieldError id={`${ids}-attempts-error`}>{t("quizzes.attemptsBad")}</FieldError>
+          )}
         </Field>
         <FieldGroup>
           <Field data-invalid={tried && !timeLimitOk} className="max-w-60">
-            <FieldLabel htmlFor="quiz-time-limit">{t("quizzes.timeLimit")}</FieldLabel>
+            <FieldLabel htmlFor={`${ids}-time-limit`}>{t("quizzes.timeLimit")}</FieldLabel>
             <Input
-              id="quiz-time-limit"
+              id={`${ids}-time-limit`}
               type="number"
               inputMode="numeric"
               min={1}
               max={600}
               value={timeLimit}
               aria-invalid={tried && !timeLimitOk}
+              aria-describedby={
+                tried && !timeLimitOk
+                  ? `${ids}-time-limit-help ${ids}-time-limit-error`
+                  : `${ids}-time-limit-help`
+              }
               onChange={(e) => setTimeLimit(e.target.value)}
             />
-            <FieldDescription>{t("quizzes.timeLimitHelp")}</FieldDescription>
-            {tried && !timeLimitOk && <FieldError>{t("quizzes.timeLimitBad")}</FieldError>}
+            <FieldDescription id={`${ids}-time-limit-help`}>
+              {t("quizzes.timeLimitHelp")}
+            </FieldDescription>
+            {tried && !timeLimitOk && (
+              <FieldError id={`${ids}-time-limit-error`}>{t("quizzes.timeLimitBad")}</FieldError>
+            )}
           </Field>
           <Field className="max-w-60">
-            <FieldLabel htmlFor="quiz-access-code">{t("quizzes.accessCode")}</FieldLabel>
+            <FieldLabel htmlFor={`${ids}-access-code`}>{t("quizzes.accessCode")}</FieldLabel>
             <Input
-              id="quiz-access-code"
+              id={`${ids}-access-code`}
               autoComplete="off"
               maxLength={50}
               value={accessCode}
+              aria-describedby={`${ids}-access-code-help`}
               onChange={(e) => setAccessCode(e.target.value)}
             />
-            <FieldDescription>{t("quizzes.accessCodeHelp")}</FieldDescription>
+            <FieldDescription id={`${ids}-access-code-help`}>
+              {t("quizzes.accessCodeHelp")}
+            </FieldDescription>
           </Field>
           <Field orientation="horizontal">
-            <Checkbox id="quiz-shuffle" checked={shuffle} onCheckedChange={setShuffle} />
-            <FieldLabel htmlFor="quiz-shuffle" className="font-normal">
+            <Checkbox id={`${ids}-shuffle`} checked={shuffle} onCheckedChange={setShuffle} />
+            <FieldLabel htmlFor={`${ids}-shuffle`} className="font-normal">
               {t("quizzes.shuffle")}
             </FieldLabel>
           </Field>
           <Field orientation="horizontal">
             <Checkbox
-              id="quiz-one-at-a-time"
+              id={`${ids}-one-at-a-time`}
               checked={oneAtATime}
               onCheckedChange={setOneAtATime}
             />
-            <FieldLabel htmlFor="quiz-one-at-a-time" className="font-normal">
+            <FieldLabel htmlFor={`${ids}-one-at-a-time`} className="font-normal">
               {t("quizzes.oneAtATime")}
             </FieldLabel>
           </Field>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontalIcon } from "lucide-react";
@@ -39,6 +39,7 @@ export function GradingRulesDialog({
   categories: Category[];
 }) {
   const { t } = useTranslation();
+  const ids = useId();
   const [open, setOpen] = useState(false);
   const save = useSetGradingRules();
 
@@ -85,9 +86,9 @@ export function GradingRulesDialog({
           <FieldGroup>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="rules-late">{t("classes.gradebook.rules.late")}</FieldLabel>
+                <FieldLabel htmlFor={`${ids}-late`}>{t("classes.gradebook.rules.late")}</FieldLabel>
                 <Input
-                  id="rules-late"
+                  id={`${ids}-late`}
                   name="late"
                   type="number"
                   inputMode="decimal"
@@ -95,18 +96,18 @@ export function GradingRulesDialog({
                   max={100}
                   step="any"
                   defaultValue={String(rules.latePercentPerDay)}
-                  aria-describedby="rules-late-help"
+                  aria-describedby={`${ids}-late-help`}
                 />
-                <FieldDescription id="rules-late-help">
+                <FieldDescription id={`${ids}-late-help`}>
                   {t("classes.gradebook.rules.lateHelp")}
                 </FieldDescription>
               </Field>
               <Field>
-                <FieldLabel htmlFor="rules-missing">
+                <FieldLabel htmlFor={`${ids}-missing`}>
                   {t("classes.gradebook.rules.missing")}
                 </FieldLabel>
                 <Input
-                  id="rules-missing"
+                  id={`${ids}-missing`}
                   name="missing"
                   type="number"
                   inputMode="decimal"
@@ -114,9 +115,9 @@ export function GradingRulesDialog({
                   max={100}
                   step="any"
                   defaultValue={String(rules.missingPercent)}
-                  aria-describedby="rules-missing-help"
+                  aria-describedby={`${ids}-missing-help`}
                 />
-                <FieldDescription id="rules-missing-help">
+                <FieldDescription id={`${ids}-missing-help`}>
                   {t("classes.gradebook.rules.missingHelp")}
                 </FieldDescription>
               </Field>
@@ -127,9 +128,9 @@ export function GradingRulesDialog({
               <div className="grid gap-3 sm:grid-cols-3">
                 {categories.map((c) => (
                   <Field key={c.id}>
-                    <FieldLabel htmlFor={`rules-drop-${c.id}`}>{c.name}</FieldLabel>
+                    <FieldLabel htmlFor={`${ids}-drop-${c.id}`}>{c.name}</FieldLabel>
                     <Input
-                      id={`rules-drop-${c.id}`}
+                      id={`${ids}-drop-${c.id}`}
                       name={`drop-${c.id}`}
                       type="number"
                       inputMode="numeric"

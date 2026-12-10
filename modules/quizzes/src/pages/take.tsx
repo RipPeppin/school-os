@@ -280,6 +280,19 @@ function TakeQuiz({
     handIn();
   };
   const visible = oneAtATime ? [shown] : questions.map((_, i) => i);
+  // One at a time, Previous and Next move focus to the question they show, so a screen reader
+  // reads it and focus never stays on a button that just became disabled.
+  const moved = useRef(false);
+  // Each question is its own list item, so this runs when the next one appears.
+  const focusShown = (el: HTMLLIElement | null) => {
+    if (!el || !moved.current) return;
+    moved.current = false;
+    el.focus();
+  };
+  const go = (n: number) => {
+    moved.current = true;
+    setShown(n);
+  };
 
   return (
     <form onSubmit={send} className="flex flex-col gap-4">
@@ -303,7 +316,13 @@ function TakeQuiz({
           const q = questions[i];
           return (
             q && (
-              <li key={i} value={i + 1}>
+              <li
+                key={i}
+                value={i + 1}
+                ref={oneAtATime ? focusShown : undefined}
+                tabIndex={oneAtATime ? -1 : undefined}
+                className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
                 <Question question={q} n={i + 1} answer={answers[i]} onChange={(a) => set(i, a)} />
               </li>
             )
@@ -316,7 +335,7 @@ function TakeQuiz({
             type="button"
             variant="outline"
             disabled={shown === 0}
-            onClick={() => setShown(shown - 1)}
+            onClick={() => go(shown - 1)}
           >
             {t("quizzes.previous")}
           </Button>
@@ -324,17 +343,16 @@ function TakeQuiz({
             type="button"
             variant="outline"
             disabled={shown === questions.length - 1}
-            onClick={() => setShown(shown + 1)}
+            onClick={() => go(shown + 1)}
           >
             {t("quizzes.next")}
           </Button>
         </div>
       )}
-      {blank > 0 && (
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {t("quizzes.blank", { count: blank })}
-        </p>
-      )}
+      {/* Always in the page, so a change of its text is announced. */}
+      <p className="text-sm text-muted-foreground empty:hidden" aria-live="polite">
+        {blank > 0 ? t("quizzes.blank", { count: blank }) : ""}
+      </p>
       {submit.isError && <ErrorText>{t("quizzes.sendFailed")}</ErrorText>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={submit.isPending}>

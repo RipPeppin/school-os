@@ -36,5 +36,7 @@ export const conferences = {
     open: "Open",
     remove: "Remove",
     cancelBooked: "Cancel conference",
+    removeAt: "Remove {{time}}",
+    cancelBookedAt: "Cancel conference at {{time}} with {{student}}",
   },
 };
