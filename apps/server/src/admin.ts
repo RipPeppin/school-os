@@ -23,6 +23,7 @@ import {
   readJournal,
   SCHOOL_MIGRATIONS,
 } from "./db/migrate.ts";
+import { setupSchool, SetupProblems } from "./setup.ts";
 import { createStorage, type FileStorage } from "./storage.ts";
 import * as z from "zod";
 
@@ -380,6 +381,34 @@ export async function addPrincipal(opts: {
   };
 }
 
+/** Applies a setup file (setup.ts). A file with any problem writes nothing and lists every problem. */
+export async function setup(opts: { school: string; file: string }) {
+  const { db, schoolId } = await connect(opts.school);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(opts.file, "utf8"));
+  } catch (e) {
+    throw new AdminError(
+      "bad_file",
+      `Can't read ${opts.file} as JSON: ${String(e)}`,
+      "Check the file.",
+    );
+  }
+  try {
+    const report = await setupSchool(db, schoolId, raw);
+    await logHostAccess(db, schoolId, "setup");
+    return { message: `Set up ${schoolId} from ${opts.file}.`, report };
+  } catch (e) {
+    if (e instanceof SetupProblems)
+      throw new AdminError(
+        "bad_setup",
+        e.message,
+        "Fix the file and run setup again; nothing was saved.",
+      );
+    throw e;
+  }
+}
+
 export async function grantPrincipal(opts: { school: string; person: string; reason: string }) {
   const { db, schoolId } = await connect(opts.school);
   const [row] = await db
@@ -542,6 +571,13 @@ const COMMANDS: Record<
         givenName: need(v, "given-name"),
         familyName: need(v, "family-name"),
       }),
+  },
+  setup: {
+    usage: "--school --file",
+    summary:
+      "Set a school's time zone, grading periods, staff, classes and enrolments from a JSON file.",
+    example: "school-os setup --school oak --file setup.json",
+    run: (v) => setup({ school: need(v, "school"), file: need(v, "file") }),
   },
   "admin grant-principal": {
     usage: "--school --person --reason",

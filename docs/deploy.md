@@ -39,7 +39,15 @@ Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
    docker compose exec app school-os doctor
    ```
 
-5. Open `https://school.example.org`. The Principal signs in with Google or an email link, then imports staff, students and families.
+5. Open `https://school.example.org`. The Principal signs in with Google or an email link, then imports students and families on the **Import** screen (the CSV template is there).
+6. Set the school's year with a setup file: its time zone, grading periods, staff, classes, each class's teachers and grade categories, and who is enrolled. The format is in [the setup file](setup-file.md). Students must already be imported; setup matches them by name and grade.
+
+   ```sh
+   docker compose cp setup.json app:/tmp/setup.json
+   docker compose exec app school-os setup --school oak --file /tmp/setup.json
+   ```
+
+   A file with any problem saves nothing and lists every problem. Running the same file again changes nothing, so fix it and re-run.
 
 Nobody can create their own account. A sign-in works only when its email belongs to a person already in that school.
 
@@ -85,7 +93,8 @@ Add its host name to `SCHOOL_HOSTNAMES` (comma-separated), run `docker compose u
 
 ## Known gaps
 
-- Some screens still answer from the server only once their module moves over (the Phase 2 pilot work). In a production build, a screen whose procedures the server doesn't serve yet shows an error instead of fake data.
+- Emergency alerts, webhooks, discussions and projects aren't on the server yet. In a production build they leave the menu, and their addresses show "Not available yet".
+- Setup only adds. To end an enrolment or remove a teacher from a class, there is no command yet.
 - Backups are daily, not continuous, and stay on the server unless you copy them off.
 - One app container. It serves a school of a few hundred people; it isn't set up to run several copies behind a load balancer.
 - The Arabic interface text is machine-drafted and needs a fluent review before families see it.
