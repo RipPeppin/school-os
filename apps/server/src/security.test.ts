@@ -142,6 +142,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "attendance.register": (c) => c.attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
     "gradebook.studentGrades": (c) => c.gradebook.studentGrades({ studentId: DEMO.student612 }),
     "gradebook.section": (c) => c.gradebook.section({ sectionId: "any" }),
+    "gradebook.setFinalGrade": (c) =>
+      c.gradebook.setFinalGrade({ sectionId: "any", studentId: "any", percent: 1 }),
     "gradebook.setResult": (c) =>
       c.gradebook.setResult({ lineItemId: "any", studentId: "any", score: 1 }),
     "gradebook.trend": (c) => c.gradebook.trend({ studentId: DEMO.student612 }),

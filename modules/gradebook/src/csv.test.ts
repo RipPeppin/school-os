@@ -28,7 +28,7 @@ const person = (id: string, givenName: string) => ({
 });
 
 describe("gradesCsv", () => {
-  it("writes one row per student with scores, flags, percent and letter, quoting every cell", () => {
+  it("writes one row per student with scores, flags, percent and letter, quoting every cell; a final grade replaces the average", () => {
     const csv = gradesCsv(
       {
         lineItems: [item],
@@ -52,13 +52,14 @@ describe("gradesCsv", () => {
           },
         ],
         averages: { a: 90, b: 0, c: null },
+        overrides: { b: 95 },
       },
       (p) => (p === null ? null : p >= 90 ? "A" : "F"),
     );
     expect(csv.split("\r\n")).toEqual([
       '"student_id","family_name","given_name","Quiz ""1"" (10)","percent","letter"',
       '"a","Test","Ann","9","90","A"',
-      '"b","Test","Bo","missing","0","F"',
+      '"b","Test","Bo","missing","95","A"',
       '"c","Test","Cy","","",""',
     ]);
   });

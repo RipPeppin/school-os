@@ -714,6 +714,7 @@ export function generateDataset(seed = 20261209): Dataset {
     events,
     projects: staffProjects,
     auditLog: [],
+    finalGrades: [],
     feedback: [],
     alerts: [],
     webhookEndpoints: [],
@@ -751,6 +752,8 @@ export type Dataset = {
   projects: Project[];
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
+  /** A teacher's final grade for one student, class and grading period (issue 203). */
+  finalGrades: { sectionId: string; studentId: string; gradingPeriodId: string; percent: number }[];
   feedback: Feedback[];
   alerts: Alert[];
   webhookEndpoints: WebhookEndpoint[];

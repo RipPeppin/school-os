@@ -485,6 +485,28 @@ export const result = pgTable(
   ],
 );
 
+/** A teacher's final grade for one student, class and grading period, shown in place of the calculated one (issue 203). */
+export const finalGrade = pgTable(
+  "final_grade",
+  {
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .notNull()
+      .references(() => section.id),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    gradingPeriodId: text("grading_period_id").notNull(),
+    percent: doublePrecision().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sectionId, t.studentId, t.gradingPeriodId] }),
+    check("final_grade_percent_not_negative", sql`${t.percent} >= 0`),
+  ],
+);
+
 /** A student's handed-in work: the latest hand-in replaces the one before. */
 export const submission = pgTable(
   "submission",
