@@ -6,10 +6,8 @@ import { rateLimit } from "./request-guards.ts";
 import { contract } from "@school-os/contract";
 import { desc, eq } from "drizzle-orm";
 import { can, viewer, type Context } from "./access.ts";
-import { config } from "./config.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { log } from "./log.ts";
-import { configuredEmail, type EmailSender } from "./notifications.ts";
+import type { EmailSender } from "./notifications.ts";
 
 const os = implement(contract).$context<Context>();
 
@@ -37,8 +35,9 @@ export async function feedbackList(db: SchoolDb) {
 }
 
 /**
- * Tells the host a note arrived. The email names only the school: the note stays behind
- * `school-os feedback`, which records the host's access in the school's audit log.
+ * Tells the host a note arrived: the `feedback.notify` job, which retries a failed email. The email
+ * names only the school: the note stays behind `school-os feedback`, which records the host's access
+ * in the school's audit log.
  */
 export async function tellHost(
   email: EmailSender | undefined,
@@ -46,16 +45,11 @@ export async function tellHost(
   schoolId: string,
 ) {
   if (!email || !to) return;
-  try {
-    await email({
-      to,
-      subject: `New feedback for school-os (${schoolId})`,
-      text: `Someone at ${schoolId} sent feedback. Read it with: school-os feedback`,
-    });
-  } catch (error) {
-    // shortcut: a failed email is logged, not retried; move to the job queue if notes go missing.
-    log.error("feedback email to host failed", { error });
-  }
+  await email({
+    to,
+    subject: `New feedback for school-os (${schoolId})`,
+    text: `Someone at ${schoolId} sent feedback. Read it with: school-os feedback`,
+  });
 }
 
 /** Feedback notes per hour from one person. */
@@ -74,7 +68,8 @@ export const feedback = {
     await context.db
       .insert(t.feedback)
       .values({ id, schoolId: context.schoolId, personId: person.id, page, note: input.note });
-    await tellHost(configuredEmail, config.HOST_EMAIL, context.schoolId);
+    // Queued, so a slow mail server never holds up the note.
+    await context.tellHost?.();
     return { id };
   }),
   list: os.feedback.list.handler(async ({ context }) => {

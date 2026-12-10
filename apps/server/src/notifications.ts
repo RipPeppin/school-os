@@ -2,8 +2,11 @@
 // gets one notice in their in-app inbox, and a background job copies it by email (the baseline, with a
 // sign-in link), Web Push (when they installed the app) and, for emergencies only, SMS (issue 23).
 // Each recipient gets their own email, so split households never see each other's addresses.
+// Notices are an outbox (issue 213): a notice row is stored first, then its job is queued and the
+// row marked `queued_at`; `recover` queues any row a crash or a queue outage left unmarked.
+import { createHash } from "node:crypto";
 import type { Language, PersonId } from "@school-os/contract";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { createTransport } from "nodemailer";
 import { sendNotification } from "web-push";
 import * as z from "zod";
@@ -18,13 +21,30 @@ import {
 } from "./db/school-schema.ts";
 
 export type EmailSender = (mail: { to: string; subject: string; text: string }) => Promise<void>;
-export type SmsSender = (
-  to: string,
-  text: string,
-) => Promise<{ status: string; id?: string | undefined }>;
+/** What the SMS provider made of a text. Only a transient failure is tried again. */
+export type SmsOutcome =
+  | { kind: "accepted"; status: string; id?: string | undefined }
+  | { kind: "rejected"; detail: string }
+  | { kind: "transient"; detail: string };
+export type SmsSender = (to: string, text: string) => Promise<SmsOutcome>;
 export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 export type PushSender = (subscription: PushSubscription, payload: string) => Promise<void>;
 export type DeliveryJob = { schoolId: string; noticeId: string };
+
+/** Each outside call gives up after this long, so a slow provider can't hold a job for long. */
+export const OUTSIDE_CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * A notice's delivery job ID, made from the notice ID: pg-boss skips a job whose ID it already has,
+ * so queuing a notice twice (a retry, or `recover` after a crash) runs it once.
+ */
+export function deliveryJobId(noticeId: string) {
+  const h = createHash("sha256").update(noticeId).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+
+/** The most notices one `recover` call queues. */
+export const RECOVER_LIMIT = 1000;
 
 /** Web Push answers 404 or 410 when the browser has dropped the subscription. */
 const isGone = (error: unknown) =>
@@ -81,51 +101,88 @@ export async function savePushSubscription(
 
 export function createNotifications(deps: {
   schoolFor: (schoolId: string) => Promise<SchoolConnection>;
-  enqueue: (job: DeliveryJob) => Promise<unknown>;
+  /** Queues jobs in one insert, each with its `deliveryJobId`. */
+  enqueue: (jobs: DeliveryJob[]) => Promise<unknown>;
   email: EmailSender;
   sms?: SmsSender | undefined;
   push?: PushSender | undefined;
   signInLink: (school: SchoolConnection, email: string) => Promise<string>;
 }) {
+  /** Stores one notice per recipient, not queued yet. Returns the notice IDs. */
+  async function store({ schoolId, db }: SchoolConnection, input: NewNotice): Promise<string[]> {
+    const recipients = new Set(input.people);
+    if (input.guardiansOf?.length) {
+      const links = await db
+        .select({ id: guardianship.guardianId })
+        .from(guardianship)
+        .where(
+          and(
+            inArray(guardianship.studentId, input.guardiansOf),
+            input.emergency ? undefined : eq(guardianship.receivesNotices, true),
+          ),
+        );
+      for (const { id } of links) recipients.add(id);
+    }
+    // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
+    // notice carries no other guardian's contact details (tested with split-household guardians).
+    if (recipients.size === 0) return [];
+    const languages = new Map(
+      input.translations
+        ? (
+            await db
+              .select({ id: person.id, language: person.language })
+              .from(person)
+              .where(inArray(person.id, [...recipients]))
+          ).map((p) => [p.id, p.language])
+        : [],
+    );
+    const rows = [...recipients].map((recipientId) => ({
+      id: crypto.randomUUID(),
+      schoolId,
+      recipientId,
+      ...pick(input, languages.get(recipientId)),
+      emergency: input.emergency ?? false,
+    }));
+    await db.insert(notice).values(rows);
+    return rows.map((r) => r.id);
+  }
+
+  /** Queues stored notices' delivery in one insert, then marks them queued. */
+  async function enqueue({ schoolId, db }: SchoolConnection, noticeIds: string[]) {
+    if (noticeIds.length === 0) return;
+    await deps.enqueue(noticeIds.map((noticeId) => ({ schoolId, noticeId })));
+    await db
+      .update(notice)
+      .set({ queuedAt: sql`now()` })
+      .where(inArray(notice.id, noticeIds));
+  }
+
   return {
+    store,
+    enqueue,
+
     /** Stores one notice per recipient and queues its delivery. Returns the notice IDs. */
-    async send({ schoolId, db }: SchoolConnection, input: NewNotice): Promise<string[]> {
-      const recipients = new Set(input.people);
-      if (input.guardiansOf?.length) {
-        const links = await db
-          .select({ id: guardianship.guardianId })
-          .from(guardianship)
-          .where(
-            and(
-              inArray(guardianship.studentId, input.guardiansOf),
-              input.emergency ? undefined : eq(guardianship.receivesNotices, true),
-            ),
-          );
-        for (const { id } of links) recipients.add(id);
-      }
-      // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
-      // notice carries no other guardian's contact details (tested with split-household guardians).
-      if (recipients.size === 0) return [];
-      const languages = new Map(
-        input.translations
-          ? (
-              await db
-                .select({ id: person.id, language: person.language })
-                .from(person)
-                .where(inArray(person.id, [...recipients]))
-            ).map((p) => [p.id, p.language])
-          : [],
+    async send(school: SchoolConnection, input: NewNotice): Promise<string[]> {
+      const ids = await store(school, input);
+      await enqueue(school, ids);
+      return ids;
+    },
+
+    /**
+     * Queues notices stored over a minute ago and never queued: the process stopped between
+     * storing and queuing them, or the queue was down. Returns how many it queued.
+     */
+    async recover(school: SchoolConnection) {
+      const stuck = await school.db
+        .select({ id: notice.id })
+        .from(notice)
+        .where(and(isNull(notice.queuedAt), lt(notice.createdAt, sql`now() - interval '1 minute'`)))
+        .limit(RECOVER_LIMIT);
+      await enqueue(
+        school,
+        stuck.map((s) => s.id),
       );
-      const rows = [...recipients].map((recipientId) => ({
-        id: crypto.randomUUID(),
-        schoolId,
-        recipientId,
-        ...pick(input, languages.get(recipientId)),
-        emergency: input.emergency ?? false,
-      }));
-      await db.insert(notice).values(rows);
-      for (const { id } of rows) await deps.enqueue({ schoolId, noticeId: id });
-      return rows.map((r) => r.id);
+      return stuck.length;
     },
 
     inbox: (school: SchoolConnection, personId: PersonId) => inbox(school.db, personId),
@@ -156,7 +213,10 @@ export function createNotifications(deps: {
             .where(
               and(
                 eq(noticeDelivery.noticeId, noticeId),
-                or(eq(noticeDelivery.status, "sent"), eq(noticeDelivery.channel, "sms")),
+                or(
+                  eq(noticeDelivery.status, "sent"),
+                  and(eq(noticeDelivery.channel, "sms"), ne(noticeDelivery.status, "retrying")),
+                ),
               ),
             )
         ).map((d) => d.channel),
@@ -170,14 +230,26 @@ export function createNotifications(deps: {
       // and push are logged and the job is thrown back to the queue, which retries only those.
       const failures: unknown[] = [];
 
-      // An SMS goes first in an emergency, is logged whatever the provider says, and is never
-      // retried, so nobody gets it twice.
+      // An SMS goes first in an emergency and is logged whatever the provider says. Only a
+      // transient failure (no answer, a timeout, a 429 or 5xx) is retried with the job; a text the
+      // provider accepted or refused is never sent again.
       if (n.emergency && row.phone && deps.sms && !done.has("sms")) {
-        try {
-          const result = await deps.sms(row.phone, `${n.title}: ${n.body}`);
-          await log("sms", result.status, result.id);
-        } catch (error) {
-          await log("sms", "failed", String(error));
+        const outcome = await deps
+          .sms(row.phone, `${n.title}: ${n.body}`)
+          .catch((error: unknown): SmsOutcome => ({ kind: "transient", detail: String(error) }));
+        switch (outcome.kind) {
+          case "accepted":
+            await log("sms", outcome.status, outcome.id);
+            break;
+          case "rejected":
+            await log("sms", "failed", outcome.detail);
+            break;
+          case "transient":
+            await log("sms", "retrying", outcome.detail);
+            failures.push(new Error("The SMS provider didn't take the text yet."));
+            break;
+          default:
+            outcome satisfies never;
         }
       }
       if (row.email && !done.has("email")) {
@@ -232,7 +304,13 @@ export function createNotifications(deps: {
 
 /** Email over SMTP, for example `smtps://user:pass@smtp.example.com`. */
 export function smtpEmail(url: string, from: string): EmailSender {
-  const transport = createTransport(url);
+  // Settings in the URL win; these only bound a mail server that stops answering.
+  const transport = createTransport({
+    url,
+    connectionTimeout: OUTSIDE_CALL_TIMEOUT_MS,
+    greetingTimeout: OUTSIDE_CALL_TIMEOUT_MS,
+    socketTimeout: 2 * OUTSIDE_CALL_TIMEOUT_MS,
+  });
   return async (mail) => {
     await transport.sendMail({ from, ...mail });
   };
@@ -250,7 +328,10 @@ export function webPush(vapid: {
   privateKey: string;
 }): PushSender {
   return async (subscription, payload) => {
-    await sendNotification(subscription, payload, { vapidDetails: vapid });
+    await sendNotification(subscription, payload, {
+      vapidDetails: vapid,
+      timeout: OUTSIDE_CALL_TIMEOUT_MS,
+    });
   };
 }
 
@@ -263,16 +344,24 @@ const TwilioReply = z.object({
 /** SMS through Twilio's Messages API. */
 export function twilioSms(account: { sid: string; token: string; from: string }): SmsSender {
   return async (to, text) => {
-    const res = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${account.sid}/Messages.json`,
-      {
+    let res: Response;
+    try {
+      res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${account.sid}/Messages.json`, {
         method: "POST",
         headers: { authorization: `Basic ${btoa(`${account.sid}:${account.token}`)}` },
         body: new URLSearchParams({ To: to, From: account.from, Body: text }),
-      },
-    );
-    const json = TwilioReply.parse(await res.json());
-    if (!res.ok) throw new Error(`Twilio ${res.status}: ${json.message ?? ""}`);
-    return { status: json.status ?? "queued", id: json.sid };
+        signal: AbortSignal.timeout(OUTSIDE_CALL_TIMEOUT_MS),
+      });
+    } catch (error) {
+      return { kind: "transient", detail: String(error) };
+    }
+    // A proxy or an outage can answer with an HTML page: read what JSON there is, if any.
+    const parsed = TwilioReply.safeParse(await res.json().catch(() => undefined));
+    const reply = parsed.success ? parsed.data : {};
+    if (res.ok) return { kind: "accepted", status: reply.status ?? "queued", id: reply.sid };
+    const detail = `Twilio ${res.status}${reply.message ? `: ${reply.message}` : ""}`;
+    return res.status === 429 || res.status >= 500
+      ? { kind: "transient", detail }
+      : { kind: "rejected", detail };
   };
 }

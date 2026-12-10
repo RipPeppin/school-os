@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { tellHost } from "./feedback.ts";
-import { log } from "./log.ts";
 import type { EmailSender } from "./notifications.ts";
 
 describe("tellHost", () => {
@@ -21,10 +20,9 @@ describe("tellHost", () => {
     expect(email).not.toHaveBeenCalled();
   });
 
-  it("logs a failed email instead of failing the note", async () => {
-    const error = vi.spyOn(log, "error").mockReturnValue(true);
-    await tellHost(async () => Promise.reject(new Error("smtp down")), "host@example.org", "oak");
-    expect(error).toHaveBeenCalledWith("feedback email to host failed", expect.anything());
-    error.mockRestore();
+  it("throws a failed email, so the feedback.notify job retries it", async () => {
+    await expect(
+      tellHost(async () => Promise.reject(new Error("smtp down")), "host@example.org", "oak"),
+    ).rejects.toThrow("smtp down");
   });
 });

@@ -5,13 +5,21 @@ import { join } from "node:path";
 import { allowPageScripts, app, setNotifications, startDraining } from "./app.ts";
 import { signInLinkFor } from "./auth.ts";
 import { config, productionProblems } from "./config.ts";
-import { closeAll, CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
+import {
+  closeAll,
+  CONTROL_DATABASE_URL,
+  controlDb,
+  controlSchema,
+  schoolById,
+} from "./db/index.ts";
+import { tellHost } from "./feedback.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
-import { devPrint, log } from "./log.ts";
+import { devPrint, errorKind, log } from "./log.ts";
 import {
   type DeliveryJob,
   configuredEmail,
   createNotifications,
+  deliveryJobId,
   twilioSms,
   webPush,
 } from "./notifications.ts";
@@ -36,12 +44,21 @@ process.on("unhandledRejection", (reason) => {
 });
 
 // Copies by email, push and SMS go out only where they are configured; development prints email.
-let jobs: Jobs<{ "notice.deliver": (job: DeliveryJob) => Promise<void> }> | undefined;
+type HostAlert = { schoolId: string };
+let jobs:
+  | Jobs<{
+      "notice.deliver": (job: DeliveryJob) => Promise<void>;
+      "feedback.notify": (job: HostAlert) => Promise<void>;
+    }>
+  | undefined;
 const notifications = createNotifications({
   schoolFor: schoolById,
-  enqueue: (job) => {
+  enqueue: (batch) => {
     if (!jobs) throw new Error("Notices were sent before the job queue started.");
-    return jobs.send("notice.deliver", job);
+    return jobs.sendMany(
+      "notice.deliver",
+      batch.map((data) => ({ id: deliveryJobId(data.noticeId), data })),
+    );
   },
   email:
     configuredEmail ??
@@ -66,12 +83,39 @@ const notifications = createNotifications({
     signInLinkFor(school, email, publicOrigin((await schoolById(school.schoolId)).hostname)),
 });
 
-setNotifications(notifications);
+setNotifications(notifications, async (schoolId) => {
+  if (!jobs) throw new Error("Feedback arrived before the job queue started.");
+  await jobs.send("feedback.notify", { schoolId });
+});
 
 // Modules add their job handlers here as they arrive.
 jobs = await startJobs(CONTROL_DATABASE_URL, {
   "notice.deliver": (job: DeliveryJob) => notifications.deliver(job),
+  "feedback.notify": ({ schoolId }: HostAlert) =>
+    tellHost(configuredEmail, config.HOST_EMAIL, schoolId),
 });
+
+// The outbox sweep: queues notices a crash or a queue outage left stored but unqueued, at start
+// and every five minutes.
+const RECOVER_EVERY_MS = 5 * 60_000;
+async function recoverNotices() {
+  for (const { id } of await controlDb
+    .select({ id: controlSchema.school.id })
+    .from(controlSchema.school)) {
+    try {
+      const queued = await notifications.recover(await schoolById(id));
+      if (queued) log.warn("recovered unqueued notices", { schoolId: id, queued });
+    } catch (error) {
+      log.error("notice recovery failed", { schoolId: id, error: errorKind(error) });
+    }
+  }
+}
+const sweep = () =>
+  void recoverNotices().catch((error: unknown) =>
+    log.error("notice recovery failed", { error: errorKind(error) }),
+  );
+sweep();
+setInterval(sweep, RECOVER_EVERY_MS).unref();
 // The built web app (the Docker image sets WEB_ROOT). Hashed assets cache for a year; every other
 // path that isn't a file gets index.html, so deep links load the app.
 if (config.WEB_ROOT) {
@@ -96,8 +140,16 @@ if (config.WEB_ROOT) {
   );
 }
 
-const server = serve({ fetch: app.fetch, port: config.PORT, hostname: "0.0.0.0" }, () =>
-  log.info("school-os server started", { port: config.PORT }),
+const server = serve(
+  {
+    fetch: app.fetch,
+    port: config.PORT,
+    hostname: "0.0.0.0",
+    // A client gets 20 s to send its headers and two minutes for the whole request, room for the
+    // largest file upload on a slow connection.
+    serverOptions: { headersTimeout: 20_000, requestTimeout: 120_000 },
+  },
+  () => log.info("school-os server started", { port: config.PORT }),
 );
 // docker stop sends SIGTERM: fail health checks, finish requests and running jobs, close the
 // database pools, then exit. compose.yaml gives 30 seconds before SIGKILL; we give up at 25.

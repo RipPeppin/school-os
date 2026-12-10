@@ -2,7 +2,7 @@
 import { PersonId } from "@school-os/contract";
 import { generateDataset } from "@school-os/fake-data";
 import { SMTPServer } from "smtp-server";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 import type { SchoolConnection } from "./db/index.ts";
@@ -89,11 +89,11 @@ describePostgres("notifications on PostgreSQL", () => {
     const { createNotifications, smtpEmail } = await import("./notifications.ts");
     n = createNotifications({
       schoolFor: async () => school,
-      enqueue: async (job) => void queued.push(job),
+      enqueue: async (batch) => void queued.push(...batch),
       email: smtpEmail("smtp://127.0.0.1:2526", "school@example.test"),
       sms: async (to, text) => {
         texts.push({ to, text });
-        return { status: "queued", id: `SM${texts.length}` };
+        return { kind: "accepted", status: "queued", id: `SM${texts.length}` };
       },
       push: async (sub, payload) => void pushes.push({ endpoint: sub.endpoint, payload }),
       signInLink: async (_school, email) => `https://school.test/auth/link?for=${email}`,
@@ -177,14 +177,14 @@ describePostgres("notifications on PostgreSQL", () => {
     const jobs: { schoolId: string; noticeId: string }[] = [];
     const flaky = createNotifications({
       schoolFor: async () => school,
-      enqueue: async (job) => void jobs.push(job),
+      enqueue: async (batch) => void jobs.push(...batch),
       email: async (mail) => {
         if (emailDown) throw new Error("SMTP unreachable");
         sent.push(`email ${mail.to}`);
       },
       sms: async (to) => {
         sent.push(`sms ${to}`);
-        return { status: "queued" };
+        return { kind: "accepted", status: "queued" };
       },
       signInLink: async () => "https://school.test/link",
     });
@@ -260,5 +260,141 @@ describePostgres("notifications on PostgreSQL", () => {
     expect(got).toHaveLength(INBOX_LIMIT);
     expect(got.map((x) => x.title)).toContain(`Old ${INBOX_LIMIT}`);
     expect(got.map((x) => x.title)).not.toContain("Old 0");
+  });
+
+  it("queues a many-recipient notice in one batch and marks each notice queued", async () => {
+    const batches: { schoolId: string; noticeId: string }[][] = [];
+    const { createNotifications } = await import("./notifications.ts");
+    const batcher = createNotifications({
+      schoolFor: async () => school,
+      enqueue: async (batch) => void batches.push(batch),
+      email: async () => undefined,
+      signInLink: async () => "",
+    });
+    const ids = await batcher.send(school, {
+      title: "Two",
+      body: "Both",
+      emergency: true,
+      guardiansOf: [kid],
+    });
+    expect(ids).toHaveLength(2);
+    expect(batches.map((b) => b.map((j) => j.noticeId).toSorted())).toEqual([ids.toSorted()]);
+    const { schoolSchema: t } = await import("./db/index.ts");
+    const { inArray } = await import("drizzle-orm");
+    const rows = await school.db.select().from(t.notice).where(inArray(t.notice.id, ids));
+    expect(rows.every((r) => r.queuedAt !== null)).toBe(true);
+  });
+
+  it("recovers a notice stored but never queued, once, with a job ID that dedupes", async () => {
+    const { createNotifications, deliveryJobId } = await import("./notifications.ts");
+    const { schoolSchema: t } = await import("./db/index.ts");
+    const { eq, sql } = await import("drizzle-orm");
+    const batches: { schoolId: string; noticeId: string }[][] = [];
+    const sweeper = createNotifications({
+      schoolFor: async () => school,
+      enqueue: async (batch) => void batches.push(batch),
+      email: async () => undefined,
+      signInLink: async () => "",
+    });
+    // The process stopped after the change committed, before the notice was queued.
+    const [id] = await sweeper.store(school, { title: "Lost", body: "Crash", people: [mum] });
+    expect(await sweeper.recover(school)).toBe(0); // under a minute old: maybe still being queued
+    await school.db
+      .update(t.notice)
+      .set({ createdAt: sql`now() - interval '2 minutes'` })
+      .where(eq(t.notice.id, id!));
+    batches.length = 0;
+    expect(await sweeper.recover(school)).toBeGreaterThanOrEqual(1);
+    expect(batches.flat().map((j) => j.noticeId)).toContain(id);
+    batches.length = 0;
+    expect(await sweeper.recover(school)).toBe(0);
+    expect(batches).toEqual([]);
+    expect(deliveryJobId(id!)).toBe(deliveryJobId(id!));
+    expect(deliveryJobId(id!)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it("retries an emergency SMS the provider couldn't take, and never resends one it refused", async () => {
+    const { createNotifications } = await import("./notifications.ts");
+    const outcomes = [
+      { kind: "transient", detail: "Twilio 503" },
+      { kind: "accepted", status: "queued", id: "SM9" },
+    ] as const;
+    let calls = 0;
+    const retrying = createNotifications({
+      schoolFor: async () => school,
+      enqueue: async () => undefined,
+      email: async () => undefined,
+      sms: async () => (calls++ === 0 ? outcomes[0] : outcomes[1]),
+      signInLink: async () => "",
+    });
+    const [id] = await retrying.send(school, {
+      title: "Fire",
+      body: "Out",
+      emergency: true,
+      people: [mum],
+    });
+    const job = { schoolId: school.schoolId, noticeId: id! };
+    await expect(retrying.deliver(job)).rejects.toThrow(/not fully delivered/);
+    await retrying.deliver(job);
+    await retrying.deliver(job);
+    expect(calls).toBe(2);
+    const sms = (await retrying.deliveries(school, id!)).filter((d) => d.channel === "sms");
+    expect(sms.map((d) => d.status).toSorted()).toEqual(["queued", "retrying"]);
+
+    let refusals = 0;
+    const refusing = createNotifications({
+      schoolFor: async () => school,
+      enqueue: async () => undefined,
+      email: async () => undefined,
+      sms: async () => {
+        refusals++;
+        return { kind: "rejected", detail: "Twilio 400" };
+      },
+      signInLink: async () => "",
+    });
+    const [other] = await refusing.send(school, {
+      title: "Fire",
+      body: "Out",
+      emergency: true,
+      people: [mum],
+    });
+    await refusing.deliver({ schoolId: school.schoolId, noticeId: other! });
+    await refusing.deliver({ schoolId: school.schoolId, noticeId: other! });
+    expect(refusals).toBe(1);
+  });
+});
+
+describe("twilioSms", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const send = async () => {
+    const { twilioSms } = await import("./notifications.ts");
+    return twilioSms({ sid: "AC1", token: "t", from: "+15550000" })("+15550001", "Hi");
+  };
+
+  it("treats an HTML 5xx page as transient, not a JSON parse error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("<html>Bad gateway</html>", { status: 502 }),
+    );
+    expect(await send()).toEqual({ kind: "transient", detail: "Twilio 502" });
+  });
+
+  it("treats a refused number as rejected, and a timeout as transient", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ message: "Invalid To number" }, { status: 400 }),
+    );
+    expect(await send()).toEqual({ kind: "rejected", detail: "Twilio 400: Invalid To number" });
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(
+      new DOMException("The operation timed out.", "TimeoutError"),
+    );
+    expect(await send()).toMatchObject({ kind: "transient" });
+  });
+
+  it("returns the message ID when Twilio accepts the text", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ sid: "SM1", status: "queued" }, { status: 201 }),
+    );
+    expect(await send()).toEqual({ kind: "accepted", status: "queued", id: "SM1" });
   });
 });

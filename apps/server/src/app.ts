@@ -37,7 +37,7 @@ import {
   type SchoolConnection,
   type SchoolDb,
 } from "./db/index.ts";
-import { log } from "./log.ts";
+import { errorKind, log } from "./log.ts";
 import {
   ALLOWED_TYPES,
   createStorage,
@@ -62,9 +62,14 @@ export const router = {
 };
 
 let notifications: Notifications | undefined;
-/** Lets procedures send notices; main.ts passes the configured notifications. */
-export const setNotifications = (n: Notifications) => {
+let hostAlert: ((schoolId: string) => Promise<unknown>) | undefined;
+/** Lets procedures send notices and tell the host about feedback; main.ts passes both. */
+export const setNotifications = (
+  n: Notifications,
+  tellHost?: (schoolId: string) => Promise<unknown>,
+) => {
   notifications = n;
+  hostAlert = tellHost;
 };
 
 type Env = { Variables: { school: SchoolConnection } };
@@ -276,14 +281,19 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
   app.use(`${prefix}/*`, withSchool, async (c, next) => {
     const { school } = c.var;
     const sender = notifications;
+    const alert = hostAlert;
     // Notices wait until the request's writes commit: none for a change that rolls back, and no
-    // row lock held while email and push go out.
+    // row lock held while they are queued.
     const notices: NewNotice[] = [];
+    const stored: string[] = [];
+    let storedInTransaction = false;
+    let tellHost = false;
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
       origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && (async (notice) => void notices.push(notice)),
+      tellHost: alert && (async () => void (tellHost = true)),
     };
     const caller = context.viewerId
       ? `${school.schoolId} ${context.viewerId}`
@@ -307,11 +317,33 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
           .digest("hex"),
         async (tx) => {
           const run = await handler.handle(c.req.raw, { prefix, context: { ...context, db: tx } });
-          return run.matched ? run.response : c.json({ message: "No such procedure." }, 404);
+          if (!run.matched) return c.json({ message: "No such procedure." }, 404);
+          // The outbox: notices commit with the change, so a crash before they are queued, or a
+          // resend that replays the saved answer, still leaves them for the recovery sweep.
+          if (run.response.ok && sender) {
+            for (const notice of notices)
+              stored.push(...(await sender.store({ ...school, db: tx }, notice)));
+            storedInTransaction = true;
+          }
+          return run.response;
         },
       );
     }
-    if (response.ok) for (const notice of notices) await sender?.send(school, notice);
+    if (!response.ok) return response;
+    // A queue that is down must not fail a change that committed: the sweep queues them later.
+    try {
+      if (sender) {
+        if (!storedInTransaction)
+          for (const notice of notices) stored.push(...(await sender.store(school, notice)));
+        await sender.enqueue(school, stored);
+      }
+      if (tellHost) await alert?.(school.schoolId);
+    } catch (error) {
+      log.error("queuing after a change failed", {
+        schoolId: school.schoolId,
+        error: errorKind(error),
+      });
+    }
     return response;
   });
 }

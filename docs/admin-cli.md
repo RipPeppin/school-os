@@ -5,7 +5,7 @@
 | Command | What it does |
 | --- | --- |
 | `install` | Creates the control database if it is missing, and migrates it. |
-| `doctor` | Checks the control database, each school database (reachable, every migration applied) and each school's file store. Fails with the first fix as `next`. Writes nothing. |
+| `doctor` | Checks the control database, each school database (reachable, every migration applied) and each school's file store, and counts each background job queue's queued, running, failed and dead-letter jobs (`<queue>.dead`: jobs that ran out of retries; the server log has a PII-free `job failed` line for each try). Fails with the first fix as `next`. Writes nothing. |
 | `add-school --id oak --hostname oak.example.org --name "Oak School" [--database-url …]` | Creates the school's own database ([ADR 0004](adr/0004-one-database-per-school.md)), migrates it, and registers it. The database defaults to `school_os_<id>` on the control database's server. |
 | `add-principal --school oak --email head@oak.example.org --given-name Sara --family-name Haddad` | Adds a new school's first person, a Principal who signs in with that email and imports everyone else. If someone already has the email, gives them Principal access instead. Logged like `grant-principal`. |
 | `setup --school oak --file setup.json` | Sets the school's time zone, grading periods, staff, classes, teachers, grade categories and enrolments from one JSON file ([format](setup-file.md)). Checks the whole file first: with any problem it saves nothing and lists every problem. Only adds: re-running a file changes nothing, and nobody loses a role. Logged. |
