@@ -2,6 +2,7 @@
 // offline queue with the same Idempotency-Key is saved once.
 import { DEMO } from "@school-os/fake-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 import * as z from "zod";
 
 const Body = z.object({ json: z.unknown() });
@@ -10,22 +11,14 @@ const obj = (v: unknown) => z.record(z.string(), z.unknown()).parse(v);
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
-  const run = `${process.pid}_${Date.now().toString(36)}`;
-  const dbUrl = (name: string) => {
-    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    u.pathname = `/school_os_idem_${name}_${run}`;
-    return u.toString();
-  };
+  const dbs = suiteDatabases("idem");
+  const dbUrl = dbs.url;
 
   beforeAll(async () => {
-    const control = dbUrl("control");
-    // Created by hand: importing db code first would fix the control URL too early.
-    const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
-    await pg.connect();
-    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
-    await pg.end();
-    process.env["CONTROL_DATABASE_URL"] = control;
+    // Its own control database, which seed creates through the maintenance database.
+    process.env["CONTROL_DATABASE_URL"] = dbUrl("control");
+    // The fake school's fixed day, so "today" and "late" don't depend on when this runs.
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     ({ app } = await import("./app.ts"));
     const { seed } = await import("./db/seed.ts");
@@ -34,15 +27,8 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
 
   afterAll(async () => {
     await index.closeAll();
-    const { Client } = await import("pg");
-    const server = new URL(dbUrl("control"));
-    server.pathname = "/postgres";
-    const client = new Client({ connectionString: server.toString() });
-    await client.connect();
-    for (const name of ["a", "control"])
-      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
-    await client.end();
-  });
+    await dbs.drop();
+  }, 60_000);
 
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     app.fetch(
@@ -137,5 +123,31 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
     };
     expect((await rpc("core/grantCover", grant, "", "retry-key")).status).toBe(401);
     expect((await rpc("core/grantCover", grant, teacher, "retry-key")).status).toBe(403);
+  });
+
+  it("counts a key once per procedure, so reusing it elsewhere never replays another answer", async () => {
+    const office = await cookieFor(DEMO.office);
+    const me = await rpc("core/me", undefined, office, "same-key");
+    const sections = await rpc("core/sections", {}, office, "same-key");
+    expect(sections.status).toBe(200);
+    expect(Array.isArray(sections.body.json)).toBe(true);
+    expect(sections.body.json).not.toEqual(me.body.json);
+  });
+
+  it("forgets saved answers past their retention", async () => {
+    const { eq, sql } = await import("drizzle-orm");
+    const r = index.schoolSchema.idempotentRequest;
+    const db = index.schoolDb(dbUrl("a"));
+    const office = await cookieFor(DEMO.office);
+    const key = "/rpc/core/me old";
+    expect((await rpc("core/me", undefined, office, "old")).status).toBe(200);
+    expect(await db.select().from(r).where(eq(r.key, key))).toHaveLength(1);
+    // A saved answer older than 30 days is deleted (docs/privacy.md, Retention).
+    await db
+      .update(r)
+      .set({ at: sql`now() - interval '31 days'` })
+      .where(eq(r.key, key));
+    await rpc("core/me", undefined, office, "another");
+    expect(await db.select().from(r).where(eq(r.key, key))).toEqual([]);
   });
 });

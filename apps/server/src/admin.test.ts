@@ -42,7 +42,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     // Its own control database: `migrate` and `upgrade` touch every listed school, and other test
     // files register theirs in the shared one.
     const control = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    control.pathname = "/school_os_admin_test_control";
+    control.pathname = `/school_os_admin_test_control_${run}`;
     process.env["CONTROL_DATABASE_URL"] = control.toString();
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
@@ -71,7 +71,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     await pg.$client.end();
 
     await rm(dir, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   it("migrates every school and reports each one", async () => {
     const out = await admin.migrate();

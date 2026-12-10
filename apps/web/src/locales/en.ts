@@ -558,6 +558,16 @@ export const en = {
     pickHint: "Choose a conversation from the list.",
     pickOrWrite: "Choose a conversation from the list, or write a new message.",
     notFound: "This conversation doesn't exist, or you're not in it.",
+    oversee: {
+      title: "Open this conversation",
+      explain:
+        "You're not in this conversation. As principal or office staff you can read it. The audit log records that you opened it and why.",
+      reason: "Why are you opening it?",
+      reasonNeeded: "Write a reason of at least 3 characters.",
+      open: "Open conversation",
+      failed: "This conversation doesn't exist, or you can't open it.",
+      readOnly: "You're reading this conversation as staff. You can't reply here.",
+    },
     back: "Back to conversations",
     onlyYou: "Only you",
     unread: "Unread",

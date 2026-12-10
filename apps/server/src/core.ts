@@ -1,7 +1,7 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
-import { hasRole, type SectionId } from "@school-os/contract";
+import { hasRole, type PersonId, type SectionId } from "@school-os/contract";
 import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
@@ -10,11 +10,10 @@ import {
   childrenOf,
   coveredSectionIds,
   inForceOn,
-  schoolToday,
   sectionIdsOf,
-  todayIn,
   viewer,
 } from "./access.ts";
+import { schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import * as audit from "./audit.ts";
 import { inbox, savePushSubscription } from "./notifications.ts";
@@ -24,9 +23,10 @@ export type { Context };
 const os = implement(contract).$context<Context>();
 
 type PersonRow = typeof t.person.$inferSelect;
-// The contract's optional fields are absent, never null.
-export const toPerson = (row: PersonRow) =>
-  Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
+/** A row as the contract wants it: optional fields absent, never null. */
+export const present = (row: object) =>
+  Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
+export const toPerson = (row: PersonRow) => Person.parse(present(row));
 
 /** Sections with their teacher and student IDs, ordered by start time. */
 export async function sectionsWhere(db: SchoolDb, ids?: SectionId[]): Promise<Section[]> {
@@ -232,3 +232,41 @@ export const core = {
     return { ok: true };
   }),
 };
+
+export async function sectionOf(db: SchoolDb, id: SectionId) {
+  const [section] = await sectionsWhere(db, [id]);
+  if (!section) throw new ORPCError("NOT_FOUND");
+  return section;
+}
+
+/** Was the student ever in the class? Past students keep their results. */
+export const wasStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>
+  (
+    await db
+      .select({ id: t.sectionMember.personId })
+      .from(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, sectionId),
+          eq(t.sectionMember.personId, studentId),
+          eq(t.sectionMember.kind, "student"),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
+/** Students enrolled in the class on `day`. */
+export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string) {
+  const rows = await db
+    .select({ person: t.person })
+    .from(t.sectionMember)
+    .innerJoin(t.person, eq(t.person.id, t.sectionMember.personId))
+    .where(
+      and(
+        eq(t.sectionMember.sectionId, sectionId),
+        eq(t.sectionMember.kind, "student"),
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+      ),
+    );
+  return rows.map((r) => r.person);
+}
