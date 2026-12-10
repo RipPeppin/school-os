@@ -17,9 +17,9 @@ Git-ignored files, such as `.env` files, do not reach a new worktree. Copy one f
 
 1. **Commit, never stash.** Every worktree shares the same stash list, so a stash can end up in the wrong task. Commit work in progress instead.
 2. **Run `pnpm check`** before you say a change is done.
-3. **End with a pull request.** Every code or docs task ends with a signed-off commit (`git commit -s`, see [CONTRIBUTING.md](../CONTRIBUTING.md)) and a pull request to `main`. Opening a pull request is safe. Nothing reaches `main` until it is merged.
+3. **End with a pull request.** Every code or docs task ends with a signed-off commit (`git commit -s`, see [CONTRIBUTING.md](../CONTRIBUTING.md)) and a pull request to `main`. Opening a pull request is safe. Nothing reaches `main` until CI passes and it merges.
 4. **Get CI green.** Watch the pull request's checks and fix failures until they pass.
-5. **Merge only when the owner asks.** Queue it with `gh pr merge --auto --merge`, which merges once CI passes. Advance a local `main` with `git pull --ff-only`, and never force-push it.
+5. **Turn on auto-merge.** After you open the pull request, queue it with `gh pr merge --auto --merge`. GitHub merges it once CI passes; you don't need to ask the owner first. Advance a local `main` with `git pull --ff-only`, and never force-push it.
 6. **Clean up.** After the merge, remove the worktree (through T3, or `git worktree remove <path>`) once it has no uncommitted or unmerged work. GitHub deletes the remote branch.
 
 ## What a merge runs

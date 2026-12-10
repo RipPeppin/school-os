@@ -1,4 +1,4 @@
-import { hasRole, type ClassColor, type Section } from "@school-os/contract";
+import { hasRole, type ClassColor, type Section, type SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { createElement, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -213,7 +213,7 @@ function ToolLink({
   icon: Icon,
 }: {
   to: "/classes/$sectionId/grades" | "/classes/$sectionId/attendance";
-  sectionId: string;
+  sectionId: SectionId;
   label: string;
   icon: typeof classToolIcon.grades;
 }) {

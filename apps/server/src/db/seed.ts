@@ -13,8 +13,8 @@ const fakeSchoolUrl = () => {
 };
 
 export async function seed({
-  hostname = process.env.SEED_HOSTNAME ?? "localhost",
-  databaseUrl = process.env.SEED_DATABASE_URL ?? fakeSchoolUrl(),
+  hostname = process.env["SEED_HOSTNAME"] ?? "localhost",
+  databaseUrl = process.env["SEED_DATABASE_URL"] ?? fakeSchoolUrl(),
 } = {}) {
   // The same default seed as the fake client, so IDs match in the browser and on the server.
   const data = generateDataset();

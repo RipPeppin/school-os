@@ -2,7 +2,7 @@
 // the server over HTTP, with two schools in their own databases (docs/privacy.md, ADR 0004, ADR 0007).
 import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import type { ApiClient } from "@school-os/contract";
+import { PersonId, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import * as z from "zod";
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let router: typeof import("./app.ts").router;
   let index: typeof import("./db/index.ts");
@@ -19,26 +19,26 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
   let schoolA: string;
   const run = `${process.pid}_${Date.now().toString(36)}`;
   const dbUrl = (name: string) => {
-    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
     u.pathname = `/school_os_security_${name}_${run}`;
     return u.toString();
   };
   const A_HOST = "localhost";
   const B_HOST = "school-b.test";
   const B = `school-b-${run}`;
-  const B_PRINCIPAL = "b-principal";
-  const B_SECTION = "b-section";
+  const B_PRINCIPAL = PersonId.parse("b-principal");
+  const B_SECTION = SectionId.parse("b-section");
 
   beforeAll(async () => {
     // Its own control database, so other test files' schools and revoke-sessions don't race it.
     const control = dbUrl("control");
     // Created by hand: importing db code first would fix the control URL too early.
     const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
     await pg.connect();
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
     await pg.end();
-    process.env.CONTROL_DATABASE_URL = control;
+    process.env["CONTROL_DATABASE_URL"] = control;
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
     ({ app, router } = await import("./app.ts"));
@@ -133,7 +133,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
-    process.env.FILE_STORAGE_DIR = join(tmpdir(), `school-os-files-${run}`);
+    process.env["FILE_STORAGE_DIR"] = join(tmpdir(), `school-os-files-${run}`);
     const { cookie } = await signIn(DEMO.teacher);
     const upload = (host: string, type: string, withCookie = cookie) => {
       const form = new FormData();
@@ -158,7 +158,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     expect((await get(A_HOST, "")).status).toBe(401);
     // School B has no such file, even for its own principal.
     expect((await get(B_HOST, (await signIn(B_PRINCIPAL, B_HOST)).cookie)).status).toBe(404);
-    await rm(process.env.FILE_STORAGE_DIR, { recursive: true, force: true });
+    await rm(process.env["FILE_STORAGE_DIR"], { recursive: true, force: true });
   });
 
   it("lists teachers for cover to the office and Principal only", async () => {
@@ -170,12 +170,12 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
   });
 
   it("offers no View as people in production", async () => {
-    const before = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
+    const before = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production";
     try {
       expect(await clientOn(A_HOST).core.viewers()).toEqual([]);
     } finally {
-      process.env.NODE_ENV = before;
+      process.env["NODE_ENV"] = before;
     }
   });
 

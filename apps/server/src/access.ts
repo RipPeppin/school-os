@@ -3,11 +3,11 @@
 // from the session (auth.ts); multi-role people (issue 119), guardianships (issue 120), dated enrolments and
 // cover grants (issue 121) all count here.
 import { ORPCError } from "@orpc/server";
-import { hasRole } from "@school-os/contract";
+import { hasRole, type PersonId, type SectionId } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, or, type Column } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
-export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
+export type Context = { db: SchoolDb; schoolId: string; viewerId: PersonId | undefined };
 type PersonRow = typeof t.person.$inferSelect;
 
 export async function viewer({ db, viewerId }: Context) {
@@ -22,7 +22,7 @@ export const isAdmin = (p: PersonRow, ...perms: PersonRow["permissions"]) =>
   (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
 
 /** A parent's children through their guardianships, youngest first. */
-export async function childrenOf(db: SchoolDb, guardianId: string) {
+export async function childrenOf(db: SchoolDb, guardianId: PersonId) {
   const rows = await db
     .select({ person: t.person })
     .from(t.guardianship)
@@ -42,7 +42,7 @@ const memberOn = (day: string | undefined) =>
 /** IDs of the sections a person is in, as teacher or student; only those in force on `day` if given. */
 export async function sectionIdsOf(
   db: SchoolDb,
-  personId: string,
+  personId: PersonId,
   kind?: "teacher" | "student",
   day?: string,
 ) {
@@ -60,10 +60,10 @@ export async function sectionIdsOf(
 }
 
 /** Staff who are also parents never use staff powers on their own child's record (issue 119). */
-const isOwnChild = async (db: SchoolDb, viewing: PersonRow, studentId: string) =>
+const isOwnChild = async (db: SchoolDb, viewing: PersonRow, studentId: PersonId) =>
   hasRole(viewing, "parent") && (await childrenOf(db, viewing.id)).some((c) => c.id === studentId);
 
-async function canSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: string) {
+async function canSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: PersonId) {
   // A teacher-parent sees their own child as a parent, never through the teacher rule below.
   if (
     (hasRole(viewing, "student") && viewing.id === studentId) ||
@@ -99,7 +99,7 @@ export async function schoolToday(db: SchoolDb) {
 }
 
 /** Sections a substitute covers on this day (issue 121). */
-export async function coveredSectionIds(db: SchoolDb, teacherId: string, day: string) {
+export async function coveredSectionIds(db: SchoolDb, teacherId: PersonId, day: string) {
   const rows = await db
     .select({ id: t.coverGrant.sectionId })
     .from(t.coverGrant)
@@ -118,10 +118,10 @@ const allow = (ok: boolean) => {
 
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
-  seeStudent: async (db: SchoolDb, viewing: PersonRow, studentId: string) =>
+  seeStudent: async (db: SchoolDb, viewing: PersonRow, studentId: PersonId) =>
     allow(await canSeeStudent(db, viewing, studentId)),
   /** A class register: its teachers, a substitute covering it today, Principal and Office. */
-  readRoster: async (db: SchoolDb, viewing: PersonRow, sectionId: string, today: string) =>
+  readRoster: async (db: SchoolDb, viewing: PersonRow, sectionId: SectionId, today: string) =>
     allow(
       (await sectionIdsOf(db, viewing.id, "teacher", today)).includes(sectionId) ||
         (await coveredSectionIds(db, viewing.id, today)).includes(sectionId) ||

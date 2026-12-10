@@ -20,8 +20,13 @@ function subscribe(onChange: () => void) {
   return () => window.removeEventListener("themechange", onChange);
 }
 
-const getPreference = () =>
-  (document.documentElement.dataset.themePreference as ThemePreference) ?? "system";
+const isThemePreference = (v: unknown): v is ThemePreference =>
+  v === "system" || v === "light" || v === "dark";
+
+const getPreference = (): ThemePreference => {
+  const pref = document.documentElement.dataset["themePreference"];
+  return isThemePreference(pref) ? pref : "system";
+};
 
 /** The user's System/Light/Dark choice and a setter. Dark mode itself comes from tokens. */
 export function useTheme() {

@@ -1,4 +1,4 @@
-import type { Project, ProjectStage } from "./schemas.ts";
+import type { PersonId, Project, ProjectStage } from "./schemas.ts";
 
 /** A project nobody has touched for this many days is stale (#31). */
 export const STALE_DAYS = 14;
@@ -17,7 +17,7 @@ export const isStale = (p: Project, today: string) =>
  * stale, due in the next 7 days or overdue, or waiting on someone. Empty lists
  * mean no email that week.
  */
-export function weeklySummary(projects: Project[], personId: string, today: string) {
+export function weeklySummary(projects: Project[], personId: PersonId, today: string) {
   const theirs = projects.filter(
     (p) => p.stage !== "done" && (p.ownerId === personId || p.helperIds.includes(personId)),
   );
@@ -26,7 +26,7 @@ export function weeklySummary(projects: Project[], personId: string, today: stri
     stale: theirs.filter((p) => isStale(p, today)),
     due: theirs
       .filter((p) => p.dueOn && p.dueOn <= weekEnd)
-      .sort((a, b) => a.dueOn!.localeCompare(b.dueOn!)),
+      .sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? "")),
     waiting: theirs.filter((p) => p.stage === "waiting"),
   };
 }

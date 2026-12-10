@@ -33,6 +33,8 @@ import {
   WebhookDelivery,
   WebhookEndpoint,
   WebhookEventType,
+  PersonId,
+  SectionId,
 } from "./schemas.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
@@ -71,7 +73,7 @@ const AnnouncementInput = z.object({
 const MAX_RANGE_DAYS = 100;
 /** School dates, YYYY-MM-DD, both inclusive. */
 const CalendarRange = z
-  .object({ from: z.iso.date(), to: z.iso.date(), studentId: id.optional() })
+  .object({ from: z.iso.date(), to: z.iso.date(), studentId: PersonId.optional() })
   .refine((r) => r.from <= r.to, "from must not be after to")
   .refine(
     (r) => Date.parse(r.to) - Date.parse(r.from) <= MAX_RANGE_DAYS * 86_400_000,
@@ -120,8 +122,8 @@ export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 export type RecipientClass = z.infer<typeof RecipientClass>;
 
-const ByStudent = z.object({ studentId: id });
-const BySection = z.object({ sectionId: id });
+const ByStudent = z.object({ studentId: PersonId });
+const BySection = z.object({ sectionId: SectionId });
 
 const ImportInput = z.object({ csv: z.string().max(2_000_000) });
 const Contact = z.string().optional();
@@ -218,7 +220,7 @@ export const contract = {
           "Grant or remove admin permission sets. Principal only; logged; the last principal can't be removed (#26)",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
-      .input(z.object({ personId: id, permissions: z.array(AdminPermission) }))
+      .input(z.object({ personId: PersonId, permissions: z.array(AdminPermission) }))
       .output(Person),
     sections: oc
       .route({
@@ -248,7 +250,12 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
       .input(
         z
-          .object({ sectionId: id, teacherId: id, startsOn: z.iso.date(), endsOn: z.iso.date() })
+          .object({
+            sectionId: SectionId,
+            teacherId: PersonId,
+            startsOn: z.iso.date(),
+            endsOn: z.iso.date(),
+          })
           .refine((r) => r.startsOn <= r.endsOn, "startsOn must not be after endsOn"),
       )
       .output(CoverGrant),
@@ -316,7 +323,7 @@ export const contract = {
       .input(
         z.object({
           lineItemId: id,
-          studentId: id,
+          studentId: PersonId,
           score: z.number().min(0).nullable(),
           status: ResultStatus.optional(),
         }),
@@ -333,7 +340,7 @@ export const contract = {
       .output(
         z.array(
           z.object({
-            sectionId: id,
+            sectionId: SectionId,
             points: z.array(z.object({ date: z.string(), percent: z.number() })),
           }),
         ),
@@ -422,7 +429,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(
         BySection.extend({
-          entries: z.array(z.object({ studentId: id, status: AttendanceStatus })).max(200),
+          entries: z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200),
         }),
       )
       .output(z.object({ saved: z.number().int() })),
@@ -487,7 +494,7 @@ export const contract = {
         summary: "A class's discussions, newest first, with how many replies each has",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-      .input(z.object({ sectionId: z.string() }))
+      .input(z.object({ sectionId: SectionId }))
       .output(z.array(Discussion.extend({ replyCount: z.number().int() }))),
     get: oc
       .route({
@@ -521,7 +528,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(
         z.object({
-          sectionId: z.string(),
+          sectionId: SectionId,
           title: z.string().trim().min(1).max(200),
           prompt: RichText,
           minWords: z.number().int().min(0).max(5000),
@@ -570,7 +577,7 @@ export const contract = {
         z.object({
           title: z.string().trim().min(1).max(120),
           description: z.string().trim().max(1000).optional(),
-          ownerId: z.string(),
+          ownerId: PersonId,
           nextStep: z.string().trim().max(200).optional(),
           dueOn: z.string().optional(),
           labels: z.array(ProjectLabel).optional(),
@@ -585,7 +592,7 @@ export const contract = {
           id: z.string(),
           title: z.string().trim().min(1).max(120).optional(),
           description: z.string().trim().max(1000).optional(),
-          ownerId: z.string().optional(),
+          ownerId: PersonId.optional(),
           dueOn: z.string().nullable().optional(),
           labels: z.array(ProjectLabel).optional(),
         }),
@@ -633,7 +640,7 @@ export const contract = {
       .output(
         z.array(
           Section.pick({ id: true, courseName: true, gradeLevel: true }).extend({
-            studentIds: z.array(id),
+            studentIds: z.array(PersonId),
           }),
         ),
       ),
@@ -655,7 +662,7 @@ export const contract = {
       .input(
         z.object({
           scope: z.enum(["me", "section", "public"]),
-          sectionId: id.optional(),
+          sectionId: SectionId.optional(),
         }),
       )
       .output(z.object({ name: z.string(), filename: z.string(), ics: z.string() })),
@@ -698,8 +705,8 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(
         z.object({
-          sectionId: id,
-          studentIds: z.array(id).min(1).max(100),
+          sectionId: SectionId,
+          studentIds: z.array(PersonId).min(1).max(100),
           subject: z.string().trim().min(1).max(200),
           body: MessageBody,
         }),

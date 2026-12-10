@@ -1,9 +1,9 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import type { Person } from "@school-os/contract";
+import { PersonId, type Person } from "@school-os/contract";
 import { generateDataset } from "@school-os/fake-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("audit log on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("audit log on PostgreSQL", () => {
   let db: import("./db/index.ts").SchoolDb;
   let schoolId: string;
   let audit: typeof import("./audit.ts");
@@ -38,7 +38,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("audit log on PostgreSQL", ()
   afterAll(async () => {
     await closeAll();
     const { Client } = await import("pg");
-    const client = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    const client = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
     await client.connect();
     await client.query(`DROP DATABASE IF EXISTS "${dbName}"`);
     await client.end();
@@ -48,10 +48,14 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("audit log on PostgreSQL", ()
     id: string,
     role: Person["roles"][number],
     permissions: Person["permissions"] = [],
-  ) => ({ id, roles: [role], permissions }) as Pick<Person, "id" | "roles" | "permissions">;
+  ): Pick<Person, "id" | "roles" | "permissions"> => ({
+    id: PersonId.parse(id),
+    roles: [role],
+    permissions,
+  });
 
   it("records entries that permitted roles can read back, newest first", async () => {
-    const actor = `teacher-${crypto.randomUUID()}`;
+    const actor = PersonId.parse(`teacher-${crypto.randomUUID()}`);
     await audit.record(db, {
       schoolId,
       actorId: actor,
@@ -72,7 +76,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("audit log on PostgreSQL", ()
     });
     await audit.record(db, {
       schoolId,
-      actorId: "host-1",
+      actorId: PersonId.parse("host-1"),
       subjectId: schoolId,
       action: "host.accessed",
       reason: "support ticket",

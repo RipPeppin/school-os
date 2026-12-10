@@ -1,7 +1,14 @@
 // One school's database (ADR 0004). Each table holds one contract record, and every record carries
 // its school ID, so an export or audit never loses track of the school.
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
-import { AdminPermission, Language, Role, type School } from "@school-os/contract";
+import {
+  AdminPermission,
+  Language,
+  Role,
+  type PersonId,
+  type School,
+  type SectionId,
+} from "@school-os/contract";
 import {
   boolean,
   date,
@@ -45,7 +52,7 @@ export const gradingPeriod = pgTable("grading_period", {
 });
 
 export const person = pgTable("person", {
-  id: text().primaryKey(),
+  id: text().$type<PersonId>().primaryKey(),
   schoolId: schoolId(),
   givenName: text("given_name").notNull(),
   familyName: text("family_name").notNull(),
@@ -68,6 +75,7 @@ export const family = pgTable("family", {
 
 const personId = () =>
   text("person_id")
+    .$type<PersonId>()
     .notNull()
     .references(() => person.id);
 
@@ -90,9 +98,11 @@ export const guardianship = pgTable(
     id: text().primaryKey(),
     schoolId: schoolId(),
     guardianId: text("guardian_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     studentId: text("student_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     seesGrades: boolean("sees_grades").notNull(),
@@ -106,7 +116,7 @@ export const guardianship = pgTable(
 );
 
 export const section = pgTable("section", {
-  id: text().primaryKey(),
+  id: text().$type<SectionId>().primaryKey(),
   schoolId: schoolId(),
   courseName: text("course_name").notNull(),
   subject: text().notNull(),
@@ -123,6 +133,7 @@ export const sectionMember = pgTable(
   "section_member",
   {
     sectionId: text("section_id")
+      .$type<SectionId>()
       .notNull()
       .references(() => section.id),
     personId: personId(),
@@ -141,14 +152,17 @@ export const coverGrant = pgTable(
     id: text().primaryKey(),
     schoolId: schoolId(),
     sectionId: text("section_id")
+      .$type<SectionId>()
       .notNull()
       .references(() => section.id),
     teacherId: text("teacher_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     startsOn: date("starts_on", { mode: "string" }).notNull(),
     endsOn: date("ends_on", { mode: "string" }).notNull(),
     grantedBy: text("granted_by")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
   },
@@ -224,6 +238,7 @@ export const authUser = pgTable("auth_user", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text(),
   personId: text("person_id")
+    .$type<PersonId>()
     .notNull()
     .unique()
     .references(() => person.id, { onDelete: "cascade" }),

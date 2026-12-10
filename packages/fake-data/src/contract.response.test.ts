@@ -223,7 +223,7 @@ const cases: Cases = {
   },
 };
 
-const url = process.env.CONTRACT_URL;
+const url = process.env["CONTRACT_URL"];
 const targets: [string, As][] = [
   ["fake", (viewerId) => createFakeClient({ getViewerId: () => viewerId })],
 ];

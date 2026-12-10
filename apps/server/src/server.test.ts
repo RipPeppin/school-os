@@ -7,7 +7,7 @@ import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const enabled = Boolean(process.env.CONTROL_DATABASE_URL);
+const enabled = Boolean(process.env["CONTROL_DATABASE_URL"]);
 
 describe.skipIf(!enabled)("server on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;

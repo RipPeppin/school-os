@@ -106,7 +106,7 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
         );
         return {
           type: out.ContentType ?? "application/octet-stream",
-          body: await out.Body!.transformToByteArray(),
+          body: out.Body ? await out.Body.transformToByteArray() : new Uint8Array(),
         };
       } catch (error) {
         if (error instanceof NoSuchKey) return undefined;
@@ -124,7 +124,7 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
             ContinuationToken: token,
           }),
         );
-        for (const o of out.Contents ?? []) keys.push(o.Key!.slice(schoolId.length + 1));
+        for (const o of out.Contents ?? []) if (o.Key) keys.push(o.Key.slice(schoolId.length + 1));
         token = out.NextContinuationToken;
       } while (token);
       return keys.toSorted();
@@ -134,14 +134,14 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
 
 /** S3 when S3_BUCKET is set (credentials from the usual AWS_* variables), otherwise local disk. */
 export function createStorage(env: Record<string, string | undefined> = process.env): FileStorage {
-  if (env.S3_BUCKET) {
+  if (env["S3_BUCKET"]) {
     return s3Storage(
-      env.S3_BUCKET,
+      env["S3_BUCKET"],
       new S3Client({
-        region: env.S3_REGION ?? "auto",
-        ...(env.S3_ENDPOINT && { endpoint: env.S3_ENDPOINT, forcePathStyle: true }),
+        region: env["S3_REGION"] ?? "auto",
+        ...(env["S3_ENDPOINT"] && { endpoint: env["S3_ENDPOINT"], forcePathStyle: true }),
       }),
     );
   }
-  return diskStorage(env.FILE_STORAGE_DIR ?? "files");
+  return diskStorage(env["FILE_STORAGE_DIR"] ?? "files");
 }
