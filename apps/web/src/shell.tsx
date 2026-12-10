@@ -6,6 +6,13 @@ import { useUnreadCount } from "@school-os/module-messages";
 import { CloudOffIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { AppShell } from "@school-os/ui/components/app-shell";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@school-os/ui/components/empty";
 import { Spinner } from "@school-os/ui/components/spinner";
 import { applyTheme } from "@school-os/ui/lib/theme";
 import { ThemeToggle } from "@school-os/ui/components/theme-toggle";
@@ -16,7 +23,7 @@ import { LanguageSwitch } from "./components/language-switch.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
 import { useUnsentCount } from "./lib/device.ts";
-import { manifests } from "./menu.ts";
+import { manifests, screenUnavailable } from "./menu.ts";
 
 export function Shell() {
   return (
@@ -87,9 +94,23 @@ function Frame() {
       {/* Pages not yet on the Page component get its gutters here. */}
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
         <UnsentBanner />
-        <Suspense fallback={<FullPageSpinner />}>
-          <Outlet />
-        </Suspense>
+        {screenUnavailable(pathname) ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>
+                <h1>{t("notYet.title")}</h1>
+              </EmptyTitle>
+              <EmptyDescription>{t("notYet.description")}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Link to="/">{t("notYet.home")}</Link>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <Suspense fallback={<FullPageSpinner />}>
+            <Outlet />
+          </Suspense>
+        )}
       </div>
     </AppShell>
   );

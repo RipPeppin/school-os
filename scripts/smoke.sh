@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# End-to-end check of the Docker install (docs/deploy.md): builds and starts compose.yaml on spare
+# ports, adds a school and its Principal, signs in by email link, and calls the API as them.
+# Usage: scripts/smoke.sh [--keep]   (--keep leaves the stack running for a look in the browser)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export COMPOSE_PROJECT_NAME=school-os-smoke
+export SMOKE_PORT=${SMOKE_PORT:-18443} SMOKE_MAIL_PORT=${SMOKE_MAIL_PORT:-18025}
+compose=(docker compose --env-file "${SMOKE_ENV:-.env.smoke}" -f compose.yaml -f compose.smoke.yaml)
+base="https://localhost:$SMOKE_PORT"
+jar=$(mktemp)
+pass=0
+
+if [[ ! -f ${SMOKE_ENV:-.env.smoke} ]]; then
+  printf 'POSTGRES_PASSWORD=smoke-%s\nBETTER_AUTH_SECRET=%s\nSCHOOL_HOSTNAMES=localhost\n' \
+    "$RANDOM$RANDOM" "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" > .env.smoke
+fi
+# The app and backup services read the same settings instead of .env.
+export SCHOOL_OS_ENV_FILE=${SMOKE_ENV:-.env.smoke}
+
+cleanup() {
+  rm -f "$jar"
+  if [[ ${1:-} != keep ]]; then "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; fi
+}
+trap 'cleanup' EXIT
+[[ ${1:-} == --keep ]] && trap 'cleanup keep' EXIT
+
+latest_link() {
+  local body
+  body=$(curl -s "http://localhost:$SMOKE_MAIL_PORT/api/v1/message/latest")
+  grep -o 'https://localhost/auth/magic-link/verify[^"\\ ]*' <<<"$body" | head -1 || true
+}
+ok() { pass=$((pass + 1)); echo "ok $pass - $1"; }
+fail() { echo "not ok - $1" >&2; "${compose[@]}" logs --tail 50 app >&2 || true; exit 1; }
+req() { curl -sk -b "$jar" -c "$jar" "$@"; }
+
+"${compose[@]}" up -d --build --wait --wait-timeout 300 || fail "stack starts"
+ok "stack starts and the app is healthy"
+
+"${compose[@]}" exec -T app school-os add-school --id smoke --hostname localhost --name "Smoke School" --json >/dev/null \
+  || fail "add-school"
+"${compose[@]}" exec -T app school-os add-principal --school smoke --email head@smoke.test \
+  --given-name Sara --family-name Haddad --json >/dev/null || fail "add-principal"
+"${compose[@]}" exec -T app school-os doctor --json >/dev/null || fail "doctor"
+ok "admin CLI adds a school and its Principal, doctor passes"
+
+[[ $(req "$base/health") == ok ]] || fail "health over HTTPS"
+ok "health answers through Caddy over HTTPS"
+
+# Bodies go into variables first: under pipefail, grep -q closing a pipe early fails curl (23).
+html=$(req "$base/")
+[[ $html == *'id="root"'* ]] || fail "web app at /"
+[[ $(req "$base/classes/some-deep-link") == *'id="root"'* ]] || fail "deep link serves the app"
+asset=$(grep -m1 -o '/assets/[^"]*\.js' <<<"$html")
+headers=$(req -I "$base$asset")
+grep -qi 'cache-control: public, max-age=31536000, immutable' <<<"$headers" || fail "asset caching"
+headers=$(req -I "$base/")
+grep -qi 'x-content-type-options: nosniff' <<<"$headers" || fail "security headers"
+ok "web app, deep links, asset caching and security headers"
+
+for js in $(grep -o '/assets/[^"]*\.js' <<<"$html"); do
+  body=$(req "$base$js")
+  [[ $body != *faker* ]] || fail "fake data in the production bundle: $js"
+done
+ok "the production bundle carries no fake data"
+
+code=$(req -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$base/rpc/core/me")
+[[ $code == 401 ]] || fail "signed-out API call is refused (got $code)"
+code=$(req -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+  -d '{"personId":"x"}' "$base/auth/dev/sign-in")
+[[ $code == 404 ]] || fail "development picker is off in production (got $code)"
+ok "signed-out calls are refused and the development picker is off"
+
+code=$(req -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+  -d '{"email":"head@smoke.test","callbackURL":"/"}' "$base/auth/sign-in/magic-link")
+[[ $code == 200 ]] || fail "email sign-in link is sent (got $code)"
+link=""
+for _ in $(seq 1 20); do
+  link=$(latest_link)
+  [[ -n $link ]] && break
+  sleep 1
+done
+[[ -n $link ]] || fail "sign-in email arrives"
+ok "the sign-in email arrives with a link"
+
+req -o /dev/null "${link/https:\/\/localhost/$base}" || fail "open sign-in link"
+me=$(req -X POST -H 'content-type: application/json' -d '{}' "$base/rpc/core/me")
+echo "$me" | grep -q 'Haddad' || fail "signed in as the Principal (got: $me)"
+ok "the link signs the Principal in and the API answers as them"
+
+req -o /dev/null -X POST -H 'content-type: application/json' \
+  -d '{"email":"stranger@smoke.test","callbackURL":"/"}' "$base/auth/sign-in/magic-link"
+sleep 2
+stranger=$(latest_link)
+if [[ -n $stranger && $stranger != "$link" ]]; then
+  other=$(mktemp)
+  curl -sk -b "$other" -c "$other" -o /dev/null "${stranger/https:\/\/localhost/$base}"
+  code=$(curl -sk -b "$other" -o /dev/null -w '%{http_code}' -X POST \
+    -H 'content-type: application/json' -d '{}' "$base/rpc/core/me")
+  rm -f "$other"
+  [[ $code == 401 ]] || fail "an unknown email's link must not sign in (got $code)"
+fi
+ok "an email that belongs to nobody at the school can't sign in"
+
+"${compose[@]}" restart app >/dev/null
+for _ in $(seq 1 60); do [[ $(req "$base/health" || true) == ok ]] && break; sleep 2; done
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app ls /backups | grep -q '^smoke-' || fail "restart backs up the school"
+ok "a restart backs up and migrates each school, then serves again"
+
+echo "all $pass checks passed"

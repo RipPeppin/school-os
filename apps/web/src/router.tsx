@@ -25,9 +25,17 @@ import {
   RosterPage,
 } from "@school-os/module-roster";
 import type { ReactNode } from "react";
+import { AppError } from "./components/app-error.tsx";
+import { SignIn } from "./components/sign-in.tsx";
+import { isSignedOut } from "./lib/api-client.ts";
 import { Shell } from "./shell.tsx";
 
-const rootRoute = createRootRoute({ component: Shell });
+const rootRoute = createRootRoute({
+  component: Shell,
+  // Signed out (or the session ended): the sign-in screen instead of the app.
+  errorComponent: ({ error, reset }) =>
+    isSignedOut(error) ? <SignIn /> : <AppError error={error} onRetry={reset} />,
+});
 
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,

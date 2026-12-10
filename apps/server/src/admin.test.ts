@@ -129,6 +129,22 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
     );
   });
 
+  it("adds a school's first Principal once, through the command line", async () => {
+    const args = [
+      "add-principal",
+      ...["--school", b, "--email", "Head@Example.org"],
+      ...["--given-name", "Sara", "--family-name", "Haddad", "--json"],
+    ];
+    expect(await admin.main(args, () => {})).toBe(0);
+    expect(await admin.main(args, () => {})).toBe(0);
+    const conn = await admin.connect(b);
+    const heads = (await conn.db.select().from(index.schoolSchema.person)).filter(
+      (p) => p.email === "head@example.org",
+    );
+    expect(heads).toHaveLength(1);
+    expect(heads[0]!.permissions).toEqual(["principal"]);
+  });
+
   it("revokes sessions and prints JSON through the command line", async () => {
     const lines: string[] = [];
     const code = await admin.main(["revoke-sessions", "--school", b, "--json"], (l) =>

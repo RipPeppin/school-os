@@ -1,0 +1,91 @@
+# Deploying school-os
+
+A school-os install is one Docker image and one Compose file ([ADR 0008](adr/0008-install-and-admin-command-line.md)): the app, PostgreSQL, Caddy for HTTPS, and a daily backup job. One install can serve several schools, each on its own host name with its own database ([ADR 0004](adr/0004-one-database-per-school.md)).
+
+Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
+
+## What you need
+
+- A Linux server with Docker and the Compose plugin: 2 GB of memory and 20 GB of disk is enough for one school.
+- A host name for each school (for example `school.example.org`), with DNS pointing at the server.
+- Ports 80 and 443 open to the internet, so Caddy can get certificates.
+- For staff sign-in: a Google OAuth client. For parent sign-in by email link: an SMTP account.
+
+## First install
+
+1. Copy the repository (or just `Dockerfile`, `compose.yaml`, `Caddyfile` and `.env.example` plus the source) to the server.
+2. Make the settings file and fill it in:
+
+   ```sh
+   cp .env.example .env
+   openssl rand -hex 32   # use for POSTGRES_PASSWORD
+   openssl rand -hex 32   # use for BETTER_AUTH_SECRET
+   ```
+
+   Set `SCHOOL_HOSTNAMES` to the school's host name. Each setting is explained in `.env.example`.
+3. Build and start:
+
+   ```sh
+   docker compose up -d --build
+   docker compose logs -f app   # wait for "school-os server on http://localhost:3000"
+   ```
+
+   The app creates its control database on first start.
+4. Add the school and its first Principal:
+
+   ```sh
+   docker compose exec app school-os add-school --id oak --hostname school.example.org --name "Oak School"
+   docker compose exec app school-os add-principal --school oak --email head@example.org --given-name Sara --family-name Haddad
+   docker compose exec app school-os doctor
+   ```
+
+5. Open `https://school.example.org`. The Principal signs in with Google or an email link, then imports staff, students and families.
+
+Nobody can create their own account. A sign-in works only when its email belongs to a person already in that school.
+
+## Sign-in setup
+
+- **Google** (staff on Google Workspace): in Google Cloud Console, create an OAuth client of type *Web application*. Add `https://<host name>/auth/callback/google` as an authorised redirect URI for every school host name. Put the ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- **Email link** (parents without Google): set `SMTP_URL` and `MAIL_FROM`. Without SMTP, email sign-in is off and the server refuses to send links.
+- The development "View as" picker is never available on a production server.
+
+## Day to day
+
+| Task | Command |
+| --- | --- |
+| Health check | `docker compose exec app school-os doctor` |
+| Logs | `docker compose logs -f app` |
+| Back up now | `docker compose exec app school-os backup --dir /backups` |
+| List backups | `docker compose exec app ls -l /backups` |
+| Restore a school | `docker compose exec app school-os restore --file /backups/<file>.json --yes` |
+| Export a school's data | `docker compose exec app school-os export --school oak --dir /backups` |
+| Sign everyone out (incident) | `docker compose exec app school-os revoke-sessions` |
+
+All commands are in [the admin command line](admin-cli.md).
+
+## Upgrading
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+On every start the app backs up each school, runs new migrations, and restores every school from that backup if a migration fails. If the app doesn't come back, check `docker compose logs app`; the error names the next step.
+
+## Backups
+
+- The `backup` service writes each school's rows to the `backups` volume once a day and deletes copies older than `BACKUP_KEEP_DAYS` (14 by default). Every app start also writes one.
+- Backups hold database rows and the list of stored files, **not the files themselves**. Uploaded files live in the `files` volume (or in S3 if `S3_BUCKET` is set).
+- Copy both volumes off the server. With a host or VPS snapshot schedule this is automatic; otherwise copy `/var/lib/docker/volumes/school-os_backups` and `school-os_files` somewhere else daily.
+- Test a restore before the school relies on it.
+
+## Adding another school
+
+Add its host name to `SCHOOL_HOSTNAMES` (comma-separated), run `docker compose up -d` so Caddy picks it up, then run `add-school` and `add-principal` for it.
+
+## Known gaps
+
+- Some screens still answer from the server only once their module moves over (the Phase 2 pilot work). In a production build, a screen whose procedures the server doesn't serve yet shows an error instead of fake data.
+- Backups don't include stored files (see above), and are daily, not continuous.
+- One app container. It serves a school of a few hundred people; it isn't set up to run several copies behind a load balancer.
+- The Arabic interface text is machine-drafted and needs a fluent review before families see it.

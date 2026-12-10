@@ -86,10 +86,14 @@ const devSignIn = ({ db }: SchoolConnection) =>
 function createAuth(school: SchoolConnection) {
   const { db } = school;
   const google = process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET;
+  // Production sits behind an HTTPS proxy (Caddy in compose.yaml), so links and cookies use https.
+  const baseURL = production && school.hostname ? `https://${school.hostname}` : undefined;
   return betterAuth({
     basePath: "/auth",
+    baseURL,
     secret,
-    trustedOrigins: process.env.TRUSTED_ORIGINS?.split(",") ?? ["http://localhost:5173"],
+    trustedOrigins:
+      process.env.TRUSTED_ORIGINS?.split(",") ?? (baseURL ? [baseURL] : ["http://localhost:5173"]),
     database: drizzleAdapter(db, {
       provider: "pg",
       schema: {

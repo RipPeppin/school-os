@@ -1,4 +1,6 @@
 import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { secureHeaders } from "hono/secure-headers";
 import { app, setNotifications } from "./app.ts";
 import { signInLinkFor } from "./auth.ts";
 import { CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
@@ -50,9 +52,37 @@ setNotifications(notifications);
 jobs = await startJobs(CONTROL_DATABASE_URL, {
   "notice.deliver": (job: DeliveryJob) => notifications.deliver(job),
 });
-process.once("SIGTERM", () => void jobs?.stop());
+// The built web app (the Docker image sets WEB_ROOT). Hashed assets cache for a year; every other
+// path that isn't a file gets index.html, so deep links load the app.
+if (env.WEB_ROOT) {
+  const root = env.WEB_ROOT;
+  app.use("*", secureHeaders({ crossOriginResourcePolicy: false }));
+  app.use(
+    "/assets/*",
+    serveStatic({
+      root,
+      onFound: (_path, c) => c.header("cache-control", "public, max-age=31536000, immutable"),
+    }),
+  );
+  app.use("*", serveStatic({ root }));
+  app.get("*", (c, next) =>
+    /^\/(rpc|api|auth|files|calendar)\//.test(c.req.path)
+      ? next()
+      : serveStatic({
+          root,
+          path: "index.html",
+          onFound: (_path, ctx) => ctx.header("cache-control", "no-cache"),
+        })(c, next),
+  );
+}
 
 const port = Number(env.PORT ?? 3000);
-serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
+const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
   console.log(`school-os server on http://localhost:${port}`),
 );
+// docker stop sends SIGTERM: finish requests and running jobs, then exit.
+for (const signal of ["SIGTERM", "SIGINT"] as const)
+  process.once(signal, () => {
+    server.close();
+    void jobs?.stop().finally(() => process.exit(0));
+  });

@@ -1,6 +1,7 @@
 // `school-os`: the admin command line (ADR 0008) for people and agents. Every command returns one
 // result object; `--json` prints it, failures print {reason, message, next}. Commands that touch a
 // school's data log a `host.accessed` audit entry in that school (ADR 0007).
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -291,6 +292,55 @@ export async function revokeSessions(opts: { school?: string | undefined }) {
   return { message: `Revoked all sessions and keys in ${schools.length} school(s).`, schools };
 }
 
+/**
+ * The first person of a new school: a Principal who signs in with this email (Google or an email
+ * link) and imports everyone else. Running it again with the same email changes nothing.
+ */
+export async function addPrincipal(opts: {
+  school: string;
+  email: string;
+  givenName: string;
+  familyName: string;
+}) {
+  const { db, schoolId } = await connect(opts.school);
+  const email = opts.email.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+$/.test(email))
+    throw new AdminError(
+      "bad_email",
+      `${opts.email} is not an email address.`,
+      "Check the address.",
+    );
+  const [existing] = await db
+    .select({ id: schoolSchema.person.id })
+    .from(schoolSchema.person)
+    .where(eq(sql`lower(${schoolSchema.person.email})`, email));
+  if (existing)
+    return grantPrincipal({ school: opts.school, person: existing.id, reason: "add-principal" });
+  const id = `p-${randomUUID()}`;
+  await db.insert(schoolSchema.person).values({
+    id,
+    schoolId,
+    givenName: opts.givenName,
+    familyName: opts.familyName,
+    email,
+    roles: ["admin"],
+    permissions: ["principal"],
+  });
+  await logHostAccess(db, schoolId, "add-principal");
+  await record(db, {
+    schoolId,
+    actorId: HOST,
+    subjectId: id,
+    action: "permissions.changed",
+    before: [],
+    after: ["principal"],
+  });
+  return {
+    message: `${opts.givenName} ${opts.familyName} (${email}) is a Principal of ${schoolId} and can sign in.`,
+    person: { id },
+  };
+}
+
 export async function grantPrincipal(opts: { school: string; person: string; reason: string }) {
   const { db, schoolId } = await connect(opts.school);
   const [row] = await db
@@ -441,6 +491,19 @@ const COMMANDS: Record<
     example: "school-os revoke-sessions --json",
     run: (v) => revokeSessions({ school: str(v, "school") }),
   },
+  "add-principal": {
+    usage: "--school --email --given-name --family-name",
+    summary: "Add a school's first Principal, who signs in with this email.",
+    example:
+      "school-os add-principal --school oak --email head@oak.example.org --given-name Sara --family-name Haddad",
+    run: (v) =>
+      addPrincipal({
+        school: need(v, "school"),
+        email: need(v, "email"),
+        givenName: need(v, "given-name"),
+        familyName: need(v, "family-name"),
+      }),
+  },
   "admin grant-principal": {
     usage: "--school --person --reason",
     summary: "Give a locked-out person Principal access (logged).",
@@ -520,6 +583,9 @@ export async function main(argv: string[], print: (line: string) => void = conso
         name: { type: "string" },
         "database-url": { type: "string" },
         person: { type: "string" },
+        email: { type: "string" },
+        "given-name": { type: "string" },
+        "family-name": { type: "string" },
         reason: { type: "string" },
       },
     });

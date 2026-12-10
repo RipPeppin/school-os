@@ -27,7 +27,7 @@ export function schoolDb(databaseUrl: string): SchoolDb {
   return db;
 }
 
-export type SchoolConnection = { schoolId: string; db: SchoolDb };
+export type SchoolConnection = { schoolId: string; db: SchoolDb; hostname?: string };
 const byHost = new Map<string, SchoolConnection>();
 
 /** The school that requests on this host name belong to, or undefined for an unknown host. */
@@ -39,7 +39,7 @@ export async function schoolForHost(hostname: string): Promise<SchoolConnection 
     .from(controlSchema.school)
     .where(eq(controlSchema.school.hostname, hostname));
   if (!row) return undefined;
-  const connection = { schoolId: row.id, db: schoolDb(row.databaseUrl) };
+  const connection = { schoolId: row.id, db: schoolDb(row.databaseUrl), hostname: row.hostname };
   byHost.set(hostname, connection);
   return connection;
 }

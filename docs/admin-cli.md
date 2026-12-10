@@ -7,6 +7,7 @@
 | `install` | Creates the control database if it is missing, and migrates it. |
 | `doctor` | Checks the control database, each school database (reachable, every migration applied) and each school's file store. Fails with the first fix as `next`. Writes nothing. |
 | `add-school --id oak --hostname oak.example.org --name "Oak School" [--database-url …]` | Creates the school's own database ([ADR 0004](adr/0004-one-database-per-school.md)), migrates it, and registers it. The database defaults to `school_os_<id>` on the control database's server. |
+| `add-principal --school oak --email head@oak.example.org --given-name Sara --family-name Haddad` | Adds a new school's first person, a Principal who signs in with that email and imports everyone else. If someone already has the email, gives them Principal access instead. Logged like `grant-principal`. |
 | `migrate` | Migrates the control database and every school database. |
 | `backup [--school oak] [--dir backups]` | Writes one JSON file per school: every table's rows plus the list of its stored files. The files stay in storage. |
 | `export --school oak [--dir exports]` | Writes one school's data in the backup format, for the school to keep or take elsewhere. Logged as `export`. |
@@ -20,6 +21,6 @@
 - **`--idempotency-key <key>`**: a retry with the same key and arguments prints the first run's result and changes nothing. Keys live in the control database (`admin_run`).
 - **`--wait`** is accepted on every command; every command already finishes before it returns.
 - **Exit codes:** `0` done, `1` failed (see `reason`), `2` bad usage.
-- **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions` and `grant-principal` write a `host.accessed` entry to each school's audit log, with the command as the reason. `grant-principal` also writes `permissions.changed`.
+- **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions`, `add-principal` and `grant-principal` write a `host.accessed` entry to each school's audit log, with the command as the reason. `add-principal` and `grant-principal` also write `permissions.changed`.
 - **Restore needs a PostgreSQL superuser** (it loads rows with foreign-key checks off). Backups restore into the current schema by column name, so an older backup restores into a newer server.
 - Not built yet: plan-then-apply previews and continuous S3 backups.
