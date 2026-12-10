@@ -33,6 +33,10 @@ export type Context = {
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
   /** Queues the host's email about new feedback, once the request commits; unset where none is configured. */
   tellHost?: (() => Promise<unknown>) | undefined;
+  /** The signed-in person's Google token for the Classroom import (auth.ts: googleToken); unset in tests. */
+  googleToken?:
+    | (() => Promise<{ token: string; scopes: string[] } | "notConnected" | "expired">)
+    | undefined;
 };
 type PersonRow = typeof t.person.$inferSelect;
 
@@ -355,8 +359,19 @@ export const can = {
   /** Adding students and families from a file: Principal and Office (issue 22). */
   importPeople: (actor: PersonRow) => allow(isOffice(actor)),
   /** Staff, classes and enrolment: Principal and Office. Grades: Principal only (owner, 2026-12-10). */
-  importRecords: (actor: PersonRow, kind: RecordKind) =>
-    allow(kind === "grades" ? isPrincipal(actor) : isOffice(actor)),
+  /**
+   * Office imports everything but grades; the principal imports grades; a teacher imports their own
+   * Classroom class only into a section they teach (owner, 2026-12-10).
+   */
+  importRecords: async (v: Viewing, kind: RecordKind | "classroom", sectionId?: SectionId) =>
+    allow(
+      kind === "classroom"
+        ? isPrincipal(v.viewer) ||
+            (hasRole(v.viewer, "teacher") && !!sectionId && (await teachesToday(v, sectionId)))
+        : kind === "grades"
+          ? isPrincipal(v.viewer)
+          : isOffice(v.viewer),
+    ),
   /** Staff permissions and their audit log: Principal only. */
   readPermissions: (actor: PersonRow) => allow(isPrincipal(actor)),
   /** Bulk exports that send records outside the school: Principal only (docs/privacy.md). */

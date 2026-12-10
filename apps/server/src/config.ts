@@ -22,6 +22,8 @@ const Env = z.object({
   TRUSTED_PROXIES: text,
   GOOGLE_CLIENT_ID: text,
   GOOGLE_CLIENT_SECRET: text,
+  // "on" lets teachers import their own Google Classroom class (#22), through Google sign-in's client.
+  GOOGLE_CLASSROOM_IMPORT: text.pipe(z.enum(["on", "off"]).optional()),
   SMTP_URL: text,
   MAIL_FROM: text,
   HOST_EMAIL: text,
@@ -105,6 +107,8 @@ export function productionProblems(c: Config): string[] {
   together(["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"], "VAPID_SUBJECT");
   together(["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"]);
   together(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]);
+  if (c.GOOGLE_CLASSROOM_IMPORT === "on" && !(c.GOOGLE_CLIENT_ID && c.GOOGLE_CLIENT_SECRET))
+    problems.push("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET with GOOGLE_CLASSROOM_IMPORT.");
   if (c.S3_ENDPOINT && !c.S3_BUCKET) problems.push("Set S3_BUCKET with S3_ENDPOINT.");
   return problems;
 }

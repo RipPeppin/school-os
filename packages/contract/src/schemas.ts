@@ -412,12 +412,13 @@ export const AuditEntry = z.discriminatedUnion("action", [
     source: z.literal("csv").optional(),
     fileName: z.string().optional(),
   }),
-  /** A staff, sections, enrolment or grades import; the subject is the school (#22). */
+  /** A staff, sections, enrolment or grades import; the subject is the school, or the section for a Classroom import (#22). */
   AuditBase.extend({
     action: z.literal("records.imported"),
     kind: z.enum(["staff", "sections", "enrolment", "grades"]),
-    source: z.literal("csv"),
+    source: z.enum(["csv", "classroom"]),
     fileName: z.string().optional(),
+    courseId: z.string().optional(),
     created: z.number().int(),
     updated: z.number().int(),
     rowsSkipped: z.number().int(),

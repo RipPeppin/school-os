@@ -123,6 +123,48 @@ describe("staff, classes, enrolment and grades import", () => {
   });
 });
 
+describe("Google Classroom import", () => {
+  it("lets a teacher import their own class only; the office never; the principal any", async () => {
+    const { viewer, client } = school(DEMO.teacher);
+    const courses = await client.imports.classroomCourses();
+    if (courses.kind !== "ok") throw new Error(courses.kind);
+    const course = courses.courses[0]!;
+    const sectionId = course.id.replace(/^gc-/, "");
+    const input = { courseId: course.id, sectionId };
+
+    const first = await client.imports.previewClassroom(input);
+    if (first.kind !== "ok") throw new Error(first.kind);
+    // The made-up new student and the "Classroom projects" category wait for a decision.
+    expect(first.preview.unmatchedStudents.map((s) => s.name)).toEqual(["Zayd Rahman"]);
+    expect(first.preview.unmatchedCategories.map((c) => c.name)).toEqual(["Classroom projects"]);
+    await expect(client.imports.commitClassroom(input)).rejects.toThrow("decision");
+
+    const decisions = {
+      [`student:gu-new-${sectionId}`]: "create",
+      "category:gk-projects": "skip",
+    };
+    const done = await client.imports.commitClassroom({ ...input, decisions });
+    if (done.kind !== "ok") throw new Error(done.kind);
+    expect(done.report.created).toBeGreaterThan(3);
+    expect(done.report.rowsSkipped.map((r) => r.code).sort()).toEqual(["noCategory", "ungraded"]);
+
+    // A re-run finds the student it made and the work it brought in.
+    const again = await client.imports.previewClassroom({ ...input, decisions });
+    if (again.kind !== "ok") throw new Error(again.kind);
+    expect(again.preview.undecided).toBe(0);
+    expect(again.preview.changes.filter((c) => c.action !== "skip")).toEqual([]);
+
+    const other = generateDataset().sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
+    await expect(
+      client.imports.previewClassroom({ courseId: `gc-${other.id}`, sectionId: other.id }),
+    ).rejects.toThrow("Forbidden");
+    viewer.id = DEMO.office;
+    await expect(client.imports.previewClassroom(input)).rejects.toThrow("Forbidden");
+    viewer.id = DEMO.principal;
+    expect((await client.imports.previewClassroom(input)).kind).toBe("ok");
+  });
+});
+
 describe("import safety (#22)", () => {
   const client = (db: Dataset, viewerId: string) =>
     createRouterClient(createFakeRouter(db), { context: { viewerId } });

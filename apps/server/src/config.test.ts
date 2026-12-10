@@ -47,6 +47,9 @@ describe("server config", () => {
     expect(problems({ ...ready, GOOGLE_CLIENT_ID: "id" })).toEqual([
       "Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET together, or none of them.",
     ]);
+    expect(problems({ ...ready, GOOGLE_CLASSROOM_IMPORT: "on" })).toEqual([
+      "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET with GOOGLE_CLASSROOM_IMPORT.",
+    ]);
     expect(problems({ ...ready, VAPID_PUBLIC_KEY: "p", VAPID_PRIVATE_KEY: "k" })).toEqual([
       "Set VAPID_SUBJECT with VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY.",
     ]);

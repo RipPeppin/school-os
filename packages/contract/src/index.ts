@@ -48,6 +48,8 @@ export * from "./schemas.ts";
 export { isPrivateEndpoint } from "./endpoints.ts";
 export * from "./import.ts";
 export * from "./import-records.ts";
+export * from "./classroom.ts";
+export * from "./classroom-demo.ts";
 export * from "./oneroster.ts";
 export * from "./access.ts";
 export * from "./permissions.ts";

@@ -2,9 +2,9 @@
 // Office previews and commits, families get guardianships, a re-run can't add the same people twice.
 import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import { IMPORT_COLUMNS, type ApiClient } from "@school-os/contract";
+import { IMPORT_COLUMNS, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 
@@ -431,5 +431,99 @@ describePostgres("import on PostgreSQL", () => {
     expect(
       await schoolDb.select().from(t.person).where(eq(t.person.email, "lina.q@example.org")),
     ).toHaveLength(1);
+  });
+
+  it("imports a teacher's own Classroom class into a section they teach, all or nothing", async () => {
+    const t = index.schoolSchema;
+    const [mine] = await schoolDb
+      .select({ id: t.sectionMember.sectionId })
+      .from(t.sectionMember)
+      .where(and(eq(t.sectionMember.personId, DEMO.teacher), eq(t.sectionMember.kind, "teacher")));
+    const [theirs] = await schoolDb
+      .select({ id: t.sectionMember.sectionId })
+      .from(t.sectionMember)
+      .where(and(ne(t.sectionMember.personId, DEMO.teacher), eq(t.sectionMember.kind, "teacher")));
+    const sectionId = SectionId.parse(mine!.id);
+    const input = { courseId: `gc-${sectionId}`, sectionId };
+    const teacher = await as(DEMO.teacher);
+
+    const courses = await teacher.imports.classroomCourses();
+    expect(courses.kind === "ok" && courses.courses.map((c) => c.id)).toContain(input.courseId);
+    const preview = await teacher.imports.previewClassroom(input);
+    if (preview.kind !== "ok") throw new Error(preview.kind);
+    expect(preview.preview.unmatchedStudents.map((s) => s.name)).toEqual(["Zayd Rahman"]);
+    expect(await code(teacher.imports.commitClassroom(input))).toBe("BAD_REQUEST");
+
+    // Office never imports grades; a teacher only into their own section; the principal anywhere.
+    expect(await code((await as(DEMO.office)).imports.previewClassroom(input))).toBe("FORBIDDEN");
+    const other = SectionId.parse(theirs!.id);
+    expect(
+      await code(teacher.imports.previewClassroom({ courseId: `gc-${other}`, sectionId: other })),
+    ).toBe("FORBIDDEN");
+    expect((await (await as(DEMO.principal)).imports.previewClassroom(input)).kind).toBe("ok");
+
+    const decisions = {
+      [`student:gu-new-${sectionId}`]: "create",
+      "category:gk-projects": "skip",
+    };
+    const done = await teacher.imports.commitClassroom({ ...input, decisions });
+    if (done.kind !== "ok") throw new Error(done.kind);
+    const [zayd] = await schoolDb.select().from(t.person).where(eq(t.person.givenName, "Zayd"));
+    expect(zayd).toMatchObject({ roles: ["student"], familyName: "Rahman" });
+    const graded = await schoolDb
+      .select()
+      .from(t.result)
+      .where(and(eq(t.result.studentId, zayd!.id), eq(t.result.importSource, "classroom")));
+    expect(graded).toHaveLength(2);
+    const [entry] = await schoolDb
+      .select()
+      .from(t.auditEntry)
+      .where(eq(t.auditEntry.action, "records.imported"))
+      .orderBy(desc(t.auditEntry.at))
+      .limit(1);
+    expect(entry).toMatchObject({
+      actorId: DEMO.teacher,
+      subjectId: sectionId,
+      details: { source: "classroom", courseId: input.courseId },
+    });
+
+    // A re-run changes nothing.
+    const again = await teacher.imports.commitClassroom({ ...input, decisions });
+    expect(again).toMatchObject({ kind: "ok", report: { created: 0, updated: 0 } });
+  });
+
+  it("names a Classroom problem and imports nothing when Classroom can't be read whole", async () => {
+    const { classroomForTests } = await import("./classroom.ts");
+    const { ClassroomError } = await import("@school-os/contract");
+    const t = index.schoolSchema;
+    const [mine] = await schoolDb
+      .select({ id: t.sectionMember.sectionId })
+      .from(t.sectionMember)
+      .where(and(eq(t.sectionMember.personId, DEMO.teacher), eq(t.sectionMember.kind, "teacher")));
+    const sectionId = SectionId.parse(mine!.id);
+    const before = await schoolDb.select().from(t.lineItem);
+    const teacher = await as(DEMO.teacher);
+    try {
+      for (const problem of [
+        {
+          kind: "missingScopes" as const,
+          missing: ["https://www.googleapis.com/auth/classroom.rosters.readonly"],
+        },
+        { kind: "expired" as const },
+        { kind: "readFailed" as const },
+      ]) {
+        classroomForTests.source = () => ({
+          courses: () => Promise.reject(new ClassroomError(problem)),
+          read: () => Promise.reject(new ClassroomError(problem)),
+        });
+        expect(await teacher.imports.classroomCourses()).toEqual({ kind: "problem", problem });
+        expect(
+          await teacher.imports.commitClassroom({ courseId: "gc-x", sectionId, decisions: {} }),
+        ).toEqual({ kind: "problem", problem });
+      }
+    } finally {
+      classroomForTests.source = undefined;
+    }
+    expect(await schoolDb.select().from(t.lineItem)).toHaveLength(before.length);
   });
 });

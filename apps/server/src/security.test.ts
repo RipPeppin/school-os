@@ -184,6 +184,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "imports.commit": (c) => c.imports.commit({ csv: "x", decisions: {} }),
     "imports.previewRecords": (c) => c.imports.previewRecords({ kind: "staff", csv: "x" }),
     "imports.commitRecords": (c) => c.imports.commitRecords({ kind: "staff", csv: "x" }),
+    "imports.classroomCourses": (c) => c.imports.classroomCourses(),
+    "imports.classroomConnect": (c) => c.imports.classroomConnect({ returnTo: "/import" }),
+    "imports.previewClassroom": (c) =>
+      c.imports.previewClassroom({ courseId: "c", sectionId: SectionId.parse("s") }),
+    "imports.commitClassroom": (c) =>
+      c.imports.commitClassroom({ courseId: "c", sectionId: SectionId.parse("s") }),
     "exports.oneRoster": (c) => c.exports.oneRoster({ email: false, parents: false }),
     "exports.full": (c) => c.exports.full(),
     "feedback.send": (c) => c.feedback.send({ page: "/", note: "x" }),
@@ -572,6 +578,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       as(DEMO.office).imports.previewRecords({ kind: "grades", csv: "x" }),
     "imports.commitRecords": () =>
       as(DEMO.office).imports.commitRecords({ kind: "grades", csv: "x" }),
+    // The teacher's own Classroom classes and access: theirs alone.
+    "imports.classroomCourses": "self-scoped",
+    "imports.classroomConnect": "self-scoped",
+    // A teacher imports their Classroom class only into a section they teach.
+    "imports.previewClassroom": (f) =>
+      as(DEMO.teacher).imports.previewClassroom({
+        courseId: `gc-${f.notTaught.id}`,
+        sectionId: SectionId.parse(f.notTaught.id),
+      }),
+    "imports.commitClassroom": (f) =>
+      as(DEMO.teacher).imports.commitClassroom({
+        courseId: `gc-${f.notTaught.id}`,
+        sectionId: SectionId.parse(f.notTaught.id),
+      }),
     "exports.oneRoster": () => as(DEMO.teacher).exports.oneRoster({ email: false, parents: false }),
     "exports.full": () => as(DEMO.office).exports.full(),
     "feedback.send": "self-scoped",
@@ -654,6 +674,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "imports.commit": "people.imported",
     "imports.previewRecords": "read",
     "imports.commitRecords": "records.imported",
+    "imports.classroomCourses": "read",
+    "imports.classroomConnect": "read",
+    "imports.previewClassroom": "read",
+    "imports.commitClassroom": "records.imported",
     "exports.oneRoster": "records.exported",
     "exports.full": "records.exported",
     "feedback.send": "self",

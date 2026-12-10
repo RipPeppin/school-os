@@ -60,7 +60,7 @@ export type RecordKind = keyof typeof RECORD_TEMPLATES;
 
 export type RecordChange = {
   line: number;
-  record: "staff" | "section" | "enrolment" | "lineItem" | "result";
+  record: "staff" | "section" | "enrolment" | "lineItem" | "result" | "student";
   action: "create" | "update" | "skip";
   name: string;
   reason?: string | undefined;
@@ -92,6 +92,13 @@ export type RecordOp =
   | { op: "createSection"; sourceId: string; section: SectionFields; teacherId?: PersonId }
   | { op: "updateSection"; id: SectionId; set: Partial<SectionFields>; teacherId?: PersonId }
   | { op: "enrol"; sectionId: SectionId; studentId: PersonId; startsOn: string }
+  /** A Classroom student the teacher chose to add (#22); the ID is made from their Classroom ID. */
+  | {
+      op: "createStudent";
+      id: PersonId;
+      sourceId: string;
+      person: { givenName: string; familyName: string; email?: string; gradeLevel: number };
+    }
   | {
       op: "saveLineItem";
       id?: string;

@@ -8,7 +8,7 @@ import { createMiddleware } from "hono/factory";
 import { clientIp, crossOrigin, inlineScriptHashes, rateLimit } from "./request-guards.ts";
 import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
-import { authFor, signedInPerson } from "./auth.ts";
+import { authFor, connectClassroom, googleToken, signedInPerson } from "./auth.ts";
 import { logServerErrors } from "./server-errors.ts";
 import { config } from "./config.ts";
 import { can } from "./access.ts";
@@ -224,6 +224,13 @@ const icsResponse = ({ filename, ics }: { filename: string; ics: string }) =>
 
 app.on(["GET", "POST"], "/auth/*", (c) => authFor(c.var.school).handler(c.req.raw));
 
+// Google's consent for the Classroom import (#22), then back to the screen that asked.
+app.get("/classroom/connect", async (c) => {
+  const returnTo = c.req.query("returnTo") ?? "/import";
+  if (!/^\/(?!\/)/.test(returnTo)) return c.body(null, 400);
+  return connectClassroom(c.var.school, c.req.raw.headers, returnTo);
+});
+
 // Files (issue 123): signed-in people of the school upload and download through one storage adapter.
 // A file downloads only through a record that links it (access.ts: can.readFile).
 let files: FileStorage | undefined;
@@ -301,6 +308,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && (async (notice) => void notices.push(notice)),
       tellHost: alert && (async () => void (tellHost = true)),
+      googleToken: () => googleToken(school, c.req.raw.headers),
     };
     const caller = context.viewerId
       ? `${school.schoolId} ${context.viewerId}`
