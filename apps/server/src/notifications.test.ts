@@ -2,7 +2,8 @@
 import { PersonId } from "@school-os/contract";
 import { generateDataset } from "@school-os/fake-data";
 import { SMTPServer } from "smtp-server";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 import type { SchoolConnection } from "./db/index.ts";
 
 const kid = PersonId.parse("kid");
@@ -11,7 +12,7 @@ const dad = PersonId.parse("dad");
 
 type Mail = { to: string[]; raw: string };
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("notifications on PostgreSQL", () => {
+describePostgres("notifications on PostgreSQL", () => {
   let school: SchoolConnection;
   let n: import("./notifications.ts").Notifications;
   let closeAll: () => Promise<void>;

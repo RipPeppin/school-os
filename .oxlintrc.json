@@ -59,7 +59,7 @@
       }
     },
     {
-      "files": ["apps/server/src/config.ts", "apps/server/src/**/*.test.ts"],
+      "files": ["apps/server/src/config.ts", "apps/server/src/testing.ts"],
       "rules": { "no-restricted-properties": "off" }
     },
     {
@@ -86,6 +86,133 @@
         "apps/web/src/lib/api-client.ts"
       ],
       "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": ["apps/server/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@school-os/fake-data",
+                "message": "Production server code never loads the fake school. Only db/seed.ts and tests may."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@school-os/web",
+                  "@school-os/ui",
+                  "@school-os/ui/*",
+                  "@school-os/module-*",
+                  "**/apps/web/**",
+                  "**/modules/*/src/**"
+                ],
+                "message": "The server meets screens only through the contract (ADR 0002)."
+              },
+              {
+                "group": ["pg", "drizzle-orm/node-postgres", "drizzle-orm/node-postgres/*"],
+                "message": "Get a connection from db/index.ts (controlDb, schoolDb): its pools log dropped connections instead of crashing the server."
+              },
+              {
+                "group": ["@school-os/*/src/*", "@school-os/*/src"],
+                "message": "Import a package through its exports, never its files (ADR 0005)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/server/src/db/index.ts",
+        "apps/server/src/db/migrate.ts",
+        "apps/server/src/testing.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@school-os/fake-data",
+                "message": "Production server code never loads the fake school. Only db/seed.ts and tests may."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@school-os/*/src/*", "@school-os/*/src"],
+                "message": "Import a package through its exports, never its files (ADR 0005)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/db/seed.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": ["apps/server/src/**/*.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@school-os/web",
+                  "@school-os/ui",
+                  "@school-os/ui/*",
+                  "@school-os/module-*",
+                  "**/apps/web/**",
+                  "**/modules/*/src/**"
+                ],
+                "message": "The server meets screens only through the contract (ADR 0002)."
+              },
+              {
+                "group": ["@school-os/*/src/*", "@school-os/*/src"],
+                "message": "Import a package through its exports, never its files (ADR 0005)."
+              }
+            ]
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "describe",
+            "property": "skip",
+            "message": "Use describePostgres from ./testing.ts: it fails in CI instead of skipping when the database is missing."
+          },
+          {
+            "object": "describe",
+            "property": "skipIf",
+            "message": "Use describePostgres from ./testing.ts: it fails in CI instead of skipping when the database is missing."
+          },
+          {
+            "object": "describe",
+            "property": "runIf",
+            "message": "Use describePostgres from ./testing.ts: it fails in CI instead of skipping when the database is missing."
+          },
+          {
+            "object": "it",
+            "property": "skip",
+            "message": "Use describePostgres from ./testing.ts: it fails in CI instead of skipping when the database is missing."
+          },
+          {
+            "object": "it",
+            "property": "skipIf",
+            "message": "Use describePostgres from ./testing.ts: it fails in CI instead of skipping when the database is missing."
+          },
+          {
+            "object": "it",
+            "property": "runIf",
+            "message": "Use describePostgres from ./testing.ts: it fails in CI instead of skipping when the database is missing."
+          }
+        ]
+      }
     },
     {
       "files": ["modules/*/src/pages/**", "modules/*/src/components/**"],

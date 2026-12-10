@@ -5,11 +5,10 @@ import { hasRole } from "@school-os/contract";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-const enabled = Boolean(process.env["CONTROL_DATABASE_URL"]);
-
-describe.skipIf(!enabled)("server on PostgreSQL", () => {
+describePostgres("server on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let closeAll: () => Promise<void>;
 

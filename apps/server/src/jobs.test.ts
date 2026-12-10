@@ -1,7 +1,8 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("background jobs on PostgreSQL", () => {
+describePostgres("background jobs on PostgreSQL", () => {
   let stop: (() => Promise<void>) | undefined;
   afterAll(() => stop?.());
 
