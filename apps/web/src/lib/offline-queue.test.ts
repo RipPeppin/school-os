@@ -159,7 +159,7 @@ describe("offline queue", () => {
     expect(sent).toEqual(["teacher-1:old", "teacher-1:early"]);
   });
 
-  it("keeps a change the server refuses on resend visible, with the server's reason", async () => {
+  it("keeps a change the server refuses on resend visible, with why", async () => {
     let online = false;
     const queue = owned({
       storage: memory(),
@@ -169,9 +169,8 @@ describe("offline queue", () => {
     online = true;
     await queue.flush();
     expect(queue.pending()).toEqual([]);
-    expect(queue.refused().map((r) => [r.change.input, r.message])).toEqual([
-      ["register", "HTTP 403"],
-    ]);
+    // Not an oRPC error, so no code to read; errors.test.ts in the contract covers the kinds.
+    expect(queue.refused().map((r) => [r.change.input, r.kind])).toEqual([["register", "unknown"]]);
     queue.dismissRefused();
     expect(queue.refused()).toEqual([]);
   });

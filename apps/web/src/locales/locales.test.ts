@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ErrorKind } from "@school-os/contract";
 
 import { ar } from "./ar.ts";
 import { en } from "./en.ts";
@@ -16,6 +17,12 @@ describe("translations", () => {
   it("has every English string in Arabic", () => {
     const arabic = new Set(keys(ar));
     expect([...new Set(keys(en))].filter((k) => !arabic.has(k))).toEqual([]);
+  });
+
+  it("has a message for every API error kind, and no other", () => {
+    const kinds = [...ErrorKind.options].sort();
+    expect(Object.keys(en.errors).sort()).toEqual(kinds);
+    expect(Object.keys(ar.errors).sort()).toEqual(kinds);
   });
 
   it("gives Arabic plurals all six forms", () => {

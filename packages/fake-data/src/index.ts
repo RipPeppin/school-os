@@ -17,6 +17,7 @@ import {
   type RubricPicks,
   TAKE_WINDOW_DAYS,
   TAKE_WINDOW_MESSAGE,
+  type ErrorData,
   weightedPercent,
 } from "@school-os/contract";
 import {
@@ -1148,7 +1149,10 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         // The day the teacher took it (the screen sends it), within the window (as the server).
         const day = input.date;
         if (day > db.today || day < addDays(db.today, -TAKE_WINDOW_DAYS))
-          throw new ORPCError("BAD_REQUEST", { message: TAKE_WINDOW_MESSAGE });
+          throw new ORPCError("BAD_REQUEST", {
+            message: TAKE_WINDOW_MESSAGE,
+            data: { reason: "takeWindowClosed" } satisfies ErrorData,
+          });
         for (const entry of input.entries) {
           if (!register.includes(entry.studentId)) throw new ORPCError("FORBIDDEN");
           assertNotOwnChild(context, entry.studentId);
@@ -1584,6 +1588,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         if (isPrivateEndpoint(input.url) && !input.allowPrivate)
           throw new ORPCError("BAD_REQUEST", {
             message: "That address is on the school's own network.",
+            data: { reason: "privateEndpoint" } satisfies ErrorData,
           });
         const key = crypto.getRandomValues(new Uint8Array(24));
         const secret = `whsec_${btoa(String.fromCharCode(...key))}`;

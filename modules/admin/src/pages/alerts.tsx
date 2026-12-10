@@ -27,7 +27,8 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const { t, i18n } = useTranslation();
   const { time } = useFormat();
   const me = useMe();
-  const audience = useAlertAudience();
+  const allowed = hasRole(me.person, "admin") && me.person.permissions.includes("principal");
+  const audience = useAlertAudience(allowed);
   const send = useSendAlert();
   const [template, setTemplate] = useState<AlertTemplate>(search.template ?? "closure");
   const [lang, setLang] = useState<Lang>(i18n.language === "ar" ? "ar" : "en");
@@ -37,7 +38,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
 
-  if (!(hasRole(me.person, "admin") && me.person.permissions.includes("principal")))
+  if (!allowed)
     return (
       <Page width="narrow">
         <PageHeader title={t("alerts.title")} />

@@ -97,6 +97,20 @@ export const en = {
     home: "Back to Home",
   },
   account: { viewAs: "View as (development only)", signOut: "Sign out" },
+  /** One per ErrorKind in the contract: what went wrong, in the reader's language. */
+  errors: {
+    privateEndpoint: "That address is on the school's own network.",
+    takeWindowClosed: "Attendance can only be taken on the day itself.",
+    unauthorized: "You're signed out. Sign in again.",
+    forbidden: "You don't have permission to do that.",
+    notFound: "We couldn't find that. It may have been deleted.",
+    conflict: "Someone changed this at the same time. Reload and try again.",
+    badRequest: "The school system couldn't accept that. Check it and try again.",
+    tooManyRequests: "Too many tries. Wait a minute, then try again.",
+    network: "We couldn't reach the school system. Check your connection.",
+    server: "The school system had a problem. Try again in a moment.",
+    unknown: "Something went wrong. Try again.",
+  },
   offline: {
     title: "Not sent yet — saved on this device",
     description_one:

@@ -9,6 +9,7 @@ import {
   periodOn,
   TAKE_WINDOW_DAYS,
   TAKE_WINDOW_MESSAGE,
+  type ErrorData,
   type AttendanceRecord,
   type AttendanceStatus,
   type PersonId,
@@ -114,7 +115,10 @@ export const attendance = {
     // The day the teacher took it (the screen sends it), not the day it reached the server.
     const day = input.date;
     if (day > today || day < addDays(today, -TAKE_WINDOW_DAYS))
-      throw new ORPCError("BAD_REQUEST", { message: TAKE_WINDOW_MESSAGE });
+      throw new ORPCError("BAD_REQUEST", {
+        message: TAKE_WINDOW_MESSAGE,
+        data: { reason: "takeWindowClosed" } satisfies ErrorData,
+      });
     await can.readRoster(db, viewing, section.id, day);
     if (new Set(input.entries.map((e) => e.studentId)).size !== input.entries.length)
       throw new ORPCError("BAD_REQUEST", { message: "Each student can have only one mark." });

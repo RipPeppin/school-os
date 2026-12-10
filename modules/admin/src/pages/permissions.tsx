@@ -19,9 +19,10 @@ export function PermissionsPage() {
   const { t } = useTranslation();
   const { personName } = useFormat();
   const me = useMe();
-  const data = usePermissions();
+  const allowed = hasRole(me.person, "admin") && me.person.permissions.includes("principal");
+  const data = usePermissions(allowed);
 
-  if (!(hasRole(me.person, "admin") && me.person.permissions.includes("principal")))
+  if (!allowed)
     return (
       <Page width="narrow">
         <PageHeader title={t("permissions.title")} />

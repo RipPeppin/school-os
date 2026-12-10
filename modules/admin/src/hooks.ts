@@ -8,9 +8,12 @@ export function useMe() {
   return useSuspenseQuery(api.core.me.queryOptions()).data;
 }
 
-export function usePermissions() {
+// The admin queries take `enabled`: a screen passes false when the viewer may not use it, so a
+// visit never sends a request the server will refuse.
+
+export function usePermissions(enabled: boolean) {
   const api = useApi();
-  return useQuery(api.core.permissions.queryOptions());
+  return useQuery({ ...api.core.permissions.queryOptions(), enabled });
 }
 
 /** Refreshes core too, so a change to the viewer's own permissions updates the menu. */
@@ -25,14 +28,14 @@ export function useSetPermissions() {
 }
 
 /** Every class, for choosing which one needs cover. */
-export function useAllSections() {
+export function useAllSections(enabled: boolean) {
   const api = useApi();
-  return useQuery(api.core.sections.queryOptions({ input: {} }));
+  return useQuery({ ...api.core.sections.queryOptions({ input: {} }), enabled });
 }
 
-export function useTeachers() {
+export function useTeachers(enabled: boolean) {
   const api = useApi();
-  return useQuery(api.core.teachers.queryOptions());
+  return useQuery({ ...api.core.teachers.queryOptions(), enabled });
 }
 
 /** Grants cover, then refreshes core so the audit log and class lists show it. */
@@ -46,9 +49,9 @@ export function useGrantCover() {
   );
 }
 
-export function useWebhooks() {
+export function useWebhooks(enabled: boolean) {
   const api = useApi();
-  return useQuery(api.webhooks.list.queryOptions());
+  return useQuery({ ...api.webhooks.list.queryOptions(), enabled });
 }
 
 function useWebhookRefresh() {
@@ -97,9 +100,9 @@ export function useImportCommit() {
   );
 }
 
-export function useAlertAudience() {
+export function useAlertAudience(enabled: boolean) {
   const api = useApi();
-  return useQuery(api.alerts.audience.queryOptions());
+  return useQuery({ ...api.alerts.audience.queryOptions(), enabled });
 }
 
 /** Sends an emergency alert (or a test to the sender). */

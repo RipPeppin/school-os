@@ -49,6 +49,13 @@ import {
 import { ShownUnit, Unit, UnitDraft } from "./units.ts";
 import { Quiz, QuizAnswer, QuizAttempt, QuizDraft, QuizQuestionForStudent } from "./quizzes.ts";
 import { Rubric, RubricDraft, RubricPicks } from "./rubrics.ts";
+import { apiErrors } from "./errors.ts";
+
+// Every procedure can be refused for no session or too many requests (errors.ts).
+const api = oc.errors({
+  UNAUTHORIZED: apiErrors.UNAUTHORIZED,
+  TOO_MANY_REQUESTS: apiErrors.TOO_MANY_REQUESTS,
+});
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
 const id = z.string().min(1);
@@ -195,7 +202,7 @@ export type ImportReport = z.infer<typeof ImportReport>;
 
 export const contract = {
   core: {
-    me: oc
+    me: api
       .route({
         method: "GET",
         path: "/me/context",
@@ -211,14 +218,14 @@ export const contract = {
           today: z.string(),
         }),
       ),
-    viewers: oc
+    viewers: api
       .route({
         method: "GET",
         path: "/dev/viewers",
         summary: "Development only: the people the View as switch offers",
       })
       .output(z.array(Person)),
-    setLanguage: oc
+    setLanguage: api
       .route({
         method: "PUT",
         path: "/me/language",
@@ -226,9 +233,9 @@ export const contract = {
           "Save the signed-in person's language on their account (#25). Only a language the school offers",
       })
       .input(z.object({ language: Language }))
-      .errors({ BAD_REQUEST: {} })
+      .errors({ BAD_REQUEST: apiErrors.BAD_REQUEST })
       .output(z.object({ ok: z.boolean() })),
-    permissions: oc
+    permissions: api
       .route({
         method: "GET",
         path: "/admin/permissions",
@@ -237,17 +244,17 @@ export const contract = {
       })
       .errors({ FORBIDDEN: {} })
       .output(z.object({ admins: z.array(Person), log: z.array(AuditEntry) })),
-    setPermissions: oc
+    setPermissions: api
       .route({
         method: "PUT",
         path: "/admin/permissions/{personId}",
         summary:
           "Grant or remove admin permission sets. Principal only; logged; the last principal can't be removed (#26)",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(z.object({ personId: PersonId, permissions: z.array(AdminPermission) }))
       .output(Person),
-    sections: oc
+    sections: api
       .route({
         method: "GET",
         path: "/me/sections",
@@ -256,7 +263,7 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(ByStudent.partial())
       .output(z.array(Section)),
-    roster: oc
+    roster: api
       .route({
         method: "GET",
         path: "/sections/{sectionId}/roster",
@@ -265,14 +272,14 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(BySection)
       .output(z.array(RosterEntry)),
-    grantCover: oc
+    grantCover: api
       .route({
         method: "POST",
         path: "/sections/{sectionId}/cover",
         summary:
           "Let a substitute see the roster and take the register in a class on these dates. Principal and office; logged",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         z
           .object({
@@ -284,7 +291,7 @@ export const contract = {
           .refine((r) => r.startsOn <= r.endsOn, "startsOn must not be after endsOn"),
       )
       .output(CoverGrant),
-    teachers: oc
+    teachers: api
       .route({
         method: "GET",
         path: "/teachers",
@@ -292,14 +299,14 @@ export const contract = {
       })
       .errors({ FORBIDDEN: {} })
       .output(z.array(Person)),
-    inbox: oc
+    inbox: api
       .route({
         method: "GET",
         path: "/me/inbox",
         summary: "The signed-in person's notices, newest first (issue 124)",
       })
       .output(z.array(Notice)),
-    savePushSubscription: oc
+    savePushSubscription: api
       .route({
         method: "PUT",
         path: "/me/push-subscription",
@@ -309,7 +316,7 @@ export const contract = {
       .output(z.object({ ok: z.boolean() })),
   },
   gradebook: {
-    studentGrades: oc
+    studentGrades: api
       .route({
         method: "GET",
         path: "/students/{studentId}/grades",
@@ -319,7 +326,7 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(ByStudent.extend({ gradingPeriodId: id.optional() }))
       .output(z.array(ClassGrade)),
-    section: oc
+    section: api
       .route({
         method: "GET",
         path: "/sections/{sectionId}/gradebook",
@@ -339,7 +346,7 @@ export const contract = {
           averages: z.record(z.string(), z.number().nullable()),
         }),
       ),
-    setResult: oc
+    setResult: api
       .route({
         method: "PUT",
         path: "/line-items/{lineItemId}/results/{studentId}",
@@ -355,7 +362,7 @@ export const contract = {
         }),
       )
       .output(Result),
-    trend: oc
+    trend: api
       .route({
         method: "GET",
         path: "/students/{studentId}/grades/trend",
@@ -372,7 +379,7 @@ export const contract = {
           }),
         ),
       ),
-    glance: oc
+    glance: api
       .route({
         method: "GET",
         path: "/sections/{sectionId}/glance",
@@ -397,7 +404,7 @@ export const contract = {
       ),
   },
   assignments: {
-    todo: oc
+    todo: api
       .route({
         method: "GET",
         path: "/students/{studentId}/todo",
@@ -406,7 +413,7 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(ByStudent)
       .output(z.array(TodoItem)),
-    toGrade: oc
+    toGrade: api
       .route({
         method: "GET",
         path: "/me/to-grade",
@@ -415,7 +422,7 @@ export const contract = {
       .output(
         z.array(z.object({ lineItem: LineItem, section: Section, waiting: z.number().int() })),
       ),
-    list: oc
+    list: api
       .route({
         method: "GET",
         path: "/sections/{sectionId}/assignments",
@@ -430,7 +437,7 @@ export const contract = {
           assignments: z.array(z.object({ assignment: Assignment, turnedIn: z.number().int() })),
         }),
       ),
-    get: oc
+    get: api
       .route({
         method: "GET",
         path: "/assignments/{assignmentId}",
@@ -447,25 +454,25 @@ export const contract = {
           result: Result.nullable(),
         }),
       ),
-    save: oc
+    save: api
       .route({
         method: "POST",
         path: "/assignments",
         summary: "Create or edit an assignment and its gradebook line item; the class's teachers",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(AssignmentDraft)
       .output(Assignment),
-    submit: oc
+    submit: api
       .route({
         method: "PUT",
         path: "/assignments/{assignmentId}/submission",
         summary: "Hand in work: the signed-in student, for work handed in online",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(SubmissionDraft)
       .output(z.object({ submission: Submission, result: Result })),
-    queue: oc
+    queue: api
       .route({
         method: "GET",
         path: "/assignments/{assignmentId}/queue",
@@ -474,7 +481,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ assignmentId: id }))
       .output(z.object({ assignment: Assignment, section: Section, entries: z.array(QueueEntry) })),
-    grade: oc
+    grade: api
       .route({
         method: "PUT",
         path: "/assignments/{assignmentId}/results/{studentId}",
@@ -483,7 +490,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(GradeInput)
       .output(Result),
-    setPosted: oc
+    setPosted: api
       .route({
         method: "PUT",
         path: "/assignments/{assignmentId}/posted",
@@ -494,7 +501,7 @@ export const contract = {
       .output(Assignment),
   },
   attendance: {
-    forStudent: oc
+    forStudent: api
       .route({
         method: "GET",
         path: "/students/{studentId}/attendance",
@@ -509,7 +516,7 @@ export const contract = {
           summary: z.record(AttendanceStatus, z.number().int()),
         }),
       ),
-    sectionToday: oc
+    sectionToday: api
       .route({
         method: "GET",
         path: "/sections/{sectionId}/attendance/today",
@@ -526,7 +533,7 @@ export const contract = {
           entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
         }),
       ),
-    take: oc
+    take: api
       .route({
         method: "PUT",
         path: "/sections/{sectionId}/attendance/today",
@@ -534,7 +541,7 @@ export const contract = {
         description:
           "date is the day the screen showed, so a change sent later from the offline queue lands on that day. Accepted for today and the TAKE_WINDOW_DAYS before; older days are the office's to correct.",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         BySection.extend({
           entries: z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200),
@@ -543,7 +550,7 @@ export const contract = {
         }),
       )
       .output(z.object({ saved: z.number().int() })),
-    absencesToday: oc
+    absencesToday: api
       .route({
         method: "GET",
         path: "/attendance/absences/today",
@@ -555,13 +562,13 @@ export const contract = {
           z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) }),
         ),
       ),
-    correct: oc
+    correct: api
       .route({
         method: "POST",
         path: "/attendance/corrections",
         summary: "Change a mark or record its reason, on any day so far; audited",
       })
-      .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         z.object({
           studentId: PersonId.min(1),
@@ -573,7 +580,7 @@ export const contract = {
         }),
       )
       .output(AttendanceRecord),
-    register: oc
+    register: api
       .route({
         method: "GET",
         path: "/attendance/register",
@@ -585,7 +592,7 @@ export const contract = {
       .output(z.array(z.object({ record: AttendanceRecord, student: Person }))),
   },
   announcements: {
-    list: oc
+    list: api
       .route({
         method: "GET",
         path: "/announcements",
@@ -596,7 +603,7 @@ export const contract = {
       .input(ByStudent.partial())
       .output(z.array(AnnouncementCard)),
     /** How many families a post would reach, shown beside Post before it goes out. */
-    reach: oc
+    reach: api
       .route({
         method: "POST",
         path: "/announcements/reach",
@@ -606,26 +613,26 @@ export const contract = {
       .input(z.object({ audience: Audience }))
       .output(z.object({ families: z.number().int() })),
     /** A teacher posts to their own class; the principal and office to a grade or the school (canAnnounce). */
-    create: oc
+    create: api
       .route({ method: "POST", path: "/announcements", summary: "Post an announcement" })
       .errors({ FORBIDDEN: {} })
       .input(AnnouncementInput.extend({ audience: Audience }))
       .output(AnnouncementCard),
     /** The author changes the text; the audience stays. */
-    update: oc
+    update: api
       .route({ method: "PATCH", path: "/announcements/{id}", summary: "Edit an announcement" })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(AnnouncementInput.extend({ id }))
       .output(AnnouncementCard),
     /** The author, or the principal, takes a notice down. */
-    delete: oc
+    delete: api
       .route({ method: "DELETE", path: "/announcements/{id}", summary: "Delete an announcement" })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id }))
       .output(z.object({ ok: z.boolean() })),
   },
   discussions: {
-    list: oc
+    list: api
       .route({
         method: "GET",
         path: "/sections/{sectionId}/discussions",
@@ -634,7 +641,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ sectionId: SectionId }))
       .output(z.array(Discussion.extend({ replyCount: z.number().int() }))),
-    get: oc
+    get: api
       .route({
         method: "GET",
         path: "/discussions/{id}",
@@ -659,7 +666,7 @@ export const contract = {
           ),
         }),
       ),
-    create: oc
+    create: api
       .route({
         method: "POST",
         path: "/sections/{sectionId}/discussions",
@@ -684,14 +691,14 @@ export const contract = {
         }),
       )
       .output(Discussion),
-    reply: oc
+    reply: api
       .route({
         method: "POST",
         path: "/discussions/{id}/replies",
         summary:
           "Reply to a discussion, or to a reply to it. A student's reply to the prompt needs the discussion's minimum words",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         z.object({
           id: z.string(),
@@ -703,7 +710,7 @@ export const contract = {
       .output(DiscussionReply),
   },
   quizzes: {
-    get: oc
+    get: api
       .route({
         method: "GET",
         path: "/assignments/{assignmentId}/quiz",
@@ -713,16 +720,16 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ assignmentId: id }))
       .output(Quiz.nullable()),
-    save: oc
+    save: api
       .route({
         method: "PUT",
         path: "/assignments/{assignmentId}/quiz",
         summary: "Set a quiz's questions. The assignment's points become the questions' total",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(QuizDraft)
       .output(Quiz),
-    take: oc
+    take: api
       .route({
         method: "GET",
         path: "/assignments/{assignmentId}/quiz/attempts",
@@ -738,18 +745,18 @@ export const contract = {
           attempts: z.array(QuizAttempt),
         }),
       ),
-    submit: oc
+    submit: api
       .route({
         method: "POST",
         path: "/assignments/{assignmentId}/quiz/attempts",
         summary: "Hand in one attempt. It is marked at once; the best attempt is the score",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(z.object({ assignmentId: id, answers: z.array(QuizAnswer).max(100) }))
       .output(QuizAttempt),
   },
   rubrics: {
-    get: oc
+    get: api
       .route({
         method: "GET",
         path: "/assignments/{assignmentId}/rubric",
@@ -759,28 +766,28 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ assignmentId: id, studentId: PersonId.optional() }))
       .output(z.object({ rubric: Rubric.nullable(), picks: RubricPicks.nullable() })),
-    save: oc
+    save: api
       .route({
         method: "PUT",
         path: "/assignments/{assignmentId}/rubric",
         summary:
           "Set an assignment's rubric; no criteria removes it. The assignment's points become the rubric's total",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(RubricDraft)
       .output(Rubric.nullable()),
-    assess: oc
+    assess: api
       .route({
         method: "PUT",
         path: "/assignments/{assignmentId}/rubric/{studentId}",
         summary: "Pick a student's level on each criterion. The score is set apart, by grading",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(z.object({ assignmentId: id, studentId: PersonId, picks: RubricPicks }))
       .output(RubricPicks),
   },
   units: {
-    list: oc
+    list: api
       .route({
         method: "GET",
         path: "/sections/{sectionId}/units",
@@ -790,16 +797,16 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ sectionId: SectionId }))
       .output(z.array(ShownUnit)),
-    save: oc
+    save: api
       .route({
         method: "POST",
         path: "/sections/{sectionId}/units",
         summary: "Create or edit a unit in a class the teacher teaches. A new unit goes last",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(UnitDraft)
       .output(Unit),
-    move: oc
+    move: api
       .route({
         method: "POST",
         path: "/units/{id}/move",
@@ -808,19 +815,20 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id, direction: z.enum(["up", "down"]) }))
       .output(z.object({ ok: z.boolean() })),
-    delete: oc
+    delete: api
       .route({ method: "DELETE", path: "/units/{id}", summary: "Delete a unit" })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id }))
       .output(z.object({ ok: z.boolean() })),
   },
   projects: {
-    list: oc
+    list: api
       .route({
         method: "GET",
         path: "/projects",
         summary: "Every project, for staff only, with the staff who can own or help (#31)",
       })
+      .errors({ FORBIDDEN: {} })
       .output(
         z.object({
           projects: z.array(Project),
@@ -830,12 +838,14 @@ export const contract = {
         }),
       ),
     /** Deletes a project; the deletion stays in the log. Owner or principal. */
-    delete: oc
+    delete: api
       .route({ method: "DELETE", path: "/projects/{id}", summary: "Delete a project" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id: z.string() }))
       .output(z.object({ ok: z.boolean() })),
-    create: oc
+    create: api
       .route({ method: "POST", path: "/projects", summary: "A new project, last in its stage" })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         z.object({
           title: z.string().trim().min(1).max(120),
@@ -848,8 +858,9 @@ export const contract = {
       )
       .output(Project),
     /** Edits the details. A null due date clears it. Owner, helpers or principal. */
-    update: oc
+    update: api
       .route({ method: "PATCH", path: "/projects/{id}", summary: "Edit a project" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         z.object({
           id: z.string(),
@@ -865,8 +876,9 @@ export const contract = {
      * Moves a project to a stage, at a position in its column (last when left out).
      * "doing" needs a next step and "waiting" needs who or what. Owner, helpers or principal.
      */
-    move: oc
+    move: api
       .route({ method: "POST", path: "/projects/{id}/move", summary: "Move a project" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         z.object({
           id: z.string(),
@@ -877,13 +889,14 @@ export const contract = {
         }),
       )
       .output(Project),
-    comment: oc
+    comment: api
       .route({ method: "POST", path: "/projects/{id}/comments", summary: "Comment on a project" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id: z.string(), body: z.string().trim().min(1).max(2000) }))
       .output(Project),
   },
   calendar: {
-    events: oc
+    events: api
       .route({
         method: "GET",
         path: "/me/calendar/events",
@@ -893,7 +906,7 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(CalendarRange)
       .output(z.array(CalendarEvent)),
-    sections: oc
+    sections: api
       .route({
         method: "GET",
         path: "/me/calendar/sections",
@@ -907,7 +920,7 @@ export const contract = {
           }),
         ),
       ),
-    createPersonal: oc
+    createPersonal: api
       .route({
         method: "POST",
         path: "/me/calendar/events",
@@ -919,7 +932,7 @@ export const contract = {
      * An iCal (RFC 5545) feed: "me" is everything the viewer sees plus due dates,
      * "section" is one class, "public" is school-wide events with no student names.
      */
-    feed: oc
+    feed: api
       .route({ method: "GET", path: "/me/calendar/feed.ics", summary: "A calendar file to import" })
       .errors({ NOT_FOUND: {}, FORBIDDEN: {} })
       .input(
@@ -929,7 +942,7 @@ export const contract = {
         }),
       )
       .output(z.object({ name: z.string(), filename: z.string(), ics: z.string() })),
-    feedLink: oc
+    feedLink: api
       .route({
         method: "GET",
         path: "/me/calendar/feed",
@@ -939,7 +952,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(FeedOf)
       .output(CalendarFeedLink),
-    resetFeed: oc
+    resetFeed: api
       .route({
         method: "POST",
         path: "/me/calendar/feed/reset",
@@ -948,7 +961,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(FeedOf)
       .output(CalendarFeedLink),
-    feedSettings: oc
+    feedSettings: api
       .route({
         method: "GET",
         path: "/admin/calendar-feeds",
@@ -956,7 +969,7 @@ export const contract = {
       })
       .errors({ FORBIDDEN: {} })
       .output(FeedSettings),
-    setFeedSettings: oc
+    setFeedSettings: api
       .route({
         method: "PUT",
         path: "/admin/calendar-feeds",
@@ -968,21 +981,21 @@ export const contract = {
       .output(FeedSettings),
   },
   messaging: {
-    threads: oc
+    threads: api
       .route({
         method: "GET",
         path: "/me/threads",
         summary: "The signed-in person's conversations, newest first. Only threads they are in.",
       })
       .output(z.array(ThreadWithPeople)),
-    recipients: oc
+    recipients: api
       .route({
         method: "GET",
         path: "/me/recipients",
         summary: "The classes the signed-in person may write about, each with its families",
       })
       .output(z.array(RecipientClass)),
-    start: oc
+    start: api
       .route({
         method: "POST",
         path: "/threads",
@@ -998,12 +1011,12 @@ export const contract = {
         }),
       )
       .output(z.array(ThreadWithPeople)),
-    send: oc
+    send: api
       .route({ method: "POST", path: "/threads/{threadId}/messages", summary: "Reply" })
       .errors({ NOT_FOUND: {} })
       .input(z.object({ threadId: id, body: MessageBody }))
       .output(ThreadWithPeople),
-    update: oc
+    update: api
       .route({
         method: "PATCH",
         path: "/threads/{threadId}",
@@ -1020,7 +1033,7 @@ export const contract = {
       )
       .output(ThreadWithPeople),
     /** Principal and Office open a thread they are not in, with a recorded reason (docs/privacy.md). */
-    oversee: oc
+    oversee: api
       .route({
         method: "POST",
         path: "/threads/{threadId}/oversee",
@@ -1031,7 +1044,7 @@ export const contract = {
       .output(ThreadWithPeople),
   },
   webhooks: {
-    list: oc
+    list: api
       .route({
         method: "GET",
         path: "/webhooks",
@@ -1041,14 +1054,14 @@ export const contract = {
       .output(
         z.object({ endpoints: z.array(WebhookEndpoint), deliveries: z.array(WebhookDelivery) }),
       ),
-    create: oc
+    create: api
       .route({
         method: "POST",
         path: "/webhooks",
         summary:
           "Add an endpoint. Refuses an address on the school's own network unless allowPrivate is set",
       })
-      .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         z.object({
           url: z.url({ protocol: /^https?$/ }),
@@ -1057,17 +1070,17 @@ export const contract = {
         }),
       )
       .output(z.object({ endpoint: WebhookEndpoint, secret: z.string() })),
-    setPaused: oc
+    setPaused: api
       .route({ method: "PATCH", path: "/webhooks/{id}", summary: "Pause or resume an endpoint" })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id, paused: z.boolean() }))
       .output(WebhookEndpoint),
-    delete: oc
+    delete: api
       .route({ method: "DELETE", path: "/webhooks/{id}", summary: "Remove an endpoint" })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id }))
       .output(z.object({ ok: z.boolean() })),
-    test: oc
+    test: api
       .route({
         method: "POST",
         path: "/webhooks/{id}/test",
@@ -1076,7 +1089,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id }))
       .output(WebhookDelivery),
-    resend: oc
+    resend: api
       .route({
         method: "POST",
         path: "/webhook-deliveries/{deliveryId}/resend",
@@ -1088,7 +1101,7 @@ export const contract = {
   },
   /** Emergency texts to every family (#23). Principal only. */
   alerts: {
-    audience: oc
+    audience: api
       .route({
         method: "GET",
         path: "/alerts/audience",
@@ -1103,7 +1116,7 @@ export const contract = {
           optedOut: z.number().int(),
         }),
       ),
-    send: oc
+    send: api
       .route({
         method: "POST",
         path: "/alerts",
@@ -1119,7 +1132,7 @@ export const contract = {
         }),
       )
       .output(Alert),
-    latest: oc
+    latest: api
       .route({
         method: "GET",
         path: "/alerts/latest",
@@ -1129,7 +1142,7 @@ export const contract = {
       .output(Alert.nullable()),
   },
   exports: {
-    oneRoster: oc
+    oneRoster: api
       .route({
         method: "POST",
         path: "/exports/oneroster",
@@ -1141,7 +1154,7 @@ export const contract = {
       .output(z.record(z.string(), z.string())),
   },
   imports: {
-    preview: oc
+    preview: api
       .route({
         method: "POST",
         path: "/imports/preview",
@@ -1150,14 +1163,14 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(ImportInput)
       .output(ImportPreview),
-    commit: oc
+    commit: api
       .route({
         method: "POST",
         path: "/imports",
         summary:
           "Add the students and families. Refuses while any uncertain case has no decision. Sends no messages",
       })
-      .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
       .input(
         ImportInput.extend({
           decisions: z.record(z.string(), z.enum(["join", "separate", "skip", "add"])),
@@ -1166,7 +1179,7 @@ export const contract = {
       .output(ImportReport),
   },
   feedback: {
-    send: oc
+    send: api
       .route({
         method: "POST",
         path: "/feedback",
@@ -1175,7 +1188,7 @@ export const contract = {
       })
       .input(Feedback.pick({ page: true, note: true }))
       .output(z.object({ id: z.string() })),
-    list: oc
+    list: api
       .route({
         method: "POST",
         path: "/feedback/list",
@@ -1196,6 +1209,7 @@ export * from "./import.ts";
 export * from "./oneroster.ts";
 export * from "./permissions.ts";
 export * from "./projects.ts";
+export * from "./errors.ts";
 export * from "./assignments.ts";
 export * from "./units.ts";
 export * from "./quizzes.ts";
