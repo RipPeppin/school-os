@@ -204,9 +204,10 @@ test("every route in the router has a screen here", () => {
   expect(routes.size, "found no routes in src/router.tsx").toBeGreaterThan(10);
   const covered = new Set(Object.values(screens).map((s) => s.route));
   expect([...routes].filter((r) => !covered.has(r))).toEqual([]);
-  expect([...covered].filter((r) => !routes.has(r)), "screens for routes that are gone").toEqual(
-    [],
-  );
+  expect(
+    [...covered].filter((r) => !routes.has(r)),
+    "screens for routes that are gone",
+  ).toEqual([]);
 });
 
 for (const [label, screen] of Object.entries(screens)) {
