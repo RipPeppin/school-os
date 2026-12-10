@@ -23,6 +23,8 @@ import {
   readJournal,
   SCHOOL_MIGRATIONS,
 } from "./db/migrate.ts";
+import { feedbackList } from "./feedback.ts";
+import { setupSchool, SetupProblems } from "./setup.ts";
 import { createStorage, type FileStorage } from "./storage.ts";
 import * as z from "zod";
 
@@ -426,6 +428,47 @@ export async function addPrincipal(opts: {
   };
 }
 
+/** Applies a setup file (setup.ts). A file with any problem writes nothing and lists every problem. */
+export async function setup(opts: { school: string; file: string }) {
+  const { db, schoolId } = await connect(opts.school);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(opts.file, "utf8"));
+  } catch (e) {
+    throw new AdminError(
+      "bad_file",
+      `Can't read ${opts.file} as JSON: ${String(e)}`,
+      "Check the file.",
+    );
+  }
+  try {
+    const report = await setupSchool(db, schoolId, raw);
+    await logHostAccess(db, schoolId, "setup");
+    return { message: `Set up ${schoolId} from ${opts.file}.`, report };
+  } catch (e) {
+    if (e instanceof SetupProblems)
+      throw new AdminError(
+        "bad_setup",
+        e.message,
+        "Fix the file and run setup again; nothing was saved.",
+      );
+    throw e;
+  }
+}
+
+/** The feedback-button notes for host triage (issue 132). Reading them is host access, so it is logged. */
+export async function listFeedback(opts: { school: string }) {
+  const { db, schoolId } = await connect(opts.school);
+  const notes = await feedbackList(db);
+  await logHostAccess(db, schoolId, "feedback");
+  return {
+    message: notes.length
+      ? notes.map((n) => `${n.at}  ${n.personName}  ${n.page}\n  ${n.note}`).join("\n")
+      : `No feedback for ${schoolId} yet.`,
+    notes,
+  };
+}
+
 export async function grantPrincipal(opts: { school: string; person: string; reason: string }) {
   const { db, schoolId } = await connect(opts.school);
   const [row] = await db
@@ -588,6 +631,19 @@ const COMMANDS: Record<
         givenName: need(v, "given-name"),
         familyName: need(v, "family-name"),
       }),
+  },
+  setup: {
+    usage: "--school --file",
+    summary:
+      "Set a school's time zone, grading periods, staff, classes and enrolments from a JSON file.",
+    example: "school-os setup --school oak --file setup.json",
+    run: (v) => setup({ school: need(v, "school"), file: need(v, "file") }),
+  },
+  feedback: {
+    usage: "--school",
+    summary: "List a school's feedback-button notes, newest first (logged).",
+    example: "school-os feedback --school oak --json",
+    run: (v) => listFeedback({ school: need(v, "school") }),
   },
   "admin grant-principal": {
     usage: "--school --person --reason",

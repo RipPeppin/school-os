@@ -185,6 +185,9 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     "messaging.oversee": (c) => c.messaging.oversee({ threadId: "any", reason: "check" }),
     "imports.preview": (c) => c.imports.preview({ csv: "x" }),
     "imports.commit": (c) => c.imports.commit({ csv: "x", decisions: {} }),
+    "exports.oneRoster": (c) => c.exports.oneRoster({ email: false, parents: false }),
+    "feedback.send": (c) => c.feedback.send({ page: "/", note: "x" }),
+    "feedback.list": (c) => c.feedback.list(),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -291,6 +294,38 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(
       await code(principal.core.setPermissions({ personId: DEMO.parent, permissions: ["office"] })),
     ).toBe("NOT_FOUND");
+  });
+
+  it("anyone signed in sends feedback; only a Principal reads it, without the page's query string", async () => {
+    const note = `Hard to find the roster ${run}`;
+    await (await as(DEMO.parent)).feedback.send({ page: "/messages?search=Haddad", note });
+    expect(await code((await as(DEMO.teacher)).feedback.list())).toBe("FORBIDDEN");
+    expect(await code((await as(DEMO.office)).feedback.list())).toBe("FORBIDDEN");
+    const mine = (await (await as(DEMO.principal)).feedback.list()).find((f) => f.note === note);
+    expect(mine).toMatchObject({ personId: DEMO.parent, page: "/messages" });
+  });
+
+  it("only a Principal exports OneRoster, with email and parents only when asked, and it's logged", async () => {
+    const opts = { email: false, parents: false };
+    expect(await code((await as(DEMO.office)).exports.oneRoster(opts))).toBe("FORBIDDEN");
+    expect(await code((await as(DEMO.teacher)).exports.oneRoster(opts))).toBe("FORBIDDEN");
+    const principal = await as(DEMO.principal);
+    const plain = await principal.exports.oneRoster(opts);
+    expect(Object.keys(plain)).toEqual(
+      expect.arrayContaining(["users.csv", "classes.csv", "enrollments.csv", "manifest.csv"]),
+    );
+    expect(plain["users.csv"]).not.toContain("@");
+    expect(plain["users.csv"]).not.toContain(",parent,");
+    const full = await principal.exports.oneRoster({ email: true, parents: true });
+    expect(full["users.csv"]).toContain("@");
+    const rows = await index
+      .schoolDb(dbUrl("a"))
+      .select()
+      .from(index.schoolSchema.auditEntry)
+      .where(eq(index.schoolSchema.auditEntry.action, "records.exported"));
+    expect(rows.map((r) => r.details["includes"])).toEqual(
+      expect.arrayContaining([[], ["email", "parents"]]),
+    );
   });
 
   it("a person reads only their own inbox and saves a push subscription", async () => {

@@ -38,7 +38,7 @@ import {
   readRows,
   type Person,
 } from "@school-os/contract";
-import { buildOneRoster } from "./oneroster.ts";
+import { buildOneRoster } from "@school-os/contract";
 import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
 
@@ -1392,6 +1392,25 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         admin.principalOnly(viewer(context));
         // The real module also writes this to the disclosure log (ADR 0007) and pushes by SFTP (#35).
         return buildOneRoster(db, input);
+      }),
+    },
+    feedback: {
+      send: os.feedback.send.handler(({ context, input }) => {
+        const person = viewer(context);
+        const id = `feedback-${db.feedback.length + 1}`;
+        db.feedback.push({
+          id,
+          schoolId: db.school.id,
+          at: admin.stamp(),
+          personId: person.id,
+          personName: `${person.givenName} ${person.familyName}`,
+          ...input,
+        });
+        return { id };
+      }),
+      list: os.feedback.list.handler(({ context }) => {
+        admin.principalOnly(viewer(context));
+        return db.feedback.toReversed();
       }),
     },
     imports: {
