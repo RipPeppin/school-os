@@ -7,12 +7,12 @@ import * as z from "zod";
 const Body = z.object({ json: z.unknown() });
 const obj = (v: unknown) => z.record(z.string(), z.unknown()).parse(v);
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("idempotency keys on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   const run = `${process.pid}_${Date.now().toString(36)}`;
   const dbUrl = (name: string) => {
-    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
     u.pathname = `/school_os_idem_${name}_${run}`;
     return u.toString();
   };
@@ -21,11 +21,11 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("idempotency keys on PostgreS
     const control = dbUrl("control");
     // Created by hand: importing db code first would fix the control URL too early.
     const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
     await pg.connect();
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
     await pg.end();
-    process.env.CONTROL_DATABASE_URL = control;
+    process.env["CONTROL_DATABASE_URL"] = control;
     index = await import("./db/index.ts");
     ({ app } = await import("./app.ts"));
     const { seed } = await import("./db/seed.ts");
@@ -84,7 +84,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("idempotency keys on PostgreS
       const { body } = await rpc("core/permissions", undefined, principal);
       return z
         .array(z.object({ action: z.string() }))
-        .parse(obj(body.json).log)
+        .parse(obj(body.json)["log"])
         .filter((e) => e.action === "cover.granted").length;
     };
     const before = await coverCount();
@@ -95,7 +95,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("idempotency keys on PostgreS
     expect(await coverCount()).toBe(before + 1);
     // A new key is a new change.
     const other = await rpc("core/grantCover", grant, office, "key-2");
-    expect(obj(other.body.json).id).not.toBe(obj(first.body.json).id);
+    expect(obj(other.body.json)["id"]).not.toBe(obj(first.body.json)["id"]);
     expect(await coverCount()).toBe(before + 2);
   });
 
@@ -104,7 +104,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("idempotency keys on PostgreS
     const teacher = await cookieFor(DEMO.teacher);
     const { body } = await rpc("core/me", undefined, office, "shared-key");
     const mine = await rpc("core/me", undefined, teacher, "shared-key");
-    expect(obj(mine.body.json).person).not.toEqual(obj(body.json).person);
+    expect(obj(mine.body.json)["person"]).not.toEqual(obj(body.json)["person"]);
   });
 
   it("forgets a failed change, so a retry runs it again", async () => {

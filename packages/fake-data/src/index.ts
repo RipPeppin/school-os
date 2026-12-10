@@ -3,6 +3,7 @@ import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import { hasRole, letterFor, limitsCustody, periodOn, weightedPercent } from "@school-os/contract";
 import {
   applyMove,
+  PersonId,
   canAnnounce,
   canChangeAnnouncement,
   canMarkUrgent,
@@ -151,9 +152,9 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!person) throw new ORPCError("UNAUTHORIZED");
     return person;
   };
-  const guardianshipsOf = (guardianId: string) =>
+  const guardianshipsOf = (guardianId: PersonId) =>
     db.guardianships.filter((g) => g.guardianId === guardianId);
-  const childrenOf = (guardianId: string) => {
+  const childrenOf = (guardianId: PersonId) => {
     const ids = new Set(guardianshipsOf(guardianId).map((g) => g.studentId));
     return db.people.filter((p) => ids.has(p.id));
   };
@@ -194,13 +195,13 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     a.givenName.localeCompare(b.givenName) ||
     a.id.localeCompare(b.id);
   const fullName = (p: NewPerson) => `${p.givenName} ${p.familyName}`;
-  const teachesSection = (section: Section, personId: string) =>
+  const teachesSection = (section: Section, personId: PersonId) =>
     section.teacherIds.includes(personId);
   /**
    * Can this viewer see this student's classes and attendance, or with "grades" their grades and
    * work? Billing can't (#26); a guardian without seesGrades can't read grades.
    */
-  const assertCanSeeStudent = (context: FakeContext, studentId: string, what?: "grades") => {
+  const assertCanSeeStudent = (context: FakeContext, studentId: PersonId, what?: "grades") => {
     const viewing = viewer(context);
     const ok =
       (hasRole(viewing, "student") && viewing.id === studentId) ||
@@ -299,11 +300,11 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!item) throw new ORPCError("NOT_FOUND");
     return item;
   };
-  const submissionOf = (lineItemId: string, studentId: string) =>
+  const submissionOf = (lineItemId: string, studentId: PersonId) =>
     submissions.find((x) => x.lineItemId === lineItemId && x.studentId === studentId) ?? null;
-  const resultOf = (lineItemId: string, studentId: string) =>
+  const resultOf = (lineItemId: string, studentId: PersonId) =>
     db.results.find((r) => r.lineItemId === lineItemId && r.studentId === studentId) ?? null;
-  const resultFor = (lineItemId: string, studentId: string) => {
+  const resultFor = (lineItemId: string, studentId: PersonId) => {
     let result = resultOf(lineItemId, studentId);
     if (!result) {
       result = {
@@ -321,7 +322,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     return result;
   };
   /** Students and sections an announcement or event can reach for this viewer. */
-  const reach = (context: FakeContext, studentId?: string) => {
+  const reach = (context: FakeContext, studentId?: PersonId) => {
     const viewing = viewer(context);
     if (studentId) assertCanSeeStudent(context, studentId);
     const students = studentId
@@ -388,7 +389,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     };
   };
   /** Calendar events this viewer sees on school dates from..to, both inclusive. */
-  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: string) => {
+  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
     const person = viewer(context);
     const { students, sectionIds, everything } = reach(context, studentId);
     return db.events
@@ -1376,12 +1377,12 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
             (r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line),
           );
           if (!famRows.length) continue;
-          const guardianIds: string[] = [];
-          const studentIds: string[] = [];
+          const guardianIds: PersonId[] = [];
+          const studentIds: PersonId[] = [];
           for (const r of famRows) {
             const id = `import-${batch}-${r.line}`;
             db.people.push({
-              id: `${id}-s`,
+              id: PersonId.parse(`${id}-s`),
               schoolId: db.school.id,
               givenName: r.student.givenName,
               familyName: r.student.familyName,
@@ -1389,7 +1390,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               roles: ["student"],
               permissions: [],
             });
-            studentIds.push(`${id}-s`);
+            studentIds.push(PersonId.parse(`${id}-s`));
             report.studentsAdded++;
             // One guardian record per person: the same email or phone is the same guardian.
             const g = r.guardian;
@@ -1402,7 +1403,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
             );
             if (!g.givenName || same) continue;
             db.people.push({
-              id: `${id}-g`,
+              id: PersonId.parse(`${id}-g`),
               schoolId: db.school.id,
               givenName: g.givenName,
               familyName: g.familyName,
@@ -1411,7 +1412,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               roles: ["parent"],
               permissions: [],
             });
-            guardianIds.push(`${id}-g`);
+            guardianIds.push(PersonId.parse(`${id}-g`));
             report.guardiansAdded++;
           }
           db.families.push({
@@ -1619,7 +1620,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   });
 
   /** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
-  function ownThread(threadId: string, personId: string) {
+  function ownThread(threadId: string, personId: PersonId) {
     const thread = db.threads.find((t) => t.id === threadId);
     if (!thread?.participantIds.includes(personId)) throw new ORPCError("NOT_FOUND");
     return thread;
@@ -1638,7 +1639,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   }
 
   /** A new message brings the thread back to everyone's inbox. */
-  function post(thread: Thread, authorId: string, body: string) {
+  function post(thread: Thread, authorId: PersonId, body: string) {
     const sentAt = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
     thread.messages.push({ id: `${thread.id}-m${thread.messages.length}`, authorId, body, sentAt });
     thread.readAt[authorId] = sentAt;
@@ -1652,7 +1653,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   function recipients(person: SchoolPerson): RecipientClass[] {
     const all = hasRole(person, "admin") && person.permissions.some((p) => p !== "billing");
     if (!hasRole(person, "teacher") && !all) return [];
-    const guardiansOf = (studentId: string) =>
+    const guardiansOf = (studentId: PersonId) =>
       db.families
         .filter((f) => f.studentIds.includes(studentId))
         .flatMap((f) => f.guardianIds)

@@ -2,11 +2,12 @@
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PersonId } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on PostgreSQL", () => {
   let admin: typeof import("./admin.ts");
   let index: typeof import("./db/index.ts");
   let dir: string;
@@ -20,7 +21,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
     return u.toString();
   };
   const person = (id: string, schoolId: string, givenName: string) => ({
-    id,
+    id: PersonId.parse(id),
     schoolId,
     givenName,
     familyName: "Test",
@@ -34,15 +35,15 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
   const hostEntries = async (schoolId: string) => {
     const conn = await admin.connect(schoolId);
     const rows = await conn.db.select().from(index.schoolSchema.auditEntry);
-    return rows.filter((r) => r.action === "host.accessed").map((r) => r.details.reason);
+    return rows.filter((r) => r.action === "host.accessed").map((r) => r.details["reason"]);
   };
 
   beforeAll(async () => {
     // Its own control database: `migrate` and `upgrade` touch every listed school, and other test
     // files register theirs in the shared one.
-    const control = new URL(process.env.CONTROL_DATABASE_URL!);
+    const control = new URL(process.env["CONTROL_DATABASE_URL"]!);
     control.pathname = "/school_os_admin_test_control";
-    process.env.CONTROL_DATABASE_URL = control.toString();
+    process.env["CONTROL_DATABASE_URL"] = control.toString();
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
     dir = await mkdtemp(join(tmpdir(), "school-os-backup-"));
@@ -225,8 +226,8 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
     const last = journal.entries.at(-1)!;
     journal.entries.push({
       ...last,
-      idx: Number(last.idx) + 1,
-      when: Number(last.when) + 1,
+      idx: Number(last["idx"]) + 1,
+      when: Number(last["when"]) + 1,
       tag: "9999_broken",
     });
     await writeFile(journalFile, JSON.stringify(journal));
@@ -236,7 +237,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
         await (
           await admin.connect(a)
         ).db.execute(sql`select count(*)::int as n from drizzle.__drizzle_migrations`)
-      ).rows[0]!.n;
+      ).rows[0]!["n"];
     const before = await journalRows();
     await expect(admin.upgrade({ dir, migrationsFolder: broken })).rejects.toMatchObject({
       reason: "upgrade_failed",

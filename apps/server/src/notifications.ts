@@ -2,6 +2,7 @@
 // gets one notice in their in-app inbox, and a background job copies it by email (the baseline, with a
 // sign-in link), Web Push (when they installed the app) and, for emergencies only, SMS (issue 23).
 // Each recipient gets their own email, so split households never see each other's addresses.
+import type { PersonId } from "@school-os/contract";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { createTransport } from "nodemailer";
 import { sendNotification } from "web-push";
@@ -29,15 +30,15 @@ export type NewNotice = {
   body: string;
   /** Goes to every guardian whatever their settings, and by SMS as well (issue 23). */
   emergency?: boolean;
-  people?: string[];
+  people?: PersonId[];
   /** The guardians of these students who receive notices (all of them in an emergency). */
-  guardiansOf?: string[];
+  guardiansOf?: PersonId[];
 };
 
 export type Notifications = ReturnType<typeof createNotifications>;
 
 /** A person's notices, newest first. Served as `core.inbox`. */
-export async function inbox(db: SchoolDb, personId: string) {
+export async function inbox(db: SchoolDb, personId: PersonId) {
   return db
     .select()
     .from(notice)
@@ -46,7 +47,11 @@ export async function inbox(db: SchoolDb, personId: string) {
 }
 
 /** Saves one device's subscription; a device that changes hands moves to its new person. */
-export async function savePushSubscription(db: SchoolDb, personId: string, sub: PushSubscription) {
+export async function savePushSubscription(
+  db: SchoolDb,
+  personId: PersonId,
+  sub: PushSubscription,
+) {
   await db
     .insert(pushSubscription)
     .values({ endpoint: sub.endpoint, personId, keys: sub.keys })
@@ -96,13 +101,13 @@ export function createNotifications(deps: {
       return rows.map((r) => r.id);
     },
 
-    inbox: (school: SchoolConnection, personId: string) => inbox(school.db, personId),
+    inbox: (school: SchoolConnection, personId: PersonId) => inbox(school.db, personId),
 
     async deliveries({ db }: SchoolConnection, noticeId: string) {
       return db.select().from(noticeDelivery).where(eq(noticeDelivery.noticeId, noticeId));
     },
 
-    savePushSubscription: (school: SchoolConnection, personId: string, sub: PushSubscription) =>
+    savePushSubscription: (school: SchoolConnection, personId: PersonId, sub: PushSubscription) =>
       savePushSubscription(school.db, personId, sub),
 
     /** The job handler. A channel already sent is skipped, so a retry never sends twice. */

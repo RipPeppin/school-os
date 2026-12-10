@@ -7,7 +7,7 @@ import { DEMO } from "@school-os/fake-data";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("attendance on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let audit: typeof import("./audit.ts");
@@ -15,7 +15,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("attendance on PostgreSQL", (
   const queued: unknown[] = [];
   const run = `${process.pid}_${Date.now().toString(36)}`;
   const dbUrl = (name: string) => {
-    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
     u.pathname = `/school_os_attendance_${name}_${run}`;
     return u.toString();
   };
@@ -23,11 +23,11 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("attendance on PostgreSQL", (
   beforeAll(async () => {
     const control = dbUrl("control");
     const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
     await pg.connect();
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
     await pg.end();
-    process.env.CONTROL_DATABASE_URL = control;
+    process.env["CONTROL_DATABASE_URL"] = control;
     index = await import("./db/index.ts");
     audit = await import("./audit.ts");
     const { createNotifications } = await import("./notifications.ts");

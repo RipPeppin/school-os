@@ -9,11 +9,21 @@ import {
   heldResult,
   LineItem,
   Person,
+  type PersonId,
   type Result,
+  type SectionId,
   type Submission,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, inForceOn, schoolToday, sectionIdsOf, viewer } from "./access.ts";
+import {
+  type Context,
+  can,
+  inForceOn,
+  mustExist,
+  schoolToday,
+  sectionIdsOf,
+  viewer,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { sectionsWhere } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -45,8 +55,9 @@ const toSubmission = ({ schoolId: _s, ...s }: typeof t.submission.$inferSelect):
 /** The school's wall-clock time, written like the contract's times ("2026-12-09T08:30:00"). */
 export async function schoolNow(db: SchoolDb) {
   const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
+  if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
   return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: school!.timeZone,
+    timeZone: school.timeZone,
     dateStyle: "short",
     timeStyle: "medium",
   })
@@ -60,7 +71,7 @@ export async function lineItemFor(db: SchoolDb, id: string) {
   return row;
 }
 
-export async function sectionOf(db: SchoolDb, id: string) {
+export async function sectionOf(db: SchoolDb, id: SectionId) {
   const [row] = await db.select().from(t.section).where(eq(t.section.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
   const members = await db.select().from(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
@@ -69,7 +80,7 @@ export async function sectionOf(db: SchoolDb, id: string) {
   return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
 }
 
-export const isStudentOf = async (db: SchoolDb, sectionId: string, studentId: string) =>
+export const isStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>
   (
     await db
       .select({ id: t.sectionMember.personId })
@@ -83,7 +94,7 @@ export const isStudentOf = async (db: SchoolDb, sectionId: string, studentId: st
       )
   ).length > 0;
 
-export async function resultOf(db: SchoolDb, lineItemId: string, studentId: string) {
+export async function resultOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
   const [row] = await db
     .select()
     .from(t.result)
@@ -91,7 +102,7 @@ export async function resultOf(db: SchoolDb, lineItemId: string, studentId: stri
   return row ? toResult(row) : null;
 }
 
-async function submissionOf(db: SchoolDb, lineItemId: string, studentId: string) {
+async function submissionOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
   const [row] = await db
     .select()
     .from(t.submission)
@@ -201,7 +212,7 @@ export const assignments = {
         .set(values)
         .where(eq(t.lineItem.id, id))
         .returning();
-      return toAssignment(row!);
+      return toAssignment(mustExist(row));
     }
     const [row] = await db
       .insert(t.lineItem)
@@ -215,7 +226,7 @@ export const assignments = {
         posted: false,
       })
       .returning();
-    return toAssignment(row!);
+    return toAssignment(mustExist(row));
   }),
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
@@ -265,7 +276,7 @@ export const assignments = {
           },
         })
         .returning();
-      return toResult(r!);
+      return toResult(mustExist(r));
     });
     return {
       submission: toSubmission(submission),
@@ -418,7 +429,7 @@ export const assignments = {
       .set({ posted: input.posted })
       .where(eq(t.lineItem.id, row.id))
       .returning();
-    return toAssignment(updated!);
+    return toAssignment(mustExist(updated));
   }),
 };
 
@@ -427,7 +438,7 @@ export const assignments = {
  * people who may read the class's work or are its students (or their guardians), a submission's
  * file for people who may see that student's work and the class's teachers.
  */
-export async function canReadFile(db: SchoolDb, personId: string, key: string) {
+export async function canReadFile(db: SchoolDb, personId: PersonId, key: string) {
   const [viewing] = await db.select().from(t.person).where(eq(t.person.id, personId));
   if (!viewing) return false;
   const linked = sql`@> ${JSON.stringify([{ key }])}::jsonb`;
@@ -479,9 +490,9 @@ export async function writeResult(
   db: SchoolDb,
   w: {
     schoolId: string;
-    actorId: string;
+    actorId: PersonId;
     lineItemId: string;
-    studentId: string;
+    studentId: PersonId;
     before: Result | null;
     values: Pick<Result, "score" | "status" | "gradedAt"> & { comment: string | null };
   },

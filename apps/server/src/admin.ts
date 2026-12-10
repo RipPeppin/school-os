@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { PersonId } from "@school-os/contract";
 import { eq, inArray, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
 import {
@@ -27,7 +28,8 @@ import * as z from "zod";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 // The actor ID on audit entries written by the host operator through this command line, not a person.
-const HOST = "host";
+// The host operator acts outside any school, so the audit log records a fixed pseudo-person.
+const HOST = PersonId.parse("host");
 
 export class AdminError extends Error {
   readonly reason: string;
@@ -174,7 +176,7 @@ export async function backup(opts: {
           const { rows } = await tx.execute<{ rows: Row[] }>(
             sql`select coalesce(json_agg(t), '[]'::json) as rows from ${quote(name)} t`,
           );
-          out[name] = rows[0]!.rows;
+          out[name] = rows[0]?.rows ?? [];
         }
         return { tables: out, migrations: await journalLength(tx) };
       },
@@ -316,7 +318,7 @@ export async function addPrincipal(opts: {
     .where(eq(sql`lower(${schoolSchema.person.email})`, email));
   if (existing)
     return grantPrincipal({ school: opts.school, person: existing.id, reason: "add-principal" });
-  const id = `p-${randomUUID()}`;
+  const id = PersonId.parse(`p-${randomUUID()}`);
   await db.insert(schoolSchema.person).values({
     id,
     schoolId,
@@ -346,7 +348,7 @@ export async function grantPrincipal(opts: { school: string; person: string; rea
   const [row] = await db
     .select()
     .from(schoolSchema.person)
-    .where(eq(schoolSchema.person.id, opts.person));
+    .where(eq(schoolSchema.person.id, PersonId.parse(opts.person)));
   if (!row) {
     throw new AdminError(
       "unknown_person",
@@ -409,7 +411,7 @@ export async function doctor() {
     throw new AdminError(
       "unhealthy",
       failed.map((c) => `${c.name}: ${c.detail}`).join("\n"),
-      failed[0]!.next ?? "school-os doctor",
+      failed[0]?.next ?? "school-os doctor",
     );
   }
   return { message: checks.map((c) => `ok  ${c.name}: ${c.detail}`).join("\n"), checks };
@@ -477,7 +479,7 @@ const COMMANDS: Record<
     usage: "--file --yes",
     summary: "Replace a school's data with a backup.",
     example: "school-os restore --file backups/oak-2026-01-01T00-00-00.000Z.json --yes",
-    run: (v) => restore({ file: need(v, "file"), yes: v.yes === true }),
+    run: (v) => restore({ file: need(v, "file"), yes: v["yes"] === true }),
   },
   upgrade: {
     usage: "[--dir backups]",
@@ -517,14 +519,15 @@ const COMMANDS: Record<
   },
 };
 
-const commandHelp = (name: string) => {
-  const c = COMMANDS[name]!;
+const commandHelp = (name: string, c: (typeof COMMANDS)[string]) => {
   return `  ${`${name} ${c.usage}`.trim()}\n      ${c.summary}\n      ${c.example}`;
 };
 
 const USAGE = `school-os <command> [options] [--json] [--idempotency-key <key>] [--wait]
 
-${Object.keys(COMMANDS).map(commandHelp).join("\n")}
+${Object.entries(COMMANDS)
+  .map(([name, c]) => commandHelp(name, c))
+  .join("\n")}
 
 Every command finishes before it returns, so --wait is accepted and changes nothing.
 --idempotency-key: a retry with the same key prints the first run's result and runs nothing.
@@ -595,15 +598,16 @@ export async function main(argv: string[], print: (line: string) => void = conso
       print(USAGE);
       return values.help ? 0 : 2;
     }
-    if (!COMMANDS[command]) {
+    const cmd = COMMANDS[command];
+    if (!cmd) {
       throw new AdminError("unknown_command", `Unknown command: ${command}.`, "school-os --help");
     }
     if (values.help) {
-      print(commandHelp(command));
+      print(commandHelp(command, cmd));
       return 0;
     }
     const { message, ...data } = await once(values["idempotency-key"], argv.join(" "), () =>
-      COMMANDS[command]!.run(values),
+      cmd.run(values),
     );
     print(json ? JSON.stringify(data) : message);
     return 0;

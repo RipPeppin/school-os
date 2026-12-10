@@ -1,4 +1,4 @@
-import type { Person } from "@school-os/contract";
+import type { Person, PersonId } from "@school-os/contract";
 import { hasRole } from "@school-os/contract";
 import type { Dataset } from "./generate.ts";
 
@@ -199,8 +199,8 @@ export function buildOneRoster(
     if (r === "parent") return options.parents;
     return r === "principal" || sectionPeople.has(p.id);
   });
-  const ids = new Set(people.map((p) => p.id));
-  const guardiansOf = (studentId: string) =>
+  const ids = new Set<string>(people.map((p) => p.id));
+  const guardiansOf = (studentId: PersonId) =>
     db.families
       .filter((f) => f.studentIds.includes(studentId))
       .flatMap((f) => f.guardianIds)

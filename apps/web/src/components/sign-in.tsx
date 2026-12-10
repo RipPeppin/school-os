@@ -32,8 +32,7 @@ export function SignIn() {
     setError(undefined);
     try {
       await action();
-    } catch (e) {
-      console.warn(e);
+    } catch {
       setError(failed);
     } finally {
       setBusy(false);

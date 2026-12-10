@@ -23,6 +23,7 @@ export async function startJobs<H extends JobHandlers>(
   handlers: H,
 ): Promise<Jobs<H>> {
   const boss = new PgBoss(connectionString);
+  // oxlint-disable-next-line no-console -- pg-boss errors have no caller to throw to.
   boss.on("error", (error) => console.error("pg-boss:", error));
   await boss.start();
   for (const [name, handler] of Object.entries(handlers)) {

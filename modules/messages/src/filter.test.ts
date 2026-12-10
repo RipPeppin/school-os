@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ThreadWithPeople } from "@school-os/contract";
+import { PersonId, SectionId, type ThreadWithPeople } from "@school-os/contract";
+
+const me = PersonId.parse("me");
+const p = PersonId.parse("p");
 import { filterThreads, threadClasses } from "./filter.ts";
 
-const person = (id: string, givenName: string, arabicName?: string) => ({
+const person = (id: PersonId, givenName: string, arabicName?: string) => ({
   id,
   schoolId: "s",
   givenName,
@@ -16,9 +19,9 @@ const thread = (id: string, over: Partial<ThreadWithPeople> = {}): ThreadWithPeo
   id,
   schoolId: "s",
   subject: `Subject ${id}`,
-  participantIds: ["me", "p"],
-  participants: [person("me", "Sara"), person("p", "Nadia", "نادية حداد")],
-  messages: [{ id: `${id}-m0`, authorId: "p", body: "Hello", sentAt: "2026-12-09T08:00:00" }],
+  participantIds: [me, p],
+  participants: [person(me, "Sara"), person(p, "Nadia", "نادية حداد")],
+  messages: [{ id: `${id}-m0`, authorId: p, body: "Hello", sentAt: "2026-12-09T08:00:00" }],
   readAt: {},
   unread: false,
   starred: false,
@@ -43,12 +46,12 @@ describe("filterThreads", () => {
   });
 
   const threads = [
-    thread("a", { unread: true, sectionId: "math", sectionName: "Math 7" }),
+    thread("a", { unread: true, sectionId: SectionId.parse("math"), sectionName: "Math 7" }),
     thread("b", { starred: true, archived: true }),
     thread("c", {
-      sectionId: "geo",
+      sectionId: SectionId.parse("geo"),
       sectionName: "Geometry",
-      messages: [{ id: "c-m0", authorId: "me", body: "Calculator list", sentAt: "2026-12-09" }],
+      messages: [{ id: "c-m0", authorId: me, body: "Calculator list", sentAt: "2026-12-09" }],
     }),
   ];
   const ids = (f: Parameters<typeof filterThreads>[1]) =>
@@ -63,7 +66,7 @@ describe("filterThreads", () => {
   });
 
   it("narrows by class and searches subject, text and names in either script", () => {
-    expect(ids({ folder: "inbox", sectionId: "geo", meId: "me" })).toEqual(["c"]);
+    expect(ids({ folder: "inbox", sectionId: SectionId.parse("geo"), meId: "me" })).toEqual(["c"]);
     expect(ids({ folder: "inbox", q: "CALCULATOR", meId: "me" })).toEqual(["c"]);
     expect(ids({ folder: "inbox", q: "subject a", meId: "me" })).toEqual(["a"]);
     expect(ids({ folder: "inbox", q: "نادية", meId: "me" })).toEqual(["a", "c"]);
