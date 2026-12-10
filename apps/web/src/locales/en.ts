@@ -200,6 +200,7 @@ export const en = {
     },
     gradebook: {
       howTo: "Type a score and press Enter. It saves and moves to the next student.",
+      export: "Export grades (CSV)",
       caption: "Scores for each student and assignment",
       student: "Student",
       average: "Average",

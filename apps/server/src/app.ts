@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
 import { assignments, canReadFile } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
+import { gradebook } from "./gradebook.ts";
 import { announcements, calendar, feedForToken, messaging, publicFeed } from "./communication.ts";
 import { core, type Context } from "./core.ts";
 import type { Notifications } from "./notifications.ts";
@@ -15,7 +16,15 @@ import { schoolForHost, schoolSchema, type SchoolDb } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
-export const router = { core, announcements, calendar, messaging, assignments, attendance };
+export const router = {
+  core,
+  announcements,
+  calendar,
+  messaging,
+  assignments,
+  attendance,
+  gradebook,
+};
 
 let notifications: Notifications | undefined;
 /** Lets procedures send notices; main.ts passes the configured notifications. */
