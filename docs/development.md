@@ -16,7 +16,7 @@ Open the address Vite prints. Use the account menu at the bottom of the sidebar 
 For an agent, or anyone who wants the app on a spare port:
 
 1. Run `pnpm dev:agent` in the background. It picks a free port, waits until the page answers, then prints `dev:agent ready: <url>` (and a Tailscale URL when Tailscale runs). Open the page only after that line.
-2. Go straight to the page you are checking, as the person you need ([the fake school](#the-fake-school)), instead of clicking through the menus.
+2. Go straight to the page you are checking, as the person you need, instead of clicking through the menus: `<url>/<page>?as=<id>`, with an ID from [the fake school](#the-fake-school).
 3. Read the page as an accessibility snapshot to check structure and text. Take a screenshot only to judge looks, and only of the element in question.
 
 Stopping the command stops the server.

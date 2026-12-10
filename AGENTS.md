@@ -7,7 +7,7 @@ Status: alpha. The server (`apps/server`) serves the core and the pilot modules 
 Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the same command and `pnpm build`.
 
 - `pnpm dev`: the app on port 5173, on all interfaces.
-- `pnpm dev:agent`: for a browser check, start the app with this and use the URL it prints once it is ready; see [Checking a screen in the browser](docs/development.md#checking-a-screen-in-the-browser).
+- `pnpm dev:agent`: for a browser check, start the app with this and use the URL it prints once it is ready, adding `?as=<personId>` to pick the fake person; see [Checking a screen in the browser](docs/development.md#checking-a-screen-in-the-browser).
 - `pnpm check`: oxfmt check, oxlint (type-aware), `tsc`, Vitest, then `check:ui` (raw colours, token contrast) and `check:rtl` (no physical left/right classes). `pnpm fix` formats and applies lint fixes.
 - `pnpm server`, `pnpm db:migrate`, `pnpm db:seed`: the server and its databases; see [docs/development.md](docs/development.md#run-it-on-the-server).
 - `pnpm school-os <command> [--json]`: the admin command line (install, add-school, migrate, backup, restore, upgrade, revoke-sessions, admin grant-principal); see [docs/admin-cli.md](docs/admin-cli.md).
