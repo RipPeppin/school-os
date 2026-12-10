@@ -23,7 +23,6 @@ import {
 const secret =
   config.BETTER_AUTH_SECRET ??
   (config.dev ? "development-only-secret-not-for-production-use-0123456789" : undefined);
-if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
 
 /** Development: email links go here (and to the console) instead of being sent. */
 export const devOutbox: { email: string; url: string }[] = [];
@@ -99,6 +98,8 @@ const personWithEmail = async (db: SchoolDb, email: string) =>
   )[0];
 
 function createAuth(school: SchoolConnection) {
+  // main.ts refuses to start without it (missingForProduction); this guards any other entry point.
+  if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
   const { db } = school;
   const { GOOGLE_CLIENT_ID: googleId, GOOGLE_CLIENT_SECRET: googleSecret } = config;
   return betterAuth({
