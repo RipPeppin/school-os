@@ -1,6 +1,7 @@
 // Quizzes (issue 194): a quiz is an assignment handed in as "quiz". The questions live here; the
 // score lands on the assignment's result, so posting, the gradebook and the to-do list work unchanged.
 import * as z from "zod";
+import { PersonId } from "./schemas.ts";
 
 const prompt = z.string().trim().min(1).max(2000);
 const points = z.number().positive().max(1000);
@@ -69,6 +70,22 @@ const settings = {
   accessCode: z.string().trim().min(1).max(50).nullable().default(null),
 };
 
+/**
+ * One student's accommodations on a quiz, for example from a 504 plan or an IEP (issue 201). Only
+ * the class's staff see the list; a student or parent sees only what it changes for that student.
+ */
+export const QuizAccommodation = z.object({
+  studentId: PersonId,
+  /** Added to the time limit; ignored when the quiz has none. */
+  extraMinutes: z.number().int().min(0).max(600),
+  extraAttempts: z.number().int().min(0).max(10),
+  /** This student's own due date, or null to keep the assignment's. Late marking uses it. */
+  dueAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)
+    .nullable(),
+});
+
 export const QuizDraft = z
   .object({
     assignmentId: z.string().min(1),
@@ -76,11 +93,16 @@ export const QuizDraft = z
     /** How many times a student may take it. The best score counts. */
     attempts: z.number().int().min(1).max(10),
     ...settings,
+    accommodations: z.array(QuizAccommodation).max(500).default([]),
   })
   .refine(
     (q) =>
       q.questions.every((x) => x.kind !== "choice" || x.correct.every((i) => i < x.options.length)),
     { message: "A right answer must be one of the options." },
+  )
+  .refine(
+    (q) => new Set(q.accommodations.map((a) => a.studentId)).size === q.accommodations.length,
+    { message: "Give each student one set of accommodations." },
   );
 
 export const Quiz = z.object({
@@ -91,7 +113,18 @@ export const Quiz = z.object({
   shuffle: z.boolean(),
   oneAtATime: z.boolean(),
   accessCode: z.string().nullable(),
+  accommodations: z.array(QuizAccommodation),
 });
+
+/** The attempts, time limit and own due date (null: the assignment's) one student gets. */
+export function quizFor(quiz: Quiz, studentId: string) {
+  const a = quiz.accommodations.find((x) => x.studentId === studentId);
+  return {
+    attempts: quiz.attempts + (a?.extraAttempts ?? 0),
+    timeLimit: quiz.timeLimit === null ? null : quiz.timeLimit + (a?.extraMinutes ?? 0),
+    dueAt: a?.dueAt ?? null,
+  };
+}
 
 /** The student left the quiz's tab, or left full screen, at `at`. */
 export const QuizLogEntry = z.object({
@@ -232,5 +265,6 @@ export type QuizAnswer = z.infer<typeof QuizAnswer>;
 export type QuizDraft = z.infer<typeof QuizDraft>;
 export type Quiz = z.infer<typeof Quiz>;
 export type QuizAttempt = z.infer<typeof QuizAttempt>;
+export type QuizAccommodation = z.infer<typeof QuizAccommodation>;
 export type QuizLogEntry = z.infer<typeof QuizLogEntry>;
 export type OpenQuizAttempt = z.infer<typeof OpenQuizAttempt>;

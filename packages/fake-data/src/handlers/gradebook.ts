@@ -20,6 +20,8 @@ export function gradebookHandlers(h: Helpers) {
     bookOf,
     assignmentOf,
     lineItemFor,
+    viewer,
+    admin,
   } = h;
   const byName = (a: NewPerson, b: NewPerson) =>
     a.familyName.localeCompare(b.familyName) ||
@@ -29,6 +31,14 @@ export function gradebookHandlers(h: Helpers) {
   /** Today's grading period, or the one asked for (issue 129). */
   const periodIdOf = (gradingPeriodId?: string) =>
     gradingPeriodId ?? periodOn(db.school.gradingPeriods, db.today)?.id;
+  /** The teacher's final grade, which replaces the calculated one wherever students and parents look (issue 203). */
+  const finalGradeOf = (sectionId: string, studentId: string, gradingPeriodId?: string) =>
+    db.finalGrades.find(
+      (g) =>
+        g.sectionId === sectionId &&
+        g.studentId === studentId &&
+        g.gradingPeriodId === periodIdOf(gradingPeriodId),
+    );
   return {
     studentGrades: os.gradebook.studentGrades.handler(({ context, input }) => {
       const view = studentWork(context, input.studentId);
@@ -40,7 +50,9 @@ export function gradebookHandlers(h: Helpers) {
         const posted = view.seesHeld
           ? results
           : results.filter((r) => assignmentOf(lineItemFor(r.lineItemId)).posted);
-        const percent = weightedPercent(categories, lineItems, posted);
+        const percent =
+          finalGradeOf(section.id, input.studentId, input.gradingPeriodId)?.percent ??
+          weightedPercent(categories, lineItems, posted);
         const recent = posted
           .filter((r) => r.gradedAt)
           .sort(
@@ -76,7 +88,44 @@ export function gradebookHandlers(h: Helpers) {
           ),
         ]),
       );
-      return { section, categories, lineItems, students, results, averages };
+      const overrides = Object.fromEntries(
+        students.flatMap((s) => {
+          const final = finalGradeOf(section.id, s.id, input.gradingPeriodId);
+          return final ? [[s.id, final.percent]] : [];
+        }),
+      );
+      return { section, categories, lineItems, students, results, averages, overrides };
+    }),
+    setFinalGrade: os.gradebook.setFinalGrade.handler(({ context, input }) => {
+      const section = sectionFor(context, input.sectionId, "grade");
+      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      assertNotOwnChild(context, input.studentId);
+      const gradingPeriodId = periodIdOf(input.gradingPeriodId);
+      if (!gradingPeriodId) throw new ORPCError("NOT_FOUND");
+      const existing = finalGradeOf(section.id, input.studentId, gradingPeriodId);
+      const before = existing?.percent ?? null;
+      if (before === input.percent) return { percent: before };
+      db.finalGrades = db.finalGrades.filter((g) => g !== existing);
+      if (input.percent !== null)
+        db.finalGrades.push({
+          sectionId: section.id,
+          studentId: input.studentId,
+          gradingPeriodId,
+          percent: input.percent,
+        });
+      db.auditLog.push({
+        id: `audit-${db.auditLog.length + 1}`,
+        schoolId: db.school.id,
+        at: admin.stamp(),
+        actorId: viewer(context).id,
+        action: "grade.overridden",
+        subjectId: input.studentId,
+        sectionId: section.id,
+        gradingPeriodId,
+        before,
+        after: input.percent,
+      });
+      return { percent: input.percent };
     }),
     setResult: os.gradebook.setResult.handler(({ context, input }) => {
       const item = db.lineItems.find((li) => li.id === input.lineItemId);
@@ -130,6 +179,12 @@ export function gradebookHandlers(h: Helpers) {
           );
           return p === null ? [] : [{ date, percent: p }];
         });
+        // The line ends at the grade the student sees, so it never reveals an override.
+        const final = finalGradeOf(section.id, input.studentId);
+        if (final) {
+          if (points.at(-1)?.date === db.today) points.pop();
+          points.push({ date: db.today, percent: final.percent });
+        }
         return { sectionId: section.id, points };
       });
     }),

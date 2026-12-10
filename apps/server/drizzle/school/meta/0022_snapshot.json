@@ -1,5 +1,5 @@
 {
-  "id": "73852e0e-3dd9-4ac6-b07f-536d2c293f65",
+  "id": "8660476e-5b06-4901-af37-0e3f43df3b97",
   "prevId": "75354bcc-3624-4eed-a538-7c7109aeb94c",
   "version": "7",
   "dialect": "postgresql",
@@ -1182,76 +1182,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.due_date": {
-      "name": "due_date",
-      "schema": "",
-      "columns": {
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_item_id": {
-          "name": "line_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "student_id": {
-          "name": "student_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "due_at": {
-          "name": "due_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "due_date_school_id_school_id_fk": {
-          "name": "due_date_school_id_school_id_fk",
-          "tableFrom": "due_date",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "due_date_line_item_id_line_item_id_fk": {
-          "name": "due_date_line_item_id_line_item_id_fk",
-          "tableFrom": "due_date",
-          "tableTo": "line_item",
-          "columnsFrom": ["line_item_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "due_date_student_id_person_id_fk": {
-          "name": "due_date_student_id_person_id_fk",
-          "tableFrom": "due_date",
-          "tableTo": "person",
-          "columnsFrom": ["student_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "due_date_line_item_id_student_id_pk": {
-          "name": "due_date_line_item_id_student_id_pk",
-          "columns": ["line_item_id", "student_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.family": {
       "name": "family",
       "schema": "",
@@ -1447,6 +1377,87 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.final_grade": {
+      "name": "final_grade",
+      "schema": "",
+      "columns": {
+        "school_id": {
+          "name": "school_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "section_id": {
+          "name": "section_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "student_id": {
+          "name": "student_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grading_period_id": {
+          "name": "grading_period_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "percent": {
+          "name": "percent",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "final_grade_school_id_school_id_fk": {
+          "name": "final_grade_school_id_school_id_fk",
+          "tableFrom": "final_grade",
+          "tableTo": "school",
+          "columnsFrom": ["school_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "final_grade_section_id_section_id_fk": {
+          "name": "final_grade_section_id_section_id_fk",
+          "tableFrom": "final_grade",
+          "tableTo": "section",
+          "columnsFrom": ["section_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "final_grade_student_id_person_id_fk": {
+          "name": "final_grade_student_id_person_id_fk",
+          "tableFrom": "final_grade",
+          "tableTo": "person",
+          "columnsFrom": ["student_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "final_grade_section_id_student_id_grading_period_id_pk": {
+          "name": "final_grade_section_id_student_id_grading_period_id_pk",
+          "columns": ["section_id", "student_id", "grading_period_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "final_grade_percent_not_negative": {
+          "name": "final_grade_percent_not_negative",
+          "value": "\"final_grade\".\"percent\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.grading_period": {

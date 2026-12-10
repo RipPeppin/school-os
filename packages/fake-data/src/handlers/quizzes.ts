@@ -9,6 +9,7 @@ import {
   type QuizAnswer,
   type QuizLayout,
   type QuizLogEntry,
+  quizFor,
   quizPoints,
   dueAtFor,
   shownQuestions,
@@ -47,14 +48,25 @@ export function quizzesHandlers(h: Helpers) {
   // mid-attempt can't break the student's shuffled order.
   const openAttempts = new Map<
     string,
-    { quiz: Quiz; layout: QuizLayout; startedAt: string; startedMs: number }
+    {
+      quiz: Quiz;
+      layout: QuizLayout;
+      timeLimit: number | null;
+      startedAt: string;
+      startedMs: number;
+    }
   >();
-  const openView = (open: { quiz: Quiz; layout: QuizLayout; startedMs: number }) => ({
+  const openView = (open: {
+    quiz: Quiz;
+    layout: QuizLayout;
+    timeLimit: number | null;
+    startedMs: number;
+  }) => ({
     questions: shownQuestions(open.quiz.questions, open.layout),
     secondsLeft:
-      open.quiz.timeLimit === null
+      open.timeLimit === null
         ? null
-        : Math.max(0, Math.round(open.quiz.timeLimit * 60 - (Date.now() - open.startedMs) / 1000)),
+        : Math.max(0, Math.round(open.timeLimit * 60 - (Date.now() - open.startedMs) / 1000)),
   });
   /** The signed-in student, when they can take quizzes in this class. */
   const taker = (context: FakeContext, sectionId: string) => {
@@ -82,7 +94,12 @@ export function quizzesHandlers(h: Helpers) {
     }),
     save: os.quizzes.save.handler(({ context, input }) => {
       const lineItem = quizWork(input.assignmentId);
-      sectionFor(context, lineItem.sectionId, "grade");
+      const section = sectionFor(context, lineItem.sectionId, "grade");
+      const register = onRegister(section);
+      if (input.accommodations.some((a) => !register.includes(a.studentId)))
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Accommodations are only for students in this class.",
+        });
       const quiz = { ...input, assignmentId: lineItem.id };
       quizzes.set(lineItem.id, quiz);
       lineItem.pointsPossible = quizPoints(input.questions);
@@ -100,10 +117,13 @@ export function quizzesHandlers(h: Helpers) {
       // seesHeld is the class's staff: only they see when a student left the tab.
       const staff = view.seesHeld;
       const open = viewing.id === studentId && openAttempts.get(`${lineItem.id}:${studentId}`);
+      // Only this student's own accommodations reach them, never the class's list (issue 201).
+      const own = quiz ? quizFor(quiz, studentId) : { attempts: 0, timeLimit: null, dueAt: null };
       return {
         questionCount: quiz?.questions.length ?? 0,
-        attemptsAllowed: quiz?.attempts ?? 0,
-        timeLimit: quiz?.timeLimit ?? null,
+        attemptsAllowed: own.attempts,
+        timeLimit: own.timeLimit,
+        dueAt: own.dueAt,
         oneAtATime: quiz?.oneAtATime ?? false,
         needsCode: Boolean(quiz?.accessCode),
         attempts: attemptsOf(lineItem.id, studentId).map((a) => ({
@@ -122,7 +142,8 @@ export function quizzesHandlers(h: Helpers) {
       const key = `${lineItem.id}:${viewing.id}`;
       const already = openAttempts.get(key);
       if (already) return openView(already);
-      if (attemptsOf(lineItem.id, viewing.id).length >= quiz.attempts)
+      const own = quizFor(quiz, viewing.id);
+      if (attemptsOf(lineItem.id, viewing.id).length >= own.attempts)
         throw new ORPCError("BAD_REQUEST", { message: "No attempts left." });
       const code = (c: string | null | undefined) => c?.trim().toLocaleLowerCase();
       if (quiz.accessCode !== null && code(input.accessCode) !== code(quiz.accessCode))
@@ -130,6 +151,7 @@ export function quizzesHandlers(h: Helpers) {
       const open = {
         quiz,
         layout: layoutFor(quiz.questions, quiz.shuffle),
+        timeLimit: own.timeLimit,
         startedAt: stamp(),
         startedMs: Date.now(),
       };
@@ -139,7 +161,8 @@ export function quizzesHandlers(h: Helpers) {
     submit: os.quizzes.submit.handler(({ context, input }) => {
       const lineItem = quizWork(input.assignmentId);
       const viewing = taker(context, lineItem.sectionId);
-      if (!quizzes.has(lineItem.id)) throw new ORPCError("NOT_FOUND");
+      const quiz = quizzes.get(lineItem.id);
+      if (!quiz) throw new ORPCError("NOT_FOUND");
       const key = `${lineItem.id}:${viewing.id}`;
       const open = openAttempts.get(key);
       if (!open) throw new ORPCError("BAD_REQUEST", { message: "Start the quiz first." });
@@ -162,8 +185,9 @@ export function quizzesHandlers(h: Helpers) {
       const result = resultFor(lineItem.id, viewing.id);
       if (result.status !== "excused") {
         result.score = Math.max(attempt.score, result.score ?? 0);
-        result.status =
-          submittedAt > dueAtFor(lineItem, viewing.id, db.dueDates) ? "late" : "graded";
+        const dueAt =
+          quizFor(quiz, viewing.id).dueAt ?? dueAtFor(lineItem, viewing.id, db.dueDates);
+        result.status = submittedAt > dueAt ? "late" : "graded";
         result.submittedAt = submittedAt;
         result.gradedAt = submittedAt;
       }

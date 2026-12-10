@@ -82,6 +82,12 @@ const cases: Cases = {
   gradebook: {
     studentGrades: (as) => as(DEMO.parent).gradebook.studentGrades({ studentId: DEMO.student612 }),
     section: (as) => as(DEMO.teacher).gradebook.section({ sectionId: mine.id }),
+    setFinalGrade: (as) =>
+      as(DEMO.teacher).gradebook.setFinalGrade({
+        sectionId: mine.id,
+        studentId: mine.studentIds[0]!,
+        percent: 91,
+      }),
     setResult: (as) =>
       as(DEMO.teacher).gradebook.setResult({
         lineItemId: item.id,
@@ -326,6 +332,26 @@ const cases: Cases = {
       await c.alerts.send({ template: "allClear", message: "All clear.", test: false });
       return c.alerts.latest();
     },
+  },
+  conferences: {
+    // Books a slot first, so the teacher's list carries a booking.
+    list: async (as) => {
+      await as(DEMO.parent).conferences.book({
+        slotId: "conference-1",
+        studentId: DEMO.student612,
+      });
+      return as(DEMO.teacher).conferences.list();
+    },
+    offer: (as) =>
+      as(DEMO.teacher).conferences.offer({
+        date: "2026-12-14",
+        time: "15:00",
+        minutes: 15,
+        count: 2,
+      }),
+    book: (as) =>
+      as(DEMO.parent).conferences.book({ slotId: "conference-2", studentId: DEMO.student612 }),
+    cancel: (as) => as(DEMO.teacher).conferences.cancel({ slotId: "conference-1" }),
   },
   feedback: {
     send: (as) => as(DEMO.parent).feedback.send({ page: "/", note: "The menu is hard to find." }),

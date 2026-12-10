@@ -335,6 +335,14 @@ export const AuditEntry = z.discriminatedUnion("action", [
     /** Present when the teacher's comment changed. */
     comment: z.object({ before: z.string().nullable(), after: z.string().nullable() }).optional(),
   }),
+  /** A teacher's final grade replaced the calculated one; `subjectId` is the student (issue 203). */
+  AuditBase.extend({
+    action: z.literal("grade.overridden"),
+    sectionId: SectionId,
+    gradingPeriodId: Id,
+    before: z.number().nullable(),
+    after: z.number().nullable(),
+  }),
   AuditBase.extend({
     action: z.literal("attendance.changed"),
     date: z.string(),

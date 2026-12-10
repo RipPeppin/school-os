@@ -49,3 +49,15 @@ export function useSetResult({ onError }: { onError: () => void }) {
     }),
   );
 }
+
+/** Sets or clears a student's final grade, then refreshes the gradebook. */
+export function useSetFinalGrade({ onError }: { onError: () => void }) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.gradebook.setFinalGrade.mutationOptions({
+      onError,
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+    }),
+  );
+}
