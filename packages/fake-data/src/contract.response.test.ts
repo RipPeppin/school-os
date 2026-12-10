@@ -120,6 +120,12 @@ const cases: Cases = {
       }),
     setPosted: (as) =>
       as(DEMO.teacher).assignments.setPosted({ assignmentId: item.id, posted: true }),
+    setDueDate: (as) =>
+      as(DEMO.teacher).assignments.setDueDate({
+        assignmentId: item.id,
+        studentId: mine.studentIds[0]!,
+        dueAt: "2099-01-01T23:59:00",
+      }),
   },
   attendance: {
     forStudent: (as) => as(DEMO.parent).attendance.forStudent({ studentId: DEMO.student612 }),

@@ -11,6 +11,7 @@ import {
   type QuizLogEntry,
   quizFor,
   quizPoints,
+  dueAtFor,
   shownQuestions,
 } from "@school-os/contract";
 import { type FakeContext, type Helpers } from "./helpers.ts";
@@ -184,7 +185,8 @@ export function quizzesHandlers(h: Helpers) {
       const result = resultFor(lineItem.id, viewing.id);
       if (result.status !== "excused") {
         result.score = Math.max(attempt.score, result.score ?? 0);
-        const dueAt = quizFor(quiz, viewing.id).dueAt ?? lineItem.dueAt;
+        const dueAt =
+          quizFor(quiz, viewing.id).dueAt ?? dueAtFor(lineItem, viewing.id, db.dueDates);
         result.status = submittedAt > dueAt ? "late" : "graded";
         result.submittedAt = submittedAt;
         result.gradedAt = submittedAt;

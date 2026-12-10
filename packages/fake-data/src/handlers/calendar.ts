@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
   audienceIncludes,
   type CalendarEvent,
+  dueAtFor,
   type FeedEvent,
   type FeedSettings,
   hasRole,
@@ -10,6 +11,7 @@ import {
   type SectionId,
   toICalendar,
 } from "@school-os/contract";
+import { workEventId } from "../data/calendar.ts";
 import { addDays } from "../generate.ts";
 import { bookedAsEvent, visibleConferenceSlots } from "./conferences.ts";
 import { type FakeContext, type Helpers } from "./helpers.ts";
@@ -23,7 +25,23 @@ export function calendarHandlers(h: Helpers) {
   const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
     const person = viewer(context);
     const { students, sectionIds, everything } = reach(context, studentId);
+    // One student's work moves to their own due dates (issue 197).
+    // shortcut: a parent looking at all their children at once sees the class's dates.
+    const own = students.length === 1 ? students[0]?.id : undefined;
+    const work = new Map(
+      db.dueDates.flatMap((d) => {
+        const li = d.studentId === own && db.lineItems.find((x) => x.id === d.lineItemId);
+        return li ? [[workEventId(li), li] as const] : [];
+      }),
+    );
+    const moved = (e: CalendarEvent): CalendarEvent => {
+      const li = work.get(e.id);
+      if (!li || !own) return e;
+      const day = dueAtFor(li, own, db.dueDates).slice(0, 10);
+      return { ...e, startsAt: day + e.startsAt.slice(10), endsAt: day + e.endsAt.slice(10) };
+    };
     return db.events
+      .map(moved)
       .filter((e) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
       .filter((e) =>
         e.ownerId !== undefined

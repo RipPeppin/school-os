@@ -154,6 +154,119 @@ describe("assignments", () => {
   });
 });
 
+describe("a student's own due date (issue 197)", () => {
+  it("moves the work on that student's to-do list and assignment page, not the class's", async () => {
+    const { student, section, created, teacher, s } = await setUp();
+    const assignmentId = created.lineItem.id;
+    const other = section.studentIds.find((id) => id !== student)!;
+    // Due yesterday for the class, in three days for this student.
+    await teacher.assignments.save({
+      id: assignmentId,
+      sectionId: section.id,
+      categoryId: created.lineItem.categoryId,
+      title: created.lineItem.title,
+      kind: "homework",
+      description: "",
+      dueAt: "2026-12-08T23:59:00",
+      pointsPossible: 20,
+      submission: "online",
+      attachments: [],
+    });
+    const set = await teacher.assignments.setDueDate({
+      assignmentId,
+      studentId: student,
+      dueAt: "2026-12-12T23:59:00",
+    });
+    expect(set.dueAt).toBe("2026-12-12T23:59:00");
+
+    const todo = await s.as(student).assignments.todo({ studentId: student });
+    const mine = todo.find((t) => t.lineItem.id === assignmentId);
+    expect(mine).toMatchObject({ state: "upcoming", lineItem: { dueAt: "2026-12-12T23:59:00" } });
+    const page = await s.as(student).assignments.get({ assignmentId });
+    expect(page.assignment.lineItem.dueAt).toBe("2026-12-12T23:59:00");
+
+    const theirs = await s.as(DEMO.teacher).assignments.get({ assignmentId, studentId: other });
+    expect(theirs.assignment.lineItem.dueAt).toBe("2026-12-08T23:59:00");
+    const { entries } = await s.as(DEMO.teacher).assignments.queue({ assignmentId });
+    expect(entries.find((e) => e.student.id === student)?.dueAt).toBe("2026-12-12T23:59:00");
+    expect(entries.find((e) => e.student.id === other)?.dueAt).toBe("2026-12-08T23:59:00");
+  });
+
+  it("marks work late from the student's own date, and back to the class's once cleared", async () => {
+    const { student, section, created, teacher, s } = await setUp();
+    const assignmentId = created.lineItem.id;
+    await teacher.assignments.save({
+      id: assignmentId,
+      sectionId: section.id,
+      categoryId: created.lineItem.categoryId,
+      title: created.lineItem.title,
+      kind: "homework",
+      description: "",
+      dueAt: "2020-01-01T23:59:00",
+      pointsPossible: 20,
+      submission: "online",
+      attachments: [],
+    });
+    await teacher.assignments.setDueDate({
+      assignmentId,
+      studentId: student,
+      dueAt: "2099-01-01T23:59:00",
+    });
+    const onTime = await s
+      .as(student)
+      .assignments.submit({ assignmentId, text: "a", attachments: [] });
+    expect(onTime.result.status).toBe("submitted");
+
+    const cleared = await s
+      .as(DEMO.teacher)
+      .assignments.setDueDate({ assignmentId, studentId: student, dueAt: null });
+    expect(cleared.dueAt).toBe("2020-01-01T23:59:00");
+    const late = await s
+      .as(student)
+      .assignments.submit({ assignmentId, text: "b", attachments: [] });
+    expect(late.result.status).toBe("late");
+  });
+
+  it("moves the due date on that student's calendar only", async () => {
+    const { student, section, s } = await setUp();
+    const book = await s.as(DEMO.teacher).gradebook.section({ sectionId: section.id });
+    const work = book.lineItems.find((li) => li.kind !== "test" && li.dueAt >= "2026-12-09")!;
+    await s.as(DEMO.teacher).assignments.setDueDate({
+      assignmentId: work.id,
+      studentId: student,
+      dueAt: "2026-12-30T23:59:00",
+    });
+    const range = { from: "2026-11-01", to: "2027-01-31" };
+    const dayOf = async (viewerId: string) =>
+      (await s.as(viewerId).calendar.events(range))
+        .find((e) => e.id === `due-${work.id}`)
+        ?.startsAt.slice(0, 10);
+    expect(await dayOf(student)).toBe("2026-12-30");
+    expect(await dayOf(DEMO.teacher)).toBe(work.dueAt.slice(0, 10));
+  });
+
+  it("lets only the class's teachers set it, for students in the class", async () => {
+    const { student, created, s } = await setUp();
+    const assignmentId = created.lineItem.id;
+    const dueAt = "2099-02-01T23:59:00";
+    expect(
+      await code(s.as(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt })),
+    ).toBe("FORBIDDEN");
+    expect(
+      await code(
+        s.as(DEMO.office).assignments.setDueDate({ assignmentId, studentId: student, dueAt }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await code(
+        s
+          .as(DEMO.teacher)
+          .assignments.setDueDate({ assignmentId, studentId: DEMO.studentK5, dueAt }),
+      ),
+    ).toBe("NOT_FOUND");
+  });
+});
+
 describe("seeded work", () => {
   it("has what each student turned in, so the grading queue shows it", async () => {
     const teacher = createFakeClient({ getViewerId: () => DEMO.teacher });

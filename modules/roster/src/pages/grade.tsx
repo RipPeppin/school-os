@@ -42,6 +42,7 @@ import {
   useGrade,
   useGradingQueue,
   useScreenAvailable,
+  useSetDueDate,
   useSetPosted,
 } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
@@ -196,17 +197,25 @@ export function GradePage({
             </ul>
           </nav>
           {current && (
-            <GradeForm
-              key={current.student.id}
-              entry={current}
-              assignmentId={assignmentId}
-              pointsPossible={item.pointsPossible}
-              mode={assignment.submission}
-              rubricsOn={rubricsOn}
-              position={`${index + 1} / ${entries.length}`}
-              onPrevious={index > 0 ? () => move(-1) : undefined}
-              onNext={index < entries.length - 1 ? () => move(1) : undefined}
-            />
+            <div className="flex min-w-0 flex-col gap-4">
+              <GradeForm
+                key={current.student.id}
+                entry={current}
+                assignmentId={assignmentId}
+                pointsPossible={item.pointsPossible}
+                mode={assignment.submission}
+                rubricsOn={rubricsOn}
+                position={`${index + 1} / ${entries.length}`}
+                onPrevious={index > 0 ? () => move(-1) : undefined}
+                onNext={index < entries.length - 1 ? () => move(1) : undefined}
+              />
+              <DueDateForm
+                key={`due-${current.student.id}`}
+                entry={current}
+                assignmentId={assignmentId}
+                classDueAt={item.dueAt}
+              />
+            </div>
           )}
         </div>
       )}
@@ -223,6 +232,75 @@ function StatusBadge({ entry }: { entry: QueueEntry }) {
     <Badge variant={status === "missing" ? "destructive" : "secondary"}>
       {t(`work.status.${status}`)}
     </Badge>
+  );
+}
+
+/** One student's own due date (issue 197): their to-do list, calendar and late marking follow it. */
+function DueDateForm({
+  entry,
+  assignmentId,
+  classDueAt,
+}: {
+  entry: QueueEntry;
+  assignmentId: string;
+  classDueAt: string;
+}) {
+  const { t } = useTranslation();
+  const setDueDate = useSetDueDate();
+  const id = useId();
+  const [dueAt, setDueAt] = useState(entry.dueAt.slice(0, 16));
+  const name = `${entry.student.givenName} ${entry.student.familyName}`;
+  const own = entry.dueAt !== classDueAt;
+  const save = (value: string | null) =>
+    setDueDate.mutate(
+      { assignmentId, studentId: entry.student.id, dueAt: value },
+      { onSuccess: (r) => setDueAt(r.dueAt.slice(0, 16)) },
+    );
+
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-xl border bg-card p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (dueAt) save(`${dueAt}:00`);
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor={id}>{t("work.dueFor", { name })}</FieldLabel>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            id={id}
+            type="datetime-local"
+            required
+            value={dueAt}
+            onChange={(e) => setDueAt(e.target.value)}
+            className="w-auto"
+          />
+          <Button type="submit" variant="outline" disabled={setDueDate.isPending}>
+            {t("work.saveDueDate")}
+          </Button>
+          {own && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={setDueDate.isPending}
+              onClick={() => save(null)}
+            >
+              {t("work.classDueDate")}
+            </Button>
+          )}
+        </div>
+      </Field>
+      {own && (
+        <p className="text-sm text-muted-foreground">
+          {t("work.ownDueDate", { name, date: shortDate(classDueAt) })}
+        </p>
+      )}
+      {setDueDate.isError && <ErrorText>{t("work.dueDateFailed")}</ErrorText>}
+      <p className="text-sm" aria-live="polite">
+        {setDueDate.isSuccess && t("work.dueDateSaved")}
+      </p>
+    </form>
   );
 }
 
