@@ -1,27 +1,30 @@
 # One image for a school-os install (ADR 0008): the server, the built web app and the admin CLI.
 # Build: docker build -t school-os .   Run: see compose.yaml and docs/deploy.md.
+# Base images are pinned by digest; to update, pick the new tag and its index digest together.
 
-FROM node:24-slim AS base
+FROM node:24.24.0-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node
+
+FROM node AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN corepack enable
 WORKDIR /app
-
-# Download every package once (cached between builds), then build the web app against the real
-# server (VITE_API=server: no fake data, real sign-in).
-FROM base AS build
+# Download every package from the lockfile alone, so this layer stays cached until it changes.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches patches
+RUN pnpm config set store-dir /pnpm/store && pnpm fetch --network-concurrency 16
+# Then the source (minus tests and dev files, see .dockerignore), and build the web app against the
+# real server (VITE_API=server: no fake data, real sign-in).
 COPY . .
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-  pnpm config set store-dir /pnpm/store \
-  && pnpm install --frozen-lockfile --network-concurrency 16
+RUN pnpm install --frozen-lockfile --offline
 RUN VITE_API=server pnpm --filter @school-os/web build
-# The server's production dependencies only, from the store filled above (no second download).
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-  rm -rf node_modules apps/*/node_modules packages/*/node_modules modules/*/node_modules \
+# The server's production dependencies only, from the same store (no second download).
+RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules modules/*/node_modules \
   && pnpm install --frozen-lockfile --prod --offline --filter "@school-os/server..."
 
 # Runtime: Node runs the server's TypeScript source directly (type stripping), so there is no
-# server build step.
-FROM base AS runtime
+# server build step, and no pnpm or corepack either.
+FROM node AS runtime
+WORKDIR /app
 ENV NODE_ENV=production PORT=3000 WEB_ROOT=/app/apps/web/dist FILE_STORAGE_DIR=/data/files
 COPY --from=build /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=build /app/node_modules node_modules
