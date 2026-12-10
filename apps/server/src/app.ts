@@ -131,49 +131,60 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
       return matched ? c.newResponse(response.body, response) : next();
     }
-    return once(school.db, context.viewerId, key, async () => {
-      const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
+    return once(school.db, context.viewerId, key, async (tx) => {
+      const { matched, response } = await handler.handle(c.req.raw, {
+        prefix,
+        context: { ...context, db: tx },
+      });
       return matched ? response : c.json({ message: "No such procedure." }, 404);
     });
   });
 }
 
-/**
- * Runs a change sent with an Idempotency-Key once per person and key (ADR 0003). A resend gets the
- * first answer; a failed change is forgotten so a retry runs it again.
- * shortcut: the change and its saved answer commit separately, so a crash between them can still run a resend twice; move into the handler's transaction if that bites.
- */
-async function once(db: SchoolDb, personId: string, key: string, run: () => Promise<Response>) {
-  const r = schoolSchema.idempotentRequest;
-  const claimed = await db
-    .insert(r)
-    .values({ personId, key })
-    .onConflictDoNothing()
-    .returning({ key: r.key });
-  if (claimed.length === 0) {
-    const [saved] = await db
-      .select()
-      .from(r)
-      .where(and(eq(r.personId, personId), eq(r.key, key)));
-    if (saved?.status == null)
-      return Response.json({ message: "This change is still being saved." }, { status: 409 });
-    return new Response(saved.body, {
-      status: saved.status,
-      headers: { "content-type": "application/json" },
-    });
+class Undo {
+  response: Response;
+  constructor(response: Response) {
+    this.response = response;
   }
+}
+
+/**
+ * Runs a change sent with an Idempotency-Key once per person and key (ADR 0003). The change and its
+ * saved answer commit in one transaction; a resend waits for it and gets the first answer, and a
+ * failed change rolls back with its claim so a retry runs it again.
+ */
+async function once(
+  db: SchoolDb,
+  personId: string,
+  key: string,
+  run: (tx: SchoolDb) => Promise<Response>,
+) {
+  const r = schoolSchema.idempotentRequest;
   const mine = and(eq(r.personId, personId), eq(r.key, key));
   try {
-    const response = await run();
-    if (!response.ok) {
-      await db.delete(r).where(mine);
-      return response;
-    }
-    const body = await response.text();
-    await db.update(r).set({ status: response.status, body }).where(mine);
-    return new Response(body, { status: response.status, headers: response.headers });
+    return await db.transaction(async (tx) => {
+      const claimed = await tx
+        .insert(r)
+        .values({ personId, key })
+        .onConflictDoNothing()
+        .returning({ key: r.key });
+      if (claimed.length === 0) {
+        const [saved] = await tx.select().from(r).where(mine);
+        if (saved?.status == null)
+          return Response.json({ message: "This change is still being saved." }, { status: 409 });
+        return new Response(saved.body, {
+          status: saved.status,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const response = await run(tx);
+      if (!response.ok) throw new Undo(response);
+      const body = await response.text();
+      await tx.update(r).set({ status: response.status, body }).where(mine);
+      return new Response(body, { status: response.status, headers: response.headers });
+    });
   } catch (error) {
-    await db.delete(r).where(mine);
+    if (error instanceof Undo) return error.response;
     throw error;
   }
 }
