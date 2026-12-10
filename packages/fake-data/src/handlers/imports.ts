@@ -14,7 +14,11 @@ import { type Helpers } from "./helpers.ts";
 
 export function importsHandlers(h: Helpers) {
   const { db, os, viewer, admin } = h;
-  const known = () => ({ refs: db.importRefs, families: db.families });
+  const edited = () => Object.keys(db.importEdits).filter((id) => db.importEdits[id] === "edited");
+  const imported = (id: string) => {
+    db.importEdits[id] = "imported";
+  };
+  const known = () => ({ refs: db.importRefs, families: db.families, edited: edited() });
   // Office imports everything but grades; only the principal imports grades (owner, 2026-12-10).
   const mayImport = (person: Parameters<typeof admin.principalOnly>[0], kind: RecordKind) =>
     kind === "grades" ? admin.principalOnly(person) : admin.officeOrPrincipal(person);
@@ -36,6 +40,7 @@ export function importsHandlers(h: Helpers) {
         categories: db.categories,
         lineItems: db.lineItems,
         results: db.results,
+        edited: edited(),
       },
       input.mapping,
     );
@@ -68,6 +73,7 @@ export function importsHandlers(h: Helpers) {
               roles: ["teacher"],
               permissions: [],
             });
+            imported(id);
             ref("person", o.sourceId, id);
             break;
           }
@@ -75,6 +81,7 @@ export function importsHandlers(h: Helpers) {
             const person = db.people.find((p) => p.id === o.id);
             if (!person) break;
             Object.assign(person, o.set);
+            imported(person.id);
             if (o.link) {
               ref("person", o.link.sourceId, person.id);
               if (o.link.addTeacherRole) person.roles = [...person.roles, "teacher"];
@@ -149,7 +156,11 @@ export function importsHandlers(h: Helpers) {
               admin.stamp(),
             );
             const { comment, ...graded } = values;
-            const rest = { ...graded, imported: { source: "csv" as const, score: o.score } };
+            const rest = {
+              ...graded,
+              imported: { source: "csv" as const, score: o.score },
+              ...(o.readOnly ? { readOnly: o.readOnly } : {}),
+            };
             if (before) Object.assign(before, rest, comment === null ? {} : { comment });
             else
               db.results.push({
@@ -203,6 +214,7 @@ export function importsHandlers(h: Helpers) {
       const add = (p: Omit<Person, "id" | "schoolId">) => {
         const id = PersonId.parse(`import-${batch}-${++n}`);
         db.people.push({ id, schoolId: db.school.id, ...p });
+        imported(id);
         return id;
       };
       for (const fam of plan.families) {
@@ -218,6 +230,7 @@ export function importsHandlers(h: Helpers) {
                 here.gradeLevel !== gradeLevel
               ) {
                 Object.assign(here, st);
+                imported(here.id);
                 report.studentsUpdated++;
               }
               return here.id;

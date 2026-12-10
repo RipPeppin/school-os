@@ -1,5 +1,12 @@
+import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vitest";
-import { DEMO, createFakeClient } from "./index.ts";
+import {
+  DEMO,
+  type Dataset,
+  createFakeClient,
+  createFakeRouter,
+  generateDataset,
+} from "./index.ts";
 import { verifyWebhook } from "./webhooks.ts";
 
 /** One fake school whose signed-in person can change mid-test. */
@@ -113,6 +120,61 @@ describe("staff, classes, enrolment and grades import", () => {
         created: 0,
         updated: 0,
       });
+  });
+});
+
+describe("import safety (#22)", () => {
+  const client = (db: Dataset, viewerId: string) =>
+    createRouterClient(createFakeRouter(db), { context: { viewerId } });
+
+  it("flags someone edited in school-os since their last import, until the next import", async () => {
+    const db = generateDataset();
+    const office = client(db, DEMO.office);
+    const staff = (title: string) =>
+      `staff_id,given_name,family_name,email,phone,title\nT-85,Bilal,حداد,bilal.h@example.org,,${title}`;
+    await office.imports.commitRecords({ kind: "staff", csv: staff("Teacher") });
+    const flagOf = async (title: string) =>
+      (await office.imports.previewRecords({ kind: "staff", csv: staff(title) })).changes[0]?.flag;
+    expect(await flagOf("Head of maths")).toBeUndefined();
+
+    const bilal = db.people.find((p) => p.email === "bilal.h@example.org")!;
+    await client(db, bilal.id).core.setLanguage({ language: "ar" });
+    expect(await flagOf("Head of maths")).toBe("editedSinceImport");
+
+    await office.imports.commitRecords({ kind: "staff", csv: staff("Head of maths") });
+    expect(await flagOf("Head of science")).toBeUndefined();
+  });
+
+  it("imports a closed grading period's grades read-only, and grading refuses to change them", async () => {
+    const db = generateDataset();
+    const category = db.categories[0]!;
+    const section = db.sections.find((x) => x.id === category.sectionId)!;
+    const studentId = section.studentIds[0]!;
+    db.importRefs.push(
+      { kind: "person", source: "csv", sourceId: "ST-90", recordId: studentId },
+      { kind: "section", source: "csv", sourceId: "SEC-90", recordId: section.id },
+    );
+    // Quarter 1 ended on 2026-10-23.
+    const grades = [
+      "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment",
+      `SEC-90,ST-90,q1-hw,Quarter 1 homework,${category.name},10,2026-10-01,7,`,
+    ].join("\n");
+    const principal = client(db, DEMO.principal);
+    const preview = await principal.imports.previewRecords({ kind: "grades", csv: grades });
+    expect(preview.changes.find((c) => c.record === "result")?.flag).toBe("readOnly");
+    await principal.imports.commitRecords({ kind: "grades", csv: grades });
+
+    const item = db.lineItems.find((li) => li.title === "Quarter 1 homework")!;
+    await expect(
+      principal.gradebook.setResult({ lineItemId: item.id, studentId, score: 10 }),
+    ).rejects.toThrow("closed");
+    await expect(
+      principal.assignments.grade({ assignmentId: item.id, studentId, score: 10 }),
+    ).rejects.toThrow("closed");
+    expect(db.results.find((r) => r.lineItemId === item.id)).toMatchObject({
+      score: 7,
+      readOnly: true,
+    });
   });
 });
 

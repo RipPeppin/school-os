@@ -92,6 +92,26 @@ describe("staff import", () => {
     });
   });
 
+  it("flags an update to someone edited in school-os since their last import", () => {
+    const plan = planRecords("staff", file("staff", "T-1,Amira,Saleh,amira@example.org,,Head"), {
+      ...empty,
+      refs: [
+        ...empty.refs,
+        { kind: "person" as const, source: "csv", sourceId: "T-1", recordId: teacher.id },
+      ],
+      edited: [teacher.id],
+    });
+    expect(plan.changes).toEqual([
+      {
+        line: 2,
+        record: "staff",
+        action: "update",
+        name: "Amira Saleh",
+        flag: "editedSinceImport",
+      },
+    ]);
+  });
+
   it("skips a row whose email belongs to someone else", () => {
     const plan = planRecords("staff", file("staff", "T-9,Nadia,Omar,amira@example.org,,"), {
       ...empty,
@@ -200,6 +220,30 @@ describe("grades import", () => {
       },
     ]);
     expect(plan.rowsSkipped).toEqual([{ line: 3, code: "noCategory", detail: "Quizzes" }]);
+  });
+
+  it("imports a grade in a grading period that has ended as read-only", () => {
+    const plan = planRecords("grades", grades("M4,S-1,hw0,Place value,Homework,10,2026-10-01,9,"), {
+      ...empty,
+      gradingPeriods: [
+        { id: "q1", startsOn: "2026-08-12", endsOn: "2026-10-23" },
+        ...empty.gradingPeriods,
+      ],
+    });
+    expect(plan.ops[1]).toEqual({
+      op: "grade",
+      lineItemSourceId: "M4/hw0",
+      studentId: student.id,
+      score: 9,
+      readOnly: true,
+    });
+    expect(plan.changes[1]).toEqual({
+      line: 2,
+      record: "result",
+      action: "create",
+      name: "Yusuf النجار · Place value",
+      flag: "readOnly",
+    });
   });
 
   it("leaves an unchanged score alone on a re-run", () => {

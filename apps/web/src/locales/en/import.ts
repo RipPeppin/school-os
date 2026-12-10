@@ -175,6 +175,13 @@ export const importStrings = {
     alreadyHere: "already in school-os",
     alreadyEnrolled: "already in this class",
   },
+  flaggedTitle_one: "Check {{count}} row before you import",
+  flaggedTitle_other: "Check {{count}} rows before you import",
+  flag: {
+    editedSinceImport:
+      "changed in school-os since the last import: importing replaces those changes",
+    readOnly: "its grading period is closed: the grade imports read-only",
+  },
   importButton_one: "Import {{count}} student",
   importButton_other: "Import {{count}} students",
   left_one: "Decide {{count}} more to import.",

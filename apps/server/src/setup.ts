@@ -177,6 +177,8 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
           arabicGivenName: null,
           language: null,
           disabled: false,
+          updatedAt: null,
+          importedAt: null,
         });
         report.staffAdded++;
         continue;

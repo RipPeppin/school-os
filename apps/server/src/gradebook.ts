@@ -44,6 +44,7 @@ export const toResult = ({
   comment,
   importSource,
   importedScore,
+  readOnly,
   ...r
 }: typeof t.result.$inferSelect): Result => ({
   ...r,
@@ -52,6 +53,7 @@ export const toResult = ({
     importedScore !== null && {
       imported: { source: importSource, score: importedScore },
     }),
+  ...(readOnly && { readOnly }),
 });
 
 export async function lineItemFor(db: SchoolDb, id: string) {
@@ -90,6 +92,8 @@ export async function grade(
     edit: Omit<GradeInput, "assignmentId" | "studentId">;
     /** An import's score (#22): remembered with its source, so a teacher's later change keeps it. */
     importedFrom?: "csv" | "classroom" | undefined;
+    /** Only the import sets it, for a closed grading period; without it a read-only grade is refused. */
+    readOnly?: true;
   },
 ) {
   const now = await schoolNow(db);
@@ -100,10 +104,13 @@ export async function grade(
       .from(t.result)
       .where(and(eq(t.result.lineItemId, w.lineItemId), eq(t.result.studentId, w.studentId)))
       .for("update");
+    if (prev?.readOnly && !w.readOnly)
+      throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
     const before = prev ? toResult(prev) : null;
     const values = {
       ...gradeChange(before, w.edit, now),
       ...(w.importedFrom && { importSource: w.importedFrom, importedScore: w.edit.score }),
+      ...(w.readOnly && { readOnly: true }),
     };
     const [r] = await tx
       .insert(t.result)

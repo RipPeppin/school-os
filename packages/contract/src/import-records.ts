@@ -3,6 +3,7 @@
 // in one transaction, so both servers import the same way.
 import {
   type ColumnMapping,
+  type ImportFlag,
   type ImportRef,
   normalizeEmail,
   normalizePhone,
@@ -63,6 +64,7 @@ export type RecordChange = {
   action: "create" | "update" | "skip";
   name: string;
   reason?: string | undefined;
+  flag?: ImportFlag | undefined;
 };
 
 type StaffFields = {
@@ -102,6 +104,8 @@ export type RecordOp =
       studentId: PersonId;
       score: number;
       comment?: string;
+      /** Its grading period has ended: teachers can't change it (#22). */
+      readOnly?: true;
     };
 
 export type RecordsState = {
@@ -114,6 +118,8 @@ export type RecordsState = {
   categories: Category[];
   lineItems: LineItem[];
   results: Result[];
+  /** People edited in school-os since their last import: their updates are flagged. */
+  edited?: readonly string[];
 };
 
 export type RecordsPlan = {
@@ -276,7 +282,13 @@ export function planRecords(
           continue;
         }
         plan.ops.push({ op: "updateStaff", id: same.id, set, ...(link ? { link } : {}) });
-        plan.changes.push({ line, record: "staff", action: "update", name });
+        plan.changes.push({
+          line,
+          record: "staff",
+          action: "update",
+          name,
+          ...(state.edited?.includes(same.id) ? { flag: "editedSinceImport" as const } : {}),
+        });
         continue;
       }
       case "sections": {
@@ -483,14 +495,25 @@ export function planRecords(
           plan.changes.push({ line, record: "result", action: "skip", name, reason: "editedHere" });
           continue;
         }
+        // A period that has ended is closed: its grades import read-only (#22).
+        const closed = state.gradingPeriods.some(
+          (p) => p.startsOn <= due && due <= p.endsOn && p.endsOn < state.today,
+        );
         plan.ops.push({
           op: "grade",
           lineItemSourceId: sourceId,
           studentId: student.id,
           score,
           ...(get("comment") ? { comment: get("comment") } : {}),
+          ...(closed ? { readOnly: true as const } : {}),
         });
-        plan.changes.push({ line, record: "result", action: before ? "update" : "create", name });
+        plan.changes.push({
+          line,
+          record: "result",
+          action: before ? "update" : "create",
+          name,
+          ...(closed ? { flag: "readOnly" as const } : {}),
+        });
         continue;
       }
     }

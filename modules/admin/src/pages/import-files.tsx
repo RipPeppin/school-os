@@ -3,6 +3,7 @@
 import { MAX_IMPORT_BYTES, parseCsv, type SkippedRow } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert as Callout, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { PageSection } from "@school-os/ui/components/page";
 import {
@@ -21,6 +22,7 @@ export type Change = {
   action: "create" | "update" | "skip";
   name: string;
   reason?: string | undefined;
+  flag?: "editedSinceImport" | "readOnly" | undefined;
 };
 
 /** A CSV field, quoted when it needs to be. */
@@ -99,8 +101,24 @@ export function PlanTable({ changes, records }: { changes: Change[]; records: re
   const { t } = useTranslation();
   const count = (record: string, action: Change["action"]) =>
     changes.filter((c) => c.record === record && c.action === action).length;
+  const flagged = changes.flatMap((c) => (c.flag ? [{ ...c, flag: c.flag }] : []));
   return (
     <PageSection title={t("import.planTitle")} description={t("import.planHelp")}>
+      {flagged.length > 0 && (
+        <Callout>
+          <AlertTitle>{t("import.flaggedTitle", { count: flagged.length })}</AlertTitle>
+          <AlertDescription>
+            <ul className="flex flex-col gap-1">
+              {flagged.map((c) => (
+                <li key={`${c.record}-${c.line}-${c.name}`}>
+                  {t("import.lineWho", { line: c.line, name: c.name })} ·{" "}
+                  {t(`import.flag.${c.flag}`)}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Callout>
+      )}
       <Table>
         <TableHeader>
           <TableRow>
@@ -141,6 +159,7 @@ export function PlanTable({ changes, records }: { changes: Change[]; records: re
                     {t("import.lineWho", { line: c.line, name: c.name })} ·{" "}
                     {t(`import.recordOne.${c.record}`)}
                     {c.reason && ` · ${t(`import.reason.${c.reason}`)}`}
+                    {c.flag && ` · ${t(`import.flag.${c.flag}`)}`}
                   </li>
                 ))}
               </ul>
