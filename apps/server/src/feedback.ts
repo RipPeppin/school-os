@@ -1,15 +1,15 @@
 // The feedback button (issue 132): anyone signed in leaves a note with the page it came from; the Principal
 // reads them on the server and the host with `school-os feedback`. HOST_EMAIL gets a short email for each.
 import { randomUUID } from "node:crypto";
-import { implement, ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import { rateLimit } from "./request-guards.ts";
-import { contract } from "@school-os/contract";
+
 import { desc, eq } from "drizzle-orm";
-import { can, viewer, type Context } from "./access.ts";
+import { authed, can } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import type { EmailSender } from "./notifications.ts";
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 
 /** The newest notes a list returns. */
 export const FEEDBACK_LIMIT = 500;
@@ -58,7 +58,7 @@ const feedbackNotes = rateLimit(FEEDBACK_NOTES_PER_HOUR, 60 * 60_000);
 
 export const feedback = {
   send: os.feedback.send.handler(async ({ context, input }) => {
-    const person = await viewer(context);
+    const person = context.viewer;
     // Each note emails the host, so a loop can't flood their inbox.
     if (!feedbackNotes(`${context.schoolId} ${person.id}`))
       throw new ORPCError("TOO_MANY_REQUESTS");
@@ -73,7 +73,7 @@ export const feedback = {
     return { id };
   }),
   list: os.feedback.list.handler(async ({ context }) => {
-    can.readFeedback(await viewer(context));
+    can.readFeedback(context.viewer);
     return feedbackList(context.db);
   }),
 };

@@ -1,6 +1,6 @@
 // Loop 3 of the pilot (issue 131): announcements, the calendar with its iCal feeds (#36), and
 // messages, served from PostgreSQL. The rules match packages/fake-data (docs/privacy.md).
-import { implement, ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import {
   type AnnouncementCard,
   type Audience,
@@ -8,7 +8,6 @@ import {
   canAnnounce,
   canChangeAnnouncement,
   canMarkUrgent,
-  contract,
   type FeedEvent,
   postedAs,
   type PersonId,
@@ -18,21 +17,22 @@ import {
 } from "@school-os/contract";
 import { and, asc, desc, eq, getTableColumns, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import {
-  type Context,
+  type SignedIn,
+  type Viewing,
   can,
   gradeStudents,
   mustExist,
   reachOf,
   seesEvent,
-  viewer,
+  authed,
 } from "./access.ts";
 import * as audit from "./audit.ts";
-import { addDays, school, schoolNow as stamp } from "./clock.ts";
+import { addDays, school, schoolNow as stamp, schoolToday } from "./clock.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 /** The newest announcements a list returns. */
 export const ANNOUNCEMENT_LIMIT = 200;
 /** The newest conversations the inbox lists, and the newest messages each one carries. */
@@ -64,8 +64,8 @@ async function postable(db: SchoolDb, person: PersonRow, audience: Audience) {
   if (!canAnnounce(person, audience, section)) throw new ORPCError("FORBIDDEN");
 }
 
-async function changeable(context: Context, id: string) {
-  const actor = await viewer(context);
+async function changeable(context: SignedIn, id: string) {
+  const actor = context.viewer;
   const [row] = await context.db.select().from(t.announcement).where(eq(t.announcement.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
   if (!canChangeAnnouncement(actor, row)) throw new ORPCError("FORBIDDEN");
@@ -102,7 +102,7 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
 export const announcements = {
   list: os.announcements.list.handler(async ({ context, input }) => {
     const { db } = context;
-    const reach = await reachOf(db, await viewer(context), input.studentId);
+    const reach = await reachOf(context, input.studentId);
     const a = t.announcement.audience;
     // The same rule as audienceIncludes, in SQL, so the database returns only what this person gets.
     const reaches = reach.everything
@@ -131,7 +131,7 @@ export const announcements = {
   }),
   reach: os.announcements.reach.handler(async ({ context, input }) => {
     const { db } = context;
-    await postable(db, await viewer(context), input.audience);
+    await postable(db, context.viewer, input.audience);
     const students = await audienceStudents(db, input.audience);
     if (students.length === 0) return { families: 0 };
     const rows = await db
@@ -142,7 +142,7 @@ export const announcements = {
   }),
   create: os.announcements.create.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const author = await viewer(context);
+    const author = context.viewer;
     await postable(db, author, input.audience);
     if (input.urgent && !canMarkUrgent(author)) throw new ORPCError("FORBIDDEN");
     const [row] = await db
@@ -198,14 +198,9 @@ const toEvent = ({ public: _public, workKind, ownerId, ...e }: EventRow): Calend
   ...(ownerId && { ownerId }),
 });
 
-async function eventsFor(
-  db: SchoolDb,
-  person: PersonRow,
-  from: string,
-  to: string,
-  studentId?: PersonId,
-) {
-  const reach = await reachOf(db, person, studentId);
+async function eventsFor(v: Viewing, from: string, to: string, studentId?: PersonId) {
+  const { db, viewer: person } = v;
+  const reach = await reachOf(v, studentId);
   const rows = await db
     .select()
     .from(t.calendarEvent)
@@ -245,18 +240,18 @@ const feedsOnFor = async (db: SchoolDb, person: PersonRow) => {
 };
 
 /** A class the person is in today, or NOT_FOUND / FORBIDDEN. */
-async function classOf(db: SchoolDb, person: PersonRow, sectionId: SectionId) {
-  const [section] = await sectionsWhere(db, [sectionId]);
+async function classOf(v: Viewing, sectionId: SectionId) {
+  const [section] = await sectionsWhere(v.db, [sectionId]);
   if (!section) throw new ORPCError("NOT_FOUND");
-  if (!(await reachOf(db, person)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
+  if (!(await reachOf(v)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
   return section;
 }
 
-async function feedLink(context: Context, sectionId: SectionId | undefined, reset = false) {
+async function feedLink(context: SignedIn, sectionId: SectionId | undefined, reset = false) {
   const { db } = context;
-  const person = await viewer(context);
+  const person = context.viewer;
   if (!(await feedsOnFor(db, person))) throw new ORPCError("FORBIDDEN");
-  if (sectionId) await classOf(db, person, sectionId);
+  if (sectionId) await classOf(context, sectionId);
   const token = await feedTokenOf(db, person.id, sectionId ?? "", reset);
   return { schoolId: context.schoolId, url: `${context.origin}/calendar/feed/${token}.ics` };
 }
@@ -286,21 +281,18 @@ async function buildFeed(db: SchoolDb, name: string, filename: string, events: F
 }
 
 /** Everything the person sees, a year ahead; a parent's class dates name the child. No grades, no notes. */
-async function personalFeed(db: SchoolDb, person: PersonRow) {
-  const today = (await stamp(db)).slice(0, 10);
-  const { students, sectionIds, forChildren } = await reachOf(db, person);
+async function personalFeed(v: Viewing) {
+  const { db, viewer: person, today } = v;
+  const { students, sectionIds, forChildren } = await reachOf(v);
   const sections = await sectionsWhere(db, [...sectionIds]);
-  const events = (await eventsFor(db, person, addDays(today, -30), addDays(today, 365))).flatMap(
-    (e) => {
-      const a = e.audience;
-      const section =
-        a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
-      if (!forChildren || !section) return [toFeed(e)];
-      return students
-        .filter((st) => section.studentIds.includes(st.id))
-        .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
-    },
-  );
+  const events = (await eventsFor(v, addDays(today, -30), addDays(today, 365))).flatMap((e) => {
+    const a = e.audience;
+    const section = a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
+    if (!forChildren || !section) return [toFeed(e)];
+    return students
+      .filter((st) => section.studentIds.includes(st.id))
+      .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
+  });
   const s = await school(db);
   return buildFeed(
     db,
@@ -335,9 +327,11 @@ export async function feedForToken(db: SchoolDb, token: string) {
   if (!row) return undefined;
   const person = (await peopleById(db, [row.personId])).get(row.personId);
   if (!person || !(await feedsOnFor(db, person))) return undefined;
-  if (!row.sectionId) return personalFeed(db, person);
+  // No session here: the feed's token stands in for the signed-in person.
+  const viewing = { db, viewer: person, today: await schoolToday(db) };
+  if (!row.sectionId) return personalFeed(viewing);
   // Leaving the class stops its feed.
-  const section = await classOf(db, person, SectionId.parse(row.sectionId)).catch(() => undefined);
+  const section = await classOf(viewing, SectionId.parse(row.sectionId)).catch(() => undefined);
   return section && classFeed(db, section);
 }
 
@@ -372,10 +366,10 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
 
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
-    eventsFor(context.db, await viewer(context), input.from, input.to, input.studentId),
+    eventsFor(context, input.from, input.to, input.studentId),
   ),
   sections: os.calendar.sections.handler(async ({ context }) => {
-    const { students, sectionIds } = await reachOf(context.db, await viewer(context));
+    const { students, sectionIds } = await reachOf(context);
     const sections = await sectionsWhere(context.db, [...sectionIds]);
     return sections.map((s) => ({
       id: s.id,
@@ -397,18 +391,17 @@ export const calendar = {
         allDay: !input.time,
         audience: { scope: "school" },
         kind: "personal",
-        ownerId: (await viewer(context)).id,
+        ownerId: context.viewer.id,
       })
       .returning();
     return toEvent(mustExist(row));
   }),
   feed: os.calendar.feed.handler(async ({ context, input }) => {
     const { db } = context;
-    const person = await viewer(context);
     if (input.scope === "public") return publicFeed(db);
-    if (input.scope === "me") return personalFeed(db, person);
+    if (input.scope === "me") return personalFeed(context);
     if (!input.sectionId) throw new ORPCError("NOT_FOUND");
-    return classFeed(db, await classOf(db, person, input.sectionId));
+    return classFeed(db, await classOf(context, input.sectionId));
   }),
   feedLink: os.calendar.feedLink.handler(({ context, input }) =>
     feedLink(context, input?.sectionId),
@@ -417,11 +410,11 @@ export const calendar = {
     feedLink(context, input?.sectionId, true),
   ),
   feedSettings: os.calendar.feedSettings.handler(async ({ context }) => {
-    can.setFeeds(await viewer(context));
+    can.setFeeds(context.viewer);
     return (await school(context.db)).feedSettings;
   }),
   setFeedSettings: os.calendar.setFeedSettings.handler(async ({ context, input }) => {
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.setFeeds(actor);
     const { schoolId } = context;
     await context.db.transaction(async (tx) => {
@@ -636,7 +629,7 @@ async function recipients(db: SchoolDb, person: PersonRow) {
 export const messaging = {
   threads: os.messaging.threads.handler(async ({ context }) => {
     const { db } = context;
-    const me = await viewer(context);
+    const me = context.viewer;
     const rows = await db
       .select({ id: t.threadParticipant.threadId, last: sql<string>`max(${t.message.sentAt})` })
       .from(t.threadParticipant)
@@ -653,11 +646,11 @@ export const messaging = {
     );
   }),
   recipients: os.messaging.recipients.handler(async ({ context }) =>
-    recipients(context.db, await viewer(context)),
+    recipients(context.db, context.viewer),
   ),
   start: os.messaging.start.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const me = await viewer(context);
+    const me = context.viewer;
     const section = (await recipients(db, me)).find((r) => r.section.id === input.sectionId);
     const allowed = new Set(section?.students.map((s) => s.student.id));
     if (!section || !input.studentIds.every((id) => allowed.has(id)))
@@ -699,7 +692,7 @@ export const messaging = {
     );
   }),
   send: os.messaging.send.handler(async ({ context, input }) => {
-    const me = await viewer(context);
+    const me = context.viewer;
     const { db } = context;
     await ownThread(db, input.threadId, me.id);
     const sentAt = await stamp(db);
@@ -711,7 +704,7 @@ export const messaging = {
   }),
   update: os.messaging.update.handler(async ({ context, input }) => {
     const { db } = context;
-    const me = await viewer(context);
+    const me = context.viewer;
     await ownThread(db, input.threadId, me.id);
     const [last] = await db
       .select({ sentAt: t.message.sentAt })
@@ -738,7 +731,7 @@ export const messaging = {
   }),
   oversee: os.messaging.oversee.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const me = await viewer(context);
+    const me = context.viewer;
     can.overseeThreads(me);
     const [thread] = await db
       .select()
