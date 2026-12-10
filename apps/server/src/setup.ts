@@ -107,6 +107,10 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
   await db.transaction(async (tx) => {
     const people = await tx.select().from(t.person);
     const problems: string[] = [];
+    // One person per email address: sign-in finds people by it.
+    for (const [i, s] of file.staff.entries())
+      if (file.staff.findIndex((o) => o.email === s.email) !== i)
+        problems.push(`staff: ${s.email} is listed more than once.`);
     for (const s of file.sections) {
       if (s.endsAt <= s.startsAt) problems.push(`sections.${s.id}: endsAt must be after startsAt.`);
       for (const e of s.teachers)

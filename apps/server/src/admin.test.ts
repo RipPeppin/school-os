@@ -385,6 +385,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     bad.sections[0]!.id = "science-3";
     bad.sections[0]!.teachers = ["nobody@example.org"];
     bad.sections[0]!.students = [{ givenName: "Zaid", familyName: "Nobody", gradeLevel: 3 }];
+    bad.staff.push({ ...bad.staff[0]!, givenName: "Twin" });
     await writeFile(file, JSON.stringify(bad));
     const failed = await cli("setup", "--school", c, "--file", file, "--json");
     expect(failed.code).toBe(1);
@@ -392,6 +393,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(out.reason).toBe("bad_setup");
     expect(out.message).toContain("nobody@example.org");
     expect(out.message).toContain("Zaid Nobody");
+    expect(out.message).toContain("huda@example.org is listed more than once");
     expect(await conn.db.select().from(t.section)).toHaveLength(1);
   });
 
