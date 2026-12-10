@@ -9,7 +9,11 @@ import { GradebookGrid } from "./gradebook-grid.tsx";
 
 const mutate =
   vi.fn<(input: { lineItemId: string; studentId: string; score: number | null }) => void>();
-vi.mock("./hooks.ts", () => ({ useSetResult: () => ({ mutate, isPending: false }) }));
+const setFinal = vi.fn<(input: Record<string, unknown>) => void>();
+vi.mock("./hooks.ts", () => ({
+  useSetResult: () => ({ mutate, isPending: false }),
+  useSetFinalGrade: () => ({ mutate: setFinal, isPending: false }),
+}));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -43,7 +47,9 @@ const book = (score: number | null) => ({
       gradedAt: null,
     }),
   ],
-  averages: {},
+  averages: { a: 80 },
+  overrides: { b: 70 },
+  section: { id: "sec" },
   categories: [],
 });
 
@@ -57,6 +63,7 @@ let root: Root;
 
 beforeEach(() => {
   mutate.mockClear();
+  setFinal.mockClear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -92,7 +99,9 @@ async function typeAndPress(value: string, key: string) {
 
 describe("GradebookGrid", () => {
   it.each(["Enter", "ArrowDown", "ArrowUp"])("saves once when %s moves focus", async (key) => {
-    await act(async () => root.render(<GradebookGrid book={book(null)} today="2026-02-01" />));
+    await act(async () =>
+      root.render(<GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" />),
+    );
     await typeAndPress("8", key);
     // Moving focus blurs the cell, which commits again; that must not send a second save.
     await act(async () => cell("0:0").blur());
@@ -101,22 +110,60 @@ describe("GradebookGrid", () => {
   });
 
   it("moves to the next student on Enter", async () => {
-    await act(async () => root.render(<GradebookGrid book={book(null)} today="2026-02-01" />));
+    await act(async () =>
+      root.render(<GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" />),
+    );
     await typeAndPress("8", "Enter");
     expect(document.activeElement).toBe(cell("1:0"));
   });
 
   it("rejects a score that isn't a finite number", async () => {
-    await act(async () => root.render(<GradebookGrid book={book(null)} today="2026-02-01" />));
+    await act(async () =>
+      root.render(<GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" />),
+    );
     await typeAndPress("Infinity", "Enter");
     expect(mutate).not.toHaveBeenCalled();
     expect(cell("0:0").value).toBe("");
   });
 
   it("shows the server's score after a refetch when nothing is being typed", async () => {
-    await act(async () => root.render(<GradebookGrid book={book(5)} today="2026-02-01" />));
+    await act(async () =>
+      root.render(<GradebookGrid book={book(5)} today="2026-02-01" gradingPeriodId="q1" />),
+    );
     expect(cell("0:0").value).toBe("5");
-    await act(async () => root.render(<GradebookGrid book={book(7)} today="2026-02-01" />));
+    await act(async () =>
+      root.render(<GradebookGrid book={book(7)} today="2026-02-01" gradingPeriodId="q1" />),
+    );
     expect(cell("0:0").value).toBe("7");
+  });
+
+  it("sets a final grade once, with the average as the hint, and clears one back to the average", async () => {
+    await act(async () =>
+      root.render(<GradebookGrid book={book(8)} today="2026-02-01" gradingPeriodId="q1" />),
+    );
+    const [a, b] = container.querySelectorAll<HTMLInputElement>(
+      'input[aria-label^="classes.gradebook.finalGradeLabel"]',
+    );
+    if (!a || !b) throw new Error("no final grade inputs");
+    expect(a.placeholder).toBe("80");
+    expect(b.value).toBe("70");
+    for (const [input, value] of [
+      [a, "93"],
+      [b, ""],
+    ] as const) {
+      await act(async () => input.focus());
+      await act(async () => {
+        setNativeValue(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      await act(async () => input.blur());
+    }
+    expect(setFinal.mock.calls).toEqual([
+      [{ sectionId: "sec", studentId: "a", gradingPeriodId: "q1", percent: 93 }],
+      [{ sectionId: "sec", studentId: "b", gradingPeriodId: "q1", percent: null }],
+    ]);
   });
 });

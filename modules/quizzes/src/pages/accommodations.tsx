@@ -1,0 +1,173 @@
+import type { PersonId, QuizAccommodation, SectionId } from "@school-os/contract";
+import { XIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@school-os/ui/components/button";
+import { ErrorText } from "@school-os/ui/components/error-text";
+import { Field, FieldError, FieldLabel } from "@school-os/ui/components/field";
+import { Input } from "@school-os/ui/components/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@school-os/ui/components/select";
+import { personName } from "@school-os/ui/lib/format";
+
+import { useClassRoster } from "../hooks.ts";
+
+/** One student's accommodations as typed in the form. */
+export type AccommodationDraft = {
+  studentId: PersonId;
+  extraMinutes: string;
+  extraAttempts: string;
+  dueAt: string;
+};
+
+export const toDraft = (a: QuizAccommodation): AccommodationDraft => ({
+  studentId: a.studentId,
+  extraMinutes: String(a.extraMinutes),
+  extraAttempts: String(a.extraAttempts),
+  dueAt: a.dueAt ?? "",
+});
+
+const whole = (s: string, max: number) => {
+  const n = s.trim() === "" ? 0 : Number(s);
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
+};
+
+/** The accommodation the draft describes, or null while a number is out of range. */
+export function fromDraft(d: AccommodationDraft): QuizAccommodation | null {
+  const extraMinutes = whole(d.extraMinutes, 600);
+  const extraAttempts = whole(d.extraAttempts, 10);
+  if (extraMinutes === null || extraAttempts === null) return null;
+  return { studentId: d.studentId, extraMinutes, extraAttempts, dueAt: d.dueAt || null };
+}
+
+/**
+ * Extra time, extra attempts and a later due date for single students, for example from a 504
+ * plan or an IEP (issue 201). Only the class's staff see this list.
+ */
+export function Accommodations({
+  sectionId,
+  drafts,
+  onChange,
+  tried,
+}: {
+  sectionId: SectionId;
+  drafts: AccommodationDraft[];
+  onChange: (drafts: AccommodationDraft[]) => void;
+  tried: boolean;
+}) {
+  const { t } = useTranslation();
+  const roster = useClassRoster(sectionId);
+  const students = roster.data ?? [];
+  const nameOf = (id: string) => {
+    const s = students.find((x) => x.id === id);
+    return s ? personName(s) : id;
+  };
+  const unused = students.filter((s) => !drafts.some((d) => d.studentId === s.id));
+  const update = (id: PersonId, change: Partial<AccommodationDraft>) =>
+    onChange(drafts.map((d) => (d.studentId === id ? { ...d, ...change } : d)));
+
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="font-medium">{t("quizzes.accommodations")}</legend>
+      <p className="text-sm text-muted-foreground">{t("quizzes.accommodationsHelp")}</p>
+      {roster.isError && <ErrorText>{t("quizzes.rosterFailed")}</ErrorText>}
+      {drafts.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {drafts.map((d) => {
+            const name = nameOf(d.studentId);
+            const bad = tried && fromDraft(d) === null;
+            const id = `accommodation-${d.studentId}`;
+            return (
+              <li key={d.studentId} className="flex flex-col gap-2 rounded-lg border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("quizzes.accommodationRemove", { name })}
+                    onClick={() => onChange(drafts.filter((x) => x.studentId !== d.studentId))}
+                  >
+                    <XIcon aria-hidden />
+                  </Button>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field data-invalid={bad || undefined}>
+                    <FieldLabel htmlFor={`${id}-minutes`}>{t("quizzes.extraMinutes")}</FieldLabel>
+                    <Input
+                      id={`${id}-minutes`}
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={600}
+                      value={d.extraMinutes}
+                      aria-invalid={bad || undefined}
+                      onChange={(e) => update(d.studentId, { extraMinutes: e.target.value })}
+                    />
+                  </Field>
+                  <Field data-invalid={bad || undefined}>
+                    <FieldLabel htmlFor={`${id}-attempts`}>{t("quizzes.extraAttempts")}</FieldLabel>
+                    <Input
+                      id={`${id}-attempts`}
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={10}
+                      value={d.extraAttempts}
+                      aria-invalid={bad || undefined}
+                      onChange={(e) => update(d.studentId, { extraAttempts: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-due`}>{t("quizzes.ownDueAt")}</FieldLabel>
+                    <Input
+                      id={`${id}-due`}
+                      type="datetime-local"
+                      value={d.dueAt.slice(0, 16)}
+                      onChange={(e) =>
+                        update(d.studentId, { dueAt: e.target.value ? `${e.target.value}:00` : "" })
+                      }
+                    />
+                  </Field>
+                </div>
+                {bad && <FieldError>{t("quizzes.accommodationBad")}</FieldError>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {unused.length > 0 && (
+        <Field className="max-w-72">
+          <FieldLabel htmlFor="accommodation-add">{t("quizzes.accommodationAdd")}</FieldLabel>
+          <Select
+            items={unused.map((s) => ({ value: s.id, label: personName(s) }))}
+            value={null}
+            onValueChange={(v) => {
+              const student = unused.find((s) => s.id === v);
+              if (student)
+                onChange([
+                  ...drafts,
+                  { studentId: student.id, extraMinutes: "0", extraAttempts: "0", dueAt: "" },
+                ]);
+            }}
+          >
+            <SelectTrigger id="accommodation-add">
+              <SelectValue placeholder={t("quizzes.accommodationPick")} />
+            </SelectTrigger>
+            <SelectContent>
+              {unused.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {personName(s)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
+    </fieldset>
+  );
+}

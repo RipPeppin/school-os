@@ -14,6 +14,7 @@ export const shell = {
     grades: "Grades",
     messages: "Messages",
     calendar: "Calendar",
+    conferences: "Conferences",
     projects: "Projects",
     import: "Import students",
     exports: "Data exports",

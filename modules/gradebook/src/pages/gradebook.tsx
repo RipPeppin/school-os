@@ -72,7 +72,12 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
     >
       {book.data ? (
         // A new period starts every cell from that period's scores.
-        <GradebookGrid key={periodId} book={book.data} today={me.today} />
+        <GradebookGrid
+          key={periodId}
+          book={book.data}
+          today={me.today}
+          gradingPeriodId={periodId}
+        />
       ) : book.isError ? (
         <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />
       ) : (

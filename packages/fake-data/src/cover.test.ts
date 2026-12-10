@@ -115,4 +115,16 @@ describe("dated enrolments", () => {
       }),
     ).rejects.toThrow("Forbidden");
   });
+
+  it("a teacher stops seeing a student who left their class, as on the server (issue 150)", async () => {
+    const teacher = as(DEMO.teacher);
+    const [section] = await teacher.core.sections({});
+    const book = await teacher.gradebook.section({ sectionId: section!.id });
+    const roster = await teacher.core.roster({ sectionId: section!.id });
+    const left = book.students.find((s) => !roster.some((r) => r.id === s.id))!;
+    await expect(teacher.core.sections({ studentId: left.id })).rejects.toThrow("Forbidden");
+    expect(await as(DEMO.principal).core.sections({ studentId: left.id })).toContainEqual(
+      expect.objectContaining({ id: section!.id }),
+    );
+  });
 });

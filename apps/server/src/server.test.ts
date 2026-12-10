@@ -191,6 +191,50 @@ describePostgres("server on PostgreSQL", () => {
     expect(replaced).toContain(null);
   });
 
+  it("shows a teacher's final grade as the student's grade, and audits setting and clearing it", async () => {
+    const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+    const audit = await import("./audit.ts");
+    const db = schoolDb(seedUrl);
+    const teacher = server(DEMO.teacher);
+    const student = server(DEMO.student612);
+    const [grade] = await student.gradebook.studentGrades({ studentId: DEMO.student612 });
+    const sectionId = grade!.section.id;
+    const grader = grade!.section.teacherIds.includes(DEMO.teacher)
+      ? teacher
+      : server(DEMO.principal);
+    const input = { sectionId, studentId: DEMO.student612 };
+    await expect(
+      server(DEMO.parent).gradebook.setFinalGrade({ ...input, percent: 99 }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await grader.gradebook.setFinalGrade({ ...input, percent: 91 });
+    try {
+      const shown = await student.gradebook.studentGrades({ studentId: DEMO.student612 });
+      expect(shown.find((g) => g.section.id === sectionId)).toMatchObject({ percent: 91 });
+      const book = await grader.gradebook.section({ sectionId });
+      expect(book.overrides).toEqual({ [DEMO.student612]: 91 });
+      expect(book.averages[DEMO.student612]).toBe(grade!.percent);
+      const trend = await student.gradebook.trend({ studentId: DEMO.student612 });
+      expect(trend.find((s) => s.sectionId === sectionId)?.points.at(-1)?.percent).toBe(91);
+    } finally {
+      // Later tests compare the seeded school with the fake one, so the override goes again.
+      await grader.gradebook.setFinalGrade({ ...input, percent: null });
+    }
+    const after = await student.gradebook.studentGrades({ studentId: DEMO.student612 });
+    expect(after.find((g) => g.section.id === sectionId)?.percent).toBe(grade!.percent);
+    const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
+    const entries = (await audit.read(db, principal!, ["grade.overridden"])).flatMap((e) =>
+      e.action === "grade.overridden" && e.sectionId === sectionId
+        ? [{ before: e.before, after: e.after }]
+        : [],
+    );
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        { before: null, after: 91 },
+        { before: 91, after: null },
+      ]),
+    );
+  });
+
   it("lets an import's CSV through the size limit", async () => {
     // A 1.5 MB CSV reaches the handler, which refuses a teacher, instead of the 413 other calls get.
     const csv = "x".repeat(1_500_000);
