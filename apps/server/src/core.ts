@@ -5,6 +5,7 @@ import { hasRole } from "@school-os/contract";
 import { contract, Person, type Section } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import * as audit from "./audit.ts";
 
 export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
 
@@ -126,8 +127,9 @@ export const core = {
   me: os.core.me.handler(async ({ context }) => {
     const { db, schoolId } = context;
     const person = await viewer(context);
-    const [school] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
-    if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
+    const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
+    if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
+    const { billingTool, ...school } = row;
     const gradingPeriods = await db
       .select({
         id: t.gradingPeriod.id,
@@ -144,7 +146,7 @@ export const core = {
         : [];
     return {
       person: toPerson(person),
-      school: { ...school, gradingPeriods },
+      school: { ...school, ...(billingTool && { billingTool }), gradingPeriods },
       students: students.map(toPerson),
       today: todayIn(school.timeZone),
     };
@@ -224,5 +226,32 @@ export const core = {
         ...(limited.has(r.person.id) && { custody: "askOffice" as const }),
       }))
       .sort((a, b) => a.familyName.localeCompare(b.familyName));
+  }),
+
+  grantCover: os.core.grantCover.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const actor = await viewer(context);
+    if (!isAdmin(actor, "office")) throw new ORPCError("FORBIDDEN");
+    const [section] = await db
+      .select({ id: t.section.id })
+      .from(t.section)
+      .where(eq(t.section.id, input.sectionId));
+    if (!section) throw new ORPCError("NOT_FOUND");
+    const [teacher] = await db.select().from(t.person).where(eq(t.person.id, input.teacherId));
+    if (!teacher || !hasRole(teacher, "teacher"))
+      throw new ORPCError("BAD_REQUEST", { message: "Cover goes to a teacher." });
+    const grant = { id: crypto.randomUUID(), schoolId, ...input, grantedBy: actor.id };
+    // shortcut: grant and audit entry aren't in one transaction; wrap them if record() learns to take a tx.
+    await db.insert(t.coverGrant).values(grant);
+    await audit.record(db, {
+      schoolId,
+      actorId: actor.id,
+      action: "cover.granted",
+      subjectId: teacher.id,
+      sectionId: section.id,
+      startsOn: input.startsOn,
+      endsOn: input.endsOn,
+    });
+    return grant;
   }),
 };

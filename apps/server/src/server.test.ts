@@ -102,4 +102,21 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
     await client.core.setLanguage({ language: "ar" });
     expect((await client.core.me()).person.language).toBe("ar");
   });
+
+  it("grants cover: office only, and the substitute then sees the roster", async () => {
+    const office = server(DEMO.office);
+    const { today } = await office.core.me();
+    const sections = await office.core.sections({});
+    const other = sections.find((s) => !s.teacherIds.includes(DEMO.homeroomTeacher))!;
+    const grant = {
+      sectionId: other.id,
+      teacherId: DEMO.homeroomTeacher,
+      startsOn: today,
+      endsOn: today,
+    };
+    await expect(server(DEMO.teacher).core.grantCover(grant)).rejects.toThrow("Forbidden");
+    await expect(server(DEMO.homeroomTeacher).core.roster(grant)).rejects.toThrow("Forbidden");
+    await office.core.grantCover(grant);
+    expect(await server(DEMO.homeroomTeacher).core.roster(grant)).not.toHaveLength(0);
+  });
 });

@@ -28,6 +28,7 @@ export const school = pgTable("school", {
   accentHue: doublePrecision("accent_hue").notNull(),
   timeZone: text("time_zone").notNull(),
   scoreScale: jsonb("score_scale").$type<School["scoreScale"]>().notNull(),
+  billingTool: jsonb("billing_tool").$type<NonNullable<School["billingTool"]>>(),
 });
 
 const schoolId = () =>
