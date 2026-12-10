@@ -2,8 +2,8 @@
 // result object; `--json` prints it, failures print {reason, message, next}. Commands that touch a
 // school's data log a `host.accessed` audit entry in that school (ADR 0007).
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PersonId } from "@school-os/contract";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -23,7 +23,9 @@ import {
   readJournal,
   SCHOOL_MIGRATIONS,
 } from "./db/migrate.ts";
-import { createStorage } from "./storage.ts";
+import { feedbackList } from "./feedback.ts";
+import { setupSchool, SetupProblems } from "./setup.ts";
+import { createStorage, type FileStorage } from "./storage.ts";
 import * as z from "zod";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -183,12 +185,62 @@ export async function backup(opts: {
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
     const files = await storage.list(id);
+    const kept = await keysInBackups(opts.dir, id);
+    // An empty list while earlier backups held files means this process can't see the store (a
+    // missing volume or bucket setting), not that the school deleted everything.
+    if (!files.length && kept.size)
+      throw new AdminError(
+        "files_unreachable",
+        `Found no stored files for ${id}, but earlier backups list ${kept.size}. Nothing was backed up.`,
+        "Check FILE_STORAGE_DIR (and the files volume) or S3_BUCKET for this process. If the school really has no files now, move its old backups out of the folder.",
+      );
+    await copyFiles(
+      storage,
+      createStorage({ FILE_STORAGE_DIR: join(opts.dir, "files") }),
+      id,
+      files,
+      new Set([...kept, ...files]),
+    );
     const content: BackupFile = { format: 1, schoolId: id, takenAt, tables, files, migrations };
     const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}.json`));
     await writeFile(file, JSON.stringify(content));
     schools.push({ id, file, files });
   }
   return { message: `Backed up ${schools.length} school(s) to ${opts.dir}.`, schools };
+}
+
+/**
+ * Copies the school's stored files into the backup folder (`<dir>/files/<school>/<key>`), only those
+ * not there yet: keys never change, so each backup copies just the new uploads. Copies of files the
+ * school has since deleted are removed, so the folder holds what the school holds (docs/privacy.md).
+ */
+async function copyFiles(
+  from: FileStorage,
+  to: FileStorage,
+  schoolId: string,
+  keys: string[],
+  keep: Set<string>,
+) {
+  const have = new Set(await to.list(schoolId));
+  for (const key of keys) {
+    if (have.has(key)) continue;
+    const file = await from.get(schoolId, key);
+    if (file) await to.restore(schoolId, key, file);
+  }
+  for (const key of have) if (!keep.has(key)) await to.remove(schoolId, key);
+}
+
+/** Every file key the backups still in `dir` list for a school, so restoring any of them finds its files. */
+async function keysInBackups(dir: string, schoolId: string) {
+  const keys = new Set<string>();
+  const names = await readdir(dir).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(`${schoolId}-`) || !name.endsWith(".json")) continue;
+    const content: unknown = JSON.parse(await readFile(join(dir, name), "utf8"));
+    if (isBackup(content) && content.schoolId === schoolId)
+      for (const k of content.files) keys.add(k);
+  }
+  return keys;
 }
 
 function isBackup(v: unknown): v is BackupFile {
@@ -245,8 +297,23 @@ export async function restore(opts: {
       );
     }
   });
+  // Put back stored files the backup lists but storage has lost, from the backup's files folder.
+  const storage = createStorage();
+  const copies = createStorage({ FILE_STORAGE_DIR: join(dirname(opts.file), "files") });
+  const present = new Set(await storage.list(schoolId));
+  const missing: string[] = [];
+  for (const key of content.files) {
+    if (present.has(key)) continue;
+    const file = await copies.get(schoolId, key);
+    if (file) await storage.restore(schoolId, key, file);
+    else missing.push(key);
+  }
   await logHostAccess(db, schoolId, "restore");
-  return { message: `Restored ${schoolId} from ${content.takenAt}.`, school: { id: schoolId } };
+  return {
+    message: `Restored ${schoolId} from ${content.takenAt}.${missing.length ? ` ${missing.length} stored file(s) were not in the backup.` : ""}`,
+    school: { id: schoolId },
+    missingFiles: missing,
+  };
 }
 
 /** Backs up every school, migrates, and restores every school if any migration fails. */
@@ -358,6 +425,47 @@ export async function addPrincipal(opts: {
   return {
     message: `${opts.givenName} ${opts.familyName} (${email}) is a Principal of ${schoolId} and can sign in.`,
     person: { id },
+  };
+}
+
+/** Applies a setup file (setup.ts). A file with any problem writes nothing and lists every problem. */
+export async function setup(opts: { school: string; file: string }) {
+  const { db, schoolId } = await connect(opts.school);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(opts.file, "utf8"));
+  } catch (e) {
+    throw new AdminError(
+      "bad_file",
+      `Can't read ${opts.file} as JSON: ${String(e)}`,
+      "Check the file.",
+    );
+  }
+  try {
+    const report = await setupSchool(db, schoolId, raw);
+    await logHostAccess(db, schoolId, "setup");
+    return { message: `Set up ${schoolId} from ${opts.file}.`, report };
+  } catch (e) {
+    if (e instanceof SetupProblems)
+      throw new AdminError(
+        "bad_setup",
+        e.message,
+        "Fix the file and run setup again; nothing was saved.",
+      );
+    throw e;
+  }
+}
+
+/** The feedback-button notes for host triage (issue 132). Reading them is host access, so it is logged. */
+export async function listFeedback(opts: { school: string }) {
+  const { db, schoolId } = await connect(opts.school);
+  const notes = await feedbackList(db);
+  await logHostAccess(db, schoolId, "feedback");
+  return {
+    message: notes.length
+      ? notes.map((n) => `${n.at}  ${n.personName}  ${n.page}\n  ${n.note}`).join("\n")
+      : `No feedback for ${schoolId} yet.`,
+    notes,
   };
 }
 
@@ -523,6 +631,19 @@ const COMMANDS: Record<
         givenName: need(v, "given-name"),
         familyName: need(v, "family-name"),
       }),
+  },
+  setup: {
+    usage: "--school --file",
+    summary:
+      "Set a school's time zone, grading periods, staff, classes and enrolments from a JSON file.",
+    example: "school-os setup --school oak --file setup.json",
+    run: (v) => setup({ school: need(v, "school"), file: need(v, "file") }),
+  },
+  feedback: {
+    usage: "--school",
+    summary: "List a school's feedback-button notes, newest first (logged).",
+    example: "school-os feedback --school oak --json",
+    run: (v) => listFeedback({ school: need(v, "school") }),
   },
   "admin grant-principal": {
     usage: "--school --person --reason",

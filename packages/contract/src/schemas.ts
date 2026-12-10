@@ -314,6 +314,12 @@ export const AuditEntry = z.discriminatedUnion("action", [
   AuditBase.extend({ action: z.literal("host.accessed"), reason: z.string() }),
   /** Principal or Office opened a thread they are not in; the subject is the thread. */
   AuditBase.extend({ action: z.literal("thread.opened"), reason: z.string() }),
+  /** School records left the school in a bulk export; the subject is the school (disclosure log, docs/privacy.md). */
+  AuditBase.extend({
+    action: z.literal("records.exported"),
+    format: z.literal("oneroster"),
+    includes: z.array(z.enum(["email", "parents"])),
+  }),
   /** A students-and-families import; the subject is the school. */
   AuditBase.extend({
     action: z.literal("people.imported"),
@@ -328,6 +334,16 @@ export const AuditEntry = z.discriminatedUnion("action", [
 export const ProjectLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);
 
 /** Staff work such as an event, a trip or accreditation (#31). Never student details. */
+/** A note from the feedback button on every screen until beta ends (issue 132): who sent it and from which page. */
+export const Feedback = SchoolScoped.extend({
+  at: IsoDateTime,
+  personId: PersonId,
+  personName: z.string(),
+  page: z.string().max(500),
+  note: z.string().min(1).max(5000),
+});
+export type Feedback = z.infer<typeof Feedback>;
+
 export const Project = SchoolScoped.extend({
   title: z.string(),
   description: z.string().optional(),

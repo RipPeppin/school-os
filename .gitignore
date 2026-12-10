@@ -14,3 +14,4 @@ packages/contract/openapi.json
 .astro
 .env.smoke
 files/
+.smoke-upload.txt

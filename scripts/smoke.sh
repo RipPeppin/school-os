@@ -96,6 +96,55 @@ report=$(req -X POST -H 'content-type: application/json' \
   || fail "the Principal imports a family (got: $report)"
 ok "the Principal imports a student and guardian from a CSV"
 
+sent=$(req -X POST -H 'content-type: application/json' \
+  -d '{"json":{"page":"/import?x=1","note":"Smoke note"}}' "$base/rpc/feedback/send")
+[[ $sent == *'feedback-'* ]] || fail "the feedback button saves a note (got: $sent)"
+"${compose[@]}" exec -T app school-os feedback --school smoke --json | grep -q '"page":"/import"' \
+  || fail "the host lists the note, without its query string"
+ok "a feedback note is saved and the host can list it"
+
+# A relative path: Windows curl can't open /tmp paths inside -F.
+printf 'smoke file' > .smoke-upload.txt
+upload=$(req -F "file=@.smoke-upload.txt;type=text/plain;filename=note.txt" "$base/files" || true)
+key=$(echo "$upload" | grep -o '"key":"[^"]*"' | cut -d'"' -f4 || true)
+rm -f .smoke-upload.txt
+[[ -n $key ]] || fail "the Principal uploads a file (got: $upload)"
+# Through the backup service, as the daily run does: it must see the files volume too.
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T backup school-os backup --school smoke --dir /backups --json >/dev/null \
+  || fail "backup with a stored file"
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app cat "/backups/files/smoke/$key" | grep -q 'smoke file' \
+  || fail "the backup holds a copy of the uploaded file"
+ok "an uploaded file is copied into the backup"
+
+setup='{"timeZone":"America/New_York","gradingPeriods":[{"id":"q1","name":"Quarter 1","startsOn":"2026-09-01","endsOn":"2027-06-15"}],"staff":[{"givenName":"Rana","familyName":"Saleh","email":"rana@smoke.test","roles":["teacher"]}],"sections":[{"id":"math-3a","courseName":"Math 3","subject":"math","gradeLevel":3,"room":"12","startsAt":"08:30","endsAt":"09:15","days":[1,2,3,4,5],"teachers":["rana@smoke.test"],"categories":[{"name":"Homework","weight":100}],"students":[{"givenName":"Yusuf","familyName":"Najjar","gradeLevel":3}]}]}'
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app sh -c 'cat > /tmp/setup.json' <<<"$setup" || fail "copy the setup file"
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app school-os setup --school smoke --file /tmp/setup.json --json \
+  | grep -q '"studentsEnrolled":1' || fail "setup adds a teacher and a class and enrols the student"
+# A fresh browser (no Principal cookie, which would need an Origin header). Sign-in is also rate limited.
+for _ in $(seq 1 15); do
+  code=$(curl -sk -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+    -d '{"email":"rana@smoke.test","callbackURL":"/"}' "$base/auth/sign-in/magic-link")
+  [[ $code == 429 ]] || break
+  sleep 2
+done
+[[ $code == 200 ]] || fail "the teacher's sign-in link is sent (got $code)"
+teacher_link=""
+for _ in $(seq 1 20); do
+  teacher_link=$(latest_link)
+  [[ -n $teacher_link && $teacher_link != "$link" ]] && break
+  sleep 1
+done
+teacher_jar=$(mktemp)
+curl -sk -b "$teacher_jar" -c "$teacher_jar" -o /dev/null "${teacher_link/https:\/\/localhost/$base}"
+sections=$(curl -sk -b "$teacher_jar" -X POST -H 'content-type: application/json' -d '{"json":{}}' "$base/rpc/core/sections")
+roster=$(curl -sk -b "$teacher_jar" -X POST -H 'content-type: application/json' \
+  -d '{"json":{"sectionId":"math-3a"}}' "$base/rpc/core/roster")
+rm -f "$teacher_jar"
+[[ $sections == *'math-3a'* && $roster == *'Yusuf'* ]] \
+  || fail "the teacher signs in and sees the class and its student (got: $sections / $roster)"
+ok "setup adds a teacher and a class; the teacher signs in and sees the student"
+link=$teacher_link
+
 req -o /dev/null -X POST -H 'content-type: application/json' \
   -d '{"email":"stranger@smoke.test","callbackURL":"/"}' "$base/auth/sign-in/magic-link"
 sleep 2

@@ -52,8 +52,8 @@ services:
     depends_on:
       - app
 
-  # Each school's rows, daily, kept for BACKUP_KEEP_DAYS. Stored files are in the `files` volume:
-  # back that up with your host's snapshots (docs/deploy.md).
+  # Each school's rows daily, kept for BACKUP_KEEP_DAYS, plus a copy of its stored files in
+  # /backups/files. Copy the volume off the server (docs/deploy.md).
   backup:
     image: ${SCHOOL_OS_IMAGE:-school-os:latest}
     build: .
@@ -74,6 +74,8 @@ services:
         done
     volumes:
       - backups:/backups
+      # Read-only: backup copies uploads into /backups/files; without this mount it sees none.
+      - files:/data/files:ro
     depends_on:
       - app
 
