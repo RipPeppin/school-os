@@ -103,4 +103,17 @@ export const quizzes = {
   previous: "السؤال السابق",
   next: "السؤال التالي",
   attemptLog: "بدأ {{start}}، وسلّم {{end}}. مغادرة الصفحة: {{tab}}. مغادرة ملء الشاشة: {{full}}.",
+  accommodations: "وقت إضافي وتسهيلات",
+  accommodationsHelp:
+    "لطلاب بعينهم، مثل خطة 504 أو خطة تعليمية فردية. لا يرى هذه القائمة إلا طاقم الصف. يرى الطالب وقته ومحاولاته وموعد تسليمه فقط.",
+  accommodationAdd: "أضف طالبًا",
+  accommodationPick: "اختر طالبًا",
+  accommodationRemove: "احذف تسهيلات {{name}}",
+  accommodationBad: "أدخل أعدادًا صحيحة: من ٠ إلى ٦٠٠ دقيقة إضافية ومن ٠ إلى ١٠ محاولات إضافية.",
+  extraMinutes: "دقائق إضافية",
+  extraAttempts: "محاولات إضافية",
+  ownDueAt: "موعد تسليم خاص",
+  rosterFailed: "لم تُحمَّل قائمة الصف. أعد تحميل الصفحة لإضافة طالب.",
+  dueOwn: "موعد تسليمك: {{when}}.",
+  dueStudent: "موعد تسليم هذا الطالب: {{when}}.",
 };

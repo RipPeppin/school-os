@@ -17,6 +17,7 @@ Status: draft. "Enforced now" means the fake server in `packages/fake-data/src/h
 | Assignments, grades, feedback | All | All, **read-only** (#26) | No | Class | Own | Own |
 | Report cards and transcripts | All | All | No | Class, current term | Own | Own |
 | Health notes and allergies | All | All | No | Class: alert flag and care steps only | Own | Own (read) |
+| Quiz accommodations, such as 504 or IEP extra time (#201) | All | All, read-only | No | Class | Own, as their own time, attempts and due date | Same as Parent |
 | Discipline notes | All | All | No | Own entries, plus class flags | Own, once shared | Own, once shared |
 | Messages | Threads they are in; others need a recorded reason | Same as Principal | Threads they are in | Threads they are in | Threads they are in | Threads they are in |
 | Emergency alerts (#23) | Send | No | No | No | Receive | No |
@@ -48,6 +49,7 @@ Also:
 | Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `calendar.test.ts` (calendar feeds) |
 | Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists. Students and parents see a score only once the teacher posts it | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
 | A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `classes.test.ts` (classes and grades permissions) |
+| Quiz accommodations: only the class's staff see the list; a student or parent sees only that student's own time limit, attempts and due date, never a classmate's | `quizzes.test.ts`: "gives one student extra time, attempts and a later due date, and tells no one else (issue 201)" |
 | Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `assignments.test.ts`, `apps/server/src/server.test.ts` (assignments) |
 | Gradebook (Postgres): a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)" |
 | Attendance (Postgres): only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |

@@ -88,4 +88,17 @@ export const quizzes = {
   next: "Next question",
   attemptLog:
     "Started {{start}}, handed in {{end}}. Left the tab: {{tab}}. Left full screen: {{full}}.",
+  accommodations: "Extra time and accommodations",
+  accommodationsHelp:
+    "For single students, for example from a 504 plan or an IEP. Only the class's staff see this list. A student sees only their own time, attempts and due date.",
+  accommodationAdd: "Add a student",
+  accommodationPick: "Pick a student",
+  accommodationRemove: "Remove accommodations for {{name}}",
+  accommodationBad: "Enter whole numbers: 0 to 600 extra minutes and 0 to 10 extra attempts.",
+  extraMinutes: "Extra minutes",
+  extraAttempts: "Extra attempts",
+  ownDueAt: "Own due date",
+  rosterFailed: "The class list didn't load. Reload the page to add a student.",
+  dueOwn: "Your due date: {{when}}.",
+  dueStudent: "This student's due date: {{when}}.",
 };

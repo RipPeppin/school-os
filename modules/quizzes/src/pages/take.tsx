@@ -50,13 +50,28 @@ export function QuizWork({
   const query = useQuizAttempts(assignmentId, studentId);
   if (query.isError) return <ErrorText>{t("quizzes.loadFailed")}</ErrorText>;
   if (!query.data) return <ListSkeleton rows={3} />;
-  const { questionCount, attempts, attemptsAllowed, timeLimit, oneAtATime, needsCode, open } =
-    query.data;
+  const {
+    questionCount,
+    attempts,
+    attemptsAllowed,
+    timeLimit,
+    dueAt,
+    oneAtATime,
+    needsCode,
+    open,
+  } = query.data;
   if (questionCount === 0) return <p>{t("quizzes.notReady")}</p>;
   const left = attemptsAllowed - attempts.length;
 
   return (
     <div className="flex flex-col gap-4">
+      {dueAt && (
+        <p className="text-sm">
+          {t(own ? "quizzes.dueOwn" : "quizzes.dueStudent", {
+            when: `${shortDate(dueAt)} ${time(dueAt)}`,
+          })}
+        </p>
+      )}
       {attempts.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
           {attempts.map((a, i) => (

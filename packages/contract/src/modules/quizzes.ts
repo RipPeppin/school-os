@@ -17,7 +17,7 @@ export const quizzesProcedures = {
       method: "GET",
       path: "/assignments/{assignmentId}/quiz",
       summary:
-        "A quiz's questions with their answers, for the class's staff. Null before it has any",
+        "A quiz's questions with their answers and students' accommodations, for the class's staff. Null before it has any",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ assignmentId: id }))
@@ -44,8 +44,11 @@ export const quizzesProcedures = {
       z.object({
         /** The questions stay hidden until an attempt starts, so an access code protects them. */
         questionCount: z.number().int(),
+        /** Attempts, time limit and due date include this student's own accommodations. */
         attemptsAllowed: z.number().int(),
         timeLimit: z.number().int().nullable(),
+        /** This student's own later due date; null when the assignment's applies. */
+        dueAt: z.string().nullable(),
         oneAtATime: z.boolean(),
         needsCode: z.boolean(),
         attempts: z.array(QuizAttempt),
