@@ -70,10 +70,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-      # Fills this builder from the Actions layer cache, so the compose build in smoke.sh reuses the layers.
+      # One build, with the Actions layer cache; smoke.sh tests this image instead of building again.
+      # mode=min: the build stage starts with COPY . ., so its layers change on every commit anyway.
       - uses: docker/build-push-action@v7
         with:
           context: .
+          load: true
+          tags: school-os:latest
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=min
       - run: bash scripts/smoke.sh
+        env:
+          SMOKE_PREBUILT: "1"
