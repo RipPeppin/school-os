@@ -8,13 +8,14 @@ import {
   practiceLayout,
   quizPoints,
   shownQuestions,
+  type PersonId,
   type ShownUnitItem,
   type UnitItem,
 } from "@school-os/contract";
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
 export function unitsHandlers(h: Helpers) {
-  const { db, os, viewer, childrenOf, teachesSection, sectionFor } = h;
+  const { db, os, viewer, childrenOf, teachesSection, sectionFor, dueDates } = h;
   /** A class whose content this viewer may change: its teacher, or the principal. */
   const teacherSection = (context: FakeContext, sectionId: string) => {
     const viewing = viewer(context);
@@ -31,13 +32,13 @@ export function unitsHandlers(h: Helpers) {
     return unit;
   };
   /** A unit item as people read it: linked work gets its current title; deleted work drops out. */
-  const showUnitItem = (item: UnitItem, staff: boolean, studentId?: string): ShownUnitItem[] => {
+  const showUnitItem = (item: UnitItem, staff: boolean, studentId?: PersonId): ShownUnitItem[] => {
     if (item.kind === "assignment") {
       const work = db.lineItems.find((li) => li.id === item.assignmentId);
       // Work scheduled for a later day is staff-only until then (issue 198).
       if (!work || (!staff && isScheduled(work, db.today))) return [];
       // A student reads their own due date (issue 197).
-      const dueAt = studentId ? dueAtFor(work, studentId, db.dueDates) : work.dueAt;
+      const dueAt = studentId ? dueAtFor(work, studentId, dueDates()) : work.dueAt;
       return [{ ...item, title: work.title, dueAt }];
     }
     if (item.kind === "discussion") {

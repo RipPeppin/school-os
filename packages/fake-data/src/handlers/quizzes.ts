@@ -31,9 +31,16 @@ export function quizzesHandlers(h: Helpers) {
     assignmentOf,
     lineItemFor,
     resultFor,
+    dueDates,
   } = h;
   // Quizzes by assignment, and each student's attempts with their marks (issue 194).
-  const quizzes = new Map(db.quizzes.map((q) => [q.assignmentId, q]));
+  // db.quizzes is the one store, so students' own due dates see accommodations (ownDueDates).
+  const quizzes = {
+    get: (id: string) => db.quizzes.find((q) => q.assignmentId === id),
+    set: (id: string, quiz: Quiz) => {
+      db.quizzes = [...db.quizzes.filter((q) => q.assignmentId !== id), quiz];
+    },
+  };
   const quizAttempts = new Map<
     string,
     {
@@ -87,11 +94,7 @@ export function quizzesHandlers(h: Helpers) {
     return viewing;
   };
   /** Puts the best marked attempt on the result. An excused student stays excused. */
-  const scoreResult = (
-    lineItem: ReturnType<typeof lineItemFor>,
-    quiz: Quiz | undefined,
-    studentId: PersonId,
-  ) => {
+  const scoreResult = (lineItem: ReturnType<typeof lineItemFor>, studentId: PersonId) => {
     const result = resultFor(lineItem.id, studentId);
     if (result.status === "excused") return;
     const attempts = attemptsOf(lineItem.id, studentId);
@@ -105,8 +108,7 @@ export function quizzesHandlers(h: Helpers) {
       return;
     }
     result.score = Math.max(...scores);
-    const dueAt =
-      (quiz && quizFor(quiz, studentId).dueAt) ?? dueAtFor(lineItem, studentId, db.dueDates);
+    const dueAt = dueAtFor(lineItem, studentId, dueDates());
     result.status = last.submittedAt > dueAt ? "late" : "graded";
     result.gradedAt = stamp();
   };
@@ -222,7 +224,7 @@ export function quizzesHandlers(h: Helpers) {
       };
       openAttempts.delete(key);
       quizAttempts.set(key, [...attemptsOf(lineItem.id, viewing.id), attempt]);
-      scoreResult(lineItem, quiz, viewing.id);
+      scoreResult(lineItem, viewing.id);
       return attemptView(attempt, assignmentOf(lineItem).posted, false);
     }),
     mark: os.quizzes.mark.handler(({ context, input }) => {
@@ -242,7 +244,7 @@ export function quizzesHandlers(h: Helpers) {
         essays.set(question, points);
       }
       Object.assign(attempt, markQuiz(attempt.questions, attempt.answers, essays));
-      scoreResult(lineItem, quizzes.get(lineItem.id), input.studentId);
+      scoreResult(lineItem, input.studentId);
       return attemptView(attempt, true, true);
     }),
     stats: os.quizzes.stats.handler(({ context, input }) => {

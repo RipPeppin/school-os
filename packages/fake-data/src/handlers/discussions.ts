@@ -23,6 +23,7 @@ export function discussionsHandlers(h: Helpers) {
     periodForDue,
     lineItemFor,
     resultFor,
+    dueDates,
   } = h;
   /** A class whose discussions this viewer may read and join: its teachers, the office and principal, and its students. */
   const discussionSection = (context: FakeContext, sectionId: string) => {
@@ -183,7 +184,7 @@ export function discussionsHandlers(h: Helpers) {
         const result = resultFor(work.id, viewing.id);
         if (result.status !== "graded" && result.status !== "excused")
           result.status =
-            submittedAt > dueAtFor(work, viewing.id, db.dueDates) ? "late" : "submitted";
+            submittedAt > dueAtFor(work, viewing.id, dueDates()) ? "late" : "submitted";
         result.submittedAt = submittedAt;
       }
       return reply;

@@ -10,6 +10,8 @@ import {
   isOwnChild,
   isPrincipal,
   noRules,
+  ownDueDates,
+  periodOn,
   reachOf,
   type ViewerFacts,
   workView,
@@ -200,6 +202,8 @@ export function createHelpers(db: Dataset) {
   const assertNotOwnChild = (context: FakeContext, studentId: PersonId) => {
     if (isOwnChild(factsOf(viewer(context)), studentId)) throw new ORPCError("FORBIDDEN");
   };
+  /** Students' own due dates, quiz accommodations first (see ownDueDates). */
+  const dueDates = () => ownDueDates(db.dueDates, db.quizzes);
   /** Categories, work and results of one class; only one grading period's work if given. */
   const bookOf = (section: Section, gradingPeriodId?: string) => {
     const categories = db.categories.filter((c) => c.sectionId === section.id);
@@ -213,7 +217,8 @@ export function createHelpers(db: Dataset) {
     const itemIds = new Set(lineItems.map((li) => li.id));
     const results = db.results.filter((r) => itemIds.has(r.lineItemId));
     const rules = db.gradingRules[section.id] ?? noRules;
-    return { categories, lineItems, results, rules };
+    const own = dueDates().filter((d) => itemIds.has(d.lineItemId));
+    return { categories, lineItems, results, rules, dueDates: own };
   };
   // Assignment details beyond the line item (issue 128). Seeded work is handed in online and posted.
   const assignmentMeta = new Map<
@@ -231,20 +236,17 @@ export function createHelpers(db: Dataset) {
         submission: "discussion",
         posted: true,
       });
-  /** The grading period work due then falls in, or the last one. */
-  const periodForDue = (dueAt: string) => {
-    const due = dueAt.slice(0, 10);
-    const periods = db.school.gradingPeriods;
-    return (periods.find((p) => p.startsOn <= due && due <= p.endsOn) ?? periods.at(-1)!).id;
-  };
+  /** The grading period work due then falls in, as the contract picks it. */
+  const periodForDue = (dueAt: string) =>
+    periodOn(db.school.gradingPeriods, dueAt.slice(0, 10))?.id ?? "";
   const assignmentOf = (lineItem: LineItem): Assignment => ({
     lineItem,
     ...(assignmentMeta.get(lineItem.id) ?? { attachments: [], submission: "online", posted: true }),
   });
   /** The work as one student sees it: due on their own date (issue 197). */
-  const seenBy = (lineItem: LineItem, studentId: string): LineItem => ({
+  const seenBy = (lineItem: LineItem, studentId: PersonId): LineItem => ({
     ...lineItem,
-    dueAt: dueAtFor(lineItem, studentId, db.dueDates),
+    dueAt: dueAtFor(lineItem, studentId, dueDates()),
   });
   const lineItemFor = (id: string) => {
     const item = db.lineItems.find((li) => li.id === id);
@@ -309,6 +311,7 @@ export function createHelpers(db: Dataset) {
     sectionFor,
     assertNotOwnChild,
     bookOf,
+    dueDates,
     assignmentMeta,
     submissions,
     periodForDue,

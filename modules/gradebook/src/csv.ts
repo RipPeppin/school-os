@@ -1,5 +1,6 @@
 import {
   countedScore,
+  type DueDate,
   type GradingRules,
   type LineItem,
   type Person,
@@ -14,6 +15,7 @@ type ClassGrades = {
   averages: Record<string, number | null>;
   overrides: Record<string, number>;
   rules: GradingRules;
+  dueDates: DueDate[];
 };
 
 /**
@@ -28,7 +30,7 @@ export function gradesCsv(grades: ClassGrades, letter: (percent: number | null) 
   const cellFor = (item: LineItem, r: Result | undefined) => {
     if (!r) return "";
     if (r.status === "excused") return r.status;
-    const counted = countedScore(r, item, grades.rules);
+    const counted = countedScore(r, item, grades.rules, grades.dueDates);
     return r.status === "missing" && !counted ? r.status : (counted ?? "");
   };
   return toCsv([

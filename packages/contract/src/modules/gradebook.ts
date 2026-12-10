@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { DueDate } from "../assignments.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
 import {
   Category,
@@ -23,6 +24,8 @@ export const ClassGrade = z.object({
   missingCount: z.number().int(),
   /** The class's late and missing rules, so a score shows as it counts (`countedScore`). */
   rules: GradingRules,
+  /** The student's own due dates (`ownDueDates`), which the late penalty counts from. */
+  dueDates: z.array(DueDate),
   /** Most recent graded results, newest first. */
   recent: z.array(z.object({ lineItem: LineItem, result: Result })),
 });
@@ -57,6 +60,8 @@ export const gradebookProcedures = {
         lineItems: z.array(LineItem),
         students: z.array(Person),
         results: z.array(Result),
+        /** Students' own due dates (`ownDueDates`), which the late penalty counts from. */
+        dueDates: z.array(DueDate),
         /** Weighted percent per student ID; null when nothing is graded. */
         averages: z.record(z.string(), z.number().nullable()),
         /** The teacher's final grade per student ID, which students and parents see in place of the average (issue 203). */
