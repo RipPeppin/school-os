@@ -13,6 +13,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
   let index: typeof import("./db/index.ts");
   let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
   const emails: { to: string; subject: string; text: string }[] = [];
+  let onEmail = async () => {};
   const run = `${process.pid}_${Date.now().toString(36)}`;
   const dbUrl = (name: string) => {
     const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
@@ -38,7 +39,10 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     const notifications = createNotifications({
       schoolFor: index.schoolById,
       enqueue: async (job) => notifications.deliver(job),
-      email: async (mail) => void emails.push(mail),
+      email: async (mail) => {
+        emails.push(mail);
+        await onEmail();
+      },
       signInLink: async () => "",
     });
     appModule.setNotifications(notifications);
@@ -59,7 +63,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
   });
 
   const cookies = new Map<string, string>();
-  const as = (personId: string): ApiClient =>
+  const as = (personId: string, headers: Record<string, string> = {}): ApiClient =>
     createORPCClient(
       new RPCLink({
         url: `http://${HOST}/rpc`,
@@ -81,6 +85,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
           }
           const req = new Request(request, init);
           req.headers.set("cookie", cookie);
+          for (const [name, value] of Object.entries(headers)) req.headers.set(name, value);
           return app.fetch(req);
         },
       }),
@@ -218,6 +223,17 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
         .slice(2)
         .toSorted(),
     ).toEqual(burst);
+    // From the offline queue (an idempotency key), the notice goes out once, after the reply commits.
+    const committed: boolean[] = [];
+    onEmail = async () => {
+      const saved = await db.select().from(t.message).where(eq(t.message.body, "Queued reply"));
+      committed.push(saved.length > 0);
+    };
+    const queued = as(lone, { "idempotency-key": `reply-${run}` });
+    for (let i = 0; i < 2; i++)
+      await queued.messaging.send({ threadId: its.id, body: "Queued reply" });
+    onEmail = async () => {};
+    expect(committed).toEqual([true]);
     expect(await code(as(DEMO.parent).messaging.send({ threadId: its.id, body: "hi" }))).toBe(
       "NOT_FOUND",
     );
@@ -231,7 +247,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
       threadId: its.id,
       reason: "Parent complaint follow-up",
     });
-    expect(seen.messages).toHaveLength(8);
+    expect(seen.messages).toHaveLength(9);
     const log = await db
       .select()
       .from(t.auditEntry)
