@@ -1,5 +1,12 @@
 import { ORPCError } from "@orpc/server";
-import { hasRole, isPrincipal, type LineItem, plainText, wordCount } from "@school-os/contract";
+import {
+  dueAtFor,
+  hasRole,
+  isPrincipal,
+  type LineItem,
+  plainText,
+  wordCount,
+} from "@school-os/contract";
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
 export function discussionsHandlers(h: Helpers) {
@@ -175,7 +182,8 @@ export function discussionsHandlers(h: Helpers) {
         });
         const result = resultFor(work.id, viewing.id);
         if (result.status !== "graded" && result.status !== "excused")
-          result.status = submittedAt > work.dueAt ? "late" : "submitted";
+          result.status =
+            submittedAt > dueAtFor(work, viewing.id, db.dueDates) ? "late" : "submitted";
         result.submittedAt = submittedAt;
       }
       return reply;

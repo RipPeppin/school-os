@@ -2,6 +2,7 @@ import { implement, ORPCError } from "@orpc/server";
 import {
   type Assignment,
   type Audience,
+  dueAtFor,
   contract,
   hasRole,
   isOffice,
@@ -244,6 +245,11 @@ export function createHelpers(db: Dataset) {
     lineItem,
     ...(assignmentMeta.get(lineItem.id) ?? { attachments: [], submission: "online", posted: true }),
   });
+  /** The work as one student sees it: due on their own date (issue 197). */
+  const seenBy = (lineItem: LineItem, studentId: string): LineItem => ({
+    ...lineItem,
+    dueAt: dueAtFor(lineItem, studentId, db.dueDates),
+  });
   const lineItemFor = (id: string) => {
     const item = db.lineItems.find((li) => li.id === id);
     if (!item) throw new ORPCError("NOT_FOUND");
@@ -320,6 +326,7 @@ export function createHelpers(db: Dataset) {
     submissions,
     periodForDue,
     assignmentOf,
+    seenBy,
     lineItemFor,
     resultOf,
     resultFor,

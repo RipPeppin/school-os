@@ -126,6 +126,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.grade": (c) =>
       c.assignments.grade({ assignmentId: "any", studentId: "any", score: 1 }),
     "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
+    "assignments.setDueDate": (c) =>
+      c.assignments.setDueDate({ assignmentId: "any", studentId: "any", dueAt: null }),
     "attendance.forStudent": (c) => c.attendance.forStudent({ studentId: DEMO.student612 }),
     "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: "any" }),
     "attendance.take": (c) =>
@@ -484,6 +486,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         assignmentId: f.notTaught.assignment,
         posted: true,
       }),
+    "assignments.setDueDate": (f) =>
+      as(DEMO.teacher).assignments.setDueDate({
+        assignmentId: f.notTaught.assignment,
+        studentId: f.notTaught.student,
+        dueAt: "2026-12-20T23:59:00",
+      }),
     "attendance.forStudent": (f) =>
       as(DEMO.parent).attendance.forStudent({ studentId: f.notTaught.student }),
     "attendance.sectionToday": (f) =>
@@ -601,6 +609,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.queue": "read",
     "assignments.grade": "grade.changed",
     "assignments.setPosted": "not-logged",
+    "assignments.setDueDate": "not-logged", // Like editing the assignment's own date.
     "attendance.forStudent": "read",
     "attendance.sectionToday": "read",
     "attendance.take": "not-logged", // The first marks of the day; corrections are logged.

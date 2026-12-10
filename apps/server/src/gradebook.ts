@@ -13,6 +13,7 @@ import {
   type Result,
   type SectionId,
   weightedPercent,
+  dueAtFor,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type SignedIn, authed, can, mustExist } from "./access.ts";
@@ -396,14 +397,24 @@ export const gradebook = {
     if (!sectionIds.length) return [];
     const { periodId } = await scaleAndPeriod(db);
     const book = await bookOf(db, sectionIds, periodId, input.studentId);
+    const dueDates = await db
+      .select({
+        lineItemId: t.dueDate.lineItemId,
+        studentId: t.dueDate.studentId,
+        dueAt: t.dueDate.dueAt,
+      })
+      .from(t.dueDate)
+      .where(eq(t.dueDate.studentId, input.studentId));
     return sectionIds.map((sectionId) => {
       const { categories, lineItems, results } = forSection(book, sectionId);
       const own = results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
       // Missing work counts from its due date; graded work from when it was graded.
-      const dateOf = (r: Result) =>
-        r.status === "missing"
-          ? lineItems.find((li) => li.id === r.lineItemId)?.dueAt.slice(0, 10)
+      const dateOf = (r: Result) => {
+        const li = lineItems.find((x) => x.id === r.lineItemId);
+        return r.status === "missing"
+          ? li && dueAtFor(li, r.studentId, dueDates).slice(0, 10)
           : r.gradedAt?.slice(0, 10);
+      };
       const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
       const points = dates.flatMap((date) => {
         const p = weightedPercent(

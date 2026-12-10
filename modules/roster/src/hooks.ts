@@ -95,6 +95,12 @@ export function useSetPosted() {
   return useMutation(api.assignments.setPosted.mutationOptions({ onSuccess: useRefreshWork() }));
 }
 
+/** Give one student a different due date, or put them back on the class's (issue 197). */
+export function useSetDueDate() {
+  const api = useApi();
+  return useMutation(api.assignments.setDueDate.mutationOptions({ onSuccess: useRefreshWork() }));
+}
+
 /** Upload to and link to the school's file storage. */
 export { useFiles } from "@school-os/contract/react";
 

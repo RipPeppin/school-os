@@ -507,6 +507,23 @@ export const submission = pgTable(
   ],
 );
 
+/** A student's own due date for one assignment (issue 197); without a row, the class's applies. */
+export const dueDate = pgTable(
+  "due_date",
+  {
+    schoolId: schoolId(),
+    lineItemId: text("line_item_id")
+      .notNull()
+      .references(() => lineItem.id),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    dueAt: text("due_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
+);
+
 // Calendar, announcements and messages (issue 131). Times are school-local wall time, as the contract has them.
 export const calendarEvent = pgTable(
   "calendar_event",
