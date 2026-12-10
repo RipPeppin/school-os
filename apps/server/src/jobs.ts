@@ -7,10 +7,16 @@ export type JobHandlers = Record<string, (data: any) => Promise<void>>;
 
 export type Jobs<H extends JobHandlers> = {
   send<N extends keyof H & string>(name: N, data: Parameters<H[N]>[0]): Promise<string | null>;
+  sendMany<N extends keyof H & string>(name: N, data: Parameters<H[N]>[0][]): Promise<void>;
   stop(): Promise<void>;
 };
 
 export const RETRY = { retryLimit: 3, retryDelay: 1 };
+
+// Measured in #87 (local Docker Postgres): a burst of 5,000 jobs drains in about 1.2 s after a
+// 0.4 s insert, and the worker adds about 5 MB idle and 13 MB at peak, so it runs in the server.
+// Full batches fetch again at once; an empty queue polls every half second.
+export const WORKER = { batchSize: 50, burstWhenBatchFull: true, pollingIntervalSeconds: 0.5 };
 
 export async function startJobs<H extends JobHandlers>(
   connectionString: string,
@@ -21,12 +27,26 @@ export async function startJobs<H extends JobHandlers>(
   await boss.start();
   for (const [name, handler] of Object.entries(handlers)) {
     await boss.createQueue(name, RETRY);
-    await boss.work(name, { pollingIntervalSeconds: 0.5 }, async (jobs) => {
-      for (const job of jobs) await handler(job.data);
+    await boss.work(name, WORKER, async (jobs) => {
+      // One failing job must not retry the rest of its batch: fail it alone, and pg-boss
+      // completes only the jobs still active.
+      for (const job of jobs) {
+        try {
+          await handler(job.data);
+        } catch (error) {
+          await boss.fail(name, job.id, { message: String(error) });
+        }
+      }
     });
   }
   return {
     send: (name, data) => boss.send(name, data),
+    sendMany: async (name, data) => {
+      await boss.insert(
+        name,
+        data.map((d) => ({ data: d })),
+      );
+    },
     stop: () => boss.stop(),
   };
 }
