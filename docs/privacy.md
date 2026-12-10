@@ -48,12 +48,17 @@ Also:
 | Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
 | A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `classes.test.ts` (classes and grades permissions) |
 | Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `assignments.test.ts`, `apps/server/src/server.test.ts` (assignments) |
+| Gradebook (Postgres): a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/gradebook.test.ts`: "a held score reaches the teacher's gradebook but not the student's or parent's grades, and is logged" |
+| Attendance (Postgres): only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
+| Messages, announcements and calendar feeds (Postgres): a thread holds one household; a class announcement reaches only its families; a private feed works only by its current secret link and drops classes the person has left; the public feed names no students | `apps/server/src/communication.test.ts` |
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
 
-A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`security.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). The server's audit log records permission changes, cover grants and host access (#123).
+A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`security.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). The server's audit log records permission changes, cover grants and host access (#123), changed grades (#129) and attendance corrections (#130).
 
-Not built yet: emailing the person whose permissions changed, audit entries for grade and attendance edits, health, custody, discipline and billing data.
+Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. Signing out wipes them with every other draft (`apps/web/src/lib/device.ts`).
+
+Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data.
 
 ## Retention
 
