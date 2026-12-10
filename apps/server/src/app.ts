@@ -76,9 +76,7 @@ app.get("/files/:key", async (c) => {
   const { school, error } = await signedIn(c.req.raw);
   if (!school)
     return c.json({ message: error === 404 ? "No school on this host." : "Sign in first." }, error);
-  const file = await storage()
-    .get(school.schoolId, c.req.param("key"))
-    .catch(() => undefined); // An invalid key is just a missing file.
+  const file = await storage().get(school.schoolId, c.req.param("key"));
   if (!file) return c.json({ message: "No such file." }, 404);
   return new Response(new Blob([new Uint8Array(file.body)]), {
     headers: {
