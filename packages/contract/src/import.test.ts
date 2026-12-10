@@ -147,3 +147,80 @@ describe("importPlanFor", () => {
     ]);
   });
 });
+
+describe("re-running an import", () => {
+  const withId = (...lines: string[]) => [`student_id,${header}`, ...lines].join("\n");
+  const yusuf: Person = {
+    id: PersonId.parse("p-yusuf"),
+    schoolId: "s",
+    givenName: "Yusuf",
+    familyName: "Najjar",
+    gradeLevel: 3,
+    roles: ["student"],
+    permissions: [],
+  };
+  const huda: Person = {
+    id: PersonId.parse("p-huda"),
+    schoolId: "s",
+    givenName: "Huda",
+    familyName: "Najjar",
+    email: "huda@example.org",
+    roles: ["parent"],
+    permissions: [],
+  };
+  const known = {
+    refs: [{ kind: "person" as const, source: "csv", sourceId: "S-1", recordId: yusuf.id }],
+    families: [{ id: "f-1", studentIds: [yusuf.id], guardianIds: [huda.id] }],
+  };
+
+  it("updates a student found by source ID instead of adding them again", () => {
+    const file = withId("S-1,Yusuf,Najjar,4,Huda,Najjar,huda@example.org,");
+    expect(proposeFamilies(readRows(file).rows, [yusuf, huda], known.refs).uncertain).toEqual([]);
+    const plan = importPlanFor(file, [yusuf, huda], {}, known);
+    expect(plan.families[0]).toMatchObject({
+      existingFamilyId: "f-1",
+      students: [{ existingId: "p-yusuf", gradeLevel: 4, sourceId: "S-1" }],
+      guardians: [{ existingId: "p-huda" }],
+    });
+    expect(plan.changes).toEqual([
+      { line: 2, record: "student", action: "update", name: "Yusuf Najjar" },
+      { line: 2, record: "guardian", action: "skip", name: "Huda Najjar", reason: "alreadyHere" },
+    ]);
+  });
+
+  it("skips an unchanged student and lists rows that can't import with their reason", () => {
+    const file = withId("S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,", "S-2,,Najjar,3,,,,");
+    const plan = importPlanFor(file, [yusuf, huda], {}, known);
+    expect(plan.changes).toContainEqual({
+      line: 2,
+      record: "student",
+      action: "skip",
+      name: "Yusuf Najjar",
+      reason: "unchanged",
+    });
+    expect(plan.rowsSkipped).toEqual([{ line: 3, code: "noStudentName" }]);
+  });
+
+  it("doesn't ask again about families that are all already imported", () => {
+    const amal: Person = { ...yusuf, id: PersonId.parse("p-amal"), givenName: "Amal" };
+    const refs = [...known.refs, { ...known.refs[0]!, sourceId: "S-9", recordId: amal.id }];
+    const file = withId(
+      "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,",
+      "S-9,Amal,Najjar,3,Sami,Najjar,sami@example.org,",
+    );
+    expect(proposeFamilies(readRows(file).rows, [yusuf, amal, huda], refs).uncertain).toEqual([]);
+  });
+
+  it("adds a new sibling to the family already here", () => {
+    const file = withId(
+      "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,",
+      "S-2,Maryam,Najjar,1,Huda,Najjar,huda@example.org,",
+    );
+    const plan = importPlanFor(file, [yusuf, huda], {}, known);
+    expect(plan.families).toHaveLength(1);
+    expect(plan.families[0]!.existingFamilyId).toBe("f-1");
+    expect(plan.changes.filter((c) => c.action === "create")).toEqual([
+      { line: 3, record: "student", action: "create", name: "Maryam Najjar" },
+    ]);
+  });
+});

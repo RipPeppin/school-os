@@ -2,7 +2,25 @@ import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
 
-const ImportInput = z.object({ csv: z.string().max(2_000_000) });
+/** The largest import file (owner, 2026-12-10), in UTF-8 bytes. */
+export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const Decisions = z.record(z.string(), z.enum(["join", "separate", "skip", "add"]));
+const ImportInput = z.object({
+  csv: z
+    .string()
+    .max(MAX_IMPORT_BYTES)
+    .refine((s) => new TextEncoder().encode(s).length <= MAX_IMPORT_BYTES, "Over 20 MB."),
+  /** For the audit log. The server never keeps the file itself. */
+  fileName: z.string().max(255).optional(),
+});
+const Change = z.object({
+  line: z.number(),
+  record: z.enum(["student", "guardian", "family"]),
+  action: z.enum(["create", "update", "skip"]),
+  name: z.string(),
+  reason: z.string().optional(),
+});
+const SkippedRow = z.object({ line: z.number(), code: z.string(), detail: z.string().optional() });
 const Contact = z.string().optional();
 export const ImportPreview = z.object({
   rows: z.array(
@@ -37,12 +55,16 @@ export const ImportPreview = z.object({
       detail: z.string(),
     }),
   ),
+  /** What the import will do, once every uncertain case has a decision; empty before. */
+  changes: z.array(Change),
+  rowsSkipped: z.array(SkippedRow),
 });
 export const ImportReport = z.object({
   studentsAdded: z.number(),
+  studentsUpdated: z.number(),
   guardiansAdded: z.number(),
   familiesAdded: z.number(),
-  rowsSkipped: z.array(z.number()),
+  rowsSkipped: z.array(SkippedRow),
 });
 export type ImportPreview = z.infer<typeof ImportPreview>;
 export type ImportReport = z.infer<typeof ImportReport>;
@@ -52,23 +74,20 @@ export const importsProcedures = {
     .route({
       method: "POST",
       path: "/imports/preview",
-      summary: "Read a students-and-families CSV and propose families. Changes nothing",
+      summary:
+        "Read a students-and-families CSV, propose families and, with every decision made, list what the import will create, update and skip. Changes nothing",
     })
     .errors({ FORBIDDEN: {} })
-    .input(ImportInput)
+    .input(ImportInput.extend({ decisions: Decisions.optional() }))
     .output(ImportPreview),
   commit: api
     .route({
       method: "POST",
       path: "/imports",
       summary:
-        "Add the students and families. Refuses while any uncertain case has no decision. Sends no messages",
+        "Add the students and families, or update those a re-run finds by student_id, all or nothing. Refuses while any uncertain case has no decision. Sends no messages",
     })
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(
-      ImportInput.extend({
-        decisions: z.record(z.string(), z.enum(["join", "separate", "skip", "add"])),
-      }),
-    )
+    .input(ImportInput.extend({ decisions: Decisions }))
     .output(ImportReport),
 };

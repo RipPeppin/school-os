@@ -30,7 +30,7 @@ import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
 import { and, eq, lt, sql } from "drizzle-orm";
-import type { PersonId } from "@school-os/contract";
+import { MAX_IMPORT_BYTES, type PersonId } from "@school-os/contract";
 import {
   controlDb,
   schoolForHost,
@@ -174,10 +174,10 @@ const tooLarge = bodyLimit({
   maxSize: 1024 * 1024,
   onError: (c) => c.json({ message: "That request is too large." }, 413),
 });
-// A students-and-families import carries a CSV of up to 2,000,000 characters (ImportInput): at most
-// 3 bytes each in UTF-8, or 2 once JSON escapes a quote, plus room for the decisions.
+// An import carries a CSV of up to 20 MB of UTF-8 (MAX_IMPORT_BYTES); JSON escaping can double the
+// quotes and backslashes in it, plus room for the decisions.
 const importTooLarge = bodyLimit({
-  maxSize: 8 * 1024 * 1024,
+  maxSize: 2 * MAX_IMPORT_BYTES + 1024 * 1024,
   onError: (c) => c.json({ message: "That file is too large to import." }, 413),
 });
 const isImport = (path: string) => /^\/(rpc|api)\/imports(\/|$)/.test(path);

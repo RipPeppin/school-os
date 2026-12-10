@@ -1,5 +1,5 @@
 import type { ImportPreview, ImportReport } from "@school-os/contract";
-import { errorKind, hasRole } from "@school-os/contract";
+import { errorKind, hasRole, MAX_IMPORT_BYTES, parseCsv } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -8,6 +8,14 @@ import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@school-os/ui/components/table";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { DownloadIcon, FileUpIcon } from "lucide-react";
@@ -16,21 +24,36 @@ import { useFormat } from "../format.ts";
 import { useImportCommit, useImportPreview, useMe } from "../hooks.ts";
 
 const COLUMNS =
-  "student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone";
+  "student_id,student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone";
 
 // Made-up names for trying the import. Never put a real school's file in the repo.
 const SAMPLE = [
   COLUMNS,
-  "Yusuf,Qasim,4,Hana,Qasim,hana.q@example.com,813-555-0140",
-  "Mariam,Qasim,1,Hana,Qasim,HANA.Q@example.com,",
-  "Idris,Qasim,9,Tariq,Qasim,tariq.q@example.com,",
-  "Zainab,Farouk,K,Amal,Farouk,amal@example.com,(727) 555-0122",
-  "Bilal,Nasser,6,Huda,Ibrahim,,727 555 0122",
-  "Sami,Darwish,14,Lina,Darwish,lina@example.com,",
-  "Noor,Saleh,3,Omar,Saleh,omar.saleh@example,",
+  "S-101,Yusuf,Qasim,4,Hana,Qasim,hana.q@example.com,813-555-0140",
+  "S-102,Mariam,Qasim,1,Hana,Qasim,HANA.Q@example.com,",
+  "S-103,Idris,Qasim,9,Tariq,Qasim,tariq.q@example.com,",
+  "S-104,Zainab,Farouk,K,Amal,Farouk,amal@example.com,(727) 555-0122",
+  "S-105,Bilal,Nasser,6,Huda,Ibrahim,,727 555 0122",
+  "S-106,Sami,Darwish,14,Lina,Darwish,lina@example.com,",
+  "S-107,Noor,Saleh,3,Omar,Saleh,omar.saleh@example,",
 ].join("\n");
 
 type Decision = "join" | "separate" | "skip" | "add";
+type Change = ImportPreview["changes"][number];
+type Skipped = ImportReport["rowsSkipped"];
+
+/** A CSV field, quoted when it needs to be. */
+const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
+
+/** Reads a chosen file as UTF-8, refusing one over the size limit or in another encoding (#22). */
+async function readFile(file: File): Promise<{ text: string } | { error: "tooBig" | "notUtf8" }> {
+  if (file.size > MAX_IMPORT_BYTES) return { error: "tooBig" };
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()) };
+  } catch {
+    return { error: "notUtf8" };
+  }
+}
 const choices: Record<ImportPreview["uncertain"][number]["kind"], Decision[]> = {
   sameSurnameNoContact: ["join", "separate"],
   sharedPhoneDifferentSurnames: ["join", "skip"],
@@ -63,10 +86,13 @@ export function ImportPage() {
   const { t } = useTranslation();
   const me = useMe();
   const preview = useImportPreview();
+  // A second preview, with the decisions: what the import will create, update and skip.
+  const plan = useImportPreview();
   const commit = useImportCommit();
   const [csv, setCsv] = useState("");
+  const [fileName, setFileName] = useState<string>();
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [readFailed, setReadFailed] = useState(false);
+  const [readFailed, setReadFailed] = useState<"failed" | "tooBig" | "notUtf8">();
 
   const allowed =
     hasRole(me.person, "admin") &&
@@ -79,16 +105,19 @@ export function ImportPage() {
       </Page>
     );
 
-  const start = (text: string) => {
-    setReadFailed(false);
+  const start = (text: string, name?: string) => {
+    setReadFailed(undefined);
     setCsv(text);
+    setFileName(name);
     setDecisions({});
     commit.reset();
+    plan.reset();
     preview.mutate({ csv: text });
   };
   const reset = () => {
     setCsv("");
     preview.reset();
+    plan.reset();
     commit.reset();
   };
 
@@ -96,14 +125,21 @@ export function ImportPage() {
     <Page width="narrow">
       <PageHeader title={t("import.title")} description={t("import.description")} />
       {commit.data ? (
-        <Done report={commit.data} onAgain={reset} />
+        <Done report={commit.data} csv={csv} fileName={fileName} onAgain={reset} />
       ) : preview.data && csv ? (
         <Review
           data={preview.data}
           decisions={decisions}
-          onDecide={(id, d) => setDecisions((all) => ({ ...all, [id]: d }))}
+          onDecide={(id, d) => {
+            setDecisions((all) => ({ ...all, [id]: d }));
+            plan.reset();
+          }}
           onBack={reset}
-          onImport={() => commit.mutate({ csv, decisions })}
+          onCheck={() => plan.mutate({ csv, decisions })}
+          checking={plan.isPending}
+          checkFailed={plan.isError}
+          changes={plan.data?.changes}
+          onImport={() => commit.mutate({ csv, decisions, ...(fileName ? { fileName } : {}) })}
           importing={commit.isPending}
           failed={commit.isError}
         />
@@ -123,15 +159,27 @@ export function ImportPage() {
                 e.target.value = "";
                 if (!file) return;
                 try {
-                  start(await file.text());
+                  const read = await readFile(file);
+                  if ("error" in read) setReadFailed(read.error);
+                  else start(read.text, file.name);
                 } catch {
-                  setReadFailed(true);
+                  setReadFailed("failed");
                 }
               }}
             />
           </label>
           {preview.isPending && <output className="block">{t("import.reading")}</output>}
-          {readFailed && <ErrorText>{t("import.readFailed")}</ErrorText>}
+          {readFailed && (
+            <ErrorText>
+              {t(
+                readFailed === "tooBig"
+                  ? "import.tooBig"
+                  : readFailed === "notUtf8"
+                    ? "import.notUtf8"
+                    : "import.readFailed",
+              )}
+            </ErrorText>
+          )}
           {preview.isError && (
             <QueryError kind={errorKind(preview.error)} onRetry={() => preview.mutate({ csv })} />
           )}
@@ -159,6 +207,10 @@ function Review({
   decisions,
   onDecide,
   onBack,
+  onCheck,
+  checking,
+  checkFailed,
+  changes,
   onImport,
   importing,
   failed,
@@ -167,6 +219,10 @@ function Review({
   decisions: Record<string, Decision>;
   onDecide: (id: string, d: Decision) => void;
   onBack: () => void;
+  onCheck: () => void;
+  checking: boolean;
+  checkFailed: boolean;
+  changes: Change[] | undefined;
   onImport: () => void;
   importing: boolean;
   failed: boolean;
@@ -286,15 +342,24 @@ function Review({
         </ul>
       </PageSection>
 
+      {changes && <Plan changes={changes} />}
+
       <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
         <p className="text-sm text-muted-foreground">{t("import.noMessages")}</p>
         {failed && <ErrorText>{t("import.failed")}</ErrorText>}
+        {checkFailed && <ErrorText>{t("import.checkFailed")}</ErrorText>}
         <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={onImport} disabled={left > 0 || importing || data.rows.length === 0}>
-            {importing
-              ? t("import.importing")
-              : t("import.importButton", { count: data.rows.length })}
-          </Button>
+          {changes ? (
+            <Button onClick={onImport} disabled={importing || data.rows.length === 0}>
+              {importing
+                ? t("import.importing")
+                : t("import.importButton", { count: data.rows.length })}
+            </Button>
+          ) : (
+            <Button onClick={onCheck} disabled={left > 0 || checking || data.rows.length === 0}>
+              {checking ? t("import.checking") : t("import.check")}
+            </Button>
+          )}
           <Button variant="ghost" onClick={onBack}>
             {t("import.chooseAnother")}
           </Button>
@@ -303,6 +368,74 @@ function Review({
       </div>
     </div>
   );
+}
+
+const RECORDS = ["student", "guardian", "family"] as const;
+const ACTIONS = ["create", "update", "skip"] as const;
+
+/** What the import will do: counts per record and action, then each list. Nothing is saved yet. */
+function Plan({ changes }: { changes: Change[] }) {
+  const { t } = useTranslation();
+  const count = (record: Change["record"], action: Change["action"]) =>
+    changes.filter((c) => c.record === record && c.action === action).length;
+  return (
+    <PageSection title={t("import.planTitle")} description={t("import.planHelp")}>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>
+              <span className="sr-only">{t("import.planRecord")}</span>
+            </TableHead>
+            {ACTIONS.map((a) => (
+              <TableHead key={a} className="text-end">
+                {t(`import.action.${a}`)}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {RECORDS.map((r) => (
+            <TableRow key={r}>
+              <TableHead scope="row">{t(`import.record.${r}`)}</TableHead>
+              {ACTIONS.map((a) => (
+                <TableCell key={a} className="text-end tabular-nums">
+                  {count(r, a)}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {ACTIONS.map((a) => {
+        const list = changes.filter((c) => c.action === a);
+        return (
+          list.length > 0 && (
+            <details key={a} className="rounded-xl border bg-card p-3">
+              <summary className="cursor-pointer font-medium">
+                {t(`import.action.${a}`)} ({list.length})
+              </summary>
+              <ul className="mt-2 flex flex-col gap-1 text-sm">
+                {list.map((c) => (
+                  <li key={`${c.record}-${c.line}-${c.name}`}>
+                    {t("import.lineWho", { line: c.line, name: c.name })} ·{" "}
+                    {t(`import.recordOne.${c.record}`)}
+                    {c.reason && ` · ${t(`import.reason.${c.reason}`)}`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )
+        );
+      })}
+    </PageSection>
+  );
+}
+
+/** The skipped rows as they were in the file, with a column saying why, to fix and import again. */
+function skippedCsv(csv: string, skipped: Skipped, why: (row: Skipped[number]) => string) {
+  const [header = [], ...rows] = parseCsv(csv);
+  const lines = skipped.map((s) => [...(rows[s.line - 2] ?? []), why(s)].map(cell).join(","));
+  return [[...header, "problem"].map(cell).join(","), ...lines].join("\n") + "\n";
 }
 
 function ProblemList({ problems }: { problems: ImportPreview["problems"] }) {
@@ -321,8 +454,20 @@ function ProblemList({ problems }: { problems: ImportPreview["problems"] }) {
   );
 }
 
-function Done({ report, onAgain }: { report: ImportReport; onAgain: () => void }) {
+function Done({
+  report,
+  csv,
+  fileName,
+  onAgain,
+}: {
+  report: ImportReport;
+  csv: string;
+  fileName: string | undefined;
+  onAgain: () => void;
+}) {
   const { t } = useTranslation();
+  const why = (s: ImportReport["rowsSkipped"][number]) =>
+    t(`import.problem.${s.code}`, { detail: s.detail ?? "" });
   return (
     <div className="flex flex-col gap-4 rounded-xl border bg-card p-6" aria-live="polite">
       <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
@@ -331,19 +476,36 @@ function Done({ report, onAgain }: { report: ImportReport; onAgain: () => void }
       </h2>
       <ul className="flex flex-col gap-1">
         <li>{t("import.doneStudents", { count: report.studentsAdded })}</li>
+        {report.studentsUpdated > 0 && (
+          <li>{t("import.doneUpdated", { count: report.studentsUpdated })}</li>
+        )}
         <li>{t("import.doneGuardians", { count: report.guardiansAdded })}</li>
         <li>{t("import.doneFamilies", { count: report.familiesAdded })}</li>
         {report.rowsSkipped.length > 0 && (
           <li>
             {t("import.doneSkipped", {
               count: report.rowsSkipped.length,
-              lines: report.rowsSkipped.join(", "),
+              lines: report.rowsSkipped.map((r) => r.line).join(", "),
             })}
           </li>
         )}
       </ul>
       <p className="text-sm text-muted-foreground">{t("import.doneNext")}</p>
-      <div>
+      <div className="flex flex-wrap gap-2">
+        {report.rowsSkipped.length > 0 && (
+          <Button
+            variant="outline"
+            onClick={() =>
+              download(
+                `skipped-${fileName ?? "rows.csv"}`,
+                skippedCsv(csv, report.rowsSkipped, why),
+              )
+            }
+          >
+            <DownloadIcon data-icon="inline-start" />
+            {t("import.downloadSkipped")}
+          </Button>
+        )}
         <Button variant="outline" onClick={onAgain}>
           {t("import.another")}
         </Button>

@@ -13,6 +13,7 @@ import {
   type CoverGrant,
   type Enrolment,
   type Family,
+  type ImportRef,
   type Guardianship,
   type LineItem,
   type Person,
@@ -730,6 +731,7 @@ export function generateDataset(seed = 20261209): Dataset {
     alerts: [],
     webhookEndpoints: [],
     webhookDeliveries: [],
+    importRefs: [],
     today: TODAY,
   };
 }
@@ -776,6 +778,8 @@ export type Dataset = {
   alerts: Alert[];
   webhookEndpoints: WebhookEndpoint[];
   webhookDeliveries: WebhookDelivery[];
+  /** Where imported records came from, so a re-run updates them (#22). */
+  importRefs: ImportRef[];
   /** The day the fake school is "on". Screens treat it as today. */
   today: string;
 };

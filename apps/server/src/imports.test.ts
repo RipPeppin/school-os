@@ -168,6 +168,57 @@ describePostgres("import on PostgreSQL", () => {
     });
   });
 
+  it("previews the changes, then a re-run with student_id updates instead of adding, and audits the file", async () => {
+    const t = index.schoolSchema;
+    const file = (grade: number) =>
+      [
+        `student_id,${IMPORT_COLUMNS.join(",")}`,
+        `SP-77,Rayyan,الحسيني,${grade},Salma,الحسيني,salma.h@example.org,`,
+        "SP-78,,Nobody,3,,,,",
+      ].join("\n");
+    const office = await as(DEMO.office);
+    const preview = await office.imports.preview({ csv: file(2), decisions: {} });
+    expect(preview.changes.map((c) => [c.record, c.action])).toEqual([
+      ["family", "create"],
+      ["student", "create"],
+      ["guardian", "create"],
+    ]);
+    expect(preview.rowsSkipped).toEqual([{ line: 3, code: "noStudentName" }]);
+    await office.imports.commit({ csv: file(2), decisions: {}, fileName: "students.csv" });
+
+    const report = await office.imports.commit({
+      csv: file(3),
+      decisions: {},
+      fileName: "again.csv",
+    });
+    expect(report).toMatchObject({
+      studentsAdded: 0,
+      studentsUpdated: 1,
+      familiesAdded: 0,
+      rowsSkipped: [{ line: 3, code: "noStudentName" }],
+    });
+    const rayyan = await schoolDb.select().from(t.person).where(eq(t.person.givenName, "Rayyan"));
+    expect(rayyan).toMatchObject([{ familyName: "الحسيني", gradeLevel: 3 }]);
+    const [entry] = await schoolDb
+      .select()
+      .from(t.auditEntry)
+      .where(eq(t.auditEntry.action, "people.imported"))
+      .orderBy(desc(t.auditEntry.at))
+      .limit(1);
+    expect(entry!.details).toMatchObject({
+      source: "csv",
+      fileName: "again.csv",
+      studentsUpdated: 1,
+      rowsSkipped: 1,
+    });
+  });
+
+  it("refuses a file over 20 MB", async () => {
+    const office = await as(DEMO.office);
+    const huge = IMPORT_COLUMNS.join(",") + "\n" + "x".repeat(20 * 1024 * 1024);
+    expect(await code(office.imports.preview({ csv: huge }))).not.toBe("ok");
+  });
+
   it("adds people once when the same import is sent twice at the same moment", async () => {
     const t = index.schoolSchema;
     const file = [
