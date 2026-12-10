@@ -185,6 +185,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "imports.previewRecords": (c) => c.imports.previewRecords({ kind: "staff", csv: "x" }),
     "imports.commitRecords": (c) => c.imports.commitRecords({ kind: "staff", csv: "x" }),
     "exports.oneRoster": (c) => c.exports.oneRoster({ email: false, parents: false }),
+    "exports.full": (c) => c.exports.full(),
     "feedback.send": (c) => c.feedback.send({ page: "/", note: "x" }),
     "feedback.list": (c) => c.feedback.list(),
   };
@@ -572,6 +573,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "imports.commitRecords": () =>
       as(DEMO.office).imports.commitRecords({ kind: "grades", csv: "x" }),
     "exports.oneRoster": () => as(DEMO.teacher).exports.oneRoster({ email: false, parents: false }),
+    "exports.full": () => as(DEMO.office).exports.full(),
     "feedback.send": "self-scoped",
     "feedback.list": () => as(DEMO.teacher).feedback.list(),
   };
@@ -653,6 +655,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "imports.previewRecords": "read",
     "imports.commitRecords": "records.imported",
     "exports.oneRoster": "records.exported",
+    "exports.full": "records.exported",
     "feedback.send": "self",
     "feedback.list": "read",
   };

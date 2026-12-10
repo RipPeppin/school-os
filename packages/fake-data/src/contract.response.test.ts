@@ -401,6 +401,7 @@ const cases: Cases = {
   },
   exports: {
     oneRoster: (as) => as(DEMO.principal).exports.oneRoster({ email: false, parents: true }),
+    full: (as) => as(DEMO.principal).exports.full(),
   },
   imports: {
     preview: (as) => as(DEMO.office).imports.preview({ csv }),

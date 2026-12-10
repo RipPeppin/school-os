@@ -45,6 +45,7 @@ export const served = [
   "imports.previewRecords",
   "imports.commitRecords",
   "exports.oneRoster",
+  "exports.full",
   "announcements.list",
   "announcements.reach",
   "announcements.create",

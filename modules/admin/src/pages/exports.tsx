@@ -7,7 +7,7 @@ import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { DownloadIcon } from "lucide-react";
 
 import { zip } from "../zip.ts";
-import { useMe, useOneRosterExport } from "../hooks.ts";
+import { useFullExport, useMe, useOneRosterExport } from "../hooks.ts";
 
 /**
  * Data that leaves the school for its learning tools (#35). One OneRoster file
@@ -18,6 +18,7 @@ export function ExportsPage() {
   const { t } = useTranslation();
   const me = useMe();
   const exp = useOneRosterExport();
+  const full = useFullExport();
   const [email, setEmail] = useState(true);
   const [parents, setParents] = useState(false);
 
@@ -29,20 +30,13 @@ export function ExportsPage() {
       </Page>
     );
 
+  const save = (name: string) => (files: Record<string, string>) => {
+    const url = URL.createObjectURL(zip(files));
+    Object.assign(document.createElement("a"), { href: url, download: name }).click();
+    URL.revokeObjectURL(url);
+  };
   const download = () =>
-    exp.mutate(
-      { email, parents },
-      {
-        onSuccess: (files) => {
-          const url = URL.createObjectURL(zip(files));
-          Object.assign(document.createElement("a"), {
-            href: url,
-            download: `oneroster-${me.today}.zip`,
-          }).click();
-          URL.revokeObjectURL(url);
-        },
-      },
-    );
+    exp.mutate({ email, parents }, { onSuccess: save(`oneroster-${me.today}.zip`) });
 
   const rows = (text: string) => text.trimEnd().split("\r\n").length - 1;
 
@@ -103,6 +97,21 @@ export function ExportsPage() {
           </ul>
         )}
         <p className="text-sm text-muted-foreground">{t("exports.later")}</p>
+      </PageSection>
+      <PageSection title={t("exports.full")} description={t("exports.fullHelp")}>
+        <div>
+          <Button
+            variant="outline"
+            onClick={() =>
+              full.mutate(undefined, { onSuccess: save(`school-data-${me.today}.zip`) })
+            }
+            disabled={full.isPending}
+          >
+            <DownloadIcon data-icon="inline-start" />
+            {full.isPending ? t("exports.fullPreparing") : t("exports.fullDownload")}
+          </Button>
+        </div>
+        {full.isError && <ErrorText>{t("exports.failed")}</ErrorText>}
       </PageSection>
     </Page>
   );
