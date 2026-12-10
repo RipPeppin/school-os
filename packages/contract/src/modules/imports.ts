@@ -12,6 +12,8 @@ const ImportInput = z.object({
     .refine((s) => new TextEncoder().encode(s).length <= MAX_IMPORT_BYTES, "Over 20 MB."),
   /** For the audit log. The server never keeps the file itself. */
   fileName: z.string().max(255).optional(),
+  /** Template field → the file's column, for files with other column names. */
+  mapping: z.record(z.string().max(100), z.string().max(255)).optional(),
 });
 const Change = z.object({
   line: z.number(),

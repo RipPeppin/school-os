@@ -40,9 +40,9 @@ async function known(db: Pick<SchoolDb, "select">) {
 export const imports = {
   preview: os.imports.preview.handler(async ({ context, input }) => {
     can.importPeople(context.viewer);
-    const { rows, problems } = readRows(input.csv);
+    const { rows, problems } = readRows(input.csv, input.mapping);
     const { people, ...rest } = await known(context.db);
-    const plan = importPlanFor(input.csv, people, input.decisions ?? {}, rest);
+    const plan = importPlanFor(input.csv, people, input.decisions ?? {}, rest, input.mapping);
     return {
       rows,
       problems,
@@ -60,7 +60,7 @@ export const imports = {
       // One import at a time, and the duplicate check reads inside it, so a double submit adds nobody twice.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
       const { people, ...rest } = await known(tx);
-      const plan = importPlanFor(input.csv, people, input.decisions, rest);
+      const plan = importPlanFor(input.csv, people, input.decisions, rest, input.mapping);
       if (plan.undecided)
         throw new ORPCError("BAD_REQUEST", {
           message: `${plan.undecided} families still need a decision.`,
