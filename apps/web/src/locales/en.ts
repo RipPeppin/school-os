@@ -92,6 +92,8 @@ export const en = {
     label: "Your note",
     pageNote: "We'll include the page you're on: {{page}}",
     send: "Send feedback",
+    sending: "Sending…",
+    failed: "Your note wasn't sent. Check your connection and try again.",
     thanks: "Thank you",
     thanksDetail: "Your note was sent.",
   },

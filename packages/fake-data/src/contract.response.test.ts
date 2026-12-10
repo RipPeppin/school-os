@@ -264,6 +264,13 @@ const cases: Cases = {
       return c.alerts.latest();
     },
   },
+  feedback: {
+    send: (as) => as(DEMO.parent).feedback.send({ page: "/", note: "The menu is hard to find." }),
+    list: async (as) => {
+      await as(DEMO.teacher).feedback.send({ page: "/classes", note: "Love the roster." });
+      return as(DEMO.principal).feedback.list();
+    },
+  },
   exports: {
     oneRoster: (as) => as(DEMO.principal).exports.oneRoster({ email: false, parents: true }),
   },

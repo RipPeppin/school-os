@@ -9,6 +9,9 @@ import { authFor, signedInPerson } from "./auth.ts";
 import { can } from "./access.ts";
 import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
+import { exports } from "./exports.ts";
+import { feedback } from "./feedback.ts";
+import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
 import {
   announcements,
@@ -35,6 +38,9 @@ export const router = {
   assignments,
   attendance,
   gradebook,
+  imports,
+  exports,
+  feedback,
 };
 
 let notifications: Notifications | undefined;

@@ -15,15 +15,7 @@ import { manifest as core } from "./core/manifest.ts";
  * production build with VITE_API=server) doesn't see them; development and the fake-data demo
  * still do. Remove one once its server procedures land.
  */
-const NOT_ON_SERVER = new Set([
-  "discussions",
-  "projects",
-  "/import",
-  "/exports",
-  "/permissions",
-  "/webhooks",
-  "/alerts",
-]);
+const NOT_ON_SERVER = new Set(["discussions", "projects", "/webhooks", "/alerts"]);
 const live = import.meta.env.PROD && import.meta.env.VITE_API === "server";
 
 const all: ModuleManifest[] = [

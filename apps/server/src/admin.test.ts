@@ -95,6 +95,47 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(await hostEntries(b)).not.toContain("backup");
   });
 
+  it("backs up stored files with the rows, and restores a lost one", async () => {
+    const { createStorage } = await import("./storage.ts");
+    const saved = process.env["FILE_STORAGE_DIR"];
+    process.env["FILE_STORAGE_DIR"] = join(dir, "live-files");
+    // Its own backup folder: the other tests back school b up without these files.
+    const out = join(dir, "with-files");
+    try {
+      const storage = createStorage();
+      const body = new TextEncoder().encode("homework");
+      const { key } = await storage.put(b, { name: "hw.txt", type: "text/plain", body });
+      const first = await admin.backup({ school: b, dir: out });
+      expect(first.schools[0]!.files).toEqual([key]);
+
+      // The file is lost from storage (a disk failure): restore puts it back under its key.
+      await storage.remove(b, key);
+      expect(await storage.get(b, key)).toBeUndefined();
+      const restored = await admin.restore({ file: first.schools[0]!.file, yes: true });
+      expect(restored.missingFiles).toEqual([]);
+      expect(await storage.get(b, key)).toEqual({ type: "text/plain", body });
+
+      // Deleted by the school: its copy stays while a kept backup lists it, so restoring that
+      // backup still finds the file.
+      const other = await storage.put(b, { name: "notes.txt", type: "text/plain", body });
+      await storage.remove(b, key);
+      const later = await admin.backup({ school: b, dir: out });
+      expect(later.schools[0]!.files).toEqual([other.key]);
+      const copies = createStorage({ FILE_STORAGE_DIR: join(out, "files") });
+      expect((await copies.list(b)).toSorted()).toEqual([key, other.key].toSorted());
+
+      // A backup process that can't see the store (no files volume) refuses instead of
+      // deleting every copy.
+      process.env["FILE_STORAGE_DIR"] = join(dir, "not-mounted");
+      await expect(admin.backup({ school: b, dir: out })).rejects.toMatchObject({
+        reason: "files_unreachable",
+      });
+      expect((await copies.list(b)).toSorted()).toEqual([key, other.key].toSorted());
+    } finally {
+      process.env["FILE_STORAGE_DIR"] = saved;
+    }
+  });
+
   it("refuses to restore without --yes", async () => {
     const backup = await admin.backup({ school: b, dir });
     await expect(admin.restore({ file: backup.schools[0]!.file })).rejects.toMatchObject({
@@ -267,6 +308,104 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
       reason: "confirmation_required",
       next: expect.any(String),
     });
+  });
+
+  it("sets up staff, classes and enrolments from a file, once, and writes nothing from a bad file", async () => {
+    const c = `cli-setup-${run}`;
+    extraDbs.push(url(c));
+    await admin.addSchool({ id: c, hostname: `${c}.test`, name: c, databaseUrl: url(c) });
+    const conn = await admin.connect(c);
+    const t = index.schoolSchema;
+    // The CSV import brings students in first; setup only enrols them.
+    await conn.db.insert(t.person).values({
+      id: PersonId.parse(`${c}-yusuf`),
+      schoolId: c,
+      givenName: "Yusuf",
+      familyName: "النجار",
+      gradeLevel: 3,
+      roles: ["student"],
+    });
+    const file = join(dir, "setup.json");
+    const good = {
+      timeZone: "America/New_York",
+      gradingPeriods: [
+        { id: "q1", name: "Quarter 1", startsOn: "2026-09-01", endsOn: "2026-11-06" },
+      ],
+      staff: [
+        { givenName: "Huda", familyName: "Saleh", email: "Huda@Example.org", roles: ["teacher"] },
+        {
+          givenName: "Omar",
+          familyName: "Ali",
+          email: "office@example.org",
+          roles: ["admin"],
+          permissions: ["office"],
+        },
+      ],
+      sections: [
+        {
+          id: "math-3",
+          courseName: "Math 3",
+          subject: "math",
+          gradeLevel: 3,
+          room: "12",
+          startsAt: "08:30",
+          endsAt: "09:15",
+          days: [1, 2, 3, 4, 5],
+          teachers: ["huda@example.org"],
+          categories: [
+            { name: "Homework", weight: 40 },
+            { name: "Tests", weight: 60 },
+          ],
+          students: [{ givenName: "yusuf", familyName: "النجار", gradeLevel: 3 }],
+        },
+      ],
+    };
+    await writeFile(file, JSON.stringify(good));
+    const first = await cli("setup", "--school", c, "--file", file, "--json");
+    expect(first.code).toBe(0);
+    expect(JSON.parse(first.out).report).toEqual({
+      staffAdded: 2,
+      staffUpdated: 0,
+      sectionsAdded: 1,
+      sectionsUpdated: 0,
+      teachersAssigned: 1,
+      categoriesAdded: 2,
+      studentsEnrolled: 1,
+    });
+    const again = await cli("setup", "--school", c, "--file", file, "--json");
+    expect(Object.values(JSON.parse(again.out).report).every((n) => n === 0)).toBe(true);
+
+    const [school] = await conn.db.select().from(t.school);
+    expect(school!.timeZone).toBe("America/New_York");
+    const members = await conn.db.select().from(t.sectionMember);
+    expect(
+      members
+        .map((m) => [m.kind, m.startsOn])
+        .toSorted((x, y) => String(x[0]).localeCompare(String(y[0]))),
+    ).toEqual([
+      ["student", "2026-09-01"],
+      ["teacher", null],
+    ]);
+    const office = (await conn.db.select().from(t.person)).find(
+      (p) => p.email === "office@example.org",
+    );
+    expect(office!.permissions).toEqual(["office"]);
+
+    // An unknown teacher and student: every problem is listed and nothing is saved.
+    const bad = structuredClone(good);
+    bad.sections[0]!.id = "science-3";
+    bad.sections[0]!.teachers = ["nobody@example.org"];
+    bad.sections[0]!.students = [{ givenName: "Zaid", familyName: "Nobody", gradeLevel: 3 }];
+    bad.staff.push({ ...bad.staff[0]!, givenName: "Twin" });
+    await writeFile(file, JSON.stringify(bad));
+    const failed = await cli("setup", "--school", c, "--file", file, "--json");
+    expect(failed.code).toBe(1);
+    const out = JSON.parse(failed.out);
+    expect(out.reason).toBe("bad_setup");
+    expect(out.message).toContain("nobody@example.org");
+    expect(out.message).toContain("Zaid Nobody");
+    expect(out.message).toContain("huda@example.org is listed more than once");
+    expect(await conn.db.select().from(t.section)).toHaveLength(1);
   });
 
   it("backs nothing up on a start with no migrations to apply", async () => {
