@@ -1,6 +1,14 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { hasRole, letterFor, limitsCustody, periodOn, weightedPercent } from "@school-os/contract";
+import {
+  hasRole,
+  letterFor,
+  limitsCustody,
+  periodOn,
+  TAKE_WINDOW_DAYS,
+  TAKE_WINDOW_MESSAGE,
+  weightedPercent,
+} from "@school-os/contract";
 import {
   applyMove,
   PersonId,
@@ -8,12 +16,13 @@ import {
   canChangeAnnouncement,
   canMarkUrgent,
   contract,
+  gradeChange,
+  handsInOnline,
   heldResult,
   smsSegments,
   type Assignment,
   type LineItem,
   type Result,
-  type Submission,
   type WorkAttachment,
   wordCount,
   WebhookEvent,
@@ -219,6 +228,28 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!ok) throw new ORPCError("FORBIDDEN");
     return viewing;
   };
+  /**
+   * How the viewer sees a student's grades and work (docs/privacy.md): the student and their
+   * guardians with seesGrades see every class, posted scores only, even a guardian who also teaches
+   * (issue 119); Principal and Office every class with held scores; a teacher only the classes they
+   * teach (issue 121: cover teachers see no work).
+   */
+  const studentWork = (context: FakeContext, studentId: PersonId) => {
+    const viewing = viewer(context);
+    const own = db.sections.filter((s) => s.studentIds.includes(studentId));
+    const guardian = hasRole(viewing, "parent")
+      ? guardianshipsOf(viewing.id).find((g) => g.studentId === studentId)
+      : undefined;
+    if ((hasRole(viewing, "student") && viewing.id === studentId) || guardian?.seesGrades)
+      return { viewing, seesHeld: false, sections: own };
+    if (!guardian && isAdmin(viewing, "office")) return { viewing, seesHeld: true, sections: own };
+    const taught =
+      !guardian && hasRole(viewing, "teacher")
+        ? own.filter((s) => teachesSection(s, viewing.id))
+        : [];
+    if (!taught.length) throw new ORPCError("FORBIDDEN");
+    return { viewing, seesHeld: true, sections: taught };
+  };
   const within = (from: string, to: string | null) => from <= db.today && (!to || db.today <= to);
   /** A substitute covering this class today (issue 121). */
   const coversSection = (section: Section, personId: string) =>
@@ -292,7 +323,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     string,
     { attachments: WorkAttachment[]; submission: Assignment["submission"]; posted: boolean }
   >();
-  const submissions: Submission[] = [];
+  const submissions = db.submissions;
   const assignmentOf = (lineItem: LineItem): Assignment => ({
     lineItem,
     ...(assignmentMeta.get(lineItem.id) ?? { attachments: [], submission: "online", posted: true }),
@@ -560,39 +591,36 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     },
     gradebook: {
       studentGrades: os.gradebook.studentGrades.handler(({ context, input }) => {
-        const viewing = assertCanSeeStudent(context, input.studentId, "grades");
-        return db.sections
-          .filter((s) => s.studentIds.includes(input.studentId))
-          .map((section) => {
-            const book = bookOf(section, periodIdOf(input.gradingPeriodId));
-            const { categories, lineItems } = book;
-            const results = book.results.filter((r) => r.studentId === input.studentId);
-            // Students and parents see held work only once the teacher posts it; missing work still shows.
-            const posted = isStaff(viewing)
-              ? results
-              : results.filter((r) => assignmentOf(lineItemFor(r.lineItemId)).posted);
-            const percent = weightedPercent(categories, lineItems, posted);
-            const recent = posted
-              .filter((r) => r.gradedAt)
-              .sort(
-                (a, b) =>
-                  b.gradedAt!.localeCompare(a.gradedAt!) ||
-                  a.lineItemId.localeCompare(b.lineItemId),
-              )
-              .slice(0, 3)
-              .map((result) => ({
-                result,
-                lineItem: lineItems.find((li) => li.id === result.lineItemId)!,
-              }));
-            return {
-              section,
-              teacherNames: section.teacherIds.map((id) => fullName(personById(id))),
-              percent,
-              letter: letterFor(percent, db.school.scoreScale),
-              missingCount: results.filter((r) => r.status === "missing").length,
-              recent,
-            };
-          });
+        const view = studentWork(context, input.studentId);
+        return view.sections.map((section) => {
+          const book = bookOf(section, periodIdOf(input.gradingPeriodId));
+          const { categories, lineItems } = book;
+          const results = book.results.filter((r) => r.studentId === input.studentId);
+          // Students and parents see held work only once the teacher posts it; missing work still shows.
+          const posted = view.seesHeld
+            ? results
+            : results.filter((r) => assignmentOf(lineItemFor(r.lineItemId)).posted);
+          const percent = weightedPercent(categories, lineItems, posted);
+          const recent = posted
+            .filter((r) => r.gradedAt)
+            .sort(
+              (a, b) =>
+                b.gradedAt!.localeCompare(a.gradedAt!) || a.lineItemId.localeCompare(b.lineItemId),
+            )
+            .slice(0, 3)
+            .map((result) => ({
+              result,
+              lineItem: lineItems.find((li) => li.id === result.lineItemId)!,
+            }));
+          return {
+            section,
+            teacherNames: section.teacherIds.map((id) => fullName(personById(id))),
+            percent,
+            letter: letterFor(percent, db.school.scoreScale),
+            missingCount: results.filter((r) => r.status === "missing").length,
+            recent,
+          };
+        });
       }),
       section: os.gradebook.section.handler(({ context, input }) => {
         const section = sectionFor(context, input.sectionId);
@@ -636,40 +664,37 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           };
           db.results.push(result);
         }
-        result.score = input.score;
-        result.status = input.status ?? (input.score === null ? result.status : "graded");
-        result.gradedAt = input.score === null ? result.gradedAt : now;
+        const { comment, ...change } = gradeChange(result, input, now);
+        Object.assign(result, change);
+        if (comment) result.comment = comment;
+        else delete result.comment;
         return result;
       }),
       trend: os.gradebook.trend.handler(({ context, input }) => {
-        const viewing = assertCanSeeStudent(context, input.studentId, "grades");
-        return db.sections
-          .filter((s) => s.studentIds.includes(input.studentId))
-          .map((section) => {
-            const { categories, lineItems, results } = bookOf(section, periodIdOf());
-            const own = results.filter(
-              (r) =>
-                r.studentId === input.studentId &&
-                (isStaff(viewing) || assignmentOf(lineItemFor(r.lineItemId)).posted),
+        const view = studentWork(context, input.studentId);
+        return view.sections.map((section) => {
+          const { categories, lineItems, results } = bookOf(section, periodIdOf());
+          const own = results.filter(
+            (r) =>
+              r.studentId === input.studentId &&
+              (view.seesHeld || assignmentOf(lineItemFor(r.lineItemId)).posted),
+          );
+          // Missing work counts from its due date; graded work from when it was graded.
+          const dateOf = (r: (typeof own)[number]) =>
+            r.status === "missing"
+              ? lineItems.find((li) => li.id === r.lineItemId)!.dueAt.slice(0, 10)
+              : r.gradedAt?.slice(0, 10);
+          const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
+          const points = dates.flatMap((date) => {
+            const p = weightedPercent(
+              categories,
+              lineItems,
+              own.filter((r) => (dateOf(r) ?? "9999") <= date),
             );
-            // Missing work counts from its due date; graded work from when it was graded.
-            const dateOf = (r: (typeof own)[number]) =>
-              r.status === "missing"
-                ? lineItems.find((li) => li.id === r.lineItemId)!.dueAt.slice(0, 10)
-                : r.gradedAt?.slice(0, 10);
-            const dates = [
-              ...new Set(own.map(dateOf).filter((d): d is string => Boolean(d))),
-            ].sort();
-            const points = dates.flatMap((date) => {
-              const p = weightedPercent(
-                categories,
-                lineItems,
-                own.filter((r) => (dateOf(r) ?? "9999") <= date),
-              );
-              return p === null ? [] : [{ date, percent: p }];
-            });
-            return { sectionId: section.id, points };
+            return p === null ? [] : [{ date, percent: p }];
           });
+          return { sectionId: section.id, points };
+        });
       }),
       glance: os.gradebook.glance.handler(({ context, input }) => {
         const section = sectionFor(context, input.sectionId);
@@ -718,13 +743,16 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     },
     assignments: {
       todo: os.assignments.todo.handler(({ context, input }) => {
-        const viewing = assertCanSeeStudent(context, input.studentId, "grades");
+        const view = studentWork(context, input.studentId);
         const horizon = addDays(db.today, 14);
         return db.results
           .filter((r) => r.studentId === input.studentId)
-          .map((result) => {
+          .flatMap((result) => {
             const lineItem = db.lineItems.find((li) => li.id === result.lineItemId)!;
-            const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
+            const section = view.sections.find((s) => s.id === lineItem.sectionId);
+            return section ? [{ result, lineItem, section }] : [];
+          })
+          .map(({ result, lineItem, section }) => {
             const due = lineItem.dueAt.slice(0, 10);
             const turnedIn = result.status !== "notSubmitted" && result.status !== "missing";
             const state = turnedIn
@@ -736,7 +764,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
                   : "upcoming";
             // Students and parents see held scores only once posted.
             const shown =
-              isStaff(viewing) || assignmentOf(lineItem).posted ? result : heldResult(result);
+              view.seesHeld || assignmentOf(lineItem).posted ? result : heldResult(result);
             return { lineItem, section, result: shown, state } as const;
           })
           .filter((t) =>
@@ -780,12 +808,16 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         const section = sectionFor(context, input.sectionId);
         const { categories, lineItems, results } = bookOf(section);
         const done = new Set(["submitted", "graded", "late"]);
+        // Only students on today's register count, so "turned in" never exceeds the class size.
+        const register = new Set(onRegister(section));
         return {
           categories,
-          students: onRegister(section).length,
+          students: register.size,
           assignments: lineItems.toReversed().map((li) => ({
             assignment: assignmentOf(li),
-            turnedIn: results.filter((r) => r.lineItemId === li.id && done.has(r.status)).length,
+            turnedIn: results.filter(
+              (r) => r.lineItemId === li.id && done.has(r.status) && register.has(r.studentId),
+            ).length,
           })),
         };
       }),
@@ -799,15 +831,16 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           sectionFor(context, section.id);
           return { assignment, section, submission: null, result: null };
         }
-        assertCanSeeStudent(context, studentId, "grades");
+        const view = studentWork(context, studentId);
         if (!section.studentIds.includes(studentId)) throw new ORPCError("NOT_FOUND");
+        if (!view.sections.includes(section)) throw new ORPCError("FORBIDDEN");
         const result = resultOf(lineItem.id, studentId);
         return {
           assignment,
           section,
           submission: submissionOf(lineItem.id, studentId),
           // Staff see held scores; students and parents only once posted.
-          result: result && !isStaff(viewing) && !assignment.posted ? heldResult(result) : result,
+          result: result && !view.seesHeld && !assignment.posted ? heldResult(result) : result,
         };
       }),
       save: os.assignments.save.handler(({ context, input }) => {
@@ -845,7 +878,12 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         const viewing = viewer(context);
         const lineItem = lineItemFor(input.assignmentId);
         const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
-        if (!hasRole(viewing, "student") || !section.studentIds.includes(viewing.id))
+        // Students from grade 6, enrolled in the class today (issue 128).
+        if (
+          !hasRole(viewing, "student") ||
+          !handsInOnline(viewing) ||
+          !onRegister(section).includes(viewing.id)
+        )
           throw new ORPCError("FORBIDDEN");
         const assignment = assignmentOf(lineItem);
         if (assignment.submission !== "online")
@@ -888,13 +926,10 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
         assertNotOwnChild(context, input.studentId);
         const result = resultFor(lineItem.id, input.studentId);
-        result.score = input.score;
-        result.status = input.status ?? (input.score === null ? result.status : "graded");
-        if (input.score !== null || input.status) result.gradedAt = stamp();
-        if (input.comment !== undefined) {
-          if (input.comment) result.comment = input.comment;
-          else delete result.comment;
-        }
+        const { comment, ...change } = gradeChange(result, input, stamp());
+        Object.assign(result, change);
+        if (comment) result.comment = comment;
+        else delete result.comment;
         return result;
       }),
       setPosted: os.assignments.setPosted.handler(({ context, input }) => {
@@ -936,24 +971,24 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         };
       }),
       take: os.attendance.take.handler(({ context, input }) => {
-        if (input.date !== db.today)
-          throw new ORPCError("BAD_REQUEST", {
-            message: `This register is for ${input.date}. Ask the office to correct that day.`,
-          });
         const section = sectionFor(context, input.sectionId, "register");
         const register = onRegister(section);
+        // The day the teacher took it (the screen sends it), within the window (as the server).
+        const day = input.date;
+        if (day > db.today || day < addDays(db.today, -TAKE_WINDOW_DAYS))
+          throw new ORPCError("BAD_REQUEST", { message: TAKE_WINDOW_MESSAGE });
         for (const entry of input.entries) {
           if (!register.includes(entry.studentId)) throw new ORPCError("FORBIDDEN");
           assertNotOwnChild(context, entry.studentId);
         }
         for (const entry of input.entries) {
-          const id = `att-${entry.studentId}-${section.id}-${db.today}`;
+          const id = `att-${entry.studentId}-${section.id}-${day}`;
           db.attendance = db.attendance.filter((a) => a.id !== id);
           db.attendance.push({
             id,
             schoolId: db.school.id,
             studentId: entry.studentId,
-            date: db.today,
+            date: day,
             sectionId: section.id,
             status: entry.status,
           });
@@ -963,7 +998,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       absencesToday: os.attendance.absencesToday.handler(({ context }) => {
         if (!isAdmin(viewer(context), "office")) throw new ORPCError("FORBIDDEN");
         return db.attendance
-          .filter((a) => a.date === db.today && a.sectionId === null && a.status !== "present")
+          .filter((a) => a.date === db.today && a.sectionId === null && a.status === "absent")
           .map((record) => ({
             record,
             student: personById(record.studentId),

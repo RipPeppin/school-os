@@ -90,6 +90,33 @@ export const heldResult = (r: z.infer<typeof Result>): z.infer<typeof Result> =>
   return { ...rest, score: null, status: r.status === "graded" ? "submitted" : r.status };
 };
 
+/** Students hand in work online from grade 6 (issue 128); younger students' work comes in on paper. */
+export const HANDS_IN_FROM_GRADE = 6;
+export const handsInOnline = (student: { gradeLevel?: number | null | undefined }) =>
+  (student.gradeLevel ?? 0) >= HANDS_IN_FROM_GRADE;
+
+/**
+ * A result after a teacher's edit, the same in the gradebook grid and the grading queue: a score
+ * marks the work graded unless a status is given; clearing the score keeps the status; a new score
+ * or status stamps `gradedAt`; a comment left out stays as it was, and an empty one clears it.
+ */
+export function gradeChange(
+  before: Pick<z.infer<typeof Result>, "status" | "gradedAt" | "comment"> | null,
+  edit: {
+    score: number | null;
+    status?: z.infer<typeof ResultStatus> | undefined;
+    comment?: string | undefined;
+  },
+  now: string,
+) {
+  return {
+    score: edit.score,
+    status: edit.status ?? (edit.score === null ? (before?.status ?? "notSubmitted") : "graded"),
+    gradedAt: edit.score !== null || edit.status ? now : (before?.gradedAt ?? null),
+    comment: edit.comment === undefined ? (before?.comment ?? null) : edit.comment || null,
+  };
+}
+
 export type WorkAttachment = z.infer<typeof WorkAttachment>;
 export type SubmissionMode = z.infer<typeof SubmissionMode>;
 export type Assignment = z.infer<typeof Assignment>;

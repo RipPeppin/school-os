@@ -80,6 +80,14 @@ const AnnouncementInput = z.object({
 });
 
 const MAX_RANGE_DAYS = 100;
+
+/**
+ * How far back a teacher's register may land (today and this many days before): a change queued
+ * offline over a long weekend still saves. Older days go to the office's correction.
+ */
+export const TAKE_WINDOW_DAYS = 7;
+export const TAKE_WINDOW_MESSAGE =
+  "Attendance can be saved for today and the week before only. Ask the office.";
 /** School dates, YYYY-MM-DD, both inclusive. */
 const CalendarRange = z
   .object({ from: z.iso.date(), to: z.iso.date(), studentId: PersonId.optional() })
@@ -524,15 +532,14 @@ export const contract = {
         method: "PUT",
         path: "/sections/{sectionId}/attendance/today",
         summary: "Save today's attendance for students in one class",
+        description:
+          "date is the day the screen showed, so a change sent later from the offline queue lands on that day. Accepted for today and the TAKE_WINDOW_DAYS before; older days are the office's to correct.",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
       .input(
         BySection.extend({
           entries: z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200),
-          /**
-           * The school day the screen showed. A register queued offline and sent on a later day is
-           * refused instead of landing on the wrong day; the office corrects past days.
-           */
+          /** The school day the screen showed (see TAKE_WINDOW_DAYS). */
           date: z.iso.date(),
         }),
       )
@@ -541,7 +548,7 @@ export const contract = {
       .route({
         method: "GET",
         path: "/attendance/absences/today",
-        summary: "The office's list of today's absences, unexplained first",
+        summary: "The office's list of today's unexcused absences, unexplained first",
       })
       .errors({ FORBIDDEN: {} })
       .output(

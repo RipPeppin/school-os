@@ -10,8 +10,9 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentList, AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { shortDate } from "@school-os/ui/lib/format";
+import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useAssignment, useFileStore, useMe, useSubmitWork } from "../hooks.ts";
+import { useAssignment, useFiles, useMe, useSubmitWork } from "../hooks.ts";
 
 /**
  * One assignment for a student (or their parent, read-only): the instructions, their work, and the
@@ -27,7 +28,7 @@ export function WorkPage({
   const { t } = useTranslation();
   const me = useMe();
   const query = useAssignment(assignmentId, studentId);
-  const files = useFileStore();
+  const files = useFiles();
   if (query.isError)
     return (
       <Page width="narrow">
@@ -103,9 +104,9 @@ export function WorkPage({
 function HandIn({ assignmentId, again }: { assignmentId: string; again: boolean }) {
   const { t } = useTranslation();
   const submit = useSubmitWork();
-  const files = useFileStore();
+  const files = useFiles();
   const id = useId();
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft(`hand-in:${assignmentId}`);
   const [attachments, setAttachments] = useState<WorkAttachment[]>([]);
   const [empty, setEmpty] = useState(false);
 

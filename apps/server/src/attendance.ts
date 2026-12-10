@@ -1,20 +1,26 @@
 // The legal daily register on PostgreSQL (issue 130, docs/features.md). Teachers and covering
-// substitutes mark today's class; the first class to mark a student sets their daily row, which the
+// substitutes mark a class on the day they take it (sent later from the offline queue, it keeps that
+// day); the first class to mark a student sets their daily row, which the
 // office can correct on any day so far, with a reason and an audit entry. Absent and tardy marks
 // tell the guardians who receive notices.
 import { implement, ORPCError } from "@orpc/server";
 import {
   contract,
-  Person,
+  TAKE_WINDOW_DAYS,
+  TAKE_WINDOW_MESSAGE,
   type AttendanceRecord,
   type AttendanceStatus,
   type PersonId,
   type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
-import { type Context, can, inForceOn, mustExist, schoolToday, viewer } from "./access.ts";
+import { type Context, can, mustExist, viewer } from "./access.ts";
 import * as audit from "./audit.ts";
+import { addDays, school, schoolToday } from "./clock.ts";
+import { toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { noticeText } from "./notice-text.ts";
+import { studentsOn as enrolledOn } from "./core.ts";
 
 const os = implement(contract).$context<Context>();
 const m = t.attendanceMark;
@@ -31,8 +37,6 @@ const toRecord = (row: MarkRow): AttendanceRecord => ({
   status: row.status,
   ...(row.reason !== null && { reason: row.reason }),
 });
-const toPerson = (row: typeof t.person.$inferSelect) =>
-  Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
 
 async function sectionOr404(db: SchoolDb, sectionId: SectionId) {
   const [section] = await db
@@ -44,25 +48,10 @@ async function sectionOr404(db: SchoolDb, sectionId: SectionId) {
 }
 
 /** Students enrolled in the class on `day`, by family name. */
-async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string) {
-  const rows = await db
-    .select({ person: t.person })
-    .from(t.sectionMember)
-    .innerJoin(t.person, eq(t.person.id, t.sectionMember.personId))
-    .where(
-      and(
-        eq(t.sectionMember.sectionId, sectionId),
-        eq(t.sectionMember.kind, "student"),
-        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
-      ),
-    );
-  return rows.map((r) => r.person).sort((a, b) => a.familyName.localeCompare(b.familyName));
-}
+const studentsOn = async (db: SchoolDb, sectionId: SectionId, day: string) =>
+  (await enrolledOn(db, sectionId, day)).sort((a, b) => a.familyName.localeCompare(b.familyName));
 
-const codesOf = async (db: SchoolDb) => {
-  const [school] = await db.select({ codes: t.school.attendanceCodes }).from(t.school);
-  return school?.codes ?? [];
-};
+const codesOf = async (db: SchoolDb) => (await school(db)).attendanceCodes;
 
 const alerting = (s: AttendanceStatus | undefined) => s === "absent" || s === "tardy";
 
@@ -114,12 +103,12 @@ export const attendance = {
     const viewing = await viewer(context);
     const section = await sectionOr404(db, input.sectionId);
     const today = await schoolToday(db);
-    if (input.date !== today)
-      throw new ORPCError("BAD_REQUEST", {
-        message: `This register is for ${input.date}. Ask the office to correct that day.`,
-      });
-    await can.readRoster(db, viewing, section.id, today);
-    const onRegister = new Set((await studentsOn(db, section.id, today)).map((s) => s.id));
+    // The day the teacher took it (the screen sends it), not the day it reached the server.
+    const day = input.date;
+    if (day > today || day < addDays(today, -TAKE_WINDOW_DAYS))
+      throw new ORPCError("BAD_REQUEST", { message: TAKE_WINDOW_MESSAGE });
+    await can.readRoster(db, viewing, section.id, day);
+    const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
     for (const e of input.entries) {
       if (!onRegister.has(e.studentId)) throw new ORPCError("FORBIDDEN");
       await can.markStudent(db, viewing, e.studentId);
@@ -141,15 +130,15 @@ export const attendance = {
       const before = await tx
         .select()
         .from(m)
-        .where(and(inArray(m.studentId, ids), eq(m.date, today)));
+        .where(and(inArray(m.studentId, ids), eq(m.date, day)));
       const alerts: PersonId[] = [];
       for (const e of input.entries) {
         const old = before.find((r) => r.sectionId === section.id && r.studentId === e.studentId);
         if (alerting(e.status) && old?.status !== e.status) alerts.push(e.studentId);
-        const mark = { schoolId, studentId: e.studentId, date: today, status: e.status };
+        const mark = { schoolId, studentId: e.studentId, date: day, status: e.status };
         await tx
           .insert(m)
-          .values({ ...mark, id: markId(e.studentId, section.id, today), sectionId: section.id })
+          .values({ ...mark, id: markId(e.studentId, section.id, day), sectionId: section.id })
           .onConflictDoUpdate({ target: m.id, set: { status: e.status } });
         // The first class to mark a student sets the daily register and keeps it in step; another
         // class's mark and the office's word (no fromSectionId) stand.
@@ -157,7 +146,7 @@ export const attendance = {
           .insert(m)
           .values({
             ...mark,
-            id: markId(e.studentId, null, today),
+            id: markId(e.studentId, null, day),
             sectionId: null,
             fromSectionId: section.id,
           })
@@ -186,27 +175,11 @@ export const attendance = {
       for (const student of people) {
         const status = input.entries.find((e) => e.studentId === student.id)?.status;
         if (!status) continue;
-        const name = student.givenName;
-        const full = `${student.givenName} ${student.familyName}`;
-        const text = {
-          en:
-            status === "absent"
-              ? {
-                  title: `${name} was marked absent today`,
-                  body: `${full} is marked absent (${today}). Please tell the office the reason.`,
-                }
-              : {
-                  title: `${name} was marked late today`,
-                  body: `${full} arrived late (${today}).`,
-                },
-          ar:
-            status === "absent"
-              ? {
-                  title: `سُجّل غياب ${name} اليوم`,
-                  body: `سُجّل غياب ${full} (${today}). يُرجى إخبار المكتب بالسبب.`,
-                }
-              : { title: `سُجّل تأخر ${name} اليوم`, body: `وصل ${full} متأخرًا (${today}).` },
-        };
+        const { translations, ...en } = (status === "absent" ? noticeText.absent : noticeText.late)(
+          student,
+          day,
+        );
+        const text = { en, ar: translations.ar };
         for (const language of ["en", "ar"] as const) {
           const to = guardians
             .filter((g) => g.studentId === student.id && (g.language ?? "en") === language)
@@ -227,7 +200,8 @@ export const attendance = {
       .from(m)
       .innerJoin(t.person, eq(t.person.id, m.studentId))
       .where(and(eq(m.date, today), isNull(m.sectionId)));
-    const away = rows.filter((r) => r.mark.status !== "present");
+    // Unexcused absences only: late and excused students are in school or accounted for (issue 130).
+    const away = rows.filter((r) => r.mark.status === "absent");
     const links = away.length
       ? await db
           .select({ studentId: t.guardianship.studentId, person: t.person })

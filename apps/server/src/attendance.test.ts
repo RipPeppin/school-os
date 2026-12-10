@@ -6,6 +6,7 @@ import type { ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -13,21 +14,14 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
   let audit: typeof import("./audit.ts");
   let schoolDb: import("./db/index.ts").SchoolDb;
   const queued: unknown[] = [];
-  const run = `${process.pid}_${Date.now().toString(36)}`;
-  const dbUrl = (name: string) => {
-    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    u.pathname = `/school_os_attendance_${name}_${run}`;
-    return u.toString();
-  };
+  const dbs = suiteDatabases("attendance");
+  const dbUrl = dbs.url;
 
   beforeAll(async () => {
-    const control = dbUrl("control");
-    const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
-    await pg.connect();
-    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
-    await pg.end();
-    process.env["CONTROL_DATABASE_URL"] = control;
+    // Its own control database, which seed creates through the maintenance database.
+    process.env["CONTROL_DATABASE_URL"] = dbUrl("control");
+    // The fake school's fixed day, so "today" and "late" don't depend on when this runs.
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     audit = await import("./audit.ts");
     const { createNotifications } = await import("./notifications.ts");
@@ -50,15 +44,8 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
 
   afterAll(async () => {
     await index.closeAll();
-    const { Client } = await import("pg");
-    const server = new URL(dbUrl("control"));
-    server.pathname = "/postgres";
-    const client = new Client({ connectionString: server.toString() });
-    await client.connect();
-    for (const name of ["a", "control"])
-      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
-    await client.end();
-  });
+    await dbs.drop();
+  }, 60_000);
 
   const as = async (personId: string): Promise<ApiClient> => {
     const res = await app.fetch(
@@ -126,10 +113,6 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
         teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
       ]),
     ).toEqual([{ saved: roster.length }, { saved: roster.length }]);
-    // A register queued offline on an earlier day is refused, not saved under today.
-    expect(
-      await code(teacher.attendance.take({ sectionId: section.id, entries, date: "2026-12-01" })),
-    ).toBe("BAD_REQUEST");
 
     const after = await teacher.attendance.sectionToday({ sectionId: section.id });
     expect(after.taken).toBe(true);
@@ -150,6 +133,37 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     // Resending the same marks (the offline queue may) sends no second alert.
     await teacher.attendance.take({ sectionId: section.id, entries, date: before.date });
     expect(await (await as(guardian.guardianId)).core.inbox()).toHaveLength(1);
+  });
+
+  it("a register taken offline lands on the day it was taken, in the guardian's language", async () => {
+    const { teacher, section, roster, guardian } = await mathClass();
+    const office = await as(DEMO.office);
+    const { today } = await office.core.me();
+    const takenOn = dayFrom(today, -2);
+    const other = roster.find((s) => s.id !== guardian.studentId)!;
+    await index
+      .schoolDb(dbUrl("a"))
+      .update(index.schoolSchema.person)
+      .set({ language: "ar" })
+      .where(eq(index.schoolSchema.person.id, guardian.guardianId));
+    const entries = [{ studentId: guardian.studentId, status: "tardy" as const }];
+    await teacher.attendance.take({ sectionId: section.id, date: takenOn, entries });
+    const { records } = await office.attendance.forStudent({ studentId: guardian.studentId });
+    expect(records.find((r) => r.date === takenOn)?.status).toBe("tardy");
+    const inbox = await (await as(guardian.guardianId)).core.inbox();
+    expect(inbox.some((n) => n.title.startsWith("سُجّل تأخر") && n.title.includes(takenOn))).toBe(
+      true,
+    );
+    // Only today and the week before: older or future days need the office.
+    const late = [{ studentId: other.id, status: "present" as const }];
+    for (const date of [dayFrom(today, -8), dayFrom(today, 1)])
+      expect(
+        await code(teacher.attendance.take({ sectionId: section.id, date, entries: late })),
+      ).toBe("BAD_REQUEST");
+    await schoolDb
+      .update(index.schoolSchema.person)
+      .set({ language: "en" })
+      .where(eq(index.schoolSchema.person.id, guardian.guardianId));
   });
 
   it("sends each guardian the absence alert in their own language", async () => {

@@ -1,6 +1,7 @@
 // Classes, grades and attendance on the new model: who may see and change what (docs/privacy.md, #26).
 import { describe, expect, it } from "vitest";
-import { Announcement, ClassGrade, Person, Section } from "@school-os/contract";
+import { Announcement, ClassGrade, Person, Section, TAKE_WINDOW_DAYS } from "@school-os/contract";
+import { addDays } from "./generate.ts";
 import { DEMO, createFakeClient, generateDataset } from "./index.ts";
 
 const as = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
@@ -136,9 +137,20 @@ describe("classes and grades content", () => {
     await expect(
       as(DEMO.parent).attendance.take({ sectionId: section.id, entries, date: before.date }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    // A register queued offline yesterday and sent today is refused, not saved under today.
+    // A register queued offline yesterday saves under yesterday; one older than the window is refused.
+    expect(
+      await teacher.attendance.take({
+        sectionId: section.id,
+        entries,
+        date: addDays(before.date, -1),
+      }),
+    ).toEqual({ saved: entries.length });
     await expect(
-      teacher.attendance.take({ sectionId: section.id, entries, date: "2026-12-08" }),
+      teacher.attendance.take({
+        sectionId: section.id,
+        entries,
+        date: addDays(before.date, -TAKE_WINDOW_DAYS - 1),
+      }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(
       await teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
