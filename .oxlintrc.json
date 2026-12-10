@@ -39,7 +39,12 @@
   },
   "overrides": [
     {
-      "files": ["packages/contract/**", "packages/fake-data/**", "apps/server/**"],
+      "files": [
+        "packages/contract/**",
+        "packages/fake-data/**",
+        "apps/server/**",
+        "apps/web/src/lib/api-client.ts"
+      ],
       "rules": { "no-restricted-imports": "off" }
     },
     {

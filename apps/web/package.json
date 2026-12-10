@@ -9,6 +9,7 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@orpc/client": "^1.17.3",
     "@school-os/contract": "workspace:*",
     "@school-os/fake-data": "workspace:*",
     "@school-os/module-admin": "workspace:*",

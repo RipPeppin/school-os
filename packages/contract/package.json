@@ -5,8 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./react": "./src/react.tsx",
-    "./http": "./src/http.ts"
+    "./react": "./src/react.tsx"
   },
   "scripts": {
     "openapi": "node scripts/openapi.ts"

@@ -4,10 +4,10 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { createServerClient } from "@school-os/contract/http";
 import { ApiProvider } from "@school-os/contract/react";
 import { Toaster } from "@school-os/ui/components/toast";
 import { storedViewerId } from "./core/hooks.ts";
+import { createServerClient } from "./lib/api-client.ts";
 import i18n from "./lib/i18n.ts";
 import { router } from "./router.tsx";
 
@@ -20,7 +20,17 @@ const client =
   import.meta.env.VITE_API === "server"
     ? createServerClient({
         url: `${location.origin}/rpc`,
-        served: ["core.me", "core.viewers", "core.setLanguage", "core.sections", "core.roster"],
+        served: [
+          "core.me",
+          "core.viewers",
+          "core.setLanguage",
+          "core.sections",
+          "core.roster",
+          "core.grantCover",
+          "core.teachers",
+          "core.inbox",
+          "core.savePushSubscription",
+        ],
         fallback: fake,
         getViewerId: () => storedViewerId() ?? DEMO.teacher,
       })

@@ -108,6 +108,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@orpc/client':
+        specifier: ^1.17.3
+        version: 1.17.3(@opentelemetry/api@1.10.0)
       '@school-os/contract':
         specifier: workspace:*
         version: link:../../packages/contract

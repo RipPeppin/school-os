@@ -35,6 +35,7 @@ describe("menus by role (#26)", () => {
       "import",
       "exports",
       "permissions",
+      "cover",
       "webhooks",
     ]);
     expect(menu(person("admin", ["office"]))).toEqual([
@@ -43,6 +44,7 @@ describe("menus by role (#26)", () => {
       "calendar",
       "projects",
       "import",
+      "cover",
     ]);
     expect(menu(person("admin", ["billing"]))).toEqual(["home", "calendar", "projects"]);
   });

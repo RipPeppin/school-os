@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import {
+  CoverPage,
   EmergencyAlertsPage,
   ExportsPage,
   ImportPage,
@@ -121,6 +122,12 @@ const permissionsRoute = createRoute({
   component: PermissionsPage,
 });
 
+const coverRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cover",
+  component: CoverPage,
+});
+
 const webhooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/webhooks",
@@ -192,6 +199,7 @@ export const router = createRouter({
     importRoute,
     exportsRoute,
     permissionsRoute,
+    coverRoute,
     webhooksRoute,
     alertsRoute,
     classRoute.addChildren([
