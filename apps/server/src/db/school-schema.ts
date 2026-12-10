@@ -228,6 +228,20 @@ export const auditEntry = pgTable(
   (t) => [index().on(t.actorId, t.at), index().on(t.subjectId, t.at)],
 );
 
+/** Notes from the feedback button (issue 132). The page is the route only, never its query string. */
+export const feedback = pgTable(
+  "feedback",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    personId: personId(),
+    page: text().notNull(),
+    note: text().notNull(),
+  },
+  (t) => [index().on(t.at)],
+);
+
 /** One notice to one person: their in-app inbox (issue 124). */
 export const notice = pgTable(
   "notice",

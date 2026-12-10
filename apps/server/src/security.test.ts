@@ -186,6 +186,8 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     "imports.preview": (c) => c.imports.preview({ csv: "x" }),
     "imports.commit": (c) => c.imports.commit({ csv: "x", decisions: {} }),
     "exports.oneRoster": (c) => c.exports.oneRoster({ email: false, parents: false }),
+    "feedback.send": (c) => c.feedback.send({ page: "/", note: "x" }),
+    "feedback.list": (c) => c.feedback.list(),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -292,6 +294,15 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(
       await code(principal.core.setPermissions({ personId: DEMO.parent, permissions: ["office"] })),
     ).toBe("NOT_FOUND");
+  });
+
+  it("anyone signed in sends feedback; only a Principal reads it, without the page's query string", async () => {
+    const note = `Hard to find the roster ${run}`;
+    await (await as(DEMO.parent)).feedback.send({ page: "/messages?search=Haddad", note });
+    expect(await code((await as(DEMO.teacher)).feedback.list())).toBe("FORBIDDEN");
+    expect(await code((await as(DEMO.office)).feedback.list())).toBe("FORBIDDEN");
+    const mine = (await (await as(DEMO.principal)).feedback.list()).find((f) => f.note === note);
+    expect(mine).toMatchObject({ personId: DEMO.parent, page: "/messages" });
   });
 
   it("only a Principal exports OneRoster, with email and parents only when asked, and it's logged", async () => {
