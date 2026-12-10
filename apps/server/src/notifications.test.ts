@@ -163,12 +163,12 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("notifications on PostgreS
 
   it("pushes notices to each saved device", async () => {
     await n.savePushSubscription(school, mum, {
-      endpoint: "https://push.test/1",
+      endpoint: "https://fcm.googleapis.com/fcm/send/1",
       keys: { p256dh: "k", auth: "a" },
     });
     await n.send(school, { title: "Push", body: "Hello", people: [mum] });
     await deliverQueued();
-    expect(pushes.map((p) => p.endpoint)).toEqual(["https://push.test/1"]);
+    expect(pushes.map((p) => p.endpoint)).toEqual(["https://fcm.googleapis.com/fcm/send/1"]);
     expect(JSON.parse(pushes[0]!.payload)).toMatchObject({ title: "Push", body: "Hello" });
   });
 
