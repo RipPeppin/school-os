@@ -5,6 +5,7 @@ import {
   periodOn,
   type Person as NewPerson,
   weightedPercent,
+  dueAtFor,
 } from "@school-os/contract";
 import { type Helpers } from "./helpers.ts";
 
@@ -118,7 +119,7 @@ export function gradebookHandlers(h: Helpers) {
         // Missing work counts from its due date; graded work from when it was graded.
         const dateOf = (r: (typeof own)[number]) =>
           r.status === "missing"
-            ? lineItems.find((li) => li.id === r.lineItemId)!.dueAt.slice(0, 10)
+            ? dueAtFor(lineItemFor(r.lineItemId), r.studentId, db.dueDates).slice(0, 10)
             : r.gradedAt?.slice(0, 10);
         const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
         const points = dates.flatMap((date) => {

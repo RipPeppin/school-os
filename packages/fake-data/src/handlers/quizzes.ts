@@ -6,6 +6,7 @@ import {
   markQuiz,
   type QuizAnswer,
   quizPoints,
+  dueAtFor,
 } from "@school-os/contract";
 import { type Helpers } from "./helpers.ts";
 
@@ -99,7 +100,8 @@ export function quizzesHandlers(h: Helpers) {
       const result = resultFor(lineItem.id, viewing.id);
       if (result.status !== "excused") {
         result.score = Math.max(attempt.score, result.score ?? 0);
-        result.status = submittedAt > lineItem.dueAt ? "late" : "graded";
+        result.status =
+          submittedAt > dueAtFor(lineItem, viewing.id, db.dueDates) ? "late" : "graded";
         result.submittedAt = submittedAt;
         result.gradedAt = submittedAt;
       }

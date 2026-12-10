@@ -126,6 +126,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.grade": (c) =>
       c.assignments.grade({ assignmentId: "any", studentId: "any", score: 1 }),
     "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
+    "assignments.setDueDate": (c) =>
+      c.assignments.setDueDate({ assignmentId: "any", studentId: "any", dueAt: null }),
     "attendance.forStudent": (c) => c.attendance.forStudent({ studentId: DEMO.student612 }),
     "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: "any" }),
     "attendance.take": (c) =>

@@ -338,6 +338,57 @@ describePostgres("server on PostgreSQL", () => {
       );
     });
 
+    it("gives one student their own due date for the queue, their page and late marking (issue 197)", async () => {
+      const teacher = server(DEMO.teacher);
+      const section = (await teacher.core.sections({})).find((s) =>
+        s.studentIds.includes(student),
+      )!;
+      const { categories } = await teacher.assignments.list({ sectionId: section.id });
+      const { lineItem } = await teacher.assignments.save({
+        sectionId: section.id,
+        categoryId: categories[0]!.id,
+        title: "Long overdue",
+        kind: "homework",
+        description: "",
+        dueAt: "2020-01-01T23:59:00",
+        pointsPossible: 10,
+        submission: "online",
+        attachments: [],
+      });
+      const assignmentId = lineItem.id;
+      const own = "2099-01-01T23:59:00";
+      await expect(
+        server(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(
+        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
+      ).toEqual({
+        dueAt: own,
+      });
+      const { entries } = await teacher.assignments.queue({ assignmentId });
+      expect(entries.find((e) => e.student.id === student)?.dueAt).toBe(own);
+      expect(entries.find((e) => e.student.id !== student)?.dueAt).toBe(lineItem.dueAt);
+      expect(
+        (await server(student).assignments.get({ assignmentId })).assignment.lineItem.dueAt,
+      ).toBe(own);
+      const handIn = await server(student).assignments.submit({
+        assignmentId,
+        text: "a",
+        attachments: [],
+      });
+      expect(handIn.result.status).toBe("submitted");
+
+      expect(
+        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
+      ).toEqual({ dueAt: lineItem.dueAt });
+      const again = await server(student).assignments.submit({
+        assignmentId,
+        text: "b",
+        attachments: [],
+      });
+      expect(again.result.status).toBe("late");
+    });
+
     it("creates, hands in, grades on one screen, holds and posts, with file access per record", async () => {
       const teacher = server(DEMO.teacher);
       const section = (await teacher.core.sections({})).find((s) =>

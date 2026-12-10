@@ -65,6 +65,28 @@ export const AssignmentDraft = z.object({
   attachments: z.array(WorkAttachment).max(10),
 });
 
+/** A different due date for one student (issue 197). Without one, the class's date applies. */
+export const DueDate = z.object({ lineItemId: id, studentId: PersonId.min(1), dueAt: IsoDateTime });
+
+/** Give one student a date (null goes back to the class's); the class's teachers. */
+export const DueDateInput = z.object({
+  assignmentId: id,
+  studentId: PersonId.min(1),
+  dueAt: IsoDateTime.nullable(),
+});
+
+/**
+ * When work is due for one student: their own date, or the class's. Every read of a due date that
+ * concerns one student (to-do, calendar, late marking) goes through here.
+ */
+export const dueAtFor = (
+  lineItem: { id: string; dueAt: string },
+  studentId: string,
+  dueDates: readonly z.infer<typeof DueDate>[],
+): string =>
+  dueDates.find((d) => d.lineItemId === lineItem.id && d.studentId === studentId)?.dueAt ??
+  lineItem.dueAt;
+
 export const SubmissionDraft = z.object({
   assignmentId: id,
   text: z.string().max(50_000),
@@ -83,6 +105,8 @@ export const GradeInput = z.object({
 /** One student in the grading queue. */
 export const QueueEntry = z.object({
   student: Person,
+  /** When this student's work is due: their own date if the teacher gave one, else the class's. */
+  dueAt: IsoDateTime,
   submission: Submission.nullable(),
   result: Result.nullable(),
 });
@@ -128,3 +152,4 @@ export type AssignmentDraft = z.infer<typeof AssignmentDraft>;
 export type SubmissionDraft = z.infer<typeof SubmissionDraft>;
 export type GradeInput = z.infer<typeof GradeInput>;
 export type QueueEntry = z.infer<typeof QueueEntry>;
+export type DueDate = z.infer<typeof DueDate>;
