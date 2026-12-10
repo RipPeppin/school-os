@@ -78,9 +78,11 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     const [row] = (await db.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows;
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const other = drizzle(index.CONTROL_DATABASE_URL);
+    // Wait for the pool to drop the dead client (not on "error", which would itself be a listener).
+    const removed = new Promise((resolve) => db.$client.once("remove", resolve));
     await other.execute(sql`select pg_terminate_backend(${row?.pid})`);
     await other.$client.end();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await removed;
     // Without a pool error listener the drop above is an uncaught error that fails the run.
     expect((await db.execute(sql`select 1 as ok`)).rows).toEqual([{ ok: 1 }]);
   });
