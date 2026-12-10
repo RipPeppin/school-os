@@ -82,6 +82,12 @@ const cases: Cases = {
   gradebook: {
     studentGrades: (as) => as(DEMO.parent).gradebook.studentGrades({ studentId: DEMO.student612 }),
     section: (as) => as(DEMO.teacher).gradebook.section({ sectionId: mine.id }),
+    setFinalGrade: (as) =>
+      as(DEMO.teacher).gradebook.setFinalGrade({
+        sectionId: mine.id,
+        studentId: mine.studentIds[0]!,
+        percent: 91,
+      }),
     setResult: (as) =>
       as(DEMO.teacher).gradebook.setResult({
         lineItemId: item.id,

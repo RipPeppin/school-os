@@ -6,6 +6,7 @@ type ClassGrades = {
   students: Person[];
   results: Result[];
   averages: Record<string, number | null>;
+  overrides: Record<string, number>;
 };
 
 /**
@@ -27,7 +28,7 @@ export function gradesCsv(grades: ClassGrades, letter: (percent: number | null) 
       "letter",
     ],
     ...grades.students.map((s) => {
-      const average = grades.averages[s.id] ?? null;
+      const average = grades.overrides[s.id] ?? grades.averages[s.id] ?? null;
       return [
         s.id,
         s.familyName,

@@ -54,8 +54,27 @@ export const gradebookProcedures = {
         results: z.array(Result),
         /** Weighted percent per student ID; null when nothing is graded. */
         averages: z.record(z.string(), z.number().nullable()),
+        /** The teacher's final grade per student ID, which students and parents see in place of the average (issue 203). */
+        overrides: z.record(z.string(), z.number()),
       }),
     ),
+  setFinalGrade: api
+    .route({
+      method: "PUT",
+      path: "/sections/{sectionId}/final-grades/{studentId}",
+      summary:
+        "Set or clear a student's final grade for a grading period (today's by default), shown as their grade; the class's teachers and the principal only; audited",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(
+      BySection.extend({
+        studentId: PersonId,
+        gradingPeriodId: id.optional(),
+        /** Null goes back to the calculated grade. */
+        percent: z.number().min(0).nullable(),
+      }),
+    )
+    .output(z.object({ percent: z.number().nullable() })),
   setResult: api
     .route({
       method: "PUT",
