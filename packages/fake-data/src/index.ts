@@ -1389,18 +1389,24 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           const studentIds = fam.students.map((st) =>
             add({ ...st, roles: ["student"], permissions: [] }),
           );
-          const guardianIds = fam.guardians.map((g) =>
-            add({
+          const guardianIds = fam.guardians.map((g) => {
+            const known = g.existingId && db.people.find((p) => p.id === g.existingId);
+            if (known) {
+              // A teacher who is also a parent gains the parent role, so they see their child.
+              if (!known.roles.includes("parent")) known.roles = [...known.roles, "parent"];
+              return known.id;
+            }
+            report.guardiansAdded++;
+            return add({
               givenName: g.givenName,
               familyName: g.familyName,
               ...(g.email ? { email: g.email } : {}),
               ...(g.phone ? { phone: g.phone } : {}),
               roles: ["parent"],
               permissions: [],
-            }),
-          );
+            });
+          });
           report.studentsAdded += studentIds.length;
-          report.guardiansAdded += guardianIds.length;
           db.families.push({
             id: `family-${batch}-${report.familiesAdded}`,
             schoolId: db.school.id,

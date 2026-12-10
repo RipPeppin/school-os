@@ -309,6 +309,14 @@ export const AuditEntry = z.discriminatedUnion("action", [
   AuditBase.extend({ action: z.literal("host.accessed"), reason: z.string() }),
   /** Principal or Office opened a thread they are not in; the subject is the thread. */
   AuditBase.extend({ action: z.literal("thread.opened"), reason: z.string() }),
+  /** A students-and-families import; the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("people.imported"),
+    studentsAdded: z.number().int(),
+    guardiansAdded: z.number().int(),
+    guardiansReused: z.number().int(),
+    familiesAdded: z.number().int(),
+  }),
 ]);
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.

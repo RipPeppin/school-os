@@ -4,7 +4,7 @@ import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { IMPORT_COLUMNS, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("import on PostgreSQL", () => {
@@ -122,5 +122,65 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("import on PostgreSQL", ()
     const again = await office.imports.preview({ csv });
     expect(again.uncertain.some((u) => u.kind === "possibleDuplicate")).toBe(true);
     expect(await code(office.imports.commit({ csv, decisions: {} }))).toBe("BAD_REQUEST");
+  });
+
+  it("reuses a guardian already in school-os, lists a child once, and audits the import", async () => {
+    const t = index.schoolSchema;
+    const [teacher] = await schoolDb.select().from(t.person).where(eq(t.person.id, DEMO.teacher));
+    // The teacher is also a parent; the child appears once per guardian, as office files often do,
+    // and the two guardians share a home phone, so the rows are one family.
+    const surname = teacher!.familyName;
+    const file = [
+      IMPORT_COLUMNS.join(","),
+      `Zaid,${surname},4,${teacher!.givenName},${surname},${teacher!.email!.toUpperCase()},813-555-0177`,
+      `Zaid,${surname},4,Omar,${surname},omar.rahman@example.org,813-555-0177`,
+    ].join("\n");
+    const office = await as(DEMO.office);
+    const preview = await office.imports.preview({ csv: file });
+    expect(preview.families).toHaveLength(1);
+    const decisions = Object.fromEntries(preview.uncertain.map((u) => [u.id, "separate" as const]));
+    const report = await office.imports.commit({ csv: file, decisions });
+    expect(report).toMatchObject({ studentsAdded: 1, guardiansAdded: 1, familiesAdded: 1 });
+
+    const sameEmail = await schoolDb
+      .select()
+      .from(t.person)
+      .where(eq(t.person.email, teacher!.email!));
+    expect(sameEmail).toHaveLength(1);
+    expect(sameEmail[0]!.roles).toEqual([...teacher!.roles, "parent"]);
+    const links = await schoolDb
+      .select()
+      .from(t.guardianship)
+      .where(eq(t.guardianship.guardianId, DEMO.teacher));
+    expect(links).toHaveLength(1);
+    const [entry] = await schoolDb
+      .select()
+      .from(t.auditEntry)
+      .where(eq(t.auditEntry.action, "people.imported"))
+      .orderBy(desc(t.auditEntry.at))
+      .limit(1);
+    expect(entry).toMatchObject({ actorId: DEMO.office });
+    expect(entry!.details).toMatchObject({
+      studentsAdded: 1,
+      guardiansAdded: 1,
+      guardiansReused: 1,
+    });
+  });
+
+  it("adds people once when the same import is sent twice at the same moment", async () => {
+    const t = index.schoolSchema;
+    const file = [
+      IMPORT_COLUMNS.join(","),
+      "Zephyrine,Quillfeather,2,Lina,Quillfeather,lina.q@example.org,",
+    ].join("\n");
+    const office = await as(DEMO.office);
+    const results = await Promise.all([
+      code(office.imports.commit({ csv: file, decisions: {} })),
+      code(office.imports.commit({ csv: file, decisions: {} })),
+    ]);
+    expect(results.toSorted((a, b) => a.localeCompare(b))).toEqual(["BAD_REQUEST", "ok"]);
+    expect(
+      await schoolDb.select().from(t.person).where(eq(t.person.email, "lina.q@example.org")),
+    ).toHaveLength(1);
   });
 });

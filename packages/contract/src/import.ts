@@ -1,4 +1,4 @@
-import { hasRole, type Person } from "./schemas.ts";
+import { hasRole, type Person, type PersonId } from "./schemas.ts";
 
 // The CSV import rules (issue 22), shared by the server and the fake server.
 
@@ -312,7 +312,10 @@ export type ImportPlan = {
     name: string;
     students: ImportRow["student"][];
     /** One per person: rows repeating a guardian's name with the same email or phone are one guardian. */
-    guardians: ImportRow["guardian"][];
+    guardians: (ImportRow["guardian"] & {
+      /** Someone already in school-os (a parent of an older child, a teacher who is a parent): reuse them. */
+      existingId?: PersonId | undefined;
+    })[];
   }[];
   rowsSkipped: number[];
 };
@@ -322,7 +325,19 @@ export function planImport(
   rows: ImportRow[],
   families: ProposedFamily[],
   skipLines: Set<number>,
+  existing: Person[] = [],
 ): ImportPlan {
+  const lower = (v: string) => v.trim().toLowerCase();
+  // An email is one person (it is how they sign in); a phone only with the same full name, since families share phones.
+  const existingFor = (g: ImportRow["guardian"]) =>
+    existing.find(
+      (p) =>
+        (g.email && normalizeEmail(p.email) === g.email) ||
+        (g.phone &&
+          normalizePhone(p.phone) === g.phone &&
+          lower(p.givenName) === lower(g.givenName) &&
+          lower(p.familyName) === lower(g.familyName)),
+    )?.id;
   const planned: ImportPlan["families"] = [];
   for (const fam of families) {
     const famRows = rows.filter((r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line));
@@ -339,10 +354,25 @@ export function planImport(
         );
         return g.givenName && !same;
       })
-      .map((r) => r.guardian);
+      .map((r) => ({ ...r.guardian, existingId: existingFor(r.guardian) }))
+      .filter(
+        (g, i, all) => !g.existingId || all.findIndex((o) => o.existingId === g.existingId) === i,
+      );
+    // A child listed once per guardian is one child.
+    const students = famRows
+      .map((r) => r.student)
+      .filter(
+        (st, i, all) =>
+          all.findIndex(
+            (o) =>
+              lower(o.givenName) === lower(st.givenName) &&
+              lower(o.familyName) === lower(st.familyName) &&
+              o.gradeLevel === st.gradeLevel,
+          ) === i,
+      );
     planned.push({
       name: `${got(famRows[0]).guardian.familyName || got(famRows[0]).student.familyName} family`,
-      students: famRows.map((r) => r.student),
+      students,
       guardians,
     });
   }
@@ -361,5 +391,5 @@ export function importPlanFor(
   // applyDecisions needs every decision; with any missing, there is nothing to add yet.
   if (undecided) return { families: [], rowsSkipped: [], undecided };
   const { families, skipLines } = applyDecisions(proposal.families, proposal.uncertain, decisions);
-  return { ...planImport(rows, families, skipLines), undecided };
+  return { ...planImport(rows, families, skipLines, existing), undecided };
 }
