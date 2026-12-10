@@ -14,6 +14,7 @@ import {
   type QuizQuestion,
   quizPoints,
   quizStats,
+  dueAtFor,
   shownQuestions,
 } from "@school-os/contract";
 import { type FakeContext, type Helpers } from "./helpers.ts";
@@ -104,7 +105,8 @@ export function quizzesHandlers(h: Helpers) {
       return;
     }
     result.score = Math.max(...scores);
-    const dueAt = (quiz && quizFor(quiz, studentId).dueAt) ?? lineItem.dueAt;
+    const dueAt = (quiz && quizFor(quiz, studentId).dueAt) ??
+      dueAtFor(lineItem, studentId, db.dueDates);
     result.status = last.submittedAt > dueAt ? "late" : "graded";
     result.gradedAt = stamp();
   };

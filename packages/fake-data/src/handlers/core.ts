@@ -15,6 +15,7 @@ export function coreHandlers(h: Helpers) {
     assertCanSeeStudent,
     coversSection,
     onRegister,
+    classesToday,
     sectionFor,
   } = h;
   /** Students with a custody limit on any guardianship: staff ask the office. */
@@ -79,7 +80,7 @@ export function coreHandlers(h: Helpers) {
         (s) =>
           teachesSection(s, viewing.id) ||
           coversSection(s, viewing.id) ||
-          s.studentIds.includes(viewing.id),
+          classesToday(viewing.id).includes(s.id),
       );
     }),
     roster: os.core.roster.handler(({ context, input }) =>

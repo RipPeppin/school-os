@@ -1,11 +1,17 @@
 import { implement, ORPCError } from "@orpc/server";
 import {
   type Assignment,
-  type Audience,
+  dueAtFor,
+  canSeeStudent,
   contract,
   hasRole,
+  inForce,
   isOffice,
+  isOwnChild,
   isPrincipal,
+  reachOf,
+  type ViewerFacts,
+  workView,
   type LineItem,
   type Person as NewPerson,
   PersonId,
@@ -126,60 +132,50 @@ export function createHelpers(db: Dataset) {
   const personById = (id: string) => db.people.find((p) => p.id === id)!;
   const teachesSection = (section: Section, personId: PersonId) =>
     section.teacherIds.includes(personId);
-  /**
-   * Can this viewer see this student's classes and attendance, or with "grades" their grades and
-   * work? Billing can't (#26); a guardian without seesGrades can't read grades.
-   */
-  const assertCanSeeStudent = (context: FakeContext, studentId: PersonId, what?: "grades") => {
-    const viewing = viewer(context);
-    const ok =
-      (hasRole(viewing, "student") && viewing.id === studentId) ||
-      (hasRole(viewing, "parent") &&
-        guardianshipsOf(viewing.id).some(
-          (g) => g.studentId === studentId && (what !== "grades" || g.seesGrades),
-        )) ||
-      (hasRole(viewing, "teacher") &&
-        db.sections.some(
-          (s) => teachesSection(s, viewing.id) && s.studentIds.includes(studentId),
-        )) ||
-      isOffice(viewing);
-    if (!ok) throw new ORPCError("FORBIDDEN");
-    return viewing;
-  };
-  /**
-   * How the viewer sees a student's grades and work (docs/privacy.md): the student and their
-   * guardians with seesGrades see every class, posted scores only, even a guardian who also teaches
-   * (issue 119); Principal and Office every class with held scores; a teacher only the classes they
-   * teach (issue 121: cover teachers see no work).
-   */
-  const studentWork = (context: FakeContext, studentId: PersonId) => {
-    const viewing = viewer(context);
-    const own = db.sections.filter((s) => s.studentIds.includes(studentId));
-    const guardian = hasRole(viewing, "parent")
-      ? guardianshipsOf(viewing.id).find((g) => g.studentId === studentId)
-      : undefined;
-    if ((hasRole(viewing, "student") && viewing.id === studentId) || guardian?.seesGrades)
-      return { viewing, seesHeld: false, sections: own };
-    if (!guardian && isOffice(viewing)) return { viewing, seesHeld: true, sections: own };
-    const taught =
-      !guardian && hasRole(viewing, "teacher")
-        ? own.filter((s) => teachesSection(s, viewing.id))
-        : [];
-    if (!taught.length) throw new ORPCError("FORBIDDEN");
-    return { viewing, seesHeld: true, sections: taught };
-  };
-  const within = (from: string, to: string | null) => from <= db.today && (!to || db.today <= to);
+  const within = (from: string, to: string | null) => inForce(from, to, db.today);
   /** A substitute covering this class today (issue 121). */
   const coversSection = (section: Section, personId: string) =>
     db.coverGrants.some(
       (g) => g.sectionId === section.id && g.teacherId === personId && within(g.startsOn, g.endsOn),
     );
+  const enrolledToday = (section: Section, studentId: PersonId) => {
+    const e = db.enrolments.find((x) => x.sectionId === section.id && x.studentId === studentId);
+    return section.studentIds.includes(studentId) && (!e || within(e.startsOn, e.endsOn));
+  };
   /** Students enrolled today: the register. Past students stay in `studentIds` for their results. */
   const onRegister = (section: Section) =>
-    section.studentIds.filter((studentId) => {
-      const e = db.enrolments.find((x) => x.sectionId === section.id && x.studentId === studentId);
-      return !e || within(e.startsOn, e.endsOn);
-    });
+    section.studentIds.filter((studentId) => enrolledToday(section, studentId));
+  /** IDs of the classes a student is enrolled in today. */
+  const classesToday = (studentId: PersonId) =>
+    db.sections.filter((s) => enrolledToday(s, studentId)).map((s) => s.id);
+  /** The viewer's facts for the access policy the server shares (issue 150). */
+  const factsOf = (person: NewPerson): ViewerFacts => ({
+    person,
+    today: db.today,
+    teaches: new Set(db.sections.filter((s) => teachesSection(s, person.id)).map((s) => s.id)),
+    covers: new Set(db.sections.filter((s) => coversSection(s, person.id)).map((s) => s.id)),
+    children: guardianshipsOf(person.id),
+  });
+  /** Can this viewer see this student's classes and attendance? Billing can't (#26). */
+  const assertCanSeeStudent = (context: FakeContext, studentId: PersonId) => {
+    const viewing = viewer(context);
+    if (!canSeeStudent(factsOf(viewing), studentId, classesToday(studentId)))
+      throw new ORPCError("FORBIDDEN");
+    return viewing;
+  };
+  /** How the viewer sees a student's grades and work (see workView in the contract). */
+  const studentWork = (context: FakeContext, studentId: PersonId) => {
+    const viewing = viewer(context);
+    const own = db.sections.filter((s) => s.studentIds.includes(studentId));
+    const view = workView(
+      factsOf(viewing),
+      studentId,
+      own.map((s) => s.id),
+    );
+    if (!view) throw new ORPCError("FORBIDDEN");
+    const sections = own.filter((s) => view.sectionIds.includes(s.id));
+    return { viewing, seesHeld: view.seesHeld, sections };
+  };
   /**
    * A class the viewer teaches, or any class for the principal; the office may read but not grade (#26).
    * A cover teacher reaches only the roster and register, and only during the cover (issue 121).
@@ -200,9 +196,8 @@ export function createHelpers(db: Dataset) {
     return section;
   };
   /** Staff who are also parents never use staff powers on their own child's record (docs/privacy.md, issue 119). */
-  const assertNotOwnChild = (context: FakeContext, studentId: string) => {
-    if (childrenOf(viewer(context).id).some((c) => c.id === studentId))
-      throw new ORPCError("FORBIDDEN");
+  const assertNotOwnChild = (context: FakeContext, studentId: PersonId) => {
+    if (isOwnChild(factsOf(viewer(context)), studentId)) throw new ORPCError("FORBIDDEN");
   };
   /** Categories, work and results of one class; only one grading period's work if given. */
   const bookOf = (section: Section, gradingPeriodId?: string) => {
@@ -244,6 +239,11 @@ export function createHelpers(db: Dataset) {
     lineItem,
     ...(assignmentMeta.get(lineItem.id) ?? { attachments: [], submission: "online", posted: true }),
   });
+  /** The work as one student sees it: due on their own date (issue 197). */
+  const seenBy = (lineItem: LineItem, studentId: string): LineItem => ({
+    ...lineItem,
+    dueAt: dueAtFor(lineItem, studentId, db.dueDates),
+  });
   const lineItemFor = (id: string) => {
     const item = db.lineItems.find((li) => li.id === id);
     if (!item) throw new ORPCError("NOT_FOUND");
@@ -279,22 +279,12 @@ export function createHelpers(db: Dataset) {
         : hasRole(viewing, "student")
           ? [viewing]
           : [];
-    const sectionIds = new Set(
-      db.sections
-        .filter(
-          (s) =>
-            teachesSection(s, viewing.id) || students.some((st) => s.studentIds.includes(st.id)),
-        )
-        .map((s) => s.id),
+    return reachOf(
+      factsOf(viewing),
+      students,
+      students.flatMap((st) => classesToday(st.id)),
+      Boolean(studentId),
     );
-    // Admins see everything school-wide, unless they ask about one student.
-    return { students, sectionIds, everything: hasRole(viewing, "admin") && !studentId };
-  };
-  const audienceIncludes = (audience: Audience, students: NewPerson[], sectionIds: Set<string>) => {
-    if (audience.scope === "school") return true;
-    if (audience.scope === "grade")
-      return students.some((s) => s.gradeLevel === audience.gradeLevel);
-    return sectionIds.has(audience.sectionId);
   };
 
   return {
@@ -313,6 +303,7 @@ export function createHelpers(db: Dataset) {
     within,
     coversSection,
     onRegister,
+    classesToday,
     sectionFor,
     assertNotOwnChild,
     bookOf,
@@ -320,11 +311,11 @@ export function createHelpers(db: Dataset) {
     submissions,
     periodForDue,
     assignmentOf,
+    seenBy,
     lineItemFor,
     resultOf,
     resultFor,
     reach,
-    audienceIncludes,
   };
 }
 

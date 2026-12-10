@@ -2,6 +2,7 @@ import * as z from "zod";
 import {
   Assignment,
   AssignmentDraft,
+  DueDateInput,
   GradeInput,
   QueueEntry,
   Submission,
@@ -107,6 +108,16 @@ export const assignmentsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(GradeInput)
     .output(Result),
+  setDueDate: api
+    .route({
+      method: "PUT",
+      path: "/assignments/{assignmentId}/due-dates/{studentId}",
+      summary:
+        "Give one student a different due date, or null for the class's; the class's teachers",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(DueDateInput)
+    .output(z.object({ dueAt: z.string().describe("ISO 8601 date and time") })),
   setPosted: api
     .route({
       method: "PUT",
