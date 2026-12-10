@@ -9,6 +9,7 @@ import {
   ArrowLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CopyIcon,
   ListChecksIcon,
   TableIcon,
   PencilIcon,
@@ -40,6 +41,8 @@ import { RubricGrading } from "@school-os/module-rubrics";
 import {
   useAssignments,
   useFiles,
+  useMe,
+  useSections,
   useGrade,
   useGradingQueue,
   useScreenAvailable,
@@ -47,6 +50,7 @@ import {
   useSetPosted,
 } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
+import { CopyAssignment } from "./copy-assignment.tsx";
 
 const marks = ["late", "missing", "excused"] as const;
 const isGraded = (e: QueueEntry) =>
@@ -71,6 +75,12 @@ export function GradePage({
   const rubricsOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/rubric");
   const [index, setIndex] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const me = useMe();
+  // Copies go only to the teacher's own other classes.
+  const otherClasses = (useSections().data ?? []).filter(
+    (s) => s.id !== sectionId && s.teacherIds.includes(me.person.id),
+  );
 
   const entries = queue.data?.entries ?? [];
   const move = (by: number) =>
@@ -146,6 +156,15 @@ export function GradePage({
               {t("work.edit")}
             </Button>
           )}
+          {/* Quizzes and discussions carry questions and replies a copy can't take along. */}
+          {otherClasses.length > 0 &&
+            assignment.submission !== "quiz" &&
+            assignment.submission !== "discussion" && (
+              <Button variant="outline" onClick={() => setCopying(true)}>
+                <CopyIcon data-icon="inline-start" />
+                {t("work.copy")}
+              </Button>
+            )}
           <Button
             variant={assignment.posted ? "outline" : "default"}
             disabled={setPosted.isPending}
@@ -167,6 +186,14 @@ export function GradePage({
           editing={assignment}
           open
           onOpenChange={setEditing}
+        />
+      )}
+      {copying && (
+        <CopyAssignment
+          assignmentId={assignmentId}
+          classes={otherClasses}
+          open
+          onOpenChange={setCopying}
         />
       )}
 

@@ -101,6 +101,12 @@ export function useSetDueDate() {
   return useMutation(api.assignments.setDueDate.mutationOptions({ onSuccess: useRefreshWork() }));
 }
 
+/** Copy an assignment into another class the teacher teaches (issue 198). */
+export function useCopyAssignment() {
+  const api = useApi();
+  return useMutation(api.assignments.copy.mutationOptions({ onSuccess: useRefreshWork() }));
+}
+
 /** Upload to and link to the school's file storage. */
 export { useFiles } from "@school-os/contract/react";
 

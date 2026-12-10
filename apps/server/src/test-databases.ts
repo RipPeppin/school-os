@@ -55,7 +55,8 @@ export function serverAs(
   app: () => { fetch: (request: Request) => Response | Promise<Response> },
   host = "localhost",
 ) {
-  const cookies = new Map<string, string>();
+  // Promises, so parallel first calls share one sign-in instead of racing several sessions.
+  const cookies = new Map<string, Promise<string>>();
   const signIn = async (personId: string) => {
     const res = await app().fetch(
       new Request(`http://${host}/auth/dev/sign-in`, {
@@ -67,10 +68,10 @@ export function serverAs(
     return { status: res.status, cookie: cookieOf(res) };
   };
   /** The person's session cookie, signing them in on first use. */
-  const cookie = async (personId: string) => {
+  const cookie = (personId: string) => {
     let value = cookies.get(personId);
     if (value === undefined) {
-      value = (await signIn(personId)).cookie;
+      value = signIn(personId).then((r) => r.cookie);
       cookies.set(personId, value);
     }
     return value;

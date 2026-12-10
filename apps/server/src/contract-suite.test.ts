@@ -1,0 +1,198 @@
+// One contract suite, run against both adapters (ADR 0002, issue 151): the fake school in-process
+// and the server on PostgreSQL over HTTP. Each case is a core rule both must keep; a case that
+// passes on one side only is a gap in the shared access policy (packages/contract/src/access.ts).
+// The server row needs PostgreSQL and skips without it, as describePostgres does.
+import { ORPCError } from "@orpc/client";
+import { createRouterClient } from "@orpc/server";
+import { type ApiClient, hasRole, type PersonId, type SectionId } from "@school-os/contract";
+import { createFakeRouter, DEMO, generateDataset } from "@school-os/fake-data";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+
+type As = (viewerId?: string) => ApiClient;
+type Target = {
+  as: As;
+  /** Ends a student's enrolment in a class on `endsOn`, as the office's records would. */
+  endEnrolment: (sectionId: SectionId, studentId: PersonId, endsOn: string) => Promise<void>;
+  stop: () => Promise<void>;
+};
+
+async function fake(): Promise<Target> {
+  const db = generateDataset();
+  const router = createFakeRouter(db);
+  return {
+    as: (viewerId) => createRouterClient(router, { context: () => ({ viewerId: viewerId ?? "" }) }),
+    endEnrolment: async (sectionId, studentId, endsOn) => {
+      const e = db.enrolments.find((x) => x.sectionId === sectionId && x.studentId === studentId);
+      if (!e) throw new Error(`no enrolment ${sectionId} ${studentId}`);
+      e.endsOn = endsOn;
+    },
+    stop: async () => {},
+  };
+}
+
+async function server(): Promise<Target> {
+  // Its own control and school databases per run, so other files' schools don't race it.
+  const dbs = suiteDatabases("contract");
+  process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+  // The fake school's fixed day, so "today" matches the fake's.
+  (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
+  const { app } = await import("./app.ts");
+  const index = await import("./db/index.ts");
+  const { seed } = await import("./db/seed.ts");
+  await seed({ hostname: "localhost", databaseUrl: dbs.url("school") });
+  const as = serverAs(() => app);
+  return {
+    as: (viewerId) => as(viewerId),
+    endEnrolment: async (sectionId, studentId, endsOn) => {
+      const t = index.schoolSchema;
+      await index
+        .schoolDb(dbs.url("school"))
+        .update(t.sectionMember)
+        .set({ endsOn })
+        .where(
+          and(eq(t.sectionMember.sectionId, sectionId), eq(t.sectionMember.personId, studentId)),
+        );
+    },
+    stop: async () => {
+      await index.closeAll();
+      await dbs.drop();
+    },
+  };
+}
+
+const targets: [string, () => Promise<Target>][] = [["fake", fake]];
+if (process.env["CONTROL_DATABASE_URL"]) targets.push(["server", server]);
+
+const code = (p: Promise<unknown>) =>
+  p.then(
+    () => "ok",
+    (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+  );
+
+describe.each(targets)("core contract and refusals (%s)", (_, start) => {
+  let target: Target;
+  beforeAll(async () => {
+    target = await start();
+  }, 120_000);
+  afterAll(() => target?.stop(), 60_000);
+  const as: As = (viewerId) => target.as(viewerId);
+  const sectionsOf = () => as(DEMO.principal).core.sections({});
+  const today = async () => (await as(DEMO.office).core.me()).today;
+  const day = (from: string, n: number) => {
+    const d = new Date(`${from}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const cover = (sectionId: SectionId, startsOn: string, endsOn = startsOn) => ({
+    sectionId,
+    teacherId: DEMO.homeroomTeacher,
+    startsOn,
+    endsOn,
+  });
+
+  it("gives a parent their children and a student themself", async () => {
+    const parent = await as(DEMO.parent).core.me();
+    expect(parent.students.map((s) => s.id).toSorted()).toEqual(
+      [DEMO.student612, DEMO.studentHigh, DEMO.studentK5].toSorted(),
+    );
+    const student = await as(DEMO.student612).core.me();
+    expect(student.students.map((s) => s.id)).toEqual([DEMO.student612]);
+    const teacherParent = await as(DEMO.teacherParent).core.me();
+    expect(teacherParent.person.roles).toEqual(["teacher", "parent"]);
+  });
+
+  it("refuses no session and an unknown viewer", async () => {
+    expect(await code(as().core.me())).toBe("UNAUTHORIZED");
+    expect(await code(as("nobody").core.me())).toBe("UNAUTHORIZED");
+  });
+
+  it("refuses rosters and students' classes outside the viewer's reach", async () => {
+    const sections = await sectionsOf();
+    const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
+    expect(await code(as(DEMO.teacher).core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).core.roster({ sectionId: "no-such-class" }))).toBe(
+      "NOT_FOUND",
+    );
+    // Students, parents and billing read no rosters.
+    for (const who of [DEMO.student612, DEMO.parent, DEMO.billing])
+      expect([who, await code(as(who).core.roster({ sectionId: notTaught.id }))]).toEqual([
+        who,
+        "FORBIDDEN",
+      ]);
+    const children = (await as(DEMO.parent).core.me()).students.map((s) => s.id);
+    const stranger = notTaught.studentIds.find((id) => !children.includes(id))!;
+    expect(await code(as(DEMO.parent).core.sections({ studentId: stranger }))).toBe("FORBIDDEN");
+    const other = notTaught.studentIds.find((id) => id !== DEMO.student612)!;
+    expect(await code(as(DEMO.student612).core.sections({ studentId: other }))).toBe("FORBIDDEN");
+    // Billing sees no class lists or students' classes.
+    expect(await as(DEMO.billing).core.sections({})).toEqual([]);
+    expect(await code(as(DEMO.billing).core.sections({ studentId: stranger }))).toBe("FORBIDDEN");
+  });
+
+  it("lists teachers for cover to the office and Principal only", async () => {
+    const teachers = await as(DEMO.office).core.teachers();
+    expect(teachers.map((p) => p.id)).toContain(DEMO.homeroomTeacher);
+    expect(teachers.every((p) => hasRole(p, "teacher"))).toBe(true);
+    for (const who of [DEMO.teacher, DEMO.billing, DEMO.parent])
+      expect([who, await code(as(who).core.teachers())]).toEqual([who, "FORBIDDEN"]);
+  });
+
+  it("grants cover: office only, and the substitute then sees the roster", async () => {
+    const sections = await sectionsOf();
+    const other = sections.find((s) => !s.teacherIds.includes(DEMO.homeroomTeacher))!;
+    const grant = cover(other.id, await today());
+    for (const who of [DEMO.teacher, DEMO.billing, DEMO.parent, DEMO.teacherParent])
+      expect([who, await code(as(who).core.grantCover(grant))]).toEqual([who, "FORBIDDEN"]);
+    expect(await code(as(DEMO.homeroomTeacher).core.roster(grant))).toBe("FORBIDDEN");
+    await as(DEMO.office).core.grantCover(grant);
+    expect(await as(DEMO.homeroomTeacher).core.roster(grant)).not.toHaveLength(0);
+  });
+
+  it("a substitute loses the roster when the cover ends, and has none before it starts", async () => {
+    const now = await today();
+    const free = (await sectionsOf()).filter((s) => !s.teacherIds.includes(DEMO.homeroomTeacher));
+    // The last two, so the cover granted today in the case above doesn't overlap.
+    const [expired, future] = free.slice(-2);
+    await as(DEMO.office).core.grantCover(cover(expired!.id, day(now, -3), day(now, -1)));
+    await as(DEMO.office).core.grantCover(cover(future!.id, day(now, 1), day(now, 3)));
+    const sub = as(DEMO.homeroomTeacher);
+    expect(await code(sub.core.roster({ sectionId: expired!.id }))).toBe("FORBIDDEN");
+    expect(await code(sub.core.roster({ sectionId: future!.id }))).toBe("FORBIDDEN");
+    const own = (await sub.core.sections({})).map((s) => s.id);
+    expect(own).not.toContain(expired!.id);
+    expect(own).not.toContain(future!.id);
+  });
+
+  it("a teacher stops seeing a student once their enrolment ends", async () => {
+    const teacher = as(DEMO.teacher);
+    const mine = await teacher.core.sections({});
+    const counts = new Map<string, number>();
+    for (const s of mine) for (const id of s.studentIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const section = mine.find((s) => s.studentIds.some((id) => counts.get(id) === 1))!;
+    const studentId = section.studentIds.find((id) => counts.get(id) === 1)!;
+    expect(await code(teacher.core.sections({ studentId }))).toBe("ok");
+    await target.endEnrolment(section.id, studentId, day(await today(), -1));
+    expect(await code(teacher.core.sections({ studentId }))).toBe("FORBIDDEN");
+  });
+
+  it("a teacher-parent gets no staff powers over their child's other classes", async () => {
+    const teacherParent = as(DEMO.teacherParent);
+    const children = (await teacherParent.core.me()).students.map((s) => s.id);
+    expect(children.length).toBeGreaterThan(0);
+    const sections = await sectionsOf();
+    const childsOther = sections.find(
+      (s) =>
+        s.studentIds.some((id) => children.includes(id)) &&
+        !s.teacherIds.includes(DEMO.teacherParent),
+    )!;
+    expect(await code(teacherParent.core.roster({ sectionId: childsOther.id }))).toBe("FORBIDDEN");
+    const notTaught = sections.find(
+      (s) =>
+        !s.teacherIds.includes(DEMO.teacherParent) &&
+        !s.studentIds.some((id) => children.includes(id)),
+    )!;
+    expect(await code(teacherParent.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+  });
+});

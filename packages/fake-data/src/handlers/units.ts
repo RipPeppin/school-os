@@ -3,6 +3,7 @@ import {
   dueAtFor,
   inQuizOrder,
   isPrincipal,
+  isScheduled,
   markQuiz,
   practiceLayout,
   quizPoints,
@@ -33,7 +34,8 @@ export function unitsHandlers(h: Helpers) {
   const showUnitItem = (item: UnitItem, staff: boolean, studentId?: string): ShownUnitItem[] => {
     if (item.kind === "assignment") {
       const work = db.lineItems.find((li) => li.id === item.assignmentId);
-      if (!work) return [];
+      // Work scheduled for a later day is staff-only until then (issue 198).
+      if (!work || (!staff && isScheduled(work, db.today))) return [];
       // A student reads their own due date (issue 197).
       const dueAt = studentId ? dueAtFor(work, studentId, db.dueDates) : work.dueAt;
       return [{ ...item, title: work.title, dueAt }];
