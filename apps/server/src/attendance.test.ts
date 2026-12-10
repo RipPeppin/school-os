@@ -118,9 +118,17 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
       studentId: s.id,
       status: s.id === student.id ? ("absent" as const) : ("present" as const),
     }));
-    expect(await teacher.attendance.take({ sectionId: section.id, entries })).toEqual({
-      saved: roster.length,
-    });
+    // Two saves at once (a double click) both succeed: the first sets the daily register.
+    expect(
+      await Promise.all([
+        teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
+        teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
+      ]),
+    ).toEqual([{ saved: roster.length }, { saved: roster.length }]);
+    // A register queued offline on an earlier day is refused, not saved under today.
+    expect(
+      await code(teacher.attendance.take({ sectionId: section.id, entries, date: "2026-12-01" })),
+    ).toBe("BAD_REQUEST");
 
     const after = await teacher.attendance.sectionToday({ sectionId: section.id });
     expect(after.taken).toBe(true);

@@ -133,6 +133,13 @@ describe("classes and grades content", () => {
     await expect(
       as(DEMO.parent).attendance.take({ sectionId: section.id, entries }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // A register queued offline yesterday and sent today is refused, not saved under today.
+    await expect(
+      teacher.attendance.take({ sectionId: section.id, entries, date: "2026-12-08" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      await teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
+    ).toEqual({ saved: entries.length });
   });
 
   it("gives a class's announcements to its teacher", async () => {

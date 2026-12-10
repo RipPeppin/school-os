@@ -114,6 +114,10 @@ export const attendance = {
     const viewing = await viewer(context);
     const section = await sectionOr404(db, input.sectionId);
     const today = await schoolToday(db);
+    if (input.date && input.date !== today)
+      throw new ORPCError("BAD_REQUEST", {
+        message: `This register is for ${input.date}. Ask the office to correct that day.`,
+      });
     await can.readRoster(db, viewing, section.id, today);
     const onRegister = new Set((await studentsOn(db, section.id, today)).map((s) => s.id));
     for (const e of input.entries) {
@@ -143,12 +147,16 @@ export const attendance = {
         // The first class to mark a student sets the daily register; the office's word stands.
         const daily = before.find((r) => r.sectionId === null && r.studentId === e.studentId);
         if (!daily)
-          await tx.insert(m).values({
-            ...mark,
-            id: markId(e.studentId, null, today),
-            sectionId: null,
-            fromSectionId: section.id,
-          });
+          await tx
+            .insert(m)
+            .values({
+              ...mark,
+              id: markId(e.studentId, null, today),
+              sectionId: null,
+              fromSectionId: section.id,
+            })
+            // Two saves at once both find no daily row; the first one sets it.
+            .onConflictDoNothing();
         else if (daily.fromSectionId === section.id)
           await tx.update(m).set({ status: e.status }).where(eq(m.id, daily.id));
       }

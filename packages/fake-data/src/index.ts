@@ -922,6 +922,10 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         };
       }),
       take: os.attendance.take.handler(({ context, input }) => {
+        if (input.date && input.date !== db.today)
+          throw new ORPCError("BAD_REQUEST", {
+            message: `This register is for ${input.date}. Ask the office to correct that day.`,
+          });
         const section = sectionFor(context, input.sectionId, "register");
         const register = onRegister(section);
         for (const entry of input.entries) {
