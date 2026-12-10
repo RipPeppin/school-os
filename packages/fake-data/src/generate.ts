@@ -21,6 +21,7 @@ import {
   type School,
   type Section,
   type Quiz,
+  type RichText,
   type Rubric,
   type Thread,
   type Unit,
@@ -33,13 +34,14 @@ import {
 import { buildAnnouncements } from "./data/announcements.ts";
 import { SCHOOL_ID, TODAY, DEMO, Q2, addDays, schoolDays, at, school } from "./data/base.ts";
 import { buildEvents } from "./data/calendar.ts";
+import { buildConferenceSlots, type ConferenceSlotRecord } from "./data/conferences.ts";
 import { buildDiscussions } from "./data/discussions.ts";
 import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
-import { buildUnits } from "./data/units.ts";
+import { buildSyllabi, buildUnits } from "./data/units.ts";
 import { boys, familyNames, fathers, girls, mothers } from "./names.ts";
 import { createRandom } from "./random.ts";
 
@@ -709,11 +711,14 @@ export function generateDataset(seed = 20261209): Dataset {
     discussions,
     discussionReplies,
     units: buildUnits(sections, lineItems),
+    syllabi: buildSyllabi(sections),
     quizzes: [quiz.quiz],
     rubrics: buildRubrics(sections),
     events,
+    conferenceSlots: buildConferenceSlots(),
     projects: staffProjects,
     auditLog: [],
+    finalGrades: [],
     feedback: [],
     alerts: [],
     webhookEndpoints: [],
@@ -743,14 +748,19 @@ export type Dataset = {
   discussionReplies: DiscussionReply[];
   /** Each class's units, in order within the class (issue 193). */
   units: Unit[];
+  /** Each class's syllabus, once its teacher writes one (issue 202). */
+  syllabi: { sectionId: string; body: RichText }[];
   /** Quiz questions, by assignment. Those assignments are handed in as "quiz" (issue 194). */
   quizzes: Quiz[];
   /** Rubrics, by assignment (issue 195). */
   rubrics: Rubric[];
   events: CalendarEvent[];
+  conferenceSlots: ConferenceSlotRecord[];
   projects: Project[];
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
+  /** A teacher's final grade for one student, class and grading period (issue 203). */
+  finalGrades: { sectionId: string; studentId: string; gradingPeriodId: string; percent: number }[];
   feedback: Feedback[];
   alerts: Alert[];
   webhookEndpoints: WebhookEndpoint[];

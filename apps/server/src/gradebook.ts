@@ -78,7 +78,7 @@ export async function grade(
   },
 ) {
   const now = await schoolNow(db);
-  return db.transaction(async (tx) => {
+  return audit.change(db, async (tx) => {
     await lockCell(tx, w.lineItemId, w.studentId);
     const [prev] = await tx
       .select()
@@ -106,19 +106,23 @@ export async function grade(
     };
     const statusChanged = old.status !== values.status;
     const commentChanged = old.comment !== values.comment;
-    if (old.score !== values.score || statusChanged || commentChanged)
-      await audit.record(tx, {
-        schoolId: w.schoolId,
-        actorId: w.actorId,
-        action: "grade.changed",
-        subjectId: w.studentId,
-        assignmentId: w.lineItemId,
-        before: old.score,
-        after: values.score,
-        ...(statusChanged && { status: { before: old.status, after: values.status } }),
-        ...(commentChanged && { comment: { before: old.comment, after: values.comment } }),
-      });
-    return toResult(mustExist(r));
+    const changed = old.score !== values.score || statusChanged || commentChanged;
+    return {
+      result: toResult(mustExist(r)),
+      audit: changed
+        ? {
+            schoolId: w.schoolId,
+            actorId: w.actorId,
+            action: "grade.changed",
+            subjectId: w.studentId,
+            assignmentId: w.lineItemId,
+            before: old.score,
+            after: values.score,
+            ...(statusChanged && { status: { before: old.status, after: values.status } }),
+            ...(commentChanged && { comment: { before: old.comment, after: values.comment } }),
+          }
+        : null,
+    };
   });
 }
 
@@ -280,6 +284,26 @@ async function bookOf(
   };
 }
 
+/** Teachers' final grades for one grading period, keyed `sectionId:studentId` (issue 203). */
+async function finalGradesOf(
+  db: SchoolDb,
+  sectionIds: SectionId[],
+  periodId: string,
+  studentId?: PersonId,
+) {
+  const rows = await db
+    .select()
+    .from(t.finalGrade)
+    .where(
+      and(
+        inArray(t.finalGrade.sectionId, sectionIds),
+        eq(t.finalGrade.gradingPeriodId, periodId),
+        studentId ? eq(t.finalGrade.studentId, studentId) : undefined,
+      ),
+    );
+  return new Map(rows.map((r) => [`${r.sectionId}:${r.studentId}`, r.percent]));
+}
+
 type Book = Awaited<ReturnType<typeof bookOf>>;
 const forSection = (book: Book, sectionId: string) => {
   const lineItems = book.lineItems.filter((li) => li.sectionId === sectionId);
@@ -316,12 +340,11 @@ export const gradebook = {
     if (!view.sectionIds.length) return [];
     const sections = await sectionsWhere(db, view.sectionIds);
     const { scale, periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
-    const book = await bookOf(
-      db,
-      sections.map((s) => s.id),
-      periodId,
-      input.studentId,
-    );
+    const sectionIds = sections.map((s) => s.id);
+    const [book, finals] = await Promise.all([
+      bookOf(db, sectionIds, periodId, input.studentId),
+      finalGradesOf(db, sectionIds, periodId, input.studentId),
+    ]);
     const teacherIds = [...new Set(sections.flatMap((s) => s.teacherIds))];
     const teachers = teacherIds.length
       ? await db.select().from(t.person).where(inArray(t.person.id, teacherIds))
@@ -331,7 +354,10 @@ export const gradebook = {
       const { categories, lineItems, results } = forSection(book, section.id);
       // Students and parents see held work only once the teacher posts it; missing work still shows.
       const shown = view.seesHeld ? results : results.filter((r) => book.posted.has(r.lineItemId));
-      const percent = weightedPercent(categories, lineItems, shown);
+      // A teacher's final grade replaces the calculated one, with no sign that it did.
+      const percent =
+        finals.get(`${section.id}:${input.studentId}`) ??
+        weightedPercent(categories, lineItems, shown);
       const recent = shown
         .filter((r) => r.gradedAt)
         .sort(
@@ -359,8 +385,11 @@ export const gradebook = {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
     const { periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
-    const { categories, lineItems, results } = await bookOf(db, [section.id], periodId);
-    const students = await studentsOf(db, section.studentIds);
+    const [{ categories, lineItems, results }, students, finals] = await Promise.all([
+      bookOf(db, [section.id], periodId),
+      studentsOf(db, section.studentIds),
+      finalGradesOf(db, [section.id], periodId),
+    ]);
     const averages = Object.fromEntries(
       students.map((s) => [
         s.id,
@@ -371,7 +400,55 @@ export const gradebook = {
         ),
       ]),
     );
-    return { section, categories, lineItems, students, results, averages };
+    const overrides = Object.fromEntries(
+      students.flatMap((s) => {
+        const percent = finals.get(`${section.id}:${s.id}`);
+        return percent === undefined ? [] : [[s.id, percent]];
+      }),
+    );
+    return { section, categories, lineItems, students, results, averages, overrides };
+  }),
+
+  setFinalGrade: os.gradebook.setFinalGrade.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const { sectionId, studentId, percent } = input;
+    await can.gradeWork(context, sectionId, studentId);
+    if (!(await wasStudentOf(db, sectionId, studentId))) throw new ORPCError("NOT_FOUND");
+    const { periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
+    if (!periodId) throw new ORPCError("NOT_FOUND");
+    const key = and(
+      eq(t.finalGrade.sectionId, sectionId),
+      eq(t.finalGrade.studentId, studentId),
+      eq(t.finalGrade.gradingPeriodId, periodId),
+    );
+    return db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`final:${sectionId}:${studentId}:${periodId}`}))`,
+      );
+      const [prev] = await tx.select().from(t.finalGrade).where(key);
+      const before = prev?.percent ?? null;
+      if (before === percent) return { percent };
+      if (percent === null) await tx.delete(t.finalGrade).where(key);
+      else
+        await tx
+          .insert(t.finalGrade)
+          .values({ schoolId, sectionId, studentId, gradingPeriodId: periodId, percent })
+          .onConflictDoUpdate({
+            target: [t.finalGrade.sectionId, t.finalGrade.studentId, t.finalGrade.gradingPeriodId],
+            set: { percent },
+          });
+      await audit.record(tx, {
+        schoolId,
+        actorId: context.viewer.id,
+        action: "grade.overridden",
+        subjectId: studentId,
+        sectionId,
+        gradingPeriodId: periodId,
+        before,
+        after: percent,
+      });
+      return { percent };
+    });
   }),
 
   setResult: os.gradebook.setResult.handler(async ({ context, input }) => {
@@ -391,7 +468,10 @@ export const gradebook = {
     const { sectionIds } = view;
     if (!sectionIds.length) return [];
     const { periodId } = await scaleAndPeriod(db);
-    const book = await bookOf(db, sectionIds, periodId, input.studentId);
+    const [book, finals] = await Promise.all([
+      bookOf(db, sectionIds, periodId, input.studentId),
+      finalGradesOf(db, sectionIds, periodId, input.studentId),
+    ]);
     return sectionIds.map((sectionId) => {
       const { categories, lineItems, results } = forSection(book, sectionId);
       const own = results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
@@ -409,6 +489,12 @@ export const gradebook = {
         );
         return p === null ? [] : [{ date, percent: p }];
       });
+      // The line ends at the grade the student sees, so it never reveals an override.
+      const final = finals.get(`${sectionId}:${input.studentId}`);
+      if (final !== undefined) {
+        if (points.at(-1)?.date === context.today) points.pop();
+        points.push({ date: context.today, percent: final });
+      }
       return { sectionId, points };
     });
   }),

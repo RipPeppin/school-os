@@ -23,6 +23,11 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
   const quiz: Quiz = {
     assignmentId: lineItem.id,
     attempts: 2,
+    timeLimit: 10,
+    shuffle: true,
+    oneAtATime: false,
+    accessCode: null,
+    accommodations: [],
     questions: [
       {
         kind: "choice",

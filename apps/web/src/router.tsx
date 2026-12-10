@@ -7,14 +7,14 @@ import {
   PermissionsPage,
   WebhooksPage,
 } from "@school-os/module-admin";
-import { CalendarPage } from "@school-os/module-calendar";
+import { CalendarPage, ConferencesPage } from "@school-os/module-calendar";
 import { HomePage, WorkPage } from "@school-os/module-home";
 import { AlertTemplate, SectionId } from "@school-os/contract";
 
 import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
 import { DiscussionsPage, StudentDiscussionsPage } from "@school-os/module-discussions";
-import { ClassUnitsPage, FamilyUnitsPage } from "@school-os/module-units";
+import { ClassSyllabusPage, ClassUnitsPage, FamilyUnitsPage } from "@school-os/module-units";
 import { QuizBuilderPage } from "@school-os/module-quizzes";
 import { RubricBuilderPage } from "@school-os/module-rubrics";
 import { AttendancePage } from "@school-os/module-attendance";
@@ -116,6 +116,12 @@ const calendarRoute = createRoute({
     const { event, date } = calendarRoute.useSearch();
     return <CalendarPage eventId={event} date={date} />;
   },
+});
+
+const conferencesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/conferences",
+  component: ConferencesPage,
 });
 
 const inboxRoute = createRoute({
@@ -255,6 +261,7 @@ export const router = createRouter({
     workRoute,
     classesRoute,
     calendarRoute,
+    conferencesRoute,
     inboxRoute,
     projectsRoute,
     gradesRoute,
@@ -269,6 +276,7 @@ export const router = createRouter({
     classRoute.addChildren([
       classTab("/", GlancePage),
       classTab("/announcements", AnnouncementsPage),
+      classTab("/syllabus", ClassSyllabusPage),
       classTab("/units", ClassUnitsPage),
       classTab("/assignments", AssignmentsPage),
       gradeRoute,

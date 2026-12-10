@@ -8,13 +8,15 @@ import { toast } from "@school-os/ui/components/toast";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { percent, personName, shortDate } from "@school-os/ui/lib/format";
 
-import { useSetResult } from "./hooks.ts";
+import { useSetFinalGrade, useSetResult } from "./hooks.ts";
 
 type Book = {
   lineItems: LineItem[];
   students: Person[];
   results: Result[];
   averages: Record<string, number | null>;
+  overrides: Record<string, number>;
+  section: { id: string };
   categories: Category[];
 };
 
@@ -23,7 +25,15 @@ type Book = {
  * spreadsheet teachers already use. Type a score and press Enter: it saves and
  * moves down to the next student. Work waiting to be graded is marked.
  */
-export function GradebookGrid({ book, today }: { book: Book; today: string }) {
+export function GradebookGrid({
+  book,
+  today,
+  gradingPeriodId,
+}: {
+  book: Book;
+  today: string;
+  gradingPeriodId: string;
+}) {
   const { t } = useTranslation();
   // Work that is due, newest first. Work not yet due joins the grid on its due date.
   const items = book.lineItems.filter((li) => li.dueAt.slice(0, 10) <= today).reverse();
@@ -54,6 +64,9 @@ export function GradebookGrid({ book, today }: { book: Book; today: string }) {
             </th>
             <th scope="col" className="min-w-20 p-3 text-end font-medium">
               {t("classes.gradebook.average")}
+            </th>
+            <th scope="col" className="min-w-24 p-3 text-end font-medium">
+              {t("classes.gradebook.finalGrade")}
             </th>
             {items.map((item) => (
               <th
@@ -93,6 +106,15 @@ export function GradebookGrid({ book, today }: { book: Book; today: string }) {
                     percent(average)
                   )}
                 </td>
+                <td className="p-1.5">
+                  <FinalGradeCell
+                    student={student}
+                    sectionId={book.section.id}
+                    gradingPeriodId={gradingPeriodId}
+                    saved={book.overrides[student.id]}
+                    average={average}
+                  />
+                </td>
                 {items.map((item, col) => (
                   <td key={item.id} className="p-1.5">
                     <GradeCell
@@ -110,6 +132,70 @@ export function GradebookGrid({ book, today }: { book: Book; today: string }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * The quarter grade students and parents see. Blank keeps the calculated average; a number
+ * replaces it, and clearing it goes back (issue 203).
+ */
+function FinalGradeCell({
+  student,
+  sectionId,
+  gradingPeriodId,
+  saved: savedPercent,
+  average,
+}: {
+  student: Person;
+  sectionId: string;
+  gradingPeriodId: string;
+  saved: number | undefined;
+  average: number | null;
+}) {
+  const { t } = useTranslation();
+  const saved = savedPercent === undefined ? "" : String(savedPercent);
+  const [value, setValue] = useState(saved);
+  const [synced, setSynced] = useState(saved);
+  if (saved !== synced) {
+    setSynced(saved);
+    if (value === synced) setValue(saved);
+  }
+  // What this cell last sent, so Enter then blur saves once.
+  const sent = useRef<string | undefined>(undefined);
+  const save = useSetFinalGrade({
+    onError: () => {
+      sent.current = undefined;
+      setValue(saved);
+      toast.add({ title: t("classes.gradebook.notSaved"), type: "error" });
+    },
+  });
+
+  function commit() {
+    if (value === (sent.current ?? saved)) return;
+    const next = value.trim() === "" ? null : Number(value);
+    if (next !== null && (!Number.isFinite(next) || next < 0)) {
+      setValue(saved);
+      return;
+    }
+    sent.current = value;
+    save.mutate({ sectionId, studentId: student.id, gradingPeriodId, percent: next });
+  }
+
+  return (
+    <input
+      inputMode="decimal"
+      aria-label={t("classes.gradebook.finalGradeLabel", { student: personName(student) })}
+      value={value}
+      placeholder={average === null ? "" : String(average)}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        else if (e.key === "Escape") setValue(saved);
+      }}
+      className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60"
+      data-saving={save.isPending}
+    />
   );
 }
 

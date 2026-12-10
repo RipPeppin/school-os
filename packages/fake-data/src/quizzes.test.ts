@@ -1,4 +1,5 @@
-// Quizzes (issue 194): building, taking and marking, and who sees answers and scores.
+// Quizzes (issues 194, 99): building, taking and marking, who sees answers and scores, and the
+// cheating deterrents.
 import { describe, expect, it } from "vitest";
 import { DEMO, createFakeClient, generateDataset } from "./index.ts";
 
@@ -34,7 +35,11 @@ function school() {
   return { as };
 }
 
-async function quizIn(as: ReturnType<typeof school>["as"], attempts = 2) {
+async function quizIn(
+  as: ReturnType<typeof school>["as"],
+  attempts = 2,
+  settings: { timeLimit?: number; accessCode?: string } = {},
+) {
   const assignment = await as(DEMO.teacher).assignments.save({
     sectionId: geometry.id,
     categoryId: category.id,
@@ -47,8 +52,14 @@ async function quizIn(as: ReturnType<typeof school>["as"], attempts = 2) {
     attachments: [],
   });
   const id = assignment.lineItem.id;
-  await as(DEMO.teacher).quizzes.save({ assignmentId: id, questions, attempts });
+  await as(DEMO.teacher).quizzes.save({ assignmentId: id, questions, attempts, ...settings });
   return id;
+}
+
+/** Layla starts an attempt and hands in these answers. */
+async function attempt(as: ReturnType<typeof school>["as"], id: string, answers: typeof right) {
+  await as(layla).quizzes.start({ assignmentId: id });
+  return as(layla).quizzes.submit({ assignmentId: id, answers });
 }
 
 describe("quizzes", () => {
@@ -64,8 +75,10 @@ describe("quizzes", () => {
     const { as } = school();
     const id = await quizIn(as);
     const view = await as(layla).quizzes.take({ assignmentId: id });
-    expect(view.questions).toHaveLength(2);
-    expect(JSON.stringify(view)).not.toContain("correct");
+    expect(view).toMatchObject({ questionCount: 2, open: null, needsCode: false });
+    const started = await as(layla).quizzes.start({ assignmentId: id });
+    expect(started.questions).toHaveLength(2);
+    expect(JSON.stringify(started)).not.toContain("correct");
     await expect(as(layla).quizzes.get({ assignmentId: id })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
@@ -77,12 +90,12 @@ describe("quizzes", () => {
   it("marks each attempt, keeps the best, holds the score until posted, and stops at the limit", async () => {
     const { as } = school();
     const id = await quizIn(as);
-    const first = await as(layla).quizzes.submit({ assignmentId: id, answers: right });
+    const first = await attempt(as, id, right);
     expect(first.score).toBeNull(); // new work starts held
-    await as(layla).quizzes.submit({ assignmentId: id, answers: wrong });
-    await expect(
-      as(layla).quizzes.submit({ assignmentId: id, answers: right }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await attempt(as, id, wrong);
+    await expect(as(layla).quizzes.start({ assignmentId: id })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
 
     const queue = await as(DEMO.teacher).assignments.queue({ assignmentId: id });
     expect(queue.entries.find((e) => e.student.id === layla)?.result).toMatchObject({
@@ -100,11 +113,123 @@ describe("quizzes", () => {
     const { as } = school();
     const id = await quizIn(as);
     await expect(
+      as(layla).quizzes.submit({ assignmentId: id, answers: right }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" }); // not started
+    await as(layla).quizzes.start({ assignmentId: id });
+    await expect(
       as(layla).quizzes.submit({ assignmentId: id, answers: right.slice(0, 1) }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     const paper = data.lineItems.find((li) => li.sectionId === geometry.id)!;
     await expect(
       as(DEMO.teacher).quizzes.save({ assignmentId: paper.id, questions, attempts: 1 }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("needs the access code to start, and hides the questions until then", async () => {
+    const { as } = school();
+    const id = await quizIn(as, 1, { accessCode: "Falcon" });
+    const view = await as(layla).quizzes.take({ assignmentId: id });
+    expect(view.needsCode).toBe(true);
+    expect(JSON.stringify(view)).not.toContain("Angles");
+    await expect(as(layla).quizzes.start({ assignmentId: id })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    await expect(
+      as(layla).quizzes.start({ assignmentId: id, accessCode: "eagle" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const started = await as(layla).quizzes.start({ assignmentId: id, accessCode: " falcon " });
+    expect(started.questions).toHaveLength(2);
+  });
+
+  it("keeps a started attempt and its clock when the student comes back", async () => {
+    const { as } = school();
+    const id = await quizIn(as, 1, { timeLimit: 10 });
+    const started = await as(layla).quizzes.start({ assignmentId: id });
+    expect(started.secondsLeft).toBeGreaterThan(590);
+    expect(started.secondsLeft).toBeLessThanOrEqual(600);
+    const back = await as(layla).quizzes.take({ assignmentId: id });
+    expect(back.timeLimit).toBe(10);
+    expect(back.open?.questions).toEqual(started.questions);
+    expect(await as(layla).quizzes.start({ assignmentId: id })).toMatchObject({
+      questions: started.questions,
+    });
+  });
+
+  it("shows when the student left the tab to the class's staff only", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const log = [{ kind: "leftTab" as const, at: "2026-12-10T09:05:00.000Z" }];
+    await as(layla).quizzes.start({ assignmentId: id });
+    const sent = await as(layla).quizzes.submit({ assignmentId: id, answers: right, log });
+    expect(sent.log).toBeNull();
+    expect((await as(layla).quizzes.take({ assignmentId: id })).attempts[0]?.log).toBeNull();
+    const seen = await as(DEMO.teacher).quizzes.take({ assignmentId: id, studentId: layla });
+    expect(seen.attempts[0]).toMatchObject({ log, score: 3 });
+    expect(seen.open).toBeNull();
+  });
+
+  it("gives one student extra time, attempts and a later due date, and tells no one else (issue 201)", async () => {
+    const { as } = school();
+    const roster = await as(DEMO.teacher).core.roster({ sectionId: geometry.id });
+    const classmate = roster.find((s) => s.id !== layla)!.id;
+    const assignment = await as(DEMO.teacher).assignments.save({
+      sectionId: geometry.id,
+      categoryId: category.id,
+      title: "Overdue quiz",
+      kind: "quiz",
+      description: "",
+      dueAt: "2020-01-01T23:59",
+      pointsPossible: 10,
+      submission: "quiz",
+      attachments: [],
+    });
+    const id = assignment.lineItem.id;
+    const accommodations = [
+      { studentId: layla, extraMinutes: 5, extraAttempts: 1, dueAt: "2099-01-01T23:59" },
+    ];
+    await as(DEMO.teacher).quizzes.save({
+      assignmentId: id,
+      questions,
+      attempts: 1,
+      timeLimit: 10,
+      accommodations,
+    });
+    expect(await as(DEMO.teacher).quizzes.get({ assignmentId: id })).toMatchObject({
+      accommodations,
+    });
+
+    const own = await as(layla).quizzes.take({ assignmentId: id });
+    expect(own).toMatchObject({ attemptsAllowed: 2, timeLimit: 15, dueAt: "2099-01-01T23:59" });
+    expect((await as(layla).quizzes.start({ assignmentId: id })).secondsLeft).toBeGreaterThan(890);
+    await as(layla).quizzes.submit({ assignmentId: id, answers: right });
+    await attempt(as, id, wrong); // the extra attempt
+    const queue = await as(DEMO.teacher).assignments.queue({ assignmentId: id });
+    expect(queue.entries.find((e) => e.student.id === layla)?.result?.status).toBe("graded");
+
+    const other = await as(classmate).quizzes.take({ assignmentId: id });
+    expect(other).toMatchObject({ attemptsAllowed: 1, timeLimit: 10, dueAt: null });
+    expect(JSON.stringify(other)).not.toContain(layla);
+  });
+
+  it("keeps accommodations to students in the class, one entry each", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const base = { assignmentId: id, questions, attempts: 1 };
+    const one = { extraMinutes: 5, extraAttempts: 0, dueAt: null };
+    await expect(
+      as(DEMO.teacher).quizzes.save({
+        ...base,
+        accommodations: [{ studentId: DEMO.student612, ...one }],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      as(DEMO.teacher).quizzes.save({
+        ...base,
+        accommodations: [
+          { studentId: layla, ...one },
+          { studentId: layla, ...one },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });

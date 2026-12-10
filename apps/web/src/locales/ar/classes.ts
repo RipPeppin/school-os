@@ -29,6 +29,7 @@ export const classes = {
     back: "اذهب إلى فصولك",
   },
   tabs: {
+    syllabus: "المنهج",
     units: "الوحدات",
     home: "نظرة عامة",
     announcements: "الإعلانات",
@@ -70,6 +71,8 @@ export const classes = {
     caption: "درجات كل طالب في كل واجب",
     student: "الطالب",
     average: "المعدل",
+    finalGrade: "الدرجة النهائية",
+    finalGradeLabel: "الدرجة النهائية لـ {{student}}. اتركها فارغة لاستخدام المعدل.",
     outOf: "من {{points}}",
     cellLabel: "{{student}}، {{item}}",
     missing: "ناقص",

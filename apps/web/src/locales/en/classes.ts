@@ -25,6 +25,7 @@ export const classes = {
     back: "Go to your classes",
   },
   tabs: {
+    syllabus: "Syllabus",
     units: "Units",
     home: "At a glance",
     announcements: "Announcements",
@@ -62,6 +63,8 @@ export const classes = {
     caption: "Scores for each student and assignment",
     student: "Student",
     average: "Average",
+    finalGrade: "Final grade",
+    finalGradeLabel: "Final grade for {{student}}. Leave blank to use the average.",
     outOf: "out of {{points}}",
     cellLabel: "{{student}}, {{item}}",
     missing: "Missing",

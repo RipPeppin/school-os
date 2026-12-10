@@ -1,7 +1,14 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { api, id } from "../procedure.ts";
-import { Quiz, QuizAnswer, QuizAttempt, QuizDraft, QuizQuestionForStudent } from "../quizzes.ts";
+import {
+  OpenQuizAttempt,
+  Quiz,
+  QuizAnswer,
+  QuizAttempt,
+  QuizDraft,
+  QuizLogEntry,
+} from "../quizzes.ts";
 import { PersonId } from "../schemas.ts";
 
 export const quizzesProcedures = {
@@ -10,7 +17,7 @@ export const quizzesProcedures = {
       method: "GET",
       path: "/assignments/{assignmentId}/quiz",
       summary:
-        "A quiz's questions with their answers, for the class's staff. Null before it has any",
+        "A quiz's questions with their answers and students' accommodations, for the class's staff. Null before it has any",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ assignmentId: id }))
@@ -35,18 +42,44 @@ export const quizzesProcedures = {
     .input(z.object({ assignmentId: id, studentId: PersonId.optional() }))
     .output(
       z.object({
-        questions: z.array(QuizQuestionForStudent),
+        /** The questions stay hidden until an attempt starts, so an access code protects them. */
+        questionCount: z.number().int(),
+        /** Attempts, time limit and due date include this student's own accommodations. */
         attemptsAllowed: z.number().int(),
+        timeLimit: z.number().int().nullable(),
+        /** This student's own later due date; null when the assignment's applies. */
+        dueAt: z.string().nullable(),
+        oneAtATime: z.boolean(),
+        needsCode: z.boolean(),
         attempts: z.array(QuizAttempt),
+        /** The signed-in student's started attempt; null for anyone else. */
+        open: OpenQuizAttempt.nullable(),
       }),
     ),
+  start: api
+    .route({
+      method: "POST",
+      path: "/assignments/{assignmentId}/quiz/start",
+      summary:
+        "Start an attempt, or carry on the one already started. Needs the access code when the quiz has one",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ assignmentId: id, accessCode: z.string().max(50).optional() }))
+    .output(OpenQuizAttempt),
   submit: api
     .route({
       method: "POST",
       path: "/assignments/{assignmentId}/quiz/attempts",
-      summary: "Hand in one attempt. It is marked at once; the best attempt is the score",
+      summary:
+        "Hand in the started attempt, answers in the order it showed them. It is marked at once; the best attempt is the score",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(z.object({ assignmentId: id, answers: z.array(QuizAnswer).max(100) }))
+    .input(
+      z.object({
+        assignmentId: id,
+        answers: z.array(QuizAnswer).max(100),
+        log: z.array(QuizLogEntry).max(200).default([]),
+      }),
+    )
     .output(QuizAttempt),
 };
