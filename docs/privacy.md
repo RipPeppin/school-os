@@ -45,10 +45,10 @@ Also:
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
 | Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `contract.test.ts` (calendar) |
 | Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `contract.test.ts` (calendar feeds) |
-| Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
+| Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists. Students and parents see a score only once the teacher posts it | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
 | A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `classes.test.ts` (classes and grades permissions) |
 | Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `assignments.test.ts`, `apps/server/src/server.test.ts` (assignments) |
-| Gradebook (Postgres): a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/gradebook.test.ts`: "a held score reaches the teacher's gradebook but not the student's or parent's grades, and is logged" |
+| Gradebook (Postgres): a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)" |
 | Attendance (Postgres): only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
 | Messages, announcements and calendar feeds (Postgres): a thread holds one household; a class announcement reaches only its families; a private feed works only by its current secret link and drops classes the person has left; the public feed names no students | `apps/server/src/communication.test.ts` |
 
@@ -58,7 +58,7 @@ A person can hold several roles (#119): a teacher who is also a parent sees thei
 
 Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. Signing out wipes them with every other draft (`apps/web/src/lib/device.ts`).
 
-Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data.
+Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130).
 
 ## Retention
 

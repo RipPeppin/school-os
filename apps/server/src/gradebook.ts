@@ -1,21 +1,23 @@
-// The gradebook (issue 129): weighted grades this grading period, served from Postgres with the
-// same rules as packages/fake-data. The student and their guardians never see a held score.
+// The gradebook on PostgreSQL (issue 129): weighted categories, the school's score scale, grading
+// periods, missing/late/excused flags and held vs posted work. The grading rules are the contract's
+// (grading.ts), shared with the fake school; the access rules are access.ts's (docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
 import {
   contract,
-  currentPeriodItems,
-  heldResult,
-  LineItem,
+  hasRole,
+  type LineItem,
+  LineItem as LineItemSchema,
   letterFor,
-  Person,
+  periodOn,
+  type PersonId,
   type Result,
+  type SectionId,
   weightedPercent,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   type Context,
   can,
-  childrenOf,
   isStudentOf,
   present,
   schoolNow,
@@ -24,12 +26,24 @@ import {
   viewer,
 } from "./access.ts";
 import * as audit from "./audit.ts";
+import { sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = implement(contract).$context<Context>();
 
-// The gradebook owns line_item, result and category (ADR 0005). Other modules (assignments) read and
-// write them only through the functions below.
+// The gradebook owns line_item, result and category (ADR 0005). Assignments writes them only
+// through the functions below.
+
+type LineItemRow = typeof t.lineItem.$inferSelect;
+export const toLineItem = ({
+  attachments: _a,
+  submission: _s,
+  posted: _p,
+  ...li
+}: Omit<LineItemRow, "attachments" | "submission" | "posted"> &
+  Partial<Pick<LineItemRow, "attachments" | "submission" | "posted">>): LineItem =>
+  LineItemSchema.parse(present(li));
+
 export const toResult = ({ comment, ...r }: typeof t.result.$inferSelect): Result => ({
   ...r,
   ...(comment !== null && { comment }),
@@ -41,7 +55,7 @@ export async function lineItemFor(db: SchoolDb, id: string) {
   return row;
 }
 
-export async function resultOf(db: SchoolDb, lineItemId: string, studentId: string) {
+export async function resultOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
   const [row] = await db
     .select()
     .from(t.result)
@@ -50,66 +64,56 @@ export async function resultOf(db: SchoolDb, lineItemId: string, studentId: stri
 }
 
 /**
- * Write one student's result: the class's teachers and the Principal, never on their own child.
- * A changed score is audit-logged in the same transaction (issue 129).
+ * Writes one gradebook result and, when the score changes, an audit entry in the same transaction
+ * (ADR 0007), so every grade edit is traceable. Used by the gradebook grid and the grading queue.
  */
-export async function saveResult(
-  context: Context,
-  input: {
+export async function writeResult(
+  db: SchoolDb,
+  w: {
+    schoolId: string;
+    actorId: PersonId;
     lineItemId: string;
-    studentId: string;
-    score: number | null;
-    status?: Result["status"] | undefined;
-    comment?: string | undefined;
+    studentId: PersonId;
+    before: Result | null;
+    values: Pick<Result, "score" | "status" | "gradedAt"> & { comment: string | null };
   },
 ) {
-  const { db, schoolId } = context;
-  const viewing = await viewer(context);
-  const row = await lineItemFor(db, input.lineItemId);
-  await can.gradeWork(db, viewing, row.sectionId, input.studentId);
-  if (!(await isStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
-  const before = await resultOf(db, row.id, input.studentId);
-  const status =
-    input.status ?? (input.score === null ? (before?.status ?? "notSubmitted") : "graded");
-  const gradedAt =
-    input.score !== null || input.status ? await schoolNow(db) : (before?.gradedAt ?? null);
-  const comment = input.comment === undefined ? (before?.comment ?? null) : input.comment || null;
-  const values = { score: input.score, status, gradedAt, comment };
   return db.transaction(async (tx) => {
     const [r] = await tx
       .insert(t.result)
       .values({
-        id: `${row.id}-${input.studentId}`,
-        schoolId,
-        lineItemId: row.id,
-        studentId: input.studentId,
+        id: `${w.lineItemId}-${w.studentId}`,
+        schoolId: w.schoolId,
+        lineItemId: w.lineItemId,
+        studentId: w.studentId,
         submittedAt: null,
-        ...values,
+        ...w.values,
       })
-      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: values })
+      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: w.values })
       .returning();
-    const was = before?.score ?? null;
-    if (was !== input.score)
+    const before = w.before?.score ?? null;
+    if (before !== w.values.score)
       await audit.record(tx, {
-        schoolId,
-        actorId: viewing.id,
-        subjectId: input.studentId,
+        schoolId: w.schoolId,
+        actorId: w.actorId,
         action: "grade.changed",
-        assignmentId: row.id,
-        before: was,
-        after: input.score,
+        subjectId: w.studentId,
+        assignmentId: w.lineItemId,
+        before,
+        after: w.values.score,
       });
-    return toResult(r!);
+    if (!r) throw new ORPCError("INTERNAL_SERVER_ERROR");
+    return toResult(r);
   });
 }
 
 /** A student handed work in: graded or excused work keeps its status. Runs in the caller's transaction. */
 export async function recordHandIn(
-  tx: Pick<SchoolDb, "insert">,
+  tx: SchoolDb,
   input: {
     schoolId: string;
     lineItemId: string;
-    studentId: string;
+    studentId: PersonId;
     submittedAt: string;
     late: boolean;
   },
@@ -135,7 +139,8 @@ export async function recordHandIn(
       },
     })
     .returning();
-  return toResult(r!);
+  if (!r) throw new ORPCError("INTERNAL_SERVER_ERROR");
+  return toResult(r);
 }
 
 type NewLineItem = typeof t.lineItem.$inferInsert;
@@ -167,18 +172,15 @@ export async function saveLineItem(
     const existing = await lineItemFor(db, id);
     if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
     const [row] = await db.update(t.lineItem).set(values).where(eq(t.lineItem.id, id)).returning();
-    return row!;
+    if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR");
+    return row;
   }
   const [row] = await db
     .insert(t.lineItem)
-    .values({
-      ...values,
-      ...created,
-      id: `assignment-${crypto.randomUUID()}`,
-      schoolId,
-    })
+    .values({ ...values, ...created, id: `assignment-${crypto.randomUUID()}`, schoolId })
     .returning();
-  return row!;
+  if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR");
+  return row;
 }
 
 /** Post or hold a line item's scores. */
@@ -188,77 +190,94 @@ export async function setLineItemPosted(db: SchoolDb, id: string, posted: boolea
     .set({ posted })
     .where(eq(t.lineItem.id, id))
     .returning();
-  return row!;
+  if (!row) throw new ORPCError("NOT_FOUND");
+  return row;
 }
 
-/** Categories, this period's work (soonest due first) and results of one class. */
-async function bookOf(db: SchoolDb, sectionId: string) {
-  const [categories, items, periods, today] = await Promise.all([
-    db.select().from(t.category).where(eq(t.category.sectionId, sectionId)),
-    db.select().from(t.lineItem).where(eq(t.lineItem.sectionId, sectionId)),
-    db.select().from(t.gradingPeriod),
+const isStaff = (p: Parameters<typeof hasRole>[0]) => hasRole(p, "teacher") || hasRole(p, "admin");
+
+async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
+  const [[school], periods, today] = await Promise.all([
+    db.select({ scoreScale: t.school.scoreScale }).from(t.school),
+    db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn)),
     schoolToday(db),
   ]);
-  const rows = currentPeriodItems(items, periods, today).sort((a, b) =>
-    a.dueAt.localeCompare(b.dueAt),
-  );
-  const posted = new Map(rows.map((li) => [li.id, li.posted]));
-  const lineItems = rows.map(({ attachments: _a, submission: _s, posted: _p, ...li }) =>
-    LineItem.parse(present(li)),
-  );
-  const results =
-    rows.length === 0
-      ? []
-      : (
-          await db
-            .select()
-            .from(t.result)
-            .where(
-              inArray(
-                t.result.lineItemId,
-                rows.map((r) => r.id),
-              ),
-            )
-        ).map(toResult);
-  return { categories, lineItems, results, posted };
+  return {
+    scale: school?.scoreScale ?? [],
+    periodId: gradingPeriodId ?? periodOn(periods, today)?.id ?? "",
+  };
 }
 
-async function scoreScale(db: SchoolDb) {
-  const [school] = await db.select({ scale: t.school.scoreScale }).from(t.school);
-  return school!.scale;
-}
-
-async function people(db: SchoolDb, ids: string[]) {
-  const rows = ids.length ? await db.select().from(t.person).where(inArray(t.person.id, ids)) : [];
-  const byId = new Map(rows.map((p) => [p.id, Person.parse(present(p))]));
-  return ids.map((id) => byId.get(id)!);
-}
-
-/** Sections the student is in, in the order the fake school lists them. */
-async function sectionsOfStudent(db: SchoolDb, studentId: string) {
-  const rows = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
-    .where(eq(t.sectionMember.personId, studentId))
-    .orderBy(asc(t.section.id));
-  return Promise.all(rows.map((r) => sectionOf(db, r.id)));
-}
-
-/** The student and their guardians see held work without score or comment. */
-async function asFamilySees(
+/** Categories, one grading period's work (due first, as the fake school orders it) and its results. */
+async function bookOf(
   db: SchoolDb,
-  viewerId: string,
-  studentId: string,
-  results: Result[],
-  posted: Map<string, boolean>,
+  sectionIds: SectionId[],
+  periodId: string,
+  studentId?: PersonId,
 ) {
-  const family =
-    viewerId === studentId || (await childrenOf(db, viewerId)).some((c) => c.id === studentId);
-  return family ? results.map((r) => (posted.get(r.lineItemId) ? r : heldResult(r))) : results;
+  const [categories, items] = await Promise.all([
+    db.select().from(t.category).where(inArray(t.category.sectionId, sectionIds)),
+    db
+      .select()
+      .from(t.lineItem)
+      .where(
+        and(inArray(t.lineItem.sectionId, sectionIds), eq(t.lineItem.gradingPeriodId, periodId)),
+      ),
+  ]);
+  items.sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
+  const results = items.length
+    ? await db
+        .select()
+        .from(t.result)
+        .where(
+          and(
+            inArray(
+              t.result.lineItemId,
+              items.map((i) => i.id),
+            ),
+            studentId ? eq(t.result.studentId, studentId) : undefined,
+          ),
+        )
+    : [];
+  const order = new Map(items.map((li, i) => [li.id, i]));
+  results.sort(
+    (a, b) =>
+      (order.get(a.lineItemId) ?? 0) - (order.get(b.lineItemId) ?? 0) ||
+      a.studentId.localeCompare(b.studentId),
+  );
+  const posted = new Set(items.filter((i) => i.posted).map((i) => i.id));
+  return {
+    categories,
+    lineItems: items.map((row) => toLineItem(row)),
+    results: results.map(toResult),
+    posted,
+  };
 }
 
-async function readableSection(context: Context, sectionId: string) {
+type Book = Awaited<ReturnType<typeof bookOf>>;
+const forSection = (book: Book, sectionId: string) => {
+  const lineItems = book.lineItems.filter((li) => li.sectionId === sectionId);
+  const ids = new Set(lineItems.map((li) => li.id));
+  return {
+    categories: book.categories.filter((c) => c.sectionId === sectionId),
+    lineItems,
+    results: book.results.filter((r) => ids.has(r.lineItemId)),
+  };
+};
+
+const byName = (a: { familyName: string; givenName: string; id: string }, b: typeof a) =>
+  a.familyName.localeCompare(b.familyName) ||
+  a.givenName.localeCompare(b.givenName) ||
+  a.id.localeCompare(b.id);
+
+/** Every student who was ever in the class, so past students keep their results. */
+async function studentsOf(db: SchoolDb, studentIds: PersonId[]) {
+  if (!studentIds.length) return [];
+  const rows = await db.select().from(t.person).where(inArray(t.person.id, studentIds));
+  return rows.map(toPerson).sort(byName);
+}
+
+async function readableSection(context: Context, sectionId: SectionId) {
   const viewing = await viewer(context);
   const section = await sectionOf(context.db, sectionId);
   await can.readWork(context.db, viewing, sectionId);
@@ -270,44 +289,66 @@ export const gradebook = {
     const { db } = context;
     const viewing = await viewer(context);
     await can.seeStudentWork(db, viewing, input.studentId);
-    const scale = await scoreScale(db);
-    return Promise.all(
-      (await sectionsOfStudent(db, input.studentId)).map(async (section) => {
-        const book = await bookOf(db, section.id);
-        const results = await asFamilySees(
-          db,
-          viewing.id,
-          input.studentId,
-          book.results.filter((r) => r.studentId === input.studentId),
-          book.posted,
-        );
-        const percent = weightedPercent(book.categories, book.lineItems, results);
-        const teachers = await people(db, section.teacherIds);
-        return {
-          section,
-          teacherNames: teachers.map((p) => `${p.givenName} ${p.familyName}`),
-          percent,
-          letter: letterFor(percent, scale),
-          missingCount: results.filter((r) => r.status === "missing").length,
-          recent: results
-            .filter((r) => r.gradedAt)
-            .sort((a, b) => b.gradedAt!.localeCompare(a.gradedAt!))
-            .slice(0, 3)
-            .map((result) => ({
-              result,
-              lineItem: book.lineItems.find((li) => li.id === result.lineItemId)!,
-            })),
-        };
-      }),
+    const sections = await sectionsWhere(
+      db,
+      (
+        await db
+          .select({ id: t.sectionMember.sectionId })
+          .from(t.sectionMember)
+          .where(
+            and(eq(t.sectionMember.personId, input.studentId), eq(t.sectionMember.kind, "student")),
+          )
+      ).map((r) => r.id),
     );
+    if (!sections.length) return [];
+    const { scale, periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
+    const book = await bookOf(
+      db,
+      sections.map((s) => s.id),
+      periodId,
+      input.studentId,
+    );
+    const teacherIds = [...new Set(sections.flatMap((s) => s.teacherIds))];
+    const teachers = teacherIds.length
+      ? await db.select().from(t.person).where(inArray(t.person.id, teacherIds))
+      : [];
+    const nameOf = new Map(teachers.map((p) => [p.id, `${p.givenName} ${p.familyName}`]));
+    return sections.map((section) => {
+      const { categories, lineItems, results } = forSection(book, section.id);
+      // Students and parents see held work only once the teacher posts it; missing work still shows.
+      const shown = isStaff(viewing)
+        ? results
+        : results.filter((r) => book.posted.has(r.lineItemId));
+      const percent = weightedPercent(categories, lineItems, shown);
+      const recent = shown
+        .filter((r) => r.gradedAt)
+        .sort(
+          (a, b) =>
+            (b.gradedAt ?? "").localeCompare(a.gradedAt ?? "") ||
+            a.lineItemId.localeCompare(b.lineItemId),
+        )
+        .slice(0, 3)
+        .flatMap((result) => {
+          const lineItem = lineItems.find((li) => li.id === result.lineItemId);
+          return lineItem ? [{ result, lineItem }] : [];
+        });
+      return {
+        section,
+        teacherNames: section.teacherIds.map((id) => nameOf.get(id) ?? ""),
+        percent,
+        letter: letterFor(percent, scale),
+        missingCount: results.filter((r) => r.status === "missing").length,
+        recent,
+      };
+    });
   }),
 
   section: os.gradebook.section.handler(async ({ context, input }) => {
+    const { db } = context;
     const section = await readableSection(context, input.sectionId);
-    const { categories, lineItems, results } = await bookOf(context.db, section.id);
-    const students = (await people(context.db, section.studentIds)).sort((a, b) =>
-      a.familyName.localeCompare(b.familyName),
-    );
+    const { periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
+    const { categories, lineItems, results } = await bookOf(db, [section.id], periodId);
+    const students = await studentsOf(db, section.studentIds);
     const averages = Object.fromEntries(
       students.map((s) => [
         s.id,
@@ -321,50 +362,68 @@ export const gradebook = {
     return { section, categories, lineItems, students, results, averages };
   }),
 
-  setResult: os.gradebook.setResult.handler(({ context, input }) => saveResult(context, input)),
+  setResult: os.gradebook.setResult.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const viewing = await viewer(context);
+    const item = await lineItemFor(db, input.lineItemId);
+    await can.gradeWork(db, viewing, item.sectionId, input.studentId);
+    if (!(await isStudentOf(db, item.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
+    const before = await resultOf(db, item.id, input.studentId);
+    const status =
+      input.status ?? (input.score === null ? (before?.status ?? "notSubmitted") : "graded");
+    const gradedAt = input.score === null ? (before?.gradedAt ?? null) : await schoolNow(db);
+    return writeResult(db, {
+      schoolId,
+      actorId: viewing.id,
+      lineItemId: item.id,
+      studentId: input.studentId,
+      before,
+      values: { score: input.score, status, gradedAt, comment: before?.comment ?? null },
+    });
+  }),
 
   trend: os.gradebook.trend.handler(async ({ context, input }) => {
     const { db } = context;
     const viewing = await viewer(context);
     await can.seeStudentWork(db, viewing, input.studentId);
-    return Promise.all(
-      (await sectionsOfStudent(db, input.studentId)).map(async (section) => {
-        const { categories, lineItems, results, posted } = await bookOf(db, section.id);
-        const own = await asFamilySees(
-          db,
-          viewing.id,
-          input.studentId,
-          results.filter((r) => r.studentId === input.studentId),
-          posted,
+    const sectionIds = (
+      await db
+        .select({ id: t.sectionMember.sectionId })
+        .from(t.sectionMember)
+        .where(
+          and(eq(t.sectionMember.personId, input.studentId), eq(t.sectionMember.kind, "student")),
+        )
+    ).map((r) => r.id);
+    if (!sectionIds.length) return [];
+    const { periodId } = await scaleAndPeriod(db);
+    const book = await bookOf(db, sectionIds, periodId, input.studentId);
+    return sectionIds.map((sectionId) => {
+      const { categories, lineItems, results } = forSection(book, sectionId);
+      const own = results.filter((r) => isStaff(viewing) || book.posted.has(r.lineItemId));
+      // Missing work counts from its due date; graded work from when it was graded.
+      const dateOf = (r: Result) =>
+        r.status === "missing"
+          ? lineItems.find((li) => li.id === r.lineItemId)?.dueAt.slice(0, 10)
+          : r.gradedAt?.slice(0, 10);
+      const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
+      const points = dates.flatMap((date) => {
+        const p = weightedPercent(
+          categories,
+          lineItems,
+          own.filter((r) => (dateOf(r) ?? "9999") <= date),
         );
-        // Missing work counts from its due date; graded work from when it was graded.
-        const dateOf = (r: Result) =>
-          r.status === "missing"
-            ? lineItems.find((li) => li.id === r.lineItemId)!.dueAt.slice(0, 10)
-            : r.gradedAt?.slice(0, 10);
-        const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
-        const points = dates.flatMap((date) => {
-          const p = weightedPercent(
-            categories,
-            lineItems,
-            own.filter((r) => (dateOf(r) ?? "9999") <= date),
-          );
-          return p === null ? [] : [{ date, percent: p }];
-        });
-        return { sectionId: section.id, points };
-      }),
-    );
+        return p === null ? [] : [{ date, percent: p }];
+      });
+      return { sectionId, points };
+    });
   }),
 
   glance: os.gradebook.glance.handler(async ({ context, input }) => {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
-    const [{ categories, lineItems, results }, scale, students] = await Promise.all([
-      bookOf(db, section.id),
-      scoreScale(db),
-      people(db, section.studentIds),
-    ]);
-    const perStudent = students.map((student) => {
+    const { scale, periodId } = await scaleAndPeriod(db);
+    const { categories, lineItems, results } = await bookOf(db, [section.id], periodId);
+    const perStudent = (await studentsOf(db, section.studentIds)).map((student) => {
       const own = results.filter((r) => r.studentId === student.id);
       return {
         student,
@@ -380,10 +439,10 @@ export const gradebook = {
       .filter((s) => (s.percent !== null && s.percent < 75) || s.missing >= 2)
       .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100));
     const hardest = lineItems
-      .flatMap((lineItem) => {
+      .flatMap((lineItem: LineItem) => {
         const scored = results.filter((r) => r.lineItemId === lineItem.id && r.score !== null);
         if (scored.length === 0) return [];
-        const total = scored.reduce((n, r) => n + r.score!, 0);
+        const total = scored.reduce((n, r) => n + (r.score ?? 0), 0);
         return [
           { lineItem, averagePercent: (total / scored.length / lineItem.pointsPossible) * 100 },
         ];

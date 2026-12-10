@@ -220,7 +220,7 @@ const keyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   // Cards without a rect are skipped, so hiding the other stages' rects keeps the move in this one.
   const { active, droppableContainers, droppableRects } = args.context;
   const lane = (id: UniqueIdentifier) =>
-    droppableContainers.get(id)?.data.current?.sortable?.containerId;
+    droppableContainers.get(id)?.data.current?.["sortable"]?.containerId;
   const here = active && lane(active.id);
   const sameLane = new Map([...droppableRects].filter(([id]) => lane(id) === here));
   return sortableKeyboardCoordinates(event, {

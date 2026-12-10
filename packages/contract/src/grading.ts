@@ -1,14 +1,14 @@
-// Grading rules shared by the server and the fake school, so both compute the same grade (issue 129).
 import type { Category, LineItem, Result, School } from "./schemas.ts";
 
-/** The work of the grading period `today` falls in; all work when today is outside every period. */
-export function currentPeriodItems<T extends Pick<LineItem, "gradingPeriodId">>(
-  lineItems: T[],
-  periods: School["gradingPeriods"],
-  today: string,
-) {
-  const period = periods.find((p) => p.startsOn <= today && today <= p.endsOn);
-  return period ? lineItems.filter((li) => li.gradingPeriodId === period.id) : lineItems;
+// The school's grading rules, shared by the server and the fake school so both grade alike (issue 129).
+
+/** The grading period a day falls in; between periods the last one that started, else the first. */
+export function periodOn(periods: School["gradingPeriods"], day: string) {
+  return (
+    periods.find((p) => p.startsOn <= day && day <= p.endsOn) ??
+    periods.findLast((p) => p.startsOn <= day) ??
+    periods[0]
+  );
 }
 
 /** Does this result count toward the grade? Missing work counts as zero; excused and ungraded work don't count. */

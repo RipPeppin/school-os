@@ -69,9 +69,9 @@ function ClassDetails({
   /** Change over the last two weeks of graded work, in percentage points. */
   const change = (sectionId: string) => {
     const pts = pointsFor(sectionId);
-    if (pts.length < 2) return null;
-    const recent = pts.at(-1)!;
-    const before = [...pts].reverse().find((p) => p.date <= addDays(me.today, -14)) ?? pts[0]!;
+    const recent = pts.at(-1);
+    const before = [...pts].reverse().find((p) => p.date <= addDays(me.today, -14)) ?? pts[0];
+    if (pts.length < 2 || !recent || !before) return null;
     return Math.round((recent.percent - before.percent) * 10) / 10;
   };
 

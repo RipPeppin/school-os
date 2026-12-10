@@ -12,6 +12,7 @@ import { core, type Context } from "./core.ts";
 import type { Notifications } from "./notifications.ts";
 
 import { and, eq } from "drizzle-orm";
+import type { PersonId } from "@school-os/contract";
 import { schoolForHost, schoolSchema, type SchoolDb } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
 
@@ -120,11 +121,12 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
   app.use(`${prefix}/*`, async (c, next) => {
     const school = await schoolForHost(new URL(c.req.url).hostname);
     if (!school) return c.json({ message: "No school on this host." }, 404);
+    const sender = notifications;
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
       origin: new URL(c.req.url).origin,
-      notify: notifications && ((notice) => notifications!.send(school, notice)),
+      notify: sender && ((notice) => sender.send(school, notice)),
     };
     const key = c.req.header("idempotency-key");
     if (!key || !context.viewerId || c.req.method !== "POST") {
@@ -155,7 +157,7 @@ class Undo {
  */
 async function once(
   db: SchoolDb,
-  personId: string,
+  personId: PersonId,
   key: string,
   run: (tx: SchoolDb) => Promise<Response>,
 ) {

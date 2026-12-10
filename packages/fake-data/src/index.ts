@@ -1,16 +1,14 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { hasRole, limitsCustody } from "@school-os/contract";
+import { hasRole, letterFor, limitsCustody, periodOn, weightedPercent } from "@school-os/contract";
 import {
   applyMove,
+  PersonId,
   canAnnounce,
   canChangeAnnouncement,
   canMarkUrgent,
   contract,
-  currentPeriodItems,
   heldResult,
-  letterFor,
-  weightedPercent,
   smsSegments,
   type Assignment,
   type LineItem,
@@ -154,9 +152,9 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!person) throw new ORPCError("UNAUTHORIZED");
     return person;
   };
-  const guardianshipsOf = (guardianId: string) =>
+  const guardianshipsOf = (guardianId: PersonId) =>
     db.guardianships.filter((g) => g.guardianId === guardianId);
-  const childrenOf = (guardianId: string) => {
+  const childrenOf = (guardianId: PersonId) => {
     const ids = new Set(guardianshipsOf(guardianId).map((g) => g.studentId));
     return db.people.filter((p) => ids.has(p.id));
   };
@@ -192,14 +190,18 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     hasRole(p, "admin") &&
     (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
   const personById = (id: string) => db.people.find((p) => p.id === id)!;
+  const byName = (a: NewPerson, b: NewPerson) =>
+    a.familyName.localeCompare(b.familyName) ||
+    a.givenName.localeCompare(b.givenName) ||
+    a.id.localeCompare(b.id);
   const fullName = (p: NewPerson) => `${p.givenName} ${p.familyName}`;
-  const teachesSection = (section: Section, personId: string) =>
+  const teachesSection = (section: Section, personId: PersonId) =>
     section.teacherIds.includes(personId);
   /**
    * Can this viewer see this student's classes and attendance, or with "grades" their grades and
    * work? Billing can't (#26); a guardian without seesGrades can't read grades.
    */
-  const assertCanSeeStudent = (context: FakeContext, studentId: string, what?: "grades") => {
+  const assertCanSeeStudent = (context: FakeContext, studentId: PersonId, what?: "grades") => {
     const viewing = viewer(context);
     const ok =
       (hasRole(viewing, "student") && viewing.id === studentId) ||
@@ -266,14 +268,19 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     discussionSection(context, discussion.sectionId);
     return discussion;
   };
-  /** Categories, work and results of one class. */
-  const bookOf = (section: Section) => {
+  /** Today's grading period, or the one asked for (issue 129). */
+  const periodIdOf = (gradingPeriodId?: string) =>
+    gradingPeriodId ?? periodOn(db.school.gradingPeriods, db.today)?.id;
+  /** Categories, work and results of one class; only one grading period's work if given. */
+  const bookOf = (section: Section, gradingPeriodId?: string) => {
     const categories = db.categories.filter((c) => c.sectionId === section.id);
-    const lineItems = currentPeriodItems(
-      db.lineItems.filter((li) => li.sectionId === section.id),
-      db.school.gradingPeriods,
-      db.today,
-    ).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    const lineItems = db.lineItems
+      .filter(
+        (li) =>
+          li.sectionId === section.id &&
+          (!gradingPeriodId || li.gradingPeriodId === gradingPeriodId),
+      )
+      .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
     const itemIds = new Set(lineItems.map((li) => li.id));
     const results = db.results.filter((r) => itemIds.has(r.lineItemId));
     return { categories, lineItems, results };
@@ -283,11 +290,6 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     string,
     { attachments: WorkAttachment[]; submission: Assignment["submission"]; posted: boolean }
   >();
-  /** The student and their guardians see held work without score or comment (issue 129). */
-  const asFamilySees = (viewerId: string, studentId: string, results: Result[]) =>
-    viewerId === studentId || childrenOf(viewerId).some((c) => c.id === studentId)
-      ? results.map((r) => (assignmentOf(lineItemFor(r.lineItemId)).posted ? r : heldResult(r)))
-      : results;
   const submissions: Submission[] = [];
   const assignmentOf = (lineItem: LineItem): Assignment => ({
     lineItem,
@@ -298,11 +300,11 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!item) throw new ORPCError("NOT_FOUND");
     return item;
   };
-  const submissionOf = (lineItemId: string, studentId: string) =>
+  const submissionOf = (lineItemId: string, studentId: PersonId) =>
     submissions.find((x) => x.lineItemId === lineItemId && x.studentId === studentId) ?? null;
-  const resultOf = (lineItemId: string, studentId: string) =>
+  const resultOf = (lineItemId: string, studentId: PersonId) =>
     db.results.find((r) => r.lineItemId === lineItemId && r.studentId === studentId) ?? null;
-  const resultFor = (lineItemId: string, studentId: string) => {
+  const resultFor = (lineItemId: string, studentId: PersonId) => {
     let result = resultOf(lineItemId, studentId);
     if (!result) {
       result = {
@@ -320,7 +322,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     return result;
   };
   /** Students and sections an announcement or event can reach for this viewer. */
-  const reach = (context: FakeContext, studentId?: string) => {
+  const reach = (context: FakeContext, studentId?: PersonId) => {
     const viewing = viewer(context);
     if (studentId) assertCanSeeStudent(context, studentId);
     const students = studentId
@@ -387,7 +389,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     };
   };
   /** Calendar events this viewer sees on school dates from..to, both inclusive. */
-  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: string) => {
+  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
     const person = viewer(context);
     const { students, sectionIds, everything } = reach(context, studentId);
     return db.events
@@ -548,17 +550,21 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return db.sections
           .filter((s) => s.studentIds.includes(input.studentId))
           .map((section) => {
-            const book = bookOf(section);
+            const book = bookOf(section, periodIdOf(input.gradingPeriodId));
             const { categories, lineItems } = book;
-            const results = asFamilySees(
-              viewing.id,
-              input.studentId,
-              book.results.filter((r) => r.studentId === input.studentId),
-            );
-            const percent = weightedPercent(categories, lineItems, results);
-            const recent = results
+            const results = book.results.filter((r) => r.studentId === input.studentId);
+            // Students and parents see held work only once the teacher posts it; missing work still shows.
+            const posted = isStaff(viewing)
+              ? results
+              : results.filter((r) => assignmentOf(lineItemFor(r.lineItemId)).posted);
+            const percent = weightedPercent(categories, lineItems, posted);
+            const recent = posted
               .filter((r) => r.gradedAt)
-              .sort((a, b) => b.gradedAt!.localeCompare(a.gradedAt!))
+              .sort(
+                (a, b) =>
+                  b.gradedAt!.localeCompare(a.gradedAt!) ||
+                  a.lineItemId.localeCompare(b.lineItemId),
+              )
               .slice(0, 3)
               .map((result) => ({
                 result,
@@ -576,10 +582,11 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       }),
       section: os.gradebook.section.handler(({ context, input }) => {
         const section = sectionFor(context, input.sectionId);
-        const { categories, lineItems, results } = bookOf(section);
-        const students = section.studentIds
-          .map(personById)
-          .sort((a, b) => a.familyName.localeCompare(b.familyName));
+        const { categories, lineItems, results } = bookOf(
+          section,
+          periodIdOf(input.gradingPeriodId),
+        );
+        const students = section.studentIds.map(personById).sort(byName);
         const averages = Object.fromEntries(
           students.map((s) => [
             s.id,
@@ -625,11 +632,11 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return db.sections
           .filter((s) => s.studentIds.includes(input.studentId))
           .map((section) => {
-            const { categories, lineItems, results } = bookOf(section);
-            const own = asFamilySees(
-              viewing.id,
-              input.studentId,
-              results.filter((r) => r.studentId === input.studentId),
+            const { categories, lineItems, results } = bookOf(section, periodIdOf());
+            const own = results.filter(
+              (r) =>
+                r.studentId === input.studentId &&
+                (isStaff(viewing) || assignmentOf(lineItemFor(r.lineItemId)).posted),
             );
             // Missing work counts from its due date; graded work from when it was graded.
             const dateOf = (r: (typeof own)[number]) =>
@@ -652,15 +659,18 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       }),
       glance: os.gradebook.glance.handler(({ context, input }) => {
         const section = sectionFor(context, input.sectionId);
-        const { categories, lineItems, results } = bookOf(section);
-        const perStudent = section.studentIds.map((id) => {
-          const own = results.filter((r) => r.studentId === id);
-          return {
-            student: personById(id),
-            percent: weightedPercent(categories, lineItems, own),
-            missing: own.filter((r) => r.status === "missing").length,
-          };
-        });
+        const { categories, lineItems, results } = bookOf(section, periodIdOf());
+        const perStudent = section.studentIds
+          .map(personById)
+          .sort(byName)
+          .map((student) => {
+            const own = results.filter((r) => r.studentId === student.id);
+            return {
+              student,
+              percent: weightedPercent(categories, lineItems, own),
+              missing: own.filter((r) => r.status === "missing").length,
+            };
+          });
         const distribution = db.school.scoreScale.map(({ label }) => ({
           letter: label,
           count: perStudent.filter((s) => letterFor(s.percent, db.school.scoreScale) === label)
@@ -694,7 +704,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     },
     assignments: {
       todo: os.assignments.todo.handler(({ context, input }) => {
-        assertCanSeeStudent(context, input.studentId, "grades");
+        const viewing = assertCanSeeStudent(context, input.studentId, "grades");
         const horizon = addDays(db.today, 14);
         return db.results
           .filter((r) => r.studentId === input.studentId)
@@ -710,7 +720,10 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
                 : due === db.today
                   ? "dueToday"
                   : "upcoming";
-            return { lineItem, section, result, state } as const;
+            // Students and parents see held scores only once posted.
+            const shown =
+              isStaff(viewing) || assignmentOf(lineItem).posted ? result : heldResult(result);
+            return { lineItem, section, result: shown, state } as const;
           })
           .filter((t) =>
             t.state === "overdue"
@@ -718,7 +731,11 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               : t.lineItem.dueAt.slice(0, 10) >= db.today &&
                 t.lineItem.dueAt.slice(0, 10) <= horizon,
           )
-          .sort((a, b) => a.lineItem.dueAt.localeCompare(b.lineItem.dueAt));
+          .sort(
+            (a, b) =>
+              a.lineItem.dueAt.localeCompare(b.lineItem.dueAt) ||
+              a.lineItem.id.localeCompare(b.lineItem.id),
+          );
       }),
       toGrade: os.assignments.toGrade.handler(({ context }) => {
         const viewing = viewer(context);
@@ -739,7 +756,11 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               })),
           )
           .filter((x) => x.waiting > 0)
-          .sort((a, b) => a.lineItem.dueAt.localeCompare(b.lineItem.dueAt));
+          .sort(
+            (a, b) =>
+              a.lineItem.dueAt.localeCompare(b.lineItem.dueAt) ||
+              a.lineItem.id.localeCompare(b.lineItem.id),
+          );
       }),
       list: os.assignments.list.handler(({ context, input }) => {
         const section = sectionFor(context, input.sectionId);
@@ -1356,12 +1377,12 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
             (r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line),
           );
           if (!famRows.length) continue;
-          const guardianIds: string[] = [];
-          const studentIds: string[] = [];
+          const guardianIds: PersonId[] = [];
+          const studentIds: PersonId[] = [];
           for (const r of famRows) {
             const id = `import-${batch}-${r.line}`;
             db.people.push({
-              id: `${id}-s`,
+              id: PersonId.parse(`${id}-s`),
               schoolId: db.school.id,
               givenName: r.student.givenName,
               familyName: r.student.familyName,
@@ -1369,7 +1390,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               roles: ["student"],
               permissions: [],
             });
-            studentIds.push(`${id}-s`);
+            studentIds.push(PersonId.parse(`${id}-s`));
             report.studentsAdded++;
             // One guardian record per person: the same email or phone is the same guardian.
             const g = r.guardian;
@@ -1382,7 +1403,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
             );
             if (!g.givenName || same) continue;
             db.people.push({
-              id: `${id}-g`,
+              id: PersonId.parse(`${id}-g`),
               schoolId: db.school.id,
               givenName: g.givenName,
               familyName: g.familyName,
@@ -1391,7 +1412,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               roles: ["parent"],
               permissions: [],
             });
-            guardianIds.push(`${id}-g`);
+            guardianIds.push(PersonId.parse(`${id}-g`));
             report.guardiansAdded++;
           }
           db.families.push({
@@ -1599,7 +1620,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   });
 
   /** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
-  function ownThread(threadId: string, personId: string) {
+  function ownThread(threadId: string, personId: PersonId) {
     const thread = db.threads.find((t) => t.id === threadId);
     if (!thread?.participantIds.includes(personId)) throw new ORPCError("NOT_FOUND");
     return thread;
@@ -1618,7 +1639,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   }
 
   /** A new message brings the thread back to everyone's inbox. */
-  function post(thread: Thread, authorId: string, body: string) {
+  function post(thread: Thread, authorId: PersonId, body: string) {
     const sentAt = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
     thread.messages.push({ id: `${thread.id}-m${thread.messages.length}`, authorId, body, sentAt });
     thread.readAt[authorId] = sentAt;
@@ -1632,7 +1653,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   function recipients(person: SchoolPerson): RecipientClass[] {
     const all = hasRole(person, "admin") && person.permissions.some((p) => p !== "billing");
     if (!hasRole(person, "teacher") && !all) return [];
-    const guardiansOf = (studentId: string) =>
+    const guardiansOf = (studentId: PersonId) =>
       db.families
         .filter((f) => f.studentIds.includes(studentId))
         .flatMap((f) => f.guardianIds)

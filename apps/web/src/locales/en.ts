@@ -201,7 +201,6 @@ export const en = {
     },
     gradebook: {
       howTo: "Type a score and press Enter. It saves and moves to the next student.",
-      export: "Export grades (CSV)",
       caption: "Scores for each student and assignment",
       student: "Student",
       average: "Average",
@@ -216,6 +215,8 @@ export const en = {
       lateCount_one: "{{count}} late",
       lateCount_other: "{{count}} late",
       latest: "Latest scores",
+      period: "Grading period",
+      export: "Download grades (CSV)",
     },
     attendance: {
       title: "Today's attendance",

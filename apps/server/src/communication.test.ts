@@ -8,14 +8,14 @@ import { createFakeClient, DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
   const emails: { to: string; subject: string; text: string }[] = [];
   const run = `${process.pid}_${Date.now().toString(36)}`;
   const dbUrl = (name: string) => {
-    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
     u.pathname = `/school_os_comms_${name}_${run}`;
     return u.toString();
   };
@@ -25,11 +25,11 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
     // Its own control database, created by hand before db code reads the URL.
     const control = dbUrl("control");
     const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
     await pg.connect();
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
     await pg.end();
-    process.env.CONTROL_DATABASE_URL = control;
+    process.env["CONTROL_DATABASE_URL"] = control;
     index = await import("./db/index.ts");
     const appModule = await import("./app.ts");
     app = appModule.app;
@@ -222,7 +222,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
       .select()
       .from(t.auditEntry)
       .where(and(eq(t.auditEntry.action, "thread.opened"), eq(t.auditEntry.subjectId, its.id)));
-    expect(log.map((e) => [e.actorId, e.details.reason])).toEqual([
+    expect(log.map((e) => [e.actorId, e.details["reason"]])).toEqual([
       [DEMO.office, "Parent complaint follow-up"],
     ]);
   });

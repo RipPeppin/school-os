@@ -6,7 +6,7 @@ const table = Array.from({ length: 256 }, (_, n) => {
 });
 export const crc32 = (bytes: Uint8Array) => {
   let c = 0xffffffff;
-  for (const b of bytes) c = table[(c ^ b) & 0xff]! ^ (c >>> 8);
+  for (const b of bytes) c = (table[(c ^ b) & 0xff] ?? 0) ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 };
 

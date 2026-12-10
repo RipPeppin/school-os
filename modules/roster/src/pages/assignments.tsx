@@ -1,3 +1,4 @@
+import type { SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -12,7 +13,7 @@ import { useAssignments } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
 
 /** The class's Assignments tab: newest due date first, with how many students turned each in. */
-export function AssignmentsPage({ sectionId }: { sectionId: string }) {
+export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const work = useAssignments(sectionId);
   const [creating, setCreating] = useState(false);

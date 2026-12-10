@@ -8,9 +8,11 @@ import {
   Person,
   type AttendanceRecord,
   type AttendanceStatus,
+  type PersonId,
+  type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
-import { type Context, can, inForceOn, schoolToday, viewer } from "./access.ts";
+import { type Context, can, inForceOn, mustExist, schoolToday, viewer } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -32,7 +34,7 @@ const toRecord = (row: MarkRow): AttendanceRecord => ({
 const toPerson = (row: typeof t.person.$inferSelect) =>
   Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
 
-async function sectionOr404(db: SchoolDb, sectionId: string) {
+async function sectionOr404(db: SchoolDb, sectionId: SectionId) {
   const [section] = await db
     .select({ id: t.section.id })
     .from(t.section)
@@ -42,7 +44,7 @@ async function sectionOr404(db: SchoolDb, sectionId: string) {
 }
 
 /** Students enrolled in the class on `day`, by family name. */
-async function studentsOn(db: SchoolDb, sectionId: string, day: string) {
+async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string) {
   const rows = await db
     .select({ person: t.person })
     .from(t.sectionMember)
@@ -129,7 +131,7 @@ export const attendance = {
         .select()
         .from(m)
         .where(and(inArray(m.studentId, ids), eq(m.date, today)));
-      const alerts: string[] = [];
+      const alerts: PersonId[] = [];
       for (const e of input.entries) {
         const old = before.find((r) => r.sectionId === section.id && r.studentId === e.studentId);
         if (alerting(e.status) && old?.status !== e.status) alerts.push(e.studentId);
@@ -167,7 +169,8 @@ export const attendance = {
           and(inArray(t.guardianship.studentId, toAlert), eq(t.guardianship.receivesNotices, true)),
         );
       for (const student of people) {
-        const status = input.entries.find((e) => e.studentId === student.id)!.status;
+        const status = input.entries.find((e) => e.studentId === student.id)?.status;
+        if (!status) continue;
         const name = student.givenName;
         const full = `${student.givenName} ${student.familyName}`;
         const text = {
@@ -286,7 +289,7 @@ export const attendance = {
         after: input.status,
         reason: input.reason,
       });
-      return toRecord(row!);
+      return toRecord(mustExist(row));
     });
   }),
 

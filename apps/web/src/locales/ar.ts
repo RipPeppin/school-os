@@ -221,7 +221,6 @@ export const ar = {
     },
     gradebook: {
       howTo: "اكتب الدرجة واضغط Enter. تُحفظ وينتقل المؤشر إلى الطالب التالي.",
-      export: "تصدير الدرجات (CSV)",
       caption: "درجات كل طالب في كل واجب",
       student: "الطالب",
       average: "المعدل",
@@ -244,6 +243,8 @@ export const ar = {
       lateCount_many: "{{count}} عملًا متأخرًا",
       lateCount_other: "{{count}} عمل متأخر",
       latest: "آخر الدرجات",
+      period: "الفترة الدراسية",
+      export: "تنزيل الدرجات (CSV)",
     },
     attendance: {
       title: "حضور اليوم",
