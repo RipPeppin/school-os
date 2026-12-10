@@ -1,6 +1,15 @@
-import type { Category, LineItem, Result, School } from "@school-os/contract";
+// Grading rules shared by the server and the fake school, so both compute the same grade (issue 129).
+import type { Category, LineItem, Result, School } from "./schemas.ts";
 
-// shortcut: grading rules live with the fake server until the real server exists (#6); move them to the gradebook module then.
+/** The work of the grading period `today` falls in; all work when today is outside every period. */
+export function currentPeriodItems<T extends Pick<LineItem, "gradingPeriodId">>(
+  lineItems: T[],
+  periods: School["gradingPeriods"],
+  today: string,
+) {
+  const period = periods.find((p) => p.startsOn <= today && today <= p.endsOn);
+  return period ? lineItems.filter((li) => li.gradingPeriodId === period.id) : lineItems;
+}
 
 /** Does this result count toward the grade? Missing work counts as zero; excused and ungraded work don't count. */
 export function counts(result: Result) {
