@@ -1,9 +1,15 @@
 // Uploaded files (ADR 0004): local disk for development, an S3-compatible bucket (R2, S3, MinIO) on
 // servers. Every key lives under its school's ID, so one school can never read another's files.
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  ListObjectsV2Command,
+  NoSuchKey,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 
 export type StoredFile = { type: string; body: Uint8Array };
 export type Upload = StoredFile & { name: string };
@@ -13,6 +19,8 @@ export interface FileStorage {
   put(schoolId: string, file: Upload): Promise<{ key: string }>;
   /** The file, or undefined if this school has no file with this key. */
   get(schoolId: string, key: string): Promise<StoredFile | undefined>;
+  /** Every key this school has, for backup manifests. */
+  list(schoolId: string): Promise<string[]>;
 }
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -65,6 +73,15 @@ function diskStorage(root: string): FileStorage {
         throw error;
       }
     },
+    async list(schoolId) {
+      try {
+        const names = await readdir(dirname(join(root, path(schoolId, "x"))));
+        return names.filter((n) => !n.endsWith(".type")).toSorted();
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+        throw error;
+      }
+    },
   };
 }
 
@@ -95,6 +112,22 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
         if (error instanceof NoSuchKey) return undefined;
         throw error;
       }
+    },
+    async list(schoolId) {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const out = await client.send(
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: `${dirname(path(schoolId, "x"))}/`,
+            ContinuationToken: token,
+          }),
+        );
+        for (const o of out.Contents ?? []) keys.push(o.Key!.slice(schoolId.length + 1));
+        token = out.NextContinuationToken;
+      } while (token);
+      return keys.toSorted();
     },
   };
 }

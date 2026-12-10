@@ -2,13 +2,17 @@
   "name": "@school-os/server",
   "version": "0.0.0",
   "private": true,
+  "bin": {
+    "school-os": "src/admin.ts"
+  },
   "type": "module",
   "scripts": {
     "dev": "node --watch src/main.ts",
     "start": "node src/main.ts",
     "db:generate": "drizzle-kit generate --config drizzle.control.config.ts && drizzle-kit generate --config drizzle.school.config.ts",
     "db:migrate": "node src/db/migrate.ts",
-    "db:seed": "node src/db/seed.ts"
+    "db:seed": "node src/db/seed.ts",
+    "school-os": "node src/admin.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1187.0",
