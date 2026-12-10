@@ -520,6 +520,9 @@ export const result = pgTable(
     comment: text(),
     // Imported into a closed grading period: the grade procedures refuse to change it (#22).
     readOnly: boolean("read_only").notNull().default(false),
+    /** Where an imported score came from and the score it brought (#22); null when entered here. */
+    importSource: text("import_source").$type<"csv" | "classroom">(),
+    importedScore: doublePrecision("imported_score"),
   },
   (t) => [
     unique().on(t.lineItemId, t.studentId),

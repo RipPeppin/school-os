@@ -169,6 +169,7 @@ export const importStrings = {
   },
   reason: {
     unchanged: "no change",
+    editedHere: "a teacher changed it here, kept",
     alreadyHere: "already in school-os",
     alreadyEnrolled: "already in this class",
   },

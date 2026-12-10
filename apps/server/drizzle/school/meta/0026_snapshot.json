@@ -1,5 +1,5 @@
 {
-  "id": "60f6fff5-f2bf-4296-9ed9-f7efeb6f8499",
+  "id": "54b31ebd-dc03-4af6-89c9-b5b83969535a",
   "prevId": "4e05dac0-5bb9-4022-ab79-c5f8574684c8",
   "version": "7",
   "dialect": "postgresql",
@@ -2560,18 +2560,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "imported_at": {
-          "name": "imported_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -2728,12 +2716,17 @@
           "primaryKey": false,
           "notNull": false
         },
-        "read_only": {
-          "name": "read_only",
-          "type": "boolean",
+        "import_source": {
+          "name": "import_source",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
+        },
+        "imported_score": {
+          "name": "imported_score",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

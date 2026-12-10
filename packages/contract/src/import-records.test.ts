@@ -291,5 +291,26 @@ describe("grades import", () => {
       ["lineItem", "skip", "unchanged"],
       ["result", "skip", "unchanged"],
     ]);
+
+    // A teacher changed the imported 8 to 6: a re-run keeps the teacher's score.
+    const edited: RecordsState = {
+      ...state,
+      results: state.results.map((r) => ({
+        ...r,
+        score: 6,
+        imported: { source: "csv", score: 8 },
+      })),
+    };
+    const again = planRecords(
+      "grades",
+      grades("M4,S-1,hw1,Fractions,Homework,10,2026-12-01,9,"),
+      edited,
+    );
+    expect(again.ops).toEqual([]);
+    expect(again.changes.at(-1)).toMatchObject({
+      record: "result",
+      action: "skip",
+      reason: "editedHere",
+    });
   });
 });

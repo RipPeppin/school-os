@@ -40,9 +40,19 @@ export const toLineItem = ({
   Partial<Pick<LineItemRow, "attachments" | "submission" | "posted">>): LineItem =>
   LineItemSchema.parse(present(li));
 
-export const toResult = ({ comment, readOnly, ...r }: typeof t.result.$inferSelect): Result => ({
+export const toResult = ({
+  comment,
+  importSource,
+  importedScore,
+  readOnly,
+  ...r
+}: typeof t.result.$inferSelect): Result => ({
   ...r,
   ...(comment !== null && { comment }),
+  ...(importSource &&
+    importedScore !== null && {
+      imported: { source: importSource, score: importedScore },
+    }),
   ...(readOnly && { readOnly }),
 });
 
@@ -80,6 +90,8 @@ export async function grade(
     lineItemId: string;
     studentId: PersonId;
     edit: Omit<GradeInput, "assignmentId" | "studentId">;
+    /** An import's score (#22): remembered with its source, so a teacher's later change keeps it. */
+    importedFrom?: "csv" | "classroom" | undefined;
     /** Only the import sets it, for a closed grading period; without it a read-only grade is refused. */
     readOnly?: true;
   },
@@ -95,7 +107,11 @@ export async function grade(
     if (prev?.readOnly && !w.readOnly)
       throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
     const before = prev ? toResult(prev) : null;
-    const values = { ...gradeChange(before, w.edit, now), ...(w.readOnly && { readOnly: true }) };
+    const values = {
+      ...gradeChange(before, w.edit, now),
+      ...(w.importedFrom && { importSource: w.importedFrom, importedScore: w.edit.score }),
+      ...(w.readOnly && { readOnly: true }),
+    };
     const [r] = await tx
       .insert(t.result)
       .values({

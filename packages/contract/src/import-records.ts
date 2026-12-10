@@ -192,6 +192,9 @@ function changed<T extends object>(
   return out;
 }
 
+/** A teacher changed an imported score here: a re-run keeps the teacher's score. */
+export const editedHere = (r: Result | undefined) => !!r?.imported && r.score !== r.imported.score;
+
 /** Reads the file and works out what importing it will do, changing nothing. */
 export function planRecords(
   kind: RecordKind,
@@ -486,6 +489,10 @@ export function planRecords(
         const name = `${fullName(student)} · ${title}`;
         if (before?.score === score && (!get("comment") || before.comment === get("comment"))) {
           plan.changes.push({ line, record: "result", action: "skip", name, reason: "unchanged" });
+          continue;
+        }
+        if (editedHere(before)) {
+          plan.changes.push({ line, record: "result", action: "skip", name, reason: "editedHere" });
           continue;
         }
         // A period that has ended is closed: its grades import read-only (#22).

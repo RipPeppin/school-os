@@ -276,7 +276,15 @@ function GradeCell({
   const describedBy = [
     (status === "missing" || waiting) && `${cell}-status`,
     countsAs !== null && `${cell}-counts`,
+    result?.imported && `${cell}-source`,
   ].filter(Boolean);
+  // Where an imported score came from, and the score it brought if a teacher has changed it (#22).
+  const source =
+    result?.imported &&
+    t(`classes.gradebook.importedFrom.${result.imported.source}`) +
+      (result.imported.score !== result.score
+        ? ` · ${t("classes.gradebook.importedScore", { score: result.imported.score })}`
+        : "");
   const label = t("classes.gradebook.cellLabel", {
     student: personName(student),
     item: item.title,
@@ -288,6 +296,7 @@ function GradeCell({
         inputMode="decimal"
         aria-label={label}
         aria-describedby={describedBy.length ? describedBy.join(" ") : undefined}
+        title={source || undefined}
         value={value}
         placeholder={
           status === "missing"
@@ -316,6 +325,11 @@ function GradeCell({
         data-waiting={waiting}
         data-saving={save.isPending}
       />
+      {source && (
+        <span id={`${cell}-source`} className="sr-only">
+          {source}
+        </span>
+      )}
       {(status === "missing" || waiting) && (
         <span id={`${cell}-status`} className="sr-only">
           {waiting ? t("classes.gradebook.waiting") : t("classes.gradebook.missing")}
