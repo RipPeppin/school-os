@@ -1,13 +1,56 @@
 import { serve } from "@hono/node-server";
 import { app } from "./app.ts";
-import { CONTROL_DATABASE_URL } from "./db/index.ts";
-import { startJobs } from "./jobs.ts";
+import { signInLinkFor } from "./auth.ts";
+import { CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
+import { startJobs, type Jobs } from "./jobs.ts";
+import {
+  type DeliveryJob,
+  createNotifications,
+  smtpEmail,
+  twilioSms,
+  webPush,
+} from "./notifications.ts";
+
+const env = process.env;
+const production = env.NODE_ENV === "production";
+const origin = (hostname: string) =>
+  production ? `https://${hostname}` : `http://${hostname}:${env.PORT ?? 3000}`;
+
+// Copies by email, push and SMS go out only where they are configured; development prints email.
+let jobs: Jobs<{ "notice.deliver": (job: DeliveryJob) => Promise<void> }> | undefined;
+const notifications = createNotifications({
+  schoolFor: schoolById,
+  enqueue: (job) => jobs!.send("notice.deliver", job),
+  email: env.SMTP_URL
+    ? smtpEmail(env.SMTP_URL, env.MAIL_FROM ?? "no-reply@localhost")
+    : async (mail) => console.info(`Email to ${mail.to}: ${mail.subject}\n${mail.text}`),
+  push:
+    env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+      ? webPush({
+          subject: env.VAPID_SUBJECT ?? "mailto:no-reply@localhost",
+          publicKey: env.VAPID_PUBLIC_KEY,
+          privateKey: env.VAPID_PRIVATE_KEY,
+        })
+      : undefined,
+  sms:
+    env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM
+      ? twilioSms({
+          sid: env.TWILIO_ACCOUNT_SID,
+          token: env.TWILIO_AUTH_TOKEN,
+          from: env.TWILIO_FROM,
+        })
+      : undefined,
+  signInLink: async (school, email) =>
+    signInLinkFor(school, email, origin((await schoolById(school.schoolId)).hostname)),
+});
 
 // Modules add their job handlers here as they arrive.
-const jobs = await startJobs(CONTROL_DATABASE_URL, {});
-process.once("SIGTERM", () => void jobs.stop());
+jobs = await startJobs(CONTROL_DATABASE_URL, {
+  "notice.deliver": (job: DeliveryJob) => notifications.deliver(job),
+});
+process.once("SIGTERM", () => void jobs?.stop());
 
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(env.PORT ?? 3000);
 serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
   console.log(`school-os server on http://localhost:${port}`),
 );

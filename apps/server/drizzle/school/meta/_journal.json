@@ -57,6 +57,13 @@
       "when": 1796868302183,
       "tag": "0007_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796869222156,
+      "tag": "0008_notifications",
+      "breakpoints": true
     }
   ]
 }
