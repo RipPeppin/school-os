@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { hasRole } from "@school-os/contract";
 import { CheckIcon, ChevronLeftIcon, MessagesSquareIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -73,7 +74,7 @@ function DiscussionList({ sectionId }: { sectionId: string }) {
   const discussions = useDiscussions(sectionId);
   const me = useMe();
   const [creating, setCreating] = useState(false);
-  const canStart = me.data && me.data.person.role !== "student";
+  const canStart = me.data && !hasRole(me.data.person, "student");
 
   return (
     <PageSection
@@ -348,7 +349,7 @@ function ReplyBox({ id, minWords }: { id: string; minWords: number }) {
   const [tried, setTried] = useState(false);
   const words = wordCount(body);
   // Only students are held to the minimum; a teacher's reply can be any length.
-  const isStudent = me.data?.person.role === "student";
+  const isStudent = hasRole(me.data?.person, "student");
   const short = isStudent && words < minWords;
   const empty = words === 0 && files.length === 0;
 

@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { hasRole } from "@school-os/contract";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
@@ -32,7 +33,7 @@ export function GradesPage({
     <div className="flex flex-col gap-8">
       <PageHeader
         title={
-          me.person.role === "student"
+          hasRole(me.person, "student")
             ? t("classes.grades.titleSelf")
             : t("classes.grades.titleChild", { name: firstName(student) })
         }

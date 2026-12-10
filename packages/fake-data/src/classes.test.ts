@@ -13,7 +13,7 @@ describe("classes and grades permissions", () => {
     expect(sections.length).toBeGreaterThan(0);
     for (const s of sections) expect(s.teacherIds).toContain(DEMO.teacher);
     const roster = await teacher.core.roster({ sectionId: sections[0]!.id });
-    expect(roster.map((p) => Person.parse(p).role)).not.toContain("parent");
+    expect(roster.flatMap((p) => Person.parse(p).roles)).not.toContain("parent");
     await expect(teacher.core.roster({ sectionId: notMine.id })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });

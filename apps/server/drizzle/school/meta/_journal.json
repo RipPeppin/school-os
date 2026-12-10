@@ -8,6 +8,20 @@
       "when": 1796864989255,
       "tag": "0000_fuzzy_morlun",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796867005018,
+      "tag": "0001_person_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796867007217,
+      "tag": "0002_drop_person_role",
+      "breakpoints": true
     }
   ]
 }

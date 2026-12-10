@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { hasRole } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import type { AdminPermission, AuditEntry, Person } from "@school-os/contract";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -20,7 +21,7 @@ export function PermissionsPage() {
   const me = useMe();
   const data = usePermissions();
 
-  if (!(me.person.role === "admin" && me.person.permissions.includes("principal")))
+  if (!(hasRole(me.person, "admin") && me.person.permissions.includes("principal")))
     return (
       <Page width="narrow">
         <PageHeader title={t("permissions.title")} />

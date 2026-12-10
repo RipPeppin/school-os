@@ -1,6 +1,7 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
+import { hasRole } from "@school-os/contract";
 import { contract, Person, type Section } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -22,7 +23,7 @@ async function viewer({ db, viewerId }: Context) {
 }
 
 const isAdmin = (p: PersonRow, ...perms: PersonRow["permissions"]) =>
-  p.role === "admin" &&
+  hasRole(p, "admin") &&
   (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
 
 /** A parent's children, youngest first. */
@@ -82,10 +83,10 @@ async function sectionIdsOf(db: SchoolDb, personId: string, kind?: "teacher" | "
 /** Can this viewer see this student's classes? Billing can't (#26). */
 async function assertCanSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: string) {
   const ok =
-    (viewing.role === "student" && viewing.id === studentId) ||
-    (viewing.role === "parent" &&
+    (hasRole(viewing, "student") && viewing.id === studentId) ||
+    (hasRole(viewing, "parent") &&
       (await childrenOf(db, viewing.id)).some((c) => c.id === studentId)) ||
-    (viewing.role === "teacher" &&
+    (hasRole(viewing, "teacher") &&
       (await db
         .select({ id: t.sectionMember.sectionId })
         .from(t.sectionMember)
@@ -119,12 +120,11 @@ export const core = {
       })
       .from(t.gradingPeriod)
       .orderBy(asc(t.gradingPeriod.startsOn));
-    const students =
-      person.role === "parent"
-        ? await childrenOf(db, person.id)
-        : person.role === "student"
-          ? [person]
-          : [];
+    const students = hasRole(person, "parent")
+      ? await childrenOf(db, person.id)
+      : hasRole(person, "student")
+        ? [person]
+        : [];
     return {
       person: toPerson(person),
       school: { ...school, gradingPeriods },

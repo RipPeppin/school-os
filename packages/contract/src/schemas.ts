@@ -37,7 +37,8 @@ export const Person = SchoolScoped.extend({
   arabicGivenName: z.string().optional(),
   email: z.string().optional(),
   phone: z.string().optional(),
-  role: Role,
+  /** One account per person: a teacher whose children study here is ["teacher", "parent"] (issue 119). */
+  roles: z.array(Role).min(1),
   /** Students only. 0 is kindergarten. */
   gradeLevel: z.number().int().min(0).max(12).optional(),
   permissions: z.array(AdminPermission).default([]),
@@ -46,6 +47,12 @@ export const Person = SchoolScoped.extend({
   /** The language this person chose; it follows them to every device (#25). */
   language: Language.optional(),
 });
+
+/** Does this person hold this role? Someone can hold several (issue 119). */
+export const hasRole = (
+  person: { roles: readonly z.infer<typeof Role>[] } | undefined,
+  role: z.infer<typeof Role>,
+) => person?.roles.includes(role) ?? false;
 
 export const Family = SchoolScoped.extend({
   name: z.string(),
