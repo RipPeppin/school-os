@@ -39,6 +39,16 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - Test through a module's interface, so a refactor that keeps behaviour keeps its tests green.
 - After a module has changed in three or more pull requests, run `/improve-codebase-architecture` on it and file its findings as issues.
 
+## TypeScript
+
+`tsconfig.json` and `.oxlintrc.json` enforce the strict settings: no `any`, no `!` (except tests and fake data), no unchecked `as`, exhaustive switches. Don't turn a rule off to get past it; fix the type. For what lint can't check:
+
+- Data from outside (requests, URLs, storage, files) arrives as `unknown`. Parse it once where it enters, with the Zod schema from the contract when one exists, and trust the types after that.
+- Model variants as a discriminated union on a `kind` field, not an object of optional fields.
+- Use `satisfies` to check a value's shape; use `as` only after validation, and `as const` freely.
+- When a missing index forces `!`, change the shape instead: a named default, a non-empty tuple, or an early return.
+- Brand an ID type (`string & { readonly __brand: "StudentId" }`) when mixing two kinds of ID would be a real bug.
+
 ## Agent skills
 
 - **Domain docs**: before you name a domain concept or work in an area an ADR covers, read `docs/agents/domain.md`.

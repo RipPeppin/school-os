@@ -15,6 +15,17 @@
     "typescript/no-explicit-any": "error",
     "typescript/ban-ts-comment": ["error", { "ts-expect-error": "allow-with-description" }],
     "typescript/no-floating-promises": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/prefer-nullish-coalescing": [
+      "error",
+      {
+        "ignorePrimitives": { "string": true, "boolean": true },
+        "ignoreMixedLogicalExpressions": true
+      }
+    ],
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
     "react/react-in-jsx-scope": "off",
@@ -38,6 +49,10 @@
     ]
   },
   "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "packages/fake-data/**"],
+      "rules": { "typescript/no-non-null-assertion": "off" }
+    },
     {
       "files": ["packages/contract/**", "packages/fake-data/**"],
       "rules": { "no-restricted-imports": "off" }

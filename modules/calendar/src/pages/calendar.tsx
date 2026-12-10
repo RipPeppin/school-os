@@ -129,17 +129,18 @@ export function CalendarPage({
   const tinted = (i: number) => tint[TINTS[i % TINTS.length] ?? "blue"];
   // A parent filters by child; everyone else by class.
   const byChild = me.person.role === "parent";
+  const schoolCal: Cal = {
+    key: "school",
+    label: t("calendar.calendars.school"),
+    bg: "bg-muted-foreground",
+    border: "border-muted-foreground",
+  };
   const cals: Cal[] = [
     ...(byChild
       ? me.students.map((s) => ({ key: `student:${s.id}`, label: given(s) }))
       : (sections.data ?? []).map((s) => ({ key: `section:${s.id}`, label: s.courseName }))
     ).map((c, i) => ({ ...c, bg: tinted(i).bg, border: tinted(i).border })),
-    {
-      key: "school",
-      label: t("calendar.calendars.school"),
-      bg: "bg-muted-foreground",
-      border: "border-muted-foreground",
-    },
+    schoolCal,
     {
       key: "personal",
       label: t("calendar.calendars.personal"),
@@ -165,7 +166,7 @@ export function CalendarPage({
     return ["school"];
   };
   const selected = picked ?? events.data?.find((e) => e.id === linkedId) ?? null;
-  const calOf = (e: CalendarEvent) => calByKey.get(keysOf(e)[0] ?? "school") ?? cals.at(-2)!;
+  const calOf = (e: CalendarEvent) => calByKey.get(keysOf(e)[0] ?? "school") ?? schoolCal;
   const visible = (events.data ?? []).filter((e) => keysOf(e).some((k) => !hidden.has(k)));
   const onDay = (d: Date) => {
     const iso = isoDate(d);
