@@ -34,6 +34,7 @@ import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
+import { QuizMarking } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
 
 import {
@@ -205,6 +206,7 @@ export function GradePage({
                 pointsPossible={item.pointsPossible}
                 mode={assignment.submission}
                 rubricsOn={rubricsOn}
+                quizzesOn={quizzesOn}
                 position={`${index + 1} / ${entries.length}`}
                 onPrevious={index > 0 ? () => move(-1) : undefined}
                 onNext={index < entries.length - 1 ? () => move(1) : undefined}
@@ -310,6 +312,7 @@ function GradeForm({
   pointsPossible,
   mode,
   rubricsOn,
+  quizzesOn,
   position,
   onPrevious,
   onNext,
@@ -319,6 +322,7 @@ function GradeForm({
   pointsPossible: number;
   mode: SubmissionMode;
   rubricsOn: boolean;
+  quizzesOn: boolean;
   position: string;
   onPrevious: (() => void) | undefined;
   onNext: (() => void) | undefined;
@@ -420,6 +424,13 @@ function GradeForm({
         )}
       </div>
 
+      {quizzesOn && mode === "quiz" && (
+        <QuizMarking
+          assignmentId={assignmentId}
+          studentId={student.id}
+          onScore={(points) => setScore(String(points))}
+        />
+      )}
       {rubricsOn && mode !== "quiz" && (
         <RubricGrading
           assignmentId={assignmentId}

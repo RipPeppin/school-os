@@ -5,12 +5,15 @@ import {
   inQuizOrder,
   layoutFor,
   markQuiz,
+  type PersonId,
   type Quiz,
   type QuizAnswer,
   type QuizLayout,
   type QuizLogEntry,
   quizFor,
+  type QuizQuestion,
   quizPoints,
+  quizStats,
   dueAtFor,
   shownQuestions,
 } from "@school-os/contract";
@@ -35,11 +38,14 @@ export function quizzesHandlers(h: Helpers) {
     string,
     {
       answers: QuizAnswer[];
-      score: number;
-      right: boolean[];
+      score: number | null;
+      right: (boolean | null)[];
+      points: (number | null)[];
       startedAt: string;
       submittedAt: string;
       log: QuizLogEntry[];
+      /** The questions it was taken with, so the teacher marks essays against them. */
+      questions: QuizQuestion[];
     }[]
   >();
   const attemptsOf = (assignmentId: string, studentId: string) =>
@@ -80,6 +86,44 @@ export function quizzesHandlers(h: Helpers) {
       throw new ORPCError("FORBIDDEN");
     return viewing;
   };
+  /** Puts the best marked attempt on the result. An excused student stays excused. */
+  const scoreResult = (
+    lineItem: ReturnType<typeof lineItemFor>,
+    quiz: Quiz | undefined,
+    studentId: PersonId,
+  ) => {
+    const result = resultFor(lineItem.id, studentId);
+    if (result.status === "excused") return;
+    const attempts = attemptsOf(lineItem.id, studentId);
+    const last = attempts.at(-1);
+    const scores = attempts.flatMap((a) => (a.score === null ? [] : [a.score]));
+    if (!last) return;
+    result.submittedAt = last.submittedAt;
+    // Until the teacher marks an essay, a first attempt stays handed in, not graded.
+    if (scores.length === 0) {
+      result.status = "submitted";
+      return;
+    }
+    result.score = Math.max(...scores);
+    const dueAt =
+      (quiz && quizFor(quiz, studentId).dueAt) ?? dueAtFor(lineItem, studentId, db.dueDates);
+    result.status = last.submittedAt > dueAt ? "late" : "graded";
+    result.gradedAt = stamp();
+  };
+  /** An attempt without its stored questions, scores hidden unless `shown`. */
+  const attemptView = (
+    a: ReturnType<typeof attemptsOf>[number],
+    shown: boolean,
+    staff: boolean,
+  ) => ({
+    answers: a.answers,
+    score: shown ? a.score : null,
+    right: shown ? a.right : null,
+    points: shown ? a.points : null,
+    startedAt: a.startedAt,
+    submittedAt: a.submittedAt,
+    log: staff ? a.log : null,
+  });
   /** A quiz assignment, or NOT_FOUND for any other work. */
   const quizWork = (assignmentId: string) => {
     const lineItem = lineItemFor(assignmentId);
@@ -126,11 +170,7 @@ export function quizzesHandlers(h: Helpers) {
         dueAt: own.dueAt,
         oneAtATime: quiz?.oneAtATime ?? false,
         needsCode: Boolean(quiz?.accessCode),
-        attempts: attemptsOf(lineItem.id, studentId).map((a) => ({
-          ...a,
-          ...(!shown && { score: null, right: null }),
-          log: staff ? a.log : null,
-        })),
+        attempts: attemptsOf(lineItem.id, studentId).map((a) => attemptView(a, shown, staff)),
         open: open ? openView(open) : null,
       };
     }),
@@ -178,21 +218,38 @@ export function quizzesHandlers(h: Helpers) {
         startedAt: open.startedAt,
         submittedAt,
         log: input.log,
+        questions: open.quiz.questions,
       };
       openAttempts.delete(key);
       quizAttempts.set(key, [...attemptsOf(lineItem.id, viewing.id), attempt]);
-      // The best attempt counts. An excused student stays excused.
-      const result = resultFor(lineItem.id, viewing.id);
-      if (result.status !== "excused") {
-        result.score = Math.max(attempt.score, result.score ?? 0);
-        const dueAt =
-          quizFor(quiz, viewing.id).dueAt ?? dueAtFor(lineItem, viewing.id, db.dueDates);
-        result.status = submittedAt > dueAt ? "late" : "graded";
-        result.submittedAt = submittedAt;
-        result.gradedAt = submittedAt;
+      scoreResult(lineItem, quiz, viewing.id);
+      return attemptView(attempt, assignmentOf(lineItem).posted, false);
+    }),
+    mark: os.quizzes.mark.handler(({ context, input }) => {
+      const lineItem = quizWork(input.assignmentId);
+      sectionFor(context, lineItem.sectionId, "grade");
+      const attempt = attemptsOf(lineItem.id, input.studentId)[input.attempt];
+      if (!attempt) throw new ORPCError("NOT_FOUND");
+      const essays = new Map(
+        attempt.points.flatMap((p, i) => (p === null ? [] : [[i, p] as const])),
+      );
+      for (const { question, points } of input.points) {
+        const q = attempt.questions[question];
+        if (q?.kind !== "essay" || points > q.points)
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Give points to essays only, up to each one's points.",
+          });
+        essays.set(question, points);
       }
-      const own = { ...attempt, log: null };
-      return assignmentOf(lineItem).posted ? own : { ...own, score: null, right: null };
+      Object.assign(attempt, markQuiz(attempt.questions, attempt.answers, essays));
+      scoreResult(lineItem, quizzes.get(lineItem.id), input.studentId);
+      return attemptView(attempt, true, true);
+    }),
+    stats: os.quizzes.stats.handler(({ context, input }) => {
+      const lineItem = quizWork(input.assignmentId);
+      const section = sectionFor(context, lineItem.sectionId);
+      const latest = onRegister(section).flatMap((s) => attemptsOf(lineItem.id, s).slice(-1));
+      return quizStats(quizzes.get(lineItem.id)?.questions ?? [], latest);
     }),
   };
 }

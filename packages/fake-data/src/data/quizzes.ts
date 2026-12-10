@@ -17,7 +17,7 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
     description: "Ten minutes. You can take it twice; your best score counts.",
     assignedAt: `${TODAY}T08:00:00`,
     dueAt: "2026-12-18T23:59:00",
-    pointsPossible: 5,
+    pointsPossible: 9,
     source: "assignments",
   };
   const quiz: Quiz = {
@@ -55,6 +55,27 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
         points: 1,
         answer: 5,
         tolerance: 0,
+      },
+      {
+        kind: "matching",
+        prompt: "Match each triangle to its sides.",
+        points: 1,
+        pairs: [
+          { left: "Equilateral", right: "All three equal" },
+          { left: "Isosceles", right: "Two equal" },
+          { left: "Scalene", right: "None equal" },
+        ],
+      },
+      {
+        kind: "blank",
+        prompt: "The longest side of a right triangle is the ___.",
+        points: 1,
+        blanks: [["hypotenuse"]],
+      },
+      {
+        kind: "essay",
+        prompt: "Explain in a few sentences why AAA doesn't prove two triangles congruent.",
+        points: 2,
       },
     ],
   };

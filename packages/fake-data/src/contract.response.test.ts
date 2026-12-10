@@ -17,6 +17,22 @@ type Cases = { [G in keyof Contract]: { [P in keyof Contract[G]]: (as: As) => Pr
 const data = generateDataset();
 const quiz = data.quizzes[0]!;
 const rubric = data.rubrics[0]!;
+
+/** The demo student takes the seeded quiz, answering in the order their attempt shows. */
+async function takeSeededQuiz(as: As) {
+  const c = as("student-demo-10");
+  const { questions } = await c.quizzes.start({ assignmentId: quiz.assignmentId });
+  const answers = questions.map((q): QuizAnswer => {
+    if (q.kind === "choice") return { kind: "choice", picked: [0] };
+    if (q.kind === "trueFalse") return { kind: "trueFalse", value: true };
+    if (q.kind === "short") return { kind: "short", text: "" };
+    if (q.kind === "matching") return { kind: "matching", picked: q.lefts.map((_, i) => i) };
+    if (q.kind === "blank") return { kind: "blank", texts: ["hypotenuse"] };
+    if (q.kind === "essay") return { kind: "essay", text: "Same angles, different sizes." };
+    return { kind: "number", value: 5 };
+  });
+  return c.quizzes.submit({ assignmentId: quiz.assignmentId, answers });
+}
 const mine = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
 const item = data.lineItems.find((li) => li.sectionId === mine.id)!;
 const csv = [
@@ -195,20 +211,20 @@ const cases: Cases = {
     save: (as) => as(DEMO.teacher).quizzes.save(quiz),
     take: (as) => as("student-demo-10").quizzes.take({ assignmentId: quiz.assignmentId }),
     start: (as) => as("student-demo-10").quizzes.start({ assignmentId: quiz.assignmentId }),
-    submit: async (as) => {
-      const c = as("student-demo-10");
-      // The seeded quiz is shuffled, so answer each question in the order this attempt shows it.
-      const { questions } = await c.quizzes.start({ assignmentId: quiz.assignmentId });
-      const answers: QuizAnswer[] = questions.map((q) =>
-        q.kind === "choice"
-          ? { kind: "choice", picked: [0] }
-          : q.kind === "trueFalse"
-            ? { kind: "trueFalse", value: true }
-            : q.kind === "short"
-              ? { kind: "short", text: "" }
-              : { kind: "number", value: 5 },
-      );
-      return c.quizzes.submit({ assignmentId: quiz.assignmentId, answers });
+    submit: (as) => takeSeededQuiz(as),
+    mark: async (as) => {
+      await takeSeededQuiz(as);
+      const essay = quiz.questions.findIndex((q) => q.kind === "essay");
+      return as(DEMO.teacher).quizzes.mark({
+        assignmentId: quiz.assignmentId,
+        studentId: data.people.find((p) => p.id === "student-demo-10")!.id,
+        attempt: 0,
+        points: [{ question: essay, points: 1 }],
+      });
+    },
+    stats: async (as) => {
+      await takeSeededQuiz(as);
+      return as(DEMO.teacher).quizzes.stats({ assignmentId: quiz.assignmentId });
     },
   },
   rubrics: {
@@ -370,14 +386,22 @@ const cases: Cases = {
 };
 
 const url = process.env["CONTRACT_URL"];
-const targets: [string, As][] = [
-  ["fake", (viewerId) => createFakeClient({ getViewerId: () => viewerId })],
+// Each case gets its own fake school, shared by the people it acts as.
+const targets: [string, () => As][] = [
+  [
+    "fake",
+    () => {
+      let viewer: string = DEMO.teacher;
+      const client = createFakeClient({ getViewerId: () => viewer });
+      return (viewerId) => ((viewer = viewerId), client);
+    },
+  ],
 ];
 if (url)
   targets.push([
     "http",
     // Signs in with the server's development picker (issue 109), then sends its session cookie.
-    (viewerId) => {
+    () => (viewerId) => {
       const cookie = fetch(new URL("/auth/dev/sign-in", url), {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -408,9 +432,9 @@ it("has a full-response case for every procedure", () => {
   expect(procedures.filter((p) => !p.call).map((p) => p.path)).toEqual([]);
 });
 
-describe.each(targets)("every response parses with its output schema (%s)", (_, as) => {
+describe.each(targets)("every response parses with its output schema (%s)", (_, school) => {
   it.each(procedures.filter((p) => p.call))("$path", async ({ schema, call }) => {
-    const result = await schema["~standard"].validate(await call!(as));
+    const result = await schema["~standard"].validate(await call!(school()));
     expect(result.issues ?? []).toEqual([]);
   });
 });

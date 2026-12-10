@@ -1,8 +1,9 @@
-import type {
-  QuizAnswer,
-  QuizAttempt,
-  QuizLogEntry,
-  QuizQuestionForStudent,
+import {
+  blankParts,
+  type QuizAnswer,
+  type QuizAttempt,
+  type QuizLogEntry,
+  type QuizQuestionForStudent,
 } from "@school-os/contract";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,25 +14,41 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@school-os/ui/components/select";
+import { Textarea } from "@school-os/ui/components/textarea";
 import { shortDate, time } from "@school-os/ui/lib/format";
 
 import { useQuizAttempts, useStartQuiz, useSubmitQuiz } from "../hooks.ts";
 
-const empty = (q: QuizQuestionForStudent): QuizAnswer =>
-  q.kind === "choice"
-    ? { kind: "choice", picked: [] }
-    : q.kind === "trueFalse"
-      ? { kind: "trueFalse", value: null }
-      : q.kind === "short"
-        ? { kind: "short", text: "" }
-        : { kind: "number", value: null };
+function empty(q: QuizQuestionForStudent): QuizAnswer {
+  if (q.kind === "choice") return { kind: "choice", picked: [] };
+  if (q.kind === "trueFalse") return { kind: "trueFalse", value: null };
+  if (q.kind === "short" || q.kind === "essay") return { kind: q.kind, text: "" };
+  if (q.kind === "matching") return { kind: "matching", picked: q.lefts.map(() => null) };
+  if (q.kind === "blank")
+    return {
+      kind: "blank",
+      texts: blankParts(q.prompt)
+        .slice(1)
+        .map(() => ""),
+    };
+  return { kind: "number", value: null };
+}
 
-const answered = (a: QuizAnswer) =>
-  a.kind === "choice"
-    ? a.picked.length > 0
-    : a.kind === "short"
-      ? a.text.trim() !== ""
-      : a.value !== null;
+/** Fully answered: a partly matched or partly filled question still counts as blank. */
+function answered(a: QuizAnswer) {
+  if (a.kind === "choice") return a.picked.length > 0;
+  if (a.kind === "short" || a.kind === "essay") return a.text.trim() !== "";
+  if (a.kind === "matching") return a.picked.every((p) => p !== null);
+  if (a.kind === "blank") return a.texts.every((text) => text.trim() !== "");
+  return a.value !== null;
+}
 
 /**
  * A quiz on the student's work page: their attempts, and the quiz itself while attempts remain.
@@ -111,15 +128,17 @@ function AttemptLine({ attempt, n }: { attempt: QuizAttempt; n: number }) {
   const { t } = useTranslation();
   const when = shortDate(attempt.submittedAt);
   const line =
-    attempt.score === null || attempt.right === null
-      ? t("quizzes.attemptHeld", { n, when })
-      : t("quizzes.attemptScore", {
+    attempt.score !== null && attempt.right !== null
+      ? t("quizzes.attemptScore", {
           n,
           when,
           right: attempt.right.filter(Boolean).length,
-          count: attempt.right.length,
+          count: attempt.right.filter((r) => r !== null).length,
           score: attempt.score,
-        });
+        })
+      : attempt.points?.includes(null)
+        ? t("quizzes.attemptMarking", { n, when })
+        : t("quizzes.attemptHeld", { n, when });
   if (!attempt.log) return <>{line}</>;
   const times = (kind: QuizLogEntry["kind"]) => attempt.log?.filter((e) => e.kind === kind) ?? [];
   return (
@@ -342,7 +361,7 @@ function Question({
   const legend = (
     <legend className="mb-2 flex w-full gap-2 font-medium">
       <span className="flex-1" dir="auto">
-        {t("quizzes.questionShort", { n })} {q.prompt}
+        {t("quizzes.questionShort", { n })} {q.kind === "blank" ? t("quizzes.fillIn") : q.prompt}
       </span>
       <span className="shrink-0 text-sm font-normal text-muted-foreground">
         {t("quizzes.pointsShort", { count: q.points })}
@@ -431,6 +450,80 @@ function Question({
                 })
               }
             />
+          )}
+          {q.kind === "essay" && answer?.kind === "essay" && (
+            <Textarea
+              dir="auto"
+              rows={6}
+              aria-label={t("quizzes.yourAnswer")}
+              maxLength={20000}
+              value={answer.text}
+              onChange={(e) => onChange({ kind: "essay", text: e.target.value })}
+            />
+          )}
+          {q.kind === "blank" && answer?.kind === "blank" && (
+            <p className="leading-10" dir="auto">
+              {blankParts(q.prompt).map((part, i) => (
+                <span key={i}>
+                  {part}
+                  {i < answer.texts.length && (
+                    <Input
+                      dir="auto"
+                      className="mx-1 inline-flex w-36 align-baseline"
+                      aria-label={t("quizzes.blankN", { n: i + 1 })}
+                      maxLength={200}
+                      value={answer.texts[i] ?? ""}
+                      onChange={(e) =>
+                        onChange({
+                          kind: "blank",
+                          texts: answer.texts.map((x, j) => (j === i ? e.target.value : x)),
+                        })
+                      }
+                    />
+                  )}
+                </span>
+              ))}
+            </p>
+          )}
+          {q.kind === "matching" && answer?.kind === "matching" && (
+            <div className="flex flex-col gap-2">
+              {q.lefts.map((left, i) => {
+                const items = [
+                  { value: "", label: t("quizzes.pickMatch") },
+                  ...q.rights.map((right, r) => ({ value: String(r), label: right })),
+                ];
+                return (
+                  <div key={i} className="grid items-center gap-2 sm:grid-cols-2">
+                    <span id={`${id}-left-${i}`} dir="auto">
+                      {left}
+                    </span>
+                    <Select
+                      items={items}
+                      value={String(answer.picked[i] ?? "")}
+                      onValueChange={(v) =>
+                        onChange({
+                          kind: "matching",
+                          picked: answer.picked.map((p, j) =>
+                            j === i ? (v === "" || v === null ? null : Number(v)) : p,
+                          ),
+                        })
+                      }
+                    >
+                      <SelectTrigger aria-labelledby={`${id}-left-${i}`} className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {items.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </fieldset>
       </CardContent>

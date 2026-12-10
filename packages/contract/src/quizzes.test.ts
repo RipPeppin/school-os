@@ -5,6 +5,7 @@ import {
   inQuizOrder,
   layoutFor,
   markQuiz,
+  quizStats,
   shownQuestions,
   type QuizQuestion,
 } from "./quizzes.ts";
@@ -103,5 +104,126 @@ describe("shuffled attempts", () => {
     expect(
       inQuizOrder(questions, layout, [...fits.slice(0, 4), { kind: "short", text: "5" }]),
     ).toBeNull();
+  });
+});
+
+describe("matching, fill in the blank and essay", () => {
+  const more: QuizQuestion[] = [
+    {
+      kind: "matching",
+      prompt: "Match the capitals.",
+      points: 2,
+      pairs: [
+        { left: "Egypt", right: "Cairo" },
+        { left: "Jordan", right: "Amman" },
+        { left: "Oman", right: "Muscat" },
+      ],
+    },
+    { kind: "blank", prompt: "___ plus ___ is four.", points: 1, blanks: [["two", "2"], ["2"]] },
+    { kind: "essay", prompt: "Why?", points: 3 },
+  ];
+  const first = () => 0;
+
+  it("marks matching and blanks itself, and holds the score until essays have points", () => {
+    const answers = [
+      { kind: "matching" as const, picked: [0, 1, 2] },
+      { kind: "blank" as const, texts: [" TWO ", "2"] },
+      { kind: "essay" as const, text: "Because." },
+    ];
+    expect(markQuiz(more, answers)).toEqual({
+      score: null,
+      right: [true, true, null],
+      points: [2, 1, null],
+    });
+    expect(markQuiz(more, answers, new Map([[2, 1.5]]))).toMatchObject({ score: 4.5 });
+  });
+
+  it("needs every pair and every blank", () => {
+    const { right } = markQuiz(more, [
+      { kind: "matching", picked: [0, 2, 1] },
+      { kind: "blank", texts: ["two"] },
+      { kind: "essay", text: "" },
+    ]);
+    expect(right).toEqual([false, false, null]);
+  });
+
+  it("always shuffles the right-hand items, and maps picks back", () => {
+    const layout = layoutFor(more, false, first);
+    const shown = shownQuestions(more, layout);
+    expect(shown[0]).toMatchObject({
+      lefts: ["Egypt", "Jordan", "Oman"],
+      rights: ["Amman", "Muscat", "Cairo"],
+    });
+    expect(JSON.stringify(forStudent(more))).not.toMatch(/blanks|pairs|"two"/);
+    const answers = inQuizOrder(more, layout, [
+      { kind: "matching", picked: [2, 0, null] },
+      { kind: "blank", texts: ["2", "2"] },
+      { kind: "essay", text: "" },
+    ]);
+    expect(answers?.[0]).toEqual({ kind: "matching", picked: [0, 1, null] });
+    expect(
+      inQuizOrder(more, layout, [{ kind: "matching", picked: [3] }, ...(answers ?? []).slice(1)]),
+    ).toBeNull();
+  });
+
+  it("needs as many answer lists as blanks in the prompt", () => {
+    const bad = { kind: "blank", prompt: "One ___ only.", points: 1, blanks: [["a"], ["b"]] };
+    expect(QuizDraft.safeParse({ assignmentId: "a", questions: [bad], attempts: 1 }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("quizStats", () => {
+  const more: QuizQuestion[] = [
+    ...questions,
+    { kind: "blank", prompt: "___ + ___ = 4", points: 1, blanks: [["2"], ["2"]] },
+    { kind: "essay", prompt: "Why?", points: 5 },
+  ];
+  const take = (answers: Parameters<typeof markQuiz>[1], essay?: number) => ({
+    answers,
+    ...markQuiz(more, answers, essay === undefined ? new Map() : new Map([[6, essay]])),
+  });
+
+  it("counts right answers and the wrong answer given most, per kind", () => {
+    const stats = quizStats(more, [
+      take([
+        { kind: "choice", picked: [0] },
+        { kind: "choice", picked: [0, 2] },
+        { kind: "trueFalse", value: false },
+        { kind: "short", text: "Giza " },
+        { kind: "number", value: 4 },
+        { kind: "blank", texts: ["1", "3"] },
+        { kind: "essay", text: "Because." },
+      ]),
+      take(
+        [
+          { kind: "choice", picked: [1] },
+          { kind: "choice", picked: [2] },
+          { kind: "trueFalse", value: true },
+          { kind: "short", text: "giza" },
+          { kind: "number", value: null },
+          { kind: "blank", texts: ["2", "2"] },
+          { kind: "essay", text: "So." },
+        ],
+        3,
+      ),
+    ]);
+    expect(stats).toEqual({
+      students: 2,
+      questions: [
+        { kind: "auto", right: 1, wrong: { answer: "3", count: 1 } },
+        { kind: "auto", right: 0, wrong: { answer: "4", count: 2 } },
+        { kind: "auto", right: 1, wrong: null },
+        { kind: "auto", right: 0, wrong: { answer: "giza", count: 2 } },
+        { kind: "auto", right: 0, wrong: { answer: "4", count: 1 } },
+        { kind: "auto", right: 1, wrong: { answer: "1 / 3", count: 1 } },
+        { kind: "essay", marked: 1, unmarked: 1 },
+      ],
+    });
+  });
+
+  it("is empty before anyone hands in", () => {
+    expect(quizStats(more, []).questions[0]).toEqual({ kind: "auto", right: 0, wrong: null });
   });
 });
