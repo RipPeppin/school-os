@@ -2,7 +2,7 @@
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PersonId } from "@school-os/contract";
+import { PersonId, SectionId } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -130,8 +130,8 @@ describePostgres("admin command line on PostgreSQL", () => {
     const out = join(dir, "with-files");
     try {
       const storage = createStorage();
-      const body = new TextEncoder().encode("homework");
-      const { key } = await storage.put(b, { name: "hw.txt", type: "text/plain", body });
+      const body = () => new Blob(["homework"]).stream();
+      const { key } = await storage.put(b, { type: "text/plain", body: body() });
       const first = await admin.backup({ school: b, dir: out });
       expect(first.schools[0]!.files).toEqual([key]);
 
@@ -140,11 +140,15 @@ describePostgres("admin command line on PostgreSQL", () => {
       expect(await storage.get(b, key)).toBeUndefined();
       const restored = await admin.restore({ file: first.schools[0]!.file, yes: true });
       expect(restored.missingFiles).toEqual([]);
-      expect(await storage.get(b, key)).toEqual({ type: "text/plain", body });
+      const back = await storage.get(b, key);
+      expect(back && { type: back.type, text: await new Response(back.body).text() }).toEqual({
+        type: "text/plain",
+        text: "homework",
+      });
 
       // Deleted by the school: its copy stays while a kept backup lists it, so restoring that
       // backup still finds the file.
-      const other = await storage.put(b, { name: "notes.txt", type: "text/plain", body });
+      const other = await storage.put(b, { type: "text/plain", body: body() });
       await storage.remove(b, key);
       const later = await admin.backup({ school: b, dir: out });
       expect(later.schools[0]!.files).toEqual([other.key]);
@@ -158,6 +162,77 @@ describePostgres("admin command line on PostgreSQL", () => {
         reason: "files_unreachable",
       });
       expect((await copies.list(b)).toSorted()).toEqual([key, other.key].toSorted());
+    } finally {
+      config.FILE_STORAGE_DIR = saved;
+    }
+  });
+
+  it("prunes old files no record links, and keeps linked and recent ones", async () => {
+    const { utimes } = await import("node:fs/promises");
+    const { createStorage } = await import("./storage.ts");
+    const { config } = await import("./config.ts");
+    const saved = config.FILE_STORAGE_DIR;
+    config.FILE_STORAGE_DIR = join(dir, "prune-files");
+    try {
+      const storage = createStorage();
+      const put = async () =>
+        (await storage.put(a, { type: "text/plain", body: new Blob(["hw"]).stream() })).key;
+      const [linked, orphan, recent] = [await put(), await put(), await put()];
+      const lastWeek = new Date(Date.now() - 7 * 24 * 3600_000);
+      for (const key of [linked, orphan])
+        await utimes(join(dir, "prune-files", a, key), lastWeek, lastWeek);
+      const { db } = await admin.connect(a);
+      const s = index.schoolSchema;
+      await db.insert(s.gradingPeriod).values({
+        id: "gp-prune",
+        schoolId: a,
+        name: "T1",
+        startsOn: "2026-01-01",
+        endsOn: "2026-06-30",
+      });
+      await db.insert(s.section).values({
+        id: SectionId.parse("sec-prune"),
+        schoolId: a,
+        courseName: "Maths",
+        subject: "Maths",
+        gradeLevel: 5,
+        room: "1",
+        startsAt: 480,
+        endsAt: 540,
+        days: [1],
+      });
+      await db.insert(s.category).values({
+        id: "cat-prune",
+        schoolId: a,
+        sectionId: SectionId.parse("sec-prune"),
+        name: "Homework",
+        weight: 1,
+      });
+      await db.insert(s.lineItem).values({
+        id: "li-prune",
+        schoolId: a,
+        sectionId: SectionId.parse("sec-prune"),
+        categoryId: "cat-prune",
+        gradingPeriodId: "gp-prune",
+        title: "Sheet",
+        kind: "homework",
+        assignedAt: "2026-01-02",
+        dueAt: "2026-01-09",
+        pointsPossible: 10,
+        source: "assignments",
+        attachments: [{ kind: "file", key: linked, name: "sheet.txt", type: "text/plain" }],
+      });
+      const out = await admin.pruneFiles({ school: a, graceHours: 24 });
+      expect(out.schools).toEqual([{ id: a, removed: [orphan] }]);
+      expect((await storage.list(a)).toSorted()).toEqual([linked, recent].toSorted());
+      await expect(admin.pruneFiles({ school: a, graceHours: 0 })).rejects.toMatchObject({
+        reason: "missing_option",
+      });
+      // Later tests back school a up and restore it; leave it as they expect.
+      await db.delete(s.lineItem);
+      await db.delete(s.category);
+      await db.delete(s.section);
+      await db.delete(s.gradingPeriod);
     } finally {
       config.FILE_STORAGE_DIR = saved;
     }

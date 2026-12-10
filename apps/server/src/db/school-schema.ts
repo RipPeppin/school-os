@@ -444,9 +444,11 @@ export const lineItem = pgTable(
     submission: text().$type<SubmissionMode>().notNull().default("online"),
     posted: boolean().notNull().default(true),
   },
+  // GIN: a file download finds the records linking its key without reading every row (issue 216).
   (t) => [
     index().on(t.sectionId, t.dueAt),
     index().on(t.sectionId, t.gradingPeriodId),
+    index().using("gin", t.attachments.op("jsonb_path_ops")),
     check("line_item_points_positive", sql`${t.pointsPossible} > 0`),
   ],
 );
@@ -492,7 +494,10 @@ export const submission = pgTable(
     attachments: jsonb().$type<WorkAttachment[]>().notNull(),
     submittedAt: text("submitted_at").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
+  (t) => [
+    primaryKey({ columns: [t.lineItemId, t.studentId] }),
+    index().using("gin", t.attachments.op("jsonb_path_ops")),
+  ],
 );
 
 // Calendar, announcements and messages (issue 131). Times are school-local wall time, as the contract has them.

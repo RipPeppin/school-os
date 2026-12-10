@@ -227,6 +227,20 @@ async function canReadFile(db: SchoolDb, viewing: PersonRow, key: string) {
   return false;
 }
 
+/**
+ * Every stored-file key a record links: the same records canReadFile looks in. A table that starts
+ * linking files must be added here, or prune-files deletes its files.
+ */
+export async function linkedFileKeys(db: SchoolDb) {
+  const rows = [
+    ...(await db.select({ attachments: t.lineItem.attachments }).from(t.lineItem)),
+    ...(await db.select({ attachments: t.submission.attachments }).from(t.submission)),
+  ];
+  return new Set(
+    rows.flatMap((r) => r.attachments.flatMap((a) => (a.kind === "file" ? [a.key] : []))),
+  );
+}
+
 /** The students and classes an announcement or calendar event can reach for this person. */
 export type Reach = {
   students: PersonRow[];

@@ -106,9 +106,9 @@ sent=$(req -X POST -H 'content-type: application/json' \
   || fail "the host lists the note, without its query string"
 ok "a feedback note is saved and the host can list it"
 
-# A relative path: Windows curl can't open /tmp paths inside -F.
+# The body is the file itself. A relative path: Windows curl can't open /tmp paths here.
 printf 'smoke file' > .smoke-upload.txt
-upload=$(req -F "file=@.smoke-upload.txt;type=text/plain;filename=note.txt" "$base/files" || true)
+upload=$(req -H 'content-type: text/plain' --data-binary @.smoke-upload.txt "$base/files" || true)
 key=$(echo "$upload" | grep -o '"key":"[^"]*"' | cut -d'"' -f4 || true)
 rm -f .smoke-upload.txt
 [[ -n $key ]] || fail "the Principal uploads a file (got: $upload)"

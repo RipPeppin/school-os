@@ -313,12 +313,14 @@ describePostgres("server on PostgreSQL", () => {
         (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
       );
     const student = DEMO.student612;
-    const upload = async (who: string, name: string) => {
+    const upload = async (who: string) => {
       const cookie = await server.cookie(who);
-      const form = new FormData();
-      form.set("file", new File(["hello"], name, { type: "text/plain" }));
       const res = await app.fetch(
-        new Request("http://localhost/files", { method: "POST", body: form, headers: { cookie } }),
+        new Request("http://localhost/files", {
+          method: "POST",
+          body: "hello",
+          headers: { cookie, "content-type": "text/plain" },
+        }),
       );
       return z.object({ key: z.string() }).parse(await res.json()).key;
     };
@@ -342,7 +344,7 @@ describePostgres("server on PostgreSQL", () => {
         s.studentIds.includes(student),
       )!;
       const { categories } = await teacher.assignments.list({ sectionId: section.id });
-      const sheet = await upload(DEMO.teacher, "sheet.txt");
+      const sheet = await upload(DEMO.teacher);
       const created = await teacher.assignments.save({
         sectionId: section.id,
         categoryId: categories[0]!.id,
@@ -362,7 +364,7 @@ describePostgres("server on PostgreSQL", () => {
         ),
       ).toContain(assignmentId);
 
-      const work = await upload(student, "answers.txt");
+      const work = await upload(student);
       const handIn = await server(student).assignments.submit({
         assignmentId,
         text: "My answers",

@@ -38,7 +38,13 @@ import {
   type SchoolDb,
 } from "./db/index.ts";
 import { log } from "./log.ts";
-import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
+import {
+  ALLOWED_TYPES,
+  createStorage,
+  FileRejected,
+  type FileStorage,
+  MAX_FILE_BYTES,
+} from "./storage.ts";
 import { publicOrigin } from "./origin.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
@@ -174,15 +180,16 @@ const limited: MiddlewareHandler = (c, next) =>
 app.use("/auth/*", tooLarge);
 app.use("/rpc/*", limited);
 app.use("/api/*", limited);
-app.use(
-  "/files",
-  bodyLimit({
-    // Room for the multipart headers around the largest file storage accepts.
-    maxSize: MAX_FILE_BYTES + 64 * 1024,
-    onError: (c) =>
-      c.json({ message: "That file is too large or of a type the school doesn't accept." }, 413),
-  }),
-);
+// Uploads: refuse a declared oversize body at once. Not bodyLimit, which buffers a body sent without
+// a length; storage counts the bytes as they stream instead.
+app.use("/files", async (c, next) => {
+  if (Number(c.req.header("content-length") ?? 0) > MAX_FILE_BYTES)
+    return c.json(
+      { message: "That file is too large or of a type the school doesn't accept." },
+      413,
+    );
+  return next();
+});
 app.use("/calendar/*", withSchool);
 app.use("/auth/*", withSchool);
 app.use("/files", withSchool);
@@ -228,20 +235,18 @@ app.post("/files", async (c) => {
     return c.json({ message: "Your role doesn't upload files." }, 403);
   // Counted per school and person, so a loop of uploads can't fill the host's disk.
   if (!uploads(`${school.schoolId} ${personId}`)) return tooMany(c);
-  const file = (await c.req.formData()).get("file");
-  if (!(file instanceof File)) return c.json({ message: "Send the file in a `file` field." }, 400);
-  const upload = {
-    name: file.name,
-    type: file.type,
-    body: new Uint8Array(await file.arrayBuffer()),
-  };
-  // Size and type are checked here; storage repeats the check for other callers.
-  if (upload.body.byteLength > MAX_FILE_BYTES || !ALLOWED_TYPES.has(upload.type))
-    return c.json(
-      { message: "That file is too large or of a type the school doesn't accept." },
-      400,
-    );
-  return c.json(await storage().put(school.schoolId, upload), 201);
+  // The request body is the file itself, streamed to storage; storage checks its real type and size.
+  const type = c.req.header("content-type")?.split(";")[0]?.trim() ?? "";
+  const body = c.req.raw.body;
+  const refused = () =>
+    c.json({ message: "That file is too large or of a type the school doesn't accept." }, 400);
+  if (!body || !ALLOWED_TYPES.has(type)) return refused();
+  try {
+    return c.json(await storage().put(school.schoolId, { type, body }), 201);
+  } catch (error) {
+    if (error instanceof FileRejected) return refused();
+    throw error;
+  }
 });
 
 app.get("/files/:key", async (c) => {
@@ -257,9 +262,10 @@ app.get("/files/:key", async (c) => {
     return c.json({ message: "No such file." }, 404);
   const file = await storage().get(school.schoolId, c.req.param("key"));
   if (!file) return c.json({ message: "No such file." }, 404);
-  return new Response(new Blob([new Uint8Array(file.body)]), {
+  return new Response(file.body, {
     headers: {
       "content-type": file.type,
+      "content-length": String(file.size),
       "content-disposition": "attachment",
       "x-content-type-options": "nosniff",
     },

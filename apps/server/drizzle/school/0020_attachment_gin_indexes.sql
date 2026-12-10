@@ -1,0 +1,2 @@
+CREATE INDEX "line_item_attachments_index" ON "line_item" USING gin ("attachments" jsonb_path_ops);--> statement-breakpoint
+CREATE INDEX "submission_attachments_index" ON "submission" USING gin ("attachments" jsonb_path_ops);
