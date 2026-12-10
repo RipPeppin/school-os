@@ -112,6 +112,32 @@
                 "message": "The server meets screens only through the contract (ADR 0002)."
               },
               {
+                "group": ["pg", "drizzle-orm/node-postgres", "drizzle-orm/node-postgres/*"],
+                "message": "Get a connection from db/index.ts (controlDb, schoolDb): its pools log dropped connections instead of crashing the server."
+              },
+              {
+                "group": ["@school-os/*/src/*", "@school-os/*/src"],
+                "message": "Import a package through its exports, never its files (ADR 0005)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/db/index.ts", "apps/server/src/db/migrate.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@school-os/fake-data",
+                "message": "Production server code never loads the fake school. Only db/seed.ts and tests may."
+              }
+            ],
+            "patterns": [
+              {
                 "group": ["@school-os/*/src/*", "@school-os/*/src"],
                 "message": "Import a package through its exports, never its files (ADR 0005)."
               }
