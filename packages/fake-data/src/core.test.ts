@@ -1,5 +1,5 @@
 // Contract test: the fake implementation must return exactly what the contract promises.
-// shortcut: runs in-process against the fake only; move into a shared suite over HTTP (OpenAPILink) when a real server exists.
+// shortcut: fake-only cases; the core rules both adapters must keep run in apps/server/src/contract-suite.test.ts. Move a case there once the server serves its procedure.
 import { describe, expect, it } from "vitest";
 import { Person, School } from "@school-os/contract";
 import { DEMO, TODAY, createFakeClient } from "./index.ts";
