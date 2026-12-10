@@ -7,7 +7,13 @@ import { authFor, signedInPerson } from "./auth.ts";
 import { assignments, canReadFile } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { gradebook } from "./gradebook.ts";
-import { announcements, calendar, feedForToken, messaging, publicFeed } from "./communication.ts";
+import {
+  announcements,
+  calendar,
+  feedForToken,
+  messaging,
+  publicFeedIfOn,
+} from "./communication.ts";
 import { core, type Context } from "./core.ts";
 import type { Notifications } from "./notifications.ts";
 
@@ -41,7 +47,9 @@ app.get("/health", (c) => c.text("ok"));
 app.get("/calendar/public.ics", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);
   if (!school) return c.json({ message: "No school on this host." }, 404);
-  return icsResponse(await publicFeed(school.db));
+  const feed = await publicFeedIfOn(school.db);
+  if (!feed) return c.json({ message: "The public feed is off." }, 404);
+  return icsResponse(feed);
 });
 app.get("/calendar/feed/:file", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);

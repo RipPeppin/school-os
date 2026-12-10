@@ -184,6 +184,9 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     "calendar.feed": (c) => c.calendar.feed({ scope: "me" }),
     "calendar.feedLink": (c) => c.calendar.feedLink(),
     "calendar.resetFeed": (c) => c.calendar.resetFeed(),
+    "calendar.feedSettings": (c) => c.calendar.feedSettings(),
+    "calendar.setFeedSettings": (c) =>
+      c.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true }),
     "messaging.threads": (c) => c.messaging.threads(),
     "messaging.recipients": (c) => c.messaging.recipients(),
     "messaging.start": (c) =>

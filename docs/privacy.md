@@ -24,6 +24,7 @@ Status: draft. "Enforced now" means the fake server in `packages/fake-data/src/i
 | OneRoster export to learning tools (#35) | Yes | No | No | No | No | No |
 | Projects board (#31) | Everything | See all, add; edit and move own or helped | Same as Office | Same as Office | No | No |
 | Calendar feed (#36) | Own | Own | Own | Own classes | Own children, named | Own |
+| Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |
 | Invoices and payments | All | View only | All | No | Own | No |
 | Audit log | All | Own actions | Own actions | Own actions | Disclosures of own child's record | No |
 | School settings and roles | All | No | No | No | No | No |
@@ -50,7 +51,7 @@ Also:
 | Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `assignments.test.ts`, `apps/server/src/server.test.ts` (assignments) |
 | Gradebook (Postgres): a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)" |
 | Attendance (Postgres): only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
-| Messages, announcements and calendar feeds (Postgres): a thread holds one household; a class announcement reaches only its families; a private feed works only by its current secret link and drops classes the person has left; the public feed names no students | `apps/server/src/communication.test.ts` |
+| Messages, announcements and calendar feeds (Postgres): a thread holds one household; a class announcement reaches only its families; a private feed, and each class feed, works only by its own current secret link and stops when the person leaves the class; the public feed is off until the principal turns it on and names no students; the principal can turn private feeds off school-wide or for a role, which kills those links at once | `apps/server/src/communication.test.ts` |
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
 

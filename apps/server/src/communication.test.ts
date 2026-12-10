@@ -244,6 +244,24 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     expect((await fetchFeed(fresh.url)).status).toBe(200);
     expect((await fetchFeed(`http://${HOST}/calendar/feed/nope.ics`)).status).toBe(404);
 
+    // The public feed is off until an admin turns it on.
+    expect((await fetchFeed(`http://${HOST}/calendar/public.ics`)).status).toBe(404);
+    const principal = as(DEMO.principal);
+    expect(await principal.calendar.feedSettings()).toEqual({
+      enabled: true,
+      offForRoles: [],
+      publicFeed: false,
+    });
+    expect(
+      await code(
+        as(DEMO.office).calendar.setFeedSettings({
+          enabled: true,
+          offForRoles: [],
+          publicFeed: true,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    await principal.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true });
     const pub = await (await fetchFeed(`http://${HOST}/calendar/public.ics`)).text();
     expect(pub).toMatch(/^BEGIN:VCALENDAR/);
     for (const p of data.people.filter((x) => x.roles.includes("student")))
@@ -255,6 +273,53 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     expect(
       await code(as(DEMO.teacher).calendar.feed({ scope: "section", sectionId: other.id })),
     ).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).calendar.feedLink({ sectionId: other.id }))).toBe(
+      "FORBIDDEN",
+    );
+  });
+
+  it("gives each class feed its own secret link, with its own reset", async () => {
+    const teacher = as(DEMO.teacher);
+    const section = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+    const mine = await teacher.calendar.feedLink();
+    const cls = await teacher.calendar.feedLink({ sectionId: section.id });
+    expect(cls.url).not.toBe(mine.url);
+    const ics = await (await fetchFeed(cls.url)).text();
+    expect(ics).toContain(`NAME:${section.courseName}`);
+    const fresh = await teacher.calendar.resetFeed({ sectionId: section.id });
+    expect((await fetchFeed(cls.url)).status).toBe(404);
+    expect((await fetchFeed(fresh.url)).status).toBe(200);
+    expect((await teacher.calendar.feedLink()).url).toBe(mine.url);
+  });
+
+  it("lets the principal turn feeds off school-wide or by role", async () => {
+    const principal = as(DEMO.principal);
+    const studentLink = await as(DEMO.studentHigh).calendar.feedLink();
+    const parentLink = await as(DEMO.parent).calendar.feedLink();
+    try {
+      await principal.calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: ["student"],
+        publicFeed: false,
+      });
+      expect((await fetchFeed(studentLink.url)).status).toBe(404);
+      expect(await code(as(DEMO.studentHigh).calendar.feedLink())).toBe("FORBIDDEN");
+      expect((await fetchFeed(parentLink.url)).status).toBe(200);
+      await principal.calendar.setFeedSettings({
+        enabled: false,
+        offForRoles: [],
+        publicFeed: true,
+      });
+      expect((await fetchFeed(parentLink.url)).status).toBe(404);
+      expect((await fetchFeed(`http://${HOST}/calendar/public.ics`)).status).toBe(200);
+    } finally {
+      await principal.calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: [],
+        publicFeed: false,
+      });
+    }
+    expect((await fetchFeed(studentLink.url)).status).toBe(200);
   });
 
   it("drops a class from the feed once the student has left it", async () => {
