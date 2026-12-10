@@ -99,7 +99,7 @@ async function canSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: Person
 
 /** The day the school is on, in its own time zone. */
 export const todayIn = (timeZone: string) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone }).format();
+  new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date()); // explicit Date so a test clock reaches it; Intl alone reads the real clock
 
 export async function schoolToday(db: SchoolDb) {
   const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
@@ -199,7 +199,7 @@ export async function schoolNow(db: SchoolDb) {
     dateStyle: "short",
     timeStyle: "medium",
   })
-    .format()
+    .format(new Date())
     .replace(" ", "T");
 }
 

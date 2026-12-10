@@ -54,7 +54,7 @@ async function stamp(db: SchoolDb) {
     dateStyle: "short",
     timeStyle: "medium",
   })
-    .format()
+    .format(new Date())
     .replace(" ", "T");
 }
 
