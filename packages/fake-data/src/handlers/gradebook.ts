@@ -187,6 +187,8 @@ export function gradebookHandlers(h: Helpers) {
       let result = db.results.find(
         (r) => r.lineItemId === item.id && r.studentId === input.studentId,
       );
+      if (result?.readOnly)
+        throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
       if (!result) {
         result = {
           id: `${item.id}-${input.studentId}`,

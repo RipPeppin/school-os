@@ -37,7 +37,11 @@ export type ImportChange = {
   action: "create" | "update" | "skip";
   name: string;
   reason?: string | undefined;
+  flag?: ImportFlag | undefined;
 };
+
+/** Why the preview points a change out (#22): the person was edited in school-os since their last import, or the grade is in a closed grading period. */
+export type ImportFlag = "editedSinceImport" | "readOnly";
 
 /** A file row that can't import, with its problem code or "decidedSkip". */
 export type SkippedRow = { line: number; code: string; detail?: string | undefined };
@@ -388,7 +392,12 @@ export function planImport(
   families: ProposedFamily[],
   skipLines: Set<number>,
   existing: Person[] = [],
-  known: { refs?: ImportRef[]; families?: FamilyLinks[] } = {},
+  known: {
+    refs?: ImportRef[];
+    families?: FamilyLinks[];
+    /** People edited in school-os since their last import: their updates are flagged. */
+    edited?: readonly string[];
+  } = {},
 ): ImportPlan {
   const changes: ImportChange[] = [];
   const fullName = (p: { givenName: string; familyName: string }) =>
@@ -471,6 +480,9 @@ export function planImport(
         action: !before ? "create" : same ? "skip" : "update",
         name: fullName(s),
         ...(same ? { reason: "unchanged" } : {}),
+        ...(before && !same && known.edited?.includes(before.id)
+          ? { flag: "editedSinceImport" as const }
+          : {}),
       });
     }
     for (const g of guardians)
@@ -494,7 +506,12 @@ export function importPlanFor(
   csv: string,
   existing: Person[],
   decisions: Record<string, Decision>,
-  known: { refs?: ImportRef[]; families?: FamilyLinks[] } = {},
+  known: {
+    refs?: ImportRef[];
+    families?: FamilyLinks[];
+    /** People edited in school-os since their last import: their updates are flagged. */
+    edited?: readonly string[];
+  } = {},
   mapping: ColumnMapping = {},
 ): ImportPlan & { undecided: number } {
   const { rows, problems } = readRows(csv, mapping);

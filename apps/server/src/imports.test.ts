@@ -4,7 +4,7 @@ import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { IMPORT_COLUMNS, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 
@@ -310,6 +310,85 @@ describePostgres("import on PostgreSQL", () => {
       actorId: DEMO.principal,
       details: { kind: "grades", source: "csv" },
     });
+  });
+
+  it("flags someone edited in school-os since their last import, until the next import", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const staff = (title: string) =>
+      `staff_id,given_name,family_name,email,phone,title\nT-85,Bilal,حداد,bilal.h@example.org,,${title}`;
+    await office.imports.commitRecords({ kind: "staff", csv: staff("Teacher") });
+    const flagOf = async (title: string) =>
+      (await office.imports.previewRecords({ kind: "staff", csv: staff(title) })).changes[0]?.flag;
+    expect(await flagOf("Head of maths")).toBeUndefined();
+
+    const [bilal] = await schoolDb
+      .select()
+      .from(t.person)
+      .where(eq(t.person.email, "bilal.h@example.org"));
+    await (await as(bilal!.id)).core.setLanguage({ language: "ar" });
+    expect(await flagOf("Head of maths")).toBe("editedSinceImport");
+
+    await office.imports.commitRecords({ kind: "staff", csv: staff("Head of maths") });
+    expect(await flagOf("Head of science")).toBeUndefined();
+  });
+
+  it("imports a closed grading period's grades read-only, and the gradebook refuses to change them", async () => {
+    const t = index.schoolSchema;
+    const [category] = await schoolDb.select().from(t.category).limit(1);
+    const [member] = await schoolDb
+      .select()
+      .from(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, category!.sectionId),
+          eq(t.sectionMember.kind, "student"),
+        ),
+      )
+      .limit(1);
+    await schoolDb
+      .insert(t.importRef)
+      .values({
+        schoolId: category!.schoolId,
+        kind: "person",
+        source: "csv",
+        sourceId: "ST-90",
+        recordId: member!.personId,
+      })
+      .onConflictDoNothing();
+    await schoolDb
+      .insert(t.importRef)
+      .values({
+        schoolId: category!.schoolId,
+        kind: "section",
+        source: "csv",
+        sourceId: "SEC-90",
+        recordId: category!.sectionId,
+      })
+      .onConflictDoNothing();
+    // Quarter 1 ended on 2026-10-23.
+    const grades = [
+      "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment",
+      `SEC-90,ST-90,q1-hw,Quarter 1 homework,${category!.name},10,2026-10-01,7,`,
+    ].join("\n");
+    const principal = await as(DEMO.principal);
+    const preview = await principal.imports.previewRecords({ kind: "grades", csv: grades });
+    expect(preview.changes.find((c) => c.record === "result")?.flag).toBe("readOnly");
+    await principal.imports.commitRecords({ kind: "grades", csv: grades });
+
+    const [item] = await schoolDb
+      .select()
+      .from(t.lineItem)
+      .where(eq(t.lineItem.title, "Quarter 1 homework"));
+    const studentId = member!.personId;
+    expect(
+      await code(principal.gradebook.setResult({ lineItemId: item!.id, studentId, score: 10 })),
+    ).toBe("FORBIDDEN");
+    const [result] = await schoolDb
+      .select()
+      .from(t.result)
+      .where(eq(t.result.lineItemId, item!.id));
+    expect(result).toMatchObject({ score: 7, readOnly: true });
   });
 
   it("adds the first of two staff rows sharing an email and leaves out the second", async () => {

@@ -234,6 +234,8 @@ export function assignmentsHandlers(h: Helpers) {
       if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
       assertNotOwnChild(context, input.studentId);
       const result = resultFor(lineItem.id, input.studentId);
+      if (result.readOnly)
+        throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
       const { comment, ...change } = gradeChange(result, input, stamp());
       Object.assign(result, change);
       if (comment) result.comment = comment;

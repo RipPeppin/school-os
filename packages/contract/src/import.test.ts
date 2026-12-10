@@ -211,6 +211,18 @@ describe("re-running an import", () => {
     ]);
   });
 
+  it("flags an update to a student edited in school-os since their last import", () => {
+    const file = withId("S-1,Yusuf,Najjar,4,Huda,Najjar,huda@example.org,");
+    const plan = importPlanFor(file, [yusuf, huda], {}, { ...known, edited: [yusuf.id] });
+    expect(plan.changes[0]).toEqual({
+      line: 2,
+      record: "student",
+      action: "update",
+      name: "Yusuf Najjar",
+      flag: "editedSinceImport",
+    });
+  });
+
   it("skips an unchanged student and lists rows that can't import with their reason", () => {
     const file = withId("S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,", "S-2,,Najjar,3,,,,");
     const plan = importPlanFor(file, [yusuf, huda], {}, known);

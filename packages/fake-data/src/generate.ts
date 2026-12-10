@@ -732,6 +732,7 @@ export function generateDataset(seed = 20261209): Dataset {
     webhookEndpoints: [],
     webhookDeliveries: [],
     importRefs: [],
+    importEdits: {},
     today: TODAY,
   };
 }
@@ -780,6 +781,8 @@ export type Dataset = {
   webhookDeliveries: WebhookDelivery[];
   /** Where imported records came from, so a re-run updates them (#22). */
   importRefs: ImportRef[];
+  /** People an import wrote, and whether school-os edited them since: the server's imported_at and updated_at. */
+  importEdits: Record<string, "imported" | "edited">;
   /** The day the fake school is "on". Screens treat it as today. */
   today: string;
 };

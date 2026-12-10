@@ -100,6 +100,9 @@ export const person = pgTable(
     language: language(),
     // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
     disabled: boolean().notNull().default(false),
+    // An edit through school-os after the last import gets flagged in the next import's preview (#22).
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }),
+    importedAt: timestamp("imported_at", { withTimezone: true, mode: "string" }),
   },
   // One person per email address: sign-in finds a person by email, so two rows would make it pick
   // one at random (an imported parent who is also staff, say).
@@ -515,6 +518,8 @@ export const result = pgTable(
     submittedAt: text("submitted_at"),
     gradedAt: text("graded_at"),
     comment: text(),
+    // Imported into a closed grading period: the grade procedures refuse to change it (#22).
+    readOnly: boolean("read_only").notNull().default(false),
   },
   (t) => [
     unique().on(t.lineItemId, t.studentId),

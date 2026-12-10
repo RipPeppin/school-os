@@ -113,7 +113,7 @@ export const core = {
       throw new ORPCError("BAD_REQUEST", { message: "The school doesn't offer that language." });
     await context.db
       .update(t.person)
-      .set({ language: input.language })
+      .set({ language: input.language, updatedAt: sql`now()` })
       .where(eq(t.person.id, person.id));
     return { ok: true };
   }),
@@ -240,7 +240,7 @@ export const core = {
       if (!plan.changed) return { result: person, audit: null };
       const [updated] = await tx
         .update(t.person)
-        .set({ permissions: plan.after })
+        .set({ permissions: plan.after, updatedAt: sql`now()` })
         .where(eq(t.person.id, person.id))
         .returning();
       return {

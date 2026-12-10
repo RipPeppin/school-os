@@ -4,6 +4,8 @@ import { api } from "../procedure.ts";
 
 /** The largest import file (owner, 2026-12-10), in UTF-8 bytes. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+/** Why the preview points a change out: edited in school-os since the last import, or a closed period's grade. */
+const Flag = z.enum(["editedSinceImport", "readOnly"]).optional();
 const Decisions = z.record(z.string(), z.enum(["join", "separate", "skip", "add"]));
 const ImportInput = z.object({
   csv: z
@@ -21,6 +23,7 @@ const Change = z.object({
   action: z.enum(["create", "update", "skip"]),
   name: z.string(),
   reason: z.string().optional(),
+  flag: Flag,
 });
 const SkippedRow = z.object({ line: z.number(), code: z.string(), detail: z.string().optional() });
 const Contact = z.string().optional();
@@ -81,6 +84,7 @@ export const RecordsPreview = z.object({
       action: z.enum(["create", "update", "skip"]),
       name: z.string(),
       reason: z.string().optional(),
+      flag: Flag,
     }),
   ),
   rowsSkipped: z.array(SkippedRow),

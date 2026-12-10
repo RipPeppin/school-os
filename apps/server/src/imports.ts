@@ -23,13 +23,26 @@ import { grade, saveLineItem, toLineItem, toResult } from "./gradebook.ts";
 
 const os = authed;
 
+/** The import's own time: a school-os edit after it (`person.updated_at`) is flagged by the next one. */
+const imported = sql<string>`now()`;
+
+/** People edited in school-os since their last import (#22). */
+const editedSinceImport = async (db: Pick<SchoolDb, "select">) =>
+  (
+    await db
+      .select({ id: t.person.id })
+      .from(t.person)
+      .where(sql`${t.person.updatedAt} > ${t.person.importedAt}`)
+  ).map((p) => p.id);
+
 /** Everything the import rules compare a file with: people, where imports put them, and families. */
 async function known(db: Pick<SchoolDb, "select">) {
-  const [people, refs, familyRows, members] = await Promise.all([
+  const [people, refs, familyRows, members, edited] = await Promise.all([
     db.select().from(t.person),
     db.select().from(t.importRef),
     db.select().from(t.family),
     db.select().from(t.familyMember),
+    editedSinceImport(db),
   ]);
   const of = (familyId: string, kind: "guardian" | "student") =>
     members.filter((m) => m.familyId === familyId && m.kind === kind).map((m) => m.personId);
@@ -38,7 +51,7 @@ async function known(db: Pick<SchoolDb, "select">) {
     guardianIds: of(f.id, "guardian"),
     studentIds: of(f.id, "student"),
   }));
-  return { people: people.map(toPerson), refs, families };
+  return { people: people.map(toPerson), refs, families, edited };
 }
 
 /** Staff, sections, enrolment and grades: what the import rules compare a file with. */
@@ -47,7 +60,7 @@ async function planFile(
   today: string,
   input: { kind: RecordKind; csv: string; mapping?: Record<string, string> | undefined },
 ) {
-  const [people, refs, sections, members, gradingPeriods, categories, lineItems, results] =
+  const [people, refs, sections, members, gradingPeriods, categories, lineItems, results, edited] =
     await Promise.all([
       db.select().from(t.person),
       db.select().from(t.importRef),
@@ -57,6 +70,7 @@ async function planFile(
       db.select().from(t.category),
       db.select().from(t.lineItem),
       db.select().from(t.result),
+      editedSinceImport(db),
     ]);
   return planRecords(
     input.kind,
@@ -71,6 +85,7 @@ async function planFile(
       categories,
       lineItems: lineItems.map(toLineItem),
       results: results.map(toResult),
+      edited,
     },
     input.mapping,
   );
@@ -112,13 +127,16 @@ export const imports = {
               phone: phone ?? null,
               title: title ?? null,
               roles: ["teacher"],
+              importedAt: imported,
             });
             await ref("person", o.sourceId, id);
             break;
           }
           case "updateStaff":
-            if (Object.keys(o.set).length)
-              await tx.update(t.person).set(o.set).where(eq(t.person.id, o.id));
+            await tx
+              .update(t.person)
+              .set({ ...o.set, importedAt: imported })
+              .where(eq(t.person.id, o.id));
             if (o.link) {
               await ref("person", o.link.sourceId, o.id);
               if (o.link.addTeacherRole)
@@ -182,6 +200,7 @@ export const imports = {
               lineItemId,
               studentId: o.studentId,
               edit: { score: o.score, ...(o.comment ? { comment: o.comment } : {}) },
+              ...(o.readOnly ? { readOnly: o.readOnly } : {}),
             });
             break;
           }
@@ -248,16 +267,23 @@ export const imports = {
           values: { givenName: s.givenName, familyName: s.familyName, gradeLevel: s.gradeLevel },
         }));
         for (const s of students.filter((x) => x.update)) {
-          await tx.update(t.person).set(s.values).where(eq(t.person.id, s.id));
+          await tx
+            .update(t.person)
+            .set({ ...s.values, importedAt: imported })
+            .where(eq(t.person.id, s.id));
           report.studentsUpdated++;
         }
         const added = students.filter((s) => s.isNew);
         if (added.length)
-          await tx
-            .insert(t.person)
-            .values(
-              added.map((s) => ({ id: s.id, schoolId, ...s.values, roles: ["student" as const] })),
-            );
+          await tx.insert(t.person).values(
+            added.map((s) => ({
+              id: s.id,
+              schoolId,
+              ...s.values,
+              roles: ["student" as const],
+              importedAt: imported,
+            })),
+          );
         const refs = added.flatMap((s) =>
           s.sourceId
             ? [
@@ -283,6 +309,7 @@ export const imports = {
             email: g.email ?? null,
             phone: g.phone ?? null,
             roles: ["parent" as const],
+            importedAt: imported,
           }));
         const reused = fam.guardians.flatMap((g) => (g.existingId ? [g.existingId] : []));
         // A teacher who is also a parent gains the parent role, so they see their child.

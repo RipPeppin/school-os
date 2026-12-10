@@ -224,6 +224,8 @@ export const Result = SchoolScoped.extend({
   submittedAt: IsoDateTime.nullable(),
   gradedAt: IsoDateTime.nullable(),
   comment: z.string().optional(),
+  /** Imported into a closed grading period: nobody can change it. */
+  readOnly: z.literal(true).optional(),
 });
 
 export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);
