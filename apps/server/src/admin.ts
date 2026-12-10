@@ -293,8 +293,18 @@ export async function upgrade(opts: {
   /** This release's school migrations; tests point it at a broken copy. */
   migrationsFolder?: string;
 }) {
-  const before = await backup({ dir: opts.dir });
   const folder = opts.migrationsFolder;
+  // Every container start runs upgrade: back up only when a school has migrations to apply, so a
+  // crash loop can't fill the disk with backups.
+  const latest = (await readJournal(folder ?? SCHOOL_MIGRATIONS)).entries.length;
+  let pending = false;
+  for (const id of await schoolIds())
+    if ((await journalLength((await connect(id)).db)) !== latest) pending = true;
+  if (!pending && !opts.migrateSchool) {
+    await migrateControl();
+    return { message: "Every school is up to date; nothing to back up or migrate.", schools: [] };
+  }
+  const before = await backup({ dir: opts.dir });
   const run =
     opts.migrateSchool ??
     (async (id: string) => migrateSchool((await connect(id)).databaseUrl, { folder }));

@@ -1,6 +1,5 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { secureHeaders } from "hono/secure-headers";
 import { app, setNotifications } from "./app.ts";
 import { signInLinkFor } from "./auth.ts";
 import { CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
@@ -12,11 +11,9 @@ import {
   twilioSms,
   webPush,
 } from "./notifications.ts";
+import { publicOrigin } from "./origin.ts";
 
 const env = process.env;
-const production = env["NODE_ENV"] === "production";
-const origin = (hostname: string) =>
-  production ? `https://${hostname}` : `http://${hostname}:${env["PORT"] ?? 3000}`;
 
 // Copies by email, push and SMS go out only where they are configured; development prints email.
 let jobs: Jobs<{ "notice.deliver": (job: DeliveryJob) => Promise<void> }> | undefined;
@@ -46,7 +43,7 @@ const notifications = createNotifications({
         })
       : undefined,
   signInLink: async (school, email) =>
-    signInLinkFor(school, email, origin((await schoolById(school.schoolId)).hostname)),
+    signInLinkFor(school, email, publicOrigin((await schoolById(school.schoolId)).hostname)),
 });
 
 setNotifications(notifications);
@@ -59,7 +56,6 @@ jobs = await startJobs(CONTROL_DATABASE_URL, {
 // path that isn't a file gets index.html, so deep links load the app.
 if (env["WEB_ROOT"]) {
   const root = env["WEB_ROOT"];
-  app.use("*", secureHeaders({ crossOriginResourcePolicy: false }));
   app.use(
     "/assets/*",
     serveStatic({
@@ -86,6 +82,6 @@ const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
 // docker stop sends SIGTERM: finish requests and running jobs, then exit.
 for (const signal of ["SIGTERM", "SIGINT"] as const)
   process.once(signal, () => {
-    server.close();
-    void jobs?.stop().finally(() => process.exit(0));
+    // Uploads in progress finish first; docker stop gives up after 10 seconds anyway.
+    server.close(() => void (jobs?.stop() ?? Promise.resolve()).finally(() => process.exit(0)));
   });

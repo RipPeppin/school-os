@@ -12,6 +12,7 @@ import { eq, sql } from "drizzle-orm";
 import * as z from "zod";
 import { smtpEmail } from "./notifications.ts";
 import { controlDb, controlSchema, schoolSchema as t, type SchoolConnection } from "./db/index.ts";
+import { publicOrigin } from "./origin.ts";
 
 const production = process.env["NODE_ENV"] === "production";
 
@@ -89,8 +90,8 @@ function createAuth(school: SchoolConnection) {
   const { db } = school;
   const googleId = process.env["GOOGLE_CLIENT_ID"];
   const googleSecret = process.env["GOOGLE_CLIENT_SECRET"];
-  // Production sits behind an HTTPS proxy (Caddy in compose.yaml), so links and cookies use https.
-  const baseURL = production && school.hostname ? `https://${school.hostname}` : undefined;
+  // Links and cookies use the school's https address in production (origin.ts).
+  const baseURL = production && school.hostname ? publicOrigin(school.hostname) : undefined;
   return betterAuth({
     basePath: "/auth",
     baseURL,

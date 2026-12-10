@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useApi, useFiles } from "@school-os/contract/react";
+import { useApi } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
 export function useMe() {
@@ -96,4 +96,4 @@ export function useSetPosted() {
 }
 
 /** Upload to and link to the school's file storage. */
-export const useFileStore = useFiles;
+export { useFiles } from "@school-os/contract/react";
