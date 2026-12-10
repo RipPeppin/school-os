@@ -17,7 +17,9 @@ Git-ignored files, such as `.env` files, do not reach a new worktree. Copy one f
 
 ## Before you start
 
-Check that no one else is building the same thing. Look at open pull requests (`gh pr list`) and remote branches (`git fetch && git branch -r`) for the same area, and build on them instead of starting over. Then claim the issue: assign it to yourself and comment that you are on it (see [the issue tracker](agents/issue-tracker.md)).
+Check that no one else is building the same thing. Look at open pull requests (`gh pr list`) and remote branches (`git fetch && git branch -r`) for the same area, and build on them instead of starting over. Then claim the issue with `pnpm ticket claim <n> --scope <paths...>` (`pnpm ticket next` lists what is free). It assigns the issue, records your claim, and backs off if another thread got there first; see [Claiming with `pnpm ticket`](agents/issue-tracker.md#claiming-with-pnpm-ticket). After you open the pull request, run `pnpm ticket pr <n> <url>`.
+
+Write multi-line issue, comment and pull request bodies to a file and pass `--body-file <file>` to `gh`. Shell heredocs and quoted multi-line strings break on Windows.
 
 ## Each task
 
