@@ -14,14 +14,14 @@ export type Language = (typeof languages)[number]["code"];
 
 const KEY = "language";
 
-function storedLanguage(): Language {
+/** This device's last language, if any. The school's list decides whether it is used (shell.tsx). */
+export function storedLanguage(): string | undefined {
   try {
-    const value = localStorage.getItem(KEY);
-    if (value === "en" || value === "ar") return value;
+    return localStorage.getItem(KEY) ?? undefined;
   } catch {
-    // Storage can be blocked; fall back to English.
+    // Storage can be blocked.
+    return undefined;
   }
-  return "en";
 }
 
 /** Keeps `<html lang dir>` in step with the language, so layouts flip for Arabic. */
@@ -32,18 +32,21 @@ function applyDocumentLanguage(lng: string) {
 
 void i18n.use(initReactI18next).init({
   resources: { en: { translation: en }, ar: { translation: ar } },
-  lng: storedLanguage(),
+  // English until the school loads; the shell then picks from the school's languages.
+  lng: storedLanguage() === "ar" ? "ar" : "en",
   fallbackLng: "en",
   interpolation: { escapeValue: false },
 });
 applyDocumentLanguage(i18n.language);
-i18n.on("languageChanged", (lng) => {
-  applyDocumentLanguage(lng);
+i18n.on("languageChanged", applyDocumentLanguage);
+
+/** Remembers a language the person picked on this device. Fallbacks aren't saved, so they never pose as a choice. */
+export function storeLanguage(lng: Language) {
   try {
     localStorage.setItem(KEY, lng);
   } catch {
-    // Not saved; the choice lasts until reload.
+    // Not saved; the account's language still applies after reload.
   }
-});
+}
 
 export default i18n;

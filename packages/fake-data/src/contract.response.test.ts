@@ -16,6 +16,7 @@ type Cases = { [G in keyof Contract]: { [P in keyof Contract[G]]: (as: As) => Pr
 
 const data = generateDataset();
 const mine = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+const disc = data.discussions[0]!;
 const item = data.lineItems.find((li) => li.sectionId === mine.id)!;
 const csv = [
   "student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone",
@@ -153,6 +154,23 @@ const cases: Cases = {
   },
   exports: {
     oneRoster: (as) => as(DEMO.principal).exports.oneRoster({ email: false, parents: true }),
+  },
+  discussions: {
+    list: (as) => as(disc.authorId).discussions.list({ sectionId: disc.sectionId }),
+    get: (as) => as(disc.authorId).discussions.get({ id: disc.id }),
+    create: (as) =>
+      as(disc.authorId).discussions.create({
+        sectionId: disc.sectionId,
+        title: "Contract check",
+        prompt: { type: "doc" },
+        minWords: 0,
+      }),
+    reply: (as) =>
+      as(disc.authorId).discussions.reply({
+        id: disc.id,
+        body: { type: "doc", content: [{ type: "text", text: "Fine." }] },
+        attachments: [],
+      }),
   },
   imports: {
     preview: (as) => as(DEMO.office).imports.preview({ csv }),

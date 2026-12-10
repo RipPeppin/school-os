@@ -300,7 +300,8 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       viewers: os.core.viewers.handler(() =>
         Object.values(DEMO).flatMap((id) => db.people.filter((p) => p.id === id)),
       ),
-      setLanguage: os.core.setLanguage.handler(({ context, input }) => {
+      setLanguage: os.core.setLanguage.handler(({ context, input, errors }) => {
+        if (!db.school.languages.includes(input.language)) throw errors.BAD_REQUEST();
         viewer(context).language = input.language;
         return { ok: true };
       }),
@@ -1245,9 +1246,12 @@ function toggle(ids: string[], id: string, on: boolean | undefined) {
  * so the View as switch takes effect at once. Default: the demo teacher.
  */
 export function createFakeClient(
-  options: { getViewerId?: () => string | undefined } = {},
+  options: { getViewerId?: () => string | undefined; englishOnly?: boolean } = {},
 ): ApiClient {
-  return createRouterClient(createFakeRouter(), {
+  const db = generateDataset();
+  // Development only: try the app as a school that offers English alone.
+  if (options.englishOnly) db.school = { ...db.school, languages: ["en"], defaultLanguage: "en" };
+  return createRouterClient(createFakeRouter(db), {
     context: () => ({ viewerId: options.getViewerId?.() ?? DEMO.teacher }),
   });
 }

@@ -13,7 +13,9 @@ import { router } from "./router.tsx";
 // shortcut: every build answers from generated fake data; switch to an HTTP client (oRPC RPCLink/OpenAPILink) once a server exists (#6).
 // Loaded as its own chunk so the generator never weighs down the app code.
 const { createFakeClient } = await import("@school-os/fake-data");
-const client = createFakeClient({ getViewerId: storedViewerId });
+// Development only: ?languages=en opens the fake school as English-only (docs/development.md).
+const englishOnly = new URLSearchParams(location.search).get("languages") === "en";
+const client = createFakeClient({ getViewerId: storedViewerId, englishOnly });
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
 
 const root = document.getElementById("root");

@@ -72,6 +72,8 @@ const school: School = {
   shortName: "Cedar Hill",
   accentHue: 165,
   timeZone: "America/New_York",
+  languages: ["en", "ar"],
+  defaultLanguage: "en",
   scoreScale: [
     { label: "A", min: 90 },
     { label: "B", min: 80 },

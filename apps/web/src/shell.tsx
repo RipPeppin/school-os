@@ -1,7 +1,7 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { navFor } from "@school-os/contract";
+import { navFor, schoolLanguage } from "@school-os/contract";
 import { useUnreadCount } from "@school-os/module-messages";
 import { AppShell } from "@school-os/ui/components/app-shell";
 import { Spinner } from "@school-os/ui/components/spinner";
@@ -13,6 +13,7 @@ import { HelpButton } from "./components/help-button.tsx";
 import { LanguageSwitch } from "./components/language-switch.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
+import { storedLanguage } from "./lib/i18n.ts";
 import { manifests } from "./menu.ts";
 
 export function Shell() {
@@ -34,11 +35,11 @@ function Frame() {
     document.title = me.school.shortName;
   }, [me.school]);
 
-  // The account's saved language wins over this device's stored choice (#25).
-  const saved = me.person.language;
+  // The account's saved language wins over this device's (#25), but only one the school offers.
+  const language = schoolLanguage(me.school, me.person.language, storedLanguage());
   useEffect(() => {
-    if (saved && saved !== i18n.language) void i18n.changeLanguage(saved);
-  }, [saved, i18n]);
+    if (language !== i18n.language) void i18n.changeLanguage(language);
+  }, [language, i18n]);
 
   const items = navFor(manifests, me.person).map((item) => {
     const count = item.badge === "unread-messages" ? unread : 0;
