@@ -96,6 +96,12 @@ export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true 
   archived: z.boolean(),
 });
 
+/**
+ * A student on a class roster. `custody` tells staff to ask the office before releasing the child
+ * or sharing details; the custody notes themselves stay with the office (docs/privacy.md).
+ */
+export const RosterEntry = Person.extend({ custody: z.literal("askOffice").optional() });
+
 /** A class the signed-in person may write about. Families are reached through their child. */
 export const RecipientClass = z.object({
   section: Section.pick({ id: true, courseName: true }),
@@ -108,6 +114,7 @@ export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
 export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
+export type RosterEntry = z.infer<typeof RosterEntry>;
 export type RecipientClass = z.infer<typeof RecipientClass>;
 
 const ByStudent = z.object({ studentId: id });
@@ -227,7 +234,7 @@ export const contract = {
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(BySection)
-      .output(z.array(Person)),
+      .output(z.array(RosterEntry)),
   },
   gradebook: {
     studentGrades: oc

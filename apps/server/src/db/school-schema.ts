@@ -3,6 +3,7 @@
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
 import { AdminPermission, Language, Role, type School } from "@school-os/contract";
 import {
+  boolean,
   date,
   doublePrecision,
   index,
@@ -12,6 +13,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  unique,
 } from "drizzle-orm/pg-core";
 
 export const role = pgEnum("role", Role.enum);
@@ -77,6 +79,28 @@ export const familyMember = pgTable(
     kind: text({ enum: ["guardian", "student"] }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.familyId, t.personId] }), index().on(t.personId)],
+);
+
+/** One guardian's link to one student and what they may do (docs/privacy.md). */
+export const guardianship = pgTable(
+  "guardianship",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    guardianId: text("guardian_id")
+      .notNull()
+      .references(() => person.id),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => person.id),
+    seesGrades: boolean("sees_grades").notNull(),
+    receivesNotices: boolean("receives_notices").notNull(),
+    canPickUp: boolean("can_pick_up").notNull(),
+    separateHousehold: boolean("separate_household").notNull(),
+    /** Office only. */
+    custodyNote: text("custody_note"),
+  },
+  (t) => [unique().on(t.guardianId, t.studentId), index().on(t.studentId)],
 );
 
 export const section = pgTable("section", {

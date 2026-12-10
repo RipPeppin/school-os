@@ -2,7 +2,7 @@
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
 import { contract, Person, type Section } from "@school-os/contract";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
@@ -25,17 +25,13 @@ const isAdmin = (p: PersonRow, ...perms: PersonRow["permissions"]) =>
   p.role === "admin" &&
   (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
 
-/** A parent's children, youngest first. */
+/** A parent's children through their guardianships, youngest first. */
 async function childrenOf(db: SchoolDb, guardianId: string) {
-  const families = db
-    .select({ id: t.familyMember.familyId })
-    .from(t.familyMember)
-    .where(and(eq(t.familyMember.personId, guardianId), eq(t.familyMember.kind, "guardian")));
   const rows = await db
-    .selectDistinct({ person: t.person })
-    .from(t.familyMember)
-    .innerJoin(t.person, eq(t.person.id, t.familyMember.personId))
-    .where(and(inArray(t.familyMember.familyId, families), eq(t.familyMember.kind, "student")))
+    .select({ person: t.person })
+    .from(t.guardianship)
+    .innerJoin(t.person, eq(t.person.id, t.guardianship.studentId))
+    .where(eq(t.guardianship.guardianId, guardianId))
     .orderBy(asc(t.person.gradeLevel), asc(t.person.givenName));
   return rows.map((r) => r.person);
 }
@@ -179,8 +175,20 @@ export const core = {
       .from(t.sectionMember)
       .innerJoin(t.person, eq(t.person.id, t.sectionMember.personId))
       .where(and(eq(t.sectionMember.sectionId, section.id), eq(t.sectionMember.kind, "student")));
+    // Staff get only the flag; custody notes stay with the office (docs/privacy.md).
+    const limited = new Set(
+      (
+        await db
+          .select({ id: t.guardianship.studentId })
+          .from(t.guardianship)
+          .where(or(isNotNull(t.guardianship.custodyNote), eq(t.guardianship.canPickUp, false)))
+      ).map((r) => r.id),
+    );
     return rows
-      .map((r) => toPerson(r.person))
+      .map((r) => ({
+        ...toPerson(r.person),
+        ...(limited.has(r.person.id) && { custody: "askOffice" as const }),
+      }))
       .sort((a, b) => a.familyName.localeCompare(b.familyName));
   }),
 };

@@ -125,6 +125,7 @@ function adminArea(db: Dataset) {
         id: f.id,
         name: f.name,
         phones: f.guardianIds
+          .filter((id) => db.guardianships.some((g) => g.guardianId === id && g.receivesNotices))
           .map((id) => db.people.find((p) => p.id === id))
           .filter((g) => g?.phone)
           .map((g) => ({ outcome: outcome(g!.id) })),
@@ -143,12 +144,16 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!person) throw new ORPCError("UNAUTHORIZED");
     return person;
   };
+  const guardianshipsOf = (guardianId: string) =>
+    db.guardianships.filter((g) => g.guardianId === guardianId);
   const childrenOf = (guardianId: string) => {
-    const ids = new Set(
-      db.families.filter((f) => f.guardianIds.includes(guardianId)).flatMap((f) => f.studentIds),
-    );
+    const ids = new Set(guardianshipsOf(guardianId).map((g) => g.studentId));
     return db.people.filter((p) => ids.has(p.id));
   };
+  /** Students with a custody limit on any guardianship: staff ask the office. */
+  const custodyLimited = new Set(
+    db.guardianships.filter((g) => g.custodyNote || !g.canPickUp).map((g) => g.studentId),
+  );
   const admin = adminArea(db);
   const isStaff = (p: NewPerson) => p.role === "teacher" || p.role === "admin";
   const isPrincipal = (p: NewPerson) => p.role === "admin" && p.permissions.includes("principal");
@@ -182,12 +187,18 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   const fullName = (p: NewPerson) => `${p.givenName} ${p.familyName}`;
   const teachesSection = (section: Section, personId: string) =>
     section.teacherIds.includes(personId);
-  /** Can this viewer see this student's grades, work and attendance? Billing can't (#26). */
-  const assertCanSeeStudent = (context: FakeContext, studentId: string) => {
+  /**
+   * Can this viewer see this student's classes and attendance, or with "grades" their grades and
+   * work? Billing can't (#26); a guardian without seesGrades can't read grades.
+   */
+  const assertCanSeeStudent = (context: FakeContext, studentId: string, what?: "grades") => {
     const viewing = viewer(context);
     const ok =
       (viewing.role === "student" && viewing.id === studentId) ||
-      (viewing.role === "parent" && childrenOf(viewing.id).some((c) => c.id === studentId)) ||
+      (viewing.role === "parent" &&
+        guardianshipsOf(viewing.id).some(
+          (g) => g.studentId === studentId && (what !== "grades" || g.seesGrades),
+        )) ||
       (viewing.role === "teacher" &&
         db.sections.some(
           (s) => teachesSection(s, viewing.id) && s.studentIds.includes(studentId),
@@ -400,13 +411,16 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       }),
       roster: os.core.roster.handler(({ context, input }) =>
         sectionFor(context, input.sectionId)
-          .studentIds.map(personById)
+          .studentIds.map((id) => ({
+            ...personById(id),
+            ...(custodyLimited.has(id) && { custody: "askOffice" as const }),
+          }))
           .sort((a, b) => a.familyName.localeCompare(b.familyName)),
       ),
     },
     gradebook: {
       studentGrades: os.gradebook.studentGrades.handler(({ context, input }) => {
-        assertCanSeeStudent(context, input.studentId);
+        assertCanSeeStudent(context, input.studentId, "grades");
         return db.sections
           .filter((s) => s.studentIds.includes(input.studentId))
           .map((section) => {
@@ -481,7 +495,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return result;
       }),
       trend: os.gradebook.trend.handler(({ context, input }) => {
-        assertCanSeeStudent(context, input.studentId);
+        assertCanSeeStudent(context, input.studentId, "grades");
         return db.sections
           .filter((s) => s.studentIds.includes(input.studentId))
           .map((section) => {
@@ -550,7 +564,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     },
     assignments: {
       todo: os.assignments.todo.handler(({ context, input }) => {
-        assertCanSeeStudent(context, input.studentId);
+        assertCanSeeStudent(context, input.studentId, "grades");
         const horizon = addDays(db.today, 14);
         return db.results
           .filter((r) => r.studentId === input.studentId)
@@ -1099,6 +1113,18 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
             guardianIds,
             studentIds,
           });
+          for (const guardianId of guardianIds)
+            for (const studentId of studentIds)
+              db.guardianships.push({
+                id: `guardianship-${guardianId}-${studentId}`,
+                schoolId: db.school.id,
+                guardianId,
+                studentId,
+                seesGrades: true,
+                receivesNotices: true,
+                canPickUp: true,
+                separateHousehold: false,
+              });
           report.familiesAdded++;
           for (const studentId of studentIds) await admin.emit("student.enrolled", { studentId });
         }

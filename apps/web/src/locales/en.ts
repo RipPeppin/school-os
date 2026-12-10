@@ -170,6 +170,7 @@ export const en = {
     people: {
       familyName: "Family name",
       givenName: "Given name",
+      custody: "Custody: ask the office",
       filter: "Filter by name",
       count_one: "{{count}} student",
       count_other: "{{count}} students",
