@@ -95,6 +95,49 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(await hostEntries(b)).not.toContain("backup");
   });
 
+  it("keeps the school's data when a restore fails partway", async () => {
+    const backup = await admin.backup({ school: b, dir });
+    const file = backup.schools[0]!.file;
+    const content = JSON.parse(await readFile(file, "utf8"));
+    content.tables.person[0].grade_level = "not a number";
+    const broken = join(dir, "broken-backup.json");
+    await writeFile(broken, JSON.stringify(content));
+    await expect(admin.restore({ file: broken, yes: true })).rejects.toMatchObject({
+      reason: "restore_failed",
+    });
+    expect(await names(b)).toEqual(["Amal"]);
+    // A good restore still works afterwards: nothing was left half set aside.
+    await admin.restore({ file, yes: true });
+    expect(await names(b)).toEqual(["Amal"]);
+  });
+
+  it("leaves schools an upgrade never reached alone", async () => {
+    let failed: string | undefined;
+    const upgrading = admin.upgrade({
+      dir,
+      migrateSchool: async (id) => {
+        // Writes that land after the backup, while the upgrade runs.
+        for (const school of [a, b]) {
+          const conn = await admin.connect(school);
+          await conn.db
+            .insert(index.schoolSchema.person)
+            .values(person(`${school}-p9`, school, "Dina"));
+        }
+        failed = id;
+        throw new Error("boom");
+      },
+    });
+    await expect(upgrading).rejects.toMatchObject({ reason: "upgrade_failed" });
+    // The failing school was restored; the upgrade stopped there, so the others kept their writes.
+    const kept = [];
+    for (const id of [a, b]) {
+      kept.push([id, (await names(id)).includes("Dina")]);
+      const conn = await admin.connect(id);
+      await conn.db.delete(index.schoolSchema.person).where(sql`id = ${`${id}-p9`}`);
+    }
+    expect(kept).toEqual([a, b].map((id) => [id, id !== failed]));
+  });
+
   it("refuses to restore without --yes", async () => {
     const backup = await admin.backup({ school: b, dir });
     await expect(admin.restore({ file: backup.schools[0]!.file })).rejects.toMatchObject({

@@ -220,36 +220,80 @@ export async function restore(opts: {
       "school-os backup",
     );
   }
-  const { db, databaseUrl, schoolId } = await connect(content.schoolId);
+  const backupFile = content;
+  const { db, databaseUrl, schoolId } = await connect(backupFile.schoolId);
+  await assertCanPauseForeignKeys(db);
+  // Set the current data aside instead of dropping it, so a restore that fails puts it back.
+  const aside = (schema: string) => quote(`${schema}_before_restore`);
+  const hasDrizzle = (
+    await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from information_schema.schemata where schema_name = 'drizzle'`,
+    )
+  ).rows[0]?.n;
+  await db.execute(sql`drop schema if exists ${aside("public")} cascade`);
+  await db.execute(sql`drop schema if exists ${aside("drizzle")} cascade`);
+  await db.execute(sql`alter schema public rename to ${aside("public")}`);
+  if (hasDrizzle) await db.execute(sql`alter schema drizzle rename to ${aside("drizzle")}`);
+  try {
+    await db.execute(sql`create schema public`);
+    await rebuild();
+  } catch (error) {
+    await db.execute(sql`drop schema if exists public cascade`);
+    await db.execute(sql`drop schema if exists drizzle cascade`);
+    await db.execute(sql`alter schema ${aside("public")} rename to public`);
+    if (hasDrizzle) await db.execute(sql`alter schema ${aside("drizzle")} rename to drizzle`);
+    throw new AdminError(
+      "restore_failed",
+      `Restore failed, and ${schoolId} keeps the data it had before: ${errorText(error)}`,
+      "Check the backup file, then run the restore again.",
+    );
+  }
+  await db.execute(sql`drop schema ${aside("public")} cascade`);
+  if (hasDrizzle) await db.execute(sql`drop schema ${aside("drizzle")} cascade`);
+  await logHostAccess(db, schoolId, "restore");
+  return { message: `Restored ${schoolId} from ${backupFile.takenAt}.`, school: { id: schoolId } };
+
   // Rebuild the schema at the current version, then load rows by column name: columns added since
   // the backup take their defaults, so an older backup restores into a newer server.
-  await db.execute(sql`drop schema public cascade`);
-  await db.execute(sql`drop schema if exists drizzle cascade`);
-  await db.execute(sql`create schema public`);
-  await migrateSchool(databaseUrl, {
-    folder: opts.migrationsFolder,
-    upTo: opts.atBackupVersion ? content.migrations : undefined,
-  });
-  await db.transaction(async (tx) => {
-    // shortcut: replica role skips foreign-key order and needs a superuser; sort tables instead if hosts run without one.
-    await tx.execute(sql`set local session_replication_role = replica`);
-    for (const [name, rows] of Object.entries(content.tables)) {
-      if (!rows.length) continue;
-      const { rows: cols } = await tx.execute<{ name: string }>(
-        sql`select column_name as name from information_schema.columns where table_schema = 'public' and table_name = ${name}`,
-      );
-      const present = new Set(Object.keys(rows[0] ?? {}));
-      const list = sql.join(
-        cols.filter((c) => present.has(c.name)).map((c) => quote(c.name)),
-        sql`, `,
-      );
-      await tx.execute(
-        sql`insert into ${quote(name)} (${list}) select ${list} from json_populate_recordset(null::${quote(name)}, ${JSON.stringify(rows)}::json)`,
-      );
-    }
-  });
-  await logHostAccess(db, schoolId, "restore");
-  return { message: `Restored ${schoolId} from ${content.takenAt}.`, school: { id: schoolId } };
+  async function rebuild() {
+    await migrateSchool(databaseUrl, {
+      folder: opts.migrationsFolder,
+      upTo: opts.atBackupVersion ? backupFile.migrations : undefined,
+    });
+    await db.transaction(async (tx) => {
+      // shortcut: replica role skips foreign-key order and needs a superuser; sort tables instead if hosts run without one.
+      await tx.execute(sql`set local session_replication_role = replica`);
+      for (const [name, rows] of Object.entries(backupFile.tables)) {
+        if (!rows.length) continue;
+        const { rows: cols } = await tx.execute<{ name: string }>(
+          sql`select column_name as name from information_schema.columns where table_schema = 'public' and table_name = ${name}`,
+        );
+        const present = new Set(Object.keys(rows[0] ?? {}));
+        const list = sql.join(
+          cols.filter((c) => present.has(c.name)).map((c) => quote(c.name)),
+          sql`, `,
+        );
+        await tx.execute(
+          sql`insert into ${quote(name)} (${list}) select ${list} from json_populate_recordset(null::${quote(name)}, ${JSON.stringify(rows)}::json)`,
+        );
+      }
+    });
+  }
+}
+
+/** Loading rows with foreign-key checks paused needs a superuser; find out before touching data. */
+async function assertCanPauseForeignKeys(db: SchoolDb) {
+  try {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+    });
+  } catch (error) {
+    throw new AdminError(
+      "needs_superuser",
+      `Restore pauses foreign-key checks while it loads rows, which needs a database superuser: ${errorText(error)}`,
+      "Run the restore with a superuser's database URL. Nothing was changed.",
+    );
+  }
 }
 
 /** Backs up every school, migrates, and restores every school if any migration fails. */
@@ -264,19 +308,36 @@ export async function upgrade(opts: {
   const run =
     opts.migrateSchool ??
     (async (id: string) => migrateSchool((await connect(id)).databaseUrl, { folder }));
+  // Schools this upgrade reached, the failing one included. The rest never changed, so they keep
+  // anything written since the backup.
+  const reached: typeof before.schools = [];
   try {
     await migrateControl();
-    for (const { id } of before.schools) {
-      await run(id);
-      await logHostAccess((await connect(id)).db, id, "upgrade");
+    for (const school of before.schools) {
+      reached.push(school);
+      await run(school.id);
+      await logHostAccess((await connect(school.id)).db, school.id, "upgrade");
     }
   } catch (error) {
     // Restores to each backup's own migration, so a broken new migration never runs again here.
-    for (const s of before.schools)
-      await restore({ file: s.file, yes: true, atBackupVersion: true, migrationsFolder: folder });
+    const unrestored: string[] = [];
+    for (const s of reached) {
+      try {
+        await restore({ file: s.file, yes: true, atBackupVersion: true, migrationsFolder: folder });
+      } catch (restoreError) {
+        unrestored.push(`${s.id} (${s.file}): ${errorText(restoreError)}`);
+      }
+    }
+    if (unrestored.length) {
+      throw new AdminError(
+        "rollback_failed",
+        `Upgrade failed (${errorText(error)}), and these schools could not be restored: ${unrestored.join("; ")}`,
+        "Restore each one by hand: school-os restore --file <its backup> --yes",
+      );
+    }
     throw new AdminError(
       "upgrade_failed",
-      `Upgrade failed and every school was restored from its backup: ${errorText(error)}`,
+      `Upgrade failed and the ${reached.length} school(s) it reached were restored from backup: ${errorText(error)}`,
       "Fix the cause, then run school-os upgrade again.",
     );
   }
