@@ -20,3 +20,5 @@ files/
 # Turborepo local cache and the TanStack Router generator's temp files.
 .turbo/
 apps/web/.tanstack/
+# scripts/check-db.mjs temp copies, removed when it finishes
+apps/server/.check-db-*

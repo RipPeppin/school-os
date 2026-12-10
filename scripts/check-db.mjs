@@ -1,13 +1,13 @@
 // `pnpm check:db`: catches migration drift that tests can pass through.
 // 1. Each Drizzle journal (control, school) has idx 0, 1, 2… and strictly increasing `when`.
-//    Drizzle skips a migration whose `when` is older than the last one applied, so two PRs merged in the
-//    wrong order would silently never reach existing school databases.
+//    Drizzle skips a migration whose `when` is older than the last one applied, so two PRs
+//    merged in the wrong order would silently never reach existing school databases.
 // 2. `drizzle-kit generate` finds nothing to write: every schema change has its migration.
 //    It runs on a temporary copy, so the repo is never touched.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const server = new URL("../apps/server/", import.meta.url);
 const DBS = [
@@ -48,11 +48,12 @@ for (const { name, schema } of DBS) {
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", dir), "utf8"));
   problems.push(...journalProblems(name, journal));
 
-  const tmp = mkdtempSync(join(tmpdir(), `school-os-${name}-`));
+  // Inside apps/server and passed as a relative path: drizzle-kit joins --out onto its working
+  // folder, so an absolute temp path on Windows points nowhere.
+  const tmp = mkdtempSync(fileURLToPath(new URL(`.check-db-${name}-`, server)));
   try {
     cpSync(dir, tmp, { recursive: true });
-    const before = readdirSync(tmp, { recursive: true }).length;
-    const args = ["--dialect", "postgresql", "--schema", schema, "--out", tmp];
+    const args = ["--dialect", "postgresql", "--schema", schema, "--out", basename(tmp)];
     // stdin closed: an interactive rename prompt fails the check instead of hanging it.
     const run = spawnSync("pnpm", ["exec", "drizzle-kit", "generate", ...args], {
       cwd: server,
@@ -61,12 +62,13 @@ for (const { name, schema } of DBS) {
       shell: true,
       timeout: 120_000,
     });
-    if (run.status !== 0) {
-      problems.push(`${name}: drizzle-kit generate failed:\n${run.stdout}${run.stderr}`);
-    } else if (readdirSync(tmp, { recursive: true }).length !== before) {
+    const output = `${run.stdout}${run.stderr}`;
+    // drizzle-kit exits 0 even when it crashes, so only its own all-clear line counts as a pass.
+    if (!output.includes("No schema changes")) {
       problems.push(
-        `${name}: the schema has changes with no migration. ` +
-          "Run `pnpm --filter @school-os/server db:generate` and commit the result.",
+        `${name}: the schema has changes with no migration, or drizzle-kit failed. ` +
+          "Run `pnpm --filter @school-os/server db:generate` and commit the result.\n" +
+          output,
       );
     }
   } finally {
