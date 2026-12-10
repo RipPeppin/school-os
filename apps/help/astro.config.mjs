@@ -22,7 +22,13 @@ export default defineConfig({
         {
           label: "Parents and students",
           translations: { ar: "أولياء الأمور والطلاب" },
-          items: ["see-grades", "explain-absence", "messages", "add-to-your-calendar"],
+          items: [
+            "see-grades",
+            "explain-absence",
+            "messages",
+            "add-to-your-calendar",
+            "book-a-conference",
+          ],
         },
         {
           label: "Teachers",

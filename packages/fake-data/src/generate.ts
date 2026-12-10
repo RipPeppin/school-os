@@ -34,6 +34,7 @@ import {
 import { buildAnnouncements } from "./data/announcements.ts";
 import { SCHOOL_ID, TODAY, DEMO, Q2, addDays, schoolDays, at, school } from "./data/base.ts";
 import { buildEvents } from "./data/calendar.ts";
+import { buildConferenceSlots, type ConferenceSlotRecord } from "./data/conferences.ts";
 import { buildDiscussions } from "./data/discussions.ts";
 import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
@@ -714,6 +715,7 @@ export function generateDataset(seed = 20261209): Dataset {
     quizzes: [quiz.quiz],
     rubrics: buildRubrics(sections),
     events,
+    conferenceSlots: buildConferenceSlots(),
     projects: staffProjects,
     auditLog: [],
     feedback: [],
@@ -752,6 +754,7 @@ export type Dataset = {
   /** Rubrics, by assignment (issue 195). */
   rubrics: Rubric[];
   events: CalendarEvent[];
+  conferenceSlots: ConferenceSlotRecord[];
   projects: Project[];
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];

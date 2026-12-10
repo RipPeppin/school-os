@@ -88,3 +88,24 @@ export function useSetFeedSettings() {
     }),
   );
 }
+
+/** Conference slots (issue 205): a teacher's own, or a parent's children's teachers' open slots and bookings. */
+export function useConferenceSlots() {
+  const api = useApi();
+  return useQuery(api.conferences.list.queryOptions());
+}
+
+/** Offer, book or cancel a conference slot; each refreshes the slots and the calendar. */
+export function useConferenceChange() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const onSuccess = () => {
+    void queryClient.invalidateQueries({ queryKey: api.conferences.list.key() });
+    void queryClient.invalidateQueries({ queryKey: api.calendar.events.key() });
+  };
+  return {
+    offer: useMutation(api.conferences.offer.mutationOptions({ onSuccess })),
+    book: useMutation(api.conferences.book.mutationOptions({ onSuccess })),
+    cancel: useMutation(api.conferences.cancel.mutationOptions({ onSuccess })),
+  };
+}

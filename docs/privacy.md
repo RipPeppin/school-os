@@ -46,6 +46,7 @@ Also:
 | Messages: a conversation holds at most one family | `messaging.test.ts` |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
 | Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `calendar.test.ts` (calendar) |
+| Conferences: a parent sees their children's teachers' open times and only their own children's bookings, never another family's; a booking shows only on the teacher's and that family's calendar | `conferences.test.ts` |
 | Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `calendar.test.ts` (calendar feeds) |
 | Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists. Students and parents see a score only once the teacher posts it | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
 | A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `classes.test.ts` (classes and grades permissions) |

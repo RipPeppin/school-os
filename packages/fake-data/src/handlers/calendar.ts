@@ -10,6 +10,7 @@ import {
   toICalendar,
 } from "@school-os/contract";
 import { addDays } from "../generate.ts";
+import { bookedAsEvent, visibleConferenceSlots } from "./conferences.ts";
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
 // shortcut: a fixed host for feed UIDs; the real server uses the school's own domain.
@@ -32,6 +33,12 @@ export function calendarHandlers(h: Helpers) {
             : // The office sees school and grade events, not every class test.
               (everything && e.audience.scope !== "section") ||
               audienceIncludes(e.audience, students, sectionIds),
+      )
+      .concat(
+        // Booked conferences show for the teacher and the child's family only (issue 205).
+        visibleConferenceSlots(h, context, from)
+          .flatMap((s) => bookedAsEvent(s, studentId))
+          .filter((e) => e.startsAt.slice(0, 10) <= to),
       )
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   };
