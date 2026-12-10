@@ -1,5 +1,6 @@
 // Connections: one control database, and one database per school found through it (ADR 0004).
 import { eq } from "drizzle-orm";
+import { config } from "../config.ts";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import * as controlSchema from "./control-schema.ts";
@@ -10,10 +11,21 @@ export type ControlDb = NodePgDatabase<typeof controlSchema> & { $client: Pool }
 export type SchoolDb = NodePgDatabase<typeof schoolSchema> & { $client: Pool };
 
 export const CONTROL_DATABASE_URL =
-  process.env["CONTROL_DATABASE_URL"] ??
-  "postgres://postgres:postgres@localhost:5432/school_os_control";
+  config.CONTROL_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/school_os_control";
 
-export const controlDb: ControlDb = drizzle(CONTROL_DATABASE_URL, { schema: controlSchema });
+/**
+ * An idle connection that Postgres drops (a restart, a failover) makes the pool emit "error";
+ * with no listener that crashes the whole server. Log it instead: the pool reconnects on next use.
+ */
+function survivesDrops<T extends { $client: Pool }>(db: T): T {
+  // oxlint-disable-next-line no-console -- an idle pool error has no caller to throw to.
+  db.$client.on("error", (error) => console.error("postgres pool:", error.message));
+  return db;
+}
+
+export const controlDb: ControlDb = survivesDrops(
+  drizzle(CONTROL_DATABASE_URL, { schema: controlSchema }),
+);
 
 // shortcut: one pool per school (pg's default, 10 connections), kept for the life of the process,
 // and a school's host is looked up once; restart after moving a school. Revisit with many schools.
@@ -21,7 +33,7 @@ const pools = new Map<string, SchoolDb>();
 export function schoolDb(databaseUrl: string): SchoolDb {
   let db = pools.get(databaseUrl);
   if (!db) {
-    db = drizzle(databaseUrl, { schema: schoolSchema });
+    db = survivesDrops(drizzle(databaseUrl, { schema: schoolSchema }));
     pools.set(databaseUrl, db);
   }
   return db;

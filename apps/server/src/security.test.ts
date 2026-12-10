@@ -6,18 +6,20 @@ import { PersonId, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import * as z from "zod";
-import { rm } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on PostgreSQL", () => {
+describePostgres("forbidden calls on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let router: typeof import("./app.ts").router;
   let index: typeof import("./db/index.ts");
   let admin: typeof import("./admin.ts");
   let schoolA: string;
   const run = `${process.pid}_${Date.now().toString(36)}`;
+  const filesDir = join(tmpdir(), `school-os-files-${run}`);
   const dbUrl = (name: string) => {
     const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
     u.pathname = `/school_os_security_${name}_${run}`;
@@ -39,6 +41,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
     await pg.end();
     process.env["CONTROL_DATABASE_URL"] = control;
+    process.env["FILE_STORAGE_DIR"] = filesDir;
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
     ({ app, router } = await import("./app.ts"));
@@ -127,13 +130,12 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     "core.inbox": (c) => c.core.inbox(),
     "core.savePushSubscription": (c) =>
       c.core.savePushSubscription({
-        endpoint: "https://push.example/x",
+        endpoint: "https://fcm.googleapis.com/fcm/send/x",
         keys: { p256dh: "k", auth: "a" },
       }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
-    process.env["FILE_STORAGE_DIR"] = join(tmpdir(), `school-os-files-${run}`);
     const { cookie } = await signIn(DEMO.teacher);
     const upload = (host: string, type: string, withCookie = cookie) => {
       const form = new FormData();
@@ -158,7 +160,16 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect((await get(A_HOST, "")).status).toBe(401);
     // School B has no such file, even for its own principal.
     expect((await get(B_HOST, (await signIn(B_PRINCIPAL, B_HOST)).cookie)).status).toBe(404);
-    await rm(process.env["FILE_STORAGE_DIR"], { recursive: true, force: true });
+    const getKey = (k: string) =>
+      app.fetch(new Request(`http://${A_HOST}/files/${k}`, { headers: { cookie } }));
+    expect((await getKey("missing.txt")).status).toBe(404);
+    expect((await getKey("bad%20key")).status).toBe(404);
+    // A storage failure is a server error, not a missing file: here a folder stands where a file should be.
+    const [schoolDir = ""] = await readdir(filesDir);
+    await mkdir(join(filesDir, schoolDir, "broken.txt"));
+    await writeFile(join(filesDir, schoolDir, "broken.txt.type"), "text/plain");
+    expect((await getKey("broken.txt")).status).toBe(500);
+    await rm(filesDir, { recursive: true, force: true });
   });
 
   it("lists teachers for cover to the office and Principal only", async () => {
@@ -170,12 +181,12 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   });
 
   it("offers no View as people in production", async () => {
-    const before = process.env["NODE_ENV"];
-    process.env["NODE_ENV"] = "production";
+    const { config } = await import("./config.ts");
+    config.dev = false;
     try {
       expect(await clientOn(A_HOST).core.viewers()).toEqual([]);
     } finally {
-      process.env["NODE_ENV"] = before;
+      config.dev = true;
     }
   });
 
@@ -213,7 +224,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   it("a person reads only their own inbox and saves a push subscription", async () => {
     const parent = await as(DEMO.parent);
     await parent.core.savePushSubscription({
-      endpoint: `https://push.example/${run}`,
+      endpoint: `https://fcm.googleapis.com/fcm/send/${run}`,
       keys: { p256dh: "k", auth: "a" },
     });
     const t = index.schoolSchema;
@@ -222,7 +233,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
       .select()
       .from(t.pushSubscription)
       .where(eq(t.pushSubscription.personId, DEMO.parent));
-    expect(subs.map((s) => s.endpoint)).toContain(`https://push.example/${run}`);
+    expect(subs.map((s) => s.endpoint)).toContain(`https://fcm.googleapis.com/fcm/send/${run}`);
     await a.insert(t.notice).values({
       id: `n-${run}`,
       schoolId: schoolA,
