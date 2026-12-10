@@ -2,6 +2,10 @@
 import { type CalendarEvent, type LineItem, type Project, type Section } from "@school-os/contract";
 import { SCHOOL_ID } from "./base.ts";
 
+/** The calendar event of a piece of work, so a student's own due date can move it (issue 197). */
+export const workEventId = (li: Pick<LineItem, "id" | "kind">) =>
+  `${li.kind === "test" ? "event" : "due"}-${li.id}`;
+
 export function buildEvents(
   sections: Section[],
   lineItems: LineItem[],
@@ -33,7 +37,7 @@ export function buildEvents(
     const event =
       li.kind === "test"
         ? e(
-            `event-${li.id}`,
+            workEventId(li),
             `${course} test`,
             `${day}T09:00:00`,
             `${day}T10:00:00`,
@@ -41,7 +45,7 @@ export function buildEvents(
             audience,
           )
         : e(
-            `due-${li.id}`,
+            workEventId(li),
             `${course} ${li.kind}: ${li.title}`,
             `${day}T00:00:00`,
             `${day}T23:59:00`,

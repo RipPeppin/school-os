@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  dueAtFor,
   inQuizOrder,
   isPrincipal,
   markQuiz,
@@ -29,10 +30,13 @@ export function unitsHandlers(h: Helpers) {
     return unit;
   };
   /** A unit item as people read it: linked work gets its current title; deleted work drops out. */
-  const showUnitItem = (item: UnitItem, staff: boolean): ShownUnitItem[] => {
+  const showUnitItem = (item: UnitItem, staff: boolean, studentId?: string): ShownUnitItem[] => {
     if (item.kind === "assignment") {
       const work = db.lineItems.find((li) => li.id === item.assignmentId);
-      return work ? [{ ...item, title: work.title, dueAt: work.dueAt }] : [];
+      if (!work) return [];
+      // A student reads their own due date (issue 197).
+      const dueAt = studentId ? dueAtFor(work, studentId, db.dueDates) : work.dueAt;
+      return [{ ...item, title: work.title, dueAt }];
     }
     if (item.kind === "discussion") {
       const discussion = db.discussions.find((d) => d.id === item.discussionId);
@@ -58,9 +62,11 @@ export function unitsHandlers(h: Helpers) {
     list: os.units.list.handler(({ context, input }) => {
       // Hidden units are staff-only.
       const { section, staff } = readerSection(context, input.sectionId);
+      const viewing = viewer(context);
+      const student = section.studentIds.includes(viewing.id) ? viewing.id : undefined;
       return db.units
         .filter((u) => u.sectionId === section.id && (staff || !u.hidden))
-        .map((u) => ({ ...u, items: u.items.flatMap((item) => showUnitItem(item, staff)) }));
+        .map((u) => ({ ...u, items: u.items.flatMap((i) => showUnitItem(i, staff, student)) }));
     }),
     save: os.units.save.handler(({ context, input }) => {
       const section = teacherSection(context, input.sectionId);
