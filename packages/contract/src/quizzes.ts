@@ -54,12 +54,28 @@ export const QuizAnswer = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("number"), value: z.number().nullable() }),
 ]);
 
+/**
+ * Cheating deterrents (issue 99, level 1). A quiz never blocks or flags a student: these slow
+ * copying down, and the leave-the-tab log only informs the teacher.
+ */
+const settings = {
+  /** Minutes from starting an attempt to handing it in, or null for no limit. */
+  timeLimit: z.number().int().min(1).max(600).nullable().default(null),
+  /** Each attempt shows the questions, and each question's options, in its own order. */
+  shuffle: z.boolean().default(false),
+  /** Show one question at a time instead of the whole quiz on one page. */
+  oneAtATime: z.boolean().default(false),
+  /** A code the teacher gives out in the room; null when none is needed. */
+  accessCode: z.string().trim().min(1).max(50).nullable().default(null),
+};
+
 export const QuizDraft = z
   .object({
     assignmentId: z.string().min(1),
     questions: z.array(QuizQuestion).min(1).max(100),
     /** How many times a student may take it. The best score counts. */
     attempts: z.number().int().min(1).max(10),
+    ...settings,
   })
   .refine(
     (q) =>
@@ -71,15 +87,37 @@ export const Quiz = z.object({
   assignmentId: z.string(),
   questions: z.array(QuizQuestion),
   attempts: z.number().int(),
+  timeLimit: z.number().int().nullable(),
+  shuffle: z.boolean(),
+  oneAtATime: z.boolean(),
+  accessCode: z.string().nullable(),
+});
+
+/** The student left the quiz's tab, or left full screen, at `at`. */
+export const QuizLogEntry = z.object({
+  kind: z.enum(["leftTab", "leftFullScreen"]),
+  at: z.iso.datetime(),
+});
+
+/** An attempt the student has started and not handed in, as they see it. */
+export const OpenQuizAttempt = z.object({
+  /** In the order this attempt shows them; answers come back in this order. */
+  questions: z.array(QuizQuestionForStudent),
+  /** Null when the quiz has no time limit. */
+  secondsLeft: z.number().int().min(0).nullable(),
 });
 
 export const QuizAttempt = z.object({
+  /** In the teacher's question order, whatever order the attempt showed. */
   answers: z.array(QuizAnswer),
   /** Null while the teacher holds the assignment's grades. */
   score: z.number().nullable(),
   /** Which answers were right; null while held. */
   right: z.array(z.boolean()).nullable(),
+  startedAt: z.string(),
   submittedAt: z.string(),
+  /** When the student left the tab or full screen. Null except for the class's staff. */
+  log: z.array(QuizLogEntry).nullable(),
 });
 
 const normal = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase();
@@ -121,6 +159,70 @@ export const forStudent = (questions: QuizQuestion[]): QuizQuestionForStudent[] 
       : { kind: q.kind, prompt: q.prompt, points: q.points },
   );
 
+/** The order one attempt shows: question indexes, and each question's option indexes. */
+export type QuizLayout = { order: number[]; options: number[][] };
+
+/** Fisher-Yates over a list of indexes. */
+function shuffled(indexes: number[], random: () => number): number[] {
+  const out = [...indexes];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    const [a = i, b = j] = [out[i], out[j]];
+    out[i] = b;
+    out[j] = a;
+  }
+  return out;
+}
+
+/** A new attempt's layout: the teacher's order, or shuffled questions and options. */
+export function layoutFor(
+  questions: QuizQuestion[],
+  shuffle: boolean,
+  random: () => number = Math.random,
+): QuizLayout {
+  const mix = (indexes: number[]) => (shuffle ? shuffled(indexes, random) : indexes);
+  return {
+    order: mix(questions.map((_, i) => i)),
+    options: questions.map((q) => (q.kind === "choice" ? mix(q.options.map((_, i) => i)) : [])),
+  };
+}
+
+/** The questions as one attempt shows them, without answers. */
+export function shownQuestions(questions: QuizQuestion[], layout: QuizLayout) {
+  const plain = forStudent(questions);
+  return layout.order.flatMap((i): QuizQuestionForStudent[] => {
+    const q = plain[i];
+    if (!q) return [];
+    if (q.kind !== "choice") return [q];
+    const options = (layout.options[i] ?? []).map((o) => q.options[o] ?? "");
+    return [{ ...q, options }];
+  });
+}
+
+/**
+ * Answers given in an attempt's shown order, put back in the teacher's order. Null when they
+ * don't fit what was shown: one per question, of its kind, picking only shown options.
+ */
+export function inQuizOrder(
+  questions: QuizQuestion[],
+  layout: QuizLayout,
+  answers: QuizAnswer[],
+): QuizAnswer[] | null {
+  if (answers.length !== questions.length) return null;
+  const back = new Map<number, QuizAnswer>();
+  for (const [k, answer] of answers.entries()) {
+    const i = layout.order[k];
+    if (i === undefined || questions[i]?.kind !== answer.kind) return null;
+    if (answer.kind === "choice") {
+      const options = layout.options[i] ?? [];
+      const picked = answer.picked.map((p) => options[p]);
+      if (picked.some((o) => o === undefined)) return null;
+      back.set(i, { kind: "choice", picked: picked.filter((o) => o !== undefined) });
+    } else back.set(i, answer);
+  }
+  return questions.flatMap((_, i) => back.get(i) ?? []);
+}
+
 export const quizPoints = (questions: QuizQuestion[]) =>
   questions.reduce((sum, q) => sum + q.points, 0);
 
@@ -130,3 +232,5 @@ export type QuizAnswer = z.infer<typeof QuizAnswer>;
 export type QuizDraft = z.infer<typeof QuizDraft>;
 export type Quiz = z.infer<typeof Quiz>;
 export type QuizAttempt = z.infer<typeof QuizAttempt>;
+export type QuizLogEntry = z.infer<typeof QuizLogEntry>;
+export type OpenQuizAttempt = z.infer<typeof OpenQuizAttempt>;

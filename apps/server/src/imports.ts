@@ -26,7 +26,7 @@ export const imports = {
     const actor = context.viewer;
     can.importPeople(actor);
     const { db, schoolId } = context;
-    return db.transaction(async (tx) => {
+    return audit.change(db, async (tx) => {
       // One import at a time, and the duplicate check reads inside it, so a double submit adds nobody twice.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
       const plan = importPlanFor(input.csv, await everyone(tx), input.decisions);
@@ -93,15 +93,17 @@ export const imports = {
         report.familiesAdded++;
       }
       // shortcut: the fake server also emits student.enrolled per student; the server has no event bus yet, so add it with webhooks.
-      await audit.record(tx, {
-        schoolId,
-        actorId: actor.id,
-        subjectId: schoolId,
-        action: "people.imported",
-        ...report,
-        guardiansReused,
-      });
-      return { ...report, rowsSkipped: plan.rowsSkipped };
+      return {
+        result: { ...report, rowsSkipped: plan.rowsSkipped },
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          subjectId: schoolId,
+          action: "people.imported",
+          ...report,
+          guardiansReused,
+        },
+      };
     });
   }),
 };

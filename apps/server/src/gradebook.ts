@@ -79,7 +79,7 @@ export async function grade(
   },
 ) {
   const now = await schoolNow(db);
-  return db.transaction(async (tx) => {
+  return audit.change(db, async (tx) => {
     await lockCell(tx, w.lineItemId, w.studentId);
     const [prev] = await tx
       .select()
@@ -107,19 +107,23 @@ export async function grade(
     };
     const statusChanged = old.status !== values.status;
     const commentChanged = old.comment !== values.comment;
-    if (old.score !== values.score || statusChanged || commentChanged)
-      await audit.record(tx, {
-        schoolId: w.schoolId,
-        actorId: w.actorId,
-        action: "grade.changed",
-        subjectId: w.studentId,
-        assignmentId: w.lineItemId,
-        before: old.score,
-        after: values.score,
-        ...(statusChanged && { status: { before: old.status, after: values.status } }),
-        ...(commentChanged && { comment: { before: old.comment, after: values.comment } }),
-      });
-    return toResult(mustExist(r));
+    const changed = old.score !== values.score || statusChanged || commentChanged;
+    return {
+      result: toResult(mustExist(r)),
+      audit: changed
+        ? {
+            schoolId: w.schoolId,
+            actorId: w.actorId,
+            action: "grade.changed",
+            subjectId: w.studentId,
+            assignmentId: w.lineItemId,
+            before: old.score,
+            after: values.score,
+            ...(statusChanged && { status: { before: old.status, after: values.status } }),
+            ...(commentChanged && { comment: { before: old.comment, after: values.comment } }),
+          }
+        : null,
+    };
   });
 }
 

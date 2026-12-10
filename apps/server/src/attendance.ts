@@ -258,7 +258,7 @@ export const attendance = {
       if (!section) throw new ORPCError("BAD_REQUEST", { message: "No such class." });
     }
     const id = markId(input.studentId, input.sectionId, input.date);
-    return db.transaction(async (tx) => {
+    return audit.change(db, async (tx) => {
       // Corrections of one mark take turns, even before its row exists, so `before` is never stale.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
       const [old] = await tx.select().from(m).where(eq(m.id, id));
@@ -280,18 +280,20 @@ export const attendance = {
           set: { status: input.status, reason: input.reason, fromSectionId: null },
         })
         .returning();
-      await audit.record(tx, {
-        schoolId,
-        actorId: actor.id,
-        action: "attendance.changed",
-        subjectId: input.studentId,
-        date: input.date,
-        sectionId: input.sectionId,
-        before: old?.status ?? null,
-        after: input.status,
-        reason: input.reason,
-      });
-      return toRecord(mustExist(row));
+      return {
+        result: toRecord(mustExist(row)),
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          action: "attendance.changed",
+          subjectId: input.studentId,
+          date: input.date,
+          sectionId: input.sectionId,
+          before: old?.status ?? null,
+          after: input.status,
+          reason: input.reason,
+        },
+      };
     });
   }),
 
