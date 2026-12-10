@@ -130,6 +130,8 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
         endpoint: "https://push.example/x",
         keys: { p256dh: "k", auth: "a" },
       }),
+    "assignments.todo": (c) => c.assignments.todo({ studentId: DEMO.student612 }),
+    "assignments.toGrade": (c) => c.assignments.toGrade(),
     "assignments.list": (c) => c.assignments.list({ sectionId: "any" }),
     "assignments.get": (c) => c.assignments.get({ assignmentId: "any" }),
     "assignments.save": (c) =>
@@ -163,6 +165,12 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
         reason: "x",
       }),
     "attendance.register": (c) => c.attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
+    "gradebook.studentGrades": (c) => c.gradebook.studentGrades({ studentId: DEMO.student612 }),
+    "gradebook.section": (c) => c.gradebook.section({ sectionId: "any" }),
+    "gradebook.setResult": (c) =>
+      c.gradebook.setResult({ lineItemId: "any", studentId: "any", score: 1 }),
+    "gradebook.trend": (c) => c.gradebook.trend({ studentId: DEMO.student612 }),
+    "gradebook.glance": (c) => c.gradebook.glance({ sectionId: "any" }),
     "announcements.list": (c) => c.announcements.list({}),
     "announcements.reach": (c) => c.announcements.reach({ audience: { scope: "school" } }),
     "announcements.create": (c) =>
@@ -427,6 +435,130 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     const own = (await sub.core.sections({})).map((s) => s.id);
     expect(own).not.toContain(expired!.id);
     expect(own).not.toContain(future!.id);
+  });
+
+  it("the gradebook, grades, to-do and to-grade refuse everyone outside the rules (issue 129)", async () => {
+    const sections = await sectionsOf();
+    const principal = await as(DEMO.principal);
+    const mathClass = sections.find(
+      (s) => s.teacherIds.includes(DEMO.teacher) && s.studentIds.includes(DEMO.student612),
+    )!;
+    const parentsKids = (await (await as(DEMO.parent)).core.me()).students.map((s) => s.id);
+    const taughtStudents = new Set(
+      sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).flatMap((s) => s.studentIds),
+    );
+    // A class neither the teacher nor the substitute below teaches, and a student there whom
+    // neither the teacher nor the parent has any link to.
+    const notTaught = sections.find(
+      (s) =>
+        !s.teacherIds.includes(DEMO.teacher) &&
+        !s.teacherIds.includes(DEMO.homeroomTeacher) &&
+        s.studentIds.some((id) => !taughtStudents.has(id) && !parentsKids.includes(id)),
+    )!;
+    const stranger = notTaught.studentIds.find(
+      (id) => !taughtStudents.has(id) && !parentsKids.includes(id),
+    )!;
+    const [item] = (await principal.gradebook.section({ sectionId: mathClass.id })).lineItems;
+    const [otherItem] = (await principal.gradebook.section({ sectionId: notTaught.id })).lineItems;
+    const score = (lineItemId: string, studentId: string) => ({ lineItemId, studentId, score: 1 });
+    /** Every read of one student's grades and work. */
+    const studentReads = (c: ApiClient, studentId: string) => [
+      c.gradebook.studentGrades({ studentId }),
+      c.gradebook.trend({ studentId }),
+      c.assignments.todo({ studentId }),
+    ];
+    const classReads = (c: ApiClient, sectionId: string) => [
+      c.gradebook.section({ sectionId }),
+      c.gradebook.glance({ sectionId }),
+    ];
+    const codes = (calls: Promise<unknown>[]) => Promise.all(calls.map(code));
+    const refused = (n: number) => Array<string>(n).fill("FORBIDDEN");
+
+    // Billing: no grades, no gradebooks, no grading.
+    const billing = await as(DEMO.billing);
+    expect(await codes(studentReads(billing, DEMO.student612))).toEqual(refused(3));
+    expect(await codes(classReads(billing, mathClass.id))).toEqual(refused(2));
+    expect(await code(billing.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await billing.assignments.toGrade()).toEqual([]);
+
+    // A parent: only their own children, never a gradebook or a score.
+    const parent = await as(DEMO.parent);
+    const [child] = (await parent.core.me()).students;
+    expect(await codes(studentReads(parent, stranger))).toEqual(refused(3));
+    expect(await codes(classReads(parent, mathClass.id))).toEqual(refused(2));
+    expect(await code(parent.gradebook.setResult(score(item!.id, child!.id)))).toBe("FORBIDDEN");
+
+    // A guardian without seesGrades: the child's classes, but no grades or work (docs/privacy.md).
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("a"));
+    const [limited] = await db
+      .select()
+      .from(t.guardianship)
+      .where(eq(t.guardianship.seesGrades, false));
+    const noGrades = await as(limited!.guardianId);
+    expect(await code(noGrades.core.sections({ studentId: limited!.studentId }))).toBe("ok");
+    expect(await codes(studentReads(noGrades, limited!.studentId))).toEqual(refused(3));
+
+    // A student: only themself; no class gradebook, no scores, nothing to grade.
+    const student = await as(DEMO.student612);
+    expect(await codes(studentReads(student, stranger))).toEqual(refused(3));
+    expect(await codes(classReads(student, mathClass.id))).toEqual(refused(2));
+    expect(await code(student.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await student.assignments.toGrade()).toEqual([]);
+
+    // A teacher: only their own classes and students.
+    const teacher = await as(DEMO.teacher);
+    expect(await codes(classReads(teacher, notTaught.id))).toEqual(refused(2));
+    expect(await code(teacher.gradebook.setResult(score(otherItem!.id, stranger)))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await codes(studentReads(teacher, stranger))).toEqual(refused(3));
+    // The office reads every gradebook but changes no score.
+    const office = await as(DEMO.office);
+    expect(await codes(classReads(office, notTaught.id))).toEqual(["ok", "ok"]);
+    expect(await code(office.gradebook.setResult(score(otherItem!.id, stranger)))).toBe(
+      "FORBIDDEN",
+    );
+
+    // A teacher-parent never scores their own child, even in a class they teach.
+    const teacherParent = await as(DEMO.teacherParent);
+    const ownKids = (await teacherParent.core.me()).students.map((s) => s.id);
+    const ownClass = sections.find(
+      (s) =>
+        s.teacherIds.includes(DEMO.teacherParent) &&
+        s.studentIds.some((id) => ownKids.includes(id)),
+    )!;
+    const kid = ownClass.studentIds.find((id) => ownKids.includes(id))!;
+    const [ownItem] = (await principal.gradebook.section({ sectionId: ownClass.id })).lineItems;
+    expect(await code(teacherParent.gradebook.setResult(score(ownItem!.id, kid)))).toBe(
+      "FORBIDDEN",
+    );
+
+    // A substitute covering a class today gets its roster, not its gradebook (issue 121).
+    const { today } = await office.core.me();
+    await office.core.grantCover(cover(notTaught.id, today, today));
+    const sub = await as(DEMO.homeroomTeacher);
+    expect(await code(sub.core.roster({ sectionId: notTaught.id }))).toBe("ok");
+    expect(await codes(classReads(sub, notTaught.id))).toEqual(refused(2));
+    expect(await code(sub.gradebook.setResult(score(otherItem!.id, stranger)))).toBe("FORBIDDEN");
+
+    // Unknown classes, work and students are not found, and nothing crosses to another school.
+    expect(await code(principal.gradebook.section({ sectionId: "no-such-class" }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await code(principal.gradebook.setResult(score("no-such-work", stranger)))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await code(principal.gradebook.setResult(score(item!.id, stranger)))).toBe("NOT_FOUND");
+    const b = await as(B_PRINCIPAL, B_HOST);
+    expect(await codes(classReads(b, mathClass.id))).toEqual(["NOT_FOUND", "NOT_FOUND"]);
+    expect(await code(b.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe("NOT_FOUND");
+    expect(await b.gradebook.studentGrades({ studentId: DEMO.student612 })).toEqual([]);
+    expect(await b.assignments.todo({ studentId: DEMO.student612 })).toEqual([]);
   });
 
   it("refuses a session created before revoke-sessions, and accepts a new one", async () => {

@@ -1,4 +1,4 @@
-import type { Category, LineItem, Result } from "@school-os/contract";
+import type { Category, LineItem, Result } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
 import { letterFor, weightedPercent } from "./grading.ts";

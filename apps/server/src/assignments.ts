@@ -13,30 +13,37 @@ import {
   type Submission,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, inForceOn, schoolToday, viewer } from "./access.ts";
+import { type Context, can, inForceOn, schoolToday, sectionIdsOf, viewer } from "./access.ts";
+import * as audit from "./audit.ts";
+import { sectionsWhere } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = implement(contract).$context<Context>();
 
 // The contract's optional fields are absent, never null.
-const present = (row: object) =>
+export const present = (row: object) =>
   Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
 
 type LineItemRow = typeof t.lineItem.$inferSelect;
-const toAssignment = ({ attachments, submission, posted, ...li }: LineItemRow): Assignment => ({
+export const toAssignment = ({
+  attachments,
+  submission,
+  posted,
+  ...li
+}: LineItemRow): Assignment => ({
   lineItem: LineItem.parse(present(li)),
   attachments,
   submission,
   posted,
 });
-const toResult = ({ comment, ...r }: typeof t.result.$inferSelect): Result => ({
+export const toResult = ({ comment, ...r }: typeof t.result.$inferSelect): Result => ({
   ...r,
   ...(comment !== null && { comment }),
 });
 const toSubmission = ({ schoolId: _s, ...s }: typeof t.submission.$inferSelect): Submission => s;
 
 /** The school's wall-clock time, written like the contract's times ("2026-12-09T08:30:00"). */
-async function schoolNow(db: SchoolDb) {
+export async function schoolNow(db: SchoolDb) {
   const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
   return new Intl.DateTimeFormat("sv-SE", {
     timeZone: school!.timeZone,
@@ -47,13 +54,13 @@ async function schoolNow(db: SchoolDb) {
     .replace(" ", "T");
 }
 
-async function lineItemFor(db: SchoolDb, id: string) {
+export async function lineItemFor(db: SchoolDb, id: string) {
   const [row] = await db.select().from(t.lineItem).where(eq(t.lineItem.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
   return row;
 }
 
-async function sectionOf(db: SchoolDb, id: string) {
+export async function sectionOf(db: SchoolDb, id: string) {
   const [row] = await db.select().from(t.section).where(eq(t.section.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
   const members = await db.select().from(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
@@ -62,7 +69,7 @@ async function sectionOf(db: SchoolDb, id: string) {
   return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
 }
 
-const isStudentOf = async (db: SchoolDb, sectionId: string, studentId: string) =>
+export const isStudentOf = async (db: SchoolDb, sectionId: string, studentId: string) =>
   (
     await db
       .select({ id: t.sectionMember.personId })
@@ -76,7 +83,7 @@ const isStudentOf = async (db: SchoolDb, sectionId: string, studentId: string) =
       )
   ).length > 0;
 
-async function resultOf(db: SchoolDb, lineItemId: string, studentId: string) {
+export async function resultOf(db: SchoolDb, lineItemId: string, studentId: string) {
   const [row] = await db
     .select()
     .from(t.result)
@@ -93,6 +100,9 @@ async function submissionOf(db: SchoolDb, lineItemId: string, studentId: string)
 }
 
 const turnedIn = ["submitted", "graded", "late"] as const;
+
+const addDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 export const assignments = {
   list: os.assignments.list.handler(async ({ context, input }) => {
@@ -312,20 +322,90 @@ export const assignments = {
     const gradedAt =
       input.score !== null || input.status ? await schoolNow(db) : (before?.gradedAt ?? null);
     const comment = input.comment === undefined ? (before?.comment ?? null) : input.comment || null;
-    const values = { score: input.score, status, gradedAt, comment };
-    const [r] = await db
-      .insert(t.result)
-      .values({
-        id: `${row.id}-${input.studentId}`,
-        schoolId,
-        lineItemId: row.id,
-        studentId: input.studentId,
-        submittedAt: null,
-        ...values,
+    return writeResult(db, {
+      schoolId,
+      actorId: viewing.id,
+      lineItemId: row.id,
+      studentId: input.studentId,
+      before,
+      values: { score: input.score, status, gradedAt, comment },
+    });
+  }),
+
+  todo: os.assignments.todo.handler(async ({ context, input }) => {
+    const { db } = context;
+    const viewing = await viewer(context);
+    await can.seeStudentWork(db, viewing, input.studentId);
+    const today = await schoolToday(db);
+    const horizon = addDays(today, 14);
+    const rows = await db
+      .select({ result: t.result, item: t.lineItem })
+      .from(t.result)
+      .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
+      .where(eq(t.result.studentId, input.studentId));
+    const staff = hasRole(viewing, "teacher") || hasRole(viewing, "admin");
+    const items = rows
+      .map(({ result: r, item }) => {
+        const due = item.dueAt.slice(0, 10);
+        const result = toResult(r);
+        const done = result.status !== "notSubmitted" && result.status !== "missing";
+        const state = done
+          ? ("done" as const)
+          : due < today
+            ? ("overdue" as const)
+            : due === today
+              ? ("dueToday" as const)
+              : ("upcoming" as const);
+        // Students and parents see held scores only once posted.
+        return { item, result: staff || item.posted ? result : heldResult(result), state, due };
       })
-      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: values })
-      .returning();
-    return toResult(r!);
+      // Overdue work only when marked missing; otherwise what is due in the next two weeks.
+      .filter((x) =>
+        x.state === "overdue" ? x.result.status === "missing" : x.due >= today && x.due <= horizon,
+      )
+      .sort(
+        (a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id),
+      );
+    if (!items.length) return [];
+    const sections = new Map(
+      (await sectionsWhere(db, [...new Set(items.map((x) => x.item.sectionId))])).map((s) => [
+        s.id,
+        s,
+      ]),
+    );
+    return items.flatMap(({ item, result, state }) => {
+      const section = sections.get(item.sectionId);
+      return section ? [{ lineItem: toAssignment(item).lineItem, section, result, state }] : [];
+    });
+  }),
+
+  toGrade: os.assignments.toGrade.handler(async ({ context }) => {
+    const { db } = context;
+    const viewing = await viewer(context);
+    const today = await schoolToday(db);
+    const ids = await sectionIdsOf(db, viewing.id, "teacher", today);
+    if (!ids.length) return [];
+    const rows = await db
+      .select({ item: t.lineItem, n: sql<number>`count(*)::int` })
+      .from(t.lineItem)
+      .innerJoin(t.result, eq(t.result.lineItemId, t.lineItem.id))
+      .where(
+        and(
+          inArray(t.lineItem.sectionId, ids),
+          eq(t.result.status, "submitted"),
+          sql`left(${t.lineItem.dueAt}, 10) <= ${today}`,
+        ),
+      )
+      .groupBy(t.lineItem.id);
+    const sections = new Map((await sectionsWhere(db, ids)).map((s) => [s.id, s]));
+    return rows
+      .sort(
+        (a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id),
+      )
+      .flatMap(({ item, n }) => {
+        const section = sections.get(item.sectionId);
+        return section ? [{ lineItem: toAssignment(item).lineItem, section, waiting: n }] : [];
+      });
   }),
 
   setPosted: os.assignments.setPosted.handler(async ({ context, input }) => {
@@ -389,4 +469,48 @@ export async function canReadFile(db: SchoolDb, personId: string, key: string) {
     )
       return true;
   return false;
+}
+
+/**
+ * Writes one gradebook result and, when the score changes, an audit entry in the same transaction
+ * (ADR 0007), so every grade edit is traceable. Used by the gradebook grid and the grading queue.
+ */
+export async function writeResult(
+  db: SchoolDb,
+  w: {
+    schoolId: string;
+    actorId: string;
+    lineItemId: string;
+    studentId: string;
+    before: Result | null;
+    values: Pick<Result, "score" | "status" | "gradedAt"> & { comment: string | null };
+  },
+) {
+  return db.transaction(async (tx) => {
+    const [r] = await tx
+      .insert(t.result)
+      .values({
+        id: `${w.lineItemId}-${w.studentId}`,
+        schoolId: w.schoolId,
+        lineItemId: w.lineItemId,
+        studentId: w.studentId,
+        submittedAt: null,
+        ...w.values,
+      })
+      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: w.values })
+      .returning();
+    const before = w.before?.score ?? null;
+    if (before !== w.values.score)
+      await audit.record(tx, {
+        schoolId: w.schoolId,
+        actorId: w.actorId,
+        action: "grade.changed",
+        subjectId: w.studentId,
+        assignmentId: w.lineItemId,
+        before,
+        after: w.values.score,
+      });
+    if (!r) throw new ORPCError("INTERNAL_SERVER_ERROR");
+    return toResult(r);
+  });
 }

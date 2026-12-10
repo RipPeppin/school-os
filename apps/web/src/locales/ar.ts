@@ -242,6 +242,8 @@ export const ar = {
       lateCount_many: "{{count}} عملًا متأخرًا",
       lateCount_other: "{{count}} عمل متأخر",
       latest: "آخر الدرجات",
+      period: "الفترة الدراسية",
+      export: "تنزيل الدرجات (CSV)",
     },
     attendance: {
       title: "حضور اليوم",
