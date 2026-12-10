@@ -238,7 +238,7 @@ describePostgres("notifications on PostgreSQL", () => {
     const { devOutbox, signInLinkFor } = await import("./auth.ts");
     const before = devOutbox.length;
     const url = await signInLinkFor(school, "mum@example.test", "https://school.test", "/inbox");
-    expect(url).toMatch(/^https:\/\/school\.test\/auth\/magic-link\/verify\?token=\w+/);
+    expect(url).toMatch(/^https:\/\/school\.test\/auth\/magic-link\/verify\?token=[\w-]+/);
     expect(devOutbox.length).toBe(before);
   });
 
