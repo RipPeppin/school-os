@@ -6,6 +6,8 @@
 import { implement, ORPCError } from "@orpc/server";
 import {
   contract,
+  TAKE_WINDOW_DAYS,
+  TAKE_WINDOW_MESSAGE,
   type AttendanceRecord,
   type AttendanceStatus,
   type PersonId,
@@ -35,8 +37,6 @@ const toRecord = (row: MarkRow): AttendanceRecord => ({
   status: row.status,
   ...(row.reason !== null && { reason: row.reason }),
 });
-/** How far back a teacher's marks may land: a change queued offline over a long weekend still saves. */
-const TAKE_WINDOW_DAYS = 7;
 
 async function sectionOr404(db: SchoolDb, sectionId: SectionId) {
   const [section] = await db
@@ -103,12 +103,10 @@ export const attendance = {
     const viewing = await viewer(context);
     const section = await sectionOr404(db, input.sectionId);
     const today = await schoolToday(db);
-    // The day the teacher took it, not the day it reached the server.
-    const day = input.date ?? today;
+    // The day the teacher took it (the screen sends it), not the day it reached the server.
+    const day = input.date;
     if (day > today || day < addDays(today, -TAKE_WINDOW_DAYS))
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Attendance can be saved for today and the week before only. Ask the office.",
-      });
+      throw new ORPCError("BAD_REQUEST", { message: TAKE_WINDOW_MESSAGE });
     await can.readRoster(db, viewing, section.id, day);
     const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
     for (const e of input.entries) {
@@ -122,6 +120,13 @@ export const attendance = {
 
     const ids = input.entries.map((e) => e.studentId);
     const toAlert = await db.transaction(async (tx) => {
+      // Saves of one register take turns (a double click), so the second sees the first's marks and
+      // doesn't alert families again.
+      await tx
+        .select({ id: t.section.id })
+        .from(t.section)
+        .where(eq(t.section.id, section.id))
+        .for("update");
       const before = await tx
         .select()
         .from(m)
@@ -135,17 +140,21 @@ export const attendance = {
           .insert(m)
           .values({ ...mark, id: markId(e.studentId, section.id, day), sectionId: section.id })
           .onConflictDoUpdate({ target: m.id, set: { status: e.status } });
-        // The first class to mark a student sets the daily register; the office's word stands.
-        const daily = before.find((r) => r.sectionId === null && r.studentId === e.studentId);
-        if (!daily)
-          await tx.insert(m).values({
+        // The first class to mark a student sets the daily register and keeps it in step; another
+        // class's mark and the office's word (no fromSectionId) stand.
+        await tx
+          .insert(m)
+          .values({
             ...mark,
             id: markId(e.studentId, null, day),
             sectionId: null,
             fromSectionId: section.id,
+          })
+          .onConflictDoUpdate({
+            target: m.id,
+            set: { status: e.status },
+            setWhere: eq(m.fromSectionId, section.id),
           });
-        else if (daily.fromSectionId === section.id)
-          await tx.update(m).set({ status: e.status }).where(eq(m.id, daily.id));
       }
       return alerts;
     });
