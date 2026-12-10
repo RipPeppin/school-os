@@ -16,7 +16,7 @@ export const shell = {
     calendar: "Calendar",
     conferences: "Conferences",
     projects: "Projects",
-    import: "Import students",
+    import: "Import",
     exports: "Data exports",
     permissions: "Staff permissions",
     cover: "Cover",

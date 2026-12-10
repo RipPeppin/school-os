@@ -42,6 +42,8 @@ export const served = [
   "gradebook.glance",
   "imports.preview",
   "imports.commit",
+  "imports.previewRecords",
+  "imports.commitRecords",
   "exports.oneRoster",
   "announcements.list",
   "announcements.reach",

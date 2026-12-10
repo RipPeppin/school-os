@@ -405,6 +405,10 @@ const cases: Cases = {
   imports: {
     preview: (as) => as(DEMO.office).imports.preview({ csv }),
     commit: (as) => as(DEMO.office).imports.commit({ csv, decisions: {} }),
+    previewRecords: (as) =>
+      as(DEMO.office).imports.previewRecords({ kind: "enrolment", csv: "section_id,student_id\n" }),
+    commitRecords: (as) =>
+      as(DEMO.office).imports.commitRecords({ kind: "enrolment", csv: "section_id,student_id\n" }),
   },
 };
 

@@ -68,6 +68,30 @@ export const ImportReport = z.object({
   familiesAdded: z.number(),
   rowsSkipped: z.array(SkippedRow),
 });
+const RecordsInput = ImportInput.extend({
+  kind: z.enum(["staff", "sections", "enrolment", "grades"]),
+});
+export const RecordsPreview = z.object({
+  /** A problem with the whole file, such as missing columns: nothing imports. */
+  fileProblem: SkippedRow.optional(),
+  changes: z.array(
+    z.object({
+      line: z.number(),
+      record: z.enum(["staff", "section", "enrolment", "lineItem", "result"]),
+      action: z.enum(["create", "update", "skip"]),
+      name: z.string(),
+      reason: z.string().optional(),
+    }),
+  ),
+  rowsSkipped: z.array(SkippedRow),
+});
+export const RecordsReport = z.object({
+  created: z.number(),
+  updated: z.number(),
+  rowsSkipped: z.array(SkippedRow),
+});
+export type RecordsPreview = z.infer<typeof RecordsPreview>;
+export type RecordsReport = z.infer<typeof RecordsReport>;
 export type ImportPreview = z.infer<typeof ImportPreview>;
 export type ImportReport = z.infer<typeof ImportReport>;
 
@@ -92,4 +116,24 @@ export const importsProcedures = {
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(ImportInput.extend({ decisions: Decisions }))
     .output(ImportReport),
+  previewRecords: api
+    .route({
+      method: "POST",
+      path: "/imports/records/preview",
+      summary:
+        "Read a staff, sections, enrolment or grades CSV and list what the import will create, update and skip. Changes nothing. Grades: principal only",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(RecordsInput)
+    .output(RecordsPreview),
+  commitRecords: api
+    .route({
+      method: "POST",
+      path: "/imports/records",
+      summary:
+        "Import a staff, sections, enrolment or grades CSV, all or nothing. A re-run updates records it finds by source ID. Sends no messages. Grades: principal only",
+    })
+    .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(RecordsInput)
+    .output(RecordsReport),
 };
