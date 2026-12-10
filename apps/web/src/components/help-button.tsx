@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { CircleHelpIcon, ExternalLinkIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { buttonVariants } from "@school-os/ui/components/button";
+import { Button, buttonVariants } from "@school-os/ui/components/button";
 import {
   Sheet,
   SheetContent,
@@ -34,15 +34,25 @@ export function HelpButton() {
   const translated = pages[`${root}/${i18n.language}/${slug}.md`];
   const lang = translated ? i18n.language : "en";
   const key = `${lang}/${slug}`;
-  const [loaded, setLoaded] = useState<{ key: string; blocks: Block[] }>();
-  const blocks = loaded?.key === key ? loaded.blocks : undefined;
+  const [loaded, setLoaded] = useState<
+    { kind: "page"; key: string; blocks: Block[] } | { kind: "failed"; key: string }
+  >();
+  const current = loaded?.key === key ? loaded : undefined;
+  const blocks = current?.kind === "page" ? current.blocks : undefined;
+  const failed = current?.kind === "failed";
 
   useEffect(() => {
     let live = open;
     const load = open ? (translated ?? pages[`${root}/${slug}.md`]) : undefined;
-    void load?.().then((md) => {
-      if (live) setLoaded({ key, blocks: parseHelp(md) });
-    });
+    // Offline, or a deploy replaced the file: say so instead of loading forever.
+    void load?.().then(
+      (md) => {
+        if (live) setLoaded({ kind: "page", key, blocks: parseHelp(md) });
+      },
+      () => {
+        if (live) setLoaded({ kind: "failed", key });
+      },
+    );
     return () => {
       live = false;
     };
@@ -73,7 +83,15 @@ export function HelpButton() {
           dir={i18n.dir(lang)}
           className="flex flex-col gap-3 overflow-y-auto px-4 pb-6 text-sm leading-relaxed"
         >
-          {!blocks && <p className="text-muted-foreground">{t("help.loading")}</p>}
+          {!blocks && !failed && <p className="text-muted-foreground">{t("help.loading")}</p>}
+          {failed && (
+            <div role="alert" className="flex flex-col items-start gap-3">
+              <p>{t("help.failed")}</p>
+              <Button variant="outline" size="sm" onClick={() => location.reload()}>
+                {t("help.reload")}
+              </Button>
+            </div>
+          )}
           {body.map((b, i) => (
             <HelpBlock key={i} block={b} />
           ))}

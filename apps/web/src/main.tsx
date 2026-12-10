@@ -5,7 +5,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { ApiProvider } from "@school-os/contract/react";
-import { Toaster } from "@school-os/ui/components/toast";
+import { Toaster, toast } from "@school-os/ui/components/toast";
+import { RootErrorBoundary } from "./components/app-error.tsx";
 import { storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { startOfflineQueue } from "./lib/device.ts";
@@ -64,19 +65,34 @@ const queryClient = new QueryClient({
   },
 });
 
+// A deploy replaced the files this tab was built against: offer a reload, once.
+let reloadOffered = false;
+window.addEventListener("vite:preloadError", () => {
+  if (reloadOffered) return;
+  reloadOffered = true;
+  toast.add({
+    title: i18n.t("newVersion.title"),
+    description: i18n.t("newVersion.description"),
+    duration: Infinity,
+    action: { label: i18n.t("newVersion.reload"), onAction: () => location.reload() },
+  });
+});
+
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");
 
 createRoot(root).render(
   <StrictMode>
     <I18nextProvider i18n={i18n}>
-      <ApiProvider client={client} files={files} available={screenAvailable}>
-        <QueryClientProvider client={queryClient}>
-          <Toaster>
-            <RouterProvider router={router} />
-          </Toaster>
-        </QueryClientProvider>
-      </ApiProvider>
+      <RootErrorBoundary>
+        <ApiProvider client={client} files={files} available={screenAvailable}>
+          <QueryClientProvider client={queryClient}>
+            <Toaster>
+              <RouterProvider router={router} />
+            </Toaster>
+          </QueryClientProvider>
+        </ApiProvider>
+      </RootErrorBoundary>
     </I18nextProvider>
   </StrictMode>,
 );
