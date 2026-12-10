@@ -79,6 +79,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Routine access log | 3 years |
 | Breach records | 5 years |
 | Accounts of people who left | Disabled at once; personal data deleted after 1 year, except permanent-record fields |
+| Saved answers to resent changes (`idempotent_request`: who sent which change, and the reply) | 30 days; the server deletes older ones whenever a change comes in |
 
 How deletion works:
 

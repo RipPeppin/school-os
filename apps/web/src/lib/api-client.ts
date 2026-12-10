@@ -108,5 +108,6 @@ export const QUEUEABLE: readonly ProcedurePath[] = [
   "core.setLanguage",
   "attendance.take",
   "gradebook.setResult",
+  "assignments.grade",
   "messaging.send",
 ];

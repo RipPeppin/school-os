@@ -2,7 +2,7 @@
 // result object; `--json` prints it, failures print {reason, message, next}. Commands that touch a
 // school's data log a `host.accessed` audit entry in that school (ADR 0007).
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PersonId } from "@school-os/contract";
@@ -183,11 +183,21 @@ export async function backup(opts: {
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
     const files = await storage.list(id);
+    const kept = await keysInBackups(opts.dir, id);
+    // An empty list while earlier backups held files means this process can't see the store (a
+    // missing volume or bucket setting), not that the school deleted everything.
+    if (!files.length && kept.size)
+      throw new AdminError(
+        "files_unreachable",
+        `Found no stored files for ${id}, but earlier backups list ${kept.size}. Nothing was backed up.`,
+        "Check FILE_STORAGE_DIR (and the files volume) or S3_BUCKET for this process. If the school really has no files now, move its old backups out of the folder.",
+      );
     await copyFiles(
       storage,
       createStorage({ FILE_STORAGE_DIR: join(opts.dir, "files") }),
       id,
       files,
+      new Set([...kept, ...files]),
     );
     const content: BackupFile = { format: 1, schoolId: id, takenAt, tables, files, migrations };
     const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}.json`));
@@ -202,15 +212,33 @@ export async function backup(opts: {
  * not there yet: keys never change, so each backup copies just the new uploads. Copies of files the
  * school has since deleted are removed, so the folder holds what the school holds (docs/privacy.md).
  */
-async function copyFiles(from: FileStorage, to: FileStorage, schoolId: string, keys: string[]) {
+async function copyFiles(
+  from: FileStorage,
+  to: FileStorage,
+  schoolId: string,
+  keys: string[],
+  keep: Set<string>,
+) {
   const have = new Set(await to.list(schoolId));
   for (const key of keys) {
     if (have.has(key)) continue;
     const file = await from.get(schoolId, key);
     if (file) await to.restore(schoolId, key, file);
   }
-  const keep = new Set(keys);
   for (const key of have) if (!keep.has(key)) await to.remove(schoolId, key);
+}
+
+/** Every file key the backups still in `dir` list for a school, so restoring any of them finds its files. */
+async function keysInBackups(dir: string, schoolId: string) {
+  const keys = new Set<string>();
+  const names = await readdir(dir).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(`${schoolId}-`) || !name.endsWith(".json")) continue;
+    const content: unknown = JSON.parse(await readFile(join(dir, name), "utf8"));
+    if (isBackup(content) && content.schoolId === schoolId)
+      for (const k of content.files) keys.add(k);
+  }
+  return keys;
 }
 
 function isBackup(v: unknown): v is BackupFile {
@@ -293,8 +321,18 @@ export async function upgrade(opts: {
   /** This release's school migrations; tests point it at a broken copy. */
   migrationsFolder?: string;
 }) {
-  const before = await backup({ dir: opts.dir });
   const folder = opts.migrationsFolder;
+  // Every container start runs upgrade: back up only when a school has migrations to apply, so a
+  // crash loop can't fill the disk with backups.
+  const latest = (await readJournal(folder ?? SCHOOL_MIGRATIONS)).entries.length;
+  let pending = false;
+  for (const id of await schoolIds())
+    if ((await journalLength((await connect(id)).db)) !== latest) pending = true;
+  if (!pending && !opts.migrateSchool) {
+    await migrateControl();
+    return { message: "Every school is up to date; nothing to back up or migrate.", schools: [] };
+  }
+  const before = await backup({ dir: opts.dir });
   const run =
     opts.migrateSchool ??
     (async (id: string) => migrateSchool((await connect(id)).databaseUrl, { folder }));
