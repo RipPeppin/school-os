@@ -97,6 +97,8 @@ export const person = pgTable(
     permissions: adminPermission().array().notNull().default([]),
     title: text(),
     language: language(),
+    // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
+    disabled: boolean().notNull().default(false),
   },
   // One person per email address: sign-in finds a person by email, so two rows would make it pick
   // one at random (an imported parent who is also staff, say).

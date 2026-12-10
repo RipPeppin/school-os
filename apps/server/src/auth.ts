@@ -2,6 +2,7 @@
 // for parents without Google (issue 10), and in development a picker of the fake people, like View as.
 // Each school's accounts and sessions live in its own database (ADR 0004), so each school has its
 // own Better Auth instance. A sign-in account always maps to one existing person: nobody signs up.
+import { randomBytes } from "node:crypto";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthEndpoint } from "better-auth/api";
@@ -29,16 +30,11 @@ const secret =
 /** Development: email links go here (and to the terminal) instead of being sent. */
 export const devOutbox: { email: string; url: string }[] = [];
 
-/** Links being made for a notice email, which carries the link itself instead of a second email. */
-const captured = new Map<string, (url: string) => void>();
-
 /**
  * Sends an email link, but only to an address that belongs to a person of this school, so the
  * sign-in form can't be used to send the school's mail to anyone.
  */
 async function sendMagicLink(db: SchoolDb, { email, url }: { email: string; url: string }) {
-  const capture = captured.get(email);
-  if (capture) return capture(url);
   if (!(await personWithEmail(db, email))) return;
   if (configuredEmail)
     return configuredEmail({
@@ -83,12 +79,40 @@ const devSignIn = ({ db }: SchoolConnection) =>
               );
           if (!user) throw new APIError("INTERNAL_SERVER_ERROR");
           const session = await users.createSession(user.id);
+          if (!session) throw new APIError("FORBIDDEN", { message: "This person is disabled." });
           await setSessionCookie(ctx, { session, user });
           return ctx.json({ personId });
         },
       ),
     },
   }) satisfies BetterAuthPlugin;
+
+/** Is the person behind this sign-in account disabled (left the school)? Unknown counts as disabled. */
+async function accountDisabled(db: SchoolDb, userId: string) {
+  const [row] = await db
+    .select({ disabled: t.person.disabled })
+    .from(t.authUser)
+    .innerJoin(t.person, eq(t.person.id, t.authUser.personId))
+    .where(eq(t.authUser.id, userId));
+  return row?.disabled ?? true;
+}
+
+/** The private and loopback ranges Caddy reaches the app from inside Docker (compose.yaml). */
+const DOCKER_PROXIES = [
+  "127.0.0.0/8",
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "::1/128",
+  "fc00::/7",
+];
+
+/** A comma-separated setting as a list, without spaces or empty entries. */
+export const listSetting = (value: string | undefined) =>
+  value
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 const personWithEmail = async (db: SchoolDb, email: string) =>
   (
@@ -98,7 +122,8 @@ const personWithEmail = async (db: SchoolDb, email: string) =>
       .where(eq(sql`lower(${t.person.email})`, email.toLowerCase()))
   )[0];
 
-function createAuth(school: SchoolConnection) {
+/** `rateLimit` defaults to production only, as in Better Auth; tests turn it on to check it. */
+export function createAuth(school: SchoolConnection, { rateLimit = !config.dev } = {}) {
   // main.ts refuses to start without it (productionProblems); this guards any other entry point.
   if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
   const { db } = school;
@@ -110,7 +135,16 @@ function createAuth(school: SchoolConnection) {
     baseURL,
     secret,
     trustedOrigins:
-      config.TRUSTED_ORIGINS?.split(",") ?? (baseURL ? [baseURL] : ["http://localhost:5173"]),
+      listSetting(config.TRUSTED_ORIGINS) ?? (baseURL ? [baseURL] : ["http://localhost:5173"]),
+    rateLimit: { enabled: rateLimit },
+    // Caddy forwards each family's own address in X-Forwarded-For; without trusting it, every request
+    // would share one rate-limit bucket and one busy morning would lock the whole school out.
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: ["x-forwarded-for"],
+        trustedProxies: listSetting(config.TRUSTED_PROXIES) ?? DOCKER_PROXIES,
+      },
+    },
     database: drizzleAdapter(db, {
       provider: "pg",
       schema: {
@@ -134,6 +168,13 @@ function createAuth(school: SchoolConnection) {
             const person = await personWithEmail(db, user.email);
             return person ? { data: { ...user, personId: person.id } } : false;
           },
+        },
+      },
+      // Every sign-in way (Google, email link, the development picker) ends here.
+      session: {
+        create: {
+          before: async (session) =>
+            (await accountDisabled(db, session.userId)) ? false : { data: session },
         },
       },
     },
@@ -167,31 +208,35 @@ export async function signedInPerson(school: SchoolConnection, headers: Headers)
     .where(eq(controlSchema.school.id, school.schoolId));
   if (row?.revokedAt && new Date(session.session.createdAt) <= new Date(row.revokedAt))
     return undefined;
+  // A person disabled after signing in is out on their next request.
+  if (await accountDisabled(school.db, session.user.id)) return undefined;
   return PersonId.parse(session.user.personId);
 }
 
-/** A one-time sign-in link on `origin` (the school's address) for a notice email to carry. */
+/** How long an email link works, as Better Auth's magic-link default. */
+const LINK_SECONDS = 300;
+
+/**
+ * A one-time sign-in link on `origin` (the school's address) for a notice email to carry. It is made
+ * here, not through `/auth/sign-in/magic-link`, so a school-wide notice never uses up the sign-in
+ * rate limit, and each link has its own token, so links made at once never cross. The token is the
+ * one the magic-link plugin itself stores and redeems at `/auth/magic-link/verify`.
+ */
 export async function signInLinkFor(
   school: SchoolConnection,
   email: string,
   origin: string,
   callbackURL = "/",
 ) {
-  let url = "";
-  // shortcut: two links made for one address at the same moment would cross; fine for one worker.
-  captured.set(email, (u) => (url = u));
-  try {
-    // Through the handler, so the link is built from this origin as for a request from the app.
-    const res = await authFor(school).handler(
-      new Request(`${origin}/auth/sign-in/magic-link`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, callbackURL }),
-      }),
-    );
-    if (!res.ok) throw new Error(`Sign-in link failed: ${res.status} ${await res.text()}`);
-  } finally {
-    captured.delete(email);
-  }
-  return url;
+  const token = randomBytes(32).toString("base64url");
+  const { internalAdapter } = await authFor(school).$context;
+  await internalAdapter.createVerificationValue({
+    identifier: `magic-link:${token}`,
+    value: JSON.stringify({ type: "magic-link", email }),
+    expiresAt: new Date(Date.now() + LINK_SECONDS * 1000),
+  });
+  const url = new URL("/auth/magic-link/verify", origin);
+  url.searchParams.set("token", token);
+  url.searchParams.set("callbackURL", callbackURL);
+  return url.toString();
 }
