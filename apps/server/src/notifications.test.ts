@@ -172,6 +172,70 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("notifications on PostgreS
     expect(JSON.parse(pushes[0]!.payload)).toMatchObject({ title: "Push", body: "Hello" });
   });
 
+  it("still texts an emergency when email is down, and retries only the email", async () => {
+    const { createNotifications } = await import("./notifications.ts");
+    const sent: string[] = [];
+    let emailDown = true;
+    const jobs: { schoolId: string; noticeId: string }[] = [];
+    const flaky = createNotifications({
+      schoolFor: async () => school,
+      enqueue: async (job) => void jobs.push(job),
+      email: async (mail) => {
+        if (emailDown) throw new Error("SMTP unreachable");
+        sent.push(`email ${mail.to}`);
+      },
+      sms: async (to) => {
+        sent.push(`sms ${to}`);
+        return { status: "queued" };
+      },
+      signInLink: async () => "https://school.test/link",
+    });
+    const [id] = await flaky.send(school, {
+      title: "Fire",
+      body: "Leave now.",
+      emergency: true,
+      people: [mum],
+    });
+    const job = { schoolId: school.schoolId, noticeId: id! };
+    await expect(flaky.deliver(job)).rejects.toThrow(/not fully delivered/);
+    expect(sent).toEqual(["sms +15550001"]);
+    emailDown = false;
+    await flaky.deliver(job);
+    expect(sent).toEqual(["sms +15550001", expect.stringMatching(/^email /)]);
+  });
+
+  it("forgets a device the push service says is gone, and still reaches the others", async () => {
+    const { createNotifications } = await import("./notifications.ts");
+    await n.savePushSubscription(school, dad, {
+      endpoint: "https://push.test/gone",
+      keys: { p256dh: "k", auth: "a" },
+    });
+    await n.savePushSubscription(school, dad, {
+      endpoint: "https://push.test/live",
+      keys: { p256dh: "k", auth: "a" },
+    });
+    const reached: string[] = [];
+    const pusher = createNotifications({
+      schoolFor: async () => school,
+      enqueue: async () => undefined,
+      email: async () => undefined,
+      push: async (sub) => {
+        if (sub.endpoint.endsWith("/gone"))
+          throw Object.assign(new Error("Gone"), { statusCode: 410 });
+        reached.push(sub.endpoint);
+      },
+      signInLink: async () => "https://school.test/link",
+    });
+    const [id] = await pusher.send(school, { title: "Hi", body: "Hello", people: [dad] });
+    await pusher.deliver({ schoolId: school.schoolId, noticeId: id! });
+    expect(reached).toEqual(["https://push.test/live"]);
+    const { pushSubscription } = await import("./db/school-schema.ts");
+    const left = await school.db.select().from(pushSubscription);
+    expect(left.filter((s) => s.personId === dad).map((s) => s.endpoint)).toEqual([
+      "https://push.test/live",
+    ]);
+  });
+
   it("makes a real one-time sign-in link for a notice email, without sending a second email", async () => {
     const { devOutbox, signInLinkFor } = await import("./auth.ts");
     const before = devOutbox.length;
