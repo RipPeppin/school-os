@@ -177,6 +177,8 @@ const cases: Cases = {
     send: (as) => as(DEMO.teacher).messaging.send({ threadId: "thread-geometry", body: "Hi" }),
     update: (as) =>
       as(DEMO.teacher).messaging.update({ threadId: "thread-geometry", starred: true }),
+    oversee: (as) =>
+      as(DEMO.principal).messaging.oversee({ threadId: "thread-geometry", reason: "Complaint" }),
   },
   webhooks: {
     list: (as) => as(DEMO.principal).webhooks.list(),

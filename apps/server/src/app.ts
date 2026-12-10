@@ -4,16 +4,45 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
+import { announcements, calendar, feedForToken, messaging, publicFeed } from "./communication.ts";
 import { core, type Context } from "./core.ts";
+import type { Notifications } from "./notifications.ts";
 import { schoolForHost } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
-export const router = { core };
+export const router = { core, announcements, calendar, messaging };
+
+let notifications: Notifications | undefined;
+/** Lets procedures send notices; main.ts passes the configured notifications. */
+export const setNotifications = (n: Notifications) => {
+  notifications = n;
+};
 
 export const app = new Hono();
 
 app.get("/health", (c) => c.text("ok"));
+
+// Calendar feeds (#36): calendar apps can't sign in, so the secret token in the link is the key.
+app.get("/calendar/public.ics", async (c) => {
+  const school = await schoolForHost(new URL(c.req.url).hostname);
+  if (!school) return c.json({ message: "No school on this host." }, 404);
+  return icsResponse(await publicFeed(school.db));
+});
+app.get("/calendar/feed/:file", async (c) => {
+  const school = await schoolForHost(new URL(c.req.url).hostname);
+  const feed = school && (await feedForToken(school.db, c.req.param("file").replace(/\.ics$/, "")));
+  if (!feed) return c.json({ message: "No such feed." }, 404);
+  return icsResponse(feed);
+});
+const icsResponse = ({ filename, ics }: { filename: string; ics: string }) =>
+  new Response(ics, {
+    headers: {
+      "content-type": "text/calendar; charset=utf-8",
+      "content-disposition": `inline; filename="${filename}"`,
+      "cache-control": "private, no-store",
+    },
+  });
 
 app.on(["GET", "POST"], "/auth/*", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);
@@ -77,6 +106,8 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
+      origin: new URL(c.req.url).origin,
+      notify: notifications && ((notice) => notifications!.send(school, notice)),
     };
     const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
     return matched ? c.newResponse(response.body, response) : next();
