@@ -25,8 +25,16 @@ import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
 import { Button } from "@school-os/ui/components/button";
 import { statusIcon } from "@school-os/ui/lib/icons";
-import { dismissRefused, setQueueOwner, useRefusedChanges, useUnsentCount } from "./lib/device.ts";
-import { storedLanguage } from "./lib/i18n.ts";
+import { toast } from "@school-os/ui/components/toast";
+import {
+  dismissRefused,
+  retryRefused,
+  setQueueOwner,
+  useRefusedChanges,
+  useUnsentCount,
+} from "./lib/device.ts";
+import type { RefusedChange } from "./lib/offline-queue.ts";
+import i18next, { storedLanguage } from "./lib/i18n.ts";
 import { manifests, screenUnavailable } from "./menu.ts";
 
 export function Shell() {
@@ -149,20 +157,60 @@ function RefusedBanner() {
       <statusIcon.destructive aria-hidden />
       <AlertTitle>{t("offline.refusedTitle")}</AlertTitle>
       <AlertDescription>
-        {t("offline.refusedDescription")}
-        <ul className="list-disc ps-5">
+        <p>{t("offline.refusedDescription")}</p>
+        <ul className="mt-2 flex flex-col gap-3">
           {refused.map((r) => (
-            <li key={r.change.key}>{t(`errors.${r.kind}`)}</li>
+            <li key={r.change.key} className="flex flex-col gap-2">
+              <span>
+                <span className="font-medium">{changeLabel(r.change.path)}</span>:{" "}
+                {t(`errors.${r.kind}`)}
+              </span>
+              <span className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => retryRefused(r.change.key)}>
+                  {t("offline.retry")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void copyRefusal(r)}>
+                  {t("offline.copy")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => dismissRefused(r.change.key)}>
+                  {t("offline.dismiss")}
+                </Button>
+              </span>
+            </li>
           ))}
         </ul>
-        <div className="mt-3">
-          <Button variant="outline" onClick={dismissRefused}>
-            {t("offline.dismiss")}
-          </Button>
-        </div>
       </AlertDescription>
     </Alert>
   );
+}
+
+/** What a queued change was, in the reader's language. */
+function changeLabel(path: string) {
+  switch (path) {
+    case "attendance.take":
+      return i18next.t("offline.what.attendance");
+    case "gradebook.setResult":
+      return i18next.t("offline.what.result");
+    case "assignments.grade":
+      return i18next.t("offline.what.grade");
+    case "messaging.send":
+      return i18next.t("offline.what.message");
+    case "core.setLanguage":
+      return i18next.t("offline.what.language");
+    default:
+      return i18next.t("offline.what.other");
+  }
+}
+
+/** Copies what the change held, so a reply's text or a set of marks can be made again by hand. */
+async function copyRefusal(r: RefusedChange) {
+  const details = `${changeLabel(r.change.path)}: ${i18next.t(`errors.${r.kind}`)}\n${JSON.stringify(r.change.input, null, 2)}`;
+  try {
+    await navigator.clipboard.writeText(details);
+    toast.add({ title: i18next.t("offline.copied") });
+  } catch {
+    // Clipboard blocked: the details stay on screen.
+  }
 }
 
 function FullPageSpinner() {

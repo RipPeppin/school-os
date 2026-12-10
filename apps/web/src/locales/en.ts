@@ -96,7 +96,13 @@ export const en = {
     description: "This link is old or mistyped, or the page has moved.",
     home: "Back to Home",
   },
-  account: { viewAs: "View as (development only)", signOut: "Sign out" },
+  account: {
+    viewAs: "View as (development only)",
+    signOut: "Sign out",
+    signOutFailedTitle: "You are still signed in",
+    signOutFailed:
+      "We couldn't reach the school system, so this device is still signed in as you. Connect to the internet and sign out again before someone else uses it.",
+  },
   /** One per ErrorKind in the contract: what went wrong, in the reader's language. */
   errors: {
     privateEndpoint: "That address is on the school's own network.",
@@ -119,8 +125,19 @@ export const en = {
       "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
     refusedTitle: "Some changes were not saved",
     refusedDescription:
-      "When the connection came back, the school system refused these changes. Make them again:",
+      "When the connection came back, the school system refused these changes, so they were not saved. Try again, or copy the details and make the change another way.",
     dismiss: "Dismiss",
+    retry: "Try again",
+    copy: "Copy details",
+    copied: "Details copied",
+    what: {
+      attendance: "Attendance for a class",
+      result: "A score in the gradebook",
+      grade: "A grade for an assignment",
+      message: "A message reply",
+      language: "Your language",
+      other: "A change",
+    },
   },
   feedback: {
     button: "Feedback",
@@ -322,6 +339,7 @@ export const en = {
       save_one: "Save: {{count}} not present",
       save_other: "Save: {{count}} not present",
       saved: "Attendance saved",
+      savedOnDevice: "Saved on this device. It will be sent when the connection comes back.",
       notSaved: "Attendance wasn't saved. Please try again.",
     },
     glance: {
@@ -646,6 +664,7 @@ export const en = {
     sending: "Sending…",
     cancel: "Cancel",
     notSent: "Couldn't send. Your reply is still here; try again.",
+    waiting: "Waiting to send",
     notSentKept: "Couldn't send. Your message is still here; try again.",
     to: "To",
     chosen_one: "({{count}} chosen)",

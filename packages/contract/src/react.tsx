@@ -1,5 +1,5 @@
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import { createContext, use, useMemo, type ReactNode } from "react";
+import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { ApiClient } from "./index.ts";
 
 function createUtils(client: ApiClient) {
@@ -23,7 +23,21 @@ const noStorage: FileStore = {
   url: () => undefined,
 };
 
-type Context = { utils: ApiUtils; files: FileStore; available: (path: string) => boolean };
+/** Changes saved on this device that wait to be sent: the offline queue (ADR 0003). */
+export type PendingChanges = {
+  subscribe: (onChange: () => void) => () => void;
+  /** The same array until it changes. */
+  get: () => readonly { path: string; input: unknown }[];
+};
+const noChanges: readonly { path: string; input: unknown }[] = [];
+const nothingPending: PendingChanges = { subscribe: () => () => {}, get: () => noChanges };
+
+type Context = {
+  utils: ApiUtils;
+  files: FileStore;
+  available: (path: string) => boolean;
+  pending: PendingChanges;
+};
 const ApiContext = createContext<Context | null>(null);
 
 /** The app picks the client (fake data in development, HTTP later); modules never do. */
@@ -31,17 +45,19 @@ export function ApiProvider({
   client,
   files = noStorage,
   available = everywhere,
+  pending = nothingPending,
   children,
 }: {
   client: ApiClient;
   files?: FileStore | undefined;
   /** Whether the server serves the screen at a route path, so screens can hide links to it. */
   available?: ((path: string) => boolean) | undefined;
+  pending?: PendingChanges | undefined;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ utils: createUtils(client), files, available }),
-    [client, files, available],
+    () => ({ utils: createUtils(client), files, available, pending }),
+    [client, files, available, pending],
   );
   return <ApiContext value={value}>{children}</ApiContext>;
 }
@@ -65,4 +81,15 @@ export function useFiles(): FileStore {
 /** For module data hooks only: tells whether the server serves the screen at a route path, such as "/alerts". */
 export function useScreenAvailable(): (path: string) => boolean {
   return useApiContext().available;
+}
+
+/**
+ * For module data hooks only: the inputs of changes to `path` (such as "attendance.take") saved on
+ * this device and not yet sent, so a screen keeps showing them until the server has them. Unknown
+ * data from storage: parse it before use.
+ */
+export function usePendingChanges(path: string): readonly unknown[] {
+  const { pending } = useApiContext();
+  const changes = useSyncExternalStore(pending.subscribe, pending.get, pending.get);
+  return changes.flatMap((c) => (c.path === path ? [c.input] : []));
 }

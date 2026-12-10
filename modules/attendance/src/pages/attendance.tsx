@@ -11,7 +11,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { longDate, personName } from "@school-os/ui/lib/format";
 import { attendanceIcon } from "@school-os/ui/lib/icons";
 
-import { useSectionAttendance, useTakeAttendance } from "../hooks.ts";
+import { usePendingMarks, useSectionAttendance, useTakeAttendance } from "../hooks.ts";
 
 /** Every option shows its shape; only the chosen mark shows its status colour, so the set marks stand out. */
 const markTone = {
@@ -38,10 +38,14 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
         ? JSON.stringify({ date: today.data.date, marks: next } satisfies MarksDraft)
         : "",
     );
+  // Saved offline and not sent yet: shown until the server has them.
+  const waiting = usePendingMarks(sectionId, today.data?.date);
   const save = useTakeAttendance({
-    onSuccess: () => {
+    onSuccess: (queued) => {
       setMarks({});
-      toast.add({ title: t("classes.attendance.saved") });
+      toast.add({
+        title: t(queued ? "classes.attendance.savedOnDevice" : "classes.attendance.saved"),
+      });
     },
     onError: () => toast.add({ title: t("classes.attendance.notSaved"), type: "error" }),
   });
@@ -49,7 +53,7 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
   const entries = today.data?.entries ?? [];
   const statuses = today.data?.codes ?? [];
   const statusOf = (id: string) =>
-    marks[id] ?? entries.find((e) => e.student.id === id)?.status ?? "present";
+    marks[id] ?? waiting[id] ?? entries.find((e) => e.student.id === id)?.status ?? "present";
   const exceptions = entries.filter((e) => statusOf(e.student.id) !== "present").length;
 
   return (
