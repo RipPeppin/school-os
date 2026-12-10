@@ -14,6 +14,7 @@
     "test": "vitest run --exclude 'prototypes/**'",
     "openapi": "pnpm --filter @school-os/contract openapi",
     "server": "pnpm --filter @school-os/server dev",
+    "db:up": "node scripts/db-up.mjs",
     "db:migrate": "pnpm --filter @school-os/server db:migrate",
     "db:seed": "pnpm --filter @school-os/server db:seed",
     "school-os": "pnpm --silent --filter @school-os/server school-os",
