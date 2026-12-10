@@ -226,9 +226,11 @@ export const contract = {
       .route({
         method: "PUT",
         path: "/me/language",
-        summary: "Save the signed-in person's language on their account (#25)",
+        summary:
+          "Save the signed-in person's language on their account (#25). Only a language the school offers",
       })
       .input(z.object({ language: Language }))
+      .errors({ BAD_REQUEST: {} })
       .output(z.object({ ok: z.boolean() })),
     permissions: oc
       .route({
@@ -1075,6 +1077,7 @@ export * from "./projects.ts";
 export * from "./assignments.ts";
 export { counts, letterFor, periodOn, weightedPercent } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
+export { schoolLanguage } from "./languages.ts";
 export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";
 export { type FeedEvent, toICalendar } from "./ical.ts";

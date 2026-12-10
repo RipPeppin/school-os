@@ -12,27 +12,36 @@ export type SectionId = z.infer<typeof SectionId>;
 const IsoDate = z.string().describe("YYYY-MM-DD");
 const IsoDateTime = z.string().describe("ISO 8601 date and time");
 
-export const School = z.object({
-  id: Id,
-  name: z.string(),
-  shortName: z.string(),
-  /** OKLCH hue (0–360) of the school's one accent colour (ADR 0006). */
-  accentHue: z.number().min(0).max(360),
-  timeZone: z.string(),
-  /** The tool the school uses for tuition and payments until billing moves in (version 1.0). */
-  billingTool: z.object({ name: z.string(), url: z.url() }).optional(),
-  /** Letter grades, highest first: a percent at or above `min` gets `label`. */
-  scoreScale: z.array(z.object({ label: z.string(), min: z.number() })),
-  gradingPeriods: z.array(
-    z.object({ id: Id, name: z.string(), startsOn: IsoDate, endsOn: IsoDate }),
-  ),
-});
+export const Language = z.enum(["en", "ar"]);
+
+export const School = z
+  .object({
+    id: Id,
+    name: z.string(),
+    shortName: z.string(),
+    /** OKLCH hue (0–360) of the school's one accent colour (ADR 0006). */
+    accentHue: z.number().min(0).max(360),
+    timeZone: z.string(),
+    /** The tool the school uses for tuition and payments until billing moves in (version 1.0). */
+    billingTool: z.object({ name: z.string(), url: z.url() }).optional(),
+    /** Letter grades, highest first: a percent at or above `min` gets `label`. */
+    scoreScale: z.array(z.object({ label: z.string(), min: z.number() })),
+    gradingPeriods: z.array(
+      z.object({ id: Id, name: z.string(), startsOn: IsoDate, endsOn: IsoDate }),
+    ),
+    /** The interface languages this school offers. With one, the language switch is hidden. */
+    languages: z.array(Language).nonempty(),
+    /** The language for people who haven't chosen one. Must be one of `languages`. */
+    defaultLanguage: Language,
+  })
+  .refine((s) => s.languages.includes(s.defaultLanguage), {
+    message: "defaultLanguage must be one of languages",
+    path: ["defaultLanguage"],
+  });
 
 export const Role = z.enum(["parent", "student", "teacher", "admin"]);
 /** Admin permissions (#26). Principal sees everything; Office people and attendance; Billing money only. */
 export const AdminPermission = z.enum(["principal", "office", "billing"]);
-
-export const Language = z.enum(["en", "ar"]);
 
 export const Person = SchoolScoped.extend({
   id: PersonId,

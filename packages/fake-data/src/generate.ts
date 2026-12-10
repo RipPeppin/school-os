@@ -80,6 +80,8 @@ const school: School = {
   shortName: "Cedar Hill",
   accentHue: 165,
   timeZone: "America/New_York",
+  languages: ["en", "ar"],
+  defaultLanguage: "en",
   billingTool: { name: "FACTS", url: "https://www.factsmgt.com/" },
   scoreScale: [
     { label: "A", min: 90 },

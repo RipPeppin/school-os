@@ -76,6 +76,12 @@ describe("core follows the View as switch", () => {
     expect((await client.core.me()).person.language).toBe("ar");
   });
 
+  it("refuses a language the school doesn't offer", async () => {
+    const client = createFakeClient({ getViewerId: () => DEMO.parent, englishOnly: true });
+    expect((await client.core.me()).school.languages).toEqual(["en"]);
+    await expect(client.core.setLanguage({ language: "ar" })).rejects.toThrow(/bad request/i);
+  });
+
   it("refuses an unknown viewer", async () => {
     await expect(as("nobody").core.me()).rejects.toThrow(/unauthorized/i);
   });

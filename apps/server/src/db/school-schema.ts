@@ -57,6 +57,10 @@ export const school = pgTable("school", {
     .$type<FeedSettings>()
     .notNull()
     .default({ enabled: true, offForRoles: [], publicFeed: false }),
+  /** The interface languages this school offers (pull request 113); with one, the language switch is hidden. */
+  languages: language().array().$type<School["languages"]>().notNull().default(["en", "ar"]),
+  /** The language for people who haven't chosen one; one of `languages`. */
+  defaultLanguage: language("default_language").notNull().default("en"),
 });
 
 const schoolId = () =>

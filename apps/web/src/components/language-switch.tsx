@@ -9,13 +9,18 @@ import {
   DropdownMenuTrigger,
 } from "@school-os/ui/components/dropdown-menu";
 
-import { languages } from "../lib/i18n.ts";
-import { useSetLanguage } from "../core/hooks.ts";
+import { languages, storeLanguage } from "../lib/i18n.ts";
+import { useMe, useSetLanguage } from "../core/hooks.ts";
 
+/** Lists the languages the school offers; hidden when it offers only one. */
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation();
   const save = useSetLanguage();
-  const current = languages.find((l) => l.code === i18n.language) ?? languages[0];
+  const offered = useMe().school.languages;
+  const choices = languages.filter((l) => offered.includes(l.code));
+  if (choices.length < 2) return null;
+  const current = choices.find((l) => l.code === i18n.language) ?? choices[0];
+  if (!current) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -29,13 +34,14 @@ export function LanguageSwitch() {
         <DropdownMenuRadioGroup
           value={i18n.language}
           onValueChange={(value) => {
-            const lang = languages.find((l) => l.code === value);
+            const lang = choices.find((l) => l.code === value);
             if (!lang) return;
             void i18n.changeLanguage(lang.code);
+            storeLanguage(lang.code);
             save.mutate({ language: lang.code });
           }}
         >
-          {languages.map((l) => (
+          {choices.map((l) => (
             <DropdownMenuRadioItem key={l.code} value={l.code} lang={l.code}>
               {l.label}
             </DropdownMenuRadioItem>

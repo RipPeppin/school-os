@@ -20,7 +20,9 @@ const useServer = import.meta.env.VITE_API === "server";
 const live = useServer && import.meta.env.PROD;
 // Loaded as its own chunk so the generator never weighs down the app code.
 const fakeData = live ? undefined : await import("@school-os/fake-data");
-const fake = fakeData?.createFakeClient({ getViewerId: storedViewerId });
+// Development only: ?languages=en opens the fake school as English-only (docs/development.md).
+const englishOnly = new URLSearchParams(location.search).get("languages") === "en";
+const fake = fakeData?.createFakeClient({ getViewerId: storedViewerId, englishOnly });
 const server = useServer
   ? createServerClient({
       url: `${location.origin}/rpc`,

@@ -52,6 +52,8 @@ To move a procedure to the server: add its tables to `school-schema.ts`, load th
 | Dina Kamal               | Office                                                                       |
 | Samir Latif              | Billing: no messages                                                         |
 
+Cedar Hill offers English and Arabic. Add `?languages=en` to the address and reload to try it as an English-only school: the language switch disappears and everyone sees English. Each school sets its `languages` and `defaultLanguage`; a person's saved language outside that list falls back to the default (`schoolLanguage` in the contract).
+
 The data has the hard cases: Arabic names, long names, a family with four children and a child with parents in two homes. Changes you make last until you reload.
 
 **Port in progress.** The data is moving to a new model (`packages/contract/src/schemas.ts`, `packages/fake-data/src/generate.ts`). Today every screen (home, messages, calendar, the class pages, gradebook, attendance, Grades and projects) follows the viewer through it.
