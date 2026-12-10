@@ -280,6 +280,9 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("permissions.changed"),
     before: z.array(AdminPermission),
     after: z.array(AdminPermission),
+    /** Set when the change granted a role too, as a host's grant-principal does. */
+    rolesBefore: z.array(Role).optional(),
+    rolesAfter: z.array(Role).optional(),
   }),
   AuditBase.extend({
     action: z.literal("project.moved"),

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { PersonId } from "@school-os/contract";
+import { hasRole, PersonId } from "@school-os/contract";
 import { eq, inArray, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
 import {
@@ -63,7 +63,7 @@ async function schoolIds(school?: string) {
   );
 }
 
-function logHostAccess(db: SchoolDb, schoolId: string, reason: string) {
+function logHostAccess(db: Pick<SchoolDb, "insert">, schoolId: string, reason: string) {
   return record(db, {
     schoolId,
     actorId: HOST,
@@ -380,34 +380,44 @@ export async function revokeSessions(opts: { school?: string | undefined }) {
 
 export async function grantPrincipal(opts: { school: string; person: string; reason: string }) {
   const { db, schoolId } = await connect(opts.school);
-  const [row] = await db
-    .select()
-    .from(schoolSchema.person)
-    .where(eq(schoolSchema.person.id, PersonId.parse(opts.person)));
-  if (!row) {
-    throw new AdminError(
-      "unknown_person",
-      `No person ${opts.person} in ${schoolId}.`,
-      "Check the person's ID in the school's people list.",
-    );
-  }
-  const after = row.permissions.includes("principal")
-    ? row.permissions
-    : [...row.permissions, "principal" as const];
-  await db
-    .update(schoolSchema.person)
-    .set({ permissions: after })
-    .where(eq(schoolSchema.person.id, row.id));
-  await logHostAccess(db, schoolId, `grant-principal: ${opts.reason}`);
-  await record(db, {
-    schoolId,
-    actorId: HOST,
-    subjectId: row.id,
-    action: "permissions.changed",
-    before: row.permissions,
-    after,
+  // One transaction, so the change never lands without its audit trail; the row lock stops a
+  // concurrent change from being overwritten.
+  const id = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(schoolSchema.person)
+      .where(eq(schoolSchema.person.id, PersonId.parse(opts.person)))
+      .for("update");
+    if (!row) {
+      throw new AdminError(
+        "unknown_person",
+        `No person ${opts.person} in ${schoolId}.`,
+        "Check the person's ID in the school's people list.",
+      );
+    }
+    const after = row.permissions.includes("principal")
+      ? row.permissions
+      : [...row.permissions, "principal" as const];
+    // Admin permissions count only for people with the admin role (access.ts), so grant both.
+    const roles = hasRole(row, "admin") ? row.roles : [...row.roles, "admin" as const];
+    await tx
+      .update(schoolSchema.person)
+      .set({ permissions: after, roles })
+      .where(eq(schoolSchema.person.id, row.id));
+    await logHostAccess(tx, schoolId, `grant-principal: ${opts.reason}`);
+    await record(tx, {
+      schoolId,
+      actorId: HOST,
+      subjectId: row.id,
+      action: "permissions.changed",
+      before: row.permissions,
+      after,
+      rolesBefore: row.roles,
+      rolesAfter: roles,
+    });
+    return row.id;
   });
-  return { message: `${opts.person} is now a Principal of ${schoolId}.`, person: { id: row.id } };
+  return { message: `${opts.person} is now a Principal of ${schoolId}.`, person: { id } };
 }
 
 /** Is everything healthy, and what to do if not (ADR 0008). Read-only: it writes no audit entry. */

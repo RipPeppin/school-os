@@ -181,14 +181,31 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
   });
 
   it("grants principal access to a locked-out person and logs it", async () => {
-    await admin.grantPrincipal({ school: a, person: `${a}-p1`, reason: "ticket 42" });
     const conn = await admin.connect(a);
+    // A teacher with no admin role: the grant must give the role too, or access.ts ignores it.
+    await conn.db
+      .insert(index.schoolSchema.person)
+      .values({ ...person(`${a}-p4`, a, "Dawud"), roles: ["teacher"] });
+    await admin.grantPrincipal({ school: a, person: `${a}-p4`, reason: "ticket 42" });
     const people = await conn.db.select().from(index.schoolSchema.person);
-    expect(people.find((p) => p.id === `${a}-p1`)!.permissions).toContain("principal");
+    const granted = people.find((p) => p.id === `${a}-p4`)!;
+    const { isAdmin } = await import("./access.ts");
+    expect(isAdmin(granted)).toBe(true);
+    expect(granted.roles).toEqual(["teacher", "admin"]);
+    await conn.db.delete(index.schoolSchema.person).where(sql`id = ${`${a}-p4`}`);
     const rows = await conn.db.select().from(index.schoolSchema.auditEntry);
     expect(rows.map((r) => r.action)).toEqual(
       expect.arrayContaining(["permissions.changed", "host.accessed"]),
     );
+    const change = rows.find(
+      (r) => r.action === "permissions.changed" && r.subjectId === `${a}-p4`,
+    );
+    expect(change?.details).toMatchObject({
+      before: [],
+      after: ["principal"],
+      rolesBefore: ["teacher"],
+      rolesAfter: ["teacher", "admin"],
+    });
   });
 
   it("revokes sessions and prints JSON through the command line", async () => {
