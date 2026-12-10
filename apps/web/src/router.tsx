@@ -7,7 +7,7 @@ import {
   PermissionsPage,
   WebhooksPage,
 } from "@school-os/module-admin";
-import { CalendarPage } from "@school-os/module-calendar";
+import { CalendarPage, ConferencesPage } from "@school-os/module-calendar";
 import { HomePage, WorkPage } from "@school-os/module-home";
 import { AlertTemplate, SectionId } from "@school-os/contract";
 
@@ -116,6 +116,12 @@ const calendarRoute = createRoute({
     const { event, date } = calendarRoute.useSearch();
     return <CalendarPage eventId={event} date={date} />;
   },
+});
+
+const conferencesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/conferences",
+  component: ConferencesPage,
 });
 
 const inboxRoute = createRoute({
@@ -255,6 +261,7 @@ export const router = createRouter({
     workRoute,
     classesRoute,
     calendarRoute,
+    conferencesRoute,
     inboxRoute,
     projectsRoute,
     gradesRoute,

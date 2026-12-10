@@ -15,6 +15,7 @@ import { unitsHandlers } from "./handlers/units.ts";
 import { projectsHandlers } from "./handlers/projects.ts";
 import { webhooksHandlers } from "./handlers/webhooks.ts";
 import { alertsHandlers } from "./handlers/alerts.ts";
+import { conferencesHandlers } from "./handlers/conferences.ts";
 import { exportsHandlers } from "./handlers/exports.ts";
 import { feedbackHandlers } from "./handlers/feedback.ts";
 import { importsHandlers } from "./handlers/imports.ts";
@@ -45,6 +46,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     projects: projectsHandlers(h),
     webhooks: webhooksHandlers(h),
     alerts: alertsHandlers(h),
+    conferences: conferencesHandlers(h),
     exports: exportsHandlers(h),
     feedback: feedbackHandlers(h),
     imports: importsHandlers(h),

@@ -26,6 +26,7 @@ const NOT_ON_SERVER = new Set([
   "projects",
   "/webhooks",
   "/alerts",
+  "/conferences",
 ]);
 const live = import.meta.env.PROD && import.meta.env.VITE_API === "server";
 
