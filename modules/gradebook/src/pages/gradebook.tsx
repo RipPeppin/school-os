@@ -1,10 +1,11 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DownloadIcon } from "lucide-react";
-import { letterFor, periodOn } from "@school-os/contract";
+import { errorKind, letterFor, periodOn } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
   SelectContent,
@@ -69,7 +70,14 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
         </div>
       }
     >
-      {book.data ? <GradebookGrid book={book.data} today={me.today} /> : <ListSkeleton rows={8} />}
+      {book.data ? (
+        // A new period starts every cell from that period's scores.
+        <GradebookGrid key={periodId} book={book.data} today={me.today} />
+      ) : book.isError ? (
+        <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />
+      ) : (
+        <ListSkeleton rows={8} />
+      )}
     </PageSection>
   );
 }

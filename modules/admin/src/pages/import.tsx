@@ -1,5 +1,5 @@
 import type { ImportPreview, ImportReport } from "@school-os/contract";
-import { hasRole } from "@school-os/contract";
+import { errorKind, hasRole } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/al
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { DownloadIcon, FileUpIcon } from "lucide-react";
@@ -65,6 +66,7 @@ export function ImportPage() {
   const commit = useImportCommit();
   const [csv, setCsv] = useState("");
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  const [readFailed, setReadFailed] = useState(false);
 
   const allowed =
     hasRole(me.person, "admin") &&
@@ -78,6 +80,7 @@ export function ImportPage() {
     );
 
   const start = (text: string) => {
+    setReadFailed(false);
     setCsv(text);
     setDecisions({});
     commit.reset();
@@ -117,12 +120,22 @@ export function ImportPage() {
               className="sr-only"
               onChange={async (e) => {
                 const file = e.target.files?.[0];
-                if (file) start(await file.text());
                 e.target.value = "";
+                if (!file) return;
+                try {
+                  start(await file.text());
+                } catch {
+                  setReadFailed(true);
+                }
               }}
             />
           </label>
           {preview.isPending && <output className="block">{t("import.reading")}</output>}
+          {readFailed && <ErrorText>{t("import.readFailed")}</ErrorText>}
+          {preview.isError && (
+            <QueryError kind={errorKind(preview.error)} onRetry={() => preview.mutate({ csv })} />
+          )}
+
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"

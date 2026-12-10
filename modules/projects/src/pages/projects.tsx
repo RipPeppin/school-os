@@ -11,7 +11,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { hasRole } from "@school-os/contract";
+import { errorKind, hasRole } from "@school-os/contract";
 import {
   SortableContext,
   sortableKeyboardCoordinates,
@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@school-os/ui/components/dropdown-menu";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { SortableItem, SortableItemHandle } from "@school-os/ui/components/sortable";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
@@ -69,7 +70,12 @@ export function ProjectsPage() {
     window.matchMedia("(min-width: 64rem)").matches ? "board" : "list",
   );
 
-  if (!me.data) return <Skeleton className="h-40" />;
+  if (!me.data)
+    return me.isError ? (
+      <QueryError kind={errorKind(me.error)} onRetry={me.refetch} />
+    ) : (
+      <Skeleton className="h-40" />
+    );
   const { person, today } = me.data;
   if (!hasRole(person, "teacher") && !hasRole(person, "admin"))
     return (
@@ -148,11 +154,15 @@ export function ProjectsPage() {
       </div>
 
       {!data.data ? (
-        <div aria-busy="true" className="flex flex-col gap-3">
-          {[1, 2, 3].map((n) => (
-            <Skeleton key={n} className="h-24 max-w-2xl" />
-          ))}
-        </div>
+        data.isError ? (
+          <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />
+        ) : (
+          <div aria-busy="true" className="flex flex-col gap-3">
+            {[1, 2, 3].map((n) => (
+              <Skeleton key={n} className="h-24 max-w-2xl" />
+            ))}
+          </div>
+        )
       ) : view === "list" ? (
         shown.length === 0 ? (
           empty

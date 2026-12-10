@@ -1,9 +1,10 @@
-import { AttendanceStatus } from "@school-os/contract";
+import { AttendanceStatus, errorKind } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { toast } from "@school-os/ui/components/toast";
 import { IconTile } from "@school-os/ui/components/icon-tile";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
@@ -66,11 +67,16 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
       className="max-w-3xl"
     >
       {!today.data ? (
-        <ListSkeleton rows={6} />
+        today.isError ? (
+          <QueryError kind={errorKind(today.error)} onRetry={today.refetch} />
+        ) : (
+          <ListSkeleton rows={6} />
+        )
       ) : (
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (save.isPending) return;
             save.mutate({
               sectionId,
               date: today.data.date,

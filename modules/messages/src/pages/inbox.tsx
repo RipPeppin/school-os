@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { hasRole } from "@school-os/contract";
+import { errorKind, hasRole } from "@school-os/contract";
 import { InboxIcon, PencilIcon, SearchIcon, StarIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +14,7 @@ import {
 } from "@school-os/ui/components/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@school-os/ui/components/input-group";
 import { Page, PageHeader } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { messageIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
@@ -120,7 +121,7 @@ export function InboxPage({
               ))}
             </div>
           ) : threads.isError ? (
-            <p role="alert">{t("messages.loadError")}</p>
+            <QueryError kind={errorKind(threads.error)} onRetry={threads.refetch} />
           ) : shown.length === 0 ? (
             <Empty className="rounded-xl border">
               <EmptyHeader>

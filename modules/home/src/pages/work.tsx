@@ -1,11 +1,13 @@
 import { Link } from "@tanstack/react-router";
-import { hasRole, type WorkAttachment } from "@school-os/contract";
+import { errorKind, hasRole, type WorkAttachment } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
+
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
@@ -33,13 +35,17 @@ export function WorkPage({
   const query = useAssignment(assignmentId, studentId);
   const files = useFiles();
   const rubricsOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/rubric");
-  if (query.isError)
-    return (
+  if (!query.data) {
+    if (!query.isError) return <ListSkeleton rows={4} />;
+    const kind = errorKind(query.error);
+    return kind === "notFound" ? (
       <Page width="narrow">
         <PageHeader title={t("work.notFound")} />
       </Page>
+    ) : (
+      <QueryError kind={kind} onRetry={query.refetch} />
     );
-  if (!query.data) return <ListSkeleton rows={4} />;
+  }
   const { assignment, section, submission, result } = query.data;
   const item = assignment.lineItem;
   const own = hasRole(me.person, "student") && (!studentId || studentId === me.person.id);
@@ -131,9 +137,11 @@ function HandIn({ assignmentId, again }: { assignmentId: string; again: boolean 
   const [text, setText] = useDraft(`hand-in:${assignmentId}`);
   const [attachments, setAttachments] = useState<WorkAttachment[]>([]);
   const [empty, setEmpty] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const send = (e: FormEvent) => {
     e.preventDefault();
+    if (submit.isPending || uploading) return;
     if (!text.trim() && attachments.length === 0) return setEmpty(true);
     setEmpty(false);
     submit.mutate(
@@ -165,6 +173,7 @@ function HandIn({ assignmentId, again }: { assignmentId: string; again: boolean 
         onChange={setAttachments}
         upload={files.upload}
         hrefFor={files.url}
+        onUploadingChange={setUploading}
         labels={{
           addFile: t("work.addFile"),
           uploading: t("work.uploading"),
@@ -178,7 +187,7 @@ function HandIn({ assignmentId, again }: { assignmentId: string; again: boolean 
       {empty && <ErrorText>{t("work.needSomething")}</ErrorText>}
       {submit.isError && <ErrorText>{t("work.notSent")}</ErrorText>}
       <div>
-        <Button type="submit" disabled={submit.isPending}>
+        <Button type="submit" disabled={submit.isPending || uploading}>
           {again ? t("work.turnInAgain") : t("work.turnIn")}
         </Button>
       </div>

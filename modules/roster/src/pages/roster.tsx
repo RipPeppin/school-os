@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-table";
 import { UsersIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { RosterEntry } from "@school-os/contract";
+import { errorKind, type RosterEntry } from "@school-os/contract";
 import { Badge } from "@school-os/ui/components/badge";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import {
@@ -29,6 +29,7 @@ import {
 } from "@school-os/ui/components/empty";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { initials } from "@school-os/ui/lib/format";
 
 import { useRoster } from "../hooks.ts";
@@ -93,7 +94,11 @@ export function RosterPage({ sectionId }: { sectionId: string }) {
   return (
     <PageSection title={t("classes.tabs.people")}>
       {!roster.data ? (
-        <ListSkeleton rows={5} />
+        roster.isError ? (
+          <QueryError kind={errorKind(roster.error)} onRetry={roster.refetch} />
+        ) : (
+          <ListSkeleton rows={5} />
+        )
       ) : roster.data.length === 0 ? (
         <Empty className="rounded-xl border border-dashed">
           <EmptyHeader>

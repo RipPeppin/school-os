@@ -1,4 +1,4 @@
-import type { SectionId } from "@school-os/contract";
+import { errorKind, type SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import {
   BreadcrumbSeparator,
 } from "@school-os/ui/components/breadcrumb";
 import { PageHeader } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { clock, gradeName } from "@school-os/ui/lib/format";
 
@@ -54,6 +55,11 @@ export function ClassLayout({
       </div>
     );
   }
+  // A refusal means this class isn't the viewer's to open; an outage gets a retry, not "not found".
+  const outage = [sections, roster].find(
+    (q) => q.isError && !["notFound", "forbidden"].includes(errorKind(q.error)),
+  );
+  if (outage) return <QueryError kind={errorKind(outage.error)} onRetry={outage.refetch} />;
   if (!section || roster.isError) {
     return (
       <section aria-labelledby="class-missing" className="flex flex-col gap-2">

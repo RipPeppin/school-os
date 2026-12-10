@@ -1,4 +1,4 @@
-import type { Section } from "@school-os/contract";
+import { errorKind, type Section } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -18,6 +18,7 @@ import {
 } from "@school-os/ui/lib/format";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   useEvents,
   useMe,
@@ -67,13 +68,19 @@ export function TeacherHome() {
                   />
                 ))}
               </ul>
+            ) : sections.isError ? (
+              <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />
             ) : (
               <ListSkeleton rows={4} />
             )}
           </PageSection>
           <PageSection title={t("home.teacher.toGrade")}>
             {!toGrade.data ? (
-              <ListSkeleton />
+              toGrade.isError ? (
+                <QueryError kind={errorKind(toGrade.error)} onRetry={toGrade.refetch} />
+              ) : (
+                <ListSkeleton />
+              )
             ) : toGrade.data.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("home.teacher.nothingToGrade")}</p>
             ) : (
@@ -112,7 +119,11 @@ export function TeacherHome() {
         <div className="flex flex-col gap-8">
           <PageSection title={t("home.teacher.messages")}>
             {!threads.data ? (
-              <ListSkeleton rows={2} />
+              threads.isError ? (
+                <QueryError kind={errorKind(threads.error)} onRetry={threads.refetch} />
+              ) : (
+                <ListSkeleton rows={2} />
+              )
             ) : unread.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("home.teacher.noNewMessages")}</p>
             ) : (
@@ -137,7 +148,13 @@ export function TeacherHome() {
             )}
           </PageSection>
           <PageSection title={t("home.comingUp")}>
-            {events.data ? <UpcomingEvents events={events.data} /> : <ListSkeleton />}
+            {events.data ? (
+              <UpcomingEvents events={events.data} />
+            ) : events.isError ? (
+              <QueryError kind={errorKind(events.error)} onRetry={events.refetch} />
+            ) : (
+              <ListSkeleton />
+            )}
           </PageSection>
         </div>
       </div>

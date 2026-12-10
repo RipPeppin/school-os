@@ -129,20 +129,32 @@ function GradeCell({
   const { t } = useTranslation();
   const saved = result?.score === null || result?.score === undefined ? "" : String(result.score);
   const [value, setValue] = useState(saved);
+  // The server's score when this cell last synced: a refetch or another period shows the new one,
+  // unless the teacher has typed something not yet sent.
+  const [synced, setSynced] = useState(saved);
+  if (saved !== synced) {
+    setSynced(saved);
+    if (value === synced) setValue(saved);
+  }
+  // What this cell last sent. Enter and the arrows commit, then move focus, which blurs and commits
+  // again before React re-renders; the ref makes that second commit a no-op.
+  const sent = useRef<string | undefined>(undefined);
   const save = useSetResult({
     onError: () => {
+      sent.current = undefined;
       setValue(saved);
       toast.add({ title: t("classes.gradebook.notSaved"), type: "error" });
     },
   });
 
   function commit() {
-    if (value === saved) return;
+    if (value === (sent.current ?? saved)) return;
     const score = value.trim() === "" ? null : Number(value);
-    if (score !== null && (Number.isNaN(score) || score < 0)) {
+    if (score !== null && (!Number.isFinite(score) || score < 0)) {
       setValue(saved);
       return;
     }
+    sent.current = value;
     save.mutate({ lineItemId: item.id, studentId: student.id, score });
   }
 

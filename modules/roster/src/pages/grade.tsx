@@ -1,4 +1,9 @@
-import type { QueueEntry, SectionId, SubmissionMode } from "@school-os/contract";
+import {
+  errorKind,
+  type QueueEntry,
+  type SectionId,
+  type SubmissionMode,
+} from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
@@ -16,6 +21,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
   SelectContent,
@@ -77,8 +83,15 @@ export function GradePage({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (queue.isError) return <ErrorText>{t("work.notFound")}</ErrorText>;
-  if (!queue.data) return <ListSkeleton rows={6} />;
+  if (!queue.data) {
+    if (!queue.isError) return <ListSkeleton rows={6} />;
+    const kind = errorKind(queue.error);
+    return kind === "notFound" ? (
+      <ErrorText>{t("work.notFound")}</ErrorText>
+    ) : (
+      <QueryError kind={kind} onRetry={queue.refetch} />
+    );
+  }
   const { assignment } = queue.data;
   const item = assignment.lineItem;
   const current = entries[index];
@@ -143,6 +156,8 @@ export function GradePage({
       <p className="text-sm" aria-live="polite">
         {assignment.posted ? t("work.posted") : t("work.held")}
       </p>
+      {setPosted.isError && <ErrorText>{t("work.postFailed")}</ErrorText>}
+
       {editing && list.data && (
         <AssignmentForm
           sectionId={sectionId}

@@ -1,3 +1,4 @@
+import { errorKind } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { TodoList } from "../widgets/todo-list.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { useAnnouncements, useEvents, useMe, useStudentGrades, useTodo } from "../hooks.ts";
 
 /**
@@ -44,7 +46,13 @@ export function StudentHome() {
       />
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <PageSection title={t("home.student.todo")}>
-          {todo.data ? <TodoList items={todo.data} today={me.today} /> : <ListSkeleton rows={5} />}
+          {todo.data ? (
+            <TodoList items={todo.data} today={me.today} />
+          ) : todo.isError ? (
+            <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
+          ) : (
+            <ListSkeleton rows={5} />
+          )}
         </PageSection>
         <div className="flex flex-col gap-8">
           <PageSection title={t("home.student.recentGrades")}>
@@ -79,6 +87,8 @@ export function StudentHome() {
                   </li>
                 ))}
               </ul>
+            ) : grades.isError ? (
+              <QueryError kind={errorKind(grades.error)} onRetry={grades.refetch} />
             ) : (
               <ListSkeleton />
             )}
@@ -86,12 +96,20 @@ export function StudentHome() {
           <PageSection title={t("home.announcements")}>
             {announcements.data ? (
               <AnnouncementList items={announcements.data} today={me.today} />
+            ) : announcements.isError ? (
+              <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
             ) : (
               <ListSkeleton />
             )}
           </PageSection>
           <PageSection title={t("home.comingUp")}>
-            {events.data ? <UpcomingEvents events={events.data} /> : <ListSkeleton />}
+            {events.data ? (
+              <UpcomingEvents events={events.data} />
+            ) : events.isError ? (
+              <QueryError kind={errorKind(events.error)} onRetry={events.refetch} />
+            ) : (
+              <ListSkeleton />
+            )}
           </PageSection>
         </div>
       </div>

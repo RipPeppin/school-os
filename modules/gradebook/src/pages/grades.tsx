@@ -1,13 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { hasRole, periodOn } from "@school-os/contract";
+import { errorKind, hasRole, periodOn } from "@school-os/contract";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
-import { Button } from "@school-os/ui/components/button";
-import { ErrorText } from "@school-os/ui/components/error-text";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { addDays, firstName, percent, shortDate } from "@school-os/ui/lib/format";
 
 import { GradeTrendChart } from "../charts.tsx";
@@ -63,16 +62,12 @@ function ClassDetails({
   const grades = useStudentGrades(studentId);
   const trend = useGradeTrend(studentId);
   const todo = useTodo(studentId);
-  if (grades.isError)
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <ErrorText>{t("grades.loadFailed")}</ErrorText>
-        <Button variant="outline" onClick={() => void grades.refetch()}>
-          {t("appError.retry")}
-        </Button>
-      </div>
+  if (!grades.data)
+    return grades.isError ? (
+      <QueryError kind={errorKind(grades.error)} onRetry={grades.refetch} />
+    ) : (
+      <ListSkeleton rows={6} />
     );
-  if (!grades.data) return <ListSkeleton rows={6} />;
 
   const current = grades.data.find((g) => g.section.id === selected) ?? grades.data[0];
   const pointsFor = (sectionId: string) =>
@@ -153,6 +148,8 @@ function ClassDetails({
                 items={todo.data.filter((x) => x.section.id === current.section.id)}
                 today={me.today}
               />
+            ) : todo.isError ? (
+              <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
             ) : (
               <ListSkeleton rows={2} />
             )}

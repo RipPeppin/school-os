@@ -1,5 +1,5 @@
 import { AlertTemplate, SMS_COST_PER_SEGMENT, smsSegments, type Alert } from "@school-os/contract";
-import { hasRole } from "@school-os/contract";
+import { errorKind, hasRole } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { Alert as Callout, AlertDescription, AlertTitle } from "@school-os/ui/co
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { Badge } from "@school-os/ui/components/badge";
@@ -59,15 +60,18 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
     currency: "USD",
   });
 
-  const sendTest = () =>
+  const sendTest = () => {
+    if (send.isPending) return;
     send.mutate(
       { template, message, test: true },
       {
         onSuccess: () => toast.add({ title: t("alerts.testSent") }),
-        onError: () => toast.add({ title: t("alerts.failed") }),
+        onError: () => toast.add({ title: t("alerts.failed"), type: "error" }),
       },
     );
-  const sendAll = () =>
+  };
+  const sendAll = () => {
+    if (send.isPending) return;
     send.mutate(
       { template, message, test: false },
       {
@@ -77,6 +81,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
         },
       },
     );
+  };
 
   if (step === "sent" && sent)
     return (
@@ -204,10 +209,15 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
           </FieldDescription>
         </Field>
 
+        {/* Without the audience the Review button can't open: say why and offer a retry. */}
+        {audience.isLoadingError && (
+          <QueryError kind={errorKind(audience.error)} onRetry={audience.refetch} />
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="destructive"
             disabled={!message.trim() || !audience.data}
+
             onClick={() => setStep("confirm")}
           >
             {t("alerts.review")}

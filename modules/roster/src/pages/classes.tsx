@@ -1,4 +1,10 @@
-import { hasRole, type ClassColor, type Section, type SectionId } from "@school-os/contract";
+import {
+  errorKind,
+  hasRole,
+  type ClassColor,
+  type Section,
+  type SectionId,
+} from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { createElement, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +13,7 @@ import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@school-os/ui/components/hover-card";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageHeader } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@school-os/ui/components/tooltip";
 import { clock, gradeName, longDate } from "@school-os/ui/lib/format";
@@ -62,7 +69,11 @@ export function ClassesPage() {
     <div className="flex flex-col gap-8">
       <PageHeader title={t("classes.title")} description={longDate(me.today)} />
       {!sections.data ? (
-        <ListSkeleton rows={5} />
+        sections.isError ? (
+          <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />
+        ) : (
+          <ListSkeleton rows={5} />
+        )
       ) : all.length === 0 ? (
         <p className="text-muted-foreground">{t("classes.none")}</p>
       ) : (

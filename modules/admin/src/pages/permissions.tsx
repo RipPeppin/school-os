@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { hasRole } from "@school-os/contract";
+import { errorKind, hasRole } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import type { AdminPermission, AuditEntry, Person } from "@school-os/contract";
-import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useFormat } from "../format.ts";
 import { useMe, usePermissions, useSetPermissions } from "../hooks.ts";
@@ -39,7 +39,7 @@ export function PermissionsPage() {
       <PageHeader title={t("permissions.title")} description={t("permissions.description")} />
       <PageSection title={t("permissions.staff")}>
         {data.isPending && <p className="text-muted-foreground">{t("permissions.loading")}</p>}
-        {data.isError && <ErrorText>{t("permissions.failed")}</ErrorText>}
+        {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
         <ul className="flex flex-col gap-3">
           {admins.map((person) => (
             <li key={person.id}>
@@ -75,7 +75,15 @@ function StaffRow({ person, onlyPrincipal }: { person: Person; onlyPrincipal: bo
   const [sets, setSets] = useState(person.permissions);
   const [saved, setSaved] = useState(false);
   const name = personName(person);
-  const changed = [...sets].sort().join() !== [...person.permissions].sort().join();
+  const key = (list: readonly AdminPermission[]) => [...list].sort().join();
+  const changed = key(sets) !== key(person.permissions);
+  // The sets as the server last had them: when they change (a save, or another principal's edit),
+  // show the new ones unless this row has edits not yet saved.
+  const [synced, setSynced] = useState(person.permissions);
+  if (key(synced) !== key(person.permissions)) {
+    setSynced(person.permissions);
+    if (key(sets) === key(synced)) setSets(person.permissions);
+  }
 
   const toggle = (set: AdminPermission, on: boolean) => {
     setSaved(false);
