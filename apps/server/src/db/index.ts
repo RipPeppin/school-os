@@ -10,7 +10,7 @@ export type ControlDb = NodePgDatabase<typeof controlSchema> & { $client: Pool }
 export type SchoolDb = NodePgDatabase<typeof schoolSchema> & { $client: Pool };
 
 export const CONTROL_DATABASE_URL =
-  process.env.CONTROL_DATABASE_URL ??
+  process.env["CONTROL_DATABASE_URL"] ??
   "postgres://postgres:postgres@localhost:5432/school_os_control";
 
 export const controlDb: ControlDb = drizzle(CONTROL_DATABASE_URL, { schema: controlSchema });

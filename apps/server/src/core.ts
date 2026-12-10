@@ -1,7 +1,7 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
-import { hasRole } from "@school-os/contract";
+import { hasRole, type SectionId } from "@school-os/contract";
 import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
@@ -29,7 +29,7 @@ export const toPerson = (row: PersonRow) =>
   Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
 
 /** Sections with their teacher and student IDs, ordered by start time. */
-export async function sectionsWhere(db: SchoolDb, ids?: string[]): Promise<Section[]> {
+export async function sectionsWhere(db: SchoolDb, ids?: SectionId[]): Promise<Section[]> {
   const rows = await db
     .select()
     .from(t.section)
@@ -84,7 +84,7 @@ export const core = {
 
   viewers: os.core.viewers.handler(async ({ context: { db } }) => {
     // View as is a development tool: production never lists people, whatever the seed left behind.
-    if (process.env.NODE_ENV === "production") return [];
+    if (process.env["NODE_ENV"] === "production") return [];
     const rows = await db
       .select({ person: t.person })
       .from(t.devViewer)

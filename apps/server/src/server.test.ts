@@ -9,15 +9,15 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
-const enabled = Boolean(process.env.CONTROL_DATABASE_URL);
+const enabled = Boolean(process.env["CONTROL_DATABASE_URL"]);
 
 describe.skipIf(!enabled)("server on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let closeAll: () => Promise<void>;
   // A unique school database per run, so parallel runs can't collide.
   const seedUrl =
-    process.env.SEED_DATABASE_URL ??
-    Object.assign(new URL(process.env.CONTROL_DATABASE_URL ?? "postgres://x/x"), {
+    process.env["SEED_DATABASE_URL"] ??
+    Object.assign(new URL(process.env["CONTROL_DATABASE_URL"] ?? "postgres://x/x"), {
       pathname: `/school_os_test_${process.pid}_${Date.now()}`,
     }).toString();
 
@@ -30,8 +30,8 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
   afterAll(async () => {
     await closeAll();
     // Drop the per-run database this test created, unless the caller chose one.
-    if (process.env.SEED_DATABASE_URL) return;
-    const client = new Client(process.env.CONTROL_DATABASE_URL);
+    if (process.env["SEED_DATABASE_URL"]) return;
+    const client = new Client(process.env["CONTROL_DATABASE_URL"]);
     await client.connect();
     await client.query(
       `drop database if exists "${new URL(seedUrl).pathname.slice(1)}" with (force)`,

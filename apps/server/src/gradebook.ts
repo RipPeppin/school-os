@@ -8,7 +8,9 @@ import {
   type LineItem,
   letterFor,
   periodOn,
+  type PersonId,
   type Result,
+  type SectionId,
   weightedPercent,
 } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -43,7 +45,12 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
 }
 
 /** Categories, one grading period's work (due first, as the fake school orders it) and its results. */
-async function bookOf(db: SchoolDb, sectionIds: string[], periodId: string, studentId?: string) {
+async function bookOf(
+  db: SchoolDb,
+  sectionIds: SectionId[],
+  periodId: string,
+  studentId?: PersonId,
+) {
   const [categories, items] = await Promise.all([
     db.select().from(t.category).where(inArray(t.category.sectionId, sectionIds)),
     db
@@ -100,13 +107,13 @@ const byName = (a: { familyName: string; givenName: string; id: string }, b: typ
   a.id.localeCompare(b.id);
 
 /** Every student who was ever in the class, so past students keep their results. */
-async function studentsOf(db: SchoolDb, studentIds: string[]) {
+async function studentsOf(db: SchoolDb, studentIds: PersonId[]) {
   if (!studentIds.length) return [];
   const rows = await db.select().from(t.person).where(inArray(t.person.id, studentIds));
   return rows.map(toPerson).sort(byName);
 }
 
-async function readableSection(context: Context, sectionId: string) {
+async function readableSection(context: Context, sectionId: SectionId) {
   const viewing = await viewer(context);
   const section = await sectionOf(context.db, sectionId);
   await can.readWork(context.db, viewing, sectionId);

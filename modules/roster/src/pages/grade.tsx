@@ -1,4 +1,4 @@
-import type { QueueEntry } from "@school-os/contract";
+import type { QueueEntry, SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -37,7 +37,7 @@ export function GradePage({
   sectionId,
   assignmentId,
 }: {
-  sectionId: string;
+  sectionId: SectionId;
   assignmentId: string;
 }) {
   const { t } = useTranslation();

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { TodoItem } from "@school-os/contract";
+import { SectionId, type TodoItem } from "@school-os/contract";
 import { groupByDay, visibleGroups } from "./todo-groups.ts";
 
 const TODAY = "2026-12-09";
 const section = {
-  id: "math",
+  id: SectionId.parse("math"),
   schoolId: "s",
   courseName: "Math 7",
   subject: "math",
@@ -20,7 +20,7 @@ const item = (id: string, due: string, state: TodoItem["state"]): TodoItem => ({
   lineItem: {
     id,
     schoolId: "s",
-    sectionId: "math",
+    sectionId: SectionId.parse("math"),
     categoryId: "hw",
     gradingPeriodId: "q2",
     title: id,

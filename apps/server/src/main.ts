@@ -12,32 +12,35 @@ import {
 } from "./notifications.ts";
 
 const env = process.env;
-const production = env.NODE_ENV === "production";
+const production = env["NODE_ENV"] === "production";
 const origin = (hostname: string) =>
-  production ? `https://${hostname}` : `http://${hostname}:${env.PORT ?? 3000}`;
+  production ? `https://${hostname}` : `http://${hostname}:${env["PORT"] ?? 3000}`;
 
 // Copies by email, push and SMS go out only where they are configured; development prints email.
 let jobs: Jobs<{ "notice.deliver": (job: DeliveryJob) => Promise<void> }> | undefined;
 const notifications = createNotifications({
   schoolFor: schoolById,
-  enqueue: (job) => jobs!.send("notice.deliver", job),
-  email: env.SMTP_URL
-    ? smtpEmail(env.SMTP_URL, env.MAIL_FROM ?? "no-reply@localhost")
+  enqueue: (job) => {
+    if (!jobs) throw new Error("Notices were sent before the job queue started.");
+    return jobs.send("notice.deliver", job);
+  },
+  email: env["SMTP_URL"]
+    ? smtpEmail(env["SMTP_URL"], env["MAIL_FROM"] ?? "no-reply@localhost")
     : async (mail) => console.info(`Email to ${mail.to}: ${mail.subject}\n${mail.text}`),
   push:
-    env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+    env["VAPID_PUBLIC_KEY"] && env["VAPID_PRIVATE_KEY"]
       ? webPush({
-          subject: env.VAPID_SUBJECT ?? "mailto:no-reply@localhost",
-          publicKey: env.VAPID_PUBLIC_KEY,
-          privateKey: env.VAPID_PRIVATE_KEY,
+          subject: env["VAPID_SUBJECT"] ?? "mailto:no-reply@localhost",
+          publicKey: env["VAPID_PUBLIC_KEY"],
+          privateKey: env["VAPID_PRIVATE_KEY"],
         })
       : undefined,
   sms:
-    env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM
+    env["TWILIO_ACCOUNT_SID"] && env["TWILIO_AUTH_TOKEN"] && env["TWILIO_FROM"]
       ? twilioSms({
-          sid: env.TWILIO_ACCOUNT_SID,
-          token: env.TWILIO_AUTH_TOKEN,
-          from: env.TWILIO_FROM,
+          sid: env["TWILIO_ACCOUNT_SID"],
+          token: env["TWILIO_AUTH_TOKEN"],
+          from: env["TWILIO_FROM"],
         })
       : undefined,
   signInLink: async (school, email) =>
@@ -52,7 +55,7 @@ jobs = await startJobs(CONTROL_DATABASE_URL, {
 });
 process.once("SIGTERM", () => void jobs?.stop());
 
-const port = Number(env.PORT ?? 3000);
+const port = Number(env["PORT"] ?? 3000);
 serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
   console.log(`school-os server on http://localhost:${port}`),
 );

@@ -7,15 +7,16 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { magicLink } from "better-auth/plugins/magic-link";
+import { PersonId } from "@school-os/contract";
 import { eq, sql } from "drizzle-orm";
 import * as z from "zod";
 import { smtpEmail } from "./notifications.ts";
 import { controlDb, controlSchema, schoolSchema as t, type SchoolConnection } from "./db/index.ts";
 
-const production = process.env.NODE_ENV === "production";
+const production = process.env["NODE_ENV"] === "production";
 
 const secret =
-  process.env.BETTER_AUTH_SECRET ??
+  process.env["BETTER_AUTH_SECRET"] ??
   (production ? undefined : "development-only-secret-not-for-production-use-0123456789");
 if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
 
@@ -23,8 +24,8 @@ if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
 export const devOutbox: { email: string; url: string }[] = [];
 
 // Email goes over SMTP when SMTP_URL is set (issue 124); without it, production refuses.
-const mailer = process.env.SMTP_URL
-  ? smtpEmail(process.env.SMTP_URL, process.env.MAIL_FROM ?? "no-reply@localhost")
+const mailer = process.env["SMTP_URL"]
+  ? smtpEmail(process.env["SMTP_URL"], process.env["MAIL_FROM"] ?? "no-reply@localhost")
   : undefined;
 
 /** Links being made for a notice email, which carries the link itself instead of a second email. */
@@ -42,6 +43,7 @@ async function sendMagicLink({ email, url }: { email: string; url: string }) {
   if (production)
     throw new APIError("NOT_IMPLEMENTED", { message: "Email sign-in is not set up." });
   devOutbox.push({ email, url });
+  // oxlint-disable-next-line no-console -- development only: the link goes to the terminal instead of email.
   console.info(`Sign-in link for ${email}: ${url}`);
 }
 
@@ -52,7 +54,7 @@ const devSignIn = ({ db }: SchoolConnection) =>
     endpoints: {
       devSignIn: createAuthEndpoint(
         "/dev/sign-in",
-        { method: "POST", body: z.object({ personId: z.string() }) },
+        { method: "POST", body: z.object({ personId: PersonId }) },
         async (ctx) => {
           const { personId } = ctx.body;
           const [person] = await db.select().from(t.person).where(eq(t.person.id, personId));
@@ -85,11 +87,12 @@ const devSignIn = ({ db }: SchoolConnection) =>
 
 function createAuth(school: SchoolConnection) {
   const { db } = school;
-  const google = process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET;
+  const googleId = process.env["GOOGLE_CLIENT_ID"];
+  const googleSecret = process.env["GOOGLE_CLIENT_SECRET"];
   return betterAuth({
     basePath: "/auth",
     secret,
-    trustedOrigins: process.env.TRUSTED_ORIGINS?.split(",") ?? ["http://localhost:5173"],
+    trustedOrigins: process.env["TRUSTED_ORIGINS"]?.split(",") ?? ["http://localhost:5173"],
     database: drizzleAdapter(db, {
       provider: "pg",
       schema: {
@@ -100,20 +103,16 @@ function createAuth(school: SchoolConnection) {
       },
     }),
     user: { additionalFields: { personId: { type: "string", required: true, input: false } } },
-    socialProviders: google
-      ? {
-          google: {
-            clientId: process.env.GOOGLE_CLIENT_ID!,
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-          },
-        }
-      : {},
+    socialProviders:
+      googleId && googleSecret
+        ? { google: { clientId: googleId, clientSecret: googleSecret } }
+        : {},
     databaseHooks: {
       user: {
         create: {
           // Google or an email link: the address must belong to a person here, or sign-in fails.
           before: async (user) => {
-            if (typeof user.personId === "string") return { data: user };
+            if (typeof user["personId"] === "string") return { data: user };
             const [person] = await db
               .select({ id: t.person.id })
               .from(t.person)
@@ -151,7 +150,7 @@ export async function signedInPerson(school: SchoolConnection, headers: Headers)
     .where(eq(controlSchema.school.id, school.schoolId));
   if (row?.revokedAt && new Date(session.session.createdAt) <= new Date(row.revokedAt))
     return undefined;
-  return session.user.personId;
+  return PersonId.parse(session.user.personId);
 }
 
 /** A one-time sign-in link on `origin` (the school's address) for a notice email to carry. */

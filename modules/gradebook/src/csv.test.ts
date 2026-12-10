@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PersonId, SectionId } from "@school-os/contract";
 
 import { gradesCsv } from "./csv.ts";
 
@@ -6,7 +7,7 @@ const base = { schoolId: "s", submittedAt: null, gradedAt: null };
 const item = {
   id: "w1",
   schoolId: "s",
-  sectionId: "c",
+  sectionId: SectionId.parse("c"),
   categoryId: "k",
   gradingPeriodId: "q2",
   title: 'Quiz "1"',
@@ -17,7 +18,7 @@ const item = {
   source: "assignments" as const,
 };
 const person = (id: string, givenName: string) => ({
-  id,
+  id: PersonId.parse(id),
   schoolId: "s",
   givenName,
   familyName: "Test",
@@ -33,8 +34,22 @@ describe("gradesCsv", () => {
         lineItems: [item],
         students: [person("a", "Ann"), person("b", "Bo"), person("c", "Cy")],
         results: [
-          { ...base, id: "1", lineItemId: "w1", studentId: "a", status: "graded", score: 9 },
-          { ...base, id: "2", lineItemId: "w1", studentId: "b", status: "missing", score: null },
+          {
+            ...base,
+            id: "1",
+            lineItemId: "w1",
+            studentId: PersonId.parse("a"),
+            status: "graded",
+            score: 9,
+          },
+          {
+            ...base,
+            id: "2",
+            lineItemId: "w1",
+            studentId: PersonId.parse("b"),
+            status: "missing",
+            score: null,
+          },
         ],
         averages: { a: 90, b: 0, c: null },
       },

@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { applyMove, isStale, weeklySummary } from "./projects.ts";
-import type { Project, ProjectStage } from "./schemas.ts";
+import { PersonId, type Project, type ProjectStage } from "./schemas.ts";
+
+const me = PersonId.parse("me");
+const other = PersonId.parse("other");
 
 const project = (over: Partial<Project>): Project => ({
   id: "p",
   schoolId: "s",
   title: "T",
   stage: "doing",
-  ownerId: "me",
+  ownerId: me,
   helperIds: [],
   links: [],
   comments: [],
@@ -33,11 +36,11 @@ describe("projects (#31)", () => {
       project({ id: "soon", dueOn: "2026-12-14" }),
       project({ id: "late", dueOn: "2026-12-01" }),
       project({ id: "later", dueOn: "2026-12-30" }),
-      project({ id: "wait", stage: "waiting", ownerId: "other", helperIds: ["me"] }),
-      project({ id: "notMine", ownerId: "other", dueOn: "2026-12-10" }),
+      project({ id: "wait", stage: "waiting", ownerId: other, helperIds: [me] }),
+      project({ id: "notMine", ownerId: other, dueOn: "2026-12-10" }),
       project({ id: "finished", stage: "done", dueOn: "2026-12-10" }),
     ];
-    const s = weeklySummary(list, "me", "2026-12-09");
+    const s = weeklySummary(list, me, "2026-12-09");
     expect(s.stale.map((p) => p.id)).toEqual(["old"]);
     expect(s.due.map((p) => p.id)).toEqual(["late", "soon"]);
     expect(s.waiting.map((p) => p.id)).toEqual(["wait"]);

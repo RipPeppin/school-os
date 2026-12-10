@@ -2,6 +2,7 @@ import {
   type Assignment,
   type AssignmentDraft,
   type Category,
+  type SectionId,
   SubmissionMode,
   WorkKind,
 } from "@school-os/contract";
@@ -42,7 +43,7 @@ export function AssignmentForm({
   open,
   onOpenChange,
 }: {
-  sectionId: string;
+  sectionId: SectionId;
   categories: Category[];
   editing?: Assignment | undefined;
   open: boolean;
