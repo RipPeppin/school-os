@@ -1,18 +1,30 @@
 import type { ClassGrade } from "@school-os/contract";
+import { Link } from "@tanstack/react-router";
+import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 
 import { percent } from "@school-os/ui/lib/format";
 
 /** One row per class: the letter grade is the loudest thing, missing work next. */
-// shortcut: rows are not links until the grades screen arrives (PR 3); then link each to it.
-export function GradeList({ grades }: { grades: ClassGrade[] }) {
+export function GradeList({
+  grades,
+  studentId,
+}: {
+  grades: ClassGrade[];
+  /** A parent's child, so the link opens that child's grades. */
+  studentId?: string | undefined;
+}) {
   const { t } = useTranslation();
   return (
-    <ul className="flex flex-col divide-y rounded-xl border bg-card">
+    <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
       {grades.map((g) => (
         <li key={g.section.id}>
-          <div className="flex items-center gap-3 p-3">
+          <Link
+            to="/grades"
+            search={{ student: studentId, class: g.section.id }}
+            className="flex items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
             <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-secondary font-heading text-lg font-semibold text-secondary-foreground">
               {g.letter ?? "–"}
             </span>
@@ -26,7 +38,11 @@ export function GradeList({ grades }: { grades: ClassGrade[] }) {
             {g.missingCount > 0 && (
               <Badge variant="destructive">{t("grades.missing", { count: g.missingCount })}</Badge>
             )}
-          </div>
+            <ChevronRightIcon
+              className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+              aria-hidden
+            />
+          </Link>
         </li>
       ))}
     </ul>

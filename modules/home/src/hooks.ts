@@ -1,6 +1,13 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
-import { useQueries, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import type { Audience } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it, so this never suspends in practice. */
@@ -63,6 +70,44 @@ export function useLatestAlert(enabled: boolean) {
 export function useAnnouncements(studentId?: string) {
   const api = useApi();
   return useQuery(api.announcements.list.queryOptions({ input: { studentId } }));
+}
+
+/** How many families a post to this audience reaches; nothing is fetched while it is unknown. */
+export function useAnnouncementReach(audience: Audience | null) {
+  const api = useApi();
+  return useQuery({
+    ...api.announcements.reach.queryOptions({
+      input: { audience: audience ?? { scope: "school" } },
+    }),
+    enabled: audience !== null,
+  });
+}
+
+function useRefreshAnnouncements() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: api.announcements.list.key() });
+}
+
+export function useCreateAnnouncement() {
+  const api = useApi();
+  return useMutation(
+    api.announcements.create.mutationOptions({ onSuccess: useRefreshAnnouncements() }),
+  );
+}
+
+export function useUpdateAnnouncement() {
+  const api = useApi();
+  return useMutation(
+    api.announcements.update.mutationOptions({ onSuccess: useRefreshAnnouncements() }),
+  );
+}
+
+export function useDeleteAnnouncement() {
+  const api = useApi();
+  return useMutation(
+    api.announcements.delete.mutationOptions({ onSuccess: useRefreshAnnouncements() }),
+  );
 }
 
 export function useEvents(from: string, to: string, studentId?: string) {

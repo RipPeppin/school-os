@@ -65,7 +65,20 @@ const gradesRoute = createRoute({
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/calendar",
-  component: CalendarPage,
+  // ?event= opens one event and ?date= shows its day, so other screens can link to it.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { event?: string | undefined; date?: string | undefined } => ({
+    event: typeof search.event === "string" ? search.event : undefined,
+    date:
+      typeof search.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.date)
+        ? search.date
+        : undefined,
+  }),
+  component: function Calendar() {
+    const { event, date } = calendarRoute.useSearch();
+    return <CalendarPage eventId={event} date={date} />;
+  },
 });
 
 const inboxRoute = createRoute({
