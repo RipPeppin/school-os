@@ -1,5 +1,5 @@
 // The shell's strings live in <lang>/shell.ts and each area's in <lang>/<area>.ts; en.ts and ar.ts
-// only join them (ADR 0011, #176).
+// only join them (ADR 0011, issue 176).
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 

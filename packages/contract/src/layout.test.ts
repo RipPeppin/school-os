@@ -1,4 +1,4 @@
-// Each module's procedures and records live in modules/<name>.ts; index.ts only joins them (ADR 0009, #176).
+// Each module's procedures and records live in modules/<name>.ts; index.ts only joins them (ADR 0009, issue 176).
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contract } from "./index.ts";
