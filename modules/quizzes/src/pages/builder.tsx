@@ -171,8 +171,9 @@ function Builder({
 }) {
   const { t } = useTranslation();
   const save = useSaveQuiz();
-  const [drafts, setDrafts] = useState<Draft[]>(() =>
-    quiz ? quiz.questions.map(fromQuestion) : [blank()],
+  // Null while a question is unfinished; a new quiz starts with one empty question.
+  const [questions, setQuestions] = useState<(QuizQuestion | null)[]>(
+    () => quiz?.questions ?? [null],
   );
   const [attempts, setAttempts] = useState(String(quiz?.attempts ?? 1));
   const [timeLimit, setTimeLimit] = useState(quiz?.timeLimit ? String(quiz.timeLimit) : "");
@@ -183,7 +184,6 @@ function Builder({
     (quiz?.accommodations ?? []).map(toDraft),
   );
   const [tried, setTried] = useState(false);
-  const questions = drafts.map(toQuestion);
   const attemptCount = Number(attempts);
   const attemptsOk = Number.isInteger(attemptCount) && attemptCount >= 1 && attemptCount <= 10;
   const minutes = timeLimit.trim() === "" ? null : Number(timeLimit);
@@ -193,25 +193,15 @@ function Builder({
   const adjusted = accommodations.map(fromDraft);
   const readyAccommodations = adjusted.filter((a) => a !== null);
 
-  const update = (key: string, change: Partial<Draft>) =>
-    setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...change } : d)));
-  const shift = (index: number, by: -1 | 1) =>
-    setDrafts((ds) => {
-      const next = [...ds];
-      const [moved] = next.splice(index, 1);
-      if (moved) next.splice(index + by, 0, moved);
-      return next;
-    });
-
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (
-      ready.length !== drafts.length ||
+      ready.length !== questions.length ||
       readyAccommodations.length !== adjusted.length ||
       !attemptsOk ||
       !timeLimitOk ||
-      drafts.length === 0
+      questions.length === 0
     )
       return;
     save.mutate(
@@ -235,61 +225,7 @@ function Builder({
       description={t("quizzes.total", { count: quizPoints(ready) })}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <ol className="flex flex-col gap-4">
-          {drafts.map((d, i) => (
-            <li key={d.key}>
-              <QuestionEditor
-                draft={d}
-                number={i + 1}
-                invalid={tried && questions[i] === null}
-                onChange={(change) => update(d.key, change)}
-                controls={
-                  <div className="flex items-center">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("quizzes.up", { n: i + 1 })}
-                      disabled={i === 0}
-                      onClick={() => shift(i, -1)}
-                    >
-                      <ArrowUpIcon aria-hidden />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("quizzes.down", { n: i + 1 })}
-                      disabled={i === drafts.length - 1}
-                      onClick={() => shift(i, 1)}
-                    >
-                      <ArrowDownIcon aria-hidden />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("quizzes.remove", { n: i + 1 })}
-                      disabled={drafts.length === 1}
-                      onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))}
-                    >
-                      <XIcon aria-hidden />
-                    </Button>
-                  </div>
-                }
-              />
-            </li>
-          ))}
-        </ol>
-        <Button
-          type="button"
-          variant="outline"
-          className="self-start"
-          onClick={() => setDrafts((ds) => [...ds, blank()])}
-        >
-          <PlusIcon aria-hidden />
-          {t("quizzes.addQuestion")}
-        </Button>
+        <QuestionList initial={quiz?.questions ?? []} tried={tried} onChange={setQuestions} />
         <Field data-invalid={tried && !attemptsOk} className="max-w-48">
           <FieldLabel htmlFor="quiz-attempts">{t("quizzes.attempts")}</FieldLabel>
           <Input
@@ -365,15 +301,111 @@ function Builder({
   );
 }
 
+/**
+ * The questions a teacher writes, for a graded quiz or a practice quiz in a unit (issue 207).
+ * `onChange` gets each question, or null while it is unfinished. Practice quizzes leave out essays.
+ */
+export function QuestionList({
+  initial,
+  tried,
+  essays = true,
+  onChange,
+}: {
+  initial: QuizQuestion[];
+  tried: boolean;
+  essays?: boolean;
+  onChange: (questions: (QuizQuestion | null)[]) => void;
+}) {
+  const { t } = useTranslation();
+  const kinds = essays ? KINDS : KINDS.filter((k) => k !== "essay");
+  const [drafts, setDrafts] = useState<Draft[]>(() =>
+    initial.length > 0 ? initial.map(fromQuestion) : [blank()],
+  );
+  const change = (next: Draft[]) => {
+    setDrafts(next);
+    onChange(next.map(toQuestion));
+  };
+  const update = (key: string, patch: Partial<Draft>) =>
+    change(drafts.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  const shift = (index: number, by: -1 | 1) => {
+    const next = [...drafts];
+    const [moved] = next.splice(index, 1);
+    if (moved) next.splice(index + by, 0, moved);
+    change(next);
+  };
+  return (
+    <>
+      <ol className="flex flex-col gap-4">
+        {drafts.map((d, i) => (
+          <li key={d.key}>
+            <QuestionEditor
+              draft={d}
+              number={i + 1}
+              kinds={kinds}
+              invalid={tried && toQuestion(d) === null}
+              onChange={(patch) => update(d.key, patch)}
+              controls={
+                <div className="flex items-center">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("quizzes.up", { n: i + 1 })}
+                    disabled={i === 0}
+                    onClick={() => shift(i, -1)}
+                  >
+                    <ArrowUpIcon aria-hidden />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("quizzes.down", { n: i + 1 })}
+                    disabled={i === drafts.length - 1}
+                    onClick={() => shift(i, 1)}
+                  >
+                    <ArrowDownIcon aria-hidden />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("quizzes.remove", { n: i + 1 })}
+                    disabled={drafts.length === 1}
+                    onClick={() => change(drafts.filter((x) => x.key !== d.key))}
+                  >
+                    <XIcon aria-hidden />
+                  </Button>
+                </div>
+              }
+            />
+          </li>
+        ))}
+      </ol>
+      <Button
+        type="button"
+        variant="outline"
+        className="self-start"
+        onClick={() => change([...drafts, blank()])}
+      >
+        <PlusIcon aria-hidden />
+        {t("quizzes.addQuestion")}
+      </Button>
+    </>
+  );
+}
+
 function QuestionEditor({
   draft,
   number,
+  kinds,
   invalid,
   onChange,
   controls,
 }: {
   draft: Draft;
   number: number;
+  kinds: readonly Kind[];
   invalid: boolean;
   onChange: (change: Partial<Draft>) => void;
   controls: ReactNode;
@@ -400,10 +432,10 @@ function QuestionEditor({
             <Field>
               <FieldLabel htmlFor={`${id}-kind`}>{t("quizzes.kindLabel")}</FieldLabel>
               <Select
-                items={KINDS.map((k) => ({ value: k, label: kindLabel(k) }))}
+                items={kinds.map((k) => ({ value: k, label: kindLabel(k) }))}
                 value={draft.kind}
                 onValueChange={(v) => {
-                  const kind = KINDS.find((k) => k === v);
+                  const kind = kinds.find((k) => k === v);
                   if (kind) onChange({ kind });
                 }}
               >
@@ -411,7 +443,7 @@ function QuestionEditor({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {KINDS.map((k) => (
+                  {kinds.map((k) => (
                     <SelectItem key={k} value={k}>
                       {kindLabel(k)}
                     </SelectItem>

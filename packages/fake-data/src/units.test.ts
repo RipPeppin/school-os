@@ -97,3 +97,74 @@ describe("syllabus", () => {
     expect(await school.units.syllabus({ sectionId: geometry.id })).toEqual({ body });
   });
 });
+
+// Practice quizzes (issue 207): marked at once, stored nowhere, so they never count.
+describe("practice quizzes", () => {
+  const student = "student-demo-10";
+  const practiceOf = async (viewer: string) => {
+    const [unit] = await as(viewer).units.list({ sectionId: geometry.id });
+    const item = unit!.items.findIndex((i) => i.kind === "practice");
+    const practice = unit!.items[item];
+    if (practice?.kind !== "practice") throw new Error("no practice quiz");
+    return { unit: unit!, item, practice };
+  };
+
+  it("hides the answers from students and parents, and shows them to the teacher", async () => {
+    for (const viewer of [student, DEMO.parent]) {
+      const { practice } = await practiceOf(viewer);
+      expect(practice.questions).toBeNull();
+      expect(JSON.stringify(practice.shown)).not.toContain("correct");
+    }
+    expect((await practiceOf(DEMO.teacher)).practice.questions).toHaveLength(3);
+  });
+
+  it("marks answers in the shown order, without touching the to-do list or grades", async () => {
+    const client = as(student);
+    const { unit, item, practice } = await practiceOf(student);
+    const before = await client.assignments.todo({ studentId: student });
+    const matching = practice.shown[2];
+    if (matching?.kind !== "matching") throw new Error("expected matching");
+    // The rights are sorted by text, so pick each left's partner by its text.
+    const partners = [
+      "Three sides",
+      "Two angles and the side between them",
+      "Two angles and a side not between them",
+    ];
+    const result = await client.units.practice({
+      id: unit.id,
+      item,
+      answers: [
+        { kind: "choice", picked: [1] },
+        { kind: "trueFalse", value: true },
+        { kind: "matching", picked: partners.map((p) => matching.rights.indexOf(p)) },
+      ],
+    });
+    expect(result).toEqual({ right: [true, false, true], score: 2, total: 3 });
+    expect(await client.assignments.todo({ studentId: student })).toEqual(before);
+  });
+
+  it("refuses answers that don't fit, and people outside the class", async () => {
+    const { unit, item } = await practiceOf(student);
+    await expect(
+      as(student).units.practice({ id: unit.id, item, answers: [] }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      as(student).units.practice({ id: unit.id, item: 0, answers: [] }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      as(DEMO.student612).units.practice({ id: unit.id, item, answers: [] }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("refuses an essay in a practice quiz", async () => {
+    const essay = { kind: "essay" as const, prompt: "Explain why.", points: 2 };
+    await expect(
+      as(DEMO.teacher).units.save({
+        sectionId: geometry.id,
+        title: "Review",
+        hidden: false,
+        items: [{ kind: "practice", title: "Try it", questions: [essay] }],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});

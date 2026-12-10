@@ -5,10 +5,12 @@ import {
   BookOpenIcon,
   ClipboardListIcon,
   FileTextIcon,
+  ListChecksIcon,
   MessagesSquareIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
+import { QuestionList } from "@school-os/module-quizzes";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -30,7 +32,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@school-os/ui/components/empty";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
@@ -155,15 +163,22 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
 }
 
 /** An item in the editor, with a key that survives reordering. */
-type Row = { key: string; item: UnitItem };
-const toRow = (item: UnitItem): Row => ({ key: crypto.randomUUID(), item });
+type Row = { key: string; item: UnitItem; unfinished: boolean };
+/** A practice quiz with no questions yet is unfinished; its editor reports the rest. */
+const toRow = (item: UnitItem): Row => ({
+  key: crypto.randomUUID(),
+  item,
+  unfinished: item.kind === "practice" && item.questions.length === 0,
+});
 /** What the editor saves: linked work without the title and date the list added. */
 const saved = (item: ShownUnitItem): UnitItem =>
   item.kind === "assignment"
     ? { kind: "assignment", assignmentId: item.assignmentId }
     : item.kind === "discussion"
       ? { kind: "discussion", discussionId: item.discussionId }
-      : item;
+      : item.kind === "practice"
+        ? { kind: "practice", title: item.title, questions: item.questions ?? [] }
+        : item;
 
 function UnitEditor({
   sectionId,
@@ -190,11 +205,15 @@ function UnitEditor({
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
   const titleMissing = title.trim() === "";
-  const pageMissingTitle = rows.some((r) => r.item.kind === "page" && r.item.title.trim() === "");
+  const itemInvalid = rows.some(
+    (r) =>
+      r.unfinished ||
+      ((r.item.kind === "page" || r.item.kind === "practice") && r.item.title.trim() === ""),
+  );
 
   const add = (...items: UnitItem[]) => setRows((rs) => [...rs, ...items.map(toRow)]);
-  const update = (key: string, item: UnitItem) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { key, item } : r)));
+  const update = (key: string, item: UnitItem, unfinished = false) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { key, item, unfinished } : r)));
   const shift = (index: number, by: -1 | 1) =>
     setRows((rs) => {
       const next = [...rs];
@@ -220,7 +239,7 @@ function UnitEditor({
     e.preventDefault();
     if (save.isPending || uploading) return;
     setTried(true);
-    if (titleMissing || pageMissingTitle) return;
+    if (titleMissing || itemInvalid) return;
     save.mutate(
       {
         ...(unit && { id: unit.id }),
@@ -276,7 +295,7 @@ function UnitEditor({
                         item={row.item}
                         title={titleOf(row.item)}
                         invalid={tried}
-                        onChange={(item) => update(row.key, item)}
+                        onChange={(item, unfinished) => update(row.key, item, unfinished)}
                         hrefFor={files.url}
                       />
                     </div>
@@ -348,6 +367,12 @@ function UnitEditor({
                   <DropdownMenuItem onClick={() => add({ kind: "page", title: "", body: EMPTY })}>
                     <FileTextIcon aria-hidden />
                     {t("units.addPage")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => add({ kind: "practice", title: "", questions: [] })}
+                  >
+                    <ListChecksIcon aria-hidden />
+                    {t("units.addPractice")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setAdding("attachment")}>
                     <PlusIcon aria-hidden />
@@ -442,7 +467,8 @@ function ItemEditor({
   /** The linked work's current title. */
   title: string | undefined;
   invalid: boolean;
-  onChange: (item: UnitItem) => void;
+  /** `unfinished`: a practice quiz has a question that isn't finished. */
+  onChange: (item: UnitItem, unfinished?: boolean) => void;
   hrefFor: (key: string) => string | undefined;
 }) {
   const { t } = useTranslation();
@@ -474,6 +500,35 @@ function ItemEditor({
             onChange={(body) => onChange({ ...item, body })}
           />
         </Field>
+      </div>
+    );
+  }
+  if (item.kind === "practice") {
+    const missing = invalid && item.title.trim() === "";
+    return (
+      <div className="flex flex-col gap-4">
+        <Field data-invalid={missing}>
+          <FieldLabel htmlFor={titleId}>{t("units.practiceTitle")}</FieldLabel>
+          <Input
+            id={titleId}
+            dir="auto"
+            value={item.title}
+            maxLength={200}
+            aria-invalid={missing}
+            onChange={(e) => onChange({ ...item, title: e.target.value })}
+          />
+          <FieldDescription>{t("units.practiceHelp")}</FieldDescription>
+          {missing && <FieldError>{t("units.practiceTitleMissing")}</FieldError>}
+        </Field>
+        <QuestionList
+          initial={item.questions}
+          tried={invalid}
+          essays={false}
+          onChange={(questions) => {
+            const ready = questions.filter((q) => q !== null);
+            onChange({ ...item, questions: ready }, ready.length !== questions.length);
+          }}
+        />
       </div>
     );
   }

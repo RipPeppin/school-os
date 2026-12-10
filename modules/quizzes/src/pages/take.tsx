@@ -7,6 +7,7 @@ import {
 } from "@school-os/contract";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
 import { Checkbox } from "@school-os/ui/components/checkbox";
@@ -528,5 +529,65 @@ function Question({
         </fieldset>
       </CardContent>
     </Card>
+  );
+}
+
+/** What marking a practice quiz gives back, by question in the order shown. */
+export type PracticeResult = { right: boolean[]; score: number; total: number };
+
+/**
+ * A practice quiz (issue 207): the student answers and checks as often as they like. It is marked
+ * at once and stored nowhere, so it never reaches the gradebook, the to-do list or report cards.
+ */
+export function PracticeQuiz({
+  questions,
+  check,
+}: {
+  questions: QuizQuestionForStudent[];
+  check: (answers: QuizAnswer[]) => Promise<PracticeResult>;
+}) {
+  const { t } = useTranslation();
+  const [answers, setAnswers] = useState<QuizAnswer[]>(() => questions.map(empty));
+  const [result, setResult] = useState<PracticeResult | null>(null);
+  const [state, setState] = useState<"idle" | "checking" | "failed">("idle");
+  // A changed answer makes the last result stale, so it goes.
+  const set = (i: number, a: QuizAnswer) => {
+    setAnswers((as) => as.map((x, j) => (j === i ? a : x)));
+    setResult(null);
+  };
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    setState("checking");
+    check(answers).then(
+      (r) => {
+        setResult(r);
+        setState("idle");
+      },
+      () => setState("failed"),
+    );
+  };
+  return (
+    <form onSubmit={send} className="flex flex-col gap-4">
+      <p className="text-sm text-muted-foreground">{t("quizzes.practiceNote")}</p>
+      <ol className="flex flex-col gap-4">
+        {questions.map((q, i) => (
+          <li key={i} className="flex flex-col gap-1">
+            <Question question={q} n={i + 1} answer={answers[i]} onChange={(a) => set(i, a)} />
+            {result && (
+              <Badge variant={result.right[i] ? "success" : "destructive"} className="self-start">
+                {result.right[i] ? t("quizzes.practiceRight") : t("quizzes.practiceWrong")}
+              </Badge>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p aria-live="polite" className="font-medium empty:hidden">
+        {result && t("quizzes.practiceScore", { score: result.score, total: result.total })}
+      </p>
+      {state === "failed" && <ErrorText>{t("quizzes.practiceFailed")}</ErrorText>}
+      <Button type="submit" className="self-start" disabled={state === "checking"}>
+        {t("quizzes.practiceCheck")}
+      </Button>
+    </form>
   );
 }

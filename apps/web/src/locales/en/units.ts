@@ -28,6 +28,12 @@ export const units = {
   itemRemove: "Remove from unit",
   addItem: "Add to unit",
   addPage: "Page",
+  addPractice: "Practice quiz",
+  practice: "Practice quiz",
+  practiceTitle: "Practice quiz title",
+  practiceTitleMissing: "Give the practice quiz a title.",
+  practiceHelp:
+    "Marked at once and never counted: it stays out of the gradebook, the to-do list and report cards. Essays aren't offered, because nobody would mark them.",
   addAttachment: "File or link",
   addAssignment: "Assignments",
   addDiscussion: "Discussions",

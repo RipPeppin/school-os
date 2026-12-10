@@ -27,6 +27,12 @@ export const units = {
   itemRemove: "إزالة من الوحدة",
   addItem: "إضافة إلى الوحدة",
   addPage: "صفحة",
+  addPractice: "اختبار تدريبي",
+  practice: "اختبار تدريبي",
+  practiceTitle: "عنوان الاختبار التدريبي",
+  practiceTitleMissing: "أعطِ الاختبار التدريبي عنوانًا.",
+  practiceHelp:
+    "يُصحَّح فورًا ولا يُحتسب أبدًا: لا يظهر في دفتر الدرجات ولا في قائمة المهام ولا في الشهادات. أسئلة المقال غير متاحة لأن أحدًا لن يصحّحها.",
   addAttachment: "ملف أو رابط",
   addAssignment: "الواجبات",
   addDiscussion: "النقاشات",

@@ -46,6 +46,36 @@ export function buildUnits(sections: Section[], lineItems: LineItem[]): Unit[] {
         attachment: { kind: "link", url: "https://www.geogebra.org/geometry" },
       },
       { kind: "assignment", assignmentId: nextWork(geometry).id },
+      {
+        kind: "practice",
+        title: "Practice: congruence shortcuts",
+        questions: [
+          {
+            kind: "choice",
+            prompt:
+              "Two sides and the angle between them match. Which shortcut proves the triangles congruent?",
+            points: 1,
+            options: ["SSS", "SAS", "ASA", "SSA"],
+            correct: [1],
+          },
+          {
+            kind: "trueFalse",
+            prompt: "SSA always proves two triangles congruent.",
+            points: 1,
+            correct: false,
+          },
+          {
+            kind: "matching",
+            prompt: "Match each shortcut to what it needs.",
+            points: 1,
+            pairs: [
+              { left: "SSS", right: "Three sides" },
+              { left: "ASA", right: "Two angles and the side between them" },
+              { left: "AAS", right: "Two angles and a side not between them" },
+            ],
+          },
+        ],
+      },
     ]),
     unit(geometry, 2, "Unit 5: Similarity", true, [
       { kind: "page", title: "Coming after the break", body: doc("Notes go up in January.") },

@@ -585,6 +585,9 @@ importers:
       '@school-os/module-home':
         specifier: workspace:*
         version: link:../home
+      '@school-os/module-quizzes':
+        specifier: workspace:*
+        version: link:../quizzes
       '@school-os/ui':
         specifier: workspace:*
         version: link:../../packages/ui

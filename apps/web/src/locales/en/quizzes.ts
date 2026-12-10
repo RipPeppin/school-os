@@ -75,6 +75,13 @@ export const quizzes = {
   blankHelp:
     "Put each blank's answer in square brackets, like: The angles add up to [180] degrees. Separate other accepted answers with |, like [grey|gray].",
   essayHelp: "Students write their answer. You give it points in the grading view.",
+  practiceNote:
+    "Practice only: it never counts toward your grade. Check your answers as often as you like.",
+  practiceCheck: "Check answers",
+  practiceRight: "Right",
+  practiceWrong: "Not right",
+  practiceScore: "{{score}} of {{total}} points",
+  practiceFailed: "Your answers weren't checked. Check your connection and try again.",
   pairs: "Pairs",
   pairLeft: "Pair {{n}}, left",
   pairRight: "Pair {{n}}, right",
