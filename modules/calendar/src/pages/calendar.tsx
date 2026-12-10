@@ -7,6 +7,7 @@ import {
   DownloadIcon,
   PlusIcon,
   RssIcon,
+  CalendarPlusIcon,
 } from "lucide-react";
 import { createElement, useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -17,7 +18,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { IconTile } from "@school-os/ui/components/icon-tile";
-import { Button } from "@school-os/ui/components/button";
+import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { Calendar } from "@school-os/ui/components/calendar";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import {
@@ -805,7 +806,7 @@ function AddToCalendar() {
   );
 }
 
-/** Placeholder for the private iCal feed (#36): the link and reset work against fake data; no feed is served yet. */
+/** The private iCal feed (#36): a secret link to copy or open in a calendar app, and a reset. */
 function FeedLink() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -862,6 +863,15 @@ function FeedLink() {
                 {copied ? t("calendar.feed.copied") : t("calendar.feed.copy")}
               </Button>
             </div>
+          )}
+          {feed.data && (
+            <a
+              className={buttonVariants({ variant: "outline" })}
+              href={feed.data.url.replace(/^https?:/, "webcal:")}
+            >
+              <CalendarPlusIcon data-icon="inline-start" aria-hidden="true" />
+              {t("calendar.feed.subscribe")}
+            </a>
           )}
           <output className="sr-only">{copied ? t("calendar.feed.copiedStatus") : ""}</output>
           <p className="text-sm">

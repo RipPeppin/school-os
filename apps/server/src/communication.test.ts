@@ -251,4 +251,34 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
       await code(as(DEMO.teacher).calendar.feed({ scope: "section", sectionId: other.id })),
     ).toBe("FORBIDDEN");
   });
+
+  it("drops a class from the feed once the student has left it", async () => {
+    const db = index.schoolDb(dbUrl("school"));
+    const t = index.schoolSchema;
+    const student = DEMO.studentHigh;
+    const sectionIds = new Set(
+      data.sections.filter((s) => s.studentIds.includes(student)).map((s) => s.id),
+    );
+    const feed = async () => (await as(student).calendar.feed({ scope: "me" })).ics;
+    const first = await feed();
+    const classEvent = data.events.find(
+      (e) =>
+        e.audience.scope === "section" &&
+        sectionIds.has(e.audience.sectionId) &&
+        first.includes(`UID:${e.id}@`),
+    )!;
+    expect(classEvent).toBeDefined();
+    const mine = and(eq(t.sectionMember.personId, student), eq(t.sectionMember.kind, "student"));
+    const before = await db.select().from(t.sectionMember).where(mine);
+    await db.update(t.sectionMember).set({ endsOn: "2000-01-01" }).where(mine);
+    try {
+      expect(await feed()).not.toContain(`UID:${classEvent.id}@`);
+    } finally {
+      for (const m of before)
+        await db
+          .update(t.sectionMember)
+          .set({ endsOn: m.endsOn })
+          .where(and(mine, eq(t.sectionMember.sectionId, m.sectionId)));
+    }
+  });
 });

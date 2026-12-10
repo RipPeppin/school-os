@@ -133,6 +133,7 @@ export const en = {
       copied: "Copied",
       copiedStatus: "Link copied",
       loadFailed: "The feed link could not load. Try again later.",
+      subscribe: "Open in my calendar app",
       private: "Keep this link private.",
       privateDetail: "Anyone with it can see your calendar. If it gets out, reset it.",
       preview: "Preview only: no feed is served at this link yet.",

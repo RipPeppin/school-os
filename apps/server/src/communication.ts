@@ -15,7 +15,15 @@ import {
   toICalendar,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, childrenOf, isAdmin, viewer } from "./access.ts";
+import {
+  type Context,
+  can,
+  childrenOf,
+  inForceOn,
+  isAdmin,
+  schoolToday,
+  viewer,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -60,14 +68,19 @@ async function reach(db: SchoolDb, person: PersonRow, studentId?: string) {
       : hasRole(person, "student")
         ? [person]
         : [];
+  // Only classes the person (or their child) is in today: leaving a class stops its news and feed.
+  const today = await schoolToday(db);
   const members = await db
     .select({ id: t.sectionMember.sectionId })
     .from(t.sectionMember)
     .where(
-      sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
-        t.sectionMember.personId,
-        students.length ? students.map((s) => s.id) : [""],
-      )}`,
+      and(
+        sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
+          t.sectionMember.personId,
+          students.length ? students.map((s) => s.id) : [""],
+        )}`,
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
+      ),
     );
   return {
     students,
