@@ -182,6 +182,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "messaging.oversee": (c) => c.messaging.oversee({ threadId: "any", reason: "check" }),
     "imports.preview": (c) => c.imports.preview({ csv: "x" }),
     "imports.commit": (c) => c.imports.commit({ csv: "x", decisions: {} }),
+    "imports.previewRecords": (c) => c.imports.previewRecords({ kind: "staff", csv: "x" }),
+    "imports.commitRecords": (c) => c.imports.commitRecords({ kind: "staff", csv: "x" }),
     "exports.oneRoster": (c) => c.exports.oneRoster({ email: false, parents: false }),
     "exports.full": (c) => c.exports.full(),
     "feedback.send": (c) => c.feedback.send({ page: "/", note: "x" }),
@@ -565,6 +567,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       as(DEMO.teacher).messaging.oversee({ threadId: f.thread, reason: "check" }),
     "imports.preview": () => as(DEMO.teacher).imports.preview({ csv: "x" }),
     "imports.commit": () => as(DEMO.teacher).imports.commit({ csv: "x", decisions: {} }),
+    // Office imports everything but grades (owner, 2026-12-10).
+    "imports.previewRecords": () =>
+      as(DEMO.office).imports.previewRecords({ kind: "grades", csv: "x" }),
+    "imports.commitRecords": () =>
+      as(DEMO.office).imports.commitRecords({ kind: "grades", csv: "x" }),
     "exports.oneRoster": () => as(DEMO.teacher).exports.oneRoster({ email: false, parents: false }),
     "exports.full": () => as(DEMO.office).exports.full(),
     "feedback.send": "self-scoped",
@@ -645,6 +652,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "messaging.oversee": "thread.opened",
     "imports.preview": "read",
     "imports.commit": "people.imported",
+    "imports.previewRecords": "read",
+    "imports.commitRecords": "records.imported",
     "exports.oneRoster": "records.exported",
     "exports.full": "records.exported",
     "feedback.send": "self",

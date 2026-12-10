@@ -13,6 +13,7 @@ import {
   isPrincipal,
   type Person,
   type PersonId,
+  type RecordKind,
   type SectionId,
   type ViewerFacts,
 } from "@school-os/contract";
@@ -353,6 +354,9 @@ export const can = {
   grantCover: (actor: PersonRow) => allow(isOffice(actor)),
   /** Adding students and families from a file: Principal and Office (issue 22). */
   importPeople: (actor: PersonRow) => allow(isOffice(actor)),
+  /** Staff, classes and enrolment: Principal and Office. Grades: Principal only (owner, 2026-12-10). */
+  importRecords: (actor: PersonRow, kind: RecordKind) =>
+    allow(kind === "grades" ? isPrincipal(actor) : isOffice(actor)),
   /** Staff permissions and their audit log: Principal only. */
   readPermissions: (actor: PersonRow) => allow(isPrincipal(actor)),
   /** Bulk exports that send records outside the school: Principal only (docs/privacy.md). */

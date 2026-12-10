@@ -61,6 +61,61 @@ describe("student import", () => {
   });
 });
 
+describe("staff, classes, enrolment and grades import", () => {
+  const csv = (header: string, ...rows: string[]) => [header, ...rows].join("\n");
+  const staff = csv(
+    "staff_id,given_name,family_name,email,phone,title",
+    "T-50,Layla,Mansour,layla.m@example.org,,",
+  );
+  const sections = csv(
+    "section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email",
+    "SCI6,Science 6,Science,6,21,Mon Wed Fri,09:00,09:50,layla.m@example.org",
+  );
+  const families = csv(
+    "student_id,student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone",
+    "ST-60,Rami,Haddad,6,Mona,Haddad,mona.h@example.org,",
+  );
+  const enrolment = csv("section_id,student_id,starts_on", "SCI6,ST-60,");
+  const grades = csv(
+    "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment",
+    "SCI6,ST-60,lab1,Plant lab,Homework,20,2026-12-01,18,",
+  );
+
+  it("imports in order, re-runs without duplicates, and keeps grades for the principal", async () => {
+    const { viewer, client: office } = school(DEMO.office);
+    expect(await office.imports.commitRecords({ kind: "staff", csv: staff })).toMatchObject({
+      created: 1,
+    });
+    expect(await office.imports.commitRecords({ kind: "sections", csv: sections })).toMatchObject({
+      created: 1,
+    });
+    await office.imports.commit({ csv: families, decisions: {} });
+    expect(await office.imports.commitRecords({ kind: "enrolment", csv: enrolment })).toMatchObject(
+      { created: 1 },
+    );
+
+    // A new class has no categories yet: the row waits until the teacher adds Homework.
+    await expect(office.imports.previewRecords({ kind: "grades", csv: grades })).rejects.toThrow(
+      "Forbidden",
+    );
+    viewer.id = DEMO.principal;
+    expect(
+      (await office.imports.previewRecords({ kind: "grades", csv: grades })).rowsSkipped,
+    ).toEqual([{ line: 2, code: "noCategory", detail: "Homework" }]);
+
+    // The same files again change nothing.
+    for (const [kind, file] of [
+      ["staff", staff],
+      ["sections", sections],
+      ["enrolment", enrolment],
+    ] as const)
+      expect(await office.imports.commitRecords({ kind, csv: file })).toMatchObject({
+        created: 0,
+        updated: 0,
+      });
+  });
+});
+
 describe("emergency alerts", () => {
   it("only the principal can send them", async () => {
     const send = { template: "closure" as const, message: "School is closed today.", test: false };

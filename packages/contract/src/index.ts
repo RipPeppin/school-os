@@ -47,6 +47,7 @@ export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export { isPrivateEndpoint } from "./endpoints.ts";
 export * from "./import.ts";
+export * from "./import-records.ts";
 export * from "./oneroster.ts";
 export * from "./access.ts";
 export * from "./permissions.ts";

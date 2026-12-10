@@ -91,6 +91,21 @@ export function useImportPreview() {
   return useMutation(api.imports.preview.mutationOptions());
 }
 
+/** What a staff, sections, enrolment or grades file will do. Changes nothing. */
+export function useRecordsPreview() {
+  const api = useApi();
+  return useMutation(api.imports.previewRecords.mutationOptions());
+}
+
+/** Imports a staff, sections, enrolment or grades file, then refreshes every screen. */
+export function useRecordsCommit() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.imports.commitRecords.mutationOptions({ onSuccess: () => queryClient.invalidateQueries() }),
+  );
+}
+
 /** Adds the imported students and families, then refreshes every screen. */
 export function useImportCommit() {
   const api = useApi();
