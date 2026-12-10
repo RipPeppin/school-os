@@ -1,6 +1,14 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { hasRole, letterFor, limitsCustody, periodOn, weightedPercent } from "@school-os/contract";
+import {
+  hasRole,
+  letterFor,
+  limitsCustody,
+  periodOn,
+  TAKE_WINDOW_DAYS,
+  TAKE_WINDOW_MESSAGE,
+  weightedPercent,
+} from "@school-os/contract";
 import {
   applyMove,
   PersonId,
@@ -965,9 +973,10 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       take: os.attendance.take.handler(({ context, input }) => {
         const section = sectionFor(context, input.sectionId, "register");
         const register = onRegister(section);
-        // The day the teacher took it: today or the week before (as the server).
-        const day = input.date ?? db.today;
-        if (day > db.today || day < addDays(db.today, -7)) throw new ORPCError("BAD_REQUEST");
+        // The day the teacher took it (the screen sends it), within the window (as the server).
+        const day = input.date;
+        if (day > db.today || day < addDays(db.today, -TAKE_WINDOW_DAYS))
+          throw new ORPCError("BAD_REQUEST", { message: TAKE_WINDOW_MESSAGE });
         for (const entry of input.entries) {
           if (!register.includes(entry.studentId)) throw new ORPCError("FORBIDDEN");
           assertNotOwnChild(context, entry.studentId);
