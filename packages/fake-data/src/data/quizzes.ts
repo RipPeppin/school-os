@@ -27,6 +27,7 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
     shuffle: true,
     oneAtATime: false,
     accessCode: null,
+    accommodations: [],
     questions: [
       {
         kind: "choice",
