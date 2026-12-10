@@ -6,6 +6,7 @@ import {
   type Person as NewPerson,
   weightedPercent,
   dueAtFor,
+  isScheduled,
 } from "@school-os/contract";
 import { type Helpers } from "./helpers.ts";
 
@@ -35,7 +36,12 @@ export function gradebookHandlers(h: Helpers) {
       return view.sections.map((section) => {
         const book = bookOf(section, periodIdOf(input.gradingPeriodId));
         const { categories, lineItems } = book;
-        const results = book.results.filter((r) => r.studentId === input.studentId);
+        // Work scheduled for a later day stays out of students' and parents' grades (issue 198).
+        const results = book.results.filter(
+          (r) =>
+            r.studentId === input.studentId &&
+            (view.seesHeld || !isScheduled(lineItemFor(r.lineItemId), db.today)),
+        );
         // Students and parents see held work only once the teacher posts it; missing work still shows.
         const posted = view.seesHeld
           ? results
@@ -114,7 +120,9 @@ export function gradebookHandlers(h: Helpers) {
         const own = results.filter(
           (r) =>
             r.studentId === input.studentId &&
-            (view.seesHeld || assignmentOf(lineItemFor(r.lineItemId)).posted),
+            (view.seesHeld ||
+              (assignmentOf(lineItemFor(r.lineItemId)).posted &&
+                !isScheduled(lineItemFor(r.lineItemId), db.today))),
         );
         // Missing work counts from its due date; graded work from when it was graded.
         const dateOf = (r: (typeof own)[number]) =>

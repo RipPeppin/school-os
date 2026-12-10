@@ -86,4 +86,14 @@ export const work = {
   needSomething: "Write an answer, or add a file or link.",
   sent: "Turned in",
   notSent: "Couldn't turn it in. Try again.",
+  showOn: "Show to students on",
+  showOnHint: "Students and parents see it from this day. Leave empty to show it now.",
+  copy: "Copy to class",
+  copyTitle: "Copy to another class",
+  copyTo: "Class",
+  copyNote:
+    "The copy keeps the due date and starts with scores held. Students' own due dates aren't copied.",
+  copied: "Copied to {{course}}",
+  notCopied: "Couldn't copy. Try again.",
+  cancel: "Cancel",
 };

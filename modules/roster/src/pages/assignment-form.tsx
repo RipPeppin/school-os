@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import {
   Select,
@@ -31,7 +31,7 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFiles, useSaveAssignment, useScreenAvailable } from "../hooks.ts";
+import { useFiles, useMe, useSaveAssignment, useScreenAvailable } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
 const modes = ["online", "paper", "none", "quiz", "discussion"] as const satisfies SubmissionMode[];
@@ -52,6 +52,7 @@ export function AssignmentForm({
 }) {
   const { t } = useTranslation();
   const save = useSaveAssignment();
+  const { today } = useMe();
   // Quizzes need their questions screen, which a real school's server may not serve yet.
   const quizzesOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/questions");
   const files = useFiles();
@@ -74,13 +75,22 @@ export function AssignmentForm({
     pointsPossible: li?.pointsPossible ?? 10,
     submission: editing?.submission ?? "online",
     attachments: editing?.attachments ?? [],
+    // Only a later day is a schedule; work students already see shows "now".
+    assignedAt: li && li.assignedAt.slice(0, 10) > today ? li.assignedAt : null,
   }));
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
   const draft = { ...fields, title, description };
   const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
     setFields((d) => ({ ...d, [key]: value }));
-  const ids = { title: useId(), due: useId(), points: useId(), text: useId() };
+  const ids = {
+    title: useId(),
+    due: useId(),
+    points: useId(),
+    text: useId(),
+    showOn: useId(),
+    showOnHint: useId(),
+  };
   const invalid = !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
 
   const submit = (e: FormEvent) => {
@@ -157,6 +167,21 @@ export function AssignmentForm({
                   onChange={(e) => set("pointsPossible", e.target.valueAsNumber)}
                   required
                 />
+              </Field>
+              <Field className="sm:col-span-2">
+                <FieldLabel htmlFor={ids.showOn}>{t("work.showOn")}</FieldLabel>
+                <Input
+                  id={ids.showOn}
+                  type="date"
+                  className="sm:max-w-1/2"
+                  min={today}
+                  value={draft.assignedAt?.slice(0, 10) ?? ""}
+                  onChange={(e) =>
+                    set("assignedAt", e.target.value ? `${e.target.value}T00:00:00` : null)
+                  }
+                  aria-describedby={ids.showOnHint}
+                />
+                <FieldDescription id={ids.showOnHint}>{t("work.showOnHint")}</FieldDescription>
               </Field>
             </div>
             <Field>

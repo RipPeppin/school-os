@@ -128,6 +128,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
     "assignments.setDueDate": (c) =>
       c.assignments.setDueDate({ assignmentId: "any", studentId: "any", dueAt: null }),
+    "assignments.copy": (c) => c.assignments.copy({ assignmentId: "any", sectionId: "any" }),
     "attendance.forStudent": (c) => c.attendance.forStudent({ studentId: DEMO.student612 }),
     "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: "any" }),
     "attendance.take": (c) =>
@@ -492,6 +493,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         studentId: f.notTaught.student,
         dueAt: "2026-12-20T23:59:00",
       }),
+    "assignments.copy": (f) =>
+      as(DEMO.teacher).assignments.copy({
+        assignmentId: f.notTaught.assignment,
+        sectionId: f.notTaught.id,
+      }),
     "attendance.forStudent": (f) =>
       as(DEMO.parent).attendance.forStudent({ studentId: f.notTaught.student }),
     "attendance.sectionToday": (f) =>
@@ -610,6 +616,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.grade": "grade.changed",
     "assignments.setPosted": "not-logged",
     "assignments.setDueDate": "not-logged", // Like editing the assignment's own date.
+    "assignments.copy": "not-logged", // Like creating an assignment.
     "attendance.forStudent": "read",
     "attendance.sectionToday": "read",
     "attendance.take": "not-logged", // The first marks of the day; corrections are logged.
