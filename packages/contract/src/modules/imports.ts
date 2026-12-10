@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
+import { SectionId } from "../schemas.ts";
 
 /** The largest import file (owner, 2026-12-10), in UTF-8 bytes. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
@@ -80,7 +81,7 @@ export const RecordsPreview = z.object({
   changes: z.array(
     z.object({
       line: z.number(),
-      record: z.enum(["staff", "section", "enrolment", "lineItem", "result"]),
+      record: z.enum(["staff", "section", "enrolment", "lineItem", "result", "student"]),
       action: z.enum(["create", "update", "skip"]),
       name: z.string(),
       reason: z.string().optional(),
@@ -94,6 +95,30 @@ export const RecordsReport = z.object({
   updated: z.number(),
   rowsSkipped: z.array(SkippedRow),
 });
+/** Why Classroom can't be read (#22); the screen says which permission is missing and offers to reconnect. */
+const ClassroomProblem = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unavailable") }),
+  z.object({ kind: z.literal("notConnected") }),
+  z.object({ kind: z.literal("missingScopes"), missing: z.array(z.string()) }),
+  z.object({ kind: z.literal("expired") }),
+  z.object({ kind: z.literal("refused") }),
+  z.object({ kind: z.literal("readFailed") }),
+]);
+const ClassroomFailed = z.object({ kind: z.literal("problem"), problem: ClassroomProblem });
+const ClassroomInput = z.object({
+  courseId: z.string().min(1).max(200),
+  sectionId: SectionId,
+  /** "create" or "skip" per `student:<id>`; a category ID or "skip" per `category:<id>`. */
+  decisions: z.record(z.string().max(300), z.string().max(300)).optional(),
+});
+export const ClassroomPreview = RecordsPreview.extend({
+  unmatchedStudents: z.array(
+    z.object({ userId: z.string(), name: z.string(), email: z.string().optional() }),
+  ),
+  unmatchedCategories: z.array(z.object({ id: z.string(), name: z.string() })),
+  undecided: z.number(),
+});
+export type ClassroomPreview = z.infer<typeof ClassroomPreview>;
 export type RecordsPreview = z.infer<typeof RecordsPreview>;
 export type RecordsReport = z.infer<typeof RecordsReport>;
 export type ImportPreview = z.infer<typeof ImportPreview>;
@@ -140,4 +165,69 @@ export const importsProcedures = {
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(RecordsInput)
     .output(RecordsReport),
+  classroomCourses: api
+    .route({
+      method: "GET",
+      path: "/imports/classroom/courses",
+      summary:
+        "The Google Classroom classes the signed-in person teaches, or why Classroom can't be read",
+    })
+    .output(
+      z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("ok"),
+          courses: z.array(
+            z.object({ id: z.string(), name: z.string(), section: z.string().optional() }),
+          ),
+        }),
+        ClassroomFailed,
+      ]),
+    ),
+  classroomConnect: api
+    .route({
+      method: "POST",
+      path: "/imports/classroom/connect",
+      summary:
+        "Where to send the browser so the signed-in person gives school-os read-only access to their Classroom classes",
+    })
+    .errors({ BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        returnTo: z
+          .string()
+          .regex(/^\/(?!\/)/)
+          .max(500),
+      }),
+    )
+    .output(z.object({ url: z.string() })),
+  previewClassroom: api
+    .route({
+      method: "POST",
+      path: "/imports/classroom/preview",
+      summary:
+        "Read a Classroom class whole and list what importing it into the section will create, update and skip. Changes nothing. The section's teacher or the principal",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(ClassroomInput)
+    .output(
+      z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("ok"), preview: ClassroomPreview }),
+        ClassroomFailed,
+      ]),
+    ),
+  commitClassroom: api
+    .route({
+      method: "POST",
+      path: "/imports/classroom",
+      summary:
+        "Import a Classroom class's work and grades into the section, all or nothing. Refuses while a student or category has no decision. Sends no messages",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(ClassroomInput)
+    .output(
+      z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("ok"), report: RecordsReport }),
+        ClassroomFailed,
+      ]),
+    ),
 };

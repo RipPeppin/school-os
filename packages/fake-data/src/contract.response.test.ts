@@ -410,6 +410,16 @@ const cases: Cases = {
       as(DEMO.office).imports.previewRecords({ kind: "enrolment", csv: "section_id,student_id\n" }),
     commitRecords: (as) =>
       as(DEMO.office).imports.commitRecords({ kind: "enrolment", csv: "section_id,student_id\n" }),
+    classroomCourses: (as) => as(DEMO.teacher).imports.classroomCourses(),
+    classroomConnect: (as) => as(DEMO.teacher).imports.classroomConnect({ returnTo: "/import" }),
+    previewClassroom: (as) =>
+      as(DEMO.teacher).imports.previewClassroom({ courseId: `gc-${mine.id}`, sectionId: mine.id }),
+    commitClassroom: (as) =>
+      as(DEMO.teacher).imports.commitClassroom({
+        courseId: `gc-${mine.id}`,
+        sectionId: mine.id,
+        decisions: { [`student:gu-new-${mine.id}`]: "skip", "category:gk-projects": "skip" },
+      }),
   },
 };
 

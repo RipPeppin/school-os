@@ -8,8 +8,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { magicLink } from "better-auth/plugins/magic-link";
-import { PersonId } from "@school-os/contract";
-import { eq, sql } from "drizzle-orm";
+import { CLASSROOM_SCOPES, PersonId } from "@school-os/contract";
+import { and, eq, sql } from "drizzle-orm";
 import * as z from "zod";
 import { config } from "./config.ts";
 import { devPrint } from "./log.ts";
@@ -157,7 +157,14 @@ export function createAuth(school: SchoolConnection, { rateLimit = !config.dev }
     user: { additionalFields: { personId: { type: "string", required: true, input: false } } },
     socialProviders:
       googleId && googleSecret
-        ? { google: { clientId: googleId, clientSecret: googleSecret } }
+        ? {
+            google: {
+              clientId: googleId,
+              clientSecret: googleSecret,
+              // A refresh token, so a Classroom import still reads after the first hour (#22).
+              ...(config.GOOGLE_CLASSROOM_IMPORT === "on" && { accessType: "offline" as const }),
+            },
+          }
         : {},
     databaseHooks: {
       user: {
@@ -239,4 +246,53 @@ export async function signInLinkFor(
   url.searchParams.set("token", token);
   url.searchParams.set("callbackURL", callbackURL);
   return url.toString();
+}
+
+/**
+ * The signed-in person's Google access token and the scopes it carries, refreshed if needed, for the
+ * Classroom import (#22). "notConnected": no Google account linked; "expired": Google refused to
+ * refresh it, so they must connect again.
+ */
+export async function googleToken(
+  school: SchoolConnection,
+  headers: Headers,
+): Promise<{ token: string; scopes: string[] } | "notConnected" | "expired"> {
+  const auth = authFor(school);
+  const session = await auth.api.getSession({ headers });
+  if (!session) return "notConnected";
+  const [account] = await school.db
+    .select({ id: t.authAccount.id })
+    .from(t.authAccount)
+    .where(and(eq(t.authAccount.userId, session.user.id), eq(t.authAccount.providerId, "google")));
+  if (!account) return "notConnected";
+  try {
+    const { accessToken, scopes } = await auth.api.getAccessToken({
+      body: { accountId: account.id, userId: session.user.id },
+    });
+    return accessToken ? { token: accessToken, scopes } : "expired";
+  } catch {
+    return "expired";
+  }
+}
+
+/**
+ * Starts Google's consent for read-only Classroom access, linked to the signed-in person, and comes
+ * back to `callbackURL`. A browser navigation, not an RPC: Better Auth keeps the OAuth state in a cookie.
+ */
+export async function connectClassroom(
+  school: SchoolConnection,
+  headers: Headers,
+  callbackURL: string,
+): Promise<Response> {
+  const res = await authFor(school).api.linkSocialAccount({
+    headers,
+    body: { provider: "google", scopes: [...CLASSROOM_SCOPES], callbackURL, disableRedirect: true },
+    asResponse: true,
+  });
+  const body: unknown = await res.json().catch(() => undefined);
+  const url = body && typeof body === "object" ? Reflect.get(body, "url") : undefined;
+  if (!res.ok || typeof url !== "string" || !url) return new Response(null, { status: 400 });
+  const out = new Response(null, { status: 302, headers: { location: url } });
+  for (const cookie of res.headers.getSetCookie()) out.headers.append("set-cookie", cookie);
+  return out;
 }
