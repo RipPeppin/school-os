@@ -17,6 +17,7 @@ Run it with `pnpm --filter @school-os/help dev` (port 4321, on all interfaces). 
 | [How do I tell the school why my child is absent?](src/content/docs/explain-absence.md) | Parents |
 | [How do I give a quiz?](src/content/docs/quizzes.md) | Teachers |
 | [How do I grade with a rubric?](src/content/docs/rubrics.md) | Teachers |
+| [How do class discussions work?](src/content/docs/discussions.md) | Teachers, students |
 | [How do I use units?](src/content/docs/units.md) | Everyone |
 | [How do I take attendance?](src/content/docs/take-attendance.md) | Teachers |
 | [How do I enter grades?](src/content/docs/enter-grades.md) | Teachers |

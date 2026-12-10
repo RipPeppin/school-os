@@ -316,11 +316,13 @@ function GradeForm({
           <p className="text-muted-foreground">
             {mode === "online"
               ? t("work.noWork")
-              : mode !== "quiz"
-                ? t("work.onPaper")
-                : result?.submittedAt
-                  ? t("work.quizTaken", { date: shortDate(result.submittedAt) })
-                  : t("work.quizNotTaken")}
+              : mode === "discussion"
+                ? t("work.noReply")
+                : mode !== "quiz"
+                  ? t("work.onPaper")
+                  : result?.submittedAt
+                    ? t("work.quizTaken", { date: shortDate(result.submittedAt) })
+                    : t("work.quizNotTaken")}
           </p>
         )}
       </div>

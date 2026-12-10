@@ -701,7 +701,24 @@ export function generateDataset(seed = 20261209): Dataset {
   );
   const threads = buildThreads(sections, families);
   const announcements = buildAnnouncements(sections);
-  const { discussions, discussionReplies } = buildDiscussions(sections);
+  const {
+    discussions,
+    discussionReplies,
+    lineItem: discussionWork,
+  } = buildDiscussions(sections, categories);
+  lineItems.push(discussionWork);
+  // The classmate's reply hands the graded discussion in.
+  for (const r of discussionReplies.filter((x) => x.discussionId === discussions[1]!.id))
+    results.push({
+      id: `${discussionWork.id}-${r.authorId}`,
+      schoolId: SCHOOL_ID,
+      lineItemId: discussionWork.id,
+      studentId: r.authorId,
+      status: "submitted",
+      score: null,
+      submittedAt: r.createdAt,
+      gradedAt: null,
+    });
   const quiz = buildQuiz(sections, categories);
   lineItems.push(quiz.lineItem);
   const staffProjects = projects();
@@ -1080,7 +1097,11 @@ function doc(...paragraphs: string[]): RichText {
   };
 }
 
-function buildDiscussions(sections: Section[]) {
+/**
+ * An Algebra I discussion with two replies and one reply to a reply, and a graded Geometry one
+ * (issue 196) where students post before they see others; Layla (grade 10) hasn't posted yet.
+ */
+function buildDiscussions(sections: Section[], categories: Category[]) {
   const algebra = sections.find((s) => s.courseName === "Algebra I")!;
   const discussion: Discussion = {
     id: "disc-algebra-real-life",
@@ -1093,6 +1114,8 @@ function buildDiscussions(sections: Section[]) {
       "Write the equation, say what each letter means, and explain what the slope tells you. Reply to at least one classmate.",
     ),
     minWords: 60,
+    postFirst: false,
+    assignmentId: null,
     createdAt: "2026-12-07T08:15:00",
   };
   const replies: [number, string, string[]][] = [
@@ -1117,13 +1140,69 @@ function buildDiscussions(sections: Section[]) {
     id: `disc-reply-${i + 1}`,
     schoolId: SCHOOL_ID,
     discussionId: discussion.id,
+    parentId: null,
     authorId: algebra.studentIds[n]!,
     body: doc(...text),
     attachments:
       i === 0 ? [{ name: "phone-bill-graph.png", size: 48213, mimeType: "image/png" }] : [],
     createdAt: postedAt,
   }));
-  return { discussions: [discussion], discussionReplies };
+  discussionReplies.push({
+    id: "disc-reply-3",
+    schoolId: SCHOOL_ID,
+    discussionId: discussion.id,
+    parentId: "disc-reply-1",
+    authorId: algebra.studentIds[1]!,
+    body: doc("Mine is a line too! Does your plan have a cap, where the line goes flat?"),
+    attachments: [],
+    createdAt: "2026-12-08T17:05:00",
+  });
+
+  const geometry = sections.find((s) => s.courseName === "Geometry")!;
+  const homework = categories.find((c) => c.sectionId === geometry.id && c.name === "Homework")!;
+  const lineItem: LineItem = {
+    id: `${geometry.id}-discussion-1`,
+    schoolId: SCHOOL_ID,
+    sectionId: geometry.id,
+    categoryId: homework.id,
+    gradingPeriodId: Q2.id,
+    title: "Congruent shapes around you",
+    kind: "homework",
+    description: "Reply in the class discussion.",
+    assignedAt: "2026-12-08T08:00:00",
+    dueAt: "2026-12-16T23:59:00",
+    pointsPossible: 10,
+    source: "assignments",
+  };
+  const graded: Discussion = {
+    id: "disc-geometry-congruent",
+    schoolId: SCHOOL_ID,
+    sectionId: geometry.id,
+    authorId: geometry.teacherIds[0]!,
+    title: lineItem.title,
+    prompt: doc(
+      "Find two **congruent** shapes at home or on the way to school. Say which test (SSS, SAS, ASA) shows they are congruent.",
+      "You will see your classmates' answers after you post yours.",
+    ),
+    minWords: 30,
+    postFirst: true,
+    assignmentId: lineItem.id,
+    createdAt: "2026-12-08T08:00:00",
+  };
+  const other = geometry.studentIds.find((id) => id !== "student-demo-10")!;
+  discussionReplies.push({
+    id: "disc-reply-4",
+    schoolId: SCHOOL_ID,
+    discussionId: graded.id,
+    parentId: null,
+    authorId: other,
+    body: doc(
+      "The two front windows of our house are congruent rectangles. I measured all four sides of each with a tape and they match, so with the right angles the two triangles made by each diagonal are congruent by SAS.",
+    ),
+    attachments: [],
+    createdAt: "2026-12-08T18:30:00",
+  });
+  return { discussions: [discussion, graded], discussionReplies, lineItem };
 }
 
 /** One Geometry quiz, open to Layla (grade 10), with no attempts yet. */

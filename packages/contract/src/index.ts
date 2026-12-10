@@ -644,7 +644,8 @@ export const contract = {
       .route({
         method: "GET",
         path: "/discussions/{id}",
-        summary: "One discussion, its replies oldest first, and the names of everyone in it",
+        summary:
+          "One discussion, its replies oldest first, and the names of everyone in it. When a student must post first, others' replies are left out until they do",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(z.object({ id: z.string() }))
@@ -652,6 +653,7 @@ export const contract = {
         z.object({
           discussion: Discussion,
           replies: z.array(DiscussionReply),
+          mustPost: z.boolean(),
           people: z.array(
             Person.pick({
               id: true,
@@ -667,7 +669,8 @@ export const contract = {
       .route({
         method: "POST",
         path: "/sections/{sectionId}/discussions",
-        summary: "Start a discussion in a class the teacher teaches",
+        summary:
+          "Start a discussion in a class the teacher teaches. A graded one adds an assignment, handed in by replying",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(
@@ -676,6 +679,14 @@ export const contract = {
           title: z.string().trim().min(1).max(200),
           prompt: RichText,
           minWords: z.number().int().min(0).max(5000),
+          postFirst: z.boolean(),
+          graded: z
+            .object({
+              categoryId: id,
+              pointsPossible: z.number().positive().max(10_000),
+              dueAt: z.string().describe("ISO 8601 date and time"),
+            })
+            .nullable(),
         }),
       )
       .output(Discussion),
@@ -683,12 +694,14 @@ export const contract = {
       .route({
         method: "POST",
         path: "/discussions/{id}/replies",
-        summary: "Reply to a discussion. A student's reply needs the discussion's minimum words",
+        summary:
+          "Reply to a discussion, or to a reply to it. A student's reply to the prompt needs the discussion's minimum words",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
       .input(
         z.object({
           id: z.string(),
+          parentId: z.string().optional(),
           body: RichText,
           attachments: z.array(Attachment).max(10),
         }),

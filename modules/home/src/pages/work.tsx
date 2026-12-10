@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { hasRole, type WorkAttachment } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -85,6 +86,18 @@ export function WorkPage({
       <PageSection title={t("work.yourWork")}>
         {assignment.submission === "paper" && <p>{t("work.paperNote")}</p>}
         {assignment.submission === "none" && <p>{t("work.noneNote")}</p>}
+        {assignment.submission === "discussion" &&
+          (own ? (
+            <Link
+              to="/discussions"
+              search={{ class: section.id }}
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              {t("work.discussionNote")}
+            </Link>
+          ) : (
+            <p>{t("work.discussionNoteFamily")}</p>
+          ))}
         {assignment.submission === "quiz" && (
           <QuizWork assignmentId={assignmentId} studentId={studentId} own={own} />
         )}

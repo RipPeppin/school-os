@@ -1,12 +1,25 @@
+import { MessagesSquareIcon } from "lucide-react";
+import { hasRole } from "@school-os/contract";
 import type { ModuleManifest } from "@school-os/contract";
 
-// A tab inside each class, so no menu entry. Students will reach it once they have class pages.
+// Staff use the class tab; students read and reply from the menu (issue 196). Parents don't take part.
 export const manifest = {
   id: "discussions",
   name: "Discussions",
   roles: ["teacher", "admin", "student"],
-  pages: [{ path: "/classes/$sectionId/discussions", title: "Discussions" }],
-  nav: [],
+  pages: [
+    { path: "/discussions", title: "Discussions", helpSlug: "discussions" },
+    { path: "/classes/$sectionId/discussions", title: "Discussions", helpSlug: "discussions" },
+  ],
+  nav: [
+    {
+      to: "/discussions",
+      labelKey: "nav.discussions",
+      icon: MessagesSquareIcon,
+      helpSlug: "discussions",
+      visible: (p) => hasRole(p, "student"),
+    },
+  ],
   permissions: ["discussions.read", "discussions.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;
