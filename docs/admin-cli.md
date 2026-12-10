@@ -5,16 +5,21 @@
 | Command | What it does |
 | --- | --- |
 | `install` | Creates the control database if it is missing, and migrates it. |
+| `doctor` | Checks the control database, each school database (reachable, every migration applied) and each school's file store. Fails with the first fix as `next`. Writes nothing. |
 | `add-school --id oak --hostname oak.example.org --name "Oak School" [--database-url …]` | Creates the school's own database ([ADR 0004](adr/0004-one-database-per-school.md)), migrates it, and registers it. The database defaults to `school_os_<id>` on the control database's server. |
 | `migrate` | Migrates the control database and every school database. |
 | `backup [--school oak] [--dir backups]` | Writes one JSON file per school: every table's rows plus the list of its stored files. The files stay in storage. |
+| `export --school oak [--dir exports]` | Writes one school's data in the backup format, for the school to keep or take elsewhere. Logged as `export`. |
 | `restore --file backups/oak-….json --yes` | Replaces that school's data with the backup. Without `--yes` it refuses. |
-| `upgrade [--dir backups]` | Backs up every school, migrates, and restores every school from those backups if any migration fails. |
+| `upgrade [--dir backups]` | Backs up every school, migrates, and restores every school from those backups if any migration fails. The rollback rebuilds each school at the migration its backup was taken at, so the failed migration doesn't run again. |
 | `revoke-sessions [--school oak]` | Incident step 1 ([privacy rules](privacy.md#breach-response-plan)): every session and key issued before now stops working. |
 | `admin grant-principal --school oak --person p-1 --reason "ticket 42"` | Gives a locked-out person Principal access. |
 
 - **`--json`** on every command prints one JSON document. A failure prints `{"reason", "message", "next"}`: a stable code, a plain sentence, and the command that fixes it.
+- **`--help`** after any command prints its usage and one runnable example, from the same table the command runs from.
+- **`--idempotency-key <key>`**: a retry with the same key and arguments prints the first run's result and changes nothing. Keys live in the control database (`admin_run`).
+- **`--wait`** is accepted on every command; every command already finishes before it returns.
 - **Exit codes:** `0` done, `1` failed (see `reason`), `2` bad usage.
-- **Logged:** `migrate`, `backup`, `restore`, `upgrade`, `revoke-sessions` and `grant-principal` write a `host.accessed` entry to each school's audit log, with the command as the reason. `grant-principal` also writes `permissions.changed`.
+- **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions` and `grant-principal` write a `host.accessed` entry to each school's audit log, with the command as the reason. `grant-principal` also writes `permissions.changed`.
 - **Restore needs a PostgreSQL superuser** (it loads rows with foreign-key checks off). Backups restore into the current schema by column name, so an older backup restores into a newer server.
-- Not built yet: `doctor`, `export`, plan-then-apply previews, continuous S3 backups, and idempotency keys. Sessions don't exist yet (#109); sign-in must reject sessions older than the school's `sessions_revoked_at`.
+- Not built yet: plan-then-apply previews and continuous S3 backups.

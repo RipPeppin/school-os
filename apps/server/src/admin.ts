@@ -6,11 +6,26 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { eq, inArray, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
-import { controlDb, controlSchema, schoolDb, schoolSchema, type SchoolDb } from "./db/index.ts";
-import { ensureDatabase, migrateControl, migrateSchool } from "./db/migrate.ts";
+import {
+  CONTROL_DATABASE_URL,
+  controlDb,
+  controlSchema,
+  schoolDb,
+  schoolSchema,
+  type SchoolDb,
+} from "./db/index.ts";
+import {
+  ensureDatabase,
+  migrateControl,
+  migrateSchool,
+  readJournal,
+  SCHOOL_MIGRATIONS,
+} from "./db/migrate.ts";
 import { createStorage } from "./storage.ts";
+import * as z from "zod";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+// The actor ID on audit entries written by the host operator through this command line, not a person.
 const HOST = "host";
 
 export class AdminError extends Error {
@@ -117,7 +132,17 @@ type BackupFile = {
   tables: Record<string, Row[]>;
   /** File-storage keys at backup time; the files stay in storage. */
   files: string[];
+  /** Migrations applied when the backup was taken; an upgrade rollback restores to this schema. */
+  migrations?: number;
 };
+
+/** How many school migrations this database has applied (drizzle's journal table). */
+async function journalLength(db: Pick<SchoolDb, "execute">) {
+  const { rows } = await db.execute<{ n: number }>(
+    sql`select count(*)::int as n from drizzle.__drizzle_migrations`,
+  );
+  return rows[0]?.n ?? 0;
+}
 
 type Row = Record<string, unknown>;
 const quote = (name: string) => sql.identifier(name);
@@ -129,15 +154,19 @@ async function publicTables(db: Pick<SchoolDb, "execute">) {
   return rows.map((r) => r.name);
 }
 
-export async function backup(opts: { school?: string | undefined; dir: string }) {
+export async function backup(opts: {
+  school?: string | undefined;
+  dir: string;
+  reason?: "backup" | "export";
+}) {
   await mkdir(opts.dir, { recursive: true });
   const storage = createStorage();
   const schools = [];
   for (const id of await schoolIds(opts.school)) {
     const { db } = await connect(id);
-    await logHostAccess(db, id, "backup");
+    await logHostAccess(db, id, opts.reason ?? "backup");
     const takenAt = new Date().toISOString();
-    const tables = await db.transaction(
+    const { tables, migrations } = await db.transaction(
       async (tx) => {
         const out: Record<string, Row[]> = {};
         for (const name of await publicTables(tx)) {
@@ -146,12 +175,12 @@ export async function backup(opts: { school?: string | undefined; dir: string })
           );
           out[name] = rows[0]!.rows;
         }
-        return out;
+        return { tables: out, migrations: await journalLength(tx) };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
     const files = await storage.list(id);
-    const content: BackupFile = { format: 1, schoolId: id, takenAt, tables, files };
+    const content: BackupFile = { format: 1, schoolId: id, takenAt, tables, files, migrations };
     const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}.json`));
     await writeFile(file, JSON.stringify(content));
     schools.push({ id, file, files });
@@ -163,7 +192,13 @@ function isBackup(v: unknown): v is BackupFile {
   return typeof v === "object" && v !== null && "format" in v && v.format === 1;
 }
 
-export async function restore(opts: { file: string; yes?: boolean | undefined }) {
+export async function restore(opts: {
+  file: string;
+  yes?: boolean | undefined;
+  /** Rebuild the schema the backup was taken at, not the current one (upgrade rollback). */
+  atBackupVersion?: boolean;
+  migrationsFolder?: string | undefined;
+}) {
   if (!opts.yes) {
     throw new AdminError(
       "confirmation_required",
@@ -185,7 +220,10 @@ export async function restore(opts: { file: string; yes?: boolean | undefined })
   await db.execute(sql`drop schema public cascade`);
   await db.execute(sql`drop schema if exists drizzle cascade`);
   await db.execute(sql`create schema public`);
-  await migrateSchool(databaseUrl);
+  await migrateSchool(databaseUrl, {
+    folder: opts.migrationsFolder,
+    upTo: opts.atBackupVersion ? content.migrations : undefined,
+  });
   await db.transaction(async (tx) => {
     // shortcut: replica role skips foreign-key order and needs a superuser; sort tables instead if hosts run without one.
     await tx.execute(sql`set local session_replication_role = replica`);
@@ -212,10 +250,14 @@ export async function restore(opts: { file: string; yes?: boolean | undefined })
 export async function upgrade(opts: {
   dir: string;
   migrateSchool?: (schoolId: string) => Promise<void>;
+  /** This release's school migrations; tests point it at a broken copy. */
+  migrationsFolder?: string;
 }) {
   const before = await backup({ dir: opts.dir });
+  const folder = opts.migrationsFolder;
   const run =
-    opts.migrateSchool ?? (async (id: string) => migrateSchool((await connect(id)).databaseUrl));
+    opts.migrateSchool ??
+    (async (id: string) => migrateSchool((await connect(id)).databaseUrl, { folder }));
   try {
     await migrateControl();
     for (const { id } of before.schools) {
@@ -223,7 +265,9 @@ export async function upgrade(opts: {
       await logHostAccess((await connect(id)).db, id, "upgrade");
     }
   } catch (error) {
-    for (const s of before.schools) await restore({ file: s.file, yes: true });
+    // Restores to each backup's own migration, so a broken new migration never runs again here.
+    for (const s of before.schools)
+      await restore({ file: s.file, yes: true, atBackupVersion: true, migrationsFolder: folder });
     throw new AdminError(
       "upgrade_failed",
       `Upgrade failed and every school was restored from its backup: ${errorText(error)}`,
@@ -279,32 +323,180 @@ export async function grantPrincipal(opts: { school: string; person: string; rea
   return { message: `${opts.person} is now a Principal of ${schoolId}.`, person: { id: row.id } };
 }
 
-const USAGE = `school-os <command> [options] [--json]
+/** Is everything healthy, and what to do if not (ADR 0008). Read-only: it writes no audit entry. */
+export async function doctor() {
+  const checks: { name: string; ok: boolean; detail: string; next?: string }[] = [];
+  const check = async (name: string, next: string, run: () => Promise<string>) => {
+    try {
+      checks.push({ name, ok: true, detail: await run() });
+    } catch (error) {
+      checks.push({ name, ok: false, detail: errorText(error), next });
+    }
+  };
+  const latest = (await readJournal(SCHOOL_MIGRATIONS)).entries.length;
+  let ids: string[] = [];
+  await check(
+    "control database",
+    "Set CONTROL_DATABASE_URL, then run school-os install",
+    async () => {
+      ids = await schoolIds();
+      return `${ids.length} school(s) registered`;
+    },
+  );
+  const storage = createStorage();
+  for (const id of ids) {
+    await check(`school ${id}`, "school-os migrate", async () => {
+      const applied = await journalLength((await connect(id)).db);
+      if (applied !== latest) throw new Error(`${applied} of ${latest} migrations applied`);
+      return "reachable and up to date";
+    });
+    await check(`files ${id}`, "Check S3_BUCKET or FILE_STORAGE_DIR", async () => {
+      return `${(await storage.list(id)).length} file(s)`;
+    });
+  }
+  const failed = checks.filter((c) => !c.ok);
+  if (failed.length) {
+    throw new AdminError(
+      "unhealthy",
+      failed.map((c) => `${c.name}: ${c.detail}`).join("\n"),
+      failed[0]!.next ?? "school-os doctor",
+    );
+  }
+  return { message: checks.map((c) => `ok  ${c.name}: ${c.detail}`).join("\n"), checks };
+}
 
-  install                                   Create and migrate the control database.
-      school-os install
-  add-school --id --hostname --name [--database-url]
-                                            Create, migrate and register a school database.
-      school-os add-school --id oak --hostname oak.example.org --name "Oak School"
-  migrate                                   Migrate every school database.
-      school-os migrate --json
-  backup [--school] [--dir backups]         Dump each school's data and file manifest to JSON.
-      school-os backup --school oak --dir backups
-  restore --file --yes                      Replace a school's data with a backup.
-      school-os restore --file backups/oak-2026-01-01T00-00-00.000Z.json --yes
-  upgrade [--dir backups]                   Back up, migrate, and roll back on failure.
-      school-os upgrade --json
-  revoke-sessions [--school]                Invalidate every session and key (incident).
-      school-os revoke-sessions --json
-  admin grant-principal --school --person --reason
-                                            Give a locked-out person Principal access (logged).
-      school-os admin grant-principal --school oak --person p-1 --reason "ticket 42"
+type Values = Record<string, string | boolean | undefined>;
+const str = (v: Values, flag: string) => (typeof v[flag] === "string" ? v[flag] : undefined);
+function need(v: Values, flag: string) {
+  const value = str(v, flag);
+  if (!value) throw new AdminError("missing_option", `--${flag} is required.`, "school-os --help");
+  return value;
+}
 
+/** Every command: its usage line, what it does, one runnable example, and how it runs. */
+const COMMANDS: Record<
+  string,
+  { usage: string; summary: string; example: string; run: (v: Values) => Promise<Result> }
+> = {
+  install: {
+    usage: "",
+    summary: "Create and migrate the control database.",
+    example: "school-os install",
+    run: () => install(),
+  },
+  doctor: {
+    usage: "",
+    summary: "Check every database and file store, and say what to do if one is unhealthy.",
+    example: "school-os doctor --json",
+    run: () => doctor(),
+  },
+  "add-school": {
+    usage: "--id --hostname --name [--database-url]",
+    summary: "Create, migrate and register a school database.",
+    example: 'school-os add-school --id oak --hostname oak.example.org --name "Oak School"',
+    run: (v) => {
+      const id = need(v, "id");
+      return addSchool({
+        id,
+        hostname: need(v, "hostname"),
+        name: need(v, "name"),
+        databaseUrl: str(v, "database-url") ?? defaultDatabaseUrl(id),
+      });
+    },
+  },
+  migrate: {
+    usage: "",
+    summary: "Migrate every school database.",
+    example: "school-os migrate --json",
+    run: () => migrate(),
+  },
+  backup: {
+    usage: "[--school] [--dir backups]",
+    summary: "Dump each school's data and file manifest to JSON.",
+    example: "school-os backup --school oak --dir backups",
+    run: (v) => backup({ school: str(v, "school"), dir: str(v, "dir") ?? "backups" }),
+  },
+  export: {
+    usage: "--school [--dir exports]",
+    summary: "Write a copy of one school's data for the school to keep or move elsewhere.",
+    example: "school-os export --school oak --dir exports",
+    run: (v) =>
+      backup({ school: need(v, "school"), dir: str(v, "dir") ?? "exports", reason: "export" }),
+  },
+  restore: {
+    usage: "--file --yes",
+    summary: "Replace a school's data with a backup.",
+    example: "school-os restore --file backups/oak-2026-01-01T00-00-00.000Z.json --yes",
+    run: (v) => restore({ file: need(v, "file"), yes: v.yes === true }),
+  },
+  upgrade: {
+    usage: "[--dir backups]",
+    summary: "Back up, migrate, and roll back on failure.",
+    example: "school-os upgrade --json",
+    run: (v) => upgrade({ dir: str(v, "dir") ?? "backups" }),
+  },
+  "revoke-sessions": {
+    usage: "[--school]",
+    summary: "Invalidate every session and key (incident).",
+    example: "school-os revoke-sessions --json",
+    run: (v) => revokeSessions({ school: str(v, "school") }),
+  },
+  "admin grant-principal": {
+    usage: "--school --person --reason",
+    summary: "Give a locked-out person Principal access (logged).",
+    example: 'school-os admin grant-principal --school oak --person p-1 --reason "ticket 42"',
+    run: (v) =>
+      grantPrincipal({
+        school: need(v, "school"),
+        person: need(v, "person"),
+        reason: need(v, "reason"),
+      }),
+  },
+};
+
+const commandHelp = (name: string) => {
+  const c = COMMANDS[name]!;
+  return `  ${`${name} ${c.usage}`.trim()}\n      ${c.summary}\n      ${c.example}`;
+};
+
+const USAGE = `school-os <command> [options] [--json] [--idempotency-key <key>] [--wait]
+
+${Object.keys(COMMANDS).map(commandHelp).join("\n")}
+
+Every command finishes before it returns, so --wait is accepted and changes nothing.
+--idempotency-key: a retry with the same key prints the first run's result and runs nothing.
 Exit codes: 0 done, 1 failed (see reason), 2 bad usage.`;
 
-function need(value: string | undefined, flag: string) {
-  if (!value) throw new AdminError("missing_option", `${flag} is required.`, "school-os --help");
-  return value;
+/** A school's own database on the control database's server, named after its ID. */
+function defaultDatabaseUrl(id: string) {
+  const url = new URL(CONTROL_DATABASE_URL);
+  url.pathname = `/school_os_${id.replaceAll("-", "_")}`;
+  return url.toString();
+}
+
+const StoredResult = z.looseObject({ message: z.string() });
+type Result = z.infer<typeof StoredResult>;
+
+/** Runs `run` once per key: a retry returns the stored result (ADR 0008). */
+async function once(key: string | undefined, command: string, run: () => Promise<Result>) {
+  if (!key) return run();
+  const [done] = await controlDb
+    .select()
+    .from(controlSchema.adminRun)
+    .where(eq(controlSchema.adminRun.key, key));
+  if (done) {
+    if (done.command !== command) {
+      throw new AdminError(
+        "idempotency_key_reused",
+        `Key ${key} was already used for \`${done.command}\`.`,
+        "Use a new --idempotency-key for a different command.",
+      );
+    }
+    return StoredResult.parse(done.result);
+  }
+  const result = await run();
+  await controlDb.insert(controlSchema.adminRun).values({ key, command, result });
+  return result;
 }
 
 /** Runs one command line and returns the exit code. */
@@ -318,8 +510,10 @@ export async function main(argv: string[], print: (line: string) => void = conso
         json: { type: "boolean" },
         yes: { type: "boolean" },
         help: { type: "boolean" },
+        wait: { type: "boolean" },
+        "idempotency-key": { type: "string" },
         school: { type: "string" },
-        dir: { type: "string", default: "backups" },
+        dir: { type: "string" },
         file: { type: "string" },
         id: { type: "string" },
         hostname: { type: "string" },
@@ -331,50 +525,20 @@ export async function main(argv: string[], print: (line: string) => void = conso
     });
     json = values.json ?? false;
     const command = positionals.join(" ");
-    if (values.help || !command) {
+    if (!command) {
       print(USAGE);
-      return command || values.help ? 0 : 2;
+      return values.help ? 0 : 2;
     }
-    const out = await (async () => {
-      switch (command) {
-        case "install":
-          return install();
-        case "add-school": {
-          const id = need(values.id, "--id");
-          const fallback = new URL(process.env.CONTROL_DATABASE_URL ?? "postgres://localhost/x");
-          fallback.pathname = `/school_os_${id.replaceAll("-", "_")}`;
-          return addSchool({
-            id,
-            hostname: need(values.hostname, "--hostname"),
-            name: need(values.name, "--name"),
-            databaseUrl: values["database-url"] ?? fallback.toString(),
-          });
-        }
-        case "migrate":
-          return migrate();
-        case "backup":
-          return backup({ school: values.school, dir: values.dir });
-        case "restore":
-          return restore({ file: need(values.file, "--file"), yes: values.yes });
-        case "upgrade":
-          return upgrade({ dir: values.dir });
-        case "revoke-sessions":
-          return revokeSessions({ school: values.school });
-        case "admin grant-principal":
-          return grantPrincipal({
-            school: need(values.school, "--school"),
-            person: need(values.person, "--person"),
-            reason: need(values.reason, "--reason"),
-          });
-        default:
-          throw new AdminError(
-            "unknown_command",
-            `Unknown command: ${command}.`,
-            "school-os --help",
-          );
-      }
-    })();
-    const { message, ...data } = out;
+    if (!COMMANDS[command]) {
+      throw new AdminError("unknown_command", `Unknown command: ${command}.`, "school-os --help");
+    }
+    if (values.help) {
+      print(commandHelp(command));
+      return 0;
+    }
+    const { message, ...data } = await once(values["idempotency-key"], argv.join(" "), () =>
+      COMMANDS[command]!.run(values),
+    );
     print(json ? JSON.stringify(data) : message);
     return 0;
   } catch (error) {

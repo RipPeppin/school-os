@@ -1,7 +1,9 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import * as z from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on PostgreSQL", () => {
@@ -11,6 +13,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
   const run = Date.now().toString(36);
   const a = `cli-a-${run}`;
   const b = `cli-b-${run}`;
+  const extraDbs: string[] = [];
   const url = (name: string) => {
     const u = new URL(index.CONTROL_DATABASE_URL);
     u.pathname = `/school_os_${name.replaceAll("-", "_")}`;
@@ -61,7 +64,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
     const server = new URL(index.CONTROL_DATABASE_URL);
     server.pathname = "/postgres";
     const pg = drizzle(server.toString());
-    for (const name of [url(a), url(b), index.CONTROL_DATABASE_URL]) {
+    for (const name of [url(a), url(b), ...extraDbs, index.CONTROL_DATABASE_URL]) {
       await pg.execute(`drop database if exists ${new URL(name).pathname.slice(1)}`);
     }
     await pg.$client.end();
@@ -134,6 +137,96 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("admin command line on Postgr
     expect(code).toBe(0);
     const out = JSON.parse(lines.join("\n"));
     expect(out.schools).toEqual([{ id: b, sessionsRevokedAt: expect.any(String) }]);
+  });
+
+  const cli = async (...argv: string[]) => {
+    const lines: string[] = [];
+    const code = await admin.main(argv, (l) => lines.push(l));
+    return { code, out: lines.join("\n") };
+  };
+
+  it("prints --help for each command with a runnable example", async () => {
+    for (const command of ["backup", "doctor", "export", "admin grant-principal"]) {
+      const { code, out } = await cli(...command.split(" "), "--help");
+      expect([command, code]).toEqual([command, 0]);
+      expect(out).toContain(`school-os ${command} `);
+    }
+  });
+
+  it("doctor reports every database healthy and up to date", async () => {
+    const { code, out } = await cli("doctor", "--json");
+    expect(code).toBe(0);
+    const { checks } = z
+      .object({ checks: z.array(z.object({ name: z.string(), ok: z.boolean() })) })
+      .parse(JSON.parse(out));
+    expect(checks.map((c) => c.name)).toEqual(
+      expect.arrayContaining(["control database", `school ${a}`, `school ${b}`]),
+    );
+    expect(checks.every((c) => c.ok)).toBe(true);
+  });
+
+  it("exports one school's data to a file and logs it", async () => {
+    const { code, out } = await cli("export", "--school", a, "--dir", dir, "--json");
+    expect(code).toBe(0);
+    expect(JSON.parse(out).schools).toEqual([expect.objectContaining({ id: a })]);
+    expect(await hostEntries(a)).toContain("export");
+  });
+
+  it("runs a command once per idempotency key", async () => {
+    const id = `cli-c-${run}`;
+    const args = ["add-school", "--id", id, "--hostname", `${id}.test`, "--name", id];
+    const first = await cli(
+      ...args,
+      "--database-url",
+      url(id),
+      "--idempotency-key",
+      `k-${run}`,
+      "--json",
+    );
+    const again = await cli(
+      ...args,
+      "--database-url",
+      url(id),
+      "--idempotency-key",
+      `k-${run}`,
+      "--json",
+    );
+    expect([first.code, again.code]).toEqual([0, 0]);
+    expect(again.out).toBe(first.out);
+    const { inArray } = await import("drizzle-orm");
+    await index.controlDb
+      .delete(index.controlSchema.school)
+      .where(inArray(index.controlSchema.school.id, [id]));
+    extraDbs.push(url(id));
+  });
+
+  it("an upgrade rollback also rolls back the migration journal", async () => {
+    // A release whose new migration fails: rollback must not re-run it while restoring.
+    const broken = join(dir, "broken-migrations");
+    await cp((await import("./db/migrate.ts")).SCHOOL_MIGRATIONS, broken, { recursive: true });
+    const journalFile = join(broken, "meta", "_journal.json");
+    const journal = await (await import("./db/migrate.ts")).readJournal(broken);
+    const last = journal.entries.at(-1)!;
+    journal.entries.push({
+      ...last,
+      idx: Number(last.idx) + 1,
+      when: Number(last.when) + 1,
+      tag: "9999_broken",
+    });
+    await writeFile(journalFile, JSON.stringify(journal));
+    await writeFile(join(broken, "9999_broken.sql"), "select 1/0;");
+    const journalRows = async () =>
+      (
+        await (
+          await admin.connect(a)
+        ).db.execute(sql`select count(*)::int as n from drizzle.__drizzle_migrations`)
+      ).rows[0]!.n;
+    const before = await journalRows();
+    await expect(admin.upgrade({ dir, migrationsFolder: broken })).rejects.toMatchObject({
+      reason: "upgrade_failed",
+    });
+    expect(await journalRows()).toBe(before);
+    expect(await names(a)).toContain("Amal");
   });
 
   it("prints a reason, message and next step on failure", async () => {
