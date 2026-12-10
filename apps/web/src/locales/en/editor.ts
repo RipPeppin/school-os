@@ -1,0 +1,15 @@
+export const editor = {
+  toolbar: "Formatting",
+  heading: "Heading",
+  subheading: "Subheading",
+  bold: "Bold",
+  italic: "Italic",
+  underline: "Underline",
+  bulletList: "Bulleted list",
+  orderedList: "Numbered list",
+  quote: "Quote",
+  link: "Link",
+  linkPrompt: "Link address (leave empty to remove the link)",
+  image: "Add a picture",
+  attach: "Attach a file",
+};

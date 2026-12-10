@@ -1,0 +1,232 @@
+import { ORPCError } from "@orpc/server";
+import {
+  gradeChange,
+  handsInOnline,
+  hasRole,
+  heldResult,
+  type LineItem,
+  PersonId,
+} from "@school-os/contract";
+import { addDays } from "../generate.ts";
+import { type Helpers } from "./helpers.ts";
+
+export function assignmentsHandlers(h: Helpers) {
+  const {
+    db,
+    os,
+    viewer,
+    stamp,
+    personById,
+    teachesSection,
+    studentWork,
+    onRegister,
+    sectionFor,
+    assertNotOwnChild,
+    bookOf,
+    assignmentMeta,
+    submissions,
+    periodForDue,
+    assignmentOf,
+    lineItemFor,
+    resultOf,
+    resultFor,
+  } = h;
+  const submissionOf = (lineItemId: string, studentId: PersonId) =>
+    submissions.find((x) => x.lineItemId === lineItemId && x.studentId === studentId) ?? null;
+  return {
+    todo: os.assignments.todo.handler(({ context, input }) => {
+      const view = studentWork(context, input.studentId);
+      const horizon = addDays(db.today, 14);
+      // From the work itself, as the server does: a student has no result until they hand in or are graded.
+      return db.lineItems
+        .flatMap((lineItem) => {
+          const section = view.sections.find((s) => s.id === lineItem.sectionId);
+          return section
+            ? [{ result: resultOf(lineItem.id, input.studentId), lineItem, section }]
+            : [];
+        })
+        .map(({ result, lineItem, section }) => {
+          const due = lineItem.dueAt.slice(0, 10);
+          const turnedIn =
+            !!result && result.status !== "notSubmitted" && result.status !== "missing";
+          const state = turnedIn
+            ? "done"
+            : due < db.today
+              ? "overdue"
+              : due === db.today
+                ? "dueToday"
+                : "upcoming";
+          // Students and parents see held scores only once posted.
+          const shown =
+            !result || view.seesHeld || assignmentOf(lineItem).posted ? result : heldResult(result);
+          return { lineItem, section, result: shown, state } as const;
+        })
+        .filter((t) =>
+          t.state === "overdue"
+            ? t.result?.status === "missing"
+            : t.lineItem.dueAt.slice(0, 10) >= db.today && t.lineItem.dueAt.slice(0, 10) <= horizon,
+        )
+        .sort(
+          (a, b) =>
+            a.lineItem.dueAt.localeCompare(b.lineItem.dueAt) ||
+            a.lineItem.id.localeCompare(b.lineItem.id),
+        );
+    }),
+    toGrade: os.assignments.toGrade.handler(({ context }) => {
+      const viewing = viewer(context);
+      return db.sections
+        .filter((s) => teachesSection(s, viewing.id))
+        .flatMap((section) =>
+          db.lineItems
+            .filter((li) => li.sectionId === section.id)
+            .map((lineItem) => ({
+              lineItem,
+              section,
+              waiting: db.results.filter(
+                (r) =>
+                  r.lineItemId === lineItem.id &&
+                  r.status === "submitted" &&
+                  lineItem.dueAt.slice(0, 10) <= db.today,
+              ).length,
+            })),
+        )
+        .filter((x) => x.waiting > 0)
+        .sort(
+          (a, b) =>
+            a.lineItem.dueAt.localeCompare(b.lineItem.dueAt) ||
+            a.lineItem.id.localeCompare(b.lineItem.id),
+        );
+    }),
+    list: os.assignments.list.handler(({ context, input }) => {
+      const section = sectionFor(context, input.sectionId);
+      const { categories, lineItems, results } = bookOf(section);
+      const done = new Set(["submitted", "graded", "late"]);
+      // Only students on today's register count, so "turned in" never exceeds the class size.
+      const register = new Set(onRegister(section));
+      return {
+        categories,
+        students: register.size,
+        assignments: lineItems.toReversed().map((li) => ({
+          assignment: assignmentOf(li),
+          turnedIn: results.filter(
+            (r) => r.lineItemId === li.id && done.has(r.status) && register.has(r.studentId),
+          ).length,
+        })),
+      };
+    }),
+    get: os.assignments.get.handler(({ context, input }) => {
+      const viewing = viewer(context);
+      const lineItem = lineItemFor(input.assignmentId);
+      const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
+      const assignment = assignmentOf(lineItem);
+      const studentId = input.studentId ?? (hasRole(viewing, "student") ? viewing.id : undefined);
+      if (!studentId) {
+        sectionFor(context, section.id);
+        return { assignment, section, submission: null, result: null };
+      }
+      const view = studentWork(context, studentId);
+      if (!section.studentIds.includes(studentId)) throw new ORPCError("NOT_FOUND");
+      if (!view.sections.includes(section)) throw new ORPCError("FORBIDDEN");
+      const result = resultOf(lineItem.id, studentId);
+      return {
+        assignment,
+        section,
+        submission: submissionOf(lineItem.id, studentId),
+        // Staff see held scores; students and parents only once posted.
+        result: result && !view.seesHeld && !assignment.posted ? heldResult(result) : result,
+      };
+    }),
+    save: os.assignments.save.handler(({ context, input }) => {
+      const section = sectionFor(context, input.sectionId, "grade");
+      if (!db.categories.some((c) => c.id === input.categoryId && c.sectionId === section.id))
+        throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
+      const { id, attachments, submission, ...fields } = input;
+      const gradingPeriodId = periodForDue(input.dueAt);
+      let lineItem: LineItem;
+      if (id) {
+        lineItem = lineItemFor(id);
+        if (lineItem.sectionId !== section.id) throw new ORPCError("NOT_FOUND");
+        Object.assign(lineItem, fields, { gradingPeriodId });
+      } else {
+        lineItem = {
+          id: `assignment-${crypto.randomUUID()}`,
+          schoolId: db.school.id,
+          ...fields,
+          gradingPeriodId,
+          assignedAt: stamp(),
+          source: "assignments",
+        };
+        db.lineItems.push(lineItem);
+      }
+      // New work starts held; editing keeps what the teacher chose.
+      const posted = id ? assignmentOf(lineItem).posted : false;
+      assignmentMeta.set(lineItem.id, { attachments, submission, posted });
+      return assignmentOf(lineItem);
+    }),
+    submit: os.assignments.submit.handler(({ context, input }) => {
+      const viewing = viewer(context);
+      const lineItem = lineItemFor(input.assignmentId);
+      const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
+      // Students from grade 6, enrolled in the class today (issue 128).
+      if (
+        !hasRole(viewing, "student") ||
+        !handsInOnline(viewing) ||
+        !onRegister(section).includes(viewing.id)
+      )
+        throw new ORPCError("FORBIDDEN");
+      const assignment = assignmentOf(lineItem);
+      if (assignment.submission !== "online")
+        throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
+      const submittedAt = stamp();
+      const submission = {
+        lineItemId: lineItem.id,
+        studentId: viewing.id,
+        text: input.text,
+        attachments: input.attachments,
+        submittedAt,
+      };
+      const i = submissions.findIndex(
+        (x) => x.lineItemId === lineItem.id && x.studentId === viewing.id,
+      );
+      if (i >= 0) submissions.splice(i, 1);
+      submissions.push(submission);
+      const result = resultFor(lineItem.id, viewing.id);
+      if (result.status !== "graded" && result.status !== "excused")
+        result.status = submittedAt > lineItem.dueAt ? "late" : "submitted";
+      result.submittedAt = submittedAt;
+      return { submission, result: assignment.posted ? result : heldResult(result) };
+    }),
+    queue: os.assignments.queue.handler(({ context, input }) => {
+      const lineItem = lineItemFor(input.assignmentId);
+      const section = sectionFor(context, lineItem.sectionId);
+      const entries = onRegister(section)
+        .map(personById)
+        .sort((a, b) => a.familyName.localeCompare(b.familyName))
+        .map((student) => ({
+          student,
+          submission: submissionOf(lineItem.id, student.id),
+          result: resultOf(lineItem.id, student.id),
+        }));
+      return { assignment: assignmentOf(lineItem), section, entries };
+    }),
+    grade: os.assignments.grade.handler(({ context, input }) => {
+      const lineItem = lineItemFor(input.assignmentId);
+      const section = sectionFor(context, lineItem.sectionId, "grade");
+      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      assertNotOwnChild(context, input.studentId);
+      const result = resultFor(lineItem.id, input.studentId);
+      const { comment, ...change } = gradeChange(result, input, stamp());
+      Object.assign(result, change);
+      if (comment) result.comment = comment;
+      else delete result.comment;
+      return result;
+    }),
+    setPosted: os.assignments.setPosted.handler(({ context, input }) => {
+      const lineItem = lineItemFor(input.assignmentId);
+      sectionFor(context, lineItem.sectionId, "grade");
+      const { lineItem: _li, ...meta } = assignmentOf(lineItem);
+      assignmentMeta.set(lineItem.id, { ...meta, posted: input.posted });
+      return assignmentOf(lineItem);
+    }),
+  };
+}

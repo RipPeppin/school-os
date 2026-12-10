@@ -1,0 +1,15 @@
+export const editor = {
+  toolbar: "التنسيق",
+  heading: "عنوان",
+  subheading: "عنوان فرعي",
+  bold: "غامق",
+  italic: "مائل",
+  underline: "تسطير",
+  bulletList: "قائمة نقطية",
+  orderedList: "قائمة مرقمة",
+  quote: "اقتباس",
+  link: "رابط",
+  linkPrompt: "عنوان الرابط (اتركه فارغًا لإزالة الرابط)",
+  image: "إضافة صورة",
+  attach: "إرفاق ملف",
+};

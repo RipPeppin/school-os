@@ -1,0 +1,180 @@
+import { ORPCError } from "@orpc/server";
+import {
+  gradeChange,
+  letterFor,
+  periodOn,
+  type Person as NewPerson,
+  weightedPercent,
+} from "@school-os/contract";
+import { type Helpers } from "./helpers.ts";
+
+export function gradebookHandlers(h: Helpers) {
+  const {
+    db,
+    os,
+    personById,
+    studentWork,
+    sectionFor,
+    assertNotOwnChild,
+    bookOf,
+    assignmentOf,
+    lineItemFor,
+  } = h;
+  const byName = (a: NewPerson, b: NewPerson) =>
+    a.familyName.localeCompare(b.familyName) ||
+    a.givenName.localeCompare(b.givenName) ||
+    a.id.localeCompare(b.id);
+  const fullName = (p: NewPerson) => `${p.givenName} ${p.familyName}`;
+  /** Today's grading period, or the one asked for (issue 129). */
+  const periodIdOf = (gradingPeriodId?: string) =>
+    gradingPeriodId ?? periodOn(db.school.gradingPeriods, db.today)?.id;
+  return {
+    studentGrades: os.gradebook.studentGrades.handler(({ context, input }) => {
+      const view = studentWork(context, input.studentId);
+      return view.sections.map((section) => {
+        const book = bookOf(section, periodIdOf(input.gradingPeriodId));
+        const { categories, lineItems } = book;
+        const results = book.results.filter((r) => r.studentId === input.studentId);
+        // Students and parents see held work only once the teacher posts it; missing work still shows.
+        const posted = view.seesHeld
+          ? results
+          : results.filter((r) => assignmentOf(lineItemFor(r.lineItemId)).posted);
+        const percent = weightedPercent(categories, lineItems, posted);
+        const recent = posted
+          .filter((r) => r.gradedAt)
+          .sort(
+            (a, b) =>
+              b.gradedAt!.localeCompare(a.gradedAt!) || a.lineItemId.localeCompare(b.lineItemId),
+          )
+          .slice(0, 3)
+          .map((result) => ({
+            result,
+            lineItem: lineItems.find((li) => li.id === result.lineItemId)!,
+          }));
+        return {
+          section,
+          teacherNames: section.teacherIds.map((id) => fullName(personById(id))),
+          percent,
+          letter: letterFor(percent, db.school.scoreScale),
+          missingCount: results.filter((r) => r.status === "missing").length,
+          recent,
+        };
+      });
+    }),
+    section: os.gradebook.section.handler(({ context, input }) => {
+      const section = sectionFor(context, input.sectionId);
+      const { categories, lineItems, results } = bookOf(section, periodIdOf(input.gradingPeriodId));
+      const students = section.studentIds.map(personById).sort(byName);
+      const averages = Object.fromEntries(
+        students.map((s) => [
+          s.id,
+          weightedPercent(
+            categories,
+            lineItems,
+            results.filter((r) => r.studentId === s.id),
+          ),
+        ]),
+      );
+      return { section, categories, lineItems, students, results, averages };
+    }),
+    setResult: os.gradebook.setResult.handler(({ context, input }) => {
+      const item = db.lineItems.find((li) => li.id === input.lineItemId);
+      if (!item) throw new ORPCError("NOT_FOUND");
+      const section = sectionFor(context, item.sectionId, "grade");
+      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      assertNotOwnChild(context, input.studentId);
+      const now = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
+      let result = db.results.find(
+        (r) => r.lineItemId === item.id && r.studentId === input.studentId,
+      );
+      if (!result) {
+        result = {
+          id: `${item.id}-${input.studentId}`,
+          schoolId: db.school.id,
+          lineItemId: item.id,
+          studentId: input.studentId,
+          status: "notSubmitted",
+          score: null,
+          submittedAt: null,
+          gradedAt: null,
+        };
+        db.results.push(result);
+      }
+      const { comment, ...change } = gradeChange(result, input, now);
+      Object.assign(result, change);
+      if (comment) result.comment = comment;
+      else delete result.comment;
+      return result;
+    }),
+    trend: os.gradebook.trend.handler(({ context, input }) => {
+      const view = studentWork(context, input.studentId);
+      return view.sections.map((section) => {
+        const { categories, lineItems, results } = bookOf(section, periodIdOf());
+        const own = results.filter(
+          (r) =>
+            r.studentId === input.studentId &&
+            (view.seesHeld || assignmentOf(lineItemFor(r.lineItemId)).posted),
+        );
+        // Missing work counts from its due date; graded work from when it was graded.
+        const dateOf = (r: (typeof own)[number]) =>
+          r.status === "missing"
+            ? lineItems.find((li) => li.id === r.lineItemId)!.dueAt.slice(0, 10)
+            : r.gradedAt?.slice(0, 10);
+        const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
+        const points = dates.flatMap((date) => {
+          const p = weightedPercent(
+            categories,
+            lineItems,
+            own.filter((r) => (dateOf(r) ?? "9999") <= date),
+          );
+          return p === null ? [] : [{ date, percent: p }];
+        });
+        return { sectionId: section.id, points };
+      });
+    }),
+    glance: os.gradebook.glance.handler(({ context, input }) => {
+      const section = sectionFor(context, input.sectionId);
+      const { categories, lineItems, results } = bookOf(section, periodIdOf());
+      const perStudent = section.studentIds
+        .map(personById)
+        .sort(byName)
+        .map((student) => {
+          const own = results.filter((r) => r.studentId === student.id);
+          return {
+            student,
+            percent: weightedPercent(categories, lineItems, own),
+            missing: own.filter((r) => r.status === "missing").length,
+          };
+        });
+      const distribution = db.school.scoreScale.map(({ label }) => ({
+        letter: label,
+        count: perStudent.filter((s) => letterFor(s.percent, db.school.scoreScale) === label)
+          .length,
+      }));
+      const struggling = perStudent
+        .filter((s) => (s.percent !== null && s.percent < 75) || s.missing >= 2)
+        .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100));
+      const hardest = lineItems
+        .flatMap((lineItem) => {
+          const scored = results.filter((r) => r.lineItemId === lineItem.id && r.score !== null);
+          if (scored.length === 0) return [];
+          const total = scored.reduce((n, r) => n + r.score!, 0);
+          return [
+            { lineItem, averagePercent: (total / scored.length / lineItem.pointsPossible) * 100 },
+          ];
+        })
+        .sort((a, b) => a.averagePercent - b.averagePercent)
+        .slice(0, 3)
+        .map((x) => ({ ...x, averagePercent: Math.round(x.averagePercent) }));
+      const missingByItem = lineItems
+        .map((lineItem) => ({
+          lineItem,
+          missing: results.filter((r) => r.lineItemId === lineItem.id && r.status === "missing")
+            .length,
+        }))
+        .filter((x) => x.missing > 0)
+        .sort((a, b) => b.missing - a.missing);
+      return { section, distribution, struggling, hardest, missingByItem };
+    }),
+  };
+}

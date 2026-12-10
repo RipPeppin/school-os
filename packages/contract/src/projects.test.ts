@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { applyMove, isStale, weeklySummary } from "./projects.ts";
-import { PersonId, type Project, type ProjectStage } from "./schemas.ts";
+import { PersonId, type ProjectStage } from "./schemas.ts";
+import type { Project } from "./modules/projects.ts";
 
 const me = PersonId.parse("me");
 const other = PersonId.parse("other");
