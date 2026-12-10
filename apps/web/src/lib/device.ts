@@ -2,7 +2,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { clearDrafts } from "@school-os/ui/lib/drafts";
-import type { OfflineQueue } from "./offline-queue.ts";
+import type { OfflineQueue, RefusedChange } from "./offline-queue.ts";
 
 let queue: OfflineQueue | undefined;
 
@@ -15,14 +15,31 @@ export function startOfflineQueue(q: OfflineQueue) {
   void q.flush();
 }
 
+/** The signed-in person from the server's `me`: only their unsent changes are sent or shown. */
+export function setQueueOwner(personId: string) {
+  queue?.setOwner(personId);
+  void queue?.flush();
+}
+
 const none = () => () => {};
+const subscribe = (onChange: () => void) => (queue ? queue.subscribe(onChange) : none());
 /** How many changes are saved only on this device. */
 export const useUnsentCount = () =>
   useSyncExternalStore(
-    (onChange) => (queue ? queue.subscribe(onChange) : none()),
+    subscribe,
     () => queue?.pending().length ?? 0,
     () => 0,
   );
+
+const noRefusals: readonly RefusedChange[] = [];
+/** Unsent changes the server refused once the connection came back, so they were never saved. */
+export const useRefusedChanges = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => queue?.refused() ?? noRefusals,
+    () => noRefusals,
+  );
+export const dismissRefused = () => queue?.dismissRefused();
 
 /** Signs out and wipes the person's unsent changes, drafts and cached school data from the device. */
 export async function signOut(queryClient: QueryClient) {

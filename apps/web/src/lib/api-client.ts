@@ -70,7 +70,6 @@ export function createServerClient(options: {
   };
   const queue = createOfflineQueue({
     storage: options.storage,
-    personId: options.getViewerId,
     send: ({ key, path, input }) =>
       signedInCall(path.split("."), input, { context: { idempotencyKey: key } }),
   });

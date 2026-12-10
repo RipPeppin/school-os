@@ -8,16 +8,19 @@ type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" |
 let owner = "";
 /**
  * Drafts belong to the signed-in person, so on a shared device nobody opens another person's
- * half-written message. The app shell sets this before any screen reads a draft.
+ * half-written message. The app shell sets this before any screen reads a draft. Until it is set,
+ * drafts are neither read nor saved, so a missed call can't share them.
  */
 export function setDraftOwner(personId: string) {
   owner = personId;
 }
 const stored = (key: string) => `${PREFIX}${owner}:${key}`;
 
-export const readDraft = (storage: DraftStorage, key: string) => storage.getItem(stored(key)) ?? "";
+export const readDraft = (storage: DraftStorage, key: string) =>
+  (owner && storage.getItem(stored(key))) || "";
 
 export function saveDraft(storage: DraftStorage, key: string, text: string) {
+  if (!owner) return;
   if (text) storage.setItem(stored(key), text);
   else storage.removeItem(stored(key));
 }

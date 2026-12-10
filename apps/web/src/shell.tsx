@@ -16,7 +16,9 @@ import { HelpButton } from "./components/help-button.tsx";
 import { LanguageSwitch } from "./components/language-switch.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
-import { useUnsentCount } from "./lib/device.ts";
+import { Button } from "@school-os/ui/components/button";
+import { statusIcon } from "@school-os/ui/lib/icons";
+import { dismissRefused, setQueueOwner, useRefusedChanges, useUnsentCount } from "./lib/device.ts";
 import { manifests } from "./menu.ts";
 
 export function Shell() {
@@ -32,6 +34,8 @@ function Frame() {
   const me = useMe();
   // Before any screen below reads a draft (useDraft reads on its first render).
   setDraftOwner(me.person.id);
+  // In an effect: it updates the unsent banner, which can't change while this renders.
+  useEffect(() => setQueueOwner(me.person.id), [me.person.id]);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const unread = useUnreadCount().data?.count ?? 0;
 
@@ -89,6 +93,7 @@ function Frame() {
     >
       {/* Pages not yet on the Page component get its gutters here. */}
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+        <RefusedBanner />
         <UnsentBanner />
         <Suspense fallback={<FullPageSpinner />}>
           <Outlet />
@@ -108,6 +113,32 @@ function UnsentBanner() {
       <CloudOffIcon aria-hidden />
       <AlertTitle>{t("offline.title")}</AlertTitle>
       <AlertDescription>{t("offline.description", { count })}</AlertDescription>
+    </Alert>
+  );
+}
+
+/** Unsent changes the server refused when the connection came back: the screen had shown them saved. */
+function RefusedBanner() {
+  const { t } = useTranslation();
+  const refused = useRefusedChanges();
+  if (!refused.length) return null;
+  return (
+    <Alert variant="destructive" className="mb-4">
+      <statusIcon.destructive aria-hidden />
+      <AlertTitle>{t("offline.refusedTitle")}</AlertTitle>
+      <AlertDescription>
+        {t("offline.refusedDescription")}
+        <ul className="list-disc ps-5">
+          {refused.map((r) => (
+            <li key={r.change.key}>{r.message}</li>
+          ))}
+        </ul>
+        <div className="mt-3">
+          <Button variant="outline" onClick={dismissRefused}>
+            {t("offline.dismiss")}
+          </Button>
+        </div>
+      </AlertDescription>
     </Alert>
   );
 }

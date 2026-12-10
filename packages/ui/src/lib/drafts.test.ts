@@ -16,8 +16,18 @@ const memory = () => {
 };
 
 describe("drafts", () => {
+  it("neither reads nor saves a draft until the owner is known", () => {
+    const storage = memory();
+    storage.setItem("school-os:draft::a", "someone's");
+    setDraftOwner("");
+    saveDraft(storage, "a", "mine");
+    expect(readDraft(storage, "a")).toBe("");
+    expect(storage.map.get("school-os:draft::a")).toBe("someone's");
+  });
+
   it("keeps typed text on the device until it is sent", () => {
     const storage = memory();
+    setDraftOwner("teacher-a");
     saveDraft(storage, "message:t1", "Hello");
     expect(readDraft(storage, "message:t1")).toBe("Hello");
     saveDraft(storage, "message:t1", ""); // Sent, or erased.
@@ -27,6 +37,7 @@ describe("drafts", () => {
 
   it("signing out wipes every draft and nothing else", () => {
     const storage = memory();
+    setDraftOwner("teacher-a");
     saveDraft(storage, "a", "one");
     saveDraft(storage, "b", "two");
     storage.setItem("school-os:theme", "dark");

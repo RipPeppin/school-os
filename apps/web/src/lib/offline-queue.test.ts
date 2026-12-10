@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createOfflineQueue, type QueuedChange, type Storage } from "./offline-queue.ts";
+import { createOfflineQueue, QUEUE_KEY, type QueuedChange, type Storage } from "./offline-queue.ts";
 
 const memory = (): Storage => {
   const map = new Map<string, string>();
@@ -12,7 +12,12 @@ const memory = (): Storage => {
 const offline = () => Promise.reject(new TypeError("Failed to fetch"));
 /** An error the server answered with, as the oRPC client throws it. */
 const answered = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
-const me = () => "teacher-1";
+/** A queue with teacher-1 signed in. */
+const owned = (options: Parameters<typeof createOfflineQueue>[0]) => {
+  const queue = createOfflineQueue(options);
+  queue.setOwner("teacher-1");
+  return queue;
+};
 
 describe("offline queue", () => {
   it("keeps a change made offline, even across a refresh, and sends it once the connection returns", async () => {
@@ -20,9 +25,8 @@ describe("offline queue", () => {
     const sent: QueuedChange[] = [];
     let online = false;
     const make = () =>
-      createOfflineQueue({
+      owned({
         storage,
-        personId: me,
         send: (item) => (online ? Promise.resolve(void sent.push(item)) : offline()),
       });
     const queue = make();
@@ -40,9 +44,8 @@ describe("offline queue", () => {
   it("resends with the same idempotency key, so the server saves it once", async () => {
     const keys: string[] = [];
     let fail = true;
-    const queue = createOfflineQueue({
+    const queue = owned({
       storage: memory(),
-      personId: me,
       send: (item) => {
         keys.push(item.key);
         return fail ? offline() : Promise.resolve("saved");
@@ -57,9 +60,8 @@ describe("offline queue", () => {
   });
 
   it("answers at once when online and passes on errors the server sent", async () => {
-    const queue = createOfflineQueue({
+    const queue = owned({
       storage: memory(),
-      personId: me,
       send: (item) =>
         item.input === "bad" ? Promise.reject(answered(403)) : Promise.resolve("ok"),
     });
@@ -69,7 +71,7 @@ describe("offline queue", () => {
   });
 
   it("tells listeners when unsent changes come and go, and clear wipes them", async () => {
-    const queue = createOfflineQueue({ storage: memory(), send: offline, personId: me });
+    const queue = owned({ storage: memory(), send: offline });
     const seen: number[] = [];
     queue.subscribe(() => seen.push(queue.pending().length));
     await queue.call("p", 1);
@@ -82,9 +84,8 @@ describe("offline queue", () => {
     async (status) => {
       let failing = true;
       const sent: unknown[] = [];
-      const queue = createOfflineQueue({
+      const queue = owned({
         storage: memory(),
-        personId: me,
         send: (item) =>
           failing ? Promise.reject(answered(status)) : Promise.resolve(void sent.push(item.input)),
       });
@@ -100,9 +101,8 @@ describe("offline queue", () => {
   it("also sends a change made while a flush is running", async () => {
     const sent: unknown[] = [];
     let online = false;
-    const queue = createOfflineQueue({
+    const queue = owned({
       storage: memory(),
-      personId: me,
       send: async (item) => {
         if (!online) throw new TypeError("Failed to fetch");
         sent.push(item.input);
@@ -119,25 +119,60 @@ describe("offline queue", () => {
 
   it("never sends one person's changes as another's on a shared device", async () => {
     const storage = memory();
-    let who = "teacher-a";
     const sent: string[] = [];
     let online = false;
     const queue = createOfflineQueue({
       storage,
-      personId: () => who,
       send: async (item) => {
         if (!online) throw new TypeError("Failed to fetch");
         sent.push(`${item.personId}:${String(item.input)}`);
       },
     });
+    queue.setOwner("teacher-a");
     await queue.call("p", "a's register");
-    who = "teacher-b";
+    queue.setOwner("teacher-b");
+    await queue.call("p", "b's register");
+    queue.clear(); // b signs out: a's change stays.
     online = true;
     await queue.flush();
     expect(sent).toEqual([]);
     expect(queue.pending()).toEqual([]);
-    who = "teacher-a";
+    queue.setOwner("teacher-a");
     await queue.flush();
     expect(sent).toEqual(["teacher-a:a's register"]);
+  });
+
+  it("sends nothing until the owner is known, then sends changes that carry no person as theirs", async () => {
+    const storage = memory();
+    // Queued before changes carried a person.
+    storage.setItem(QUEUE_KEY, JSON.stringify([{ key: "k1", path: "p", input: "old" }]));
+    const sent: string[] = [];
+    const queue = createOfflineQueue({
+      storage,
+      send: async (item) => void sent.push(`${item.personId}:${String(item.input)}`),
+    });
+    expect(await queue.call("p", "early")).toBeUndefined();
+    await queue.flush();
+    expect(sent).toEqual([]);
+    queue.setOwner("teacher-1");
+    await queue.flush();
+    expect(sent).toEqual(["teacher-1:old", "teacher-1:early"]);
+  });
+
+  it("keeps a change the server refuses on resend visible, with the server's reason", async () => {
+    let online = false;
+    const queue = owned({
+      storage: memory(),
+      send: () => (online ? Promise.reject(answered(403)) : offline()),
+    });
+    await queue.call("attendance.take", "register");
+    online = true;
+    await queue.flush();
+    expect(queue.pending()).toEqual([]);
+    expect(queue.refused().map((r) => [r.change.input, r.message])).toEqual([
+      ["register", "HTTP 403"],
+    ]);
+    queue.dismissRefused();
+    expect(queue.refused()).toEqual([]);
   });
 });
