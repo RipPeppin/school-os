@@ -3,6 +3,8 @@ updates:
   # pnpm uses the npm ecosystem; one root lockfile covers the whole workspace.
   - package-ecosystem: npm
     directory: /
+    # Throwaway prototypes keep their own manifests; updates there only open broken PRs.
+    exclude-paths: ["prototypes/**"]
     schedule:
       interval: monthly
     cooldown:

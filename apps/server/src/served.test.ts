@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { contract } from "@school-os/contract";
 import { describe, expect, it } from "vitest";
+import { served } from "../../web/src/lib/served.ts";
 import { router } from "./app.ts";
 
 const procedures = (node: object, path: string[] = []): string[] =>
@@ -18,10 +19,10 @@ const procedures = (node: object, path: string[] = []): string[] =>
 
 describe("screens hidden in production", () => {
   it("are exactly the namespaces the server doesn't serve yet", async () => {
-    const served = new Set(procedures(router));
+    const onServer = new Set(procedures(router));
     const missing = new Set(
       procedures(contract)
-        .filter((p) => !served.has(p))
+        .filter((p) => !onServer.has(p))
         .map((p) => p.split(".")[0]),
     );
     const menu = await readFile(new URL("../../web/src/menu.ts", import.meta.url), "utf8");
@@ -32,4 +33,10 @@ describe("screens hidden in production", () => {
       (a ?? "").localeCompare(b ?? "");
     expect(hidden.toSorted(byName)).toEqual([...missing].toSorted(byName));
   });
+});
+
+// The web app sends only its `served` procedures to the server; one the router has but `served`
+// lacks never leaves fake data in development, and one `served` names that the router lacks fails.
+it("the web app's served list is exactly the server router", () => {
+  expect(served.toSorted()).toEqual(procedures(router).toSorted());
 });
