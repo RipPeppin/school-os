@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@school-os/ui/component
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { addDays, relativeDay, shortDate, time } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
-import { useMe, useSend, useUpdateThread } from "../hooks.ts";
+import { useMe, usePendingReplies, useSend, useUpdateThread } from "../hooks.ts";
 import { usePersonName } from "./parts.tsx";
 
 /**
@@ -42,6 +42,7 @@ export function Conversation({
   const update = useUpdateThread();
   const { mutate } = update;
   const send = useSend();
+  const waiting = usePendingReplies(thread.id);
   const scroller = useRef<HTMLOListElement>(null);
   const back = () => void navigate({ to: "/inbox" });
   const others = thread.participants.filter((p) => p.id !== meId);
@@ -58,7 +59,7 @@ export function Conversation({
   }, [thread.unread, thread.id, mutate, overseen]);
 
   // The newest message sits just above the reply box, on opening and after each send.
-  const count = thread.messages.length;
+  const count = thread.messages.length + waiting.length;
   useEffect(() => {
     const el = scroller.current;
     if (el && count) el.scrollTop = el.scrollHeight;
@@ -167,6 +168,18 @@ export function Conversation({
             </li>
           );
         })}
+        {waiting.map((reply, i) => (
+          <li key={i} className="mt-2 flex flex-col items-end gap-0.5">
+            <p
+              dir="auto"
+              className="max-w-[85%] rounded-2xl bg-primary/70 px-4 py-2 whitespace-pre-wrap text-primary-foreground"
+            >
+              <span className="sr-only">{t("messages.you")}: </span>
+              {reply}
+            </p>
+            <span className="px-1 text-xs text-muted-foreground">{t("messages.waiting")}</span>
+          </li>
+        ))}
       </ol>
 
       {overseen ? (

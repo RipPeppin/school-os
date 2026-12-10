@@ -5,12 +5,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { ApiProvider } from "@school-os/contract/react";
-import { retryQuery } from "@school-os/contract";
 import { Toaster, toast } from "@school-os/ui/components/toast";
 import { RootErrorBoundary } from "./components/app-error.tsx";
 import { storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
+import { retryQuery } from "@school-os/contract";
 import { createServerClient } from "./lib/api-client.ts";
-import { startOfflineQueue } from "./lib/device.ts";
+import { pendingChanges, sessionEnded, startOfflineQueue } from "./lib/device.ts";
+import { browserStorage } from "./lib/offline-queue.ts";
 import { served } from "./lib/served.ts";
 import i18n from "./lib/i18n.ts";
 import { screenUnavailable } from "./menu.ts";
@@ -30,6 +31,12 @@ const englishOnly = new URLSearchParams(location.search).get("languages") === "e
 // (live) never loads fake data, so the parameter does nothing there.
 const viewAs = fakeData && viewerFromUrl(location.search);
 if (viewAs) storeViewerId(viewAs);
+const queryClient = new QueryClient({
+  defaultOptions: {
+    // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
+    queries: { staleTime: 30_000, retry: retryQuery },
+  },
+});
 const fake = fakeData?.createFakeClient({ getViewerId: storedViewerId, englishOnly });
 const server = useServer
   ? createServerClient({
@@ -37,7 +44,10 @@ const server = useServer
       served,
       fallback: fake,
       getViewerId: fakeData && (() => storedViewerId() ?? fakeData.DEMO.teacher),
-      storage: localStorage,
+      storage: browserStorage,
+      onSignedOut: () => sessionEnded(queryClient),
+      // Screens then show what the server saved before the change leaves the queue.
+      onSent: () => queryClient.invalidateQueries(),
     })
   : undefined;
 if (server) startOfflineQueue(server.queue);
@@ -59,12 +69,6 @@ const files = useServer
       url: (key: string) => `/files/${encodeURIComponent(key)}`,
     }
   : undefined;
-const queryClient = new QueryClient({
-  defaultOptions: {
-    // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
-    queries: { staleTime: 30_000, retry: retryQuery },
-  },
-});
 
 // A deploy replaced the files this tab was built against: offer a reload, once.
 let reloadOffered = false;
@@ -86,7 +90,12 @@ createRoot(root).render(
   <StrictMode>
     <I18nextProvider i18n={i18n}>
       <RootErrorBoundary>
-        <ApiProvider client={client} files={files} available={screenAvailable}>
+        <ApiProvider
+          client={client}
+          files={files}
+          available={screenAvailable}
+          pending={pendingChanges}
+        >
           <QueryClientProvider client={queryClient}>
             <Toaster>
               <RouterProvider router={router} />

@@ -3,11 +3,22 @@
 import { createORPCClient, DynamicLink, ORPCError, type ClientLink } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Contract } from "@school-os/contract";
-import { createOfflineQueue, type OfflineQueue, type Storage } from "./offline-queue.ts";
+import {
+  createOfflineQueue,
+  type OfflineQueue,
+  type QueuedChange,
+  type Storage,
+} from "./offline-queue.ts";
 
 /** True when the server turned a call away because nobody is signed in. */
 export const isSignedOut = (error: unknown) =>
   error instanceof ORPCError && error.code === "UNAUTHORIZED";
+
+/**
+ * How long a call may wait for the server. A blackholed connection then fails like an offline one,
+ * so the queue's flush ends and the next one can run once the connection returns.
+ */
+export const CALL_TIMEOUT_MS = 20_000;
 
 /** Every procedure's dotted path, such as "core.roster", so a typo in `served` fails `tsc`. */
 export type ProcedurePath<T = Contract, P extends string = ""> = {
@@ -38,11 +49,20 @@ export function createServerClient(options: {
   getViewerId?: (() => string) | undefined;
   /** Where unsent changes wait (localStorage in the browser). */
   storage: Storage;
+  /** The server answered 401 to any call: the session ended or was revoked. */
+  onSignedOut?: (() => void) | undefined;
+  /** A queued change was saved: refresh what screens show. */
+  onSent?: ((change: QueuedChange) => Promise<unknown>) | undefined;
+  /** Defaults to CALL_TIMEOUT_MS. */
+  timeoutMs?: number | undefined;
 }): { client: ApiClient; queue: OfflineQueue } {
+  const timeout = () => AbortSignal.timeout(options.timeoutMs ?? CALL_TIMEOUT_MS);
   const served = new Set<string>(options.served);
   const queueable = new Set<string>(QUEUEABLE);
   const rpc = new RPCLink<{ idempotencyKey?: string }>({
     url: options.url,
+    fetch: (request, init) =>
+      globalThis.fetch(request, { ...init, signal: AbortSignal.any([request.signal, timeout()]) }),
     headers: ({ context }) =>
       context.idempotencyKey ? { "idempotency-key": context.idempotencyKey } : {},
   });
@@ -54,6 +74,7 @@ export function createServerClient(options: {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ personId }),
+      signal: timeout(),
     });
     if (!res.ok) throw new Error(`Couldn't sign in as ${personId} (${res.status}).`);
   };
@@ -72,10 +93,16 @@ export function createServerClient(options: {
     }
     // A failed sign-in fails the call instead of sending it as whoever was signed in before.
     await signedInAs;
-    return rpc.call(path, input, callOptions);
+    try {
+      return await rpc.call(path, input, callOptions);
+    } catch (error) {
+      if (isSignedOut(error)) options.onSignedOut?.();
+      throw error;
+    }
   };
   const queue = createOfflineQueue({
     storage: options.storage,
+    onSent: options.onSent,
     send: ({ key, path, input }) =>
       signedInCall(path.split("."), input, { context: { idempotencyKey: key } }),
   });

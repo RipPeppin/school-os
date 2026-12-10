@@ -1,6 +1,7 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useApi } from "@school-os/contract/react";
+import { useApi, usePendingChanges } from "@school-os/contract/react";
+import { z } from "zod";
 
 /** Who is signed in. The shell has loaded it before any screen renders. */
 export function useMe() {
@@ -42,7 +43,22 @@ export function useStart() {
 
 export function useSend() {
   const api = useApi();
-  return useMutation(api.messaging.send.mutationOptions({ onSuccess: useRefresh() }));
+  const refresh = useRefresh();
+  return useMutation(
+    api.messaging.send.mutationOptions({
+      // Undefined: queued offline (ADR 0003). usePendingReplies shows it until the server has it.
+      onSuccess: (thread) => (thread ? refresh() : undefined),
+    }),
+  );
+}
+
+const PendingReply = z.object({ threadId: z.string(), body: z.string() });
+/** Replies to a thread saved on this device and not sent yet, oldest first. */
+export function usePendingReplies(threadId: string): string[] {
+  return usePendingChanges("messaging.send").flatMap((input) => {
+    const reply = PendingReply.safeParse(input);
+    return reply.success && reply.data.threadId === threadId ? [reply.data.body] : [];
+  });
 }
 
 /** Principal and Office open a thread they are not in; the server records the reason. */

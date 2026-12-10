@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronsUpDownIcon, LogOutIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { toast } from "@school-os/ui/components/toast";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import {
   DropdownMenu,
@@ -65,7 +66,20 @@ export function AccountMenu({ person }: { person: Person }) {
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem onClick={() => void signOut(queryClient)}>
+        <DropdownMenuItem
+          onClick={() =>
+            void signOut(queryClient).then(
+              (done) =>
+                done ||
+                toast.add({
+                  title: t("account.signOutFailedTitle"),
+                  description: t("account.signOutFailed"),
+                  type: "error",
+                  duration: Infinity,
+                }),
+            )
+          }
+        >
           <LogOutIcon aria-hidden />
           {t("account.signOut")}
         </DropdownMenuItem>

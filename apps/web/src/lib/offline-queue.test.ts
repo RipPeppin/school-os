@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createOfflineQueue, QUEUE_KEY, type QueuedChange, type Storage } from "./offline-queue.ts";
+import {
+  createOfflineQueue,
+  type Lock,
+  QUEUE_KEY,
+  type QueuedChange,
+  REFUSED_KEY,
+  type Storage,
+} from "./offline-queue.ts";
 
 const memory = (): Storage => {
   const map = new Map<string, string>();
@@ -79,7 +86,7 @@ describe("offline queue", () => {
     expect(seen).toEqual([1, 0]);
   });
 
-  it.each([401, 409, 429, 502, 503])(
+  it.each([409, 429, 502, 503])(
     "keeps a change when the server answers %i, and sends it later",
     async (status) => {
       let failing = true;
@@ -142,36 +149,161 @@ describe("offline queue", () => {
     expect(sent).toEqual(["teacher-a:a's register"]);
   });
 
-  it("sends nothing until the owner is known, then sends changes that carry no person as theirs", async () => {
+  it("drops changes queued without a person, and sends a change made before anyone is known at once", async () => {
     const storage = memory();
-    // Queued before changes carried a person.
+    // Queued before changes carried a person: nobody may take them over.
     storage.setItem(QUEUE_KEY, JSON.stringify([{ key: "k1", path: "p", input: "old" }]));
-    const sent: string[] = [];
+    const sent: unknown[] = [];
     const queue = createOfflineQueue({
       storage,
-      send: async (item) => void sent.push(`${item.personId}:${String(item.input)}`),
+      send: async (item) => void sent.push(item.input),
     });
-    expect(await queue.call("p", "early")).toBeUndefined();
-    await queue.flush();
-    expect(sent).toEqual([]);
+    await queue.call("p", "early");
     queue.setOwner("teacher-1");
     await queue.flush();
-    expect(sent).toEqual(["teacher-1:old", "teacher-1:early"]);
+    expect(sent).toEqual(["early"]);
   });
 
-  it("keeps a change the server refuses on resend visible, with why", async () => {
-    let online = false;
+  it("treats 401 as signed out, not offline: the call fails and the change waits for that person", async () => {
+    let signedIn = false;
+    const sent: unknown[] = [];
     const queue = owned({
       storage: memory(),
-      send: () => (online ? Promise.reject(answered(403)) : offline()),
+      send: (item) =>
+        signedIn ? Promise.resolve(void sent.push(item.input)) : Promise.reject(answered(401)),
     });
-    await queue.call("attendance.take", "register");
-    online = true;
+    await expect(queue.call("attendance.take", "register")).rejects.toThrow("HTTP 401");
+    await queue.flush(); // Still signed out: kept, not refused.
+    expect(queue.pending()).toHaveLength(1);
+    expect(queue.refused()).toEqual([]);
+    signedIn = true;
+    await queue.flush();
+    expect(sent).toEqual(["register"]);
+  });
+
+  it("keeps a change the server refuses on resend, across a reload, until dismissed or retried", async () => {
+    const storage = memory();
+    let answer: () => Promise<unknown> = offline;
+    const make = () => owned({ storage, send: () => answer() });
+    const queue = make();
+    await queue.call("attendance.take", "a");
+    await queue.call("messaging.send", "b");
+    answer = () => Promise.reject(answered(403));
     await queue.flush();
     expect(queue.pending()).toEqual([]);
+    const reloaded = make();
     // Not an oRPC error, so no code to read; errors.test.ts in the contract covers the kinds.
-    expect(queue.refused().map((r) => [r.change.input, r.kind])).toEqual([["register", "unknown"]]);
-    queue.dismissRefused();
+    expect(reloaded.refused().map((r) => [r.change.input, r.kind])).toEqual([
+      ["a", "unknown"],
+      ["b", "unknown"],
+    ]);
+    const [first, second] = reloaded.refused();
+    reloaded.dismissRefused(first?.change.key ?? "");
+    answer = () => Promise.resolve("saved");
+    reloaded.retryRefused(second?.change.key ?? "");
+    await reloaded.flush();
+    expect(reloaded.refused()).toEqual([]);
+    expect(reloaded.pending()).toEqual([]);
+  });
+
+  it("starts with an empty queue when storage holds garbage", () => {
+    const storage = memory();
+    storage.setItem(QUEUE_KEY, "{not json");
+    storage.setItem(REFUSED_KEY, JSON.stringify({ not: "a list" }));
+    const queue = owned({ storage, send: offline });
+    expect(queue.pending()).toEqual([]);
     expect(queue.refused()).toEqual([]);
+  });
+
+  it("keeps changes in memory when storage is blocked or full", async () => {
+    const blocked: Storage = {
+      getItem: () => {
+        throw new DOMException("blocked", "SecurityError");
+      },
+      setItem: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+      removeItem: () => {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    };
+    const queue = owned({ storage: blocked, send: offline });
+    expect(await queue.call("p", 1)).toBeUndefined();
+    expect(queue.pending().map((c) => c.input)).toEqual([1]);
+  });
+
+  it("keeps every change when two tabs queue at once, and only one tab sends them", async () => {
+    const storage = memory();
+    const sent: unknown[] = [];
+    let online = false;
+    // One tab sends at a time, as navigator.locks does across tabs.
+    let turn = Promise.resolve();
+    const lock: Lock = (run) => (turn = turn.then(run, run));
+    const tab = () =>
+      owned({
+        storage,
+        lock,
+        send: async (item) => {
+          if (!online) throw new TypeError("Failed to fetch");
+          await Promise.resolve();
+          sent.push(item.input);
+        },
+      });
+    const a = tab();
+    const b = tab();
+    await a.call("attendance.take", "a1");
+    await b.call("gradebook.setResult", "b1");
+    await a.call("attendance.take", "a2");
+    expect(a.pending().map((c) => c.input)).toEqual(["a1", "b1", "a2"]);
+    expect(b.pending().map((c) => c.input)).toEqual(["a1", "b1", "a2"]);
+    online = true;
+    await Promise.all([a.flush(), b.flush()]);
+    expect(sent).toEqual(["a1", "b1", "a2"]);
+    expect(b.pending()).toEqual([]);
+  });
+
+  it("tells a tab when another tab changes the queue", async () => {
+    const storage = memory();
+    const a = owned({ storage, send: offline });
+    const b = owned({ storage, send: offline });
+    const seen: number[] = [];
+    b.subscribe(() => seen.push(b.pending().length));
+    await a.call("p", 1);
+    b.storageChanged(QUEUE_KEY); // The browser's storage event.
+    b.storageChanged("something-else");
+    expect(seen).toEqual([1]);
+  });
+
+  it("ends a flush when a request times out, and the next flush sends the change", async () => {
+    let stalled = true;
+    const sent: unknown[] = [];
+    const queue = owned({
+      storage: memory(),
+      send: (item) =>
+        stalled
+          ? Promise.reject(new DOMException("The operation timed out.", "TimeoutError"))
+          : Promise.resolve(void sent.push(item.input)),
+    });
+    expect(await queue.call("p", "x")).toBeUndefined();
+    await queue.flush();
+    expect(queue.pending()).toHaveLength(1);
+    stalled = false;
+    await queue.flush();
+    expect(sent).toEqual(["x"]);
+  });
+
+  it("refreshes screens after a queued change is saved, before it leaves the queue", async () => {
+    let online = false;
+    const order: string[] = [];
+    const queue = owned({
+      storage: memory(),
+      send: () => (online ? Promise.resolve() : offline()),
+      onSent: async () => void order.push(`refresh with ${queue.pending().length} pending`),
+    });
+    await queue.call("p", 1);
+    online = true;
+    await queue.flush();
+    expect(order).toEqual(["refresh with 1 pending"]);
+    expect(queue.pending()).toEqual([]);
   });
 });
