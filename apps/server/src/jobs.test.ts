@@ -110,31 +110,32 @@ describePostgres("background jobs on PostgreSQL", () => {
     const { PgBoss } = await import("pg-boss");
     const url = process.env["CONTROL_DATABASE_URL"]!;
     const errors = vi.spyOn(log, "error").mockReturnValue(true);
+    // Its own queue each run: the database is shared, so a fixed name finds earlier runs' dead jobs.
+    const queue = `test.doomed.${crypto.randomUUID()}`;
     const jobs = await startJobs(url, {
-      "test.doomed": async ({ tag }: { tag: string }) => {
+      [queue]: async ({ tag }: { tag: string }) => {
         throw new Error(`550 rejected ${tag}`);
       },
     });
     const boss = new PgBoss(url);
     await boss.start();
     try {
-      const id = await jobs.send("test.doomed", { tag: "mum@example.test" });
-      const dead = async () => (await boss.fetch("test.doomed.dead")) ?? [];
+      const id = await jobs.send(queue, { tag: "mum@example.test" });
+      const dead = async () => (await boss.fetch(`${queue}.dead`)) ?? [];
       await expect
         .poll(async () => (await dead()).length, { timeout: 25_000, interval: 500 })
         .toBe(1);
-      const failed = await boss.getJobById("test.doomed", id!);
+      const failed = await boss.getJobById(queue, id!);
       expect(failed?.state).toBe("failed");
       expect(JSON.stringify(failed?.output)).not.toContain("example.test");
-      expect(errors).toHaveBeenCalledWith(
-        "job failed",
-        expect.objectContaining({ queue: "test.doomed" }),
-      );
+      expect(errors).toHaveBeenCalledWith("job failed", expect.objectContaining({ queue }));
       expect(JSON.stringify(errors.mock.calls)).not.toContain("example.test");
     } finally {
       errors.mockRestore();
-      await boss.stop();
       await jobs.stop();
+      await boss.deleteQueue(queue);
+      await boss.deleteQueue(`${queue}.dead`);
+      await boss.stop();
     }
   }, 30_000);
 });

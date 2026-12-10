@@ -700,7 +700,8 @@ describePostgres("admin command line on PostgreSQL", () => {
     await index.controlDb
       .delete(index.controlSchema.school)
       .where(sql`${index.controlSchema.school.id} = ${c}`);
-  });
+    // Creates and migrates two school databases, which takes longer than 5 seconds on a busy CI runner.
+  }, 60_000);
 
   it("restores as the database owner, without a superuser", async () => {
     const role = `cli_owner_${run}`;
