@@ -133,6 +133,7 @@ export function gradebookHandlers(h: Helpers) {
       db.gradingRules[section.id] = { latePercentPerDay, missingPercent };
       for (const c of categories) c.dropLowest = dropLowest[c.id] ?? c.dropLowest;
       const after = settingsOf();
+      if (JSON.stringify(before) === JSON.stringify(after)) return after;
       db.auditLog.push({
         id: `audit-${db.auditLog.length + 1}`,
         schoolId: db.school.id,
@@ -232,13 +233,14 @@ export function gradebookHandlers(h: Helpers) {
           );
           return p === null ? [] : [{ date, percent: p }];
         });
-        // The line ends at the grade the student sees, so it never reveals an override.
+        // An override is the whole line, ending today, so the line never jumps to it (issue 203).
         const final = finalGradeOf(section.id, input.studentId);
-        if (final) {
-          if (points.at(-1)?.date === db.today) points.pop();
-          points.push({ date: db.today, percent: final.percent });
-        }
-        return { sectionId: section.id, points };
+        if (!final) return { sectionId: section.id, points };
+        const days = [...new Set([...points.map((p) => p.date), db.today])].sort();
+        return {
+          sectionId: section.id,
+          points: days.map((date) => ({ date, percent: final.percent })),
+        };
       });
     }),
     glance: os.gradebook.glance.handler(({ context, input }) => {

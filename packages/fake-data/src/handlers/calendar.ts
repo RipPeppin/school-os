@@ -7,6 +7,7 @@ import {
   type FeedSettings,
   hasRole,
   isPrincipal,
+  isScheduled,
   PersonId,
   type SectionId,
   toICalendar,
@@ -40,7 +41,13 @@ export function calendarHandlers(h: Helpers) {
       const day = dueAtFor(li, own, dueDates()).slice(0, 10);
       return { ...e, startsAt: day + e.startsAt.slice(10), endsAt: day + e.endsAt.slice(10) };
     };
+    // Work scheduled for a later day stays off students' and parents' calendars (issue 198).
+    const scheduled = new Set(
+      db.lineItems.filter((li) => isScheduled(li, db.today)).map(workEventId),
+    );
+    const seesScheduled = isStaff(person) && !studentId;
     return db.events
+      .filter((e) => seesScheduled || !scheduled.has(e.id))
       .map(moved)
       .filter((e) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
       .filter((e) =>

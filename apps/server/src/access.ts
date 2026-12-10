@@ -246,9 +246,6 @@ export async function gradeStudents(db: SchoolDb, gradeLevel?: number) {
 export const ownStudentId = (viewing: PersonRow) =>
   hasRole(viewing, "student") ? viewing.id : undefined;
 
-/** People on the staff permissions screen: everyone with the admin role. */
-export const isAdminStaff = (p: PersonRow) => hasRole(p, "admin");
-
 export async function reachOf(v: Viewing, studentId?: PersonId) {
   const { db, viewer: person, today } = v;
   if (studentId) await can.seeStudent(v, studentId);

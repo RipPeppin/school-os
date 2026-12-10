@@ -51,6 +51,7 @@ export function quizzesHandlers(h: Helpers) {
       startedAt: string;
       submittedAt: string;
       log: QuizLogEntry[];
+      logDropped: number;
       /** The questions it was taken with, so the teacher marks essays against them. */
       questions: QuizQuestion[];
     }[]
@@ -125,6 +126,7 @@ export function quizzesHandlers(h: Helpers) {
     startedAt: a.startedAt,
     submittedAt: a.submittedAt,
     log: staff ? a.log : null,
+    logDropped: staff ? a.logDropped : 0,
   });
   /** A quiz assignment, or NOT_FOUND for any other work. */
   const quizWork = (assignmentId: string) => {
@@ -220,6 +222,7 @@ export function quizzesHandlers(h: Helpers) {
         startedAt: open.startedAt,
         submittedAt,
         log: input.log,
+        logDropped: input.logDropped,
         questions: open.quiz.questions,
       };
       openAttempts.delete(key);

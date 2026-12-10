@@ -2,7 +2,8 @@ import { ORPCError } from "@orpc/client";
 import { describe, expect, it } from "vitest";
 import type { SectionId } from "@school-os/contract";
 
-import { createFakeClient, DEMO } from "./index.ts";
+import { createRouterClient } from "@orpc/server";
+import { createFakeClient, createFakeRouter, DEMO, generateDataset } from "./index.ts";
 
 const code = (p: Promise<unknown>) =>
   p.then(
@@ -333,6 +334,25 @@ describe("scheduled work (issue 198)", () => {
     expect(todo.map((t) => t.lineItem.id)).toContain(id);
   });
 
+  it("keeps it off students' and parents' calendars until its date", async () => {
+    const { student, section, s, teacher } = await setUp();
+    const book = await teacher.gradebook.section({ sectionId: section.id });
+    const work = book.lineItems.find((li) => li.kind !== "test" && li.dueAt >= "2026-12-11")!;
+    await teacher.assignments.save({
+      ...draft(section.id, work.categoryId, "2026-12-10T00:00:00"),
+      id: work.id,
+      title: work.title,
+      kind: work.kind,
+      dueAt: work.dueAt,
+    });
+    const range = { from: "2026-11-01", to: "2027-01-31" };
+    const shown = async (viewerId: string) =>
+      (await s.as(viewerId).calendar.events(range)).some((e) => e.id === `due-${work.id}`);
+    expect(await shown(student)).toBe(false);
+    expect(await shown(DEMO.parent)).toBe(false);
+    expect(await shown(DEMO.teacher)).toBe(true);
+  });
+
   it("keeps a past date when an assignment students already see is edited", async () => {
     const { section, created, teacher } = await setUp();
     const before = created.lineItem.assignedAt;
@@ -371,6 +391,21 @@ describe("copying work to another class (issue 198)", () => {
     expect(categories.map((c) => c.id)).toContain(copy.lineItem.categoryId);
     const { entries } = await teacher.assignments.queue({ assignmentId: copy.lineItem.id });
     expect(entries.every((e) => e.dueAt === "2099-01-10T23:59:00")).toBe(true);
+  });
+
+  it("refuses work from a class the teacher only reads, as office staff", async () => {
+    const db = generateDataset();
+    const teacher = db.people.find((p) => p.id === DEMO.teacher)!;
+    // A teacher who also works in the office reads every class (isOffice).
+    teacher.roles = [...teacher.roles, "admin"];
+    teacher.permissions = [...teacher.permissions, "office"];
+    const as = createRouterClient(createFakeRouter(db), { context: { viewerId: DEMO.teacher } });
+    const notMine = db.sections.find((x) => !x.teacherIds.includes(DEMO.teacher))!;
+    const mine = db.sections.find((x) => x.teacherIds.includes(DEMO.teacher))!;
+    const theirs = db.lineItems.find((li) => li.sectionId === notMine.id)!;
+    expect(await code(as.assignments.copy({ assignmentId: theirs.id, sectionId: mine.id }))).toBe(
+      "FORBIDDEN",
+    );
   });
 
   it("refuses a class the teacher doesn't teach", async () => {

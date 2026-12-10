@@ -10,6 +10,7 @@ import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
+import { firstName } from "@school-os/ui/lib/format";
 import { parseLocal } from "../dates.ts";
 import { useConferenceChange, useConferenceSlots, useMe } from "../hooks.ts";
 
@@ -120,7 +121,7 @@ function FamilySection({ students, slots }: { students: Person[]; slots: Confere
             <li key={`${child.id}-${teacherName}`} className="rounded-xl border bg-card p-4">
               <h3 className="font-medium">
                 {t("conferences.family.about", {
-                  child: child.givenName,
+                  child: firstName(child),
                   teacher: teacherName,
                 })}
               </h3>

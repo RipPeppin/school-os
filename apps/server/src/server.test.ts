@@ -188,7 +188,9 @@ describePostgres("server on PostgreSQL", () => {
       expect(book.overrides).toEqual({ [DEMO.student612]: 91 });
       expect(book.averages[DEMO.student612]).toBe(grade!.percent);
       const trend = await student.gradebook.trend({ studentId: DEMO.student612 });
-      expect(trend.find((s) => s.sectionId === sectionId)?.points.at(-1)?.percent).toBe(91);
+      const points = trend.find((s) => s.sectionId === sectionId)?.points ?? [];
+      expect(points.length).toBeGreaterThan(1);
+      expect(points.every((p) => p.percent === 91)).toBe(true);
     } finally {
       // Later tests compare the seeded school with the fake one, so the override goes again.
       await grader.gradebook.setFinalGrade({ ...input, percent: null });
@@ -438,6 +440,21 @@ describePostgres("server on PostgreSQL", () => {
         attachments: [],
       });
       expect(again.result.status).toBe("late");
+
+      // Each change feeds the late penalty, so it is audited (issue 152).
+      const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+      const audit = await import("./audit.ts");
+      const db = schoolDb(seedUrl);
+      const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
+      const logged = (await audit.read(db, principal!, ["dueDate.changed"])).filter(
+        (e) => e.action === "dueDate.changed" && e.assignmentId === assignmentId,
+      );
+      expect(logged).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ subjectId: student, before: null, after: own }),
+          expect.objectContaining({ subjectId: student, before: own, after: null }),
+        ]),
+      );
     });
 
     it("hides scheduled work from families until its day, and copies work to another class (issue 198)", async () => {

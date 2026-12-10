@@ -122,6 +122,8 @@ export const quizzes = {
   next: "Next question",
   attemptLog:
     "Started {{start}}, handed in {{end}}. Left the tab: {{tab}}. Left full screen: {{full}}.",
+  attemptLogDropped_one: "{{count}} more time is not listed.",
+  attemptLogDropped_other: "{{count}} more times are not listed.",
   accommodations: "Extra time and accommodations",
   accommodationsHelp:
     "For single students, for example from a 504 plan or an IEP. Only the class's staff see this list. A student sees only their own time, attempts and due date.",
@@ -140,7 +142,7 @@ export const quizzes = {
   statsStudents_one: "{{count}} student handed in. Each student's latest attempt counts.",
   statsStudents_other: "{{count}} students handed in. Each student's latest attempt counts.",
   statsRight: "{{right}} of {{of}} got it right",
-  statsWrong_one: "Wrong answer given most: “{{answer}}” ({{count}} student)",
-  statsWrong_other: "Wrong answer given most: “{{answer}}” ({{count}} students)",
+  statsWrong_one: "Wrong answer given most: “<answer />” ({{count}} student)",
+  statsWrong_other: "Wrong answer given most: “<answer />” ({{count}} students)",
   statsEssay: "{{marked}} marked, {{unmarked}} not marked yet",
 };

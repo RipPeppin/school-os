@@ -30,6 +30,12 @@ describe("final grade override", () => {
       expect(grade.letter).toBe("A");
       expect(JSON.stringify(grade)).not.toMatch(/overrid/i);
     }
+    // The whole trend line shows the override, so it never jumps to it on one day.
+    const trend = await as(DEMO.student612).gradebook.trend({ studentId: DEMO.student612 });
+    const points = trend.find((s) => s.sectionId === sectionId)!.points;
+    expect(points.length).toBeGreaterThan(1);
+    expect(points.every((p) => p.percent === 91)).toBe(true);
+
     const book = await grader.gradebook.section({ sectionId });
     expect(book.overrides[DEMO.student612]).toBe(91);
     expect(book.averages[DEMO.student612]).toBe(section!.percent);

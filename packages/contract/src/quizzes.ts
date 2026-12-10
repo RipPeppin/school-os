@@ -181,6 +181,15 @@ export const QuizLogEntry = z.object({
   at: z.iso.datetime(),
 });
 
+/** The most leave-tab entries one hand-in carries. */
+export const QUIZ_LOG_LIMIT = 200;
+
+/** Keeps the first entries a hand-in may carry and counts the rest, so a long log never blocks it (issue 99). */
+export const capLog = (log: readonly QuizLogEntry[]) => ({
+  log: log.slice(0, QUIZ_LOG_LIMIT),
+  logDropped: Math.max(0, log.length - QUIZ_LOG_LIMIT),
+});
+
 /** An attempt the student has started and not handed in, as they see it. */
 export const OpenQuizAttempt = z.object({
   /** In the order this attempt shows them; answers come back in this order. */
@@ -202,30 +211,48 @@ export const QuizAttempt = z.object({
   submittedAt: z.string(),
   /** When the student left the tab or full screen. Null except for the class's staff. */
   log: z.array(QuizLogEntry).nullable(),
+  /** Entries left out of `log` past `QUIZ_LOG_LIMIT`; 0 except for the class's staff. */
+  logDropped: z.number().int().min(0),
 });
 
 const normal = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase();
 
 /** Marks one auto-marked answer. A missing or mismatched answer is wrong; so is an essay. */
 export function isRight(question: QuizQuestion, answer: QuizAnswer | undefined): boolean {
-  if (!answer || answer.kind !== question.kind) return false;
-  if (question.kind === "matching" && answer.kind === "matching")
-    return question.pairs.every((_, i) => answer.picked[i] === i);
-  if (question.kind === "blank" && answer.kind === "blank")
-    return question.blanks.every((answers, i) =>
-      answers.some((a) => normal(a) === normal(answer.texts[i] ?? "")),
-    );
-  if (question.kind === "choice" && answer.kind === "choice") {
-    const picked = new Set(answer.picked);
-    return picked.size === question.correct.length && question.correct.every((i) => picked.has(i));
+  switch (question.kind) {
+    case "matching":
+      return answer?.kind === "matching" && question.pairs.every((_, i) => answer.picked[i] === i);
+    case "blank":
+      return (
+        answer?.kind === "blank" &&
+        question.blanks.every((answers, i) =>
+          answers.some((a) => normal(a) === normal(answer.texts[i] ?? "")),
+        )
+      );
+    case "choice": {
+      if (answer?.kind !== "choice") return false;
+      const picked = new Set(answer.picked);
+      return (
+        picked.size === question.correct.length && question.correct.every((i) => picked.has(i))
+      );
+    }
+    case "trueFalse":
+      return answer?.kind === "trueFalse" && answer.value === question.correct;
+    case "short":
+      return (
+        answer?.kind === "short" && question.accepted.some((a) => normal(a) === normal(answer.text))
+      );
+    case "number":
+      return (
+        answer?.kind === "number" &&
+        answer.value !== null &&
+        Math.abs(answer.value - question.answer) <= question.tolerance
+      );
+    case "essay":
+      return false;
+    default:
+      return question satisfies never;
   }
-  if (question.kind === "trueFalse" && answer.kind === "trueFalse")
-    return answer.value === question.correct;
-  if (question.kind === "short" && answer.kind === "short")
-    return question.accepted.some((a) => normal(a) === normal(answer.text));
-  if (question.kind === "number" && answer.kind === "number")
-    return answer.value !== null && Math.abs(answer.value - question.answer) <= question.tolerance;
-  return false;
 }
 
 /** The total, or null while any answer waits for the teacher's points. */
@@ -271,13 +298,27 @@ export const QuizStats = z.object({
 
 /** The wrong answers in one answer, as the teacher would read them. */
 function wrongAnswers(q: QuizQuestion, a: QuizAnswer | undefined): string[] {
-  if (q.kind === "choice" && a?.kind === "choice")
-    return q.options.filter((_, i) => a.picked.includes(i) && !q.correct.includes(i));
-  if (q.kind === "short" && a?.kind === "short") return a.text.trim() ? [normal(a.text)] : [];
-  if (q.kind === "number" && a?.kind === "number") return a.value === null ? [] : [String(a.value)];
-  if (q.kind === "blank" && a?.kind === "blank")
-    return a.texts.some((s) => s.trim()) ? [a.texts.map(normal).join(" / ")] : [];
-  return [];
+  switch (q.kind) {
+    case "choice":
+      return a?.kind === "choice"
+        ? q.options.filter((_, i) => a.picked.includes(i) && !q.correct.includes(i))
+        : [];
+    case "short":
+      return a?.kind === "short" && a.text.trim() ? [normal(a.text)] : [];
+    case "number":
+      return a?.kind === "number" && a.value !== null ? [String(a.value)] : [];
+    case "blank":
+      return a?.kind === "blank" && a.texts.some((s) => s.trim())
+        ? [a.texts.map(normal).join(" / ")]
+        : [];
+    // Right or wrong is the whole answer for these; an essay has no wrong answer.
+    case "trueFalse":
+    case "matching":
+    case "essay":
+      return [];
+    default:
+      return q satisfies never;
+  }
 }
 
 /**
@@ -414,15 +455,24 @@ export function inQuizOrder(
  */
 export const practiceLayout = (questions: QuizQuestion[]): QuizLayout => ({
   order: questions.map((_, i) => i),
-  options: questions.map((q) =>
-    q.kind === "choice"
-      ? q.options.map((_, i) => i)
-      : q.kind === "matching"
-        ? q.pairs
-            .map((_, i) => i)
-            .sort((a, b) => (q.pairs[a]?.right ?? "").localeCompare(q.pairs[b]?.right ?? ""))
-        : [],
-  ),
+  options: questions.map((q) => {
+    switch (q.kind) {
+      case "choice":
+        return q.options.map((_, i) => i);
+      case "matching":
+        return q.pairs
+          .map((_, i) => i)
+          .sort((a, b) => (q.pairs[a]?.right ?? "").localeCompare(q.pairs[b]?.right ?? ""));
+      case "trueFalse":
+      case "short":
+      case "number":
+      case "blank":
+      case "essay":
+        return [];
+      default:
+        return q satisfies never;
+    }
+  }),
 });
 
 export const quizPoints = (questions: QuizQuestion[]) =>

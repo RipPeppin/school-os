@@ -473,7 +473,7 @@ export const gradebook = {
     const { sectionId, dropLowest, ...rules } = input;
     await can.gradeWork(context, sectionId);
     await sectionOf(db, sectionId);
-    return db.transaction(async (tx) => {
+    return audit.change(db, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`rules:${sectionId}`}))`);
       const settings = async (): Promise<GradingSettings> => {
         const categories = await tx
@@ -500,16 +500,20 @@ export const gradebook = {
         if (id in before.dropLowest)
           await tx.update(t.category).set({ dropLowest: n }).where(eq(t.category.id, id));
       const after = await settings();
-      if (JSON.stringify(before) !== JSON.stringify(after))
-        await audit.record(tx, {
-          schoolId,
-          actorId: context.viewer.id,
-          action: "gradingRules.changed",
-          subjectId: sectionId,
-          before,
-          after,
-        });
-      return after;
+      return {
+        result: after,
+        audit:
+          JSON.stringify(before) === JSON.stringify(after)
+            ? null
+            : {
+                schoolId,
+                actorId: context.viewer.id,
+                action: "gradingRules.changed",
+                subjectId: sectionId,
+                before,
+                after,
+              },
+      };
     });
   }),
 
@@ -525,13 +529,13 @@ export const gradebook = {
       eq(t.finalGrade.studentId, studentId),
       eq(t.finalGrade.gradingPeriodId, periodId),
     );
-    return db.transaction(async (tx) => {
+    return audit.change(db, async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${`final:${sectionId}:${studentId}:${periodId}`}))`,
       );
       const [prev] = await tx.select().from(t.finalGrade).where(key);
       const before = prev?.percent ?? null;
-      if (before === percent) return { percent };
+      if (before === percent) return { result: { percent }, audit: null };
       if (percent === null) await tx.delete(t.finalGrade).where(key);
       else
         await tx
@@ -541,17 +545,19 @@ export const gradebook = {
             target: [t.finalGrade.sectionId, t.finalGrade.studentId, t.finalGrade.gradingPeriodId],
             set: { percent },
           });
-      await audit.record(tx, {
-        schoolId,
-        actorId: context.viewer.id,
-        action: "grade.overridden",
-        subjectId: studentId,
-        sectionId,
-        gradingPeriodId: periodId,
-        before,
-        after: percent,
-      });
-      return { percent };
+      return {
+        result: { percent },
+        audit: {
+          schoolId,
+          actorId: context.viewer.id,
+          action: "grade.overridden",
+          subjectId: studentId,
+          sectionId,
+          gradingPeriodId: periodId,
+          before,
+          after: percent,
+        },
+      };
     });
   }),
 
@@ -597,13 +603,11 @@ export const gradebook = {
         );
         return p === null ? [] : [{ date, percent: p }];
       });
-      // The line ends at the grade the student sees, so it never reveals an override.
+      // An override is the whole line, ending today, so the line never jumps to it (issue 203).
       const final = finals.get(`${sectionId}:${input.studentId}`);
-      if (final !== undefined) {
-        if (points.at(-1)?.date === context.today) points.pop();
-        points.push({ date: context.today, percent: final });
-      }
-      return { sectionId, points };
+      if (final === undefined) return { sectionId, points };
+      const days = [...new Set([...points.map((p) => p.date), context.today])].sort();
+      return { sectionId, points: days.map((date) => ({ date, percent: final })) };
     });
   }),
 

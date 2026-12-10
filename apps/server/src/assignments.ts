@@ -5,6 +5,7 @@
 // gradebook.ts. shortcut: list, queue, todo and toGrade still read those tables directly and both
 // modules share one schema; move the reads behind gradebook.ts and split schemas when it pays.
 import { ORPCError } from "@orpc/server";
+import * as audit from "./audit.ts";
 import {
   type Assignment,
   dueAtFor,
@@ -365,19 +366,38 @@ export const assignments = {
     await can.gradeWork(context, row.sectionId, input.studentId);
     if (!(await wasStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
     const { studentId, dueAt } = input;
-    if (dueAt === null)
-      await db
-        .delete(t.dueDate)
-        .where(and(eq(t.dueDate.lineItemId, row.id), eq(t.dueDate.studentId, studentId)));
-    else
-      await db
-        .insert(t.dueDate)
-        .values({ schoolId, lineItemId: row.id, studentId, dueAt })
-        .onConflictDoUpdate({
-          target: [t.dueDate.lineItemId, t.dueDate.studentId],
-          set: { dueAt },
-        });
-    return { dueAt: dueAt ?? row.dueAt };
+    const key = and(eq(t.dueDate.lineItemId, row.id), eq(t.dueDate.studentId, studentId));
+    return audit.change(db, async (tx) => {
+      // Changes to one student's date take turns, even before a row exists, so `before` is never stale.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`due:${row.id}:${studentId}`}))`,
+      );
+      const [prev] = await tx.select().from(t.dueDate).where(key);
+      const before = prev?.dueAt ?? null;
+      const result = { dueAt: dueAt ?? row.dueAt };
+      if (before === dueAt) return { result, audit: null };
+      if (dueAt === null) await tx.delete(t.dueDate).where(key);
+      else
+        await tx
+          .insert(t.dueDate)
+          .values({ schoolId, lineItemId: row.id, studentId, dueAt })
+          .onConflictDoUpdate({
+            target: [t.dueDate.lineItemId, t.dueDate.studentId],
+            set: { dueAt },
+          });
+      return {
+        result,
+        audit: {
+          schoolId,
+          actorId: context.viewer.id,
+          action: "dueDate.changed",
+          subjectId: studentId,
+          assignmentId: row.id,
+          before,
+          after: dueAt,
+        },
+      };
+    });
   }),
 
   setPosted: os.assignments.setPosted.handler(async ({ context, input }) => {
@@ -390,7 +410,8 @@ export const assignments = {
   copy: os.assignments.copy.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const row = await lineItemFor(db, input.assignmentId);
-    await can.readWork(context, row.sectionId);
+    // Only from a class the viewer teaches, or any for the principal; the office only reads (issue 198).
+    await can.gradeWork(context, row.sectionId);
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
     if (row.submission === "quiz" || row.submission === "discussion")
