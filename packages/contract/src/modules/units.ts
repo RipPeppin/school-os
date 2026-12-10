@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { api, id } from "../procedure.ts";
-import { SectionId } from "../schemas.ts";
+import { RichText, SectionId } from "../schemas.ts";
 import { ShownUnit, Unit, UnitDraft } from "../units.ts";
 
 export const unitsProcedures = {
@@ -37,5 +37,24 @@ export const unitsProcedures = {
     .route({ method: "DELETE", path: "/units/{id}", summary: "Delete a unit" })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ id }))
+    .output(z.object({ ok: z.boolean() })),
+  syllabus: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/syllabus",
+      summary:
+        "A class's syllabus, for its staff, students and their parents. No body until written",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ sectionId: SectionId }))
+    .output(z.object({ body: RichText.nullable() })),
+  saveSyllabus: api
+    .route({
+      method: "PUT",
+      path: "/sections/{sectionId}/syllabus",
+      summary: "Write the syllabus of a class the teacher teaches",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ sectionId: SectionId, body: RichText }))
     .output(z.object({ ok: z.boolean() })),
 };
