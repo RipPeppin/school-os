@@ -402,6 +402,13 @@ importers:
       '@school-os/contract':
         specifier: workspace:*
         version: link:../contract
+    devDependencies:
+      '@orpc/client':
+        specifier: ^1.17.3
+        version: 1.17.3
+      '@orpc/openapi-client':
+        specifier: ^1.17.3
+        version: 1.17.3
 
   packages/ui:
     dependencies:
