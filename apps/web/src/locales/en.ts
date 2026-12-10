@@ -144,6 +144,24 @@ export const en = {
       reset: "Reset link",
       resetWarning: "The old link will stop working.",
       cancel: "Cancel",
+      which: "Which calendar",
+      mine: "My calendar",
+      off: "Your school has turned calendar feeds off for you.",
+    },
+    feedSettings: {
+      title: "Calendar feeds",
+      description:
+        "Choose who can get a private feed link, and whether the school events feed is public.",
+      enabled: "Private feed links",
+      enabledHelp: "When off, every private feed link stops working at once.",
+      offFor: "Turn off for",
+      publicFeed: "Public school events feed",
+      publicFeedHelp:
+        "Anyone can read it. It shows only events marked public, never student names.",
+      save: "Save feed settings",
+      saved: "Feed settings saved.",
+      saveFailed: "Feed settings could not be saved. Try again.",
+      loadFailed: "Feed settings could not load. Try again later.",
     },
   },
   classes: {
