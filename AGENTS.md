@@ -29,7 +29,7 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - **Fake data only**: use generated fake data everywhere. Never put real student, parent or staff data in this repo or on development machines.
 - **Research**: one note per question in `docs/research/`, plus a row in its `README.md` index. Notes about the pilot school itself stay in that school's private repo.
 - **Releases**: for version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).
-- **Branches and pull requests**: for worktrees, branches, pull requests or merging, read [the Git workflow](docs/branch-workflow.md). A thread that edits files works in its own worktree, ends each task with a pull request, and merges only when the user asks.
+- **Branches and pull requests**: for worktrees, branches, pull requests or merging, read [the Git workflow](docs/branch-workflow.md). A thread that edits files works in its own worktree, ends each task with a pull request, and turns on auto-merge for it.
 - **Commits**: sign off with `git commit -s` (DCO), write messages as `type: summary`, and keep each pull request to one change. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Keep the code easy to change
