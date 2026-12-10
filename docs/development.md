@@ -18,21 +18,21 @@ The real server (`apps/server`: Hono, oRPC and Drizzle on PostgreSQL, [ADR 0010]
 Each school has its own database ([ADR 0004](adr/0004-one-database-per-school.md)). A control database lists the schools: their ID, the host name their requests arrive on, and their database URL. The server picks the school from the request's host.
 
 ```sh
-# Any PostgreSQL 16+ works. This one is throwaway:
-docker run -d --name school-os-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18-alpine
+pnpm db:up        # starts (or creates) the one PostgreSQL container, school-os-pg on port 5432
 
 pnpm db:seed      # creates and migrates the databases, loads the fake school for host "localhost"
 pnpm server       # the server on port 3000
 VITE_API=server pnpm dev
 ```
 
+- `pnpm db:up` needs Docker. It is safe to run again: it starts the container if it is stopped and waits until it accepts connections. Every worktree and agent thread shares this one container; don't create your own on another port. Any PostgreSQL 16+ also works through `CONTROL_DATABASE_URL`.
 - `pnpm db:migrate` creates the control database if it is missing, migrates it, then migrates every school database it lists. It is the one command for a clean database. `pnpm db:seed` runs the same migrations first.
 - Set `CONTROL_DATABASE_URL` for another database (default `postgres://postgres:postgres@localhost:5432/school_os_control`). The fake school's database is `school_os_fake` on the same server. Vite passes `/rpc` on to `SERVER_URL` (default `http://localhost:3000`).
 - Settings come from environment variables, read once in `apps/server/src/config.ts`; add a new one there. The server counts as production unless `NODE_ENV` is `development` or `test`, so a forgotten variable fails closed. `pnpm server` sets `NODE_ENV=development` (from `apps/server/dev.env`), and Vitest sets `test`. Production refuses to start without `BETTER_AUTH_SECRET` (32 characters or more) and `SMTP_URL`.
 - Sign-in is Better Auth (#109, `apps/server/src/auth.ts`) at `/auth/*`. In development, View as signs in through `POST /auth/dev/sign-in` with `{ "personId" }`, and email sign-in links print to the console. Links go only to addresses that belong to a person of the school. Google sign-in needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Who may see what lives in `apps/server/src/access.ts`, the one place for permission checks.
 - REST for OpenAPI clients is at `/api`, the RPC endpoint the web app uses is at `/rpc`.
 - After a change to `apps/server/src/db/*-schema.ts`, run `pnpm --filter @school-os/server db:generate` and commit the new files in `apps/server/drizzle/`.
-- `apps/server/src/server.test.ts` checks that each served procedure answers exactly as the fake school does. Server suites that need PostgreSQL use `describePostgres` from `apps/server/src/testing.ts`: they run when `CONTROL_DATABASE_URL` is set, skip on a laptop without it, and fail in CI without it. The control database is created if it is missing.
+- `apps/server/src/server.test.ts` checks that each served procedure answers exactly as the fake school does. Server suites that need PostgreSQL use `describePostgres` from `apps/server/src/testing.ts`: they run against `CONTROL_DATABASE_URL`, or against the `pnpm db:up` server when that is unset and the server answers. With neither they skip and print a loud warning, so `pnpm check` still passes for frontend-only work but has not tested the server; in CI they fail instead. The control database is created if it is missing.
 
 To move a procedure to the server: add its tables to `school-schema.ts`, load them in `seed.ts`, implement it in `apps/server`, add it to the server test, and add its name to `served` in `apps/web/src/main.tsx`.
 
