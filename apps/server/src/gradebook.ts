@@ -4,7 +4,8 @@
 import { implement, ORPCError } from "@orpc/server";
 import {
   contract,
-  hasRole,
+  gradeChange,
+  type GradeInput,
   type LineItem,
   LineItem as LineItemSchema,
   letterFor,
@@ -15,18 +16,10 @@ import {
   weightedPercent,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import {
-  type Context,
-  can,
-  isStudentOf,
-  present,
-  schoolNow,
-  schoolToday,
-  sectionOf,
-  viewer,
-} from "./access.ts";
+import { type Context, can, mustExist, viewer } from "./access.ts";
 import * as audit from "./audit.ts";
-import { sectionsWhere, toPerson } from "./core.ts";
+import { school, schoolNow, schoolToday } from "./clock.ts";
+import { present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = implement(contract).$context<Context>();
@@ -64,21 +57,29 @@ export async function resultOf(db: SchoolDb, lineItemId: string, studentId: Pers
 }
 
 /**
- * Writes one gradebook result and, when the score changes, an audit entry in the same transaction
- * (ADR 0007), so every grade edit is traceable. Used by the gradebook grid and the grading queue.
+ * A teacher's grade edit, from the gradebook grid or the grading queue: one rule for status, gradedAt
+ * and comment (the contract's gradeChange), and an audit entry for any change to score, status or
+ * comment in the same transaction (ADR 0007), so every grade edit is traceable.
  */
-export async function writeResult(
+export async function grade(
   db: SchoolDb,
   w: {
     schoolId: string;
     actorId: PersonId;
     lineItemId: string;
     studentId: PersonId;
-    before: Result | null;
-    values: Pick<Result, "score" | "status" | "gradedAt"> & { comment: string | null };
+    edit: Omit<GradeInput, "assignmentId" | "studentId">;
   },
 ) {
+  const now = await schoolNow(db);
   return db.transaction(async (tx) => {
+    const [prev] = await tx
+      .select()
+      .from(t.result)
+      .where(and(eq(t.result.lineItemId, w.lineItemId), eq(t.result.studentId, w.studentId)))
+      .for("update");
+    const before = prev ? toResult(prev) : null;
+    const values = gradeChange(before, w.edit, now);
     const [r] = await tx
       .insert(t.result)
       .values({
@@ -87,23 +88,30 @@ export async function writeResult(
         lineItemId: w.lineItemId,
         studentId: w.studentId,
         submittedAt: null,
-        ...w.values,
+        ...values,
       })
-      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: w.values })
+      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: values })
       .returning();
-    const before = w.before?.score ?? null;
-    if (before !== w.values.score)
+    const old = {
+      score: before?.score ?? null,
+      status: before?.status ?? null,
+      comment: before?.comment ?? null,
+    };
+    const statusChanged = old.status !== values.status;
+    const commentChanged = old.comment !== values.comment;
+    if (old.score !== values.score || statusChanged || commentChanged)
       await audit.record(tx, {
         schoolId: w.schoolId,
         actorId: w.actorId,
         action: "grade.changed",
         subjectId: w.studentId,
         assignmentId: w.lineItemId,
-        before,
-        after: w.values.score,
+        before: old.score,
+        after: values.score,
+        ...(statusChanged && { status: { before: old.status, after: values.status } }),
+        ...(commentChanged && { comment: { before: old.comment, after: values.comment } }),
       });
-    if (!r) throw new ORPCError("INTERNAL_SERVER_ERROR");
-    return toResult(r);
+    return toResult(mustExist(r));
   });
 }
 
@@ -194,16 +202,17 @@ export async function setLineItemPosted(db: SchoolDb, id: string, posted: boolea
   return row;
 }
 
-const isStaff = (p: Parameters<typeof hasRole>[0]) => hasRole(p, "teacher") || hasRole(p, "admin");
+/** The class glance flags a student below this average, or with this much missing work. */
+const STRUGGLING = { belowPercent: 75, missingAtLeast: 2 };
 
 async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
-  const [[school], periods, today] = await Promise.all([
-    db.select({ scoreScale: t.school.scoreScale }).from(t.school),
+  const [{ scoreScale }, periods, today] = await Promise.all([
+    school(db),
     db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn)),
     schoolToday(db),
   ]);
   return {
-    scale: school?.scoreScale ?? [],
+    scale: scoreScale,
     periodId: gradingPeriodId ?? periodOn(periods, today)?.id ?? "",
   };
 }
@@ -287,20 +296,9 @@ async function readableSection(context: Context, sectionId: SectionId) {
 export const gradebook = {
   studentGrades: os.gradebook.studentGrades.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
-    await can.seeStudentWork(db, viewing, input.studentId);
-    const sections = await sectionsWhere(
-      db,
-      (
-        await db
-          .select({ id: t.sectionMember.sectionId })
-          .from(t.sectionMember)
-          .where(
-            and(eq(t.sectionMember.personId, input.studentId), eq(t.sectionMember.kind, "student")),
-          )
-      ).map((r) => r.id),
-    );
-    if (!sections.length) return [];
+    const view = await can.studentWork(db, await viewer(context), input.studentId);
+    if (!view.sectionIds.length) return [];
+    const sections = await sectionsWhere(db, view.sectionIds);
     const { scale, periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
     const book = await bookOf(
       db,
@@ -316,9 +314,7 @@ export const gradebook = {
     return sections.map((section) => {
       const { categories, lineItems, results } = forSection(book, section.id);
       // Students and parents see held work only once the teacher posts it; missing work still shows.
-      const shown = isStaff(viewing)
-        ? results
-        : results.filter((r) => book.posted.has(r.lineItemId));
+      const shown = view.seesHeld ? results : results.filter((r) => book.posted.has(r.lineItemId));
       const percent = weightedPercent(categories, lineItems, shown);
       const recent = shown
         .filter((r) => r.gradedAt)
@@ -367,39 +363,22 @@ export const gradebook = {
     const viewing = await viewer(context);
     const item = await lineItemFor(db, input.lineItemId);
     await can.gradeWork(db, viewing, item.sectionId, input.studentId);
-    if (!(await isStudentOf(db, item.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
-    const before = await resultOf(db, item.id, input.studentId);
-    const status =
-      input.status ?? (input.score === null ? (before?.status ?? "notSubmitted") : "graded");
-    const gradedAt = input.score === null ? (before?.gradedAt ?? null) : await schoolNow(db);
-    return writeResult(db, {
-      schoolId,
-      actorId: viewing.id,
-      lineItemId: item.id,
-      studentId: input.studentId,
-      before,
-      values: { score: input.score, status, gradedAt, comment: before?.comment ?? null },
-    });
+    if (!(await wasStudentOf(db, item.sectionId, input.studentId)))
+      throw new ORPCError("NOT_FOUND");
+    const { lineItemId: _l, studentId, ...edit } = input;
+    return grade(db, { schoolId, actorId: viewing.id, lineItemId: item.id, studentId, edit });
   }),
 
   trend: os.gradebook.trend.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
-    await can.seeStudentWork(db, viewing, input.studentId);
-    const sectionIds = (
-      await db
-        .select({ id: t.sectionMember.sectionId })
-        .from(t.sectionMember)
-        .where(
-          and(eq(t.sectionMember.personId, input.studentId), eq(t.sectionMember.kind, "student")),
-        )
-    ).map((r) => r.id);
+    const view = await can.studentWork(db, await viewer(context), input.studentId);
+    const { sectionIds } = view;
     if (!sectionIds.length) return [];
     const { periodId } = await scaleAndPeriod(db);
     const book = await bookOf(db, sectionIds, periodId, input.studentId);
     return sectionIds.map((sectionId) => {
       const { categories, lineItems, results } = forSection(book, sectionId);
-      const own = results.filter((r) => isStaff(viewing) || book.posted.has(r.lineItemId));
+      const own = results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
       // Missing work counts from its due date; graded work from when it was graded.
       const dateOf = (r: Result) =>
         r.status === "missing"
@@ -436,7 +415,11 @@ export const gradebook = {
       count: perStudent.filter((s) => letterFor(s.percent, scale) === label).length,
     }));
     const struggling = perStudent
-      .filter((s) => (s.percent !== null && s.percent < 75) || s.missing >= 2)
+      .filter(
+        (s) =>
+          (s.percent !== null && s.percent < STRUGGLING.belowPercent) ||
+          s.missing >= STRUGGLING.missingAtLeast,
+      )
       .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100));
     const hardest = lineItems
       .flatMap((lineItem: LineItem) => {

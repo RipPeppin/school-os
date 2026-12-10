@@ -8,7 +8,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { Audience } from "@school-os/contract";
-import { useApi, useFiles } from "@school-os/contract/react";
+import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it, so this never suspends in practice. */
 export function useMe() {
@@ -130,7 +130,7 @@ export function useSubmitWork() {
 }
 
 /** Upload to and link to the school's file storage. */
-export const useFileStore = useFiles;
+export { useFiles } from "@school-os/contract/react";
 
 export function useEvents(from: string, to: string, studentId?: string) {
   const api = useApi();

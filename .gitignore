@@ -12,6 +12,5 @@ coverage
 .idea
 packages/contract/openapi.json
 .astro
-apps/server/files/
 .env.smoke
-/files/
+files/

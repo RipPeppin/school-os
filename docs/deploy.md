@@ -70,7 +70,7 @@ git pull
 docker compose up -d --build
 ```
 
-On every start the app backs up each school, runs new migrations, and restores every school from that backup if a migration fails. If the app doesn't come back, check `docker compose logs app`; the error names the next step.
+On a start where a school has new migrations, the app first backs up each school, runs them, and restores every school from that backup if one fails. A start with nothing to migrate backs nothing up, so a crash loop can't fill the disk. If the app doesn't come back, check `docker compose logs app`; the error names the next step.
 
 ## Backups
 

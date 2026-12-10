@@ -3,8 +3,10 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
 import { authFor, signedInPerson } from "./auth.ts";
-import { assignments, canReadFile } from "./assignments.ts";
+import { can } from "./access.ts";
+import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
@@ -18,10 +20,11 @@ import {
 import { core, type Context } from "./core.ts";
 import type { Notifications } from "./notifications.ts";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import type { PersonId } from "@school-os/contract";
 import { schoolForHost, schoolSchema, type SchoolDb } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
+import { publicOrigin } from "./origin.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
 export const router = {
@@ -42,6 +45,10 @@ export const setNotifications = (n: Notifications) => {
 };
 
 export const app = new Hono();
+
+// Before every route, so API, sign-in and file responses carry them too. Uploaded files are served
+// as attachments from this origin only, so the cross-origin resource policy stays off for the web app.
+app.use("*", secureHeaders({ crossOriginResourcePolicy: false }));
 
 app.get("/health", (c) => c.text("ok"));
 
@@ -75,7 +82,7 @@ app.on(["GET", "POST"], "/auth/*", async (c) => {
 });
 
 // Files (issue 123): signed-in people of the school upload and download through one storage adapter.
-// A file downloads only through a record that links it (assignments.ts: canReadFile).
+// A file downloads only through a record that links it (access.ts: can.readFile).
 let files: FileStorage | undefined;
 const storage = () => (files ??= createStorage());
 
@@ -112,7 +119,11 @@ app.get("/files/:key", async (c) => {
   if (!school)
     return c.json({ message: error === 404 ? "No school on this host." : "Sign in first." }, error);
   // Unlinked or not yours: the same answer as a missing file, so keys can't be probed.
-  if (!(await canReadFile(school.db, personId, c.req.param("key"))))
+  const [person] = await school.db
+    .select()
+    .from(schoolSchema.person)
+    .where(eq(schoolSchema.person.id, personId));
+  if (!person || !(await can.readFile(school.db, person, c.req.param("key"))))
     return c.json({ message: "No such file." }, 404);
   const file = await storage()
     .get(school.schoolId, c.req.param("key"))
@@ -135,7 +146,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
-      origin: new URL(c.req.url).origin,
+      origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && ((notice) => sender.send(school, notice)),
     };
     const key = c.req.header("idempotency-key");
@@ -143,15 +154,24 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
       return matched ? c.newResponse(response.body, response) : next();
     }
-    return once(school.db, context.viewerId, key, async (tx) => {
-      const { matched, response } = await handler.handle(c.req.raw, {
-        prefix,
-        context: { ...context, db: tx },
-      });
-      return matched ? response : c.json({ message: "No such procedure." }, 404);
-    });
+    // A key counts once per person and procedure, so reusing one elsewhere never replays this answer.
+    return once(
+      school.db,
+      context.viewerId,
+      `${new URL(c.req.url).pathname} ${key}`,
+      async (tx) => {
+        const { matched, response } = await handler.handle(c.req.raw, {
+          prefix,
+          context: { ...context, db: tx },
+        });
+        return matched ? response : c.json({ message: "No such procedure." }, 404);
+      },
+    );
   });
 }
+
+/** How long a saved answer is kept for resends (docs/privacy.md, Retention). */
+export const IDEMPOTENCY_KEPT_FOR = "30 days";
 
 class Undo {
   response: Response;
@@ -173,6 +193,7 @@ async function once(
 ) {
   const r = schoolSchema.idempotentRequest;
   const mine = and(eq(r.personId, personId), eq(r.key, key));
+  await db.delete(r).where(lt(r.at, sql`now() - ${IDEMPOTENCY_KEPT_FOR}::interval`));
   try {
     return await db.transaction(async (tx) => {
       const claimed = await tx

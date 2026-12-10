@@ -1,5 +1,5 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonId } from "@school-os/contract";
@@ -42,7 +42,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     // Its own control database: `migrate` and `upgrade` touch every listed school, and other test
     // files register theirs in the shared one.
     const control = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    control.pathname = "/school_os_admin_test_control";
+    control.pathname = `/school_os_admin_test_control_${run}`;
     process.env["CONTROL_DATABASE_URL"] = control.toString();
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
@@ -71,7 +71,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     await pg.$client.end();
 
     await rm(dir, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   it("migrates every school and reports each one", async () => {
     const out = await admin.migrate();
@@ -256,5 +256,13 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
       reason: "confirmation_required",
       next: expect.any(String),
     });
+  });
+
+  it("backs nothing up on a start with no migrations to apply", async () => {
+    const empty = await mkdtemp(join(tmpdir(), "school-os-upgrade-"));
+    const out = await admin.upgrade({ dir: empty });
+    expect(out.schools).toEqual([]);
+    expect(await readdir(empty)).toEqual([]);
+    await rm(empty, { recursive: true, force: true });
   });
 });
