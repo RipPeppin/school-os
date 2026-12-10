@@ -22,6 +22,7 @@ import type {
   School,
   Section,
   Quiz,
+  Rubric,
   Thread,
   Unit,
   UnitItem,
@@ -750,6 +751,7 @@ export function generateDataset(seed = 20261209): Dataset {
     discussionReplies,
     units: buildUnits(sections, lineItems),
     quizzes: [quiz.quiz],
+    rubrics: buildRubrics(sections),
     events,
     projects: staffProjects,
     auditLog: [],
@@ -784,6 +786,8 @@ export type Dataset = {
   units: Unit[];
   /** Quiz questions, by assignment. Those assignments are handed in as "quiz" (issue 194). */
   quizzes: Quiz[];
+  /** Rubrics, by assignment (issue 195). */
+  rubrics: Rubric[];
   events: CalendarEvent[];
   projects: Project[];
   /** Append-only (ADR 0007). */
@@ -1478,4 +1482,21 @@ function projects(): Project[] {
     ...x,
     position: list.filter((y) => y.stage === x.stage).indexOf(x),
   }));
+}
+
+/** A rubric on Geometry's "Graphing" homework (10 points, due after today), so Layla sees it. */
+function buildRubrics(sections: Section[]): Rubric[] {
+  const geometry = sections.find((s) => s.courseName === "Geometry")!;
+  const levels = (best: number, part: number, labels: [string, string, string]) =>
+    labels.map((title, i) => ({ title, points: [best, part, 0][i]! }));
+  return [
+    {
+      assignmentId: `${geometry.id}-item-10`,
+      criteria: [
+        { title: "Points plotted correctly", levels: levels(4, 2, ["All", "Most", "Few"]) },
+        { title: "Axes labelled", levels: levels(3, 1, ["Both, with units", "One", "Neither"]) },
+        { title: "Working shown", levels: levels(3, 1, ["Clear", "Some", "None"]) },
+      ],
+    },
+  ];
 }

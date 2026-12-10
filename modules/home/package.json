@@ -10,6 +10,7 @@
     "@school-os/contract": "workspace:*",
     "@school-os/module-attendance": "workspace:*",
     "@school-os/module-quizzes": "workspace:*",
+    "@school-os/module-rubrics": "workspace:*",
     "@school-os/ui": "workspace:*",
     "lucide-react": "^1.89.0"
   },

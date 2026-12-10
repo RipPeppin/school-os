@@ -48,6 +48,7 @@ import {
 } from "./assignments.ts";
 import { ShownUnit, Unit, UnitDraft } from "./units.ts";
 import { Quiz, QuizAnswer, QuizAttempt, QuizDraft, QuizQuestionForStudent } from "./quizzes.ts";
+import { Rubric, RubricDraft, RubricPicks } from "./rubrics.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
 const id = z.string().min(1);
@@ -740,6 +741,37 @@ export const contract = {
       .input(z.object({ assignmentId: id, answers: z.array(QuizAnswer).max(100) }))
       .output(QuizAttempt),
   },
+  rubrics: {
+    get: oc
+      .route({
+        method: "GET",
+        path: "/assignments/{assignmentId}/rubric",
+        summary:
+          "An assignment's rubric, for its class. With a student: their picked levels too (held from the student and parents until posted)",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ assignmentId: id, studentId: PersonId.optional() }))
+      .output(z.object({ rubric: Rubric.nullable(), picks: RubricPicks.nullable() })),
+    save: oc
+      .route({
+        method: "PUT",
+        path: "/assignments/{assignmentId}/rubric",
+        summary:
+          "Set an assignment's rubric; no criteria removes it. The assignment's points become the rubric's total",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(RubricDraft)
+      .output(Rubric.nullable()),
+    assess: oc
+      .route({
+        method: "PUT",
+        path: "/assignments/{assignmentId}/rubric/{studentId}",
+        summary: "Pick a student's level on each criterion. The score is set apart, by grading",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(z.object({ assignmentId: id, studentId: PersonId, picks: RubricPicks }))
+      .output(RubricPicks),
+  },
   units: {
     list: oc
       .route({
@@ -1160,6 +1192,7 @@ export * from "./projects.ts";
 export * from "./assignments.ts";
 export * from "./units.ts";
 export * from "./quizzes.ts";
+export * from "./rubrics.ts";
 export { counts, letterFor, periodOn, weightedPercent } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export { schoolLanguage } from "./languages.ts";
