@@ -289,20 +289,21 @@ export const contract = {
       .route({
         method: "GET",
         path: "/students/{studentId}/grades",
-        summary: "A student's grade in each class this grading period",
+        summary:
+          "A student's grade in each class for a grading period (today's by default); students and parents see posted work only",
       })
       .errors({ FORBIDDEN: {} })
-      .input(ByStudent)
+      .input(ByStudent.extend({ gradingPeriodId: id.optional() }))
       .output(z.array(ClassGrade)),
     section: oc
       .route({
         method: "GET",
         path: "/sections/{sectionId}/gradebook",
         summary:
-          "A class's gradebook: categories, work, students, results and each student's average",
+          "A class's gradebook for a grading period (today's by default): categories, work, students, results and each student's average",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-      .input(BySection)
+      .input(BySection.extend({ gradingPeriodId: id.optional() }))
       .output(
         z.object({
           section: Section,
@@ -334,7 +335,8 @@ export const contract = {
       .route({
         method: "GET",
         path: "/students/{studentId}/grades/trend",
-        summary: "A student's grade in each class after each graded piece of work this quarter",
+        summary:
+          "A student's grade in each class after each graded piece of work this quarter; students and parents see posted work only",
       })
       .errors({ FORBIDDEN: {} })
       .input(ByStudent)
@@ -995,6 +997,7 @@ export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./projects.ts";
 export * from "./assignments.ts";
+export { counts, letterFor, periodOn, weightedPercent } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";
