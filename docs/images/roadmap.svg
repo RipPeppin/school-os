@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 236" width="1200" height="236" role="img" aria-labelledby="t d">
   <title id="t">school-os roadmap stages</title>
-  <desc id="d">Six stages from left to right. Planning, where the project is now: decisions are made in GitHub issues. Alpha: developers and agents, fake data only. Pilot: a few teachers and families at one school. Beta: that whole school, then other schools. 1.0: any school. Later: features schools ask for.</desc>
+  <desc id="d">Six stages from left to right. Planning, done: decisions made in GitHub issues. Alpha, done: the server, sign-in and admin command line are built and run on fake data. Pilot, where the project is now: ready for a few teachers and families at one school, and starts when the school approves it. Beta: that whole school, then other schools. 1.0: any school. Later: features schools ask for.</desc>
   <style>
     .line{stroke:#d0d7de;stroke-width:4}
+    .past{stroke:#0969da;stroke-width:4}
     .dot{fill:#ffffff;stroke:#8c959f;stroke-width:3}
+    .done{fill:#0969da}
+    .tick{fill:none;stroke:#ffffff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
     .now{fill:#0969da}
     .ring{fill:none;stroke:#0969da;stroke-width:3;opacity:.35}
     .h{fill:#1f2328;font-size:24px;font-weight:700}
@@ -14,7 +17,10 @@
     text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
     @media (prefers-color-scheme: dark){
       .line{stroke:#30363d}
+      .past{stroke:#4493f8}
       .dot{fill:#0d1117;stroke:#6e7681}
+      .done{fill:#4493f8}
+      .tick{stroke:#0d1117}
       .now{fill:#4493f8}
       .ring{stroke:#4493f8}
       .h{fill:#e6edf3}
@@ -26,30 +32,34 @@
   </style>
   <!-- 6 columns, 184 px apart, centred at x = 116 + 184n, shifted 24 to centre the row -->
   <g transform="translate(24 0)">
-  <line class="line" x1="116" y1="96" x2="1036" y2="96"/>
+  <line class="line" x1="484" y1="96" x2="1036" y2="96"/>
+  <line class="past" x1="116" y1="96" x2="484" y2="96"/>
 
-  <rect class="tagbg" x="80" y="32" width="72" height="24" rx="12"/>
-  <text class="tag" x="116" y="49" text-anchor="middle">NOW</text>
-  <circle class="ring" cx="116" cy="96" r="20"/>
-  <circle class="now" cx="116" cy="96" r="12"/>
-  <circle class="dot" cx="300" cy="96" r="12"/>
-  <circle class="dot" cx="484" cy="96" r="12"/>
+  <circle class="done" cx="116" cy="96" r="12"/>
+  <path class="tick" d="M110 96 l4 4 l7 -8"/>
+  <circle class="done" cx="300" cy="96" r="12"/>
+  <path class="tick" d="M294 96 l4 4 l7 -8"/>
+
+  <rect class="tagbg" x="448" y="32" width="72" height="24" rx="12"/>
+  <text class="tag" x="484" y="49" text-anchor="middle">NOW</text>
+  <circle class="ring" cx="484" cy="96" r="20"/>
+  <circle class="now" cx="484" cy="96" r="12"/>
   <circle class="dot" cx="668" cy="96" r="12"/>
   <circle class="dot" cx="852" cy="96" r="12"/>
   <circle class="dot" cx="1036" cy="96" r="12"/>
 
   <g text-anchor="middle">
-    <text class="hn" x="116" y="154">Planning</text>
+    <text class="h" x="116" y="154">Planning</text>
     <text class="m" x="116" y="184">Decisions in</text>
     <text class="m" x="116" y="208">GitHub issues</text>
 
     <text class="h" x="300" y="154">Alpha</text>
-    <text class="m" x="300" y="184">Developers,</text>
-    <text class="m" x="300" y="208">fake data only</text>
+    <text class="m" x="300" y="184">Server, sign-in,</text>
+    <text class="m" x="300" y="208">admin CLI built</text>
 
-    <text class="h" x="484" y="154">Pilot</text>
-    <text class="m" x="484" y="184">One school's</text>
-    <text class="m" x="484" y="208">teachers, families</text>
+    <text class="hn" x="484" y="154">Pilot</text>
+    <text class="m" x="484" y="184">Ready; starts when</text>
+    <text class="m" x="484" y="208">the school says yes</text>
 
     <text class="h" x="668" y="154">Beta</text>
     <text class="m" x="668" y="184">The whole school,</text>

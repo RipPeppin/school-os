@@ -3,7 +3,7 @@
 <p align="center">A free, open-source school platform: classes, grades, attendance, family messages and records in one place.</p>
 
 <p align="center">
-  <a href="docs/roadmap.md"><img alt="Status: planning" src="https://img.shields.io/badge/Status-Planning-C4A7E7?style=for-the-badge&amp;logo=github&amp;labelColor=493267"></a>
+  <a href="docs/roadmap.md"><img alt="Status: alpha" src="https://img.shields.io/badge/Status-Alpha-C4A7E7?style=for-the-badge&amp;logo=github&amp;labelColor=493267"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-F4C98B?style=for-the-badge&amp;labelColor=75512B"></a>
   <a href="https://github.com/Today20092/school-os/discussions"><img alt="GitHub Discussions" src="https://img.shields.io/badge/Discussions-Open-B5DFE8?style=for-the-badge&amp;logo=github&amp;labelColor=29626B"></a>
 </p>
@@ -21,7 +21,7 @@
 </p>
 
 > [!NOTE]
-> school-os is in planning. There is no app for schools yet, only a developer skeleton that runs on fake data. Watch the repo, or reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) to try it early.
+> school-os is in alpha. The server, sign-in and the pilot's daily work (grades, attendance, messages, calendar) are built and tested on fake data. The pilot at one school starts when the school approves it. Watch the repo, or reply to the [pilot post](https://github.com/Today20092/school-os/discussions/58) to try it early.
 
 ## Why we are building it
 
@@ -75,7 +75,7 @@ No option gives learning and student records together, free, open source and sel
   <img src="docs/images/roadmap.svg" width="1200" height="236" alt="Six stages: Planning (now), Alpha with fake data only, Pilot with a few teachers and families at one school, Beta with that whole school and then a few others, 1.0 for any school, and Later for features schools ask for.">
 </p>
 
-The [roadmap](docs/roadmap.md) lists what each stage contains. [Versioning and releases](docs/releasing.md) explains what each stage promises.
+Planning and alpha are done, and the pilot is ready to start. The [roadmap](docs/roadmap.md) lists what each stage contains. [Versioning and releases](docs/releasing.md) explains what each stage promises.
 
 ## Get involved
 
@@ -88,7 +88,18 @@ Please don't post real student, parent or staff information anywhere in this rep
 
 ## How it is built
 
-AI agents will write and maintain the code. Agents follow [AGENTS.md](AGENTS.md). The screens are a React app ([ADR 0001](docs/adr/0001-frontend-stack.md)) that talks only to a typed API contract ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). The server is still an open decision, so generated fake data answers the contract for now.
+AI agents write and maintain the code, and follow [AGENTS.md](AGENTS.md).
+
+<p align="center">
+  <a href="docs/diagrams/architecture-decisions.html"><img src="docs/images/architecture.png" width="1000" height="600" alt="Architecture: in the browser, screens call data hooks, which call one typed API contract. On a server install, the school-os modules and core answer the contract and keep each school's data in its own PostgreSQL database; the admin command line upgrades it and backups go to disk or S3 storage. In development and tests, a fake school answers the same contract."></a>
+</p>
+
+- **One fixed seam.** The screens are a React app ([ADR 0001](docs/adr/0001-frontend-stack.md)) that talks only to a typed oRPC contract ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). The server answers it on a real install; generated fake data answers it in development and tests.
+- **A TypeScript server.** Hono, oRPC, Drizzle, pg-boss and Better Auth ([ADR 0010](docs/adr/0010-typescript-backend.md)), with one PostgreSQL database per school ([ADR 0004](docs/adr/0004-one-database-per-school.md)).
+- **A small core and modules.** Sign-in, people, roles and the audit log are core; grades, attendance, messages and the rest are modules ([ADR 0005](docs/adr/0005-small-core-everything-else-a-module.md)).
+- **One Docker image.** An admin command line installs, upgrades, backs up and restores it ([ADR 0008](docs/adr/0008-install-and-admin-command-line.md), [deploy guide](docs/deploy.md)).
+
+[Decisions](docs/adr/README.md) lists every decision and the pull request that made it.
 
 ### Run it locally
 
@@ -101,6 +112,8 @@ pnpm check    # format, lint, types and tests: the same checks CI runs
 pnpm build    # production build in apps/web/dist
 pnpm openapi  # writes packages/contract/openapi.json from the contract
 ```
+
+To run the server on PostgreSQL, see [Run it on the server](docs/development.md#run-it-on-the-server).
 
 All names in the app are generated. Never load real student, parent or staff data.
 

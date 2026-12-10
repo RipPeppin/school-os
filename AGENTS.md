@@ -1,6 +1,6 @@
 # school-os: working rules
 
-Status: planning, with a runnable skeleton on generated fake data. A server skeleton (`apps/server`) serves the roster slice from PostgreSQL; the other modules still answer from fake data in the browser. The plan is a decision map in this repo's GitHub issues: one issue labelled `wayfinder:map`, with one child issue per decision (labels `wayfinder:research`, `wayfinder:grilling`, `wayfinder:prototype`, `wayfinder:task`).
+Status: alpha. The server (`apps/server`) serves the core and the pilot modules from PostgreSQL (#139); in development the procedures it does not serve yet still come from fake data in the browser. The pilot starts when the school approves it. The plan is a decision map in this repo's GitHub issues: one issue labelled `wayfinder:map`, with one child issue per decision (labels `wayfinder:research`, `wayfinder:grilling`, `wayfinder:prototype`, `wayfinder:task`).
 
 ## Commands
 
