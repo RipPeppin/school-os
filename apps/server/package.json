@@ -1,0 +1,28 @@
+{
+  "name": "@school-os/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "db:generate": "drizzle-kit generate --config drizzle.control.config.ts && drizzle-kit generate --config drizzle.school.config.ts",
+    "db:migrate": "node src/db/migrate.ts",
+    "db:seed": "node src/db/seed.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@orpc/openapi": "^1.17.3",
+    "@orpc/server": "^1.17.3",
+    "@school-os/contract": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@orpc/client": "^1.17.3",
+    "@school-os/fake-data": "workspace:*",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11"
+  }
+}

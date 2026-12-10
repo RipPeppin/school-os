@@ -22,7 +22,7 @@
         "patterns": [
           {
             "group": ["@orpc/*"],
-            "message": "Only packages/contract and packages/fake-data use oRPC. Screens use a module data hook such as useRoster() (ADR 0002)."
+            "message": "Only packages/contract, packages/fake-data and apps/server use oRPC. Screens use a module data hook such as useRoster() (ADR 0002)."
           },
           {
             "group": ["@school-os/*/src/*", "@school-os/*/src"],
@@ -34,7 +34,7 @@
   },
   "overrides": [
     {
-      "files": ["packages/contract/**", "packages/fake-data/**"],
+      "files": ["packages/contract/**", "packages/fake-data/**", "apps/server/**"],
       "rules": { "no-restricted-imports": "off" }
     },
     {

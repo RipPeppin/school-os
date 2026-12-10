@@ -1,0 +1,52 @@
+// Connections: one control database, and one database per school found through it (ADR 0004).
+import { eq } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { Pool } from "pg";
+import * as controlSchema from "./control-schema.ts";
+import * as schoolSchema from "./school-schema.ts";
+
+export { controlSchema, schoolSchema };
+export type ControlDb = NodePgDatabase<typeof controlSchema> & { $client: Pool };
+export type SchoolDb = NodePgDatabase<typeof schoolSchema> & { $client: Pool };
+
+export const CONTROL_DATABASE_URL =
+  process.env.CONTROL_DATABASE_URL ??
+  "postgres://postgres:postgres@localhost:5432/school_os_control";
+
+export const controlDb: ControlDb = drizzle(CONTROL_DATABASE_URL, { schema: controlSchema });
+
+// shortcut: one pool per school (pg's default, 10 connections), kept for the life of the process,
+// and a school's host is looked up once; restart after moving a school. Revisit with many schools.
+const pools = new Map<string, SchoolDb>();
+export function schoolDb(databaseUrl: string): SchoolDb {
+  let db = pools.get(databaseUrl);
+  if (!db) {
+    db = drizzle(databaseUrl, { schema: schoolSchema });
+    pools.set(databaseUrl, db);
+  }
+  return db;
+}
+
+export type SchoolConnection = { schoolId: string; db: SchoolDb };
+const byHost = new Map<string, SchoolConnection>();
+
+/** The school that requests on this host name belong to, or undefined for an unknown host. */
+export async function schoolForHost(hostname: string): Promise<SchoolConnection | undefined> {
+  const known = byHost.get(hostname);
+  if (known) return known;
+  const [row] = await controlDb
+    .select()
+    .from(controlSchema.school)
+    .where(eq(controlSchema.school.hostname, hostname));
+  if (!row) return undefined;
+  const connection = { schoolId: row.id, db: schoolDb(row.databaseUrl) };
+  byHost.set(hostname, connection);
+  return connection;
+}
+
+/** Close every pool, so scripts and tests can exit. */
+export async function closeAll() {
+  await Promise.all([controlDb, ...pools.values()].map((db) => db.$client.end()));
+  pools.clear();
+  byHost.clear();
+}

@@ -1,0 +1,186 @@
+// Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
+// The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
+import { implement, ORPCError } from "@orpc/server";
+import { contract, Person, type Section } from "@school-os/contract";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+
+export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
+
+const os = implement(contract).$context<Context>();
+
+type PersonRow = typeof t.person.$inferSelect;
+// The contract's optional fields are absent, never null.
+const toPerson = (row: PersonRow) =>
+  Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
+
+async function viewer({ db, viewerId }: Context) {
+  if (!viewerId) throw new ORPCError("UNAUTHORIZED");
+  const [row] = await db.select().from(t.person).where(eq(t.person.id, viewerId));
+  if (!row) throw new ORPCError("UNAUTHORIZED");
+  return row;
+}
+
+const isAdmin = (p: PersonRow, ...perms: PersonRow["permissions"]) =>
+  p.role === "admin" &&
+  (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
+
+/** A parent's children, youngest first. */
+async function childrenOf(db: SchoolDb, guardianId: string) {
+  const families = db
+    .select({ id: t.familyMember.familyId })
+    .from(t.familyMember)
+    .where(and(eq(t.familyMember.personId, guardianId), eq(t.familyMember.kind, "guardian")));
+  const rows = await db
+    .selectDistinct({ person: t.person })
+    .from(t.familyMember)
+    .innerJoin(t.person, eq(t.person.id, t.familyMember.personId))
+    .where(and(inArray(t.familyMember.familyId, families), eq(t.familyMember.kind, "student")))
+    .orderBy(asc(t.person.gradeLevel), asc(t.person.givenName));
+  return rows.map((r) => r.person);
+}
+
+/** Sections with their teacher and student IDs, ordered by start time. */
+async function sectionsWhere(db: SchoolDb, ids?: string[]): Promise<Section[]> {
+  const rows = await db
+    .select()
+    .from(t.section)
+    .where(ids ? inArray(t.section.id, ids) : undefined)
+    .orderBy(asc(t.section.startsAt), asc(t.section.courseName));
+  if (rows.length === 0) return [];
+  const members = await db
+    .select()
+    .from(t.sectionMember)
+    .where(
+      inArray(
+        t.sectionMember.sectionId,
+        rows.map((r) => r.id),
+      ),
+    )
+    .orderBy(asc(t.sectionMember.personId));
+  return rows.map((row) => {
+    const of = (kind: "teacher" | "student") =>
+      members.filter((m) => m.sectionId === row.id && m.kind === kind).map((m) => m.personId);
+    return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
+  });
+}
+
+/** IDs of the sections a person is in, as teacher or student. */
+async function sectionIdsOf(db: SchoolDb, personId: string, kind?: "teacher" | "student") {
+  const rows = await db
+    .select({ id: t.sectionMember.sectionId })
+    .from(t.sectionMember)
+    .where(
+      and(
+        eq(t.sectionMember.personId, personId),
+        kind ? eq(t.sectionMember.kind, kind) : undefined,
+      ),
+    );
+  return rows.map((r) => r.id);
+}
+
+/** Can this viewer see this student's classes? Billing can't (#26). */
+async function assertCanSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: string) {
+  const ok =
+    (viewing.role === "student" && viewing.id === studentId) ||
+    (viewing.role === "parent" &&
+      (await childrenOf(db, viewing.id)).some((c) => c.id === studentId)) ||
+    (viewing.role === "teacher" &&
+      (await db
+        .select({ id: t.sectionMember.sectionId })
+        .from(t.sectionMember)
+        .where(
+          and(
+            eq(t.sectionMember.personId, studentId),
+            inArray(t.sectionMember.sectionId, await sectionIdsOf(db, viewing.id, "teacher")),
+          ),
+        )
+        .limit(1)
+        .then((r) => r.length > 0))) ||
+    isAdmin(viewing, "office");
+  if (!ok) throw new ORPCError("FORBIDDEN");
+}
+
+/** The day the school is on, in its own time zone. */
+const todayIn = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone }).format();
+
+export const core = {
+  me: os.core.me.handler(async ({ context }) => {
+    const { db, schoolId } = context;
+    const person = await viewer(context);
+    const [school] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
+    if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
+    const gradingPeriods = await db
+      .select({
+        id: t.gradingPeriod.id,
+        name: t.gradingPeriod.name,
+        startsOn: t.gradingPeriod.startsOn,
+        endsOn: t.gradingPeriod.endsOn,
+      })
+      .from(t.gradingPeriod)
+      .orderBy(asc(t.gradingPeriod.startsOn));
+    const students =
+      person.role === "parent"
+        ? await childrenOf(db, person.id)
+        : person.role === "student"
+          ? [person]
+          : [];
+    return {
+      person: toPerson(person),
+      school: { ...school, gradingPeriods },
+      students: students.map(toPerson),
+      today: todayIn(school.timeZone),
+    };
+  }),
+
+  viewers: os.core.viewers.handler(async ({ context: { db } }) => {
+    const rows = await db
+      .select({ person: t.person })
+      .from(t.devViewer)
+      .innerJoin(t.person, eq(t.person.id, t.devViewer.personId))
+      .orderBy(asc(t.devViewer.position));
+    return rows.map((r) => toPerson(r.person));
+  }),
+
+  setLanguage: os.core.setLanguage.handler(async ({ context, input }) => {
+    const person = await viewer(context);
+    await context.db
+      .update(t.person)
+      .set({ language: input.language })
+      .where(eq(t.person.id, person.id));
+    return { ok: true };
+  }),
+
+  sections: os.core.sections.handler(async ({ context, input }) => {
+    const { db } = context;
+    const viewing = await viewer(context);
+    const { studentId } = input;
+    if (studentId) {
+      await assertCanSeeStudent(db, viewing, studentId);
+      return sectionsWhere(db, await sectionIdsOf(db, studentId, "student"));
+    }
+    // Billing sees no class lists (docs/privacy.md).
+    if (isAdmin(viewing, "office")) return sectionsWhere(db);
+    return sectionsWhere(db, await sectionIdsOf(db, viewing.id));
+  }),
+
+  roster: os.core.roster.handler(async ({ context, input }) => {
+    const { db } = context;
+    const viewing = await viewer(context);
+    const [section] = await db
+      .select({ id: t.section.id })
+      .from(t.section)
+      .where(eq(t.section.id, input.sectionId));
+    if (!section) throw new ORPCError("NOT_FOUND");
+    const teaches = (await sectionIdsOf(db, viewing.id, "teacher")).includes(section.id);
+    if (!teaches && !isAdmin(viewing, "office")) throw new ORPCError("FORBIDDEN");
+    const rows = await db
+      .select({ person: t.person })
+      .from(t.sectionMember)
+      .innerJoin(t.person, eq(t.person.id, t.sectionMember.personId))
+      .where(and(eq(t.sectionMember.sectionId, section.id), eq(t.sectionMember.kind, "student")));
+    return rows
+      .map((r) => toPerson(r.person))
+      .sort((a, b) => a.familyName.localeCompare(b.familyName));
+  }),
+};

@@ -4,16 +4,27 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
+import { createServerClient } from "@school-os/contract/http";
 import { ApiProvider } from "@school-os/contract/react";
 import { Toaster } from "@school-os/ui/components/toast";
 import { storedViewerId } from "./core/hooks.ts";
 import i18n from "./lib/i18n.ts";
 import { router } from "./router.tsx";
 
-// shortcut: every build answers from generated fake data; switch to an HTTP client (oRPC RPCLink/OpenAPILink) once a server exists (#6).
+// Fake data answers by default. With VITE_API=server the procedures below come from the school-os
+// server, and the rest still come from fake data until their module moves over (issue 108).
 // Loaded as its own chunk so the generator never weighs down the app code.
-const { createFakeClient } = await import("@school-os/fake-data");
-const client = createFakeClient({ getViewerId: storedViewerId });
+const { createFakeClient, DEMO } = await import("@school-os/fake-data");
+const fake = createFakeClient({ getViewerId: storedViewerId });
+const client =
+  import.meta.env.VITE_API === "server"
+    ? createServerClient({
+        url: `${location.origin}/rpc`,
+        served: ["core.me", "core.viewers", "core.setLanguage", "core.sections", "core.roster"],
+        fallback: fake,
+        getViewerId: () => storedViewerId() ?? DEMO.teacher,
+      })
+    : fake;
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
 
 const root = document.getElementById("root");

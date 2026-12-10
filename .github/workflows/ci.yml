@@ -11,6 +11,16 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      # Runs the server tests against a real database (apps/server/src/server.test.ts).
+      CONTROL_DATABASE_URL: postgres://postgres:postgres@localhost:5432/school_os_control
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
