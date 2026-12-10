@@ -171,6 +171,7 @@ export const importStrings = {
   resumed_other: "Your {{count}} earlier choices for this file are back.",
   reason: {
     unchanged: "no change",
+    editedHere: "a teacher changed it here, kept",
     alreadyHere: "already in school-os",
     alreadyEnrolled: "already in this class",
   },

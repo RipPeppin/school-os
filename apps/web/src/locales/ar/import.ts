@@ -189,6 +189,7 @@ export const importStrings = {
   resumed_other: "عادت اختياراتك السابقة ({{count}}) لهذا الملف.",
   reason: {
     unchanged: "لا تغيير",
+    editedHere: "غيّرها معلّم هنا، فبقيت",
     alreadyHere: "موجود في school-os",
     alreadyEnrolled: "مسجّل في هذا الفصل بالفعل",
   },

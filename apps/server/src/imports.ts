@@ -182,6 +182,7 @@ export const imports = {
               lineItemId,
               studentId: o.studentId,
               edit: { score: o.score, ...(o.comment ? { comment: o.comment } : {}) },
+              importedFrom: "csv",
             });
             break;
           }
