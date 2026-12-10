@@ -63,7 +63,19 @@ export const AssignmentDraft = z.object({
   pointsPossible: z.number().positive().max(10_000),
   submission: SubmissionMode,
   attachments: z.array(WorkAttachment).max(10),
+  /**
+   * The day students and parents first see the work (issue 198). Null shows it now; an edit keeps
+   * a date already past.
+   */
+  assignedAt: IsoDateTime.nullable().default(null),
 });
+
+/**
+ * Work its teacher scheduled for a later day: hidden from students and parents, and from their
+ * to-do list, calendar and grades, until that day.
+ */
+export const isScheduled = (lineItem: { assignedAt: string }, today: string) =>
+  lineItem.assignedAt.slice(0, 10) > today;
 
 /** A different due date for one student (issue 197). Without one, the class's date applies. */
 export const DueDate = z.object({ lineItemId: id, studentId: PersonId.min(1), dueAt: IsoDateTime });

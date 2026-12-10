@@ -136,6 +136,7 @@ const cases: Cases = {
       }),
     setPosted: (as) =>
       as(DEMO.teacher).assignments.setPosted({ assignmentId: item.id, posted: true }),
+    copy: (as) => as(DEMO.teacher).assignments.copy({ assignmentId: item.id, sectionId: mine.id }),
     setDueDate: (as) =>
       as(DEMO.teacher).assignments.setDueDate({
         assignmentId: item.id,

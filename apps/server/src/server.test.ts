@@ -390,6 +390,70 @@ describePostgres("server on PostgreSQL", () => {
       expect(again.result.status).toBe("late");
     });
 
+    it("hides scheduled work from families until its day, and copies work to another class (issue 198)", async () => {
+      const teacher = server(DEMO.teacher);
+      const sections = await teacher.core.sections({});
+      const section = sections.find((s) => s.studentIds.includes(student))!;
+      const { categories } = await teacher.assignments.list({ sectionId: section.id });
+      const draft = {
+        sectionId: section.id,
+        categoryId: categories[0]!.id,
+        title: "Next week",
+        kind: "homework" as const,
+        description: "",
+        dueAt: "2099-01-01T23:59:00",
+        pointsPossible: 10,
+        submission: "online" as const,
+        attachments: [],
+        assignedAt: "2099-01-01T00:00:00",
+      };
+      const { lineItem } = await teacher.assignments.save(draft);
+      const assignmentId = lineItem.id;
+      expect(lineItem.assignedAt).toBe(draft.assignedAt);
+      for (const who of [student, DEMO.parent]) {
+        expect(await code(server(who).assignments.get({ assignmentId, studentId: student }))).toBe(
+          "NOT_FOUND",
+        );
+        const todo = await server(who).assignments.todo({ studentId: student });
+        expect(todo.map((t) => t.lineItem.id)).not.toContain(assignmentId);
+      }
+      expect(
+        await code(
+          server(student).assignments.submit({ assignmentId, text: "a", attachments: [] }),
+        ),
+      ).toBe("NOT_FOUND");
+      await teacher.assignments.grade({ assignmentId, studentId: student, score: 5 });
+      await teacher.assignments.setPosted({ assignmentId, posted: true });
+      const grades = await server(student).gradebook.studentGrades({ studentId: student });
+      expect(grades.flatMap((g) => g.recent.map((r) => r.lineItem.id))).not.toContain(assignmentId);
+
+      const shown = await teacher.assignments.save({
+        ...draft,
+        id: assignmentId,
+        assignedAt: null,
+      });
+      expect(shown.lineItem.assignedAt.slice(0, 10) < "2099-01-01").toBe(true);
+      expect(await code(server(student).assignments.get({ assignmentId }))).toBe("ok");
+
+      await teacher.assignments.setDueDate({
+        assignmentId,
+        studentId: student,
+        dueAt: "2099-02-01T23:59:00",
+      });
+      const other = sections.find((s) => s.id !== section.id)!;
+      const copy = await teacher.assignments.copy({ assignmentId, sectionId: other.id });
+      expect(copy).toMatchObject({ posted: false, submission: "online" });
+      expect(copy.lineItem).toMatchObject({ sectionId: other.id, title: "Next week" });
+      const { entries } = await teacher.assignments.queue({ assignmentId: copy.lineItem.id });
+      expect(entries.every((e) => e.dueAt === draft.dueAt && !e.result)).toBe(true);
+      const notMine = (await server(DEMO.principal).core.sections({})).find(
+        (s) => !s.teacherIds.includes(DEMO.teacher),
+      )!;
+      expect(await code(teacher.assignments.copy({ assignmentId, sectionId: notMine.id }))).toBe(
+        "FORBIDDEN",
+      );
+    });
+
     it("creates, hands in, grades on one screen, holds and posts, with file access per record", async () => {
       const teacher = server(DEMO.teacher);
       const section = (await teacher.core.sections({})).find((s) =>
