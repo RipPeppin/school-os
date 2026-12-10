@@ -1,9 +1,9 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { app, setNotifications } from "./app.ts";
+import { app, setNotifications, startDraining } from "./app.ts";
 import { signInLinkFor } from "./auth.ts";
-import { config, missingForProduction } from "./config.ts";
-import { CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
+import { config, productionProblems } from "./config.ts";
+import { closeAll, CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
 import { devPrint, log } from "./log.ts";
 import {
@@ -15,12 +15,23 @@ import {
 } from "./notifications.ts";
 import { publicOrigin } from "./origin.ts";
 
-const missing = missingForProduction(config);
-if (missing.length) {
-  throw new Error(
-    `Set ${missing.join(" and ")} before starting in production (or NODE_ENV=development).`,
-  );
+const problems = productionProblems(config);
+if (problems.length) {
+  log.error("school-os can't start in production with these settings", { problems });
+  process.exit(1);
 }
+
+// Last resort: log the error (name, message and stack, never request data) and let Docker restart us.
+process.on("uncaughtException", (error) => {
+  log.error("uncaught exception", { error });
+  process.exit(1);
+});
+process.on("unhandledRejection", (reason) => {
+  log.error("unhandled rejection", {
+    error: reason instanceof Error ? reason : new Error("non-Error rejection"),
+  });
+  process.exit(1);
+});
 
 // Copies by email, push and SMS go out only where they are configured; development prints email.
 let jobs: Jobs<{ "notice.deliver": (job: DeliveryJob) => Promise<void> }> | undefined;
@@ -85,9 +96,29 @@ if (config.WEB_ROOT) {
 const server = serve({ fetch: app.fetch, port: config.PORT, hostname: "0.0.0.0" }, () =>
   log.info("school-os server started", { port: config.PORT }),
 );
-// docker stop sends SIGTERM: finish requests and running jobs, then exit.
+// docker stop sends SIGTERM: fail health checks, finish requests and running jobs, close the
+// database pools, then exit. compose.yaml gives 30 seconds before SIGKILL; we give up at 25.
+const SHUTDOWN_DEADLINE_MS = 25_000;
+let stopping = false;
+async function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  log.info("school-os server stopping", { signal });
+  startDraining();
+  setTimeout(() => {
+    log.error("shutdown took too long; exiting");
+    process.exit(1);
+  }, SHUTDOWN_DEADLINE_MS).unref();
+  const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+  // Caddy keeps keep-alive connections open; close each one as soon as it has no request in flight.
+  if ("closeIdleConnections" in server) {
+    server.closeIdleConnections();
+    setInterval(() => server.closeIdleConnections(), 250).unref();
+  }
+  await Promise.all([closed, jobs?.stop()]);
+  await closeAll();
+  log.info("school-os server stopped");
+  process.exit(0);
+}
 for (const signal of ["SIGTERM", "SIGINT"] as const)
-  process.once(signal, () => {
-    // Uploads in progress finish first; docker stop gives up after 10 seconds anyway.
-    server.close(() => void (jobs?.stop() ?? Promise.resolve()).finally(() => process.exit(0)));
-  });
+  process.on(signal, () => void shutdown(signal));

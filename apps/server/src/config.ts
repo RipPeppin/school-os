@@ -32,6 +32,9 @@ const Env = z.object({
   S3_BUCKET: text,
   S3_REGION: text,
   S3_ENDPOINT: text,
+  // Read by the S3 client itself; here only so a half-set pair is caught at startup.
+  AWS_ACCESS_KEY_ID: text,
+  AWS_SECRET_ACCESS_KEY: text,
   FILE_STORAGE_DIR: text,
   // The built web app to serve (the Docker image sets it); unset in development, where Vite serves it.
   WEB_ROOT: text,
@@ -46,13 +49,62 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
   return { ...parsed, dev: parsed.NODE_ENV === "development" || parsed.NODE_ENV === "test" };
 }
 
-/** The settings production refuses to start without: sessions need a secret, links need email. */
-export function missingForProduction(c: Config): string[] {
+const urlWith = (value: string, protocols: string[]) => {
+  try {
+    return protocols.includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+};
+
+/** A secret copied from an example, or one character repeated, is as good as none. */
+function weakSecret(secret: string) {
+  return (
+    new Set(secret).size < 10 ||
+    /change[-_ ]?me|replace|example|placeholder|your[-_ ]?secret|^(secret|password)/i.test(secret)
+  );
+}
+
+/**
+ * Why production refuses to start with these settings, one sentence each; empty when it can start.
+ * Sessions need a strong secret, sign-in links need email, and a half-configured provider would
+ * fail only when someone first uses it. Values are never repeated: they may be secrets.
+ */
+export function productionProblems(c: Config): string[] {
   if (c.dev) return [];
-  return [
-    ...(c.BETTER_AUTH_SECRET ? [] : ["BETTER_AUTH_SECRET"]),
-    ...(c.SMTP_URL ? [] : ["SMTP_URL"]),
-  ];
+  const problems: string[] = [];
+  const need = (name: keyof Config, why: string) => {
+    if (!c[name]) problems.push(`Set ${name}: ${why}.`);
+  };
+  need("CONTROL_DATABASE_URL", "the server finds every school through it");
+  need("BETTER_AUTH_SECRET", "sessions are signed with it");
+  need("SMTP_URL", "sign-in links go out by email");
+  need("MAIL_FROM", "email needs a sender address");
+  if (c.BETTER_AUTH_SECRET && weakSecret(c.BETTER_AUTH_SECRET))
+    problems.push("BETTER_AUTH_SECRET looks like a placeholder: use `openssl rand -base64 32`.");
+  if (c.CONTROL_DATABASE_URL && !urlWith(c.CONTROL_DATABASE_URL, ["postgres:", "postgresql:"]))
+    problems.push("CONTROL_DATABASE_URL must be a postgres:// URL.");
+  if (c.SMTP_URL && !urlWith(c.SMTP_URL, ["smtp:", "smtps:"]))
+    problems.push("SMTP_URL must be an smtp:// or smtps:// URL.");
+  if (c.S3_ENDPOINT && !urlWith(c.S3_ENDPOINT, ["http:", "https:"]))
+    problems.push("S3_ENDPOINT must be an http:// or https:// URL.");
+  // auth.ts splits on commas without trimming, and URL parsing would forgive the spaces.
+  const origins = c.TRUSTED_ORIGINS?.split(",") ?? [];
+  if (origins.some((o) => o !== o.trim() || !urlWith(o, ["http:", "https:"])))
+    problems.push("TRUSTED_ORIGINS must be https:// origins separated by commas, no spaces.");
+  const together = (names: (keyof Config)[], extra?: keyof Config) => {
+    const set = names.filter((n) => c[n]);
+    if (set.length && set.length < names.length)
+      problems.push(`Set ${names.join(", ")} together, or none of them.`);
+    else if (set.length && extra && !c[extra])
+      problems.push(`Set ${extra} with ${names.join(" and ")}.`);
+  };
+  together(["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]);
+  together(["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"], "VAPID_SUBJECT");
+  together(["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"]);
+  together(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]);
+  if (c.S3_ENDPOINT && !c.S3_BUCKET) problems.push("Set S3_BUCKET with S3_ENDPOINT.");
+  return problems;
 }
 
 export const config = parseConfig(process.env);

@@ -29,7 +29,14 @@ import type { NewNotice, Notifications } from "./notifications.ts";
 
 import { and, eq, lt, sql } from "drizzle-orm";
 import type { PersonId } from "@school-os/contract";
-import { schoolForHost, schoolSchema, type SchoolConnection, type SchoolDb } from "./db/index.ts";
+import {
+  controlDb,
+  schoolForHost,
+  schoolSchema,
+  type SchoolConnection,
+  type SchoolDb,
+} from "./db/index.ts";
+import { log } from "./log.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
 import { publicOrigin } from "./origin.ts";
 
@@ -68,7 +75,23 @@ const withSchool = createMiddleware<Env>(async (c, next) => {
 // as attachments from this origin only, so the cross-origin resource policy stays off for the web app.
 app.use("*", secureHeaders({ crossOriginResourcePolicy: false }));
 
-app.get("/health", (c) => c.text("ok"));
+let draining = false;
+/** main.ts calls this on SIGTERM, so health checks fail and Caddy stops sending new requests. */
+export const startDraining = () => {
+  draining = true;
+};
+
+// Docker's health check and compose's service_healthy: ready only while the control database answers.
+app.get("/health", async (c) => {
+  if (draining) return c.text("shutting down", 503);
+  try {
+    await controlDb.execute(sql`select 1`);
+    return c.text("ok");
+  } catch (error) {
+    log.error("health check: control database unreachable", { error });
+    return c.text("control database unreachable", 503);
+  }
+});
 // Before anyone signs in, the sign-in screen asks which ways in this server offers.
 app.get("/sign-in-methods", (c) =>
   c.json({ google: !!(config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET) }),

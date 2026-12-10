@@ -99,7 +99,7 @@ const personWithEmail = async (db: SchoolDb, email: string) =>
   )[0];
 
 function createAuth(school: SchoolConnection) {
-  // main.ts refuses to start without it (missingForProduction); this guards any other entry point.
+  // main.ts refuses to start without it (productionProblems); this guards any other entry point.
   if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
   const { db } = school;
   const { GOOGLE_CLIENT_ID: googleId, GOOGLE_CLIENT_SECRET: googleSecret } = config;
@@ -145,15 +145,14 @@ function createAuth(school: SchoolConnection) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
-const bySchool = new Map<string, Auth>();
+const bySchool = new Map<string, { db: SchoolConnection["db"]; auth: Auth }>();
 
-/** The sign-in service for one school. */
+/** The sign-in service for one school, made again when the school's pool was replaced (db/index.ts). */
 export function authFor(school: SchoolConnection): Auth {
-  let auth = bySchool.get(school.schoolId);
-  if (!auth) {
-    auth = createAuth(school);
-    bySchool.set(school.schoolId, auth);
-  }
+  const known = bySchool.get(school.schoolId);
+  if (known?.db === school.db) return known.auth;
+  const auth = createAuth(school);
+  bySchool.set(school.schoolId, { db: school.db, auth });
   return auth;
 }
 
