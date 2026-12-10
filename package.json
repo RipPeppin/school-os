@@ -25,9 +25,11 @@
     "check:layout": "pnpm --filter @school-os/web layout",
     "check:db": "node scripts/check-db.mjs",
     "check:rtl": "node scripts/check-logical-direction.mjs apps/web/src modules packages/ui/src",
+    "check:fast": "node scripts/check-fast.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:ui && pnpm check:rtl",
     "fix": "oxfmt && oxlint --fix",
-    "ticket": "node scripts/ticket/main.ts"
+    "ticket": "node scripts/ticket/main.ts",
+    "worktrees": "node scripts/worktrees/main.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

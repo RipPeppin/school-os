@@ -31,7 +31,7 @@
     "apps/server/*.ts",
     "packages/*/src",
     "packages/*/scripts",
-    "scripts/ticket",
+    "scripts",
     "modules/*/src"
   ]
 }

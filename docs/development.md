@@ -21,6 +21,15 @@ For an agent, or anyone who wants the app on a spare port:
 
 Stopping the command stops the server.
 
+`pnpm dev:agent --server` checks a screen against the real server instead of the fake school. It also starts `apps/server` on its own free port, so it doesn't collide with a `pnpm server` on port 3000, and points the app at it (`VITE_API=server`). It waits until both answer and prints `dev:agent server: <url>` before the ready line. The server needs the database: run `pnpm db:up` and `pnpm db:seed` first. Stopping the command, or killing it, stops both.
+
+## Agent tools
+
+- `pnpm check:fast`: quick feedback while you edit, in seconds instead of minutes. It checks formatting, types, colours and logical sides on the whole repo, and lints and runs the tests related to the files this branch changes against `origin/main` (`vitest related`), all at once. It doesn't replace `pnpm check`, which you still run before you open a pull request.
+- `pnpm worktrees`: lists worktrees and prunes merged ones; see [Cleaning up worktrees](branch-workflow.md#cleaning-up-worktrees).
+- `pnpm ticket`: claims an issue before you start; see [the issue tracker](agents/issue-tracker.md#claiming-with-pnpm-ticket).
+- Claude Code hook (`.claude/settings.json`, rules in `scripts/guard/`): before a shell command that runs `git commit`, it blocks the commit if it has no `-s` (DCO). It also warns when a branch changes a Drizzle schema without a migration in `apps/server/drizzle/`, or changes `apps/web/src/router.tsx` without `apps/web/e2e/layout.e2e.ts`. Other agents get the same checks from CI (`scripts/check-signoff.sh`, `pnpm check:db`, the layout check).
+
 ## Run it on the server
 
 The real server (`apps/server`: Hono, oRPC and Drizzle on PostgreSQL, [ADR 0010](https://github.com/Today20092/school-os/pull/68)) answers the same contract. It serves core (sign-in, View as, language, classes, rosters, cover teachers, the notice inbox), assignments, attendance, the gradebook, messages, announcements and the calendar with its feeds. The list is `served` in `apps/web/src/lib/served.ts`. Everything else (projects, discussions, units, quizzes, rubrics, admin screens and so on) still comes from the fake school in the browser.
@@ -94,6 +103,6 @@ To add data a screen needs: add a procedure to the contract, answer it in the fa
 
 - The fake school and server ship in the app bundle. They go once every module is on the real server (#6).
 - The fake school lives in memory: a page reload resets it. Switching View as keeps it.
-- Help opens a placeholder page until the help site arrives (#29).
-- The feedback button shows a thank-you but sends the note nowhere yet.
+- Help opens the page for the current screen in a side panel. The pages live in `apps/help` (the help site, #29) and ship with the app, so Help works offline; see `apps/help/README.md`.
+- The feedback button sends the note and its page to the server (#132). The Principal can read them through the API (`feedback.list`; no screen yet), the host with `pnpm school-os feedback` ([admin command line](admin-cli.md)), and `HOST_EMAIL` gets an email for each. On the fake school the note stays in the browser.
 - The Arabic text is machine-drafted. A fluent speaker at the pilot school should review it before families see it.
