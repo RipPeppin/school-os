@@ -3,12 +3,15 @@ import { navFor, PersonId, type ModuleNavItem, type Person } from "@school-os/co
 import { helpSlugFor, manifests } from "./menu.ts";
 
 // #26 "done means": each role and each admin permission set sees only its own menu.
-const person = (role: Person["role"], permissions: Person["permissions"] = []): Person => ({
+const person = (
+  role: Person["roles"][number] | Person["roles"],
+  permissions: Person["permissions"] = [],
+): Person => ({
   id: PersonId.parse("p"),
   schoolId: "s",
   givenName: "A",
   familyName: "B",
-  role,
+  roles: typeof role === "string" ? [role] : role,
   permissions,
 });
 const menu = (p: Person) => navFor(manifests, p).map((i) => i.labelKey.slice(4));
@@ -32,6 +35,7 @@ describe("menus by role (#26)", () => {
       "import",
       "exports",
       "permissions",
+      "cover",
       "webhooks",
     ]);
     expect(menu(person("admin", ["office"]))).toEqual([
@@ -40,8 +44,20 @@ describe("menus by role (#26)", () => {
       "calendar",
       "projects",
       "import",
+      "cover",
     ]);
     expect(menu(person("admin", ["billing"]))).toEqual(["home", "calendar", "projects"]);
+  });
+
+  it("shows a teacher who is also a parent both menus, once each (issue 119)", () => {
+    expect(menu(person(["teacher", "parent"]))).toEqual([
+      "home",
+      "classes",
+      "grades",
+      "messages",
+      "calendar",
+      "projects",
+    ]);
   });
 });
 

@@ -1,9 +1,7 @@
 import type { Announcement, Audience, Person, Section } from "./schemas.ts";
+import { isOffice, isPrincipal } from "./schemas.ts";
 
-type Poster = Pick<Person, "id" | "role" | "permissions">;
-
-const isOffice = (p: Poster) =>
-  p.role === "admin" && p.permissions.some((x) => x === "principal" || x === "office");
+type Poster = Pick<Person, "id" | "roles" | "permissions">;
 
 /**
  * Who may post to an audience: a class's teacher to that class, the principal and office to
@@ -30,8 +28,13 @@ export function canChangeAnnouncement(
   person: Poster,
   announcement: Pick<Announcement, "authorId">,
 ) {
-  return (
-    announcement.authorId === person.id ||
-    (person.role === "admin" && person.permissions.includes("principal"))
-  );
+  return announcement.authorId === person.id || isPrincipal(person);
 }
+
+/** Who sent a notice, as readers see it: the principal or the office by role on school and grade notices. */
+export const postedAs = (author: Poster, audience: Audience) =>
+  audience.scope === "section" || !isOffice(author)
+    ? undefined
+    : isPrincipal(author)
+      ? ("principal" as const)
+      : ("office" as const);

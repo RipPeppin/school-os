@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { hasRole } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
@@ -20,7 +21,7 @@ export function ExportsPage() {
   const [email, setEmail] = useState(true);
   const [parents, setParents] = useState(false);
 
-  if (!(me.person.role === "admin" && me.person.permissions.includes("principal")))
+  if (!(hasRole(me.person, "admin") && me.person.permissions.includes("principal")))
     return (
       <Page width="narrow">
         <PageHeader title={t("exports.title")} />

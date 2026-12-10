@@ -1,0 +1,1 @@
+ALTER TABLE "school" ADD COLUMN "sessions_revoked_at" timestamp with time zone;

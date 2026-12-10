@@ -1,4 +1,5 @@
 import { AlertTemplate, SMS_COST_PER_SEGMENT, smsSegments, type Alert } from "@school-os/contract";
+import { hasRole } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,7 +37,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
 
-  if (!(me.person.role === "admin" && me.person.permissions.includes("principal")))
+  if (!(hasRole(me.person, "admin") && me.person.permissions.includes("principal")))
     return (
       <Page width="narrow">
         <PageHeader title={t("alerts.title")} />

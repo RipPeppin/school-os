@@ -1,6 +1,7 @@
 // Contract test: the fake implementation must return exactly what the contract promises.
 // shortcut: runs in-process against the fake only; move into a shared suite over HTTP (OpenAPILink) when a real server exists.
 import { describe, expect, it } from "vitest";
+import { hasRole } from "@school-os/contract";
 import {
   CalendarEvent,
   CalendarFeedLink,
@@ -10,7 +11,7 @@ import {
   School,
   ThreadWithPeople,
 } from "@school-os/contract";
-import { DEMO, createFakeClient, generateDataset } from "./index.ts";
+import { DEMO, TODAY, createFakeClient, generateDataset } from "./index.ts";
 
 describe("core follows the View as switch", () => {
   const as = (id: string) => createFakeClient({ getViewerId: () => id });
@@ -37,6 +38,36 @@ describe("core follows the View as switch", () => {
     expect(viewers.map((v) => v.id)).toEqual(Object.values(DEMO));
     const principal = viewers.find((v) => v.id === DEMO.principal);
     expect(principal?.permissions).toEqual(["principal"]);
+  });
+
+  it("gives a teacher who is also a parent one account with both roles (issue 119)", async () => {
+    const { person, students } = await as(DEMO.teacherParent).core.me();
+    expect(Person.parse(person).roles).toEqual(["teacher", "parent"]);
+    expect(students.length).toBeGreaterThan(0);
+  });
+
+  it("lets a teacher-parent see their child only as a parent, never edit them as staff (issue 119)", async () => {
+    const client = as(DEMO.teacherParent);
+    const children = (await client.core.me()).students;
+    const classes = await client.core.sections({});
+    const child = children.find((c) => classes.some((s) => s.studentIds.includes(c.id)));
+    const shared = classes.find((s) => s.studentIds.includes(child!.id))!;
+    expect(shared).toBeDefined();
+    expect(await client.gradebook.studentGrades({ studentId: child!.id })).not.toEqual([]);
+    const { lineItems, students } = await client.gradebook.section({ sectionId: shared.id });
+    const classmate = students.find((s) => s.id !== child!.id)!;
+    const lineItemId = lineItems[0]!.id;
+    await expect(
+      client.gradebook.setResult({ lineItemId, studentId: child!.id, score: 10 }),
+    ).rejects.toThrow(/forbidden/i);
+    await expect(
+      client.attendance.take({
+        sectionId: shared.id,
+        entries: [{ studentId: child!.id, status: "present" }],
+        date: TODAY,
+      }),
+    ).rejects.toThrow(/forbidden/i);
+    await client.gradebook.setResult({ lineItemId, studentId: classmate.id, score: 10 });
   });
 
   it("saves the language on the account", async () => {
@@ -280,7 +311,7 @@ describe("calendar feeds", () => {
   it("keeps student names out of the public feed", async () => {
     const data = generateDataset();
     const feed = await as(DEMO.parent).calendar.feed({ scope: "public" });
-    for (const s of data.people.filter((p) => p.role === "student"))
+    for (const s of data.people.filter((p) => hasRole(p, "student")))
       expect(feed.ics).not.toContain(`${s.givenName} ${s.familyName}`);
   });
 
@@ -310,7 +341,8 @@ describe("projects (#31)", () => {
     const { projects, staff } = await as(DEMO.billing).projects.list();
     expect(projects.length).toBeGreaterThan(0);
     for (const p of projects) Project.parse(p);
-    for (const s of staff) expect(["teacher", "admin"]).toContain(Person.parse(s).role);
+    for (const s of staff)
+      expect(Person.parse(s).roles).toContainEqual(expect.stringMatching(/^(teacher|admin)$/));
     expectConsistent(projects);
   });
 
