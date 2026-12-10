@@ -143,6 +143,25 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
         reason: "x",
       }),
     "attendance.register": (c) => c.attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
+    "announcements.list": (c) => c.announcements.list({}),
+    "announcements.reach": (c) => c.announcements.reach({ audience: { scope: "school" } }),
+    "announcements.create": (c) =>
+      c.announcements.create({ title: "x", body: "y", audience: { scope: "school" } }),
+    "announcements.update": (c) => c.announcements.update({ id: "any", title: "x", body: "y" }),
+    "announcements.delete": (c) => c.announcements.delete({ id: "any" }),
+    "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
+    "calendar.sections": (c) => c.calendar.sections(),
+    "calendar.createPersonal": (c) => c.calendar.createPersonal({ title: "x", date: "2026-12-01" }),
+    "calendar.feed": (c) => c.calendar.feed({ scope: "me" }),
+    "calendar.feedLink": (c) => c.calendar.feedLink(),
+    "calendar.resetFeed": (c) => c.calendar.resetFeed(),
+    "messaging.threads": (c) => c.messaging.threads(),
+    "messaging.recipients": (c) => c.messaging.recipients(),
+    "messaging.start": (c) =>
+      c.messaging.start({ sectionId: "any", studentIds: ["any"], subject: "x", body: "y" }),
+    "messaging.send": (c) => c.messaging.send({ threadId: "any", body: "y" }),
+    "messaging.update": (c) => c.messaging.update({ threadId: "any", starred: true }),
+    "messaging.oversee": (c) => c.messaging.oversee({ threadId: "any", reason: "check" }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {

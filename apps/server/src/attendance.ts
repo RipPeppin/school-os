@@ -157,7 +157,7 @@ export const attendance = {
       for (const student of people) {
         const status = input.entries.find((e) => e.studentId === student.id)!.status;
         // shortcut: one English/Arabic text for every guardian; use each guardian's language once notices are translated.
-        await context.notify({
+        await context.notify?.({
           title:
             status === "absent"
               ? `${student.givenName} was marked absent today`

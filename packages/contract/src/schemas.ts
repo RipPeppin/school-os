@@ -300,6 +300,8 @@ export const AuditEntry = z.discriminatedUnion("action", [
   }),
   /** A hosting operator opened this school's data; the subject is the school (ADR 0007). */
   AuditBase.extend({ action: z.literal("host.accessed"), reason: z.string() }),
+  /** Principal or Office opened a thread they are not in; the subject is the thread. */
+  AuditBase.extend({ action: z.literal("thread.opened"), reason: z.string() }),
 ]);
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.

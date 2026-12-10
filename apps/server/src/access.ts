@@ -12,8 +12,10 @@ export type Context = {
   db: SchoolDb;
   schoolId: string;
   viewerId: string | undefined;
-  /** Sends a notice through core notifications (notifications.ts). */
-  notify: (notice: NewNotice) => Promise<unknown>;
+  /** The request's origin, for links such as a calendar feed. */
+  origin: string;
+  /** Sends a notice through core notifications; unset where none are configured. */
+  notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
 };
 type PersonRow = typeof t.person.$inferSelect;
 

@@ -755,6 +755,16 @@ export const contract = {
         }),
       )
       .output(ThreadWithPeople),
+    /** Principal and Office open a thread they are not in, with a recorded reason (docs/privacy.md). */
+    oversee: oc
+      .route({
+        method: "POST",
+        path: "/threads/{threadId}/oversee",
+        summary: "Open someone else's thread with a reason, which the audit log records",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ threadId: id, reason: z.string().trim().min(3).max(500) }))
+      .output(ThreadWithPeople),
   },
   webhooks: {
     list: oc
@@ -902,3 +912,4 @@ export * from "./projects.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";
+export { type FeedEvent, toICalendar } from "./ical.ts";
