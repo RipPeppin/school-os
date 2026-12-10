@@ -523,6 +523,8 @@ export const idempotentRequest = pgTable(
     // Null while the first send is still running.
     status: integer(),
     body: text(),
+    // sha256 of the request body, so a key reused for a different request is refused. Null on rows saved before it.
+    requestHash: text("request_hash"),
     at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.personId, t.key] })],
