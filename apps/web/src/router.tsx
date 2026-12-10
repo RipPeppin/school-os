@@ -15,6 +15,7 @@ import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
 import { DiscussionsPage } from "@school-os/module-discussions";
 import { ClassUnitsPage, FamilyUnitsPage } from "@school-os/module-units";
+import { QuizBuilderPage } from "@school-os/module-quizzes";
 import { AttendancePage } from "@school-os/module-attendance";
 import { GlancePage, GradebookPage, GradesPage } from "@school-os/module-gradebook";
 import {
@@ -204,6 +205,15 @@ const gradeRoute = createRoute({
   },
 });
 
+const quizQuestionsRoute = createRoute({
+  getParentRoute: () => classRoute,
+  path: "/assignments/$assignmentId/questions",
+  component: function QuizQuestions() {
+    const { sectionId, assignmentId } = quizQuestionsRoute.useParams();
+    return <QuizBuilderPage sectionId={sectionId} assignmentId={assignmentId} />;
+  },
+});
+
 // ?open= shows one discussion, so a link can point straight at it.
 const discussionsRoute = createRoute({
   getParentRoute: () => classRoute,
@@ -237,6 +247,7 @@ export const router = createRouter({
       classTab("/units", ClassUnitsPage),
       classTab("/assignments", AssignmentsPage),
       gradeRoute,
+      quizQuestionsRoute,
       discussionsRoute,
       classTab("/grades", GradebookPage),
       classTab("/attendance", AttendancePage),

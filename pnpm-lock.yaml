@@ -141,6 +141,9 @@ importers:
       '@school-os/module-projects':
         specifier: workspace:*
         version: link:../../modules/projects
+      '@school-os/module-quizzes':
+        specifier: workspace:*
+        version: link:../../modules/quizzes
       '@school-os/module-roster':
         specifier: workspace:*
         version: link:../../modules/roster
@@ -360,6 +363,9 @@ importers:
       '@school-os/module-attendance':
         specifier: workspace:*
         version: link:../attendance
+      '@school-os/module-quizzes':
+        specifier: workspace:*
+        version: link:../quizzes
       '@school-os/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -419,6 +425,34 @@ importers:
       '@dnd-kit/sortable':
         specifier: ^10.0.0
         version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      '@school-os/contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
+      '@school-os/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: ^5.108.7
+        version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
+      '@tanstack/react-router':
+        specifier: ^1.171.0
+        version: 1.171.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      lucide-react:
+        specifier: ^1.89.0
+        version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-i18next:
+        specifier: ^18.0.3
+        version: 18.0.3(@types/react@19.3.3)(i18next@27.2.11(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+
+  modules/quizzes:
+    dependencies:
       '@school-os/contract':
         specifier: workspace:*
         version: link:../../packages/contract

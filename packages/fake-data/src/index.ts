@@ -1,14 +1,17 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import {
+  forStudent,
   hasRole,
   isOffice,
   isPrincipal,
   isPrivateEndpoint,
   letterFor,
   limitsCustody,
+  markQuiz,
   periodOn,
   postedAs,
+  quizPoints,
   TAKE_WINDOW_DAYS,
   TAKE_WINDOW_MESSAGE,
   weightedPercent,
@@ -63,6 +66,7 @@ import type {
   CalendarEvent,
   Project,
   Person as SchoolPerson,
+  QuizAnswer,
   RecipientClass,
   ShownUnitItem,
   Thread,
@@ -350,6 +354,22 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     { attachments: WorkAttachment[]; submission: Assignment["submission"]; posted: boolean }
   >();
   const submissions = db.submissions;
+  // Quizzes by assignment, and each student's attempts with their marks (issue 194).
+  const quizzes = new Map(db.quizzes.map((q) => [q.assignmentId, q]));
+  for (const q of db.quizzes)
+    assignmentMeta.set(q.assignmentId, { attachments: [], submission: "quiz", posted: true });
+  const quizAttempts = new Map<
+    string,
+    { answers: QuizAnswer[]; score: number; right: boolean[]; submittedAt: string }[]
+  >();
+  const attemptsOf = (assignmentId: string, studentId: string) =>
+    quizAttempts.get(`${assignmentId}:${studentId}`) ?? [];
+  /** A quiz assignment, or NOT_FOUND for any other work. */
+  const quizWork = (assignmentId: string) => {
+    const lineItem = lineItemFor(assignmentId);
+    if (assignmentOf(lineItem).submission !== "quiz") throw new ORPCError("NOT_FOUND");
+    return lineItem;
+  };
   const assignmentOf = (lineItem: LineItem): Assignment => ({
     lineItem,
     ...(assignmentMeta.get(lineItem.id) ?? { attachments: [], submission: "online", posted: true }),
@@ -755,16 +775,18 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       todo: os.assignments.todo.handler(({ context, input }) => {
         const view = studentWork(context, input.studentId);
         const horizon = addDays(db.today, 14);
-        return db.results
-          .filter((r) => r.studentId === input.studentId)
-          .flatMap((result) => {
-            const lineItem = db.lineItems.find((li) => li.id === result.lineItemId)!;
+        // From the work itself, as the server does: a student has no result until they hand in or are graded.
+        return db.lineItems
+          .flatMap((lineItem) => {
             const section = view.sections.find((s) => s.id === lineItem.sectionId);
-            return section ? [{ result, lineItem, section }] : [];
+            return section
+              ? [{ result: resultOf(lineItem.id, input.studentId), lineItem, section }]
+              : [];
           })
           .map(({ result, lineItem, section }) => {
             const due = lineItem.dueAt.slice(0, 10);
-            const turnedIn = result.status !== "notSubmitted" && result.status !== "missing";
+            const turnedIn =
+              !!result && result.status !== "notSubmitted" && result.status !== "missing";
             const state = turnedIn
               ? "done"
               : due < db.today
@@ -774,12 +796,14 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
                   : "upcoming";
             // Students and parents see held scores only once posted.
             const shown =
-              view.seesHeld || assignmentOf(lineItem).posted ? result : heldResult(result);
+              !result || view.seesHeld || assignmentOf(lineItem).posted
+                ? result
+                : heldResult(result);
             return { lineItem, section, result: shown, state } as const;
           })
           .filter((t) =>
             t.state === "overdue"
-              ? t.result.status === "missing"
+              ? t.result?.status === "missing"
               : t.lineItem.dueAt.slice(0, 10) >= db.today &&
                 t.lineItem.dueAt.slice(0, 10) <= horizon,
           )
@@ -948,6 +972,76 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         const { lineItem: _li, ...meta } = assignmentOf(lineItem);
         assignmentMeta.set(lineItem.id, { ...meta, posted: input.posted });
         return assignmentOf(lineItem);
+      }),
+    },
+    quizzes: {
+      get: os.quizzes.get.handler(({ context, input }) => {
+        const lineItem = quizWork(input.assignmentId);
+        sectionFor(context, lineItem.sectionId);
+        return quizzes.get(lineItem.id) ?? null;
+      }),
+      save: os.quizzes.save.handler(({ context, input }) => {
+        const lineItem = quizWork(input.assignmentId);
+        sectionFor(context, lineItem.sectionId, "grade");
+        const quiz = { ...input, assignmentId: lineItem.id };
+        quizzes.set(lineItem.id, quiz);
+        lineItem.pointsPossible = quizPoints(input.questions);
+        return quiz;
+      }),
+      take: os.quizzes.take.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const lineItem = quizWork(input.assignmentId);
+        const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
+        const studentId = input.studentId ?? viewing.id;
+        const view = studentWork(context, studentId);
+        if (!view.sections.includes(section)) throw new ORPCError("FORBIDDEN");
+        const quiz = quizzes.get(lineItem.id);
+        const shown = view.seesHeld || assignmentOf(lineItem).posted;
+        return {
+          questions: quiz ? forStudent(quiz.questions) : [],
+          attemptsAllowed: quiz?.attempts ?? 0,
+          attempts: attemptsOf(lineItem.id, studentId).map((a) =>
+            shown ? a : { ...a, score: null, right: null },
+          ),
+        };
+      }),
+      submit: os.quizzes.submit.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const lineItem = quizWork(input.assignmentId);
+        const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
+        if (
+          !hasRole(viewing, "student") ||
+          !handsInOnline(viewing) ||
+          !onRegister(section).includes(viewing.id)
+        )
+          throw new ORPCError("FORBIDDEN");
+        const quiz = quizzes.get(lineItem.id);
+        if (!quiz) throw new ORPCError("NOT_FOUND");
+        const key = `${lineItem.id}:${viewing.id}`;
+        const done = attemptsOf(lineItem.id, viewing.id);
+        if (done.length >= quiz.attempts)
+          throw new ORPCError("BAD_REQUEST", { message: "No attempts left." });
+        if (
+          input.answers.length !== quiz.questions.length ||
+          input.answers.some((a, i) => a.kind !== quiz.questions[i]?.kind)
+        )
+          throw new ORPCError("BAD_REQUEST", { message: "Answer each question once, in order." });
+        const submittedAt = stamp();
+        const attempt = {
+          answers: input.answers,
+          ...markQuiz(quiz.questions, input.answers),
+          submittedAt,
+        };
+        quizAttempts.set(key, [...done, attempt]);
+        // The best attempt counts. An excused student stays excused.
+        const result = resultFor(lineItem.id, viewing.id);
+        if (result.status !== "excused") {
+          result.score = Math.max(attempt.score, result.score ?? 0);
+          result.status = submittedAt > lineItem.dueAt ? "late" : "graded";
+          result.submittedAt = submittedAt;
+          result.gradedAt = submittedAt;
+        }
+        return assignmentOf(lineItem).posted ? attempt : { ...attempt, score: null, right: null };
       }),
     },
     attendance: {

@@ -31,10 +31,10 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFiles, useSaveAssignment } from "../hooks.ts";
+import { useFiles, useSaveAssignment, useScreenAvailable } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
-const modes = ["online", "paper", "none"] as const satisfies SubmissionMode[];
+const modes = ["online", "paper", "none", "quiz"] as const satisfies SubmissionMode[];
 
 /** Create or edit an assignment. Saving also creates or updates its gradebook column. */
 export function AssignmentForm({
@@ -52,6 +52,8 @@ export function AssignmentForm({
 }) {
   const { t } = useTranslation();
   const save = useSaveAssignment();
+  // Quizzes need their questions screen, which a real school's server may not serve yet.
+  const quizzesOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/questions");
   const files = useFiles();
   const li = editing?.lineItem;
   // The text is kept on the device until saved; the other choices are quick to pick again.
@@ -186,7 +188,9 @@ export function AssignmentForm({
             <Choice
               label={t("work.handIn")}
               value={draft.submission}
-              options={modes.map((m) => ({ value: m, label: t(`work.mode.${m}`) }))}
+              options={modes
+                .filter((m) => m !== "quiz" || quizzesOn || draft.submission === "quiz")
+                .map((m) => ({ value: m, label: t(`work.mode.${m}`) }))}
               onChange={(v) => set("submission", SubmissionMode.parse(v))}
             />
           </FieldGroup>
