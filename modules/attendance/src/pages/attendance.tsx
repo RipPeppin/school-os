@@ -1,5 +1,6 @@
 import { AttendanceStatus } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
@@ -31,9 +32,11 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
   // Unsaved marks stay on the device, so a refresh or a lost tab keeps them (ADR 0003).
   const [draft, setDraft] = useDraft(`attendance:${sectionId}`);
   const marks = readMarks(draft, today.data?.date);
-  const setMarks = (next: Record<string, AttendanceStatus>) =>
+  const setMarks = (next: MarksDraft["marks"]) =>
     setDraft(
-      Object.keys(next).length ? JSON.stringify({ date: today.data?.date, marks: next }) : "",
+      Object.keys(next).length && today.data
+        ? JSON.stringify({ date: today.data.date, marks: next } satisfies MarksDraft)
+        : "",
     );
   const save = useTakeAttendance({
     onSuccess: () => {
@@ -122,19 +125,16 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
   );
 }
 
+/** Unsaved marks and the day they were made for, as kept on the device. */
+const MarksDraft = z.object({ date: z.string(), marks: z.record(z.string(), AttendanceStatus) });
+type MarksDraft = z.infer<typeof MarksDraft>;
+
 /** The draft's marks, if they were made on the day the register is for. */
-function readMarks(draft: string, date: string | undefined): Record<string, AttendanceStatus> {
+function readMarks(draft: string, date: string | undefined): MarksDraft["marks"] {
   if (!draft || !date) return {};
   try {
-    const parsed: unknown = JSON.parse(draft);
-    if (typeof parsed !== "object" || parsed === null) return {};
-    if (!("date" in parsed) || parsed.date !== date || !("marks" in parsed)) return {};
-    const marks: Record<string, AttendanceStatus> = {};
-    for (const [id, value] of Object.entries(parsed.marks ?? {})) {
-      const status = AttendanceStatus.safeParse(value);
-      if (status.success) marks[id] = status.data;
-    }
-    return marks;
+    const parsed = MarksDraft.safeParse(JSON.parse(draft));
+    return parsed.success && parsed.data.date === date ? parsed.data.marks : {};
   } catch {
     return {};
   }

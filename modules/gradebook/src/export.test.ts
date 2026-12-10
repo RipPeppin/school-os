@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { gradesCsv } from "./export.ts";
 
-const li = (id: string, title: string, pointsPossible: number) => ({ id, title, pointsPossible });
+const item = (id: string, title: string, pointsPossible: number) => ({ id, title, pointsPossible });
 const person = (id: string, givenName: string, familyName: string) => ({
   id,
   givenName,
@@ -19,7 +19,7 @@ describe("gradesCsv", () => {
   it("writes one row per student: each score, missing and excused marks, then the average and letter", () => {
     const csv = gradesCsv(
       {
-        lineItems: [li("a", 'Quiz "1"', 10), li("b", "Essay", 20)],
+        lineItems: [item("a", 'Quiz "1"', 10), item("b", "Essay", 20)],
         students: [person("s1", "Amal", "Haddad"), person("s2", "Omar", "Saleh")],
         results: [result("a", "s1", 9, "graded"), result("b", "s1", null, "missing")],
         averages: { s1: 45, s2: null },

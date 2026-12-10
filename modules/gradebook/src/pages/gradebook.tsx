@@ -4,6 +4,7 @@ import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 
+import { downloadCsv } from "@school-os/ui/lib/csv";
 import { gradesCsv } from "../export.ts";
 import { GradebookGrid } from "../gradebook-grid.tsx";
 import { useMe, useSectionGradebook } from "../hooks.ts";
@@ -15,13 +16,10 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
   const book = useSectionGradebook(sectionId);
   const download = () => {
     if (!book.data) return;
-    const csv = gradesCsv(book.data, me.school.scoreScale);
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `grades-${book.data.section.courseName}-${me.today}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      `grades-${book.data.section.courseName}-${me.today}.csv`,
+      gradesCsv(book.data, me.school.scoreScale),
+    );
   };
   return (
     <PageSection
