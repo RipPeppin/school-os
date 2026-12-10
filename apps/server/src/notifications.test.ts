@@ -103,7 +103,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("notifications on PostgreS
     await new Promise<void>((resolve) => smtp.close(resolve));
     await closeAll();
     await suiteDatabases("cleanup").drop(dbName);
-  });
+  }, 60_000);
 
   const deliverQueued = async () => {
     for (const job of queued.splice(0)) await n.deliver(job);

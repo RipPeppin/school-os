@@ -28,7 +28,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
   afterAll(async () => {
     await index.closeAll();
     await dbs.drop();
-  });
+  }, 60_000);
 
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     app.fetch(

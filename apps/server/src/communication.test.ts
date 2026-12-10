@@ -43,7 +43,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
   afterAll(async () => {
     await index.closeAll();
     await dbs.drop();
-  });
+  }, 60_000);
 
   const cookies = new Map<string, string>();
   const as = (personId: string): ApiClient =>

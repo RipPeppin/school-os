@@ -32,7 +32,7 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
     await closeAll();
     // Drops only the databases this run named, never a SEED_DATABASE_URL the caller chose.
     await dbs.drop();
-  });
+  }, 60_000);
 
   const post = (path: string, body: unknown, cookie?: string) =>
     app.fetch(

@@ -45,7 +45,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
   afterAll(async () => {
     await index.closeAll();
     await dbs.drop();
-  });
+  }, 60_000);
 
   const as = async (personId: string): Promise<ApiClient> => {
     const res = await app.fetch(

@@ -71,7 +71,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     await pg.$client.end();
 
     await rm(dir, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   it("migrates every school and reports each one", async () => {
     const out = await admin.migrate();

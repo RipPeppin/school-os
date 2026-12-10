@@ -57,7 +57,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   afterAll(async () => {
     await index.closeAll();
     await dbs.drop();
-  });
+  }, 60_000);
 
   const cookieOf = (res: Response) =>
     res.headers

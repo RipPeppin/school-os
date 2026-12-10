@@ -39,7 +39,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("audit log on PostgreSQL",
   afterAll(async () => {
     await closeAll();
     await suiteDatabases("cleanup").drop(dbName);
-  });
+  }, 60_000);
 
   const viewer = (
     id: string,
