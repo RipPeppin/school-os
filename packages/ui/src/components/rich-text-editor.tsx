@@ -182,7 +182,10 @@ export function RichTextEditor({
 
   // shortcut: the browser's prompt asks for the address; swap for a popover if teachers find it clumsy.
   const editLink = () => {
-    const url = window.prompt(labels.linkPrompt, editor.getAttributes("link").href ?? "https://");
+    const url = window.prompt(
+      labels.linkPrompt,
+      editor.getAttributes("link")["href"] ?? "https://",
+    );
     if (url === null) return;
     run((c) =>
       url.trim() === ""

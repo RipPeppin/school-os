@@ -32,7 +32,7 @@ const homeRoute = createRoute({
   path: "/",
   // ?student= is the child a parent picked, so Back and shared links keep it.
   validateSearch: (search: Record<string, unknown>): { student?: string | undefined } => ({
-    student: typeof search.student === "string" ? search.student : undefined,
+    student: typeof search["student"] === "string" ? search["student"] : undefined,
   }),
   component: function Home() {
     const { student } = homeRoute.useSearch();
@@ -53,12 +53,12 @@ const gradesRoute = createRoute({
   validateSearch: (
     search: Record<string, unknown>,
   ): { student?: string | undefined; class?: string | undefined } => ({
-    student: typeof search.student === "string" ? search.student : undefined,
-    class: typeof search.class === "string" ? search.class : undefined,
+    student: typeof search["student"] === "string" ? search["student"] : undefined,
+    class: typeof search["class"] === "string" ? search["class"] : undefined,
   }),
   component: function Grades() {
     const search = gradesRoute.useSearch();
-    return <GradesPage studentId={search.student} classId={search.class} />;
+    return <GradesPage studentId={search["student"]} classId={search["class"]} />;
   },
 });
 
@@ -69,10 +69,10 @@ const calendarRoute = createRoute({
   validateSearch: (
     search: Record<string, unknown>,
   ): { event?: string | undefined; date?: string | undefined } => ({
-    event: typeof search.event === "string" ? search.event : undefined,
+    event: typeof search["event"] === "string" ? search["event"] : undefined,
     date:
-      typeof search.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.date)
-        ? search.date
+      typeof search["date"] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search["date"])
+        ? search["date"]
         : undefined,
   }),
   component: function Calendar() {
@@ -88,8 +88,8 @@ const inboxRoute = createRoute({
   validateSearch: (
     search: Record<string, unknown>,
   ): { c?: string | undefined; compose?: boolean | undefined } => ({
-    c: typeof search.c === "string" ? search.c : undefined,
-    compose: search.compose === true || undefined,
+    c: typeof search["c"] === "string" ? search["c"] : undefined,
+    compose: search["compose"] === true || undefined,
   }),
   component: function Inbox() {
     const { c, compose } = inboxRoute.useSearch();
@@ -132,7 +132,7 @@ const alertsRoute = createRoute({
   path: "/alerts",
   // ?template= opens the alert on that template, for example "All clear" from Home.
   validateSearch: (search: Record<string, unknown>): { template?: AlertTemplate | undefined } => ({
-    template: AlertTemplate.safeParse(search.template).data,
+    template: AlertTemplate.safeParse(search["template"]).data,
   }),
   component: function Alerts() {
     return <EmergencyAlertsPage template={alertsRoute.useSearch().template} />;
@@ -173,7 +173,7 @@ const discussionsRoute = createRoute({
   getParentRoute: () => classRoute,
   path: "/discussions",
   validateSearch: (search: Record<string, unknown>): { open?: string | undefined } => ({
-    open: typeof search.open === "string" ? search.open : undefined,
+    open: typeof search["open"] === "string" ? search["open"] : undefined,
   }),
   component: function Discussions() {
     const { sectionId } = classRoute.useParams();

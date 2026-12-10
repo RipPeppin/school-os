@@ -26,7 +26,7 @@ export function weeklySummary(projects: Project[], personId: string, today: stri
     stale: theirs.filter((p) => isStale(p, today)),
     due: theirs
       .filter((p) => p.dueOn && p.dueOn <= weekEnd)
-      .sort((a, b) => a.dueOn!.localeCompare(b.dueOn!)),
+      .sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? "")),
     waiting: theirs.filter((p) => p.stage === "waiting"),
   };
 }

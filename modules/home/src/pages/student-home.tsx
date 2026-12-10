@@ -31,7 +31,7 @@ export function StudentHome() {
     .flatMap((g) =>
       g.recent.map((r) => ({ ...r, course: g.section.courseName, sectionId: g.section.id })),
     )
-    .sort((a, b) => b.result.gradedAt!.localeCompare(a.result.gradedAt!))
+    .sort((a, b) => (b.result.gradedAt ?? "").localeCompare(a.result.gradedAt ?? ""))
     .slice(0, 5);
 
   return (
@@ -62,7 +62,7 @@ export function StudentHome() {
                         <span className="truncate font-medium">{lineItem.title}</span>
                         <span className="truncate text-sm text-muted-foreground">
                           {t(`work.kind.${lineItem.kind}`)} · {course} ·{" "}
-                          {relativeDay(result.gradedAt!, me.today)}
+                          {result.gradedAt && relativeDay(result.gradedAt, me.today)}
                         </span>
                       </span>
                       <span className="shrink-0 font-heading font-semibold tabular-nums">
