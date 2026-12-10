@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  audienceIncludes,
   type CalendarEvent,
   type FeedEvent,
   type FeedSettings,
@@ -17,7 +18,7 @@ import { type FakeContext, type Helpers } from "./helpers.ts";
 const FEED_HOST = "school-os.example";
 
 export function calendarHandlers(h: Helpers) {
-  const { db, os, viewer, isStaff, reach, audienceIncludes } = h;
+  const { db, os, viewer, isStaff, reach } = h;
   /** Calendar events this viewer sees on school dates from..to, both inclusive. */
   const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
     const person = viewer(context);
@@ -32,7 +33,7 @@ export function calendarHandlers(h: Helpers) {
             ? isStaff(person) && !studentId
             : // The office sees school and grade events, not every class test.
               (everything && e.audience.scope !== "section") ||
-              audienceIncludes(e.audience, students, sectionIds),
+              audienceIncludes(e.audience, { students, sectionIds }),
       )
       .concat(
         // Booked conferences show for the teacher and the child's family only (issue 205).

@@ -5,6 +5,7 @@
 import { implement, ORPCError } from "@orpc/server";
 import {
   type Audience,
+  audienceIncludes,
   contract,
   handsInOnline,
   hasRole,
@@ -13,7 +14,9 @@ import {
   type Person,
   type PersonId,
   type SectionId,
+  type ViewerFacts,
 } from "@school-os/contract";
+import * as policy from "@school-os/contract";
 import { and, asc, eq, inArray, isNull, lte, or, gte, sql, type Column } from "drizzle-orm";
 import { schoolToday } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -89,73 +92,40 @@ export async function sectionIdsOf(
   return [...new Set(rows.map((r) => r.id))];
 }
 
-/** Staff who are also parents never use staff powers on their own child's record (issue 119). */
-const isOwnChild = async (db: SchoolDb, viewing: PersonRow, studentId: PersonId) =>
-  hasRole(viewing, "parent") && (await childrenOf(db, viewing.id)).some((c) => c.id === studentId);
+const facts = new WeakMap<Viewing, Promise<ViewerFacts>>();
 
-const seesGradesOf = async (db: SchoolDb, guardianId: PersonId, studentId: PersonId) => {
-  const [g] = await db
-    .select({ seesGrades: t.guardianship.seesGrades })
+/** The viewer's facts for the shared access policy, read at most once per request (issue 150). */
+export function factsOf(v: Viewing) {
+  let f = facts.get(v);
+  if (!f) {
+    f = gatherFacts(v);
+    facts.set(v, f);
+  }
+  return f;
+}
+
+async function gatherFacts({ db, viewer, today }: Viewing): Promise<ViewerFacts> {
+  const teaches = await sectionIdsOf(db, viewer.id, "teacher", today);
+  const covers = hasRole(viewer, "teacher") ? await coveredSectionIds(db, viewer.id, today) : [];
+  const children = await db
+    .select({ studentId: t.guardianship.studentId, seesGrades: t.guardianship.seesGrades })
     .from(t.guardianship)
-    .where(and(eq(t.guardianship.guardianId, guardianId), eq(t.guardianship.studentId, studentId)));
-  return Boolean(g?.seesGrades);
-};
-
-async function canSeeStudent({ db, viewer: viewing, today }: Viewing, studentId: PersonId) {
-  // A teacher-parent sees their own child as a parent, never through the teacher rule below.
-  if (
-    (hasRole(viewing, "student") && viewing.id === studentId) ||
-    (await isOwnChild(db, viewing, studentId))
-  )
-    return true;
-  if (isOffice(viewing)) return true;
-  if (!hasRole(viewing, "teacher")) return false;
-  // A teacher sees students enrolled today in classes they teach today.
-  const rows = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .where(
-      and(
-        eq(t.sectionMember.personId, studentId),
-        memberOn(today),
-        inArray(t.sectionMember.sectionId, await sectionIdsOf(db, viewing.id, "teacher", today)),
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
+    .where(eq(t.guardianship.guardianId, viewer.id));
+  return { person: viewer, today, teaches: new Set(teaches), covers: new Set(covers), children };
 }
 
-/** How one viewer sees one student's grades and work. */
-export type WorkView = {
-  /** Staff see held (unposted) scores and comments; the student and their family only once posted. */
-  seesHeld: boolean;
-  /** The student's classes whose work this viewer may read. */
-  sectionIds: SectionId[];
-};
+const canSeeStudent = async (v: Viewing, studentId: PersonId) =>
+  policy.canSeeStudent(
+    await factsOf(v),
+    studentId,
+    await sectionIdsOf(v.db, studentId, "student", v.today),
+  );
 
-/**
- * The student and their guardians (with seesGrades) see every class, posted scores only; a
- * teacher-parent sees their own child this way too, never with staff powers (issue 119). Principal
- * and Office see every class with held scores; a teacher only the classes they teach today, and a
- * cover teacher none (issue 121). Undefined: no access.
- */
-async function workView(
-  { db, viewer: viewing, today }: Viewing,
-  studentId: PersonId,
-): Promise<WorkView | undefined> {
-  const own = await sectionIdsOf(db, studentId, "student");
-  if (hasRole(viewing, "student") && viewing.id === studentId)
-    return { seesHeld: false, sectionIds: own };
-  if (await isOwnChild(db, viewing, studentId))
-    return (await seesGradesOf(db, viewing.id, studentId))
-      ? { seesHeld: false, sectionIds: own }
-      : undefined;
-  if (isOffice(viewing)) return { seesHeld: true, sectionIds: own };
-  if (!hasRole(viewing, "teacher")) return undefined;
-  const taught = new Set(await sectionIdsOf(db, viewing.id, "teacher", today));
-  const sectionIds = own.filter((id) => taught.has(id));
-  return sectionIds.length > 0 ? { seesHeld: true, sectionIds } : undefined;
-}
+const workView = async (v: Viewing, studentId: PersonId) =>
+  policy.workView(await factsOf(v), studentId, await sectionIdsOf(v.db, studentId, "student"));
+
+const isOwnChild = async (v: Viewing, studentId: PersonId) =>
+  policy.isOwnChild(await factsOf(v), studentId);
 
 /** Sections a substitute covers on this day (issue 121). */
 export async function coveredSectionIds(db: SchoolDb, teacherId: PersonId, day: string) {
@@ -181,8 +151,8 @@ export function mustExist<T>(row: T | undefined): T {
   return row;
 }
 
-const teachesToday = async ({ db, viewer, today }: Viewing, sectionId: SectionId) =>
-  (await sectionIdsOf(db, viewer.id, "teacher", today)).includes(sectionId);
+const teachesToday = async (v: Viewing, sectionId: SectionId) =>
+  (await factsOf(v)).teaches.has(sectionId);
 
 /**
  * May this person download this stored file? Only when a record links it: an assignment's file for
@@ -199,19 +169,12 @@ async function canReadFile(v: Viewing, key: string) {
   const sectionIds = [...new Set(items.map((i) => i.sectionId))];
   if (sectionIds.length > 0) {
     if (isOffice(viewing)) return true;
-    const taught = await sectionIdsOf(db, viewing.id, "teacher", today);
-    if (sectionIds.some((id) => taught.includes(id))) return true;
+    const f = await factsOf(v);
+    if (sectionIds.some((id) => f.teaches.has(id))) return true;
     const family = [
       ...(hasRole(viewing, "student") ? [viewing.id] : []),
       ...(hasRole(viewing, "parent")
-        ? (
-            await db
-              .select({ id: t.guardianship.studentId })
-              .from(t.guardianship)
-              .where(
-                and(eq(t.guardianship.guardianId, viewing.id), eq(t.guardianship.seesGrades, true)),
-              )
-          ).map((g) => g.id)
+        ? f.children.filter((c) => c.seesGrades).map((c) => c.studentId)
         : []),
     ];
     if (family.length > 0) {
@@ -254,20 +217,12 @@ export async function linkedFileKeys(db: SchoolDb) {
   );
 }
 
-/** The students and classes an announcement or calendar event can reach for this person. */
-export type Reach = {
-  students: PersonRow[];
-  sectionIds: Set<SectionId>;
-  /** Admins see everything school-wide, unless they ask about one student. */
-  everything: boolean;
-  /** The students are the person's children, so class dates name the child. */
-  forChildren: boolean;
-};
+export type Reach = policy.Reach<PersonRow>;
 
-/** The students a person acts for: a parent their children, a student themself, staff none. */
 /** Has the admin role (any permission set); add-principal grants it to a person who lacks it. */
 export const isStaffAdmin = (person: Pick<Person, "roles">) => hasRole(person, "admin");
 
+/** The students a person acts for: a parent their children, a student themself, staff none. */
 export const studentsOf = async (db: SchoolDb, person: PersonRow) =>
   hasRole(person, "parent")
     ? await childrenOf(db, person.id)
@@ -300,32 +255,27 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
   const students = studentId
     ? await db.select().from(t.person).where(eq(t.person.id, studentId))
     : await studentsOf(db, person);
-  // Only classes the person (or their child) is in today: leaving a class stops its news and feed.
-  const members = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .where(
-      and(
-        sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
-          t.sectionMember.personId,
-          students.map((s) => s.id),
-        )}`,
-        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
-      ),
-    );
-  return {
+  const classes = students.length
+    ? await db
+        .select({ id: t.sectionMember.sectionId })
+        .from(t.sectionMember)
+        .where(
+          and(
+            inArray(
+              t.sectionMember.personId,
+              students.map((s) => s.id),
+            ),
+            memberOn(today),
+          ),
+        )
+    : [];
+  return policy.reachOf(
+    await factsOf(v),
     students,
-    sectionIds: new Set(members.map((m) => m.id)),
-    everything: isAdminStaff(person) && !studentId,
-    forChildren: hasRole(person, "parent"),
-  } satisfies Reach;
+    classes.map((m) => m.id),
+    Boolean(studentId),
+  );
 }
-
-export const audienceIncludes = (a: Audience, { students, sectionIds }: Reach) =>
-  a.scope === "school" ||
-  (a.scope === "grade"
-    ? students.some((s) => s.gradeLevel === a.gradeLevel)
-    : sectionIds.has(a.sectionId));
 
 /**
  * Calendar events a person sees (docs/privacy.md): their own personal events, but not when asking
@@ -368,7 +318,7 @@ export const can = {
   /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
   gradeWork: async (v: Viewing, sectionId: SectionId, studentId?: PersonId) => {
     allow(isPrincipal(v.viewer) || (await teachesToday(v, sectionId)));
-    if (studentId) allow(!(await isOwnChild(v.db, v.viewer, studentId)));
+    if (studentId) allow(!(await isOwnChild(v, studentId)));
   },
   /** Handing in work online: students from grade 6 enrolled in the class today (issue 128). */
   handIn: async ({ db, viewer: viewing, today }: Viewing, sectionId: SectionId) =>
@@ -399,8 +349,7 @@ export const can = {
   /** Calendar feed switches are the principal's alone (#36). */
   setFeeds: (viewing: PersonRow) => allow(isPrincipal(viewing)),
   /** Staff never mark or correct their own child's record (issue 119). */
-  markStudent: async ({ db, viewer }: Viewing, studentId: PersonId) =>
-    allow(!(await isOwnChild(db, viewer, studentId))),
+  markStudent: async (v: Viewing, studentId: PersonId) => allow(!(await isOwnChild(v, studentId))),
   /** The school's daily register: absences, corrections and export. Principal and Office. */
   keepRegister: (viewing: PersonRow) => allow(isOffice(viewing)),
   /** Granting substitute cover: Principal and Office. */
