@@ -11,6 +11,16 @@ pnpm dev
 
 Open the address Vite prints. Use the account menu at the bottom of the sidebar to **view as** another fake person. The choice is kept in the browser until you change it.
 
+### Checking a screen in the browser
+
+For an agent, or anyone who wants the app on a spare port:
+
+1. Run `pnpm dev:agent` in the background. It picks a free port, waits until the page answers, then prints `dev:agent ready: <url>` (and a Tailscale URL when Tailscale runs). Open the page only after that line.
+2. Go straight to the page you are checking, as the person you need ([the fake school](#the-fake-school)), instead of clicking through the menus.
+3. Read the page as an accessibility snapshot to check structure and text. Take a screenshot only to judge looks, and only of the element in question.
+
+Stopping the command stops the server.
+
 ## Run it on the server
 
 The real server (`apps/server`: Hono, oRPC and Drizzle on PostgreSQL, [ADR 0010](https://github.com/Today20092/school-os/pull/68)) answers the same contract. It serves core (sign-in, View as, language, classes, rosters, cover teachers, the notice inbox), assignments, attendance, the gradebook, messages, announcements and the calendar with its feeds. The list is `served` in `apps/web/src/main.tsx`. Everything else (projects, discussions, admin screens and so on) still comes from the fake school in the browser.
