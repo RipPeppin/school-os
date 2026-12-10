@@ -1,0 +1,38 @@
+{
+  "name": "school-os-backend-slice-ts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "migrate": "drizzle-kit migrate",
+    "seed": "tsx src/seed.ts",
+    "dev": "tsx src/server.ts",
+    "start": "node dist/server.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "openapi": "tsx src/openapi.ts",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@orpc/client": "^1.17.3",
+    "@orpc/openapi": "^1.17.3",
+    "@orpc/server": "^1.17.3",
+    "@orpc/zod": "^1.17.3",
+    "better-auth": "^1.7.30",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.0",
+    "pg": "^8.23.1",
+    "pg-boss": "^12.41.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "autocannon": "^9.0.0",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

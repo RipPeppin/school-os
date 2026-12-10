@@ -11,7 +11,7 @@
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "vitest run",
+    "test": "vitest run --exclude 'prototypes/**'",
     "openapi": "pnpm --filter @school-os/contract openapi",
     "ui:add": "pnpm --filter @school-os/ui exec shadcn add",
     "check:ui": "node scripts/check-raw-colors.mjs --tokens packages/ui/src/styles/tokens.css --allow-dark packages/ui/src/components apps modules packages && node scripts/check-contrast.mjs packages/ui/src/styles/tokens.css",
