@@ -13,6 +13,7 @@ Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the
 - `pnpm server`, `pnpm db:migrate`, `pnpm db:seed`: the server and its databases; see [docs/development.md](docs/development.md#run-it-on-the-server).
 - `pnpm school-os <command> [--json]`: the admin command line (install, add-school, migrate, backup, restore, upgrade, revoke-sessions, admin grant-principal); see [docs/admin-cli.md](docs/admin-cli.md).
 - `pnpm check:db`: migration journals in order and no schema change without a migration; CI runs it.
+- `pnpm ticket <next|status|claim|heartbeat|pr|release|reap> [--json]`: race-safe issue claims for parallel agent threads; see [Claiming with `pnpm ticket`](docs/agents/issue-tracker.md#claiming-with-pnpm-ticket).
 - `pnpm build`, `pnpm openapi` (writes `packages/contract/openapi.json`, not committed).
 
 ## Layout
@@ -35,7 +36,7 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - **Fake data only**: use generated fake data everywhere. Never put real student, parent or staff data in this repo or on development machines.
 - **Research**: one note per question in `docs/research/`, plus a row in its `README.md` index. Notes about the pilot school itself stay in that school's private repo.
 - **Releases**: for version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).
-- **Branches and pull requests**: for worktrees, branches, pull requests or merging, read [the Git workflow](docs/branch-workflow.md). Before you start, check open pull requests and claim the issue. A thread that edits files works in its own worktree, ends each task with a pull request, and turns on auto-merge for it. A child agent opens its own pull request too.
+- **Branches and pull requests**: for worktrees, branches, pull requests or merging, read [the Git workflow](docs/branch-workflow.md). Before you start, check open pull requests and claim the issue with `pnpm ticket claim`. A thread that edits files works in its own worktree, ends each task with a pull request, and turns on auto-merge for it. A child agent opens its own pull request too.
 - **Commits**: sign off with `git commit -s` (DCO), write messages as `type: summary`, and keep each pull request to one change. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Keep the code easy to change
