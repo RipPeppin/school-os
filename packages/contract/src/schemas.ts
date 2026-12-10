@@ -295,6 +295,8 @@ export const AuditEntry = z.discriminatedUnion("action", [
     date: z.string(),
     before: AttendanceStatus.nullable(),
     after: AttendanceStatus.nullable(),
+    sectionId: Id.nullable().optional(),
+    reason: z.string().optional(),
   }),
   /** A hosting operator opened this school's data; the subject is the school (ADR 0007). */
   AuditBase.extend({ action: z.literal("host.accessed"), reason: z.string() }),

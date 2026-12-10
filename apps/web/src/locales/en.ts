@@ -314,6 +314,13 @@ export const en = {
     },
     office: {
       absences: "Today's absences",
+      reason: "Reason",
+      reasonFor: "Reason {{name}} is away",
+      saveReason: "Save",
+      reasonSaved: "Reason saved",
+      reasonNotSaved: "Couldn't save the reason. Try again.",
+      exportRegister: "Export register",
+      exportFailed: "Couldn't export the register. Try again.",
       absenceSummary: "{{total}} away today, {{unexplained}} without a reason yet",
       everyoneHere: "Everyone is here today.",
       explained: "Reason given",

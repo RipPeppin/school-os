@@ -410,6 +410,8 @@ export const contract = {
         z.object({
           date: z.string(),
           taken: z.boolean(),
+          /** The marks this school uses, in the order to offer them. */
+          codes: z.array(AttendanceStatus).min(1),
           entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
         }),
       ),
@@ -438,6 +440,33 @@ export const contract = {
           z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) }),
         ),
       ),
+    correct: oc
+      .route({
+        method: "POST",
+        path: "/attendance/corrections",
+        summary: "Change a mark or record its reason, on any day so far; audited",
+      })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
+      .input(
+        z.object({
+          studentId: id,
+          date: z.iso.date(),
+          /** Null for the daily register. */
+          sectionId: id.nullable(),
+          status: AttendanceStatus,
+          reason: z.string().trim().min(1).max(500),
+        }),
+      )
+      .output(AttendanceRecord),
+    register: oc
+      .route({
+        method: "GET",
+        path: "/attendance/register",
+        summary: "The legal daily register between two dates, for export",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
+      .output(z.array(z.object({ record: AttendanceRecord, student: Person }))),
   },
   announcements: {
     list: oc

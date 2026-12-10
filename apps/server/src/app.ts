@@ -4,13 +4,21 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
+import { attendance } from "./attendance.ts";
 import { core, type Context } from "./core.ts";
+import type { Notifications } from "./notifications.ts";
 import { and, eq } from "drizzle-orm";
 import { schoolForHost, schoolSchema, type SchoolDb } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
-export const router = { core };
+export const router = { core, attendance };
+
+let notifications: Notifications | undefined;
+/** main.ts hands over the notifications engine; without one, notices are not sent. */
+export const setNotifications = (n: Notifications) => {
+  notifications = n;
+};
 
 export const app = new Hono();
 
@@ -78,6 +86,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
+      notify: async (notice) => notifications?.send(school, notice),
     };
     const key = c.req.header("idempotency-key");
     if (!key || !context.viewerId || c.req.method !== "POST") {

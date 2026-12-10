@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { app } from "./app.ts";
+import { app, setNotifications } from "./app.ts";
 import { signInLinkFor } from "./auth.ts";
 import { CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
@@ -43,6 +43,8 @@ const notifications = createNotifications({
   signInLink: async (school, email) =>
     signInLinkFor(school, email, origin((await schoolById(school.schoolId)).hostname)),
 });
+
+setNotifications(notifications);
 
 // Modules add their job handlers here as they arrive.
 jobs = await startJobs(CONTROL_DATABASE_URL, {

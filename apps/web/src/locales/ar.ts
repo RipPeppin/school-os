@@ -362,6 +362,13 @@ export const ar = {
     },
     office: {
       absences: "غياب اليوم",
+      reason: "السبب",
+      reasonFor: "سبب غياب {{name}}",
+      saveReason: "حفظ",
+      reasonSaved: "حُفظ السبب",
+      reasonNotSaved: "تعذّر حفظ السبب. حاول مرة أخرى.",
+      exportRegister: "تصدير السجل",
+      exportFailed: "تعذّر تصدير السجل. حاول مرة أخرى.",
       absenceSummary: "{{total}} غائبون اليوم، {{unexplained}} دون سبب حتى الآن",
       everyoneHere: "الجميع حاضرون اليوم.",
       explained: "ذُكر السبب",

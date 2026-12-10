@@ -708,6 +708,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return {
           date: db.today,
           taken: taken.length > 0,
+          codes: ["present", "absent", "tardy", "excused"] as AttendanceStatus[],
           entries: onRegister(section).map((id) => ({
             student: personById(id),
             status: taken.find((a) => a.studentId === id)?.status ?? null,
@@ -747,6 +748,33 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               .flatMap((f) => f.guardianIds.map(personById)),
           }))
           .sort((a, b) => Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)));
+      }),
+      correct: os.attendance.correct.handler(({ context, input }) => {
+        if (!isAdmin(viewer(context), "office")) throw new ORPCError("FORBIDDEN");
+        if (input.date > db.today) throw new ORPCError("BAD_REQUEST");
+        assertNotOwnChild(context, input.studentId);
+        const record = {
+          id: `att-${input.studentId}-${input.sectionId ?? "day"}-${input.date}`,
+          schoolId: db.school.id,
+          studentId: input.studentId,
+          date: input.date,
+          sectionId: input.sectionId,
+          status: input.status,
+          reason: input.reason,
+        };
+        db.attendance = [...db.attendance.filter((a) => a.id !== record.id), record];
+        return record;
+      }),
+      register: os.attendance.register.handler(({ context, input }) => {
+        if (!isAdmin(viewer(context), "office")) throw new ORPCError("FORBIDDEN");
+        return db.attendance
+          .filter((a) => a.sectionId === null && a.date >= input.from && a.date <= input.to)
+          .map((record) => ({ record, student: personById(record.studentId) }))
+          .sort(
+            (a, b) =>
+              a.record.date.localeCompare(b.record.date) ||
+              a.student.familyName.localeCompare(b.student.familyName),
+          );
       }),
     },
     announcements: {
