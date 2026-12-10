@@ -443,9 +443,13 @@ Florida and scholarship reports. What each report must contain is in the roles n
 | Feature | What it does | Roles | Found in | Stage |
 |---|---|---|---|---|
 | Auto-graded quizzes | Multiple choice, true or false, short answer and number questions, marked for the teacher. Scores go to the gradebook. | T, 612 | Canvas, Classroom | 1.0 |
+| More question types | Essay questions the teacher marks, matching, and fill in the blank. | T, 612 | Canvas | 1.0 |
 | Practice quizzes | Quizzes that do not count toward the grade. | 612 | Canvas | 1.0 |
+| Extra time and accommodations | The teacher gives one student extra time, more attempts or a later due date, for example for a 504 plan or an IEP. | T | Canvas | 1.0 |
+| Quiz statistics | The teacher sees which questions most students got wrong, next to Class at a glance. | T | Canvas | 1.0 |
+| Cheating deterrents | Time limits, shuffled questions and answers, one question at a time, an access code, and a log for the teacher when a student leaves the tab or full screen. | T, 612 | Canvas | 1.0 |
 | Question banks | Teachers keep questions and reuse them. | T | Canvas | later |
-| Locked mode | Students cannot leave the quiz on school Chromebooks. | 612 | Classroom | later |
+| Locked mode | Students take the quiz in Safe Exam Browser (free and open source), so they cannot leave it or open other apps. The server checks that the request comes from Safe Exam Browser. Paid proctoring tools come in through LTI instead. | 612 | Canvas, Moodle, Classroom | later |
 
 ### reports
 

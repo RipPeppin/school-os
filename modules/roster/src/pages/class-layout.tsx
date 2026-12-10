@@ -19,6 +19,7 @@ const TABS = [
   { to: "/classes/$sectionId", key: "home" },
   { to: "/classes/$sectionId/announcements", key: "announcements" },
   { to: "/classes/$sectionId/assignments", key: "assignments" },
+  { to: "/classes/$sectionId/discussions", key: "discussions" },
   { to: "/classes/$sectionId/grades", key: "grades" },
   { to: "/classes/$sectionId/attendance", key: "attendance" },
   { to: "/classes/$sectionId/people", key: "people" },
@@ -89,7 +90,7 @@ export function ClassLayout({ sectionId, children }: { sectionId: string; childr
               <Link
                 to={tab.to}
                 params={params}
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: false }}
                 className="-mb-px block border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground data-[status=active]:border-primary data-[status=active]:font-semibold data-[status=active]:text-foreground"
               >
                 {t(`classes.tabs.${tab.key}`)}

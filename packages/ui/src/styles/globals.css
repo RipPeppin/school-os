@@ -4,6 +4,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/noto-sans-arabic";
 @import "./tokens.css";
+@import "./typeset.css";
 
 @custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
 @source "../../../../apps";

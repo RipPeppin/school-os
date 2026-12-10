@@ -4,6 +4,7 @@ import {
   applyMove,
   contract,
   smsSegments,
+  wordCount,
   WebhookEvent,
   type WebhookEndpoint,
   type WebhookEventType,
@@ -202,6 +203,20 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     const allowed = action === "grade" ? isAdmin(viewing) : isAdmin(viewing, "office");
     if (!teachesSection(section, viewing.id) && !allowed) throw new ORPCError("FORBIDDEN");
     return section;
+  };
+  /** A class whose discussions this viewer may read and join: its teachers, the office and principal, and its students. */
+  const discussionSection = (context: FakeContext, sectionId: string) => {
+    const viewing = viewer(context);
+    const section = db.sections.find((s) => s.id === sectionId);
+    if (!section) throw new ORPCError("NOT_FOUND");
+    if (viewing.role === "student" && section.studentIds.includes(viewing.id)) return section;
+    return sectionFor(context, sectionId);
+  };
+  const openDiscussion = (context: FakeContext, id: string) => {
+    const discussion = db.discussions.find((d) => d.id === id);
+    if (!discussion) throw new ORPCError("NOT_FOUND");
+    discussionSection(context, discussion.sectionId);
+    return discussion;
   };
   /** Categories, work and results of one class. */
   const bookOf = (section: Section) => {
@@ -607,6 +622,75 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return db.announcements
           .filter((a) => everything || audienceIncludes(a.audience, students, sectionIds))
           .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+      }),
+    },
+    discussions: {
+      list: os.discussions.list.handler(({ context, input }) => {
+        const section = discussionSection(context, input.sectionId);
+        return db.discussions
+          .filter((d) => d.sectionId === section.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .map((d) => ({
+            ...d,
+            replyCount: db.discussionReplies.filter((r) => r.discussionId === d.id).length,
+          }));
+      }),
+      get: os.discussions.get.handler(({ context, input }) => {
+        const discussion = openDiscussion(context, input.id);
+        const replies = db.discussionReplies
+          .filter((r) => r.discussionId === discussion.id)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const ids = new Set([discussion.authorId, ...replies.map((r) => r.authorId)]);
+        const people = [...ids]
+          .map(personById)
+          .map(({ id, givenName, familyName, arabicName, role }) => ({
+            id,
+            givenName,
+            familyName,
+            arabicName,
+            role,
+          }));
+        return { discussion, replies, people };
+      }),
+      create: os.discussions.create.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const section = db.sections.find((s) => s.id === input.sectionId);
+        if (!section) throw new ORPCError("NOT_FOUND");
+        if (!teachesSection(section, viewing.id) && !isPrincipal(viewing))
+          throw new ORPCError("FORBIDDEN");
+        const discussion = {
+          id: `disc-${db.discussions.length + 1}-${Date.now().toString(36)}`,
+          schoolId: section.schoolId,
+          sectionId: section.id,
+          authorId: viewing.id,
+          title: input.title,
+          prompt: input.prompt,
+          minWords: input.minWords,
+          createdAt: stamp(),
+        };
+        db.discussions.push(discussion);
+        return discussion;
+      }),
+      reply: os.discussions.reply.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const discussion = openDiscussion(context, input.id);
+        if (viewing.role === "student" && wordCount(input.body) < discussion.minWords)
+          throw new ORPCError("BAD_REQUEST", {
+            message: `A reply needs at least ${discussion.minWords} words.`,
+          });
+        if (wordCount(input.body) === 0 && input.attachments.length === 0)
+          throw new ORPCError("BAD_REQUEST", { message: "The reply is empty." });
+        const reply = {
+          id: `disc-reply-${db.discussionReplies.length + 1}-${Date.now().toString(36)}`,
+          schoolId: discussion.schoolId,
+          discussionId: discussion.id,
+          authorId: viewing.id,
+          body: input.body,
+          attachments: input.attachments,
+          createdAt: stamp(),
+        };
+        db.discussionReplies.push(reply);
+        return reply;
       }),
     },
     projects: {

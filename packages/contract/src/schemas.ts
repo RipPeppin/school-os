@@ -221,6 +221,46 @@ export const Project = SchoolScoped.extend({
   position: z.number().int().min(0),
 });
 
+/**
+ * Formatted text from the editor: a Tiptap (ProseMirror) JSON document, never HTML.
+ * Screens render it through the editor's schema, so unknown nodes and marks are dropped.
+ * shortcut: images ride inside as data URLs and nothing caps the size; move them to file storage with the real server.
+ */
+export const RichText = z.looseObject({
+  type: z.literal("doc"),
+  content: z.array(z.unknown()).optional(),
+});
+
+/** A file added to a post. shortcut: name and size only, the bytes go nowhere until there is file storage. */
+export const Attachment = z.object({
+  name: z.string().min(1).max(255),
+  size: z.number().int().nonnegative(),
+  mimeType: z.string().max(255),
+});
+
+/** A class discussion: the teacher's prompt, answered by the class (Canvas-style). */
+export const Discussion = SchoolScoped.extend({
+  sectionId: Id,
+  authorId: Id,
+  title: z.string(),
+  prompt: RichText,
+  /** Students' replies need at least this many words; 0 means no minimum. */
+  minWords: z.number().int().min(0),
+  createdAt: IsoDateTime,
+});
+
+export const DiscussionReply = SchoolScoped.extend({
+  discussionId: Id,
+  authorId: Id,
+  body: RichText,
+  attachments: z.array(Attachment),
+  createdAt: IsoDateTime,
+});
+
+export type RichText = z.infer<typeof RichText>;
+export type Attachment = z.infer<typeof Attachment>;
+export type Discussion = z.infer<typeof Discussion>;
+export type DiscussionReply = z.infer<typeof DiscussionReply>;
 export type School = z.infer<typeof School>;
 export type ProjectStage = z.infer<typeof ProjectStage>;
 export type AuditEntry = z.infer<typeof AuditEntry>;

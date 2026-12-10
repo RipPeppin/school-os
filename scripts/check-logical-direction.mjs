@@ -1,4 +1,4 @@
-// Blocks physical left/right Tailwind classes so layouts mirror in Arabic (#25).
+// Blocks physical left/right Tailwind classes, and left/right CSS properties, so layouts mirror in Arabic (#25).
 // Use logical ones instead: ms-/me-, ps-/pe-, start-/end-, border-s/e, rounded-s/e, text-start/end.
 // Allowed: a class behind a `side=left|right` variant (the side is already physical),
 // or a line with, or after, a `physical-ok: <reason>` comment.
@@ -8,11 +8,15 @@ import { join } from "node:path";
 const PHYSICAL =
   /^-?(ml|mr|pl|pr|left|right|border-l|border-r|rounded-l|rounded-r|rounded-tl|rounded-tr|rounded-bl|rounded-br|scroll-ml|scroll-mr|scroll-pl|scroll-pr)-|^(text-left|text-right|float-left|float-right)$/;
 
+// CSS: margin-left, padding-right, border-left, left:, text-align: right and the like.
+const PHYSICAL_CSS =
+  /\b(margin|padding|border|inset|scroll-margin|scroll-padding)-(left|right)\b|\bborder-(top|bottom)-(left|right)-radius\b|(^|[\s;{])(left|right)\s*:|\b(text-align|float|clear)\s*:\s*(left|right)\b/;
+
 const files = (dir) =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (name === "node_modules" || name.endsWith(".gen.ts")) return [];
-    return statSync(path).isDirectory() ? files(path) : /\.tsx?$/.test(name) ? [path] : [];
+    return statSync(path).isDirectory() ? files(path) : /\.(tsx?|css)$/.test(name) ? [path] : [];
   });
 
 const problems = [];
@@ -22,6 +26,11 @@ for (const file of process.argv.slice(2).flatMap(files)) {
     const trimmed = line.trim();
     if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
     if (/physical-ok/.test(line) || /physical-ok/.test(lines[i - 1] ?? "")) return;
+    if (file.endsWith(".css")) {
+      if (!trimmed.startsWith("/*") && PHYSICAL_CSS.test(line))
+        problems.push(`${file}:${i + 1}  ${trimmed}`);
+      return;
+    }
     for (const match of line.matchAll(/["'`]([^"'`]*)["'`]/g)) {
       for (const token of match[1].split(/\s+/)) {
         const parts = token.split(":");
