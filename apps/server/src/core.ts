@@ -1,9 +1,8 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
-import { implement, ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import { type PersonId, type SectionId } from "@school-os/contract";
 import {
-  contract,
   limitsCustody,
   Person,
   planPermissionChange,
@@ -19,9 +18,9 @@ import {
   mustExist,
   sectionIdsOf,
   studentsOf,
-  viewer,
+  authed,
+  open,
 } from "./access.ts";
-import { schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import * as audit from "./audit.ts";
 import { config } from "./config.ts";
@@ -29,7 +28,7 @@ import { inbox, savePushSubscription } from "./notifications.ts";
 
 export type { Context };
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 
 type PersonRow = typeof t.person.$inferSelect;
 /** A row as the contract wants it: optional fields absent, never null. */
@@ -82,18 +81,18 @@ export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<Scho
 export const core = {
   me: os.core.me.handler(async ({ context }) => {
     const { db, schoolId } = context;
-    const person = await viewer(context);
+    const person = context.viewer;
     const school = await schoolRecord(db, schoolId);
     const students = await studentsOf(db, person);
     return {
       person: toPerson(person),
       school,
       students: students.map(toPerson),
-      today: todayIn(school.timeZone),
+      today: context.today,
     };
   }),
 
-  viewers: os.core.viewers.handler(async ({ context: { db } }) => {
+  viewers: open.core.viewers.handler(async ({ context: { db } }) => {
     // View as is a development tool: production never lists people, whatever the seed left behind.
     if (!config.dev) return [];
     const rows = await db
@@ -105,7 +104,7 @@ export const core = {
   }),
 
   setLanguage: os.core.setLanguage.handler(async ({ context, input }) => {
-    const person = await viewer(context);
+    const person = context.viewer;
     const [offered] = await context.db
       .select({ languages: t.school.languages })
       .from(t.school)
@@ -121,15 +120,15 @@ export const core = {
 
   sections: os.core.sections.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
+    const viewing = context.viewer;
     const { studentId } = input;
     if (studentId) {
-      await can.seeStudent(db, viewing, studentId);
+      await can.seeStudent(context, studentId);
       return sectionsWhere(db, await sectionIdsOf(db, studentId, "student"));
     }
     // Billing sees no class lists (docs/privacy.md).
     if (can.seeAllSections(viewing)) return sectionsWhere(db);
-    const today = await schoolToday(db);
+    const today = context.today;
     const covered = can.cover(viewing) ? await coveredSectionIds(db, viewing.id, today) : [];
     return sectionsWhere(db, [
       ...(await sectionIdsOf(db, viewing.id, undefined, today)),
@@ -139,14 +138,13 @@ export const core = {
 
   roster: os.core.roster.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
     const [section] = await db
       .select({ id: t.section.id })
       .from(t.section)
       .where(eq(t.section.id, input.sectionId));
     if (!section) throw new ORPCError("NOT_FOUND");
-    const today = await schoolToday(db);
-    await can.readRoster(db, viewing, section.id, today);
+    const today = context.today;
+    await can.readRoster(context, section.id, today);
     // The register: students enrolled today. Past students keep their results elsewhere.
     const rows = await db
       .select({ person: t.person })
@@ -182,7 +180,7 @@ export const core = {
 
   grantCover: os.core.grantCover.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.grantCover(actor);
     const [section] = await db
       .select({ id: t.section.id })
@@ -211,7 +209,7 @@ export const core = {
   /** The audit log of permission changes and cover grants. Principal only (docs/privacy.md). */
   permissions: os.core.permissions.handler(async ({ context }) => {
     const { db } = context;
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.readPermissions(actor);
     const admins = await db
       .select()
@@ -224,7 +222,7 @@ export const core = {
 
   setPermissions: os.core.setPermissions.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.setPermissions(actor);
     // One transaction over the admins' rows, so two principals removing each other at once can't leave
     // the school with none, and the actor's own rights are checked as they stand at the write.
@@ -258,7 +256,7 @@ export const core = {
   }),
 
   teachers: os.core.teachers.handler(async ({ context }) => {
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.grantCover(actor);
     const rows = await context.db
       .select()
@@ -268,7 +266,7 @@ export const core = {
   }),
 
   inbox: os.core.inbox.handler(async ({ context }) => {
-    const person = await viewer(context);
+    const person = context.viewer;
     return (await inbox(context.db, person.id)).map(({ readAt, createdAt, ...n }) => ({
       ...n,
       createdAt: new Date(createdAt).toISOString(),
@@ -277,7 +275,7 @@ export const core = {
   }),
 
   savePushSubscription: os.core.savePushSubscription.handler(async ({ context, input }) => {
-    const person = await viewer(context);
+    const person = context.viewer;
     await savePushSubscription(context.db, person.id, input);
     return { ok: true };
   }),

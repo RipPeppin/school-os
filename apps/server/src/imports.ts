@@ -2,28 +2,28 @@
 // families, the office's decisions) are shared with the fake server in @school-os/contract; this file
 // only stores the result, in one transaction so a failed import adds nobody.
 import { randomUUID } from "node:crypto";
-import { implement, ORPCError } from "@orpc/server";
-import { contract, importPlanFor, PersonId, proposeFamilies, readRows } from "@school-os/contract";
+import { ORPCError } from "@orpc/server";
+import { importPlanFor, PersonId, proposeFamilies, readRows } from "@school-os/contract";
 import { and, inArray, sql } from "drizzle-orm";
-import { can, viewer, type Context } from "./access.ts";
+import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { toPerson } from "./core.ts";
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 
 const everyone = async (db: Pick<SchoolDb, "select">) =>
   (await db.select().from(t.person)).map(toPerson);
 
 export const imports = {
   preview: os.imports.preview.handler(async ({ context, input }) => {
-    can.importPeople(await viewer(context));
+    can.importPeople(context.viewer);
     const { rows, problems } = readRows(input.csv);
     return { rows, problems, ...proposeFamilies(rows, await everyone(context.db)) };
   }),
 
   commit: os.imports.commit.handler(async ({ context, input }) => {
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.importPeople(actor);
     const { db, schoolId } = context;
     return db.transaction(async (tx) => {

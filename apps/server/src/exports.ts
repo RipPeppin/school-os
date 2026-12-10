@@ -1,18 +1,17 @@
 // The OneRoster 1.2 CSV export (#35) from PostgreSQL. The file format is shared with the fake server in
 // @school-os/contract; this file reads the school's records and logs the disclosure (docs/privacy.md).
-import { implement } from "@orpc/server";
-import { buildOneRoster, contract, type Family, type PersonId } from "@school-os/contract";
-import { can, viewer, type Context } from "./access.ts";
+import { buildOneRoster, type Family, type PersonId } from "@school-os/contract";
+import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolRecord, sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t } from "./db/index.ts";
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 
 export const exports = {
   oneRoster: os.exports.oneRoster.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.exportRecords(actor);
     const [school, people, sections, familyRows, members] = await Promise.all([
       schoolRecord(db, schoolId),
