@@ -2,6 +2,7 @@
 // (OpenAPI clients and the contract tests). Each request is served from its school's database.
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
+import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
 import { can } from "./access.ts";
@@ -16,7 +17,7 @@ import {
   publicFeedIfOn,
 } from "./communication.ts";
 import { core, type Context } from "./core.ts";
-import type { Notifications } from "./notifications.ts";
+import type { NewNotice, Notifications } from "./notifications.ts";
 
 import { and, eq, lt, sql } from "drizzle-orm";
 import type { PersonId } from "@school-os/contract";
@@ -135,30 +136,39 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const school = await schoolForHost(new URL(c.req.url).hostname);
     if (!school) return c.json({ message: "No school on this host." }, 404);
     const sender = notifications;
+    // Notices wait until the request's writes commit: none for a change that rolls back, and no
+    // row lock held while email and push go out.
+    const notices: NewNotice[] = [];
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
       origin: new URL(c.req.url).origin,
-      notify: sender && ((notice) => sender.send(school, notice)),
+      notify: sender && (async (notice) => void notices.push(notice)),
     };
     const key = c.req.header("idempotency-key");
+    let response: Response;
     if (!key || !context.viewerId || c.req.method !== "POST") {
-      const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
-      return matched ? c.newResponse(response.body, response) : next();
+      const handled = await handler.handle(c.req.raw, { prefix, context });
+      if (!handled.matched) return next();
+      response = c.newResponse(handled.response.body, handled.response);
+    } else {
+      // A key counts once per person and procedure, so reusing one elsewhere never replays this answer.
+      response = await once(
+        school.db,
+        context.viewerId,
+        `${new URL(c.req.url).pathname} ${key}`,
+        // A clone, so the handler can still read the body.
+        createHash("sha256")
+          .update(await c.req.raw.clone().text())
+          .digest("hex"),
+        async (tx) => {
+          const run = await handler.handle(c.req.raw, { prefix, context: { ...context, db: tx } });
+          return run.matched ? run.response : c.json({ message: "No such procedure." }, 404);
+        },
+      );
     }
-    // A key counts once per person and procedure, so reusing one elsewhere never replays this answer.
-    return once(
-      school.db,
-      context.viewerId,
-      `${new URL(c.req.url).pathname} ${key}`,
-      async (tx) => {
-        const { matched, response } = await handler.handle(c.req.raw, {
-          prefix,
-          context: { ...context, db: tx },
-        });
-        return matched ? response : c.json({ message: "No such procedure." }, 404);
-      },
-    );
+    if (response.ok) for (const notice of notices) await sender?.send(school, notice);
+    return response;
   });
 }
 
@@ -181,6 +191,7 @@ async function once(
   db: SchoolDb,
   personId: PersonId,
   key: string,
+  requestHash: string,
   run: (tx: SchoolDb) => Promise<Response>,
 ) {
   const r = schoolSchema.idempotentRequest;
@@ -190,11 +201,16 @@ async function once(
     return await db.transaction(async (tx) => {
       const claimed = await tx
         .insert(r)
-        .values({ personId, key })
+        .values({ personId, key, requestHash })
         .onConflictDoNothing()
         .returning({ key: r.key });
       if (claimed.length === 0) {
         const [saved] = await tx.select().from(r).where(mine);
+        if (saved?.requestHash != null && saved.requestHash !== requestHash)
+          return Response.json(
+            { message: "This Idempotency-Key was used for a different request." },
+            { status: 422 },
+          );
         if (saved?.status == null)
           return Response.json({ message: "This change is still being saved." }, { status: 409 });
         return new Response(saved.body, {

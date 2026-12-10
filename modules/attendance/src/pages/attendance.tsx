@@ -69,6 +69,7 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
             e.preventDefault();
             save.mutate({
               sectionId,
+              date: today.data.date,
               entries: entries.map((en) => ({
                 studentId: en.student.id,
                 status: statusOf(en.student.id),

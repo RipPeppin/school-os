@@ -131,6 +131,14 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
   });
 
   it("revokes sessions and prints JSON through the command line", async () => {
+    const feeds = async (id: string) =>
+      (await admin.connect(id)).db.select().from(index.schoolSchema.calendarFeed);
+    for (const id of [a, b])
+      await (
+        await admin.connect(id)
+      ).db
+        .insert(index.schoolSchema.calendarFeed)
+        .values({ personId: PersonId.parse(`${id}-p1`), token: `feed-${id}` });
     const lines: string[] = [];
     const code = await admin.main(["revoke-sessions", "--school", b, "--json"], (l) =>
       lines.push(l),
@@ -138,6 +146,9 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(code).toBe(0);
     const out = JSON.parse(lines.join("\n"));
     expect(out.schools).toEqual([{ id: b, sessionsRevokedAt: expect.any(String) }]);
+    // A private feed link reads without sign-in, so it stops working too, in that school only.
+    expect(await feeds(b)).toEqual([]);
+    expect(await feeds(a)).toHaveLength(1);
   });
 
   const cli = async (...argv: string[]) => {

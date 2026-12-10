@@ -52,6 +52,10 @@ export const en = {
       "{{count}} change will be sent when the connection comes back. Keep this page open or come back to it.",
     description_other:
       "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
+    refusedTitle: "Some changes were not saved",
+    refusedDescription:
+      "When the connection came back, the school system refused these changes. Make them again:",
+    dismiss: "Dismiss",
   },
   feedback: {
     button: "Feedback",
