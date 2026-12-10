@@ -8,14 +8,18 @@ import {
   type FamilyLinks,
   importPlanFor,
   PersonId,
+  planRecords,
   proposeFamilies,
   readRows,
+  type RecordKind,
+  SectionId,
 } from "@school-os/contract";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { toPerson } from "./core.ts";
+import { sectionsWhere, toPerson } from "./core.ts";
+import { grade, saveLineItem, toLineItem, toResult } from "./gradebook.ts";
 
 const os = authed;
 
@@ -37,7 +41,173 @@ async function known(db: Pick<SchoolDb, "select">) {
   return { people: people.map(toPerson), refs, families };
 }
 
+/** Staff, sections, enrolment and grades: what the import rules compare a file with. */
+async function planFile(
+  db: SchoolDb,
+  today: string,
+  input: { kind: RecordKind; csv: string; mapping?: Record<string, string> | undefined },
+) {
+  const [people, refs, sections, members, gradingPeriods, categories, lineItems, results] =
+    await Promise.all([
+      db.select().from(t.person),
+      db.select().from(t.importRef),
+      sectionsWhere(db),
+      db.select().from(t.sectionMember).where(eq(t.sectionMember.kind, "student")),
+      db.select().from(t.gradingPeriod),
+      db.select().from(t.category),
+      db.select().from(t.lineItem),
+      db.select().from(t.result),
+    ]);
+  return planRecords(
+    input.kind,
+    input.csv,
+    {
+      today,
+      gradingPeriods,
+      people: people.map(toPerson),
+      refs,
+      sections,
+      enrolments: members.map((m) => ({ sectionId: m.sectionId, studentId: m.personId })),
+      categories,
+      lineItems: lineItems.map(toLineItem),
+      results: results.map(toResult),
+    },
+    input.mapping,
+  );
+}
+
 export const imports = {
+  previewRecords: os.imports.previewRecords.handler(async ({ context, input }) => {
+    can.importRecords(context.viewer, input.kind);
+    const { changes, rowsSkipped, fileProblem } = await planFile(context.db, context.today, input);
+    return { changes, rowsSkipped, ...(fileProblem ? { fileProblem } : {}) };
+  }),
+
+  commitRecords: os.imports.commitRecords.handler(async ({ context, input }) => {
+    const actor = context.viewer;
+    can.importRecords(actor, input.kind);
+    const { db, schoolId } = context;
+    return audit.change(db, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
+      const { ops, changes, rowsSkipped, fileProblem } = await planFile(tx, context.today, input);
+      if (fileProblem)
+        throw new ORPCError("BAD_REQUEST", { message: "This file can't be imported." });
+      const ref = (kind: "person" | "section" | "lineItem", sourceId: string, recordId: string) =>
+        tx.insert(t.importRef).values({ schoolId, kind, source: "csv", sourceId, recordId });
+      const itemIds = new Map(
+        (await tx.select().from(t.importRef).where(eq(t.importRef.kind, "lineItem"))).map((r) => [
+          r.sourceId,
+          r.recordId,
+        ]),
+      );
+      for (const o of ops) {
+        switch (o.op) {
+          case "createStaff": {
+            const id = PersonId.parse(`p-${randomUUID()}`);
+            const { phone, title, ...person } = o.person;
+            await tx.insert(t.person).values({
+              id,
+              schoolId,
+              ...person,
+              phone: phone ?? null,
+              title: title ?? null,
+              roles: ["teacher"],
+            });
+            await ref("person", o.sourceId, id);
+            break;
+          }
+          case "updateStaff":
+            if (Object.keys(o.set).length)
+              await tx.update(t.person).set(o.set).where(eq(t.person.id, o.id));
+            if (o.link) {
+              await ref("person", o.link.sourceId, o.id);
+              if (o.link.addTeacherRole)
+                await tx
+                  .update(t.person)
+                  .set({ roles: sql`array_append(${t.person.roles}, 'teacher')` })
+                  .where(eq(t.person.id, o.id));
+            }
+            break;
+          case "createSection": {
+            const id = SectionId.parse(`section-${randomUUID()}`);
+            await tx.insert(t.section).values({ id, schoolId, ...o.section });
+            if (o.teacherId)
+              await tx
+                .insert(t.sectionMember)
+                .values({ sectionId: id, personId: o.teacherId, kind: "teacher" });
+            await ref("section", o.sourceId, id);
+            break;
+          }
+          case "updateSection":
+            if (Object.keys(o.set).length)
+              await tx.update(t.section).set(o.set).where(eq(t.section.id, o.id));
+            if (o.teacherId)
+              await tx
+                .insert(t.sectionMember)
+                .values({ sectionId: o.id, personId: o.teacherId, kind: "teacher" })
+                .onConflictDoNothing();
+            break;
+          case "enrol":
+            await tx.insert(t.sectionMember).values({
+              sectionId: o.sectionId,
+              personId: o.studentId,
+              kind: "student",
+              startsOn: o.startsOn,
+            });
+            break;
+          // Grades go through the gradebook's own functions (ADR 0005), so each grade is audited.
+          case "saveLineItem": {
+            const row = await saveLineItem(
+              tx,
+              schoolId,
+              { ...o.item, ...(o.id ? { id: o.id } : {}), kind: "homework" },
+              {
+                assignedAt: `${o.item.dueAt.slice(0, 10)}T08:00:00`,
+                source: "import",
+                posted: true,
+              },
+            );
+            if (!o.id) {
+              await ref("lineItem", o.sourceId, row.id);
+              itemIds.set(o.sourceId, row.id);
+            }
+            break;
+          }
+          case "grade": {
+            const lineItemId = itemIds.get(o.lineItemSourceId);
+            if (!lineItemId) throw new ORPCError("INTERNAL_SERVER_ERROR");
+            await grade(tx, {
+              schoolId,
+              actorId: actor.id,
+              lineItemId,
+              studentId: o.studentId,
+              edit: { score: o.score, ...(o.comment ? { comment: o.comment } : {}) },
+            });
+            break;
+          }
+        }
+      }
+      const report = {
+        created: changes.filter((c) => c.action === "create").length,
+        updated: changes.filter((c) => c.action === "update").length,
+      };
+      return {
+        result: { ...report, rowsSkipped },
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          subjectId: schoolId,
+          action: "records.imported",
+          kind: input.kind,
+          source: "csv",
+          ...(input.fileName ? { fileName: input.fileName } : {}),
+          ...report,
+          rowsSkipped: rowsSkipped.length,
+        },
+      };
+    });
+  }),
+
   preview: os.imports.preview.handler(async ({ context, input }) => {
     can.importPeople(context.viewer);
     const { rows, problems } = readRows(input.csv, input.mapping);

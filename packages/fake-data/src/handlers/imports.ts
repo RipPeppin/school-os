@@ -1,17 +1,175 @@
 import { ORPCError } from "@orpc/server";
 import {
+  gradeChange,
   importPlanFor,
   type Person,
   PersonId,
+  planRecords,
   proposeFamilies,
   readRows,
+  type RecordKind,
+  SectionId,
 } from "@school-os/contract";
 import { type Helpers } from "./helpers.ts";
 
 export function importsHandlers(h: Helpers) {
   const { db, os, viewer, admin } = h;
   const known = () => ({ refs: db.importRefs, families: db.families });
+  // Office imports everything but grades; only the principal imports grades (owner, 2026-12-10).
+  const mayImport = (person: Parameters<typeof admin.principalOnly>[0], kind: RecordKind) =>
+    kind === "grades" ? admin.principalOnly(person) : admin.officeOrPrincipal(person);
+  const planFile = (input: {
+    kind: RecordKind;
+    csv: string;
+    mapping?: Record<string, string> | undefined;
+  }) =>
+    planRecords(
+      input.kind,
+      input.csv,
+      {
+        today: db.today,
+        gradingPeriods: db.school.gradingPeriods,
+        people: db.people,
+        refs: db.importRefs,
+        sections: db.sections,
+        enrolments: db.enrolments,
+        categories: db.categories,
+        lineItems: db.lineItems,
+        results: db.results,
+      },
+      input.mapping,
+    );
   return {
+    previewRecords: os.imports.previewRecords.handler(({ context, input }) => {
+      mayImport(viewer(context), input.kind);
+      const { changes, rowsSkipped, fileProblem } = planFile(input);
+      return { changes, rowsSkipped, ...(fileProblem ? { fileProblem } : {}) };
+    }),
+    commitRecords: os.imports.commitRecords.handler(({ context, input }) => {
+      mayImport(viewer(context), input.kind);
+      const { ops, changes, rowsSkipped, fileProblem } = planFile(input);
+      if (fileProblem)
+        throw new ORPCError("BAD_REQUEST", { message: "This file can't be imported." });
+      const batch = Date.now().toString(36);
+      let n = 0;
+      const ref = (kind: "person" | "section" | "lineItem", sourceId: string, recordId: string) =>
+        db.importRefs.push({ kind, source: "csv", sourceId, recordId });
+      const itemIds = new Map(
+        db.importRefs.filter((r) => r.kind === "lineItem").map((r) => [r.sourceId, r.recordId]),
+      );
+      for (const o of ops) {
+        switch (o.op) {
+          case "createStaff": {
+            const id = PersonId.parse(`import-${batch}-${++n}`);
+            db.people.push({
+              id,
+              schoolId: db.school.id,
+              ...o.person,
+              roles: ["teacher"],
+              permissions: [],
+            });
+            ref("person", o.sourceId, id);
+            break;
+          }
+          case "updateStaff": {
+            const person = db.people.find((p) => p.id === o.id);
+            if (!person) break;
+            Object.assign(person, o.set);
+            if (o.link) {
+              ref("person", o.link.sourceId, person.id);
+              if (o.link.addTeacherRole) person.roles = [...person.roles, "teacher"];
+            }
+            break;
+          }
+          case "createSection": {
+            const id = SectionId.parse(`section-import-${batch}-${++n}`);
+            db.sections.push({
+              id,
+              schoolId: db.school.id,
+              ...o.section,
+              teacherIds: o.teacherId ? [o.teacherId] : [],
+              studentIds: [],
+            });
+            ref("section", o.sourceId, id);
+            break;
+          }
+          case "updateSection": {
+            const section = db.sections.find((x) => x.id === o.id);
+            if (!section) break;
+            Object.assign(section, o.set);
+            if (o.teacherId) section.teacherIds = [...section.teacherIds, o.teacherId];
+            break;
+          }
+          case "enrol": {
+            db.enrolments.push({
+              id: `enrolment-import-${batch}-${++n}`,
+              schoolId: db.school.id,
+              sectionId: o.sectionId,
+              studentId: o.studentId,
+              startsOn: o.startsOn,
+              endsOn: null,
+            });
+            const section = db.sections.find((x) => x.id === o.sectionId);
+            if (section) section.studentIds = [...section.studentIds, o.studentId];
+            break;
+          }
+          case "saveLineItem": {
+            const due = o.item.dueAt.slice(0, 10);
+            const periods = db.school.gradingPeriods;
+            const period =
+              periods.find((p) => p.startsOn <= due && due <= p.endsOn) ?? periods.at(-1);
+            const existing = db.lineItems.find((li) => li.id === o.id);
+            if (existing) {
+              Object.assign(existing, o.item, period ? { gradingPeriodId: period.id } : {});
+              break;
+            }
+            const id = `import-${batch}-${++n}`;
+            db.lineItems.push({
+              id,
+              schoolId: db.school.id,
+              ...o.item,
+              gradingPeriodId: period?.id ?? "",
+              kind: "homework",
+              assignedAt: `${due}T08:00:00`,
+              source: "import",
+            });
+            ref("lineItem", o.sourceId, id);
+            itemIds.set(o.sourceId, id);
+            break;
+          }
+          case "grade": {
+            const lineItemId = itemIds.get(o.lineItemSourceId);
+            if (!lineItemId) break;
+            const before = db.results.find(
+              (r) => r.lineItemId === lineItemId && r.studentId === o.studentId,
+            );
+            const values = gradeChange(
+              before ?? null,
+              { score: o.score, comment: o.comment },
+              admin.stamp(),
+            );
+            const { comment, ...rest } = values;
+            if (before) Object.assign(before, rest, comment === null ? {} : { comment });
+            else
+              db.results.push({
+                id: `${lineItemId}-${o.studentId}`,
+                schoolId: db.school.id,
+                lineItemId,
+                studentId: o.studentId,
+                submittedAt: null,
+                ...rest,
+                ...(comment === null ? {} : { comment }),
+              });
+            break;
+          }
+        }
+      }
+      return {
+        created: changes.filter((c) => c.action === "create").length,
+        updated: changes.filter((c) => c.action === "update").length,
+        rowsSkipped,
+      };
+    }),
     preview: os.imports.preview.handler(({ context, input }) => {
       admin.officeOrPrincipal(viewer(context));
       const { rows, problems } = readRows(input.csv, input.mapping);

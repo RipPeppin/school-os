@@ -15,7 +15,7 @@ export const manifest = {
   name: "Admin",
   roles: ["admin"],
   pages: [
-    { path: "/import", title: "Import students" },
+    { path: "/import", title: "Import" },
     { path: "/exports", title: "Data exports" },
     { path: "/permissions", title: "Staff permissions" },
     { path: "/cover", title: "Cover", helpSlug: "arrange-cover" },

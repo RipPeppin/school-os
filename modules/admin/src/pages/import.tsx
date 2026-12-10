@@ -1,12 +1,5 @@
 import type { ImportPreview, ImportReport } from "@school-os/contract";
-import {
-  errorKind,
-  hasRole,
-  IMPORT_COLUMNS,
-  IMPORT_OPTIONAL_COLUMNS,
-  MAX_IMPORT_BYTES,
-  parseCsv,
-} from "@school-os/contract";
+import { errorKind, hasRole, IMPORT_COLUMNS, IMPORT_OPTIONAL_COLUMNS } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -15,20 +8,14 @@ import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@school-os/ui/components/table";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { statusIcon } from "@school-os/ui/lib/icons";
-import { DownloadIcon, FileUpIcon } from "lucide-react";
+import { DownloadIcon } from "lucide-react";
 
 import { useFormat } from "../format.ts";
 import { ColumnMapping, guessMapping, type Mapping } from "./column-mapping.tsx";
+import { download, FileChooser, headersOf, PlanTable, skippedCsv } from "./import-files.tsx";
+import { RecordsImport } from "./import-records.tsx";
 import { useImportCommit, useImportPreview, useMe } from "../hooks.ts";
 
 const COLUMNS = [...IMPORT_OPTIONAL_COLUMNS, ...IMPORT_COLUMNS].join(",");
@@ -51,20 +38,8 @@ const SAMPLE = [
 
 type Decision = "join" | "separate" | "skip" | "add";
 type Change = ImportPreview["changes"][number];
-type Skipped = ImportReport["rowsSkipped"];
+type Kind = "students" | "staff" | "sections" | "enrolment" | "grades";
 
-/** A CSV field, quoted when it needs to be. */
-const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
-
-/** Reads a chosen file as UTF-8, refusing one over the size limit or in another encoding (#22). */
-async function readFile(file: File): Promise<{ text: string } | { error: "tooBig" | "notUtf8" }> {
-  if (file.size > MAX_IMPORT_BYTES) return { error: "tooBig" };
-  try {
-    return { text: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()) };
-  } catch {
-    return { error: "notUtf8" };
-  }
-}
 const choices: Record<ImportPreview["uncertain"][number]["kind"], Decision[]> = {
   sameSurnameNoContact: ["join", "separate"],
   sharedPhoneDifferentSurnames: ["join", "skip"],
@@ -78,24 +53,60 @@ const showContact = (v: string) =>
   (/^\d{10}$/.test(v) ? `(${v.slice(0, 3)}) ${v.slice(3, 6)}-${v.slice(6)}` : v) +
   "\u2069";
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  const a = Object.assign(document.createElement("a"), {
-    href: url,
-    download: name,
-  });
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 /**
- * Bringing a school's students and families in from a spreadsheet (#22).
- * Choose a file, review what will happen, import. Children who share a guardian
- * email or phone become one family; anything uncertain waits for a person.
+ * Bringing a school's records in from spreadsheets (#22): students and families, staff, classes,
+ * class lists and grades. Office imports all but grades; only the principal imports grades.
  */
 export function ImportPage() {
   const { t } = useTranslation();
   const me = useMe();
+  const [kind, setKind] = useState<Kind>("students");
+  const has = (p: string) =>
+    hasRole(me.person, "admin") && me.person.permissions.some((x) => x === p);
+  if (!has("principal") && !has("office"))
+    return (
+      <Page width="narrow">
+        <PageHeader title={t("import.title")} />
+        <p className="text-muted-foreground">{t("import.notAllowed")}</p>
+      </Page>
+    );
+  const kinds: Kind[] = [
+    "students",
+    "staff",
+    "sections",
+    "enrolment",
+    ...(has("principal") ? ["grades" as const] : []),
+  ];
+  return (
+    <Page width="narrow">
+      <PageHeader title={t("import.title")} description={t("import.description")} />
+      <ToggleGroup
+        aria-label={t("import.kindLabel")}
+        value={[kind]}
+        onValueChange={(v: string[]) => {
+          const next = kinds.find((k) => k === v[0]);
+          if (next) setKind(next);
+        }}
+        variant="outline"
+        className="flex-wrap"
+      >
+        {kinds.map((k) => (
+          <ToggleGroupItem key={k} value={k}>
+            {t(`import.kind.${k}`)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {kind === "students" ? <StudentsImport /> : <RecordsImport key={kind} kind={kind} />}
+    </Page>
+  );
+}
+
+/**
+ * Students and families (#22). Choose a file, review what will happen, import. Children who share a
+ * guardian email or phone become one family; anything uncertain waits for a person.
+ */
+function StudentsImport() {
+  const { t } = useTranslation();
   const preview = useImportPreview();
   // A second preview, with the decisions: what the import will create, update and skip.
   const plan = useImportPreview();
@@ -111,21 +122,8 @@ export function ImportPage() {
     guess: Mapping;
   }>();
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [readFailed, setReadFailed] = useState<"failed" | "tooBig" | "notUtf8">();
-
-  const allowed =
-    hasRole(me.person, "admin") &&
-    me.person.permissions.some((x) => x === "principal" || x === "office");
-  if (!allowed)
-    return (
-      <Page width="narrow">
-        <PageHeader title={t("import.title")} />
-        <p className="text-muted-foreground">{t("import.notAllowed")}</p>
-      </Page>
-    );
 
   const start = (text: string, name?: string, columns: Mapping = {}) => {
-    setReadFailed(undefined);
     setToMap(undefined);
     setCsv(text);
     setFileName(name);
@@ -136,7 +134,7 @@ export function ImportPage() {
     preview.mutate({ csv: text, mapping: columns });
   };
   const choose = (text: string, name: string) => {
-    const headers = parseCsv(text.slice(0, 64 * 1024))[0] ?? [];
+    const headers = headersOf(text);
     const { mapping: guess, complete } = guessMapping("students", FIELDS, headers);
     if (complete) start(text, name, guess);
     else setToMap({ text, name, headers, guess });
@@ -150,8 +148,7 @@ export function ImportPage() {
   };
 
   return (
-    <Page width="narrow">
-      <PageHeader title={t("import.title")} description={t("import.description")} />
+    <>
       {commit.data ? (
         <Done report={commit.data} csv={csv} fileName={fileName} onAgain={reset} />
       ) : toMap ? (
@@ -185,40 +182,8 @@ export function ImportPage() {
       ) : (
         <PageSection title={t("import.chooseTitle")}>
           <p className="text-sm text-muted-foreground">{t("import.chooseHelp")}</p>
-          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed bg-card p-8 text-center focus-within:ring-3 focus-within:ring-ring/50">
-            <FileUpIcon className="size-6 text-muted-foreground" aria-hidden />
-            <span className="font-medium">{t("import.chooseFile")}</span>
-            <span className="text-sm text-muted-foreground">{t("import.fileHint")}</span>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              className="sr-only"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file) return;
-                try {
-                  const read = await readFile(file);
-                  if ("error" in read) setReadFailed(read.error);
-                  else choose(read.text, file.name);
-                } catch {
-                  setReadFailed("failed");
-                }
-              }}
-            />
-          </label>
+          <FileChooser hint={t("import.fileHint")} onFile={choose} />
           {preview.isPending && <output className="block">{t("import.reading")}</output>}
-          {readFailed && (
-            <ErrorText>
-              {t(
-                readFailed === "tooBig"
-                  ? "import.tooBig"
-                  : readFailed === "notUtf8"
-                    ? "import.notUtf8"
-                    : "import.readFailed",
-              )}
-            </ErrorText>
-          )}
           {preview.isError && (
             <QueryError
               kind={errorKind(preview.error)}
@@ -240,7 +205,7 @@ export function ImportPage() {
           </div>
         </PageSection>
       )}
-    </Page>
+    </>
   );
 }
 
@@ -384,7 +349,7 @@ function Review({
         </ul>
       </PageSection>
 
-      {changes && <Plan changes={changes} />}
+      {changes && <PlanTable changes={changes} records={["student", "guardian", "family"]} />}
 
       <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
         <p className="text-sm text-muted-foreground">{t("import.noMessages")}</p>
@@ -410,74 +375,6 @@ function Review({
       </div>
     </div>
   );
-}
-
-const RECORDS = ["student", "guardian", "family"] as const;
-const ACTIONS = ["create", "update", "skip"] as const;
-
-/** What the import will do: counts per record and action, then each list. Nothing is saved yet. */
-function Plan({ changes }: { changes: Change[] }) {
-  const { t } = useTranslation();
-  const count = (record: Change["record"], action: Change["action"]) =>
-    changes.filter((c) => c.record === record && c.action === action).length;
-  return (
-    <PageSection title={t("import.planTitle")} description={t("import.planHelp")}>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>
-              <span className="sr-only">{t("import.planRecord")}</span>
-            </TableHead>
-            {ACTIONS.map((a) => (
-              <TableHead key={a} className="text-end">
-                {t(`import.action.${a}`)}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {RECORDS.map((r) => (
-            <TableRow key={r}>
-              <TableHead scope="row">{t(`import.record.${r}`)}</TableHead>
-              {ACTIONS.map((a) => (
-                <TableCell key={a} className="text-end tabular-nums">
-                  {count(r, a)}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {ACTIONS.map((a) => {
-        const list = changes.filter((c) => c.action === a);
-        return (
-          list.length > 0 && (
-            <details key={a} className="rounded-xl border bg-card p-3">
-              <summary className="cursor-pointer font-medium">
-                {t(`import.action.${a}`)} ({list.length})
-              </summary>
-              <ul className="mt-2 flex flex-col gap-1 text-sm">
-                {list.map((c) => (
-                  <li key={`${c.record}-${c.line}-${c.name}`}>
-                    {t("import.lineWho", { line: c.line, name: c.name })} ·{" "}
-                    {t(`import.recordOne.${c.record}`)}
-                    {c.reason && ` · ${t(`import.reason.${c.reason}`)}`}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )
-        );
-      })}
-    </PageSection>
-  );
-}
-
-/** The skipped rows as they were in the file, with a column saying why, to fix and import again. */
-function skippedCsv(csv: string, skipped: Skipped, why: (row: Skipped[number]) => string) {
-  const [header = [], ...rows] = parseCsv(csv);
-  const lines = skipped.map((s) => [...(rows[s.line - 2] ?? []), why(s)].map(cell).join(","));
-  return [[...header, "problem"].map(cell).join(","), ...lines].join("\n") + "\n";
 }
 
 function ProblemList({ problems }: { problems: ImportPreview["problems"] }) {

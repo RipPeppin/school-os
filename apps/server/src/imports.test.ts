@@ -224,6 +224,104 @@ describePostgres("import on PostgreSQL", () => {
     expect(preview.rows).toMatchObject([{ student: { givenName: "Nadia", familyName: "عيسى" } }]);
   });
 
+  it("imports staff, classes, enrolment and grades, all re-runnable, grades for the principal only", async () => {
+    const t = index.schoolSchema;
+    const csv2 = (header: string, ...rows: string[]) => [header, ...rows].join("\n");
+    const office = await as(DEMO.office);
+    const staff = csv2(
+      "staff_id,given_name,family_name,email,phone,title",
+      "T-70,Hiba,الخطيب,hiba.k@example.org,,",
+    );
+    expect(
+      await office.imports.commitRecords({ kind: "staff", csv: staff, fileName: "staff.csv" }),
+    ).toMatchObject({ created: 1 });
+    const sections = csv2(
+      "section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email",
+      "ART7,Art 7,Art,7,3,Tue Thu,13:00,13:50,hiba.k@example.org",
+    );
+    expect(await office.imports.commitRecords({ kind: "sections", csv: sections })).toMatchObject({
+      created: 1,
+    });
+    const [hiba] = await schoolDb
+      .select()
+      .from(t.person)
+      .where(eq(t.person.email, "hiba.k@example.org"));
+    expect(hiba).toMatchObject({ roles: ["teacher"], familyName: "الخطيب" });
+
+    await office.imports.commit({
+      csv: [
+        `student_id,${IMPORT_COLUMNS.join(",")}`,
+        "ST-71,Karim,Aziz,7,Rana,Aziz,rana.a@example.org,",
+      ].join("\n"),
+      decisions: {},
+    });
+    // An existing class with categories, found by its own ID.
+    const [category] = await schoolDb.select().from(t.category).limit(1);
+    const enrol = csv2(
+      "section_id,student_id,starts_on",
+      `${category!.sectionId},ST-71,`,
+      "ART7,ST-71,",
+    );
+    expect(await office.imports.commitRecords({ kind: "enrolment", csv: enrol })).toMatchObject({
+      created: 2,
+    });
+
+    const grades = csv2(
+      "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment",
+      `${category!.sectionId},ST-71,old-hw,Old homework,${category!.name},10,2026-12-01,9,`,
+    );
+    expect(await code(office.imports.commitRecords({ kind: "grades", csv: grades }))).toBe(
+      "FORBIDDEN",
+    );
+    const principal = await as(DEMO.principal);
+    expect(await principal.imports.commitRecords({ kind: "grades", csv: grades })).toMatchObject({
+      created: 2,
+    });
+    const [item] = await schoolDb
+      .select()
+      .from(t.lineItem)
+      .where(eq(t.lineItem.title, "Old homework"));
+    expect(item).toMatchObject({ source: "import", pointsPossible: 10 });
+    const results = await schoolDb.select().from(t.result).where(eq(t.result.lineItemId, item!.id));
+    expect(results).toMatchObject([{ score: 9, status: "graded" }]);
+
+    // Every file again: nothing new.
+    for (const [kind, file] of [
+      ["staff", staff],
+      ["sections", sections],
+      ["enrolment", enrol],
+    ] as const)
+      expect(await office.imports.commitRecords({ kind, csv: file })).toMatchObject({
+        created: 0,
+        updated: 0,
+      });
+    expect(await principal.imports.commitRecords({ kind: "grades", csv: grades })).toMatchObject({
+      created: 0,
+      updated: 0,
+    });
+
+    const [entry] = await schoolDb
+      .select()
+      .from(t.auditEntry)
+      .where(eq(t.auditEntry.action, "records.imported"))
+      .orderBy(desc(t.auditEntry.at))
+      .limit(1);
+    expect(entry).toMatchObject({
+      actorId: DEMO.principal,
+      details: { kind: "grades", source: "csv" },
+    });
+  });
+
+  it("adds the first of two staff rows sharing an email and leaves out the second", async () => {
+    const office = await as(DEMO.office);
+    const staff =
+      "staff_id,given_name,family_name,email\nT-80,Sara,One,same.s@example.org\nT-81,Sara,Two,same.s@example.org";
+    expect(await office.imports.commitRecords({ kind: "staff", csv: staff })).toMatchObject({
+      created: 1,
+      rowsSkipped: [{ line: 3, code: "emailTaken", detail: "same.s@example.org" }],
+    });
+  });
+
   it("refuses a file over 20 MB", async () => {
     const office = await as(DEMO.office);
     const huge = IMPORT_COLUMNS.join(",") + "\n" + "x".repeat(20 * 1024 * 1024);
