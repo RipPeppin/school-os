@@ -16,6 +16,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
   const dbs = suiteDatabases("comms");
   const dbUrl = dbs.url;
   const emails: { to: string; subject: string; text: string }[] = [];
+  let onEmail = async () => {};
   const HOST = "localhost";
 
   beforeAll(async () => {
@@ -32,7 +33,10 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     const notifications = createNotifications({
       schoolFor: index.schoolById,
       enqueue: async (job) => notifications.deliver(job),
-      email: async (mail) => void emails.push(mail),
+      email: async (mail) => {
+        emails.push(mail);
+        await onEmail();
+      },
       signInLink: async () => "",
     });
     appModule.setNotifications(notifications);
@@ -46,7 +50,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
   }, 60_000);
 
   const cookies = new Map<string, string>();
-  const as = (personId: string): ApiClient =>
+  const as = (personId: string, headers: Record<string, string> = {}): ApiClient =>
     createORPCClient(
       new RPCLink({
         url: `http://${HOST}/rpc`,
@@ -68,6 +72,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
           }
           const req = new Request(request, init);
           req.headers.set("cookie", cookie);
+          for (const [name, value] of Object.entries(headers)) req.headers.set(name, value);
           return app.fetch(req);
         },
       }),
@@ -203,6 +208,31 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
       "How is reading going at home?",
       "Going well.",
     ]);
+    // Replies sent at the same moment all save, each with its own message.
+    const burst = ["1", "2", "3", "4", "5", "6"];
+    await Promise.all(
+      burst.map((body, i) =>
+        (i % 2 ? teacher : guardian).messaging.send({ threadId: its.id, body }),
+      ),
+    );
+    const all = (await guardian.messaging.threads()).find((x) => x.id === its.id);
+    expect(
+      all?.messages
+        .map((m) => m.body)
+        .slice(2)
+        .toSorted(),
+    ).toEqual(burst);
+    // From the offline queue (an idempotency key), the notice goes out once, after the reply commits.
+    const committed: boolean[] = [];
+    onEmail = async () => {
+      const saved = await db.select().from(t.message).where(eq(t.message.body, "Queued reply"));
+      committed.push(saved.length > 0);
+    };
+    const queued = as(lone, { "idempotency-key": `reply-${crypto.randomUUID()}` });
+    for (let i = 0; i < 2; i++)
+      await queued.messaging.send({ threadId: its.id, body: "Queued reply" });
+    onEmail = async () => {};
+    expect(committed).toEqual([true]);
     expect(await code(as(DEMO.parent).messaging.send({ threadId: its.id, body: "hi" }))).toBe(
       "NOT_FOUND",
     );
@@ -216,7 +246,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
       threadId: its.id,
       reason: "Parent complaint follow-up",
     });
-    expect(seen.messages).toHaveLength(2);
+    expect(seen.messages).toHaveLength(9);
     const log = await db
       .select()
       .from(t.auditEntry)

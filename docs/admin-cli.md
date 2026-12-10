@@ -14,7 +14,7 @@
 | `export --school oak [--dir exports]` | Writes one school's data in the backup format, for the school to keep or take elsewhere. Logged as `export`. |
 | `restore --file backups/oak-….json --yes` | Replaces that school's data with the backup, and puts back any listed stored file that storage has lost (from `files/` next to the backup). Without `--yes` it refuses. |
 | `upgrade [--dir backups]` | Backs up every school, migrates, and restores every school from those backups if any migration fails. The rollback rebuilds each school at the migration its backup was taken at, so the failed migration doesn't run again. |
-| `revoke-sessions [--school oak]` | Incident step 1 ([privacy rules](privacy.md#breach-response-plan)): every session and key issued before now stops working. |
+| `revoke-sessions [--school oak]` | Incident step 1 ([privacy rules](privacy.md#breach-response-plan)): every session and key issued before now stops working, and every private calendar feed link is deleted (people make new ones). |
 | `admin grant-principal --school oak --person p-1 --reason "ticket 42"` | Gives a locked-out person Principal access. |
 
 - **`--json`** on every command prints one JSON document. A failure prints `{"reason", "message", "next"}`: a stable code, a plain sentence, and the command that fixes it.

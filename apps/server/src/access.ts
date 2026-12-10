@@ -21,7 +21,7 @@ export type Context = {
   viewerId: PersonId | undefined;
   /** The request's origin, for links such as a calendar feed. */
   origin: string;
-  /** Sends a notice through core notifications; unset where none are configured. */
+  /** Queues a notice for core notifications, sent once the request commits; unset where none are configured. */
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
 };
 type PersonRow = typeof t.person.$inferSelect;

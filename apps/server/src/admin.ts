@@ -366,8 +366,16 @@ export async function revokeSessions(opts: { school?: string | undefined }) {
       id: controlSchema.school.id,
       sessionsRevokedAt: controlSchema.school.sessionsRevokedAt,
     });
-  for (const { id } of schools) await logHostAccess((await connect(id)).db, id, "revoke-sessions");
-  return { message: `Revoked all sessions and keys in ${schools.length} school(s).`, schools };
+  for (const { id } of schools) {
+    const { db } = await connect(id);
+    // Calendar feed links read without sign-in, so they go too; people make new ones.
+    await db.delete(schoolSchema.calendarFeed);
+    await logHostAccess(db, id, "revoke-sessions");
+  }
+  return {
+    message: `Revoked all sessions, keys and calendar feed links in ${schools.length} school(s).`,
+    schools,
+  };
 }
 
 /**
@@ -593,7 +601,7 @@ const COMMANDS: Record<
   },
   "revoke-sessions": {
     usage: "[--school]",
-    summary: "Invalidate every session and key (incident).",
+    summary: "Invalidate every session, key and calendar feed link (incident).",
     example: "school-os revoke-sessions --json",
     run: (v) => revokeSessions({ school: str(v, "school") }),
   },
