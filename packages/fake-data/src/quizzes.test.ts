@@ -280,3 +280,25 @@ describe("essay questions (issue 199)", () => {
     expect((await as(layla).quizzes.take({ assignmentId: id })).attempts[0]?.score).toBe(6);
   });
 });
+
+describe("quiz statistics (issue 200)", () => {
+  it("counts each student's latest attempt, for the class's staff only", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    expect(await as(DEMO.teacher).quizzes.stats({ assignmentId: id })).toMatchObject({
+      students: 0,
+    });
+    await attempt(as, id, wrong);
+    await attempt(as, id, right);
+    expect(await as(DEMO.teacher).quizzes.stats({ assignmentId: id })).toEqual({
+      students: 1,
+      questions: [
+        { kind: "auto", right: 1, wrong: null },
+        { kind: "auto", right: 1, wrong: null },
+      ],
+    });
+    await expect(as(layla).quizzes.stats({ assignmentId: id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+});

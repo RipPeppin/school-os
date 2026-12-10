@@ -222,6 +222,10 @@ const cases: Cases = {
         points: [{ question: essay, points: 1 }],
       });
     },
+    stats: async (as) => {
+      await takeSeededQuiz(as);
+      return as(DEMO.teacher).quizzes.stats({ assignmentId: quiz.assignmentId });
+    },
   },
   rubrics: {
     get: (as) => as("student-demo-10").rubrics.get({ assignmentId: rubric.assignmentId }),

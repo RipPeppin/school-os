@@ -35,6 +35,7 @@ import { toast } from "@school-os/ui/components/toast";
 
 import { useQuiz, useSaveQuiz } from "../hooks.ts";
 import { Accommodations, fromDraft, toDraft } from "./accommodations.tsx";
+import { QuizStatistics } from "./statistics.tsx";
 
 const KINDS = ["choice", "trueFalse", "short", "number", "matching", "blank", "essay"] as const;
 type Kind = (typeof KINDS)[number];
@@ -150,7 +151,10 @@ export function QuizBuilderPage({
       ) : quiz.isPending ? (
         <ListSkeleton rows={4} />
       ) : (
-        <Builder sectionId={sectionId} assignmentId={assignmentId} quiz={quiz.data} />
+        <>
+          <Builder sectionId={sectionId} assignmentId={assignmentId} quiz={quiz.data} />
+          {quiz.data && <QuizStatistics assignmentId={assignmentId} quiz={quiz.data} />}
+        </>
       )}
     </div>
   );

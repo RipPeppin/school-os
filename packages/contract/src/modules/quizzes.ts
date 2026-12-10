@@ -8,6 +8,7 @@ import {
   QuizAttempt,
   QuizDraft,
   QuizLogEntry,
+  QuizStats,
 } from "../quizzes.ts";
 import { PersonId } from "../schemas.ts";
 
@@ -109,4 +110,14 @@ export const quizzesProcedures = {
       }),
     )
     .output(QuizAttempt),
+  stats: api
+    .route({
+      method: "GET",
+      path: "/assignments/{assignmentId}/quiz/stats",
+      summary:
+        "Per question, how many students got it right and the wrong answer given most, from each student's latest attempt. For the class's staff",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ assignmentId: id }))
+    .output(QuizStats),
 };

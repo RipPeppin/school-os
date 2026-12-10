@@ -248,6 +248,71 @@ export function markQuiz(
   return { score: scoreOf(earned), right, points: earned };
 }
 
+/**
+ * One question's statistics (issue 200). Auto-marked: how many got it right, and the wrong answer
+ * given most, for kinds where that tells the teacher something (not true/false or matching).
+ * Essays: how many the teacher has marked.
+ */
+export const QuizQuestionStats = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("auto"),
+    right: z.number().int(),
+    wrong: z.object({ answer: z.string(), count: z.number().int() }).nullable(),
+  }),
+  z.object({ kind: z.literal("essay"), marked: z.number().int(), unmarked: z.number().int() }),
+]);
+
+export const QuizStats = z.object({
+  /** Students who handed in; each counts once, with their latest attempt. */
+  students: z.number().int(),
+  /** In the quiz's question order. */
+  questions: z.array(QuizQuestionStats),
+});
+
+/** The wrong answers in one answer, as the teacher would read them. */
+function wrongAnswers(q: QuizQuestion, a: QuizAnswer | undefined): string[] {
+  if (q.kind === "choice" && a?.kind === "choice")
+    return q.options.filter((_, i) => a.picked.includes(i) && !q.correct.includes(i));
+  if (q.kind === "short" && a?.kind === "short") return a.text.trim() ? [normal(a.text)] : [];
+  if (q.kind === "number" && a?.kind === "number") return a.value === null ? [] : [String(a.value)];
+  if (q.kind === "blank" && a?.kind === "blank")
+    return a.texts.some((s) => s.trim()) ? [a.texts.map(normal).join(" / ")] : [];
+  return [];
+}
+
+/**
+ * Statistics from each student's latest attempt, its answers in the quiz's question order.
+ * shortcut: counts by question position, so a quiz edited after hand-ins mixes old and new
+ * questions; compare against each attempt's own questions if teachers edit live quizzes.
+ */
+export function quizStats(
+  questions: QuizQuestion[],
+  attempts: { answers: QuizAnswer[]; right: (boolean | null)[]; points: (number | null)[] }[],
+): QuizStats {
+  return {
+    students: attempts.length,
+    questions: questions.map((q, i): QuizQuestionStats => {
+      if (q.kind === "essay") {
+        const marked = attempts.filter((a) => (a.points[i] ?? null) !== null).length;
+        return { kind: "essay", marked, unmarked: attempts.length - marked };
+      }
+      const counts = new Map<string, number>();
+      for (const a of attempts)
+        if (!a.right[i])
+          for (const w of wrongAnswers(q, a.answers[i])) counts.set(w, (counts.get(w) ?? 0) + 1);
+      const [answer, count] = [...counts].reduce<[string, number] | [null, 0]>(
+        (most, entry) => (entry[1] > most[1] ? entry : most),
+        [null, 0],
+      );
+      return {
+        kind: "auto",
+        right: attempts.filter((a) => a.right[i]).length,
+        wrong: answer === null ? null : { answer, count },
+      };
+    }),
+  };
+}
+
 /** The questions without their answers. */
 export const forStudent = (questions: QuizQuestion[]): QuizQuestionForStudent[] =>
   questions.map((q): QuizQuestionForStudent => {
@@ -372,3 +437,5 @@ export type QuizAttempt = z.infer<typeof QuizAttempt>;
 export type QuizAccommodation = z.infer<typeof QuizAccommodation>;
 export type QuizLogEntry = z.infer<typeof QuizLogEntry>;
 export type OpenQuizAttempt = z.infer<typeof OpenQuizAttempt>;
+export type QuizQuestionStats = z.infer<typeof QuizQuestionStats>;
+export type QuizStats = z.infer<typeof QuizStats>;

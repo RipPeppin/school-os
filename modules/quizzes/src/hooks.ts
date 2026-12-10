@@ -9,6 +9,12 @@ export function useQuiz(assignmentId: string) {
   return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
 }
 
+/** Per question, how the class did, from each student's latest attempt (issue 200). */
+export function useQuizStats(assignmentId: string) {
+  const api = useApi();
+  return useQuery(api.quizzes.stats.queryOptions({ input: { assignmentId } }));
+}
+
 /** The class's students, to pick whom an accommodation is for. */
 export function useClassRoster(sectionId: SectionId) {
   const api = useApi();

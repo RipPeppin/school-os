@@ -13,6 +13,7 @@ import {
   quizFor,
   type QuizQuestion,
   quizPoints,
+  quizStats,
   dueAtFor,
   shownQuestions,
 } from "@school-os/contract";
@@ -86,7 +87,11 @@ export function quizzesHandlers(h: Helpers) {
     return viewing;
   };
   /** Puts the best marked attempt on the result. An excused student stays excused. */
-  const scoreResult = (lineItem: ReturnType<typeof lineItemFor>, studentId: PersonId) => {
+  const scoreResult = (
+    lineItem: ReturnType<typeof lineItemFor>,
+    quiz: Quiz | undefined,
+    studentId: PersonId,
+  ) => {
     const result = resultFor(lineItem.id, studentId);
     if (result.status === "excused") return;
     const attempts = attemptsOf(lineItem.id, studentId);
@@ -100,7 +105,6 @@ export function quizzesHandlers(h: Helpers) {
       return;
     }
     result.score = Math.max(...scores);
-    const quiz = quizzes.get(lineItem.id);
     const dueAt =
       (quiz && quizFor(quiz, studentId).dueAt) ?? dueAtFor(lineItem, studentId, db.dueDates);
     result.status = last.submittedAt > dueAt ? "late" : "graded";
@@ -218,7 +222,7 @@ export function quizzesHandlers(h: Helpers) {
       };
       openAttempts.delete(key);
       quizAttempts.set(key, [...attemptsOf(lineItem.id, viewing.id), attempt]);
-      scoreResult(lineItem, viewing.id);
+      scoreResult(lineItem, quiz, viewing.id);
       return attemptView(attempt, assignmentOf(lineItem).posted, false);
     }),
     mark: os.quizzes.mark.handler(({ context, input }) => {
@@ -238,8 +242,14 @@ export function quizzesHandlers(h: Helpers) {
         essays.set(question, points);
       }
       Object.assign(attempt, markQuiz(attempt.questions, attempt.answers, essays));
-      scoreResult(lineItem, input.studentId);
+      scoreResult(lineItem, quizzes.get(lineItem.id), input.studentId);
       return attemptView(attempt, true, true);
+    }),
+    stats: os.quizzes.stats.handler(({ context, input }) => {
+      const lineItem = quizWork(input.assignmentId);
+      const section = sectionFor(context, lineItem.sectionId);
+      const latest = onRegister(section).flatMap((s) => attemptsOf(lineItem.id, s).slice(-1));
+      return quizStats(quizzes.get(lineItem.id)?.questions ?? [], latest);
     }),
   };
 }
