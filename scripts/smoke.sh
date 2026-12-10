@@ -41,6 +41,23 @@ build=--build
 "${compose[@]}" up -d "$build" --wait --wait-timeout 300 || fail "stack starts"
 ok "stack starts and the app is healthy"
 
+# compose.yaml's limits reach every container: read-only root, capabilities dropped, no privilege
+# gain, rotated logs, memory, CPU and process limits, and a stop grace period.
+for svc in db app caddy backup; do
+  conf=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} {{index .HostConfig.LogConfig.Config "max-size"}} {{.HostConfig.Memory}} {{json .HostConfig.PidsLimit}} {{.HostConfig.NanoCpus}} {{json .Config.StopTimeout}}' \
+    "$("${compose[@]}" ps -q "$svc")") || fail "inspect $svc"
+  read -r ro caps sec logsize mem pids cpus grace <<<"$conf"
+  [[ $ro == true && $caps == *ALL* && $sec == *no-new-privileges* && -n $logsize && $mem -gt 0 \
+    && $pids =~ ^[1-9] && $cpus -gt 0 && $grace =~ ^[1-9] ]] || fail "$svc is hardened (got: $conf)"
+done
+[[ $("${compose[@]}" exec -T app id -u) != 0 ]] || fail "the app runs as root"
+! "${compose[@]}" exec -T app sh -c 'touch /app/x' 2>/dev/null || fail "the app's root filesystem is writable"
+leftovers=$(MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app find /app -path /app/node_modules -prune -o \
+  \( -name '*.test.ts' -o -name '*.test.tsx' -o -name dev.env -o -name seed.ts -o -name testing.ts \
+  -o -name test-databases.ts -o -name postgres-setup.ts \) -print) || fail "list the image's files"
+[[ -z $leftovers ]] || fail "test or development files in the image: $leftovers"
+ok "every service is locked down, and the image runs as a user with no test or dev files"
+
 "${compose[@]}" exec -T app school-os add-school --id smoke --hostname localhost --name "Smoke School" --json >/dev/null \
   || fail "add-school"
 "${compose[@]}" exec -T app school-os add-principal --school smoke --email head@smoke.test \

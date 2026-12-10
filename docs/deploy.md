@@ -6,7 +6,7 @@ Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
 
 ## What you need
 
-- A Linux server with Docker and the Compose plugin: 2 GB of memory and 20 GB of disk is enough for one school.
+- A Linux server with Docker and the Compose plugin: 2 GB of memory and 20 GB of disk is enough for one school. `compose.yaml` caps each service's memory, CPU and processes to fit that size, rotates container logs at 3 files of 10 MB, and runs every container with a read-only root filesystem and no extra privileges. On a larger server, raise the limits under each service's `deploy.resources`.
 - A host name for each school (for example `school.example.org`), with DNS pointing at the server.
 - Ports 80 and 443 open to the internet, so Caddy can get certificates.
 - For staff sign-in: a Google OAuth client. An SMTP account: the server won't start without one, because it sends parents their sign-in links by email.
@@ -43,7 +43,7 @@ Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
 6. Set the school's year with a setup file: its time zone, grading periods, staff, classes, each class's teachers and grade categories, and who is enrolled. The format is in [the setup file](setup-file.md). Students must already be imported; setup matches them by name and grade.
 
    ```sh
-   docker compose cp setup.json app:/tmp/setup.json
+   docker compose exec -T app sh -c 'cat > /tmp/setup.json' < setup.json
    docker compose exec app school-os setup --school oak --file /tmp/setup.json
    ```
 

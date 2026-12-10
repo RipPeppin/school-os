@@ -9,4 +9,13 @@ backups
 exports
 files
 .env
+.env.smoke
 *.log
+# Tests and development-only files stay out of the image (scripts/smoke.sh checks).
+**/*.test.ts
+**/*.test.tsx
+apps/server/dev.env
+apps/server/src/db/seed.ts
+apps/server/src/postgres-setup.ts
+apps/server/src/test-databases.ts
+apps/server/src/testing.ts

@@ -102,14 +102,15 @@ jobs:
           # The runner is thrown away after the job, so removing the builder only costs time.
           cleanup: false
       # One build, with the Actions layer cache; smoke.sh tests this image instead of building again.
-      # mode=min: the build stage starts with COPY . ., so its layers change on every commit anyway.
+      # mode=max caches the build stage too, so the package download (pnpm fetch, keyed on the
+      # lockfile alone) is reused until pnpm-lock.yaml changes.
       - uses: docker/build-push-action@v7
         with:
           context: .
           load: true
           tags: school-os:latest
           cache-from: type=gha
-          cache-to: type=gha,mode=min
+          cache-to: type=gha,mode=max
       - run: bash scripts/smoke.sh
         env:
           SMOKE_PREBUILT: "1"
