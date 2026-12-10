@@ -1,0 +1,153 @@
+// The app shell's own strings. Module and screen strings go in their own file here (ADR 0011).
+export const shell = {
+  common: {
+    skipToContent: "Skip to content",
+    menu: "Menu",
+    kindergarten: "Kindergarten",
+    grade: "Grade {{level}}",
+  },
+  nav: {
+    units: "Units",
+    discussions: "Discussions",
+    home: "Home",
+    classes: "Classes",
+    grades: "Grades",
+    messages: "Messages",
+    calendar: "Calendar",
+    projects: "Projects",
+    import: "Import students",
+    exports: "Data exports",
+    permissions: "Staff permissions",
+    cover: "Cover",
+    webhooks: "Webhooks",
+    unread_one: "{{count}} unread",
+    unread_other: "{{count}} unread",
+  },
+  roles: {
+    parent: "Parent",
+    student: "Student",
+    teacher: "Teacher",
+    principal: "Principal",
+    office: "Office",
+    billing: "Billing",
+  },
+  theme: {
+    group: "Colour theme",
+    system: "System",
+    light: "Light",
+    dark: "Dark",
+  },
+  language: { choose: "Language" },
+  help: {
+    button: "Help",
+    loading: "Loading…",
+    englishOnly: "This help page is in English for now.",
+    fullPage: "Open the full page",
+    failed:
+      "Couldn't load this help page. Check your connection, or reload to get the latest version.",
+    reload: "Reload",
+  },
+  notYet: {
+    title: "Not available yet",
+    description:
+      "This part of school-os isn't ready on your school's server yet. It's coming in a later update.",
+    home: "Back to Home",
+  },
+  signIn: {
+    title: "Sign in",
+    description: "Use the Google account or email address your school has for you.",
+    descriptionEmail: "Use the email address your school has for you.",
+    google: "Continue with Google",
+    or: "or",
+    email: "Email address",
+    sendLink: "Email me a sign-in link",
+    checkEmail: "Check your email",
+    linkSent: "We sent a sign-in link to {{email}}. It works once, for a few minutes.",
+    failed: "Couldn't sign in",
+    googleFailed:
+      "Google sign-in isn't working for this school right now. Use the email link instead.",
+    emailFailed:
+      "We couldn't send a link. Check the address and try again, or ask the school office.",
+    notLinked:
+      "That account isn't linked to anyone at this school. Try another account, or ask the school office.",
+  },
+  appError: {
+    title: "school-os didn't load",
+    description: "The server didn't answer as expected. Check your connection and try again.",
+    retry: "Try again",
+  },
+  screenError: {
+    title: "This screen hit a problem",
+    description:
+      "Something went wrong showing this part of school-os. The rest of the app still works. Try again, or go back to Home.",
+    retry: "Try again",
+    home: "Back to Home",
+  },
+  queryError: { retry: "Try again" },
+  toast: { close: "Close" },
+  newVersion: {
+    title: "school-os has been updated",
+    description: "Reload the page to get the new version.",
+    reload: "Reload",
+  },
+  notFound: {
+    title: "Page not found",
+    description: "This link is old or mistyped, or the page has moved.",
+    home: "Back to Home",
+  },
+  account: {
+    viewAs: "View as (development only)",
+    signOut: "Sign out",
+    signOutFailedTitle: "You are still signed in",
+    signOutFailed:
+      "We couldn't reach the school system, so this device is still signed in as you. Connect to the internet and sign out again before someone else uses it.",
+  },
+  /** One per ErrorKind in the contract: what went wrong, in the reader's language. */
+  errors: {
+    privateEndpoint: "That address is on the school's own network.",
+    takeWindowClosed: "Attendance can only be taken on the day itself.",
+    unauthorized: "You're signed out. Sign in again.",
+    forbidden: "You don't have permission to do that.",
+    notFound: "We couldn't find that. It may have been deleted.",
+    conflict: "Someone changed this at the same time. Reload and try again.",
+    badRequest: "The school system couldn't accept that. Check it and try again.",
+    tooManyRequests: "Too many tries. Wait a minute, then try again.",
+    network: "We couldn't reach the school system. Check your connection.",
+    server: "The school system had a problem. Try again in a moment.",
+    unknown: "Something went wrong. Try again.",
+  },
+  offline: {
+    title: "Not sent yet — saved on this device",
+    description_one:
+      "{{count}} change will be sent when the connection comes back. Keep this page open or come back to it.",
+    description_other:
+      "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
+    refusedTitle: "Some changes were not saved",
+    refusedDescription:
+      "When the connection came back, the school system refused these changes, so they were not saved. Try again, or copy the details and make the change another way.",
+    dismiss: "Dismiss",
+    retry: "Try again",
+    copy: "Copy details",
+    copied: "Details copied",
+    what: {
+      attendance: "Attendance for a class",
+      result: "A score in the gradebook",
+      grade: "A grade for an assignment",
+      message: "A message reply",
+      language: "Your language",
+      other: "A change",
+    },
+  },
+  feedback: {
+    button: "Feedback",
+    title: "Send feedback",
+    description: "Tell us what is confusing, broken or missing. We read every note.",
+    label: "Your note",
+    pageNote: "We'll include the page you're on: {{page}}",
+    send: "Send feedback",
+    sending: "Sending…",
+    failed: "Your note wasn't sent. Check your connection and try again.",
+    thanks: "Thank you",
+    thanksDetail: "Your note was sent.",
+  },
+};

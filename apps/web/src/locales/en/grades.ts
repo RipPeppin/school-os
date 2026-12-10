@@ -1,0 +1,16 @@
+export const grades = {
+  titleSelf: "How am I doing",
+  titleChild: "How {{name}} is doing",
+  classes: "Classes",
+  noneYet: "No grades yet",
+  missing_one: "{{count}} missing",
+  missing_other: "{{count}} missing",
+  late: "Late",
+  up: "Up since two weeks ago by",
+  down: "Down since two weeks ago by",
+  trendLabel: "Grade in {{course}} over the quarter",
+  trendSoon: "A chart appears after a few grades.",
+  toRaise: "To raise this grade",
+  toRaiseDetail: "Missing work first, then what's due next.",
+  recent: "Recent grades",
+};

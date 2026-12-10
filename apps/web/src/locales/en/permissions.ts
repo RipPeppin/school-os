@@ -1,0 +1,21 @@
+export const permissions = {
+  title: "Staff permissions",
+  description:
+    "Choose what each office staff member can do. Changes apply the next time they open a page, and each one is recorded below.",
+  notAllowed: "Only the principal can change staff permissions.",
+  loading: "Loading staff…",
+  staff: "Admin staff",
+  sets: "Permission sets for {{name}}",
+  principalHelp: "Everything, including permissions, alerts and exports.",
+  officeHelp: "Students, attendance and messages. Sees grades but can't change them.",
+  billingHelp: "Balances and payments. Never sees grades.",
+  lastPrincipal: "The school needs at least one principal, so this one stays.",
+  none: "With nothing ticked, {{name}} can sign in but sees only the home page.",
+  save: "Save changes for {{name}}",
+  saved: "Saved. {{name}} sees the change on their next page.",
+  saveFailed: "Couldn't save. Nothing was changed; try again.",
+  log: "Recent changes",
+  logEmpty: "No changes yet.",
+  logEntry: "{{actor}} changed {{subject}}: {{before}} → {{after}}",
+  noSets: "nothing",
+};

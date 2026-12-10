@@ -23,9 +23,9 @@ Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the
 See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 
 - `apps/server`: the Hono + oRPC + Drizzle server, one PostgreSQL database per school found through a control database (ADR 0004). See [Run it on the server](docs/development.md#run-it-on-the-server).
-- `apps/web`: the Vite app. Routes, the shell (sidebar built from module manifests, theme, language, View as, help and feedback), translations (`src/locales`) and the choice of API client. No feature screens.
-- `packages/contract`: the oRPC + Zod contract, record types, `ModuleManifest`, and `ApiProvider`/`useApi` (`@school-os/contract/react`).
-- `packages/fake-data`: seeded generated data that implements the contract in-process, plus the contract test.
+- `apps/web`: the Vite app. Routes, the shell (sidebar built from module manifests, theme, language, View as, help and feedback), translations (`src/locales/<lang>/<area>.ts`, ADR 0011) and the choice of API client. No feature screens.
+- `packages/contract`: the oRPC + Zod contract (one file per module in `src/modules/<group>.ts`), record types, `ModuleManifest`, and `ApiProvider`/`useApi` (`@school-os/contract/react`).
+- `packages/fake-data`: seeded generated data that implements the contract in-process: `src/handlers/<group>.ts` and `src/data/<group>.ts` per module, tests in `src/<group>.test.ts`. Add a module with its own files plus one line per barrel (ADR 0009).
 - `packages/ui`: shadcn components on UI SDK ([ADR 0012](docs/adr/0012-ui-sdk-instead-of-base-ui.md)), the app shell and the theme tokens (`src/styles/tokens.css`, the only file with raw colours).
 - `modules/<name>`: one package per module, `@school-os/module-<name>`: `manifest.ts`, `hooks.ts` (the only file that calls the API), `pages/`.
 - Import other packages only through their `exports`. Lint blocks oRPC outside the contract, fake data and server, and API access from module pages.

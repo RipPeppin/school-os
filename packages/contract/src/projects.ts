@@ -1,4 +1,5 @@
-import type { PersonId, Project, ProjectStage } from "./schemas.ts";
+import type { PersonId, ProjectStage } from "./schemas.ts";
+import type { Project } from "./modules/projects.ts";
 
 /** A project nobody has touched for this many days is stale (#31). */
 export const STALE_DAYS = 14;

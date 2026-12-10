@@ -2,7 +2,7 @@
 
 How school-os protects student and family data: who sees what, how long records are kept, photo consent, and what to do after a breach. The decisions are in [ADR 0007](adr/0007-privacy-defaults.md) and issue #24. The legal reasons and sources are in [the privacy research note](research/2026-12-08-privacy-rules.md). This is not legal advice: an attorney must review it before the pilot.
 
-Status: draft. "Enforced now" means the fake server in `packages/fake-data/src/index.ts` already enforces the row and has a test. Everything else is the target for the real server.
+Status: draft. "Enforced now" means the fake server in `packages/fake-data/src/handlers/` already enforces the row and has a test. Everything else is the target for the real server.
 
 ## Who sees what
 
@@ -39,13 +39,13 @@ Also:
 
 | Rule | Test |
 | --- | --- |
-| A parent sees only their own children; a student only themself | `contract.test.ts`: "gives a parent their children and a student themself" |
+| A parent sees only their own children; a student only themself | `core.test.ts`: "gives a parent their children and a student themself" |
 | An unknown viewer gets nothing | "refuses an unknown viewer" |
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |
-| Messages: a conversation holds at most one family | `contract.test.ts` (messaging) |
+| Messages: a conversation holds at most one family | `messaging.test.ts` |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
-| Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `contract.test.ts` (calendar) |
-| Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `contract.test.ts` (calendar feeds) |
+| Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `calendar.test.ts` (calendar) |
+| Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `calendar.test.ts` (calendar feeds) |
 | Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists. Students and parents see a score only once the teacher posts it | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
 | A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `classes.test.ts` (classes and grades permissions) |
 | Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `assignments.test.ts`, `apps/server/src/server.test.ts` (assignments) |

@@ -83,10 +83,10 @@ The data has the hard cases: Arabic names, long names, a family with four childr
 ## How a screen gets its data
 
 1. The **contract** (`packages/contract`) defines every request and response with Zod and oRPC. The real server (`apps/server`) answers the same contract.
-2. The **fake server** (`packages/fake-data/src/index.ts`) answers it in the browser and enforces who may see what ([ADR 0007](adr/0007-privacy-defaults.md), #26). It reads the viewer on every call, so View as takes effect at once.
+2. The **fake server** (`packages/fake-data/src/handlers/`) answers it in the browser and enforces who may see what ([ADR 0007](adr/0007-privacy-defaults.md), #26). It reads the viewer on every call, so View as takes effect at once.
 3. Screens call their module's **data hooks** (`modules/<id>/src/hooks.ts`), never the client. The shell's own hooks are in `apps/web/src/core/hooks.ts`. `pnpm check` fails if a screen imports the client.
 
-To add data a screen needs: add a procedure to the contract, answer it in the fake server with a test in `contract.test.ts`, add a hook, then use the hook in the screen.
+To add data a screen needs: add a procedure to the module's contract file (`packages/contract/src/modules/<group>.ts`), answer it in the module's handler file (`packages/fake-data/src/handlers/<group>.ts`) with a test in `packages/fake-data/src/<group>.test.ts`, add a hook, then use the hook in the screen. A new module adds its own files plus one line in each barrel ([ADR 0009](adr/0009-repo-layout-and-tooling.md)).
 
 ## Where things go
 

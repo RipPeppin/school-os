@@ -1,0 +1,88 @@
+import { ORPCError } from "@orpc/server";
+import { isPrincipal, type ShownUnitItem, type UnitItem } from "@school-os/contract";
+import { type FakeContext, type Helpers } from "./helpers.ts";
+
+export function unitsHandlers(h: Helpers) {
+  const { db, os, viewer, childrenOf, teachesSection, sectionFor } = h;
+  /** A class whose content this viewer may change: its teacher, or the principal. */
+  const teacherSection = (context: FakeContext, sectionId: string) => {
+    const viewing = viewer(context);
+    const section = db.sections.find((s) => s.id === sectionId);
+    if (!section) throw new ORPCError("NOT_FOUND");
+    if (!teachesSection(section, viewing.id) && !isPrincipal(viewing))
+      throw new ORPCError("FORBIDDEN");
+    return section;
+  };
+  const openUnit = (context: FakeContext, id: string) => {
+    const unit = db.units.find((u) => u.id === id);
+    if (!unit) throw new ORPCError("NOT_FOUND");
+    teacherSection(context, unit.sectionId);
+    return unit;
+  };
+  /** A unit item as people read it: linked work gets its current title; deleted work drops out. */
+  const showUnitItem = (item: UnitItem): ShownUnitItem[] => {
+    if (item.kind === "assignment") {
+      const work = db.lineItems.find((li) => li.id === item.assignmentId);
+      return work ? [{ ...item, title: work.title, dueAt: work.dueAt }] : [];
+    }
+    if (item.kind === "discussion") {
+      const discussion = db.discussions.find((d) => d.id === item.discussionId);
+      return discussion ? [{ ...item, title: discussion.title }] : [];
+    }
+    return [item];
+  };
+  return {
+    list: os.units.list.handler(({ context, input }) => {
+      const viewing = viewer(context);
+      const section = db.sections.find((s) => s.id === input.sectionId);
+      if (!section) throw new ORPCError("NOT_FOUND");
+      // Its students and their parents read the class's units; hidden ones are staff-only.
+      const family = [viewing.id, ...childrenOf(viewing.id).map((c) => c.id)];
+      const staff = !family.some((id) => section.studentIds.includes(id));
+      if (staff) sectionFor(context, section.id);
+      return db.units
+        .filter((u) => u.sectionId === section.id && (staff || !u.hidden))
+        .map((u) => ({ ...u, items: u.items.flatMap(showUnitItem) }));
+    }),
+    save: os.units.save.handler(({ context, input }) => {
+      const section = teacherSection(context, input.sectionId);
+      const linked = input.items.flatMap((item): (string | undefined)[] =>
+        item.kind === "assignment"
+          ? [db.lineItems.find((li) => li.id === item.assignmentId)?.sectionId]
+          : item.kind === "discussion"
+            ? [db.discussions.find((d) => d.id === item.discussionId)?.sectionId]
+            : [],
+      );
+      if (linked.some((sectionId) => sectionId !== section.id))
+        throw new ORPCError("BAD_REQUEST", { message: "Link only this class's work." });
+      const { id, ...fields } = input;
+      const existing = id ? openUnit(context, id) : undefined;
+      if (existing && existing.sectionId !== section.id)
+        throw new ORPCError("BAD_REQUEST", { message: "A unit stays in its class." });
+      if (existing) return Object.assign(existing, fields);
+      const unit = {
+        ...fields,
+        id: `unit-${db.units.length + 1}-${Date.now().toString(36)}`,
+        schoolId: section.schoolId,
+        sectionId: section.id,
+      };
+      db.units.push(unit);
+      return unit;
+    }),
+    move: os.units.move.handler(({ context, input }) => {
+      const unit = openUnit(context, input.id);
+      const siblings = db.units.filter((u) => u.sectionId === unit.sectionId);
+      const other = siblings[siblings.indexOf(unit) + (input.direction === "up" ? -1 : 1)];
+      if (other) {
+        const [a, b] = [db.units.indexOf(unit), db.units.indexOf(other)];
+        [db.units[a], db.units[b]] = [other, unit];
+      }
+      return { ok: true };
+    }),
+    delete: os.units.delete.handler(({ context, input }) => {
+      const unit = openUnit(context, input.id);
+      db.units.splice(db.units.indexOf(unit), 1);
+      return { ok: true };
+    }),
+  };
+}
