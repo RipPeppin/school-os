@@ -2,14 +2,21 @@
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
 import { hasRole, type PersonId, type SectionId } from "@school-os/contract";
-import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import {
+  contract,
+  limitsCustody,
+  Person,
+  planPermissionChange,
+  type Section,
+} from "@school-os/contract";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   type Context,
   can,
   childrenOf,
   coveredSectionIds,
   inForceOn,
+  mustExist,
   sectionIdsOf,
   viewer,
 } from "./access.ts";
@@ -205,6 +212,41 @@ export const core = {
       (e) => e.action === "permissions.changed" || e.action === "cover.granted",
     );
     return { admins: admins.map(toPerson), log };
+  }),
+
+  setPermissions: os.core.setPermissions.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const actor = await viewer(context);
+    can.setPermissions(actor);
+    // One transaction over the admins' rows, so two principals removing each other at once can't leave
+    // the school with none, and the actor's own rights are checked as they stand at the write.
+    const row = await db.transaction(async (tx) => {
+      const admins = await tx
+        .select()
+        .from(t.person)
+        .where(sql`'admin' = any(${t.person.roles})`)
+        .for("update");
+      const plan = planPermissionChange(admins, actor.id, input.personId, input.permissions);
+      if (!plan.ok) throw new ORPCError(plan.code, plan.message ? { message: plan.message } : {});
+      const person = mustExist(admins.find((p) => p.id === input.personId));
+      if (!plan.changed) return person;
+      const [updated] = await tx
+        .update(t.person)
+        .set({ permissions: plan.after })
+        .where(eq(t.person.id, person.id))
+        .returning();
+      await audit.record(tx, {
+        schoolId,
+        actorId: actor.id,
+        subjectId: person.id,
+        action: "permissions.changed",
+        before: plan.before,
+        after: plan.after,
+      });
+      return mustExist(updated);
+    });
+    // shortcut: the person isn't told by email yet (#26); add a notice when notifications cover it.
+    return toPerson(row);
   }),
 
   teachers: os.core.teachers.handler(async ({ context }) => {
