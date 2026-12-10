@@ -10,8 +10,8 @@
 | `migrate` | Migrates the control database and every school database. |
 | `backup [--school oak] [--dir backups]` | Writes one JSON file per school: every table's rows plus the list of its stored files. The files stay in storage. |
 | `export --school oak [--dir exports]` | Writes one school's data in the backup format, for the school to keep or take elsewhere. Logged as `export`. |
-| `restore --file backups/oak-….json --yes` | Replaces that school's data with the backup. Without `--yes` it refuses. |
-| `upgrade [--dir backups]` | Backs up every school, migrates, and restores every school from those backups if any migration fails. The rollback rebuilds each school at the migration its backup was taken at, so the failed migration doesn't run again. |
+| `restore --file backups/oak-….json --yes` | Replaces that school's data with the backup. Without `--yes` it refuses. If the restore fails partway, the school keeps the data it had. |
+| `upgrade [--dir backups]` | Backs up every school, then migrates them one by one. If a migration fails, it stops and restores only the schools it reached, so the others keep anything written since the backup. The rollback rebuilds each school at the migration its backup was taken at, so the failed migration doesn't run again. |
 | `revoke-sessions [--school oak]` | Incident step 1 ([privacy rules](privacy.md#breach-response-plan)): every session and key issued before now stops working. |
 | `admin grant-principal --school oak --person p-1 --reason "ticket 42"` | Gives a locked-out person Principal access. |
 
@@ -21,5 +21,6 @@
 - **`--wait`** is accepted on every command; every command already finishes before it returns.
 - **Exit codes:** `0` done, `1` failed (see `reason`), `2` bad usage.
 - **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions` and `grant-principal` write a `host.accessed` entry to each school's audit log, with the command as the reason. `grant-principal` also writes `permissions.changed`.
-- **Restore needs a PostgreSQL superuser** (it loads rows with foreign-key checks off). Backups restore into the current schema by column name, so an older backup restores into a newer server.
+- **Stop the server before `restore` or `upgrade`.** A rollback restores from the backup, so writes made during the upgrade would be lost.
+- **Restore needs a PostgreSQL superuser** (it loads rows with foreign-key checks off). It checks this before it changes anything. Backups restore into the current schema by column name, so an older backup restores into a newer server.
 - Not built yet: plan-then-apply previews and continuous S3 backups.
