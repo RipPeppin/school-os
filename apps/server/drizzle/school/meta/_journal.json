@@ -127,6 +127,13 @@
       "when": 1796902300180,
       "tag": "0017_school_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796916931845,
+      "tag": "0018_indexes_and_checks",
+      "breakpoints": true
     }
   ]
 }

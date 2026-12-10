@@ -8,6 +8,7 @@ import {
   Attachment,
   Discussion,
   DiscussionReply,
+  FeedSettings,
   RichText,
   AnnouncementCard,
   Audience,
@@ -28,7 +29,6 @@ import {
   ProjectStage,
   Result,
   ResultStatus,
-  Role,
   School,
   Section,
   Thread,
@@ -112,12 +112,6 @@ export const NewPersonalEvent = z.object({
 export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
 /** Which feed link: the person's own (no class) or one class they are in (#36). */
 const FeedOf = z.object({ sectionId: SectionId.optional() }).optional();
-/** School-wide feed switches (#36): private feeds on or off, off for some roles, and the public feed. */
-export const FeedSettings = z.object({
-  enabled: z.boolean(),
-  offForRoles: z.array(Role),
-  publicFeed: z.boolean(),
-});
 const MessageBody = z.string().trim().min(1).max(5000);
 
 /** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
@@ -144,7 +138,6 @@ export const RecipientClass = z.object({
 
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type CalendarFeedLink = z.infer<typeof CalendarFeedLink>;
-export type FeedSettings = z.infer<typeof FeedSettings>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
@@ -585,8 +578,9 @@ export const contract = {
         method: "GET",
         path: "/attendance/register",
         summary: "The legal daily register between two dates, for export",
+        description: "At most 366 days, from on or before to.",
       })
-      .errors({ FORBIDDEN: {} })
+      .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
       .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
       .output(z.array(z.object({ record: AttendanceRecord, student: Person }))),
   },

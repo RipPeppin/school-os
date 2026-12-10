@@ -3,7 +3,7 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createHash } from "node:crypto";
-import { Hono, type Context as HonoContext } from "hono";
+import { Hono, type Context as HonoContext, type MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
 import { clientIp, crossOrigin, inlineScriptHashes, rateLimit } from "./request-guards.ts";
 import { secureHeaders } from "hono/secure-headers";
@@ -162,9 +162,18 @@ const tooLarge = bodyLimit({
   maxSize: 1024 * 1024,
   onError: (c) => c.json({ message: "That request is too large." }, 413),
 });
+// A students-and-families import carries a CSV of up to 2,000,000 characters (ImportInput): at most
+// 3 bytes each in UTF-8, or 2 once JSON escapes a quote, plus room for the decisions.
+const importTooLarge = bodyLimit({
+  maxSize: 8 * 1024 * 1024,
+  onError: (c) => c.json({ message: "That file is too large to import." }, 413),
+});
+const isImport = (path: string) => /^\/(rpc|api)\/imports(\/|$)/.test(path);
+const limited: MiddlewareHandler = (c, next) =>
+  (isImport(c.req.path) ? importTooLarge : tooLarge)(c, next);
 app.use("/auth/*", tooLarge);
-app.use("/rpc/*", tooLarge);
-app.use("/api/*", tooLarge);
+app.use("/rpc/*", limited);
+app.use("/api/*", limited);
 app.use(
   "/files",
   bodyLimit({

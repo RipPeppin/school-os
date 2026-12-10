@@ -23,6 +23,9 @@ export async function record(db: Pick<SchoolDb, "insert">, entry: NewAuditEntry)
     .values({ id: full.id, at: full.at, schoolId, actorId, subjectId, action, details });
 }
 
+/** The newest entries one read returns. */
+export const AUDIT_LIMIT = 500;
+
 // shortcut: parents' "disclosures of own child's record" need disclosure entries, which don't exist yet; parents and students see none.
 export async function read(
   db: SchoolDb,
@@ -41,7 +44,9 @@ export async function read(
         actions ? inArray(auditEntry.action, [...actions]) : undefined,
       ),
     )
-    .orderBy(desc(auditEntry.at), desc(auditEntry.id));
+    .orderBy(desc(auditEntry.at), desc(auditEntry.id))
+    // shortcut: older entries can't be read here; add paging or a date range when a screen needs them.
+    .limit(AUDIT_LIMIT);
   return rows.map(({ details, at, ...row }) =>
     AuditEntry.parse({ ...details, ...row, at: new Date(at).toISOString() }),
   );

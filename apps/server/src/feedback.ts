@@ -13,7 +13,10 @@ import { configuredEmail, type EmailSender } from "./notifications.ts";
 
 const os = implement(contract).$context<Context>();
 
-/** Every note, newest first, with the sender's name. Also used by the admin command line. */
+/** The newest notes a list returns. */
+export const FEEDBACK_LIMIT = 500;
+
+/** The newest notes first, with the sender's name. Also used by the admin command line. */
 export async function feedbackList(db: SchoolDb) {
   const rows = await db
     .select({
@@ -23,7 +26,9 @@ export async function feedbackList(db: SchoolDb) {
     })
     .from(t.feedback)
     .innerJoin(t.person, eq(t.person.id, t.feedback.personId))
-    .orderBy(desc(t.feedback.at));
+    .orderBy(desc(t.feedback.at), desc(t.feedback.id))
+    // shortcut: older notes can't be listed; add paging when triage needs them.
+    .limit(FEEDBACK_LIMIT);
   return rows.map(({ feedback: f, givenName, familyName }) => ({
     ...f,
     at: new Date(f.at).toISOString(),

@@ -16,9 +16,8 @@ import {
   type ThreadWithPeople,
   toICalendar,
 } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import {
-  audienceIncludes,
   type Context,
   can,
   gradeStudents,
@@ -34,6 +33,11 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 
 const os = implement(contract).$context<Context>();
+/** The newest announcements a list returns. */
+export const ANNOUNCEMENT_LIMIT = 200;
+/** The newest conversations the inbox lists, and the newest messages each one carries. */
+export const THREAD_LIMIT = 100;
+export const MESSAGE_LIMIT = 200;
 type PersonRow = typeof t.person.$inferSelect;
 type EventRow = typeof t.calendarEvent.$inferSelect;
 
@@ -99,11 +103,31 @@ export const announcements = {
   list: os.announcements.list.handler(async ({ context, input }) => {
     const { db } = context;
     const reach = await reachOf(db, await viewer(context), input.studentId);
-    const rows = await db.select().from(t.announcement).orderBy(desc(t.announcement.publishedAt));
-    return cards(
-      db,
-      rows.filter((a) => reach.everything || audienceIncludes(a.audience, reach)),
-    );
+    const a = t.announcement.audience;
+    // The same rule as audienceIncludes, in SQL, so the database returns only what this person gets.
+    const reaches = reach.everything
+      ? undefined
+      : or(
+          sql`${a}->>'scope' = 'school'`,
+          and(
+            sql`${a}->>'scope' = 'grade'`,
+            inArray(sql`(${a}->>'gradeLevel')::int`, [
+              ...new Set(reach.students.flatMap((s) => s.gradeLevel ?? [])),
+            ]),
+          ),
+          and(
+            sql`${a}->>'scope' = 'section'`,
+            inArray(sql`${a}->>'sectionId'`, [...reach.sectionIds]),
+          ),
+        );
+    const rows = await db
+      .select()
+      .from(t.announcement)
+      .where(reaches)
+      .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
+      // shortcut: older announcements can't be reached; add paging when a school needs them.
+      .limit(ANNOUNCEMENT_LIMIT);
+    return cards(db, rows);
   }),
   reach: os.announcements.reach.handler(async ({ context, input }) => {
     const { db } = context;
@@ -186,10 +210,8 @@ async function eventsFor(
     .select()
     .from(t.calendarEvent)
     .where(
-      and(
-        sql`left(${t.calendarEvent.endsAt}, 10) >= ${from}`,
-        sql`left(${t.calendarEvent.startsAt}, 10) <= ${to}`,
-      ),
+      // Times are "YYYY-MM-DDTHH:MM:SS" text, so plain comparisons match whole days and use the index.
+      and(gte(t.calendarEvent.endsAt, from), lt(t.calendarEvent.startsAt, addDays(to, 1))),
     )
     .orderBy(asc(t.calendarEvent.startsAt));
   return rows.filter((e) => seesEvent(person, e, reach, studentId)).map(toEvent);
@@ -324,15 +346,27 @@ export async function publicFeedIfOn(db: SchoolDb) {
   return (await school(db)).feedSettings.publicFeed ? publicFeed(db) : undefined;
 }
 
+/** One class's events, over the same window as the personal feed. */
 async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classOf>>) {
-  const rows = await db.select().from(t.calendarEvent).orderBy(asc(t.calendarEvent.startsAt));
+  const today = (await stamp(db)).slice(0, 10);
+  const a = t.calendarEvent.audience;
+  const rows = await db
+    .select()
+    .from(t.calendarEvent)
+    .where(
+      and(
+        sql`${a}->>'scope' = 'section'`,
+        sql`${a}->>'sectionId' = ${section.id}`,
+        gte(t.calendarEvent.endsAt, addDays(today, -30)),
+        lt(t.calendarEvent.startsAt, addDays(today, 366)),
+      ),
+    )
+    .orderBy(asc(t.calendarEvent.startsAt));
   return buildFeed(
     db,
     section.courseName,
     `${section.id}.ics`,
-    rows
-      .filter((e) => e.audience.scope === "section" && e.audience.sectionId === section.id)
-      .map((e) => toFeed(e)),
+    rows.map((e) => toFeed(e)),
   );
 }
 
@@ -387,8 +421,25 @@ export const calendar = {
     return (await school(context.db)).feedSettings;
   }),
   setFeedSettings: os.calendar.setFeedSettings.handler(async ({ context, input }) => {
-    can.setFeeds(await viewer(context));
-    await context.db.update(t.school).set({ feedSettings: input });
+    const actor = await viewer(context);
+    can.setFeeds(actor);
+    const { schoolId } = context;
+    await context.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select({ feedSettings: t.school.feedSettings })
+        .from(t.school)
+        .where(eq(t.school.id, schoolId))
+        .for("update");
+      await tx.update(t.school).set({ feedSettings: input }).where(eq(t.school.id, schoolId));
+      await audit.record(tx, {
+        schoolId,
+        actorId: actor.id,
+        subjectId: schoolId,
+        action: "feeds.changed",
+        before: mustExist(before).feedSettings,
+        after: input,
+      });
+    });
     return input;
   }),
 };
@@ -413,6 +464,16 @@ async function threadViews(
   personId: string,
 ): Promise<ThreadWithPeople[]> {
   if (ids.length === 0) return [];
+  const newest = db
+    .select({
+      ...getTableColumns(t.message),
+      n: sql<number>`row_number() over (partition by ${t.message.threadId} order by ${t.message.sentAt} desc, ${t.message.id} desc)`.as(
+        "n",
+      ),
+    })
+    .from(t.message)
+    .where(inArray(t.message.threadId, ids))
+    .as("newest");
   const [threads, participants, messages] = await Promise.all([
     db.select().from(t.messageThread).where(inArray(t.messageThread.id, ids)),
     db
@@ -420,11 +481,12 @@ async function threadViews(
       .from(t.threadParticipant)
       .where(inArray(t.threadParticipant.threadId, ids))
       .orderBy(asc(t.threadParticipant.position)),
+    // shortcut: each thread carries its newest MESSAGE_LIMIT messages; add paging when one runs longer.
     db
       .select()
-      .from(t.message)
-      .where(inArray(t.message.threadId, ids))
-      .orderBy(asc(t.message.sentAt), asc(t.message.id)),
+      .from(newest)
+      .where(lte(newest.n, MESSAGE_LIMIT))
+      .orderBy(asc(newest.sentAt), asc(newest.id)),
   ]);
   const people = await peopleById(db, [...new Set(participants.map((p) => p.personId))]);
   const sectionIds = threads.flatMap((th) => th.sectionId ?? []);
@@ -581,7 +643,9 @@ export const messaging = {
       .innerJoin(t.message, eq(t.message.threadId, t.threadParticipant.threadId))
       .where(eq(t.threadParticipant.personId, me.id))
       .groupBy(t.threadParticipant.threadId)
-      .orderBy(sql`max(${t.message.sentAt}) desc`, asc(t.threadParticipant.threadId));
+      .orderBy(sql`max(${t.message.sentAt}) desc`, asc(t.threadParticipant.threadId))
+      // shortcut: older conversations can't be reached; add paging when a school needs them.
+      .limit(THREAD_LIMIT);
     return threadViews(
       db,
       rows.map((r) => r.id),

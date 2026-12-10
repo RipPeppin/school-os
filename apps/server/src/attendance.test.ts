@@ -2,7 +2,7 @@
 // and covering substitutes mark today's class, guardians hear of absences, the office corrects past days.
 import { ORPCError } from "@orpc/client";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -310,5 +310,59 @@ describePostgres("attendance on PostgreSQL", () => {
       marks.find((r) => r.studentId === id && r.sectionId === sectionId)?.status;
     expect(status(other.id, null)).toBe(status(other.id, section.id));
     expect(status(student.id, null)).toBe("absent"); // The office's correction above stands.
+  });
+
+  it("rejects a register with one student twice, and a register export over a year", async () => {
+    const { teacher, section, student, today } = await mathClass();
+    const entries = [
+      { studentId: student.id, status: "present" as const },
+      { studentId: student.id, status: "absent" as const },
+    ];
+    expect(
+      await code(teacher.attendance.take({ sectionId: section.id, entries, date: today })),
+    ).toBe("BAD_REQUEST");
+    const office = as(DEMO.office);
+    expect(await code(office.attendance.register({ from: today, to: dayFrom(today, -1) }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(await code(office.attendance.register({ from: dayFrom(today, -366), to: today }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(await code(office.attendance.register({ from: dayFrom(today, -365), to: today }))).toBe(
+      "ok",
+    );
+  });
+
+  it("corrections of one day at once each audit the status they replaced", async () => {
+    const office = as(DEMO.office);
+    const { today } = await office.core.me();
+    const date = dayFrom(today, -20);
+    const m = index.schoolSchema.attendanceMark;
+    const studentId = DEMO.studentK5;
+    await schoolDb
+      .delete(m)
+      .where(and(eq(m.studentId, studentId), eq(m.date, date), isNull(m.sectionId)));
+    const statuses = ["absent", "tardy", "excused", "present"] as const;
+    await Promise.all(
+      statuses.map((status) =>
+        office.attendance.correct({ studentId, date, sectionId: null, status, reason: "Check" }),
+      ),
+    );
+    const [principal] = await schoolDb
+      .select()
+      .from(index.schoolSchema.person)
+      .where(eq(index.schoolSchema.person.id, DEMO.principal));
+    const changes = (await audit.read(schoolDb, principal!)).flatMap((e) =>
+      e.action === "attendance.changed" && e.subjectId === studentId && e.date === date ? [e] : [],
+    );
+    expect(changes).toHaveLength(statuses.length);
+    // Taking turns, each one replaced the one before: the first replaced nothing, and no status
+    // was replaced twice.
+    const replaced = changes.map((e) => e.before);
+    expect(new Set(replaced).size).toBe(statuses.length);
+    const last = changes.find((e) => !replaced.includes(e.after));
+    expect(replaced.filter((s) => s !== null).sort()).toEqual(
+      statuses.filter((s) => s !== last?.after).sort(),
+    );
   });
 });

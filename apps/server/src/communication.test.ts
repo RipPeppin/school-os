@@ -264,6 +264,21 @@ describePostgres("communication on PostgreSQL", () => {
       ),
     ).toBe("FORBIDDEN");
     await principal.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true });
+    const { auditEntry } = index.schoolSchema;
+    const changed = await index
+      .schoolDb(dbUrl("school"))
+      .select()
+      .from(auditEntry)
+      .where(eq(auditEntry.action, "feeds.changed"));
+    expect(changed.map((e) => [e.actorId, e.details])).toEqual([
+      [
+        DEMO.principal,
+        {
+          before: { enabled: true, offForRoles: [], publicFeed: false },
+          after: { enabled: true, offForRoles: [], publicFeed: true },
+        },
+      ],
+    ]);
     const pub = await (await fetchFeed(`http://${HOST}/calendar/public.ics`)).text();
     expect(pub).toMatch(/^BEGIN:VCALENDAR/);
     for (const p of data.people.filter((x) => x.roles.includes("student")))
@@ -350,14 +365,17 @@ describePostgres("communication on PostgreSQL", () => {
     expect(classEvent).toBeDefined();
     const mine = and(eq(t.sectionMember.personId, student), eq(t.sectionMember.kind, "student"));
     const before = await db.select().from(t.sectionMember).where(mine);
-    await db.update(t.sectionMember).set({ endsOn: "2000-01-01" }).where(mine);
+    await db
+      .update(t.sectionMember)
+      .set({ startsOn: "2000-01-01", endsOn: "2000-01-01" })
+      .where(mine);
     try {
       expect(await feed()).not.toContain(`UID:${classEvent.id}@`);
     } finally {
       for (const m of before)
         await db
           .update(t.sectionMember)
-          .set({ endsOn: m.endsOn })
+          .set({ startsOn: m.startsOn, endsOn: m.endsOn })
           .where(and(mine, eq(t.sectionMember.sectionId, m.sectionId)));
     }
   });

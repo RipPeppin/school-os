@@ -106,6 +106,12 @@ export const core = {
 
   setLanguage: os.core.setLanguage.handler(async ({ context, input }) => {
     const person = await viewer(context);
+    const [offered] = await context.db
+      .select({ languages: t.school.languages })
+      .from(t.school)
+      .where(eq(t.school.id, context.schoolId));
+    if (!offered?.languages.includes(input.language))
+      throw new ORPCError("BAD_REQUEST", { message: "The school doesn't offer that language." });
     await context.db
       .update(t.person)
       .set({ language: input.language })
