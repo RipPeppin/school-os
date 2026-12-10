@@ -74,6 +74,17 @@ describePostgres("admin command line on PostgreSQL", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("keeps one person per email address, whatever its case", async () => {
+    const { db } = await admin.connect(b);
+    const t = index.schoolSchema.person;
+    const one = { ...person(`${b}-e1`, b, "Dana"), email: "dana@example.org" };
+    await db.insert(t).values(one);
+    await expect(
+      db.insert(t).values({ ...person(`${b}-e2`, b, "Dana"), email: "Dana@Example.org" }),
+    ).rejects.toMatchObject({ cause: { code: "23505" } });
+    await db.delete(t).where(sql`${t.id} = ${one.id}`);
+  });
+
   it("keeps serving when Postgres drops an idle connection", async () => {
     const db = index.controlDb;
     const [row] = (await db.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows;
