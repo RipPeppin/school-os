@@ -68,6 +68,7 @@ Nobody can create their own account. A sign-in works only when its email belongs
 | Restore a school | `docker compose exec app school-os restore --file /backups/<file>.json --yes` |
 | Export a school's data | `docker compose exec app school-os export --school oak --dir /backups` |
 | Sign everyone out (incident) | `docker compose exec app school-os revoke-sessions` |
+| Read feedback-button notes | `docker compose exec app school-os feedback --school oak` |
 
 All commands are in [the admin command line](admin-cli.md).
 
