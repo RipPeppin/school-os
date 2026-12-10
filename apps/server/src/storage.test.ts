@@ -78,13 +78,21 @@ describe("local disk storage", () => {
 
   it("leaves no partial file when an upload is refused halfway", async () => {
     const { dir, storage } = await fresh();
-    const big = new Uint8Array(MAX_FILE_BYTES + 1);
-    big.set(pdf);
-    await expect(
-      storage.put("school-a", { type: "application/pdf", body: stream(big) }),
-    ).rejects.toThrow(/too large/);
+    // 1 MB chunks after a PDF header, so writing starts before the limit is passed.
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull: (c) => {
+        c.enqueue(sent === 0 ? pdf : new Uint8Array(1024 * 1024));
+        sent += 1;
+      },
+    });
+    await expect(storage.put("school-a", { type: "application/pdf", body })).rejects.toThrow(
+      /too large/,
+    );
+    expect(sent).toBeGreaterThan(10);
     expect(await storage.list("school-a")).toEqual([]);
-    expect(await readdir(join(dir, ".tmp"))).toEqual([]);
+    // Refused before or during the write: either no temporary folder yet, or an empty one.
+    expect(await readdir(join(dir, ".tmp")).catch(() => [])).toEqual([]);
   });
 
   it("lists only files older than a time, for prune-files", async () => {
