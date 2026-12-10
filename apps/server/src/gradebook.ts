@@ -40,9 +40,18 @@ export const toLineItem = ({
   Partial<Pick<LineItemRow, "attachments" | "submission" | "posted">>): LineItem =>
   LineItemSchema.parse(present(li));
 
-export const toResult = ({ comment, ...r }: typeof t.result.$inferSelect): Result => ({
+export const toResult = ({
+  comment,
+  importSource,
+  importedScore,
+  ...r
+}: typeof t.result.$inferSelect): Result => ({
   ...r,
   ...(comment !== null && { comment }),
+  ...(importSource &&
+    importedScore !== null && {
+      imported: { source: importSource, score: importedScore },
+    }),
 });
 
 export async function lineItemFor(db: SchoolDb, id: string) {
@@ -79,6 +88,8 @@ export async function grade(
     lineItemId: string;
     studentId: PersonId;
     edit: Omit<GradeInput, "assignmentId" | "studentId">;
+    /** An import's score (#22): remembered with its source, so a teacher's later change keeps it. */
+    importedFrom?: "csv" | "classroom" | undefined;
   },
 ) {
   const now = await schoolNow(db);
@@ -90,7 +101,10 @@ export async function grade(
       .where(and(eq(t.result.lineItemId, w.lineItemId), eq(t.result.studentId, w.studentId)))
       .for("update");
     const before = prev ? toResult(prev) : null;
-    const values = gradeChange(before, w.edit, now);
+    const values = {
+      ...gradeChange(before, w.edit, now),
+      ...(w.importedFrom && { importSource: w.importedFrom, importedScore: w.edit.score }),
+    };
     const [r] = await tx
       .insert(t.result)
       .values({

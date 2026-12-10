@@ -284,6 +284,15 @@ describePostgres("import on PostgreSQL", () => {
     expect(item).toMatchObject({ source: "import", pointsPossible: 10 });
     const results = await schoolDb.select().from(t.result).where(eq(t.result.lineItemId, item!.id));
     expect(results).toMatchObject([{ score: 9, status: "graded" }]);
+    // Each imported result keeps its source and score, even after a teacher changes it.
+    const changed = await principal.gradebook.setResult({
+      lineItemId: item!.id,
+      studentId: results[0]!.studentId,
+      score: 7,
+    });
+    expect(changed).toMatchObject({ score: 7, imported: { source: "csv", score: 9 } });
+    const kept = await principal.imports.previewRecords({ kind: "grades", csv: grades });
+    expect(kept.changes.at(-1)).toMatchObject({ action: "skip", reason: "editedHere" });
 
     // Every file again: nothing new.
     for (const [kind, file] of [

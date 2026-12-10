@@ -515,6 +515,9 @@ export const result = pgTable(
     submittedAt: text("submitted_at"),
     gradedAt: text("graded_at"),
     comment: text(),
+    /** Where an imported score came from and the score it brought (#22); null when entered here. */
+    importSource: text("import_source").$type<"csv" | "classroom">(),
+    importedScore: doublePrecision("imported_score"),
   },
   (t) => [
     unique().on(t.lineItemId, t.studentId),
