@@ -184,7 +184,7 @@ describe("calendar", () => {
 
   it("gives a parent only their children's classes and grade events", async () => {
     const data = generateDataset();
-    const kids: string[] = [DEMO.studentK5, DEMO.student612, DEMO.studentHigh];
+    const kids = [DEMO.studentK5, DEMO.student612, DEMO.studentHigh];
     const theirs = new Set(
       data.sections.filter((s) => kids.some((k) => s.studentIds.includes(k))).map((s) => s.id),
     );

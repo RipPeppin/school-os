@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { CheckIcon, ChevronLeftIcon, MessagesSquareIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { wordCount, type Attachment, type RichText } from "@school-os/contract";
+import { wordCount, type Attachment, type RichText, type SectionId } from "@school-os/contract";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
@@ -58,7 +58,7 @@ export function DiscussionsPage({
   sectionId,
   open,
 }: {
-  sectionId: string;
+  sectionId: SectionId;
   open?: string | undefined;
 }) {
   return open ? (
@@ -68,7 +68,7 @@ export function DiscussionsPage({
   );
 }
 
-function DiscussionList({ sectionId }: { sectionId: string }) {
+function DiscussionList({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const discussions = useDiscussions(sectionId);
   const me = useMe();
@@ -132,7 +132,7 @@ function DiscussionList({ sectionId }: { sectionId: string }) {
   );
 }
 
-function NewDiscussion({ sectionId, onClose }: { sectionId: string; onClose: () => void }) {
+function NewDiscussion({ sectionId, onClose }: { sectionId: SectionId; onClose: () => void }) {
   const { t } = useTranslation();
   const labels = useEditorLabels();
   const create = useCreateDiscussion();
@@ -218,7 +218,7 @@ function NewDiscussion({ sectionId, onClose }: { sectionId: string; onClose: () 
   );
 }
 
-function DiscussionThread({ id, sectionId }: { id: string; sectionId: string }) {
+function DiscussionThread({ id, sectionId }: { id: string; sectionId: SectionId }) {
   const { t } = useTranslation();
   const thread = useDiscussion(id);
   const back = (
