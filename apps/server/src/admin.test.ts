@@ -95,6 +95,34 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(await hostEntries(b)).not.toContain("backup");
   });
 
+  it("backs up stored files with the rows, and restores a lost one", async () => {
+    const { createStorage } = await import("./storage.ts");
+    const saved = process.env["FILE_STORAGE_DIR"];
+    process.env["FILE_STORAGE_DIR"] = join(dir, "live-files");
+    try {
+      const storage = createStorage();
+      const body = new TextEncoder().encode("homework");
+      const { key } = await storage.put(b, { name: "hw.txt", type: "text/plain", body });
+      const first = await admin.backup({ school: b, dir });
+      expect(first.schools[0]!.files).toEqual([key]);
+
+      // The file is lost from storage (a disk failure): restore puts it back under its key.
+      await storage.remove(b, key);
+      expect(await storage.get(b, key)).toBeUndefined();
+      const out = await admin.restore({ file: first.schools[0]!.file, yes: true });
+      expect(out.missingFiles).toEqual([]);
+      expect(await storage.get(b, key)).toEqual({ type: "text/plain", body });
+
+      // Deleted by the school: the next backup drops its copy too.
+      await storage.remove(b, key);
+      await admin.backup({ school: b, dir });
+      const copies = createStorage({ FILE_STORAGE_DIR: join(dir, "files") });
+      expect(await copies.list(b)).toEqual([]);
+    } finally {
+      process.env["FILE_STORAGE_DIR"] = saved;
+    }
+  });
+
   it("refuses to restore without --yes", async () => {
     const backup = await admin.backup({ school: b, dir });
     await expect(admin.restore({ file: backup.schools[0]!.file })).rejects.toMatchObject({

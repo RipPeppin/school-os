@@ -14,3 +14,4 @@ packages/contract/openapi.json
 apps/server/files/
 .env.smoke
 /files/
+.smoke-upload.txt

@@ -75,8 +75,8 @@ On every start the app backs up each school, runs new migrations, and restores e
 ## Backups
 
 - The `backup` service writes each school's rows to the `backups` volume once a day and deletes copies older than `BACKUP_KEEP_DAYS` (14 by default). Every app start also writes one.
-- Backups hold database rows and the list of stored files, **not the files themselves**. Uploaded files live in the `files` volume (or in S3 if `S3_BUCKET` is set).
-- Copy both volumes off the server. With a host or VPS snapshot schedule this is automatic; otherwise copy `/var/lib/docker/volumes/school-os_backups` and `school-os_files` somewhere else daily.
+- Each backup also copies the school's uploaded files to `/backups/files/<school>/`, only the new ones each time. Files the school deletes are removed from that copy at the next backup. A restore puts back any listed file that storage has lost.
+- The backups live on the same server. Copy the `backups` volume somewhere else daily: a host or VPS snapshot schedule does this, or copy `/var/lib/docker/volumes/school-os_backups`.
 - Test a restore before the school relies on it.
 
 ## Adding another school
@@ -86,6 +86,6 @@ Add its host name to `SCHOOL_HOSTNAMES` (comma-separated), run `docker compose u
 ## Known gaps
 
 - Some screens still answer from the server only once their module moves over (the Phase 2 pilot work). In a production build, a screen whose procedures the server doesn't serve yet shows an error instead of fake data.
-- Backups don't include stored files (see above), and are daily, not continuous.
+- Backups are daily, not continuous, and stay on the server unless you copy them off.
 - One app container. It serves a school of a few hundred people; it isn't set up to run several copies behind a load balancer.
 - The Arabic interface text is machine-drafted and needs a fluent review before families see it.

@@ -3,7 +3,7 @@
 // school's data log a `host.accessed` audit entry in that school (ADR 0007).
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PersonId } from "@school-os/contract";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -23,7 +23,7 @@ import {
   readJournal,
   SCHOOL_MIGRATIONS,
 } from "./db/migrate.ts";
-import { createStorage } from "./storage.ts";
+import { createStorage, type FileStorage } from "./storage.ts";
 import * as z from "zod";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -183,12 +183,34 @@ export async function backup(opts: {
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
     const files = await storage.list(id);
+    await copyFiles(
+      storage,
+      createStorage({ FILE_STORAGE_DIR: join(opts.dir, "files") }),
+      id,
+      files,
+    );
     const content: BackupFile = { format: 1, schoolId: id, takenAt, tables, files, migrations };
     const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}.json`));
     await writeFile(file, JSON.stringify(content));
     schools.push({ id, file, files });
   }
   return { message: `Backed up ${schools.length} school(s) to ${opts.dir}.`, schools };
+}
+
+/**
+ * Copies the school's stored files into the backup folder (`<dir>/files/<school>/<key>`), only those
+ * not there yet: keys never change, so each backup copies just the new uploads. Copies of files the
+ * school has since deleted are removed, so the folder holds what the school holds (docs/privacy.md).
+ */
+async function copyFiles(from: FileStorage, to: FileStorage, schoolId: string, keys: string[]) {
+  const have = new Set(await to.list(schoolId));
+  for (const key of keys) {
+    if (have.has(key)) continue;
+    const file = await from.get(schoolId, key);
+    if (file) await to.restore(schoolId, key, file);
+  }
+  const keep = new Set(keys);
+  for (const key of have) if (!keep.has(key)) await to.remove(schoolId, key);
 }
 
 function isBackup(v: unknown): v is BackupFile {
@@ -245,8 +267,23 @@ export async function restore(opts: {
       );
     }
   });
+  // Put back stored files the backup lists but storage has lost, from the backup's files folder.
+  const storage = createStorage();
+  const copies = createStorage({ FILE_STORAGE_DIR: join(dirname(opts.file), "files") });
+  const present = new Set(await storage.list(schoolId));
+  const missing: string[] = [];
+  for (const key of content.files) {
+    if (present.has(key)) continue;
+    const file = await copies.get(schoolId, key);
+    if (file) await storage.restore(schoolId, key, file);
+    else missing.push(key);
+  }
   await logHostAccess(db, schoolId, "restore");
-  return { message: `Restored ${schoolId} from ${content.takenAt}.`, school: { id: schoolId } };
+  return {
+    message: `Restored ${schoolId} from ${content.takenAt}.${missing.length ? ` ${missing.length} stored file(s) were not in the backup.` : ""}`,
+    school: { id: schoolId },
+    missingFiles: missing,
+  };
 }
 
 /** Backs up every school, migrates, and restores every school if any migration fails. */

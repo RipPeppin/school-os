@@ -9,9 +9,9 @@
 | `add-school --id oak --hostname oak.example.org --name "Oak School" [--database-url …]` | Creates the school's own database ([ADR 0004](adr/0004-one-database-per-school.md)), migrates it, and registers it. The database defaults to `school_os_<id>` on the control database's server. |
 | `add-principal --school oak --email head@oak.example.org --given-name Sara --family-name Haddad` | Adds a new school's first person, a Principal who signs in with that email and imports everyone else. If someone already has the email, gives them Principal access instead. Logged like `grant-principal`. |
 | `migrate` | Migrates the control database and every school database. |
-| `backup [--school oak] [--dir backups]` | Writes one JSON file per school: every table's rows plus the list of its stored files. The files stay in storage. |
+| `backup [--school oak] [--dir backups]` | Writes one JSON file per school: every table's rows plus the list of its stored files. Copies new stored files to `<dir>/files/<school>/` and drops copies of files the school has deleted. |
 | `export --school oak [--dir exports]` | Writes one school's data in the backup format, for the school to keep or take elsewhere. Logged as `export`. |
-| `restore --file backups/oak-….json --yes` | Replaces that school's data with the backup. Without `--yes` it refuses. |
+| `restore --file backups/oak-….json --yes` | Replaces that school's data with the backup, and puts back any listed stored file that storage has lost (from `files/` next to the backup). Without `--yes` it refuses. |
 | `upgrade [--dir backups]` | Backs up every school, migrates, and restores every school from those backups if any migration fails. The rollback rebuilds each school at the migration its backup was taken at, so the failed migration doesn't run again. |
 | `revoke-sessions [--school oak]` | Incident step 1 ([privacy rules](privacy.md#breach-response-plan)): every session and key issued before now stops working. |
 | `admin grant-principal --school oak --person p-1 --reason "ticket 42"` | Gives a locked-out person Principal access. |

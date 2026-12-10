@@ -96,6 +96,18 @@ report=$(req -X POST -H 'content-type: application/json' \
   || fail "the Principal imports a family (got: $report)"
 ok "the Principal imports a student and guardian from a CSV"
 
+# A relative path: Windows curl can't open /tmp paths inside -F.
+printf 'smoke file' > .smoke-upload.txt
+upload=$(req -F "file=@.smoke-upload.txt;type=text/plain;filename=note.txt" "$base/files" || true)
+key=$(echo "$upload" | grep -o '"key":"[^"]*"' | cut -d'"' -f4 || true)
+rm -f .smoke-upload.txt
+[[ -n $key ]] || fail "the Principal uploads a file (got: $upload)"
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app school-os backup --school smoke --dir /backups --json >/dev/null \
+  || fail "backup with a stored file"
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app cat "/backups/files/smoke/$key" | grep -q 'smoke file' \
+  || fail "the backup holds a copy of the uploaded file"
+ok "an uploaded file is copied into the backup"
+
 req -o /dev/null -X POST -H 'content-type: application/json' \
   -d '{"email":"stranger@smoke.test","callbackURL":"/"}' "$base/auth/sign-in/magic-link"
 sleep 2
