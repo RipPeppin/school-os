@@ -8,7 +8,7 @@ import { createORPCClient } from "@orpc/client";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
 import { type ApiClient, type Contract, contract } from "@school-os/contract";
 import { describe, expect, it } from "vitest";
-import { DEMO, createFakeClient, generateDataset } from "./index.ts";
+import { DEMO, TODAY, createFakeClient, generateDataset } from "./index.ts";
 
 type As = (viewerId: string) => ApiClient;
 // The type makes a procedure without a case fail `tsc`; the runtime check below fails Vitest.
@@ -44,6 +44,13 @@ const cases: Cases = {
       as(DEMO.principal).core.setPermissions({ personId: DEMO.office, permissions: ["office"] }),
     sections: (as) => as(DEMO.teacher).core.sections({}),
     roster: (as) => as(DEMO.teacher).core.roster({ sectionId: mine.id }),
+    grantCover: (as) =>
+      as(DEMO.office).core.grantCover({
+        sectionId: mine.id,
+        teacherId: DEMO.homeroomTeacher,
+        startsOn: TODAY,
+        endsOn: TODAY,
+      }),
   },
   gradebook: {
     studentGrades: (as) => as(DEMO.parent).gradebook.studentGrades({ studentId: DEMO.student612 }),

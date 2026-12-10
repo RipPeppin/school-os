@@ -3,7 +3,7 @@
 import { implement, ORPCError } from "@orpc/server";
 import { hasRole } from "@school-os/contract";
 import { contract, Person, type Section } from "@school-os/contract";
-import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
@@ -101,6 +101,27 @@ async function assertCanSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: 
 /** The day the school is on, in its own time zone. */
 const todayIn = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone }).format();
 
+async function schoolToday(db: SchoolDb) {
+  const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
+  if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
+  return todayIn(school.timeZone);
+}
+
+/** Sections a substitute covers on this day (issue 121). */
+async function coveredSectionIds(db: SchoolDb, teacherId: string, day: string) {
+  const rows = await db
+    .select({ id: t.coverGrant.sectionId })
+    .from(t.coverGrant)
+    .where(
+      and(
+        eq(t.coverGrant.teacherId, teacherId),
+        lte(t.coverGrant.startsOn, day),
+        gte(t.coverGrant.endsOn, day),
+      ),
+    );
+  return rows.map((r) => r.id);
+}
+
 export const core = {
   me: os.core.me.handler(async ({ context }) => {
     const { db, schoolId } = context;
@@ -157,7 +178,10 @@ export const core = {
     }
     // Billing sees no class lists (docs/privacy.md).
     if (isAdmin(viewing, "office")) return sectionsWhere(db);
-    return sectionsWhere(db, await sectionIdsOf(db, viewing.id));
+    const covered = hasRole(viewing, "teacher")
+      ? await coveredSectionIds(db, viewing.id, await schoolToday(db))
+      : [];
+    return sectionsWhere(db, [...(await sectionIdsOf(db, viewing.id)), ...covered]);
   }),
 
   roster: os.core.roster.handler(async ({ context, input }) => {
@@ -168,13 +192,23 @@ export const core = {
       .from(t.section)
       .where(eq(t.section.id, input.sectionId));
     if (!section) throw new ORPCError("NOT_FOUND");
+    const today = await schoolToday(db);
     const teaches = (await sectionIdsOf(db, viewing.id, "teacher")).includes(section.id);
-    if (!teaches && !isAdmin(viewing, "office")) throw new ORPCError("FORBIDDEN");
+    const covers = (await coveredSectionIds(db, viewing.id, today)).includes(section.id);
+    if (!teaches && !covers && !isAdmin(viewing, "office")) throw new ORPCError("FORBIDDEN");
+    // The register: students enrolled today. Past students keep their results elsewhere.
     const rows = await db
       .select({ person: t.person })
       .from(t.sectionMember)
       .innerJoin(t.person, eq(t.person.id, t.sectionMember.personId))
-      .where(and(eq(t.sectionMember.sectionId, section.id), eq(t.sectionMember.kind, "student")));
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, section.id),
+          eq(t.sectionMember.kind, "student"),
+          or(isNull(t.sectionMember.startsOn), lte(t.sectionMember.startsOn, today)),
+          or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today)),
+        ),
+      );
     // Staff get only the flag; custody notes stay with the office (docs/privacy.md).
     const limited = new Set(
       (

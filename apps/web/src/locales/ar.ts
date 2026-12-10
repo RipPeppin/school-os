@@ -150,6 +150,7 @@ export const ar = {
     otherDays: "أيام أخرى",
     now: "الآن",
     next: "التالي",
+    cover: "تغطية",
     takeAttendance: "سجّل الحضور",
     attendanceTaken: "تم تسجيل الحضور",
     preview: {
