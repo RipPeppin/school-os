@@ -3,6 +3,7 @@ import { PersonId } from "@school-os/contract";
 import { generateDataset } from "@school-os/fake-data";
 import { SMTPServer } from "smtp-server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { suiteDatabases } from "./test-databases.ts";
 import type { SchoolConnection } from "./db/index.ts";
 
 const kid = PersonId.parse("kid");
@@ -101,11 +102,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("notifications on PostgreS
   afterAll(async () => {
     await new Promise<void>((resolve) => smtp.close(resolve));
     await closeAll();
-    const { Client } = await import("pg");
-    const client = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
-    await client.connect();
-    await client.query(`DROP DATABASE IF EXISTS "${dbName}"`);
-    await client.end();
+    await suiteDatabases("cleanup").drop(dbName);
   });
 
   const deliverQueued = async () => {
