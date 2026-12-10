@@ -4,7 +4,7 @@ Read this before any styling, colour, theme, layout or shared-component change. 
 
 Tokens live in [`packages/ui/src/styles/tokens.css`](../packages/ui/src/styles/tokens.css). Components use semantic tokens only. A theme is a complete set of values for these names, so theme changes are token swaps, never component edits.
 
-Check: `pnpm check:ui` (raw-colour ban + contrast for every token pair, both themes).
+Check: `pnpm check:ui` (raw-colour ban + contrast for every token pair, both themes; `primary` must reach 4.5:1 because it is link text) and `pnpm check:rtl` (no physical left/right in Tailwind classes or CSS files).
 
 ## Tokens
 
@@ -103,6 +103,7 @@ All shared UI lives in `packages/ui` and is imported as `@school-os/ui/component
 | `ThemeToggle` (`theme-toggle`) | System/Light/Dark switch. Pass translated `labels`. |
 | shadcn components | alert, avatar, badge, breadcrumb, button, card, dialog, dropdown-menu, empty, field, input, input-group, item, label, progress, scroll-area, select, separator, sheet, sidebar, skeleton, spinner, table, tabs, textarea, toast, toggle, toggle-group, tooltip |
 | Older components | `calendar`, `checkbox`, `data-table`, `menu`, `sortable` (drag and drop), restyled to these tokens. Prefer `dropdown-menu` over `menu` in new code. |
+| Formatted text people write | `RichTextEditor` / `RichTextView` (`rich-text-editor`, Tiptap). [shadcn Typeset](https://ui.shadcn.com/docs/typeset), vendored in `styles/typeset.css`, styles the content with the `typeset-post` preset (links in `primary`). Use `typeset typeset-post` only for text people write (posts, replies, messages, announcements), never for app screens. Inside it, don't add size or spacing classes; tune the preset's `--typeset-*` values instead. |
 | Class colours | `tint` from `@school-os/ui/lib/tint`: one of six `--tint-*` tokens per class, checked at 4.5:1 on card and page. |
 
 Add a shadcn component from the repo root: `pnpm ui:add <name>`. It lands in `packages/ui`. Then run `pnpm check:ui` and swap any raw colour it reports for a token (as done for `bg-overlay` in sheet and dialog).

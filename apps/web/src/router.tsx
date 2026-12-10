@@ -12,6 +12,7 @@ import { AlertTemplate } from "@school-os/contract";
 
 import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
+import { DiscussionsPage } from "@school-os/module-discussions";
 import { AttendancePage } from "@school-os/module-attendance";
 import { GlancePage, GradebookPage, GradesPage } from "@school-os/module-gradebook";
 import {
@@ -154,6 +155,19 @@ function classTab<const P extends string>(
   });
 }
 
+// ?open= shows one discussion, so a link can point straight at it.
+const discussionsRoute = createRoute({
+  getParentRoute: () => classRoute,
+  path: "/discussions",
+  validateSearch: (search: Record<string, unknown>): { open?: string | undefined } => ({
+    open: typeof search.open === "string" ? search.open : undefined,
+  }),
+  component: function Discussions() {
+    const { sectionId } = classRoute.useParams();
+    return <DiscussionsPage sectionId={sectionId} open={discussionsRoute.useSearch().open} />;
+  },
+});
+
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     homeRoute,
@@ -171,6 +185,7 @@ export const router = createRouter({
       classTab("/", GlancePage),
       classTab("/announcements", AnnouncementsPage),
       classTab("/assignments", AssignmentsPage),
+      discussionsRoute,
       classTab("/grades", GradebookPage),
       classTab("/attendance", AttendancePage),
       classTab("/people", RosterPage),

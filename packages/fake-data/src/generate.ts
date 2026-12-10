@@ -2,6 +2,9 @@
 import type {
   Alert,
   Announcement,
+  Discussion,
+  DiscussionReply,
+  RichText,
   AttendanceRecord,
   AuditEntry,
   CalendarEvent,
@@ -657,6 +660,7 @@ export function generateDataset(seed = 20261209): Dataset {
 
   const threads = buildThreads(sections, families);
   const announcements = buildAnnouncements(sections);
+  const { discussions, discussionReplies } = buildDiscussions(sections);
   const staffProjects = projects();
   const events = buildEvents(sections, lineItems, staffProjects);
 
@@ -671,6 +675,8 @@ export function generateDataset(seed = 20261209): Dataset {
     attendance,
     threads,
     announcements,
+    discussions,
+    discussionReplies,
     events,
     projects: staffProjects,
     auditLog: [],
@@ -693,6 +699,8 @@ export type Dataset = {
   attendance: AttendanceRecord[];
   threads: Thread[];
   announcements: Announcement[];
+  discussions: Discussion[];
+  discussionReplies: DiscussionReply[];
   events: CalendarEvent[];
   projects: Project[];
   /** Append-only (ADR 0007). */
@@ -961,6 +969,73 @@ function buildThreads(sections: Section[], families: Family[]): Thread[] {
     ),
     ...everydayThreads,
   ];
+}
+
+/** One editor paragraph per string; **word** turns bold. */
+function doc(...paragraphs: string[]): RichText {
+  return {
+    type: "doc",
+    content: paragraphs.map((text) => ({
+      type: "paragraph",
+      content: text
+        .split(/\*\*(.+?)\*\*/)
+        .flatMap((part, i) =>
+          part
+            ? [
+                i % 2
+                  ? { type: "text", text: part, marks: [{ type: "bold" }] }
+                  : { type: "text", text: part },
+              ]
+            : [],
+        ),
+    })),
+  };
+}
+
+function buildDiscussions(sections: Section[]) {
+  const algebra = sections.find((s) => s.courseName === "Algebra I")!;
+  const discussion: Discussion = {
+    id: "disc-algebra-real-life",
+    schoolId: SCHOOL_ID,
+    sectionId: algebra.id,
+    authorId: algebra.teacherIds[0]!,
+    title: "Where do you see linear equations outside school?",
+    prompt: doc(
+      "Think of one place in your own life where a quantity changes at a **steady rate**: a phone plan, saving money, a car trip.",
+      "Write the equation, say what each letter means, and explain what the slope tells you. Reply to at least one classmate.",
+    ),
+    minWords: 60,
+    createdAt: "2026-12-07T08:15:00",
+  };
+  const replies: [number, string, string[]][] = [
+    [
+      0,
+      "2026-12-07T19:02:00",
+      [
+        "My phone plan costs $15 a month plus $2 for every gigabyte over the limit. So the cost is c = 2g + 15, where g is the extra gigabytes and c is the bill.",
+        "The slope is 2, which means every extra gigabyte adds two dollars. The 15 is the y-intercept: what I pay even if I use nothing extra. I never noticed that my bill was a straight line until this unit.",
+      ],
+    ],
+    [
+      1,
+      "2026-12-08T16:40:00",
+      [
+        "I am saving for a bike. I already have $40 and I save $12 every week from helping at my uncle's shop, so s = 12w + 40.",
+        "The slope of 12 is how fast my savings grow each week. If the bike costs $220 I can solve 220 = 12w + 40 and get w = 15, so about fifteen weeks. That is before winter break next year, inshallah.",
+      ],
+    ],
+  ];
+  const discussionReplies = replies.map(([n, postedAt, text], i): DiscussionReply => ({
+    id: `disc-reply-${i + 1}`,
+    schoolId: SCHOOL_ID,
+    discussionId: discussion.id,
+    authorId: algebra.studentIds[n]!,
+    body: doc(...text),
+    attachments:
+      i === 0 ? [{ name: "phone-bill-graph.png", size: 48213, mimeType: "image/png" }] : [],
+    createdAt: postedAt,
+  }));
+  return { discussions: [discussion], discussionReplies };
 }
 
 function buildAnnouncements(sections: Section[]): Announcement[] {

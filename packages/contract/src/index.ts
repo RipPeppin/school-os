@@ -6,6 +6,10 @@ import {
   Alert,
   AlertTemplate,
   Announcement,
+  Attachment,
+  Discussion,
+  DiscussionReply,
+  RichText,
   AttendanceRecord,
   AttendanceStatus,
   AuditEntry,
@@ -393,6 +397,71 @@ export const contract = {
       .input(ByStudent.partial())
       .output(z.array(Announcement)),
   },
+  discussions: {
+    list: oc
+      .route({
+        method: "GET",
+        path: "/sections/{sectionId}/discussions",
+        summary: "A class's discussions, newest first, with how many replies each has",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ sectionId: z.string() }))
+      .output(z.array(Discussion.extend({ replyCount: z.number().int() }))),
+    get: oc
+      .route({
+        method: "GET",
+        path: "/discussions/{id}",
+        summary: "One discussion, its replies oldest first, and the names of everyone in it",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ id: z.string() }))
+      .output(
+        z.object({
+          discussion: Discussion,
+          replies: z.array(DiscussionReply),
+          people: z.array(
+            Person.pick({
+              id: true,
+              givenName: true,
+              familyName: true,
+              arabicName: true,
+              role: true,
+            }),
+          ),
+        }),
+      ),
+    create: oc
+      .route({
+        method: "POST",
+        path: "/sections/{sectionId}/discussions",
+        summary: "Start a discussion in a class the teacher teaches",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(
+        z.object({
+          sectionId: z.string(),
+          title: z.string().trim().min(1).max(200),
+          prompt: RichText,
+          minWords: z.number().int().min(0).max(5000),
+        }),
+      )
+      .output(Discussion),
+    reply: oc
+      .route({
+        method: "POST",
+        path: "/discussions/{id}/replies",
+        summary: "Reply to a discussion. A student's reply needs the discussion's minimum words",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(
+        z.object({
+          id: z.string(),
+          body: RichText,
+          attachments: z.array(Attachment).max(10),
+        }),
+      )
+      .output(DiscussionReply),
+  },
   projects: {
     list: oc
       .route({
@@ -719,4 +788,5 @@ export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./projects.ts";
+export { countWords, plainText, wordCount } from "./discussions.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";
