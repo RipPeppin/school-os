@@ -21,6 +21,7 @@ import {
   type School,
   type Section,
   type Quiz,
+  type RichText,
   type Rubric,
   type Thread,
   type Unit,
@@ -40,7 +41,7 @@ import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
-import { buildUnits } from "./data/units.ts";
+import { buildSyllabi, buildUnits } from "./data/units.ts";
 import { boys, familyNames, fathers, girls, mothers } from "./names.ts";
 import { createRandom } from "./random.ts";
 
@@ -710,6 +711,7 @@ export function generateDataset(seed = 20261209): Dataset {
     discussions,
     discussionReplies,
     units: buildUnits(sections, lineItems),
+    syllabi: buildSyllabi(sections),
     quizzes: [quiz.quiz],
     rubrics: buildRubrics(sections),
     events,
@@ -745,6 +747,8 @@ export type Dataset = {
   discussionReplies: DiscussionReply[];
   /** Each class's units, in order within the class (issue 193). */
   units: Unit[];
+  /** Each class's syllabus, once its teacher writes one (issue 202). */
+  syllabi: { sectionId: string; body: RichText }[];
   /** Quiz questions, by assignment. Those assignments are handed in as "quiz" (issue 194). */
   quizzes: Quiz[];
   /** Rubrics, by assignment (issue 195). */

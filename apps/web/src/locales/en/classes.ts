@@ -25,6 +25,7 @@ export const classes = {
     back: "Go to your classes",
   },
   tabs: {
+    syllabus: "Syllabus",
     units: "Units",
     home: "At a glance",
     announcements: "Announcements",

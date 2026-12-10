@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { hasRole, type Section } from "@school-os/contract";
 import { BookOpenIcon } from "lucide-react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Empty,
@@ -15,6 +16,7 @@ import { firstName } from "@school-os/ui/lib/format";
 import { ChildSwitcher } from "@school-os/module-home";
 
 import { useMe, useStudentSections, useUnits } from "../hooks.ts";
+import { SyllabusView } from "./syllabus.tsx";
 import { UnitView } from "./unit-view.tsx";
 
 /** Units for a student, or a parent's child (?student=), one class at a time (?class=). */
@@ -95,8 +97,15 @@ function Classes({
 function ClassUnits({ section, childId }: { section: Section; childId: string | undefined }) {
   const { t } = useTranslation();
   const units = useUnits(section.id);
+  const syllabusId = useId();
   return (
     <PageSection title={section.courseName}>
+      <section aria-labelledby={syllabusId} className="flex flex-col gap-2">
+        <h3 id={syllabusId} className="font-heading text-lg font-semibold">
+          {t("units.syllabus.title")}
+        </h3>
+        <SyllabusView sectionId={section.id} />
+      </section>
       {units.isError ? (
         <p role="alert">{t("units.loadFailed")}</p>
       ) : !units.data ? (

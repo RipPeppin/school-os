@@ -1,7 +1,9 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
 import { PersonId, type Person } from "@school-os/contract";
 import { generateDataset } from "@school-os/fake-data";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { school } from "./db/school-schema.ts";
 import { suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -97,5 +99,46 @@ describePostgres("audit log on PostgreSQL", () => {
       refused,
     );
     await expect(db.execute("delete from audit_entry")).rejects.toMatchObject(refused);
+  });
+
+  it("change commits a change and its entry together, or neither", async () => {
+    const actorId = `principal-${crypto.randomUUID()}`;
+    const principal = viewer(actorId, "admin", ["principal"]);
+    const nameNow = async () =>
+      (await db.select({ name: school.name }).from(school).where(eq(school.id, schoolId)))[0]?.name;
+    const entry = (reason: string) =>
+      ({
+        schoolId,
+        actorId: principal.id,
+        subjectId: schoolId,
+        action: "host.accessed",
+        reason,
+      }) as const;
+    const reasons = async () =>
+      (await audit.read(db, principal)).flatMap((e) =>
+        e.actorId === principal.id && "reason" in e ? [e.reason] : [],
+      );
+
+    const result = await audit.change(db, async (tx) => {
+      await tx.update(school).set({ name: "Renamed" }).where(eq(school.id, schoolId));
+      return { result: "done", audit: entry("rename") };
+    });
+    expect(result).toBe("done");
+    expect(await nameNow()).toBe("Renamed");
+    expect(await reasons()).toEqual(["rename"]);
+
+    // An entry that can't be written undoes the change.
+    await expect(
+      audit.change(db, async (tx) => {
+        await tx.update(school).set({ name: "Lost" }).where(eq(school.id, schoolId));
+        return { result: null, audit: { ...entry("bad"), schoolId: "no-such-school" } };
+      }),
+    ).rejects.toThrow(/audit_entry/);
+    expect(await nameNow()).toBe("Renamed");
+
+    // Nothing changed: no entry.
+    await audit.change(db, async () => ({ result: null, audit: null }));
+    expect(await reasons()).toEqual(["rename"]);
+    await db.update(school).set({ name: "Audit" }).where(eq(school.id, schoolId));
   });
 });

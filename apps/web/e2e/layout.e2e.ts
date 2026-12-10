@@ -130,6 +130,11 @@ const screens: Record<string, Screen> = {
     viewer: teacher,
     path: async (page) => `${await someClass(page)}/units`,
   },
+  "class syllabus": {
+    route: `${inClass}/syllabus`,
+    viewer: teacher,
+    path: async (page) => `${await someClass(page)}/syllabus`,
+  },
   assignments: {
     route: `${inClass}/assignments`,
     viewer: teacher,

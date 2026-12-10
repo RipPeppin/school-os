@@ -10,7 +10,26 @@ type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K>
 export type NewAuditEntry = DistributiveOmit<AuditEntry, "id" | "at">;
 export type AuditViewer = Pick<Person, "id" | "roles" | "permissions">;
 
-/** `db` may be a transaction, so the entry commits with the change it records. */
+/**
+ * Runs a served change in its own transaction and writes its audit entry in the same one, so neither
+ * commits without the other. `work` returns the entry, built from what it read inside the
+ * transaction, or `null` when it changed nothing.
+ */
+export function change<T>(
+  db: SchoolDb,
+  work: (tx: SchoolDb) => Promise<{ result: T; audit: NewAuditEntry | null }>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    const done = await work(tx);
+    if (done.audit) await record(tx, done.audit);
+    return done.result;
+  });
+}
+
+/**
+ * Writes one entry. Served procedures use `change`; this is for the admin command line, which writes
+ * several entries in one transaction. `db` must then be that transaction.
+ */
 export async function record(db: Pick<SchoolDb, "insert">, entry: NewAuditEntry) {
   const { schoolId, actorId, subjectId, action, ...details } = entry;
   const full = AuditEntry.parse({
