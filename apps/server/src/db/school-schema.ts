@@ -272,3 +272,17 @@ export const devViewer = pgTable("dev_viewer", {
   personId: personId().primaryKey(),
   position: integer().notNull(),
 });
+
+/** Changes sent with an Idempotency-Key (ADR 0003): a resend gets the saved answer, not a second run. */
+export const idempotentRequest = pgTable(
+  "idempotent_request",
+  {
+    personId: text("person_id").notNull(),
+    key: text().notNull(),
+    // Null while the first send is still running.
+    status: integer(),
+    body: text(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.key] })],
+);

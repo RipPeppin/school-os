@@ -7,13 +7,14 @@ import {
   MailIcon,
   StarIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ThreadWithPeople } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@school-os/ui/components/tooltip";
+import { useDraft } from "@school-os/ui/lib/drafts";
 import { addDays, relativeDay, shortDate, time } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 import { useMe, useSend, useUpdateThread } from "../hooks.ts";
@@ -30,7 +31,7 @@ export function Conversation({ thread }: { thread: ThreadWithPeople }) {
   const meId = me.person.id;
   const name = usePersonName();
   const navigate = useNavigate();
-  const [body, setBody] = useState("");
+  const [body, setBody] = useDraft(`message:${thread.id}`);
   const update = useUpdateThread();
   const { mutate } = update;
   const send = useSend();

@@ -1,0 +1,121 @@
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 127 (ADR 0003): a change resent from the
+// offline queue with the same Idempotency-Key is saved once.
+import { DEMO } from "@school-os/fake-data";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
+
+const Body = z.object({ json: z.unknown() });
+const obj = (v: unknown) => z.record(z.string(), z.unknown()).parse(v);
+
+describe.skipIf(!process.env.CONTROL_DATABASE_URL)("idempotency keys on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  const run = `${process.pid}_${Date.now().toString(36)}`;
+  const dbUrl = (name: string) => {
+    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    u.pathname = `/school_os_idem_${name}_${run}`;
+    return u.toString();
+  };
+
+  beforeAll(async () => {
+    const control = dbUrl("control");
+    // Created by hand: importing db code first would fix the control URL too early.
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    await pg.connect();
+    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
+    await pg.end();
+    process.env.CONTROL_DATABASE_URL = control;
+    index = await import("./db/index.ts");
+    ({ app } = await import("./app.ts"));
+    const { seed } = await import("./db/seed.ts");
+    await seed({ hostname: "localhost", databaseUrl: dbUrl("a") });
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    const { Client } = await import("pg");
+    const server = new URL(dbUrl("control"));
+    server.pathname = "/postgres";
+    const client = new Client({ connectionString: server.toString() });
+    await client.connect();
+    for (const name of ["a", "control"])
+      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
+    await client.end();
+  });
+
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    app.fetch(
+      new Request(`http://localhost${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      }),
+    );
+  const cookieFor = async (personId: string) =>
+    (await post("/auth/dev/sign-in", { personId })).headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+  const rpc = async (path: string, input: unknown, cookie: string, key?: string) => {
+    const res = await post(
+      `/rpc/${path}`,
+      { json: input },
+      {
+        cookie,
+        ...(key && { "idempotency-key": key }),
+      },
+    );
+    return { status: res.status, body: Body.parse(await res.json()) };
+  };
+
+  it("saves a resent change once and answers the resend with the first result", async () => {
+    const office = await cookieFor(DEMO.office);
+    const principal = await cookieFor(DEMO.principal);
+    const { body: sections } = await rpc("core/sections", {}, principal);
+    const sectionId = z.array(z.object({ id: z.string() })).parse(sections.json)[0]!.id;
+    const grant = {
+      sectionId,
+      teacherId: DEMO.teacher,
+      startsOn: "2026-12-01",
+      endsOn: "2026-12-02",
+    };
+    const coverCount = async () => {
+      const { body } = await rpc("core/permissions", undefined, principal);
+      return z
+        .array(z.object({ action: z.string() }))
+        .parse(obj(body.json).log)
+        .filter((e) => e.action === "cover.granted").length;
+    };
+    const before = await coverCount();
+    const first = await rpc("core/grantCover", grant, office, "key-1");
+    const again = await rpc("core/grantCover", grant, office, "key-1");
+    expect(first.status).toBe(200);
+    expect(again).toEqual(first);
+    expect(await coverCount()).toBe(before + 1);
+    // A new key is a new change.
+    const other = await rpc("core/grantCover", grant, office, "key-2");
+    expect(obj(other.body.json).id).not.toBe(obj(first.body.json).id);
+    expect(await coverCount()).toBe(before + 2);
+  });
+
+  it("keeps one person's key away from another person", async () => {
+    const office = await cookieFor(DEMO.office);
+    const teacher = await cookieFor(DEMO.teacher);
+    const { body } = await rpc("core/me", undefined, office, "shared-key");
+    const mine = await rpc("core/me", undefined, teacher, "shared-key");
+    expect(obj(mine.body.json).person).not.toEqual(obj(body.json).person);
+  });
+
+  it("forgets a failed change, so a retry runs it again", async () => {
+    const teacher = await cookieFor(DEMO.teacher);
+    const grant = {
+      sectionId: "x",
+      teacherId: DEMO.teacher,
+      startsOn: "2026-12-01",
+      endsOn: "2026-12-01",
+    };
+    expect((await rpc("core/grantCover", grant, "", "retry-key")).status).toBe(401);
+    expect((await rpc("core/grantCover", grant, teacher, "retry-key")).status).toBe(403);
+  });
+});

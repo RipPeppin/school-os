@@ -3,6 +3,7 @@
 import { createORPCClient, DynamicLink, type ClientLink } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Contract } from "@school-os/contract";
+import { createOfflineQueue, type OfflineQueue, type Storage } from "./offline-queue.ts";
 
 /** Every procedure's dotted path, such as "core.roster", so a typo in `served` fails `tsc`. */
 export type ProcedurePath<T = Contract, P extends string = ""> = {
@@ -29,9 +30,16 @@ export function createServerClient(options: {
    * picker (`/auth/dev/sign-in`, development servers only) whenever they change.
    */
   getViewerId: () => string;
-}): ApiClient {
+  /** Where unsent changes wait (localStorage in the browser). */
+  storage: Storage;
+}): { client: ApiClient; queue: OfflineQueue } {
   const served = new Set<string>(options.served);
-  const rpc = new RPCLink({ url: options.url });
+  const queueable = new Set<string>(QUEUEABLE);
+  const rpc = new RPCLink<{ idempotencyKey?: string }>({
+    url: options.url,
+    headers: ({ context }) =>
+      context.idempotencyKey ? { "idempotency-key": context.idempotencyKey } : {},
+  });
   const signInUrl = new URL("/auth/dev/sign-in", options.url);
   let signedInAs: Promise<void> | undefined;
   let signedInId: string | undefined;
@@ -43,20 +51,33 @@ export function createServerClient(options: {
     });
     if (!res.ok) throw new Error(`Couldn't sign in as ${personId} (${res.status}).`);
   };
+  const signedInCall = async (
+    path: readonly string[],
+    input: unknown,
+    callOptions: Parameters<typeof rpc.call>[2],
+  ) => {
+    const personId = options.getViewerId();
+    if (personId !== signedInId) {
+      signedInId = personId;
+      signedInAs = signIn(personId).catch((error: unknown) => {
+        signedInId = undefined; // The next call tries again.
+        throw error;
+      });
+    }
+    // A failed sign-in fails the call instead of sending it as whoever was signed in before.
+    await signedInAs;
+    return rpc.call(path, input, callOptions);
+  };
+  const queue = createOfflineQueue({
+    storage: options.storage,
+    send: ({ key, path, input }) =>
+      signedInCall(path.split("."), input, { context: { idempotencyKey: key } }),
+  });
   const http: ClientLink<object> = {
-    call: async (path, input, callOptions) => {
-      const personId = options.getViewerId();
-      if (personId !== signedInId) {
-        signedInId = personId;
-        signedInAs = signIn(personId).catch((error: unknown) => {
-          signedInId = undefined; // The next call tries again.
-          throw error;
-        });
-      }
-      // A failed sign-in fails the call instead of sending it as whoever was signed in before.
-      await signedInAs;
-      return rpc.call(path, input, callOptions);
-    },
+    call: (path, input, callOptions) =>
+      queueable.has(path.join("."))
+        ? queue.call(path.join("."), input)
+        : signedInCall(path, input, { ...callOptions, context: {} }),
   };
   const local: ClientLink<object> = {
     call: async (path, input, callOptions) => {
@@ -65,7 +86,21 @@ export function createServerClient(options: {
       return Reflect.apply(procedure, undefined, [input, callOptions]) as unknown;
     },
   };
-  return createORPCClient(
+  const client: ApiClient = createORPCClient(
     new DynamicLink((_, path) => (served.has(path.join(".")) ? http : local)),
   );
+  return { client, queue };
 }
+
+/**
+ * Changes that wait in the offline queue when the server can't be reached (ADR 0003). They take
+ * effect once a procedure is also `served`. Keep its server handler safe to resend: the server
+ * answers a resent Idempotency-Key from its saved result. A queued call resolves to undefined, so
+ * add only procedures whose screens don't read the result; other forms keep their text with useDraft.
+ */
+export const QUEUEABLE: readonly ProcedurePath[] = [
+  "core.setLanguage",
+  "attendance.take",
+  "gradebook.setResult",
+  "messaging.send",
+];
