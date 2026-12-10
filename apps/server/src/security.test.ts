@@ -734,4 +734,78 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     // A fresh sign-in, not a session cached from earlier tests.
     expect(await code(serverAs(() => app)(DEMO.teacher).core.me())).toBe("ok");
   });
+
+  // Issue 212: forged requests, caching on shared browsers, and abuse. Its own sign-ins, since the
+  // revoke-sessions test above ends every earlier session.
+  const fresh = serverAs(() => app);
+  const post = (path: string, headers: Record<string, string> = {}, body: BodyInit = "{}") =>
+    app.fetch(new Request(`http://${A_HOST}${path}`, { method: "POST", headers, body }));
+
+  it("refuses changes sent from another site, a sibling subdomain included", async () => {
+    const cookie = await fresh.cookie(DEMO.teacher);
+    for (const path of ["/rpc/core/me", "/api/core/me", "/files"])
+      for (const site of ["same-site", "cross-site"])
+        expect((await post(path, { cookie, "sec-fetch-site": site })).status).toBe(403);
+    const same = await post("/rpc/core/me", {
+      cookie,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    });
+    expect(same.status).toBe(200);
+  });
+
+  it("marks API, sign-in and file answers private and sends the CSP everywhere", async () => {
+    const cookie = await fresh.cookie(DEMO.teacher);
+    const rpc = await post("/rpc/core/me", { cookie, "content-type": "application/json" });
+    const signInRes = await post(
+      "/auth/dev/sign-in",
+      { "content-type": "application/json" },
+      JSON.stringify({ personId: DEMO.teacher }),
+    );
+    const file = await app.fetch(
+      new Request(`http://${A_HOST}/files/missing.txt`, { headers: { cookie } }),
+    );
+    for (const res of [rpc, signInRes, file])
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const health = await app.fetch(new Request(`http://${A_HOST}/health`));
+    expect(health.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(health.headers.get("permissions-policy")).toContain("camera=()");
+    expect(health.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+  });
+
+  it("parents can't upload, and a loop of uploads is stopped", async () => {
+    const upload = async (personId: string) => {
+      const form = new FormData();
+      form.set("file", new File(["hello"], "note.txt", { type: "text/plain" }));
+      return (await post("/files", { cookie: await fresh.cookie(personId) }, form)).status;
+    };
+    expect(await upload(DEMO.parent)).toBe(403);
+    expect(await upload(DEMO.student612)).toBe(201);
+    const { UPLOADS_PER_HOUR } = await import("./app.ts");
+    for (let i = 0; i < UPLOADS_PER_HOUR; i++) expect(await upload(DEMO.homeroomTeacher)).toBe(201);
+    expect(await upload(DEMO.homeroomTeacher)).toBe(429);
+    await rm(filesDir, { recursive: true, force: true });
+  });
+
+  it("answers bursts of calls, feed fetches and feedback with 429", async () => {
+    const { RPC_CALLS_PER_MINUTE, FEED_FETCHES_PER_MINUTE } = await import("./app.ts");
+    const { FEEDBACK_NOTES_PER_HOUR } = await import("./feedback.ts");
+    const fromAddress = { "x-forwarded-for": "203.0.113.7" };
+    const statuses: number[] = [];
+    for (let i = 0; i <= RPC_CALLS_PER_MINUTE; i++)
+      statuses.push((await post("/rpc/no/such", fromAddress)).status);
+    expect(statuses.slice(0, -1)).not.toContain(429);
+    expect(statuses.at(-1)).toBe(429);
+    const feed = () =>
+      app.fetch(
+        new Request(`http://${A_HOST}/calendar/feed/nope.ics`, {
+          headers: { "x-forwarded-for": "203.0.113.8" },
+        }),
+      );
+    for (let i = 0; i < FEED_FETCHES_PER_MINUTE; i++) expect((await feed()).status).toBe(404);
+    expect((await feed()).status).toBe(429);
+    const send = () => code(fresh(DEMO.billing).feedback.send({ page: "/", note: `Loop ${run}` }));
+    for (let i = 0; i < FEEDBACK_NOTES_PER_HOUR; i++) expect(await send()).toBe("ok");
+    expect(await send()).toBe("TOO_MANY_REQUESTS");
+  });
 });

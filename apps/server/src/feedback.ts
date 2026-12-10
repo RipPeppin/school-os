@@ -1,7 +1,8 @@
 // The feedback button (issue 132): anyone signed in leaves a note with the page it came from; the Principal
 // reads them on the server and the host with `school-os feedback`. HOST_EMAIL gets a short email for each.
 import { randomUUID } from "node:crypto";
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
+import { rateLimit } from "./request-guards.ts";
 import { contract } from "@school-os/contract";
 import { desc, eq } from "drizzle-orm";
 import { can, viewer, type Context } from "./access.ts";
@@ -52,9 +53,16 @@ export async function tellHost(
   }
 }
 
+/** Feedback notes per hour from one person. */
+export const FEEDBACK_NOTES_PER_HOUR = 10;
+const feedbackNotes = rateLimit(FEEDBACK_NOTES_PER_HOUR, 60 * 60_000);
+
 export const feedback = {
   send: os.feedback.send.handler(async ({ context, input }) => {
     const person = await viewer(context);
+    // Each note emails the host, so a loop can't flood their inbox.
+    if (!feedbackNotes(`${context.schoolId} ${person.id}`))
+      throw new ORPCError("TOO_MANY_REQUESTS");
     const id = `feedback-${randomUUID()}`;
     // The route only: a query string can carry search terms or names.
     const page = input.page.split(/[?#]/)[0] ?? "";

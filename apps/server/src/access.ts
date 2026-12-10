@@ -358,6 +358,9 @@ export const can = {
     ),
   /** Downloading a stored file: only through a record that links it (see canReadFile). */
   readFile: canReadFile,
+  /** Uploading a file: staff for their classes' work, students to hand in. Parents only read. */
+  uploadFile: (person: PersonRow) =>
+    hasRole(person, "teacher") || hasRole(person, "admin") || hasRole(person, "student"),
   /** Every class in the school: Principal and Office. Billing sees no class lists. */
   seeAllSections: (viewing: PersonRow) => isOffice(viewing),
   /**

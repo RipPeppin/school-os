@@ -1,6 +1,8 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { app, setNotifications, startDraining } from "./app.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { allowPageScripts, app, setNotifications, startDraining } from "./app.ts";
 import { signInLinkFor } from "./auth.ts";
 import { config, productionProblems } from "./config.ts";
 import { closeAll, CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
@@ -74,6 +76,7 @@ jobs = await startJobs(CONTROL_DATABASE_URL, {
 // path that isn't a file gets index.html, so deep links load the app.
 if (config.WEB_ROOT) {
   const root = config.WEB_ROOT;
+  allowPageScripts(readFileSync(join(root, "index.html"), "utf8"));
   app.use(
     "/assets/*",
     serveStatic({
