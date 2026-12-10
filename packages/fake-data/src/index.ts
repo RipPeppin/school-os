@@ -24,7 +24,7 @@ import { buildOneRoster } from "./oneroster.ts";
 import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
 import { letterFor, weightedPercent } from "./grading.ts";
-import { type FeedEvent, toICalendar } from "./ical.ts";
+import { type FeedEvent, toICalendar } from "@school-os/contract";
 
 // shortcut: a fixed host for feed UIDs; the real server uses the school's own domain.
 const FEED_HOST = "school-os.example";
@@ -1533,6 +1533,23 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           thread.readAt[me.id] = input.unread ? "" : thread.messages.at(-1)!.sentAt;
         thread.starredBy = toggle(thread.starredBy, me.id, input.starred);
         thread.archivedBy = toggle(thread.archivedBy, me.id, input.archived);
+        return threadView(thread, me.id);
+      }),
+      oversee: os.messaging.oversee.handler(({ context, input }) => {
+        const me = viewer(context);
+        if (!isPrincipal(me) && !(hasRole(me, "admin") && me.permissions.includes("office")))
+          throw new ORPCError("FORBIDDEN");
+        const thread = db.threads.find((t) => t.id === input.threadId);
+        if (!thread) throw new ORPCError("NOT_FOUND");
+        db.auditLog.push({
+          id: `audit-${db.auditLog.length + 1}`,
+          schoolId: db.school.id,
+          at: admin.stamp(),
+          actorId: me.id,
+          action: "thread.opened",
+          subjectId: thread.id,
+          reason: input.reason,
+        });
         return threadView(thread, me.id);
       }),
     },

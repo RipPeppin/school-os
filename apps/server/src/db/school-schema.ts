@@ -10,6 +10,8 @@ import {
   type School,
   type SubmissionMode,
   type WorkAttachment,
+  type Audience,
+  type CalendarEvent,
 } from "@school-os/contract";
 import {
   boolean,
@@ -358,4 +360,106 @@ export const submission = pgTable(
     submittedAt: text("submitted_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
+);
+
+// Calendar, announcements and messages (issue 131). Times are school-local wall time, as the contract has them.
+export const calendarEvent = pgTable(
+  "calendar_event",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    title: text().notNull(),
+    startsAt: text("starts_at").notNull(),
+    endsAt: text("ends_at").notNull(),
+    allDay: boolean("all_day").notNull(),
+    audience: jsonb().$type<Audience>().notNull(),
+    kind: text().$type<CalendarEvent["kind"]>().notNull(),
+    workKind: text("work_kind").$type<NonNullable<CalendarEvent["workKind"]>>(),
+    ownerId: text("owner_id").references(() => person.id),
+    /** On the public school feed (#36). Never set for class or personal events. */
+    public: boolean().notNull().default(false),
+  },
+  (t) => [index().on(t.startsAt)],
+);
+
+export const announcement = pgTable(
+  "announcement",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => person.id),
+    audience: jsonb().$type<Audience>().notNull(),
+    title: text().notNull(),
+    body: text().notNull(),
+    publishedAt: text("published_at").notNull(),
+    editedAt: text("edited_at"),
+    urgent: boolean().notNull(),
+  },
+  (t) => [index().on(t.publishedAt)],
+);
+
+export const messageThread = pgTable("message_thread", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  subject: text().notNull(),
+  studentId: text("student_id").references(() => person.id),
+  sectionId: text("section_id").references(() => section.id),
+});
+
+/** One person in one thread, with their own read time ("" = marked unread), star and archive. */
+export const threadParticipant = pgTable(
+  "thread_participant",
+  {
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => messageThread.id),
+    personId: personId(),
+    position: integer().notNull(),
+    readAt: text("read_at"),
+    starred: boolean().notNull().default(false),
+    archived: boolean().notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.threadId, t.personId] }), index().on(t.personId)],
+);
+
+export const message = pgTable(
+  "message",
+  {
+    id: text().primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => messageThread.id),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => person.id),
+    body: text().notNull(),
+    sentAt: text("sent_at").notNull(),
+  },
+  (t) => [index().on(t.threadId, t.sentAt)],
+);
+
+/** A person's secret calendar feed link; resetting replaces the token (#36). */
+export const calendarFeed = pgTable("calendar_feed", {
+  personId: text("person_id")
+    .primaryKey()
+    .references(() => person.id),
+  token: text().notNull().unique(),
+  fetchCount: integer("fetch_count").notNull().default(0),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "string" }),
+});
+
+/** Changes sent with an Idempotency-Key (ADR 0003): a resend gets the saved answer, not a second run. */
+export const idempotentRequest = pgTable(
+  "idempotent_request",
+  {
+    personId: text("person_id").notNull(),
+    key: text().notNull(),
+    // Null while the first send is still running.
+    status: integer(),
+    body: text(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.key] })],
 );

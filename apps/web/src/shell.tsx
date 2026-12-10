@@ -3,6 +3,8 @@ import { Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { navFor } from "@school-os/contract";
 import { useUnreadCount } from "@school-os/module-messages";
+import { CloudOffIcon } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { AppShell } from "@school-os/ui/components/app-shell";
 import { Spinner } from "@school-os/ui/components/spinner";
 import { applyTheme } from "@school-os/ui/lib/theme";
@@ -13,6 +15,7 @@ import { HelpButton } from "./components/help-button.tsx";
 import { LanguageSwitch } from "./components/language-switch.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
+import { useUnsentCount } from "./lib/device.ts";
 import { manifests } from "./menu.ts";
 
 export function Shell() {
@@ -83,11 +86,26 @@ function Frame() {
     >
       {/* Pages not yet on the Page component get its gutters here. */}
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+        <UnsentBanner />
         <Suspense fallback={<FullPageSpinner />}>
           <Outlet />
         </Suspense>
       </div>
     </AppShell>
+  );
+}
+
+/** Shown while changes wait on this device for the connection to return (ADR 0003). */
+function UnsentBanner() {
+  const { t } = useTranslation();
+  const count = useUnsentCount();
+  if (!count) return null;
+  return (
+    <Alert className="mb-4">
+      <CloudOffIcon aria-hidden />
+      <AlertTitle>{t("offline.title")}</AlertTitle>
+      <AlertDescription>{t("offline.description", { count })}</AlertDescription>
+    </Alert>
   );
 }
 

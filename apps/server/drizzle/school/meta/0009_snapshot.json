@@ -1,5 +1,5 @@
 {
-  "id": "a48811d2-8e1d-462a-b0bf-1f3b2d760aaf",
+  "id": "a39ccc77-da9f-4dec-941b-b74a65867d86",
   "prevId": "16057972-6fd3-4dbd-82f0-cdc9ad904614",
   "version": "7",
   "dialect": "postgresql",
@@ -425,68 +425,6 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.category": {
-      "name": "category",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "section_id": {
-          "name": "section_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "weight": {
-          "name": "weight",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "category_school_id_school_id_fk": {
-          "name": "category_school_id_school_id_fk",
-          "tableFrom": "category",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "category_section_id_section_id_fk": {
-          "name": "category_section_id_section_id_fk",
-          "tableFrom": "category",
-          "tableTo": "section",
-          "columnsFrom": ["section_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -924,166 +862,50 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.line_item": {
-      "name": "line_item",
+    "public.idempotent_request": {
+      "name": "idempotent_request",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "school_id": {
-          "name": "school_id",
+        "person_id": {
+          "name": "person_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "section_id": {
-          "name": "section_id",
+        "key": {
+          "name": "key",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "category_id": {
-          "name": "category_id",
-          "type": "text",
+        "status": {
+          "name": "status",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "grading_period_id": {
-          "name": "grading_period_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
+        "body": {
+          "name": "body",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "assigned_at": {
-          "name": "assigned_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "due_at": {
-          "name": "due_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "points_possible": {
-          "name": "points_possible",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attachments": {
-          "name": "attachments",
-          "type": "jsonb",
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "submission": {
-          "name": "submission",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'online'"
-        },
-        "posted": {
-          "name": "posted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
+          "default": "now()"
         }
       },
-      "indexes": {
-        "line_item_section_id_due_at_index": {
-          "name": "line_item_section_id_due_at_index",
-          "columns": [
-            {
-              "expression": "section_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "due_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "idempotent_request_person_id_key_pk": {
+          "name": "idempotent_request_person_id_key_pk",
+          "columns": ["person_id", "key"]
         }
       },
-      "foreignKeys": {
-        "line_item_school_id_school_id_fk": {
-          "name": "line_item_school_id_school_id_fk",
-          "tableFrom": "line_item",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "line_item_section_id_section_id_fk": {
-          "name": "line_item_section_id_section_id_fk",
-          "tableFrom": "line_item",
-          "tableTo": "section",
-          "columnsFrom": ["section_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "line_item_category_id_category_id_fk": {
-          "name": "line_item_category_id_category_id_fk",
-          "tableFrom": "line_item",
-          "tableTo": "category",
-          "columnsFrom": ["category_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "line_item_grading_period_id_grading_period_id_fk": {
-          "name": "line_item_grading_period_id_grading_period_id_fk",
-          "tableFrom": "line_item",
-          "tableTo": "grading_period",
-          "columnsFrom": ["grading_period_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -1412,123 +1234,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.result": {
-      "name": "result",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_item_id": {
-          "name": "line_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "student_id": {
-          "name": "student_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "score": {
-          "name": "score",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitted_at": {
-          "name": "submitted_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "graded_at": {
-          "name": "graded_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "comment": {
-          "name": "comment",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "result_student_id_index": {
-          "name": "result_student_id_index",
-          "columns": [
-            {
-              "expression": "student_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "result_school_id_school_id_fk": {
-          "name": "result_school_id_school_id_fk",
-          "tableFrom": "result",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "result_line_item_id_line_item_id_fk": {
-          "name": "result_line_item_id_line_item_id_fk",
-          "tableFrom": "result",
-          "tableTo": "line_item",
-          "columnsFrom": ["line_item_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "result_student_id_person_id_fk": {
-          "name": "result_student_id_person_id_fk",
-          "tableFrom": "result",
-          "tableTo": "person",
-          "columnsFrom": ["student_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "result_line_item_id_student_id_unique": {
-          "name": "result_line_item_id_student_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["line_item_id", "student_id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.school": {
       "name": "school",
       "schema": "",
@@ -1737,88 +1442,6 @@
         "section_member_section_id_person_id_pk": {
           "name": "section_member_section_id_person_id_pk",
           "columns": ["section_id", "person_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.submission": {
-      "name": "submission",
-      "schema": "",
-      "columns": {
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_item_id": {
-          "name": "line_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "student_id": {
-          "name": "student_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attachments": {
-          "name": "attachments",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "submitted_at": {
-          "name": "submitted_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "submission_school_id_school_id_fk": {
-          "name": "submission_school_id_school_id_fk",
-          "tableFrom": "submission",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "submission_line_item_id_line_item_id_fk": {
-          "name": "submission_line_item_id_line_item_id_fk",
-          "tableFrom": "submission",
-          "tableTo": "line_item",
-          "columnsFrom": ["line_item_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "submission_student_id_person_id_fk": {
-          "name": "submission_student_id_person_id_fk",
-          "tableFrom": "submission",
-          "tableTo": "person",
-          "columnsFrom": ["student_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "submission_line_item_id_student_id_pk": {
-          "name": "submission_line_item_id_student_id_pk",
-          "columns": ["line_item_id", "student_id"]
         }
       },
       "uniqueConstraints": {},

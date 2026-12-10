@@ -6,8 +6,17 @@ import { ORPCError } from "@orpc/server";
 import { hasRole } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, or, type Column } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import type { NewNotice } from "./notifications.ts";
 
-export type Context = { db: SchoolDb; schoolId: string; viewerId: string | undefined };
+export type Context = {
+  db: SchoolDb;
+  schoolId: string;
+  viewerId: string | undefined;
+  /** The request's origin, for links such as a calendar feed. */
+  origin: string;
+  /** Sends a notice through core notifications; unset where none are configured. */
+  notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
+};
 type PersonRow = typeof t.person.$inferSelect;
 
 export async function viewer({ db, viewerId }: Context) {

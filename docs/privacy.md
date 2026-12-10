@@ -53,7 +53,7 @@ The rules for imports, alerts, exports and permissions come with each area's por
 
 A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`security.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). The server's audit log records permission changes, cover grants and host access (#123).
 
-Not built yet: emailing the person whose permissions changed, audit entries for grade and attendance edits, recorded reasons for opening others' threads, health, custody, discipline and billing data.
+Not built yet: emailing the person whose permissions changed, audit entries for grade and attendance edits, health, custody, discipline and billing data.
 
 ## Retention
 

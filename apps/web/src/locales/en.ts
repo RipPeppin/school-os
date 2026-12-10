@@ -45,7 +45,14 @@ export const en = {
     englishOnly: "This help page is in English for now.",
     fullPage: "Open the full page",
   },
-  account: { viewAs: "View as (development only)" },
+  account: { viewAs: "View as (development only)", signOut: "Sign out" },
+  offline: {
+    title: "Not sent yet — saved on this device",
+    description_one:
+      "{{count}} change will be sent when the connection comes back. Keep this page open or come back to it.",
+    description_other:
+      "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
+  },
   feedback: {
     button: "Feedback",
     title: "Send feedback",

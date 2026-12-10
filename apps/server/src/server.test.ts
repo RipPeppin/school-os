@@ -5,6 +5,7 @@ import { hasRole } from "@school-os/contract";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -13,14 +14,30 @@ const enabled = Boolean(process.env.CONTROL_DATABASE_URL);
 describe.skipIf(!enabled)("server on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let closeAll: () => Promise<void>;
+  // A unique school database per run, so parallel runs can't collide.
+  const seedUrl =
+    process.env.SEED_DATABASE_URL ??
+    Object.assign(new URL(process.env.CONTROL_DATABASE_URL ?? "postgres://x/x"), {
+      pathname: `/school_os_test_${process.pid}_${Date.now()}`,
+    }).toString();
 
   beforeAll(async () => {
     ({ app } = await import("./app.ts"));
     ({ closeAll } = await import("./db/index.ts"));
     const { seed } = await import("./db/seed.ts");
-    await seed({ hostname: "localhost" });
+    await seed({ hostname: "localhost", databaseUrl: seedUrl });
   }, 60_000);
-  afterAll(() => closeAll());
+  afterAll(async () => {
+    await closeAll();
+    // Drop the per-run database this test created, unless the caller chose one.
+    if (process.env.SEED_DATABASE_URL) return;
+    const client = new Client(process.env.CONTROL_DATABASE_URL);
+    await client.connect();
+    await client.query(
+      `drop database if exists "${new URL(seedUrl).pathname.slice(1)}" with (force)`,
+    );
+    await client.end();
+  });
 
   const post = (path: string, body: unknown, cookie?: string) =>
     app.fetch(
