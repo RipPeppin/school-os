@@ -49,7 +49,7 @@ export const person = pgTable("person", {
   arabicGivenName: text("arabic_given_name"),
   email: text(),
   phone: text(),
-  role: role().notNull(),
+  roles: role().array().notNull(),
   gradeLevel: integer("grade_level"),
   permissions: adminPermission().array().notNull().default([]),
   title: text(),

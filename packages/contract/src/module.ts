@@ -32,7 +32,7 @@ export type ModuleManifest = {
 /** The menu entries this person sees, in manifest order. */
 export function navFor(manifests: readonly ModuleManifest[], person: Person): ModuleNavItem[] {
   return manifests
-    .filter((m) => m.roles.includes(person.role))
+    .filter((m) => m.roles.some((r) => person.roles.includes(r)))
     .flatMap((m) => m.nav ?? [])
     .filter((item) => item.visible?.(person) ?? true);
 }

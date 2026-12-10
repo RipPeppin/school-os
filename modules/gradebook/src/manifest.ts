@@ -1,4 +1,5 @@
 import { GraduationCapIcon } from "lucide-react";
+import { hasRole } from "@school-os/contract";
 import type { ModuleManifest } from "@school-os/contract";
 
 // Teachers grade their own classes; parents and students see only their own grades (docs/privacy.md).
@@ -17,7 +18,7 @@ export const manifest = {
       labelKey: "nav.grades",
       icon: GraduationCapIcon,
       helpSlug: "see-grades",
-      visible: (p) => p.role === "parent" || p.role === "student",
+      visible: (p) => hasRole(p, "parent") || hasRole(p, "student"),
     },
   ],
   permissions: ["grades.read.own", "grades.write.class"],

@@ -20,6 +20,7 @@ import type {
   WebhookDelivery,
   WebhookEndpoint,
 } from "@school-os/contract";
+import { hasRole } from "@school-os/contract";
 
 import { boys, familyNames, fathers, girls, mothers } from "./names.ts";
 import { createRandom, type Random } from "./random.ts";
@@ -36,6 +37,8 @@ export const DEMO = {
   studentHigh: "student-demo-10",
   teacher: "staff-math",
   homeroomTeacher: "staff-homeroom-2",
+  // Teaches 4th grade and has a child in it (issue 119).
+  teacherParent: "staff-homeroom-4",
   principal: "staff-principal",
   office: "staff-office",
   billing: "staff-billing",
@@ -369,7 +372,7 @@ export function generateDataset(seed = 20261209): Dataset {
       givenName,
       familyName,
       email: `${givenName.split(" ").at(-1)!.toLowerCase()}.${familyName.toLowerCase()}@cedarhill.example`,
-      role: isAdmin ? "admin" : "teacher",
+      roles: [isAdmin ? "admin" : "teacher"],
       permissions,
       title,
     });
@@ -416,7 +419,7 @@ export function generateDataset(seed = 20261209): Dataset {
       familyName,
       email: `${(fi === 0 ? "nadia" : mother).toLowerCase()}.${familyName.toLowerCase()}@example.com`,
       phone: `(813) 555-01${String(guardianCount % 100).padStart(2, "0")}`,
-      role: "parent",
+      roles: ["parent"],
       permissions: [],
     });
     if (twoParents) {
@@ -430,7 +433,7 @@ export function generateDataset(seed = 20261209): Dataset {
         familyName,
         email: `${father.toLowerCase()}.${familyName.toLowerCase()}@example.com`,
         phone: `(813) 555-01${String(guardianCount % 100).padStart(2, "0")}`,
-        role: "parent",
+        roles: ["parent"],
         permissions: [],
       });
     }
@@ -458,7 +461,7 @@ export function generateDataset(seed = 20261209): Dataset {
           gradeLevel >= 3
             ? `${givenName.toLowerCase()}.${familyName.toLowerCase()}@students.cedarhill.example`
             : undefined,
-        role: "student",
+        roles: ["student"],
         gradeLevel,
         permissions: [],
       });
@@ -473,6 +476,11 @@ export function generateDataset(seed = 20261209): Dataset {
     });
   });
 
+  // A teacher whose child is in her own class: one account, both roles (issue 119, docs/privacy.md).
+  const teacherParent = people.find((p) => p.id === DEMO.teacherParent)!;
+  teacherParent.roles.push("parent");
+  families[1]!.guardianIds.push(teacherParent.id);
+
   // A child whose parents live apart: a second family record with the other parent.
   const shared = families[5]!;
   const otherParent: Person = {
@@ -482,7 +490,7 @@ export function generateDataset(seed = 20261209): Dataset {
     familyName: "Nasser",
     email: "waleed.nasser@example.com",
     phone: "(813) 555-0199",
-    role: "parent",
+    roles: ["parent"],
     permissions: [],
   };
   people.push(otherParent);
@@ -503,7 +511,7 @@ export function generateDataset(seed = 20261209): Dataset {
     arabicName: "عناية وحيد",
     arabicGivenName: "عناية",
     email: "inaya.wahid@students.cedarhill.example",
-    role: "student",
+    roles: ["student"],
     gradeLevel: 7,
     permissions: [],
   };
@@ -517,7 +525,7 @@ export function generateDataset(seed = 20261209): Dataset {
   });
   const joinedOn = "2026-12-03";
 
-  const students = people.filter((p) => p.role === "student");
+  const students = people.filter((p) => hasRole(p, "student"));
 
   // Sections, with each teacher's classes in back-to-back periods.
   const periodOf = new Map<string, number>();

@@ -1,4 +1,5 @@
 import type { Person } from "@school-os/contract";
+import { hasRole } from "@school-os/contract";
 
 // shortcut: import rules live with the fake server until the real server exists (#6); move them to the core import service then.
 
@@ -245,7 +246,7 @@ export function proposeFamilies(rows: ImportRow[], existing: Person[]) {
   for (const r of rows) {
     const match = existing.find(
       (p) =>
-        p.role === "student" &&
+        hasRole(p, "student") &&
         p.givenName.toLowerCase() === r.student.givenName.toLowerCase() &&
         p.familyName.toLowerCase() === r.student.familyName.toLowerCase() &&
         p.gradeLevel === r.student.gradeLevel,

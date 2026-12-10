@@ -1,6 +1,7 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Seeds the fake school, then checks that the
 // server answers each procedure it serves exactly as the fake client does, over HTTP.
 import { createORPCClient, ORPCError } from "@orpc/client";
+import { hasRole } from "@school-os/contract";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
@@ -53,7 +54,7 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
           byId(await want.core.sections({ studentId })),
         );
       // Students may not read rosters; everyone else here reads their first class's.
-      const first = fakeMe.person.role === "student" ? undefined : sections[0];
+      const first = hasRole(fakeMe.person, "student") ? undefined : sections[0];
       const rosterOf = (client: ApiClient) => first && client.core.roster({ sectionId: first.id });
       expect(await rosterOf(got)).toEqual(await rosterOf(want));
     },

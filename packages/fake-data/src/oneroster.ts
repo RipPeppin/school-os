@@ -1,4 +1,5 @@
 import type { Person } from "@school-os/contract";
+import { hasRole } from "@school-os/contract";
 import type { Dataset } from "./generate.ts";
 
 /** The class fields an export needs. */
@@ -191,7 +192,7 @@ export function buildOneRoster(
 
   const sectionPeople = new Set(db.sections.flatMap((s) => [...s.studentIds, ...s.teacherIds]));
   const role = (p: Person) =>
-    p.role === "admin" ? (p.permissions.includes("principal") ? "principal" : null) : p.role;
+    hasRole(p, "admin") ? (p.permissions.includes("principal") ? "principal" : null) : p.roles[0]!; // shortcut: exports only the primary role; add "secondary" role rows if an importer needs them
   const people = db.people.filter((p) => {
     const r = role(p);
     if (!r) return false;
@@ -280,7 +281,7 @@ export function buildOneRoster(
         givenName: p.givenName,
         familyName: p.familyName,
         email: options.email ? p.email : undefined,
-        agentSourcedIds: p.role === "student" ? guardiansOf(p.id).join(",") : undefined,
+        agentSourcedIds: hasRole(p, "student") ? guardiansOf(p.id).join(",") : undefined,
         grades: grade(p.gradeLevel),
         primaryOrgSourcedId: school.id,
       })),

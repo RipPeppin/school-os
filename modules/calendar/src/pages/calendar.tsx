@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { hasRole } from "@school-os/contract";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -111,7 +112,7 @@ export function CalendarPage({
   const { t, i18n } = useTranslation();
   const fmt = useFormats();
   const me = useMe();
-  const staff = me.person.role === "teacher" || me.person.role === "admin";
+  const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
   const [view, setView] = useState<View>(() => storedView() ?? (staff ? "month" : "agenda"));
   const today = parseLocal(me.today);
   const [cursor, setCursor] = useState(() => (date ? parseLocal(date) : today));
@@ -128,7 +129,7 @@ export function CalendarPage({
   const given = (p: Person) => (i18n.language === "ar" && p.arabicGivenName) || p.givenName;
   const tinted = (i: number) => tint[TINTS[i % TINTS.length] ?? "blue"];
   // A parent filters by child; everyone else by class.
-  const byChild = me.person.role === "parent";
+  const byChild = hasRole(me.person, "parent");
   const cals: Cal[] = [
     ...(byChild
       ? me.students.map((s) => ({ key: `student:${s.id}`, label: given(s) }))

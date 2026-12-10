@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { hasRole } from "@school-os/contract";
 import { InboxIcon, PencilIcon, SearchIcon, StarIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -45,7 +46,7 @@ export function InboxPage({
   const shown = filterThreads(all, { folder, sectionId: sectionId || undefined, q, meId });
   const classes = threadClasses(all);
   // Parents have a few threads, so the class filter would only add noise.
-  const showClassFilter = me.person.role !== "parent" && classes.length > 1;
+  const showClassFilter = !hasRole(me.person, "parent") && classes.length > 1;
   const canWrite = (recipients.data?.length ?? 0) > 0;
   const open = all.find((th) => th.id === threadId);
   const detailOpen = compose || !!threadId;

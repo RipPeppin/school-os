@@ -80,7 +80,7 @@ describe("proposeFamilies", () => {
     const existing = [
       {
         id: "s1",
-        role: "student",
+        roles: ["student"],
         givenName: "Ali",
         familyName: "Khan",
         gradeLevel: 0,

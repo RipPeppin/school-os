@@ -460,7 +460,7 @@ export const contract = {
               givenName: true,
               familyName: true,
               arabicName: true,
-              role: true,
+              roles: true,
             }),
           ),
         }),

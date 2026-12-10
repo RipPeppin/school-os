@@ -1,9 +1,10 @@
 import type { Announcement, Audience, Person, Section } from "./schemas.ts";
+import { hasRole } from "./schemas.ts";
 
-type Poster = Pick<Person, "id" | "role" | "permissions">;
+type Poster = Pick<Person, "id" | "roles" | "permissions">;
 
 const isOffice = (p: Poster) =>
-  p.role === "admin" && p.permissions.some((x) => x === "principal" || x === "office");
+  hasRole(p, "admin") && p.permissions.some((x) => x === "principal" || x === "office");
 
 /**
  * Who may post to an audience: a class's teacher to that class, the principal and office to
@@ -32,6 +33,6 @@ export function canChangeAnnouncement(
 ) {
   return (
     announcement.authorId === person.id ||
-    (person.role === "admin" && person.permissions.includes("principal"))
+    (hasRole(person, "admin") && person.permissions.includes("principal"))
   );
 }

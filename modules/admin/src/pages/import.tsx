@@ -1,4 +1,5 @@
 import type { ImportPreview, ImportReport } from "@school-os/contract";
+import { hasRole } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -66,7 +67,7 @@ export function ImportPage() {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
 
   const allowed =
-    me.person.role === "admin" &&
+    hasRole(me.person, "admin") &&
     me.person.permissions.some((x) => x === "principal" || x === "office");
   if (!allowed)
     return (

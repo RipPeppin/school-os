@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { hasRole } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { WebhookEventType, type WebhookDelivery, type WebhookEndpoint } from "@school-os/contract";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -30,7 +31,7 @@ export function WebhooksPage() {
   const me = useMe();
   const data = useWebhooks();
 
-  if (!(me.person.role === "admin" && me.person.permissions.includes("principal")))
+  if (!(hasRole(me.person, "admin") && me.person.permissions.includes("principal")))
     return (
       <Page width="narrow">
         <PageHeader title={t("webhooks.title")} />

@@ -11,6 +11,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
+import { hasRole } from "@school-os/contract";
 import {
   SortableContext,
   sortableKeyboardCoordinates,
@@ -70,7 +71,7 @@ export function ProjectsPage() {
 
   if (!me.data) return <Skeleton className="h-40" />;
   const { person, today } = me.data;
-  if (person.role !== "teacher" && person.role !== "admin")
+  if (!hasRole(person, "teacher") && !hasRole(person, "admin"))
     return (
       <Page width="narrow">
         <PageHeader title={t("projects.title")} />
