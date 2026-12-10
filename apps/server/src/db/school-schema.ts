@@ -20,6 +20,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -68,13 +69,17 @@ const schoolId = () =>
     .notNull()
     .references(() => school.id);
 
-export const gradingPeriod = pgTable("grading_period", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  name: text().notNull(),
-  startsOn: date("starts_on", { mode: "string" }).notNull(),
-  endsOn: date("ends_on", { mode: "string" }).notNull(),
-});
+export const gradingPeriod = pgTable(
+  "grading_period",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    startsOn: date("starts_on", { mode: "string" }).notNull(),
+    endsOn: date("ends_on", { mode: "string" }).notNull(),
+  },
+  (t) => [check("grading_period_dates", sql`${t.startsOn} <= ${t.endsOn}`)],
+);
 
 export const person = pgTable(
   "person",
@@ -95,7 +100,10 @@ export const person = pgTable(
   },
   // One person per email address: sign-in finds a person by email, so two rows would make it pick
   // one at random (an imported parent who is also staff, say).
-  (t) => [uniqueIndex("person_email_unique").on(sql`lower(${t.email})`)],
+  (t) => [
+    uniqueIndex("person_email_unique").on(sql`lower(${t.email})`),
+    check("person_has_role", sql`cardinality(${t.roles}) > 0`),
+  ],
 );
 
 export const family = pgTable("family", {
@@ -173,7 +181,14 @@ export const sectionMember = pgTable(
     startsOn: date("starts_on", { mode: "string" }),
     endsOn: date("ends_on", { mode: "string" }),
   },
-  (t) => [primaryKey({ columns: [t.sectionId, t.personId] }), index().on(t.personId)],
+  (t) => [
+    primaryKey({ columns: [t.sectionId, t.personId] }),
+    index().on(t.personId),
+    check(
+      "section_member_dates",
+      sql`${t.startsOn} is null or ${t.endsOn} is null or ${t.startsOn} <= ${t.endsOn}`,
+    ),
+  ],
 );
 
 /** A substitute's access to one section's roster and register, both dates inclusive (issue 121). */
@@ -197,7 +212,10 @@ export const coverGrant = pgTable(
       .notNull()
       .references(() => person.id),
   },
-  (t) => [index().on(t.teacherId, t.startsOn)],
+  (t) => [
+    index().on(t.teacherId, t.startsOn),
+    check("cover_grant_dates", sql`${t.startsOn} <= ${t.endsOn}`),
+  ],
 );
 
 /**
@@ -220,7 +238,9 @@ export const attendanceMark = pgTable(
     status: attendanceStatus().notNull(),
     reason: text(),
     /** The class whose mark set this daily row; null once the office set it. */
-    fromSectionId: text("from_section_id").$type<SectionId>(),
+    fromSectionId: text("from_section_id")
+      .$type<SectionId>()
+      .references(() => section.id),
   },
   (t) => [index().on(t.date, t.sectionId), index().on(t.studentId, t.date)],
 );
@@ -237,7 +257,12 @@ export const auditEntry = pgTable(
     action: text().notNull(),
     details: jsonb().$type<Record<string, unknown>>().notNull(),
   },
-  (t) => [index().on(t.actorId, t.at), index().on(t.subjectId, t.at)],
+  (t) => [
+    index().on(t.actorId, t.at),
+    index().on(t.subjectId, t.at),
+    index().on(t.at),
+    index().on(t.action, t.at),
+  ],
 );
 
 /** Notes from the feedback button (issue 132). The page is the route only, never its query string. */
@@ -289,11 +314,15 @@ export const noticeDelivery = pgTable(
 );
 
 /** One Web Push subscription per device. */
-export const pushSubscription = pgTable("push_subscription", {
-  endpoint: text().primaryKey(),
-  personId: personId(),
-  keys: jsonb().$type<{ p256dh: string; auth: string }>().notNull(),
-});
+export const pushSubscription = pgTable(
+  "push_subscription",
+  {
+    endpoint: text().primaryKey(),
+    personId: personId(),
+    keys: jsonb().$type<{ p256dh: string; auth: string }>().notNull(),
+  },
+  (t) => [index().on(t.personId)],
+);
 
 // Better Auth's tables (issue 109). A sign-in account belongs to exactly one person of this school.
 const createdUpdated = {
@@ -315,42 +344,54 @@ export const authUser = pgTable("auth_user", {
   ...createdUpdated,
 });
 
-export const authSession = pgTable("auth_session", {
-  id: text().primaryKey(),
-  token: text().notNull().unique(),
-  expiresAt: timestamp("expires_at").notNull(),
-  ipAddress: text("ip_address"),
-  userAgent: text("user_agent"),
-  userId: text("user_id")
-    .notNull()
-    .references(() => authUser.id, { onDelete: "cascade" }),
-  ...createdUpdated,
-});
+export const authSession = pgTable(
+  "auth_session",
+  {
+    id: text().primaryKey(),
+    token: text().notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    ...createdUpdated,
+  },
+  (t) => [index().on(t.userId, t.expiresAt)],
+);
 
-export const authAccount = pgTable("auth_account", {
-  id: text().primaryKey(),
-  accountId: text("account_id").notNull(),
-  providerId: text("provider_id").notNull(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => authUser.id, { onDelete: "cascade" }),
-  accessToken: text("access_token"),
-  refreshToken: text("refresh_token"),
-  idToken: text("id_token"),
-  accessTokenExpiresAt: timestamp("access_token_expires_at"),
-  refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
-  scope: text(),
-  password: text(),
-  ...createdUpdated,
-});
+export const authAccount = pgTable(
+  "auth_account",
+  {
+    id: text().primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at"),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+    scope: text(),
+    password: text(),
+    ...createdUpdated,
+  },
+  (t) => [index().on(t.userId)],
+);
 
-export const authVerification = pgTable("auth_verification", {
-  id: text().primaryKey(),
-  identifier: text().notNull(),
-  value: text().notNull(),
-  expiresAt: timestamp("expires_at").notNull(),
-  ...createdUpdated,
-});
+export const authVerification = pgTable(
+  "auth_verification",
+  {
+    id: text().primaryKey(),
+    identifier: text().notNull(),
+    value: text().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    ...createdUpdated,
+  },
+  (t) => [index().on(t.identifier)],
+);
 
 /** Development only: the people the View as switch offers, in order. Only the seed writes it. */
 export const devViewer = pgTable("dev_viewer", {
@@ -359,16 +400,20 @@ export const devViewer = pgTable("dev_viewer", {
 });
 
 // The gradebook (issue 128). Times are the contract's ISO strings in school time, kept as written.
-export const category = pgTable("category", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  sectionId: text("section_id")
-    .$type<SectionId>()
-    .notNull()
-    .references(() => section.id),
-  name: text().notNull(),
-  weight: doublePrecision().notNull(),
-});
+export const category = pgTable(
+  "category",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .notNull()
+      .references(() => section.id),
+    name: text().notNull(),
+    weight: doublePrecision().notNull(),
+  },
+  (t) => [index().on(t.sectionId)],
+);
 
 /** A piece of graded work. Assignments add their attachments, how work is handed in, and posting. */
 export const lineItem = pgTable(
@@ -397,7 +442,11 @@ export const lineItem = pgTable(
     submission: text().$type<SubmissionMode>().notNull().default("online"),
     posted: boolean().notNull().default(true),
   },
-  (t) => [index().on(t.sectionId, t.dueAt)],
+  (t) => [
+    index().on(t.sectionId, t.dueAt),
+    index().on(t.sectionId, t.gradingPeriodId),
+    check("line_item_points_positive", sql`${t.pointsPossible} > 0`),
+  ],
 );
 
 export const result = pgTable(
@@ -418,7 +467,11 @@ export const result = pgTable(
     gradedAt: text("graded_at"),
     comment: text(),
   },
-  (t) => [unique().on(t.lineItemId, t.studentId), index().on(t.studentId)],
+  (t) => [
+    unique().on(t.lineItemId, t.studentId),
+    index().on(t.studentId),
+    check("result_score_not_negative", sql`${t.score} is null or ${t.score} >= 0`),
+  ],
 );
 
 /** A student's handed-in work: the latest hand-in replaces the one before. */
@@ -459,7 +512,7 @@ export const calendarEvent = pgTable(
     /** On the public school feed (#36). Never set for class or personal events. */
     public: boolean().notNull().default(false),
   },
-  (t) => [index().on(t.startsAt)],
+  (t) => [index().on(t.startsAt), check("calendar_event_dates", sql`${t.startsAt} <= ${t.endsAt}`)],
 );
 
 export const announcement = pgTable(
@@ -553,5 +606,5 @@ export const idempotentRequest = pgTable(
     requestHash: text("request_hash"),
     at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.personId, t.key] })],
+  (t) => [primaryKey({ columns: [t.personId, t.key] }), index().on(t.at)],
 );

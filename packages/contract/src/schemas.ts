@@ -296,6 +296,14 @@ const AuditBase = SchoolScoped.extend({
   subjectId: Id,
 });
 
+/** School-wide feed switches (#36): private feeds on or off, off for some roles, and the public feed. */
+export const FeedSettings = z.object({
+  enabled: z.boolean(),
+  offForRoles: z.array(Role),
+  publicFeed: z.boolean(),
+});
+export type FeedSettings = z.infer<typeof FeedSettings>;
+
 /** Who changed what, for changes that must be traceable (ADR 0007, #26, #31). Append-only. */
 export const AuditEntry = z.discriminatedUnion("action", [
   AuditBase.extend({
@@ -348,6 +356,12 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("records.exported"),
     format: z.literal("oneroster"),
     includes: z.array(z.enum(["email", "parents"])),
+  }),
+  /** The calendar feed switches changed; the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("feeds.changed"),
+    before: FeedSettings,
+    after: FeedSettings,
   }),
   /** A students-and-families import; the subject is the school. */
   AuditBase.extend({

@@ -6,6 +6,7 @@
 import { implement, ORPCError } from "@orpc/server";
 import {
   contract,
+  periodOn,
   TAKE_WINDOW_DAYS,
   TAKE_WINDOW_MESSAGE,
   type AttendanceRecord,
@@ -13,7 +14,7 @@ import {
   type PersonId,
   type SectionId,
 } from "@school-os/contract";
-import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { type Context, can, mustExist, viewer } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolToday } from "./clock.ts";
@@ -55,14 +56,21 @@ const codesOf = async (db: SchoolDb) => (await school(db)).attendanceCodes;
 
 const alerting = (s: AttendanceStatus | undefined) => s === "absent" || s === "tardy";
 
+/** The longest register export, so one request can't read every year at once. */
+export const REGISTER_MAX_DAYS = 366;
+
 export const attendance = {
   forStudent: os.attendance.forStudent.handler(async ({ context, input }) => {
     const { db } = context;
     await can.seeStudent(db, await viewer(context), input.studentId);
+    const today = await schoolToday(db);
+    const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
+    // This grading period only, as the contract says; the last year when today is in none.
+    const from = periodOn(periods, today)?.startsOn ?? addDays(today, -365);
     const rows = await db
       .select()
       .from(m)
-      .where(and(eq(m.studentId, input.studentId), isNull(m.sectionId)))
+      .where(and(eq(m.studentId, input.studentId), isNull(m.sectionId), gte(m.date, from)))
       .orderBy(asc(m.date));
     const records = rows.map(toRecord).reverse();
     const summary: Record<AttendanceStatus, number> = {
@@ -108,6 +116,8 @@ export const attendance = {
     if (day > today || day < addDays(today, -TAKE_WINDOW_DAYS))
       throw new ORPCError("BAD_REQUEST", { message: TAKE_WINDOW_MESSAGE });
     await can.readRoster(db, viewing, section.id, day);
+    if (new Set(input.entries.map((e) => e.studentId)).size !== input.entries.length)
+      throw new ORPCError("BAD_REQUEST", { message: "Each student can have only one mark." });
     const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
     for (const e of input.entries) {
       if (!onRegister.has(e.studentId)) throw new ORPCError("FORBIDDEN");
@@ -248,6 +258,8 @@ export const attendance = {
     }
     const id = markId(input.studentId, input.sectionId, input.date);
     return db.transaction(async (tx) => {
+      // Corrections of one mark take turns, even before its row exists, so `before` is never stale.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
       const [old] = await tx.select().from(m).where(eq(m.id, id));
       const values = {
         id,
@@ -285,6 +297,10 @@ export const attendance = {
   register: os.attendance.register.handler(async ({ context, input }) => {
     const { db } = context;
     can.keepRegister(await viewer(context));
+    if (input.from > input.to || input.to > addDays(input.from, REGISTER_MAX_DAYS - 1))
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Pick up to ${REGISTER_MAX_DAYS} days, the first day before the last.`,
+      });
     const rows = await db
       .select({ mark: m, person: t.person })
       .from(m)

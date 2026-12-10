@@ -264,6 +264,21 @@ describePostgres("communication on PostgreSQL", () => {
       ),
     ).toBe("FORBIDDEN");
     await principal.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true });
+    const { auditEntry } = index.schoolSchema;
+    const changed = await index
+      .schoolDb(dbUrl("school"))
+      .select()
+      .from(auditEntry)
+      .where(eq(auditEntry.action, "feeds.changed"));
+    expect(changed.map((e) => [e.actorId, e.details])).toEqual([
+      [
+        DEMO.principal,
+        {
+          before: { enabled: true, offForRoles: [], publicFeed: false },
+          after: { enabled: true, offForRoles: [], publicFeed: true },
+        },
+      ],
+    ]);
     const pub = await (await fetchFeed(`http://${HOST}/calendar/public.ics`)).text();
     expect(pub).toMatch(/^BEGIN:VCALENDAR/);
     for (const p of data.people.filter((x) => x.roles.includes("student")))

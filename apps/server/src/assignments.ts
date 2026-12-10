@@ -13,7 +13,7 @@ import {
   type PersonId,
   type Submission,
 } from "@school-os/contract";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { type Context, can, inForceOn, ownStudentId, sectionIdsOf, viewer } from "./access.ts";
 import { addDays, schoolNow, schoolToday } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
@@ -30,6 +30,8 @@ import {
 } from "./gradebook.ts";
 
 const os = implement(contract).$context<Context>();
+/** The newest-due assignments a class list returns. */
+export const ASSIGNMENT_LIMIT = 500;
 
 type LineItemRow = typeof t.lineItem.$inferSelect;
 export const toAssignment = ({
@@ -73,7 +75,9 @@ export const assignments = {
         .select()
         .from(t.lineItem)
         .where(eq(t.lineItem.sectionId, input.sectionId))
-        .orderBy(desc(t.lineItem.dueAt)),
+        .orderBy(desc(t.lineItem.dueAt), desc(t.lineItem.id))
+        // shortcut: a class's oldest work drops off past this; add paging if a class ever gets there.
+        .limit(ASSIGNMENT_LIMIT),
       db
         .select({ n: sql<number>`count(*)::int` })
         .from(t.sectionMember)
@@ -227,7 +231,16 @@ export const assignments = {
         t.result,
         and(eq(t.result.lineItemId, t.lineItem.id), eq(t.result.studentId, input.studentId)),
       )
-      .where(inArray(t.lineItem.sectionId, view.sectionIds));
+      .where(
+        and(
+          inArray(t.lineItem.sectionId, view.sectionIds),
+          // Only work the filter below can keep: due in the window, or overdue and marked missing.
+          or(
+            and(gte(t.lineItem.dueAt, today), lt(t.lineItem.dueAt, addDays(horizon, 1))),
+            and(lt(t.lineItem.dueAt, today), eq(t.result.status, "missing")),
+          ),
+        ),
+      );
     const items = rows
       .map(({ result: r, item }) => {
         const due = item.dueAt.slice(0, 10);

@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/client";
 import { hasRole } from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 import { cookieOf, FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -155,10 +156,76 @@ describePostgres("server on PostgreSQL", () => {
     expect(res.status).toBe(413);
   });
 
-  it("saves the viewer's language", async () => {
+  it("grades of one new cell at once each audit the score they replaced", async () => {
+    const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+    const audit = await import("./audit.ts");
+    const db = schoolDb(seedUrl);
+    const teacher = server(DEMO.teacher);
+    const [section] = await teacher.core.sections({});
+    const roster = await teacher.core.roster({ sectionId: section!.id });
+    const items = await db.select().from(t.lineItem).where(eq(t.lineItem.sectionId, section!.id));
+    const results = await db
+      .select()
+      .from(t.result)
+      .where(
+        inArray(
+          t.result.lineItemId,
+          items.map((i) => i.id),
+        ),
+      );
+    const cell = items
+      .flatMap((i) => roster.map((s) => ({ lineItemId: i.id, studentId: s.id })))
+      .find(
+        (c) => !results.some((r) => r.lineItemId === c.lineItemId && r.studentId === c.studentId),
+      )!;
+    const scores = [1, 2, 3, 4];
+    await Promise.all(scores.map((score) => teacher.gradebook.setResult({ ...cell, score })));
+    const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
+    const changes = (await audit.read(db, principal!)).flatMap((e) =>
+      e.action === "grade.changed" &&
+      e.assignmentId === cell.lineItemId &&
+      e.subjectId === cell.studentId
+        ? [e]
+        : [],
+    );
+    expect(changes).toHaveLength(scores.length);
+    // Taking turns, the first replaced no score and no score was replaced twice.
+    const replaced = changes.map((e) => e.before);
+    expect(new Set(replaced).size).toBe(scores.length);
+    expect(replaced).toContain(null);
+  });
+
+  it("lets an import's CSV through the size limit", async () => {
+    // A 1.5 MB CSV reaches the handler, which refuses a teacher, instead of the 413 other calls get.
+    const csv = "x".repeat(1_500_000);
+    const reached = await server(DEMO.teacher)
+      .imports.preview({ csv })
+      .then(
+        () => "ok",
+        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+      );
+    expect(reached).toBe("FORBIDDEN");
+    expect((await post("/rpc/core/me", { padding: csv })).status).toBe(413);
+  });
+
+  it("saves the viewer's language, only one the school offers", async () => {
     const client = server(DEMO.office);
     await client.core.setLanguage({ language: "ar" });
     expect((await client.core.me()).person.language).toBe("ar");
+
+    const { schoolDb, schoolSchema } = await import("./db/index.ts");
+    const db = schoolDb(seedUrl);
+    await db.update(schoolSchema.school).set({ languages: ["en"] });
+    try {
+      const refused = await client.core.setLanguage({ language: "ar" }).then(
+        () => "ok",
+        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+      );
+      expect(refused).toBe("BAD_REQUEST");
+      await client.core.setLanguage({ language: "en" });
+    } finally {
+      await db.update(schoolSchema.school).set({ languages: ["en", "ar"] });
+    }
   });
 
   it("grants cover: office only, and the substitute then sees the roster", async () => {

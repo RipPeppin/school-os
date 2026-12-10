@@ -57,6 +57,13 @@ export async function resultOf(db: SchoolDb, lineItemId: string, studentId: Pers
 }
 
 /**
+ * Writes to one student's result for one line item take turns until the transaction ends, even
+ * while no row exists yet (`for update` locks nothing then), so an audit `before` is never stale.
+ */
+const lockCell = (tx: Pick<SchoolDb, "execute">, lineItemId: string, studentId: PersonId) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`result:${lineItemId}:${studentId}`}))`);
+
+/**
  * A teacher's grade edit, from the gradebook grid or the grading queue: one rule for status, gradedAt
  * and comment (the contract's gradeChange), and an audit entry for any change to score, status or
  * comment in the same transaction (ADR 0007), so every grade edit is traceable.
@@ -73,6 +80,7 @@ export async function grade(
 ) {
   const now = await schoolNow(db);
   return db.transaction(async (tx) => {
+    await lockCell(tx, w.lineItemId, w.studentId);
     const [prev] = await tx
       .select()
       .from(t.result)
@@ -127,6 +135,7 @@ export async function recordHandIn(
   },
 ) {
   const status = input.late ? ("late" as const) : ("submitted" as const);
+  await lockCell(tx, input.lineItemId, input.studentId);
   const [r] = await tx
     .insert(t.result)
     .values({
@@ -162,6 +171,16 @@ export async function saveLineItem(
     id?: string | undefined;
   },
   /** Set only when the line item is new. */
+  created: Pick<NewLineItem, Created>,
+) {
+  // One transaction, so the category and grading period checked are the ones the row is saved with.
+  return db.transaction(async (tx) => saveLineItemIn(tx, schoolId, input, created));
+}
+
+async function saveLineItemIn(
+  db: SchoolDb,
+  schoolId: string,
+  input: Parameters<typeof saveLineItem>[2],
   created: Pick<NewLineItem, Created>,
 ) {
   const [category] = await db
