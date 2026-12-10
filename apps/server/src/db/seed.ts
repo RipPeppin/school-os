@@ -29,7 +29,7 @@ export async function seed({
   const { gradingPeriods, ...school } = data.school;
   await schoolDb(databaseUrl).transaction(async (tx) => {
     await tx.execute(
-      sql`truncate dev_viewer, section_member, section, family_member, family, person, grading_period, school cascade`,
+      sql`truncate dev_viewer, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
     );
     await tx.insert(t.school).values(school);
     await tx
@@ -53,6 +53,7 @@ export async function seed({
         })),
       ]),
     );
+    await tx.insert(t.guardianship).values(data.guardianships);
     await tx
       .insert(t.section)
       .values(data.sections.map(({ teacherIds: _t, studentIds: _s, ...s }) => s));

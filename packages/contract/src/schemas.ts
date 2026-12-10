@@ -60,6 +60,25 @@ export const Family = SchoolScoped.extend({
   studentIds: z.array(Id),
 });
 
+/**
+ * One guardian's link to one student, with what they may do (docs/privacy.md). A child with two
+ * homes has one family record per household and a guardianship per parent.
+ */
+export const Guardianship = SchoolScoped.extend({
+  guardianId: Id,
+  studentId: Id,
+  /** May read the child's grades and work. */
+  seesGrades: z.boolean(),
+  /** Gets school notices and alerts about the child. */
+  receivesNotices: z.boolean(),
+  /** May collect the child from school. */
+  canPickUp: z.boolean(),
+  /** Lives apart from the child's other guardians: never shares their threads or contact details. */
+  separateHousehold: z.boolean(),
+  /** Office only: court orders and pickup limits. Never sent to teachers or other guardians. */
+  custodyNote: z.string().optional(),
+});
+
 /** A section of a course: what people call "a class". */
 export const Section = SchoolScoped.extend({
   courseName: z.string(),
@@ -290,6 +309,7 @@ export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;
 export type Person = z.infer<typeof Person>;
 export type Family = z.infer<typeof Family>;
+export type Guardianship = z.infer<typeof Guardianship>;
 export type Section = z.infer<typeof Section>;
 export type Category = z.infer<typeof Category>;
 export type LineItem = z.infer<typeof LineItem>;

@@ -10,6 +10,7 @@ import type {
   CalendarEvent,
   Category,
   Family,
+  Guardianship,
   LineItem,
   Person,
   Project,
@@ -667,6 +668,27 @@ export function generateDataset(seed = 20261209): Dataset {
     }
   }
 
+  // Every guardian sees and hears about every child in their household, except the second home's
+  // parent: a court order limits pickup and records, and only the office reads the note.
+  const limited = (id: string) => id === otherParent.id;
+  const guardianships: Guardianship[] = families.flatMap((f) =>
+    f.guardianIds.flatMap((guardianId) =>
+      f.studentIds.map((studentId) => ({
+        id: `guardianship-${guardianId}-${studentId}`,
+        schoolId: SCHOOL_ID,
+        guardianId,
+        studentId,
+        seesGrades: !limited(guardianId),
+        receivesNotices: true,
+        canPickUp: !limited(guardianId),
+        separateHousehold: limited(guardianId),
+        ...(limited(guardianId) && {
+          custodyNote:
+            "Court order on file: no pickup, no school records. The office keeps the copy.",
+        }),
+      })),
+    ),
+  );
   const threads = buildThreads(sections, families);
   const announcements = buildAnnouncements(sections);
   const { discussions, discussionReplies } = buildDiscussions(sections);
@@ -677,6 +699,7 @@ export function generateDataset(seed = 20261209): Dataset {
     school,
     people,
     families,
+    guardianships,
     sections,
     categories,
     lineItems,
@@ -701,6 +724,7 @@ export type Dataset = {
   school: School;
   people: Person[];
   families: Family[];
+  guardianships: Guardianship[];
   sections: Section[];
   categories: Category[];
   lineItems: LineItem[];

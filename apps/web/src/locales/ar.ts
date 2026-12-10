@@ -184,6 +184,7 @@ export const ar = {
     people: {
       familyName: "اسم العائلة",
       givenName: "الاسم الأول",
+      custody: "حضانة: راجِع الإدارة",
       filter: "تصفية حسب الاسم",
       count_zero: "لا طلاب",
       count_one: "طالب واحد",
