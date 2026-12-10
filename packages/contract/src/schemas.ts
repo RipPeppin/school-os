@@ -315,6 +315,14 @@ export const AuditEntry = z.discriminatedUnion("action", [
     format: z.literal("oneroster"),
     includes: z.array(z.enum(["email", "parents"])),
   }),
+  /** A students-and-families import; the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("people.imported"),
+    studentsAdded: z.number().int(),
+    guardiansAdded: z.number().int(),
+    guardiansReused: z.number().int(),
+    familiesAdded: z.number().int(),
+  }),
 ]);
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
