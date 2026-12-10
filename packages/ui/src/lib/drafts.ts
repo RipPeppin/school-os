@@ -41,17 +41,19 @@ const browser = (): DraftStorage | undefined => {
 
 /**
  * A text field's value, saved on the device as the person types. Call `set("")` once it is sent.
- * `key` names the field, such as `message:<threadId>`.
+ * `key` names the field, such as `message:<threadId>`. `initial` is the saved text an edit starts
+ * from; `forget` drops the draft but keeps the field's text, for a form that stays filled after saving.
  */
-export function useDraft(key: string) {
+export function useDraft(key: string, initial = "") {
   const [text, setText] = useState(() => {
-    const storage = browser();
-    return storage ? readDraft(storage, key) : "";
+    const draft = browser()?.getItem(PREFIX + key);
+    return draft ?? initial;
   });
   const set = (next: string) => {
     setText(next);
     const storage = browser();
     if (storage) saveDraft(storage, key, next);
   };
-  return [text, set] as const;
+  const forget = () => browser()?.removeItem(PREFIX + key);
+  return [text, set, forget] as const;
 }
