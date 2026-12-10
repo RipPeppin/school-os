@@ -11,6 +11,7 @@ import { PersonId } from "@school-os/contract";
 import { eq, sql } from "drizzle-orm";
 import * as z from "zod";
 import { config } from "./config.ts";
+import { devPrint } from "./log.ts";
 import { configuredEmail } from "./notifications.ts";
 import {
   controlDb,
@@ -24,7 +25,7 @@ const secret =
   config.BETTER_AUTH_SECRET ??
   (config.dev ? "development-only-secret-not-for-production-use-0123456789" : undefined);
 
-/** Development: email links go here (and to the console) instead of being sent. */
+/** Development: email links go here (and to the terminal) instead of being sent. */
 export const devOutbox: { email: string; url: string }[] = [];
 
 /** Links being made for a notice email, which carries the link itself instead of a second email. */
@@ -47,8 +48,7 @@ async function sendMagicLink(db: SchoolDb, { email, url }: { email: string; url:
   if (!config.dev)
     throw new APIError("NOT_IMPLEMENTED", { message: "Email sign-in is not set up." });
   devOutbox.push({ email, url });
-  // oxlint-disable-next-line no-console -- development only: the link goes to the terminal instead of email.
-  console.info(`Sign-in link for ${email}: ${url}`);
+  devPrint(`Sign-in link for ${email}: ${url}`);
 }
 
 /** Development only: sign in as any person of this school, the server side of View as. */
