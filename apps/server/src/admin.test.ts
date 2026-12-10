@@ -73,6 +73,18 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("keeps serving when Postgres drops an idle connection", async () => {
+    const db = index.controlDb;
+    const [row] = (await db.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows;
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const other = drizzle(index.CONTROL_DATABASE_URL);
+    await other.execute(sql`select pg_terminate_backend(${row?.pid})`);
+    await other.$client.end();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Without a pool error listener the drop above is an uncaught error that fails the run.
+    expect((await db.execute(sql`select 1 as ok`)).rows).toEqual([{ ok: 1 }]);
+  });
+
   it("migrates every school and reports each one", async () => {
     const out = await admin.migrate();
     expect(out.schools.map((s) => s.id)).toEqual(expect.arrayContaining([a, b]));
