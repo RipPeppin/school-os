@@ -105,3 +105,70 @@ describe("shuffled attempts", () => {
     ).toBeNull();
   });
 });
+
+describe("matching, fill in the blank and essay", () => {
+  const more: QuizQuestion[] = [
+    {
+      kind: "matching",
+      prompt: "Match the capitals.",
+      points: 2,
+      pairs: [
+        { left: "Egypt", right: "Cairo" },
+        { left: "Jordan", right: "Amman" },
+        { left: "Oman", right: "Muscat" },
+      ],
+    },
+    { kind: "blank", prompt: "___ plus ___ is four.", points: 1, blanks: [["two", "2"], ["2"]] },
+    { kind: "essay", prompt: "Why?", points: 3 },
+  ];
+  const first = () => 0;
+
+  it("marks matching and blanks itself, and holds the score until essays have points", () => {
+    const answers = [
+      { kind: "matching" as const, picked: [0, 1, 2] },
+      { kind: "blank" as const, texts: [" TWO ", "2"] },
+      { kind: "essay" as const, text: "Because." },
+    ];
+    expect(markQuiz(more, answers)).toEqual({
+      score: null,
+      right: [true, true, null],
+      points: [2, 1, null],
+    });
+    expect(markQuiz(more, answers, new Map([[2, 1.5]]))).toMatchObject({ score: 4.5 });
+  });
+
+  it("needs every pair and every blank", () => {
+    const { right } = markQuiz(more, [
+      { kind: "matching", picked: [0, 2, 1] },
+      { kind: "blank", texts: ["two"] },
+      { kind: "essay", text: "" },
+    ]);
+    expect(right).toEqual([false, false, null]);
+  });
+
+  it("always shuffles the right-hand items, and maps picks back", () => {
+    const layout = layoutFor(more, false, first);
+    const shown = shownQuestions(more, layout);
+    expect(shown[0]).toMatchObject({
+      lefts: ["Egypt", "Jordan", "Oman"],
+      rights: ["Amman", "Muscat", "Cairo"],
+    });
+    expect(JSON.stringify(forStudent(more))).not.toMatch(/blanks|pairs|"two"/);
+    const answers = inQuizOrder(more, layout, [
+      { kind: "matching", picked: [2, 0, null] },
+      { kind: "blank", texts: ["2", "2"] },
+      { kind: "essay", text: "" },
+    ]);
+    expect(answers?.[0]).toEqual({ kind: "matching", picked: [0, 1, null] });
+    expect(
+      inQuizOrder(more, layout, [{ kind: "matching", picked: [3] }, ...(answers ?? []).slice(1)]),
+    ).toBeNull();
+  });
+
+  it("needs as many answer lists as blanks in the prompt", () => {
+    const bad = { kind: "blank", prompt: "One ___ only.", points: 1, blanks: [["a"], ["b"]] };
+    expect(QuizDraft.safeParse({ assignmentId: "a", questions: [bad], attempts: 1 }).success).toBe(
+      false,
+    );
+  });
+});

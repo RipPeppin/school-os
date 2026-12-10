@@ -1,5 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { QuizQuestion, quizPoints, type Quiz, type SectionId } from "@school-os/contract";
+import {
+  QuizQuestion,
+  blankParts,
+  quizPoints,
+  type Quiz,
+  type SectionId,
+} from "@school-os/contract";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,7 +35,7 @@ import { toast } from "@school-os/ui/components/toast";
 
 import { useQuiz, useSaveQuiz } from "../hooks.ts";
 
-const KINDS = ["choice", "trueFalse", "short", "number"] as const;
+const KINDS = ["choice", "trueFalse", "short", "number", "matching", "blank", "essay"] as const;
 type Kind = (typeof KINDS)[number];
 
 /** One question in the form: every kind's fields as typed text, so switching kind keeps them. */
@@ -43,7 +49,21 @@ type Draft = {
   accepted: string;
   answer: string;
   tolerance: string;
+  pairs: { left: string; right: string }[];
 };
+
+/** A blank's answers sit in the prompt as [answer|other answer]; the saved prompt has ___. */
+const BRACKETS = /\[([^\]]*)\]/g;
+const fromBrackets = (prompt: string) => ({
+  prompt: prompt.replace(BRACKETS, "___"),
+  blanks: [...prompt.matchAll(BRACKETS)].map((m) =>
+    (m[1] ?? "").split("|").filter((a) => a.trim()),
+  ),
+});
+const toBrackets = (prompt: string, blanks: string[][]) =>
+  blankParts(prompt)
+    .map((part, i) => (i < blanks.length ? `${part}[${blanks[i]?.join("|")}]` : part))
+    .join("");
 
 const blank = (): Draft => ({
   key: crypto.randomUUID(),
@@ -58,6 +78,10 @@ const blank = (): Draft => ({
   accepted: "",
   answer: "",
   tolerance: "0",
+  pairs: [
+    { left: "", right: "" },
+    { left: "", right: "" },
+  ],
 });
 
 function fromQuestion(q: QuizQuestion): Draft {
@@ -66,7 +90,11 @@ function fromQuestion(q: QuizQuestion): Draft {
     return { ...d, options: q.options.map((text, i) => ({ text, right: q.correct.includes(i) })) };
   if (q.kind === "trueFalse") return { ...d, trueIsRight: q.correct };
   if (q.kind === "short") return { ...d, accepted: q.accepted.join("\n") };
-  return { ...d, answer: String(q.answer), tolerance: String(q.tolerance) };
+  if (q.kind === "number")
+    return { ...d, answer: String(q.answer), tolerance: String(q.tolerance) };
+  if (q.kind === "matching") return { ...d, pairs: q.pairs };
+  if (q.kind === "blank") return { ...d, prompt: toBrackets(q.prompt, q.blanks) };
+  return d;
 }
 
 /** The question the draft describes, or null while it isn't finished. */
@@ -85,7 +113,13 @@ function toQuestion(d: Draft): QuizQuestion | null {
         ? { ...base, kind: "trueFalse", correct: d.trueIsRight }
         : d.kind === "short"
           ? { ...base, kind: "short", accepted: d.accepted.split("\n").filter((a) => a.trim()) }
-          : { ...base, kind: "number", answer: num(d.answer), tolerance: num(d.tolerance) },
+          : d.kind === "number"
+            ? { ...base, kind: "number", answer: num(d.answer), tolerance: num(d.tolerance) }
+            : d.kind === "matching"
+              ? { ...base, kind: "matching", pairs: d.pairs }
+              : d.kind === "blank"
+                ? { ...base, kind: "blank", ...fromBrackets(d.prompt) }
+                : { ...base, kind: "essay" },
   );
   return parsed.success ? parsed.data : null;
 }
@@ -318,6 +352,8 @@ function QuestionEditor({
   const kindLabel = (k: Kind) => t(`quizzes.kind.${k}`);
   const setOption = (i: number, change: Partial<Draft["options"][number]>) =>
     onChange({ options: draft.options.map((o, j) => (j === i ? { ...o, ...change } : o)) });
+  const setPair = (i: number, change: Partial<Draft["pairs"][number]>) =>
+    onChange({ pairs: draft.pairs.map((p, j) => (j === i ? { ...p, ...change } : p)) });
 
   return (
     <Card>
@@ -371,8 +407,15 @@ function QuestionEditor({
               dir="auto"
               rows={2}
               value={draft.prompt}
+              aria-describedby={draft.kind === "blank" ? `${id}-prompt-help` : undefined}
               onChange={(e) => onChange({ prompt: e.target.value })}
             />
+            {draft.kind === "blank" && (
+              <FieldDescription id={`${id}-prompt-help`}>{t("quizzes.blankHelp")}</FieldDescription>
+            )}
+            {draft.kind === "essay" && (
+              <FieldDescription>{t("quizzes.essayHelp")}</FieldDescription>
+            )}
           </Field>
 
           {draft.kind === "choice" && (
@@ -481,6 +524,50 @@ function QuestionEditor({
                 />
               </Field>
             </div>
+          )}
+          {draft.kind === "matching" && (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-1 text-sm font-medium">{t("quizzes.pairs")}</legend>
+              {draft.pairs.map((p, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <Input
+                    dir="auto"
+                    aria-label={t("quizzes.pairLeft", { n: i + 1 })}
+                    value={p.left}
+                    onChange={(e) => setPair(i, { left: e.target.value })}
+                  />
+                  <Input
+                    dir="auto"
+                    aria-label={t("quizzes.pairRight", { n: i + 1 })}
+                    value={p.right}
+                    onChange={(e) => setPair(i, { right: e.target.value })}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("quizzes.removePair", { n: i + 1 })}
+                    disabled={draft.pairs.length <= 2}
+                    onClick={() => onChange({ pairs: draft.pairs.filter((_, j) => j !== i) })}
+                  >
+                    <XIcon aria-hidden />
+                  </Button>
+                </div>
+              ))}
+              <p className="text-sm text-muted-foreground">{t("quizzes.pairsHelp")}</p>
+              {draft.pairs.length < 10 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => onChange({ pairs: [...draft.pairs, { left: "", right: "" }] })}
+                >
+                  <PlusIcon aria-hidden />
+                  {t("quizzes.addPair")}
+                </Button>
+              )}
+            </fieldset>
           )}
           {invalid && <FieldError>{t(`quizzes.unfinished.${draft.kind}`)}</FieldError>}
         </FieldGroup>

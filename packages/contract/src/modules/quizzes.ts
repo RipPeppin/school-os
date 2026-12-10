@@ -79,4 +79,31 @@ export const quizzesProcedures = {
       }),
     )
     .output(QuizAttempt),
+  mark: api
+    .route({
+      method: "POST",
+      path: "/assignments/{assignmentId}/quiz/marks",
+      summary:
+        "Give points to a student's essay answers in one attempt, for the class's staff. The attempt's score counts once every essay has points",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        assignmentId: id,
+        studentId: PersonId,
+        /** The attempt's place in the student's list, from 0. */
+        attempt: z.number().int().min(0).max(9),
+        /** By question, in the teacher's order. */
+        points: z
+          .array(
+            z.object({
+              question: z.number().int().min(0).max(99),
+              points: z.number().min(0).max(1000),
+            }),
+          )
+          .min(1)
+          .max(100),
+      }),
+    )
+    .output(QuizAttempt),
 };
