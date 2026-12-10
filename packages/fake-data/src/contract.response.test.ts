@@ -115,6 +115,15 @@ const cases: Cases = {
         entries: [{ studentId: mine.studentIds[0]!, status: "present" }],
       }),
     absencesToday: (as) => as(DEMO.office).attendance.absencesToday(),
+    correct: (as) =>
+      as(DEMO.office).attendance.correct({
+        studentId: DEMO.student612,
+        date: "2026-01-05",
+        sectionId: null,
+        status: "excused",
+        reason: "Doctor's note",
+      }),
+    register: (as) => as(DEMO.office).attendance.register({ from: "2025-08-01", to: "2026-12-31" }),
   },
   announcements: {
     list: (as) => as(DEMO.parent).announcements.list({}),

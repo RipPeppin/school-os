@@ -150,6 +150,19 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     "assignments.grade": (c) =>
       c.assignments.grade({ assignmentId: "any", studentId: "any", score: 1 }),
     "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
+    "attendance.forStudent": (c) => c.attendance.forStudent({ studentId: DEMO.student612 }),
+    "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: "any" }),
+    "attendance.take": (c) => c.attendance.take({ sectionId: "any", entries: [] }),
+    "attendance.absencesToday": (c) => c.attendance.absencesToday(),
+    "attendance.correct": (c) =>
+      c.attendance.correct({
+        studentId: DEMO.student612,
+        date: "2026-12-01",
+        sectionId: null,
+        status: "present",
+        reason: "x",
+      }),
+    "attendance.register": (c) => c.attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
     "announcements.list": (c) => c.announcements.list({}),
     "announcements.reach": (c) => c.announcements.reach({ audience: { scope: "school" } }),
     "announcements.create": (c) =>

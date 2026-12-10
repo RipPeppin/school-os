@@ -164,6 +164,11 @@ export const can = {
   },
   /** Every class in the school: Principal and Office. Billing sees no class lists. */
   seeAllSections: (viewing: PersonRow) => isAdmin(viewing, "office"),
+  /** Staff never mark or correct their own child's record (issue 119). */
+  markStudent: async (db: SchoolDb, viewing: PersonRow, studentId: string) =>
+    allow(!(await isOwnChild(db, viewing, studentId))),
+  /** The school's daily register: absences, corrections and export. Principal and Office. */
+  keepRegister: (viewing: PersonRow) => allow(isAdmin(viewing, "office")),
   /** Granting substitute cover: Principal and Office. */
   grantCover: (actor: PersonRow) => allow(isAdmin(actor, "office")),
   /** Staff permissions and their audit log: Principal only. */

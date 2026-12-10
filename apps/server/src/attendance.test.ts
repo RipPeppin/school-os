@@ -1,0 +1,262 @@
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). The legal daily register (issue 130): teachers
+// and covering substitutes mark today's class, guardians hear of absences, the office corrects past days.
+import { createORPCClient, ORPCError } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import type { ApiClient } from "@school-os/contract";
+import { DEMO } from "@school-os/fake-data";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+describe.skipIf(!process.env.CONTROL_DATABASE_URL)("attendance on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  let audit: typeof import("./audit.ts");
+  let schoolDb: import("./db/index.ts").SchoolDb;
+  const queued: unknown[] = [];
+  const run = `${process.pid}_${Date.now().toString(36)}`;
+  const dbUrl = (name: string) => {
+    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    u.pathname = `/school_os_attendance_${name}_${run}`;
+    return u.toString();
+  };
+
+  beforeAll(async () => {
+    const control = dbUrl("control");
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    await pg.connect();
+    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
+    await pg.end();
+    process.env.CONTROL_DATABASE_URL = control;
+    index = await import("./db/index.ts");
+    audit = await import("./audit.ts");
+    const { createNotifications } = await import("./notifications.ts");
+    let setNotifications: typeof import("./app.ts").setNotifications;
+    ({ app, setNotifications } = await import("./app.ts"));
+    const { seed } = await import("./db/seed.ts");
+    await seed({ hostname: "localhost", databaseUrl: dbUrl("a") });
+    schoolDb = index.schoolDb(dbUrl("a"));
+    setNotifications(
+      createNotifications({
+        schoolFor: async () => {
+          throw new Error("not delivering in this test");
+        },
+        enqueue: async (job) => void queued.push(job),
+        email: async () => {},
+        signInLink: async () => "",
+      }),
+    );
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    const { Client } = await import("pg");
+    const server = new URL(dbUrl("control"));
+    server.pathname = "/postgres";
+    const client = new Client({ connectionString: server.toString() });
+    await client.connect();
+    for (const name of ["a", "control"])
+      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
+    await client.end();
+  });
+
+  const as = async (personId: string): Promise<ApiClient> => {
+    const res = await app.fetch(
+      new Request("http://localhost/auth/dev/sign-in", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ personId }),
+      }),
+    );
+    const cookie = res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    return createORPCClient(
+      new RPCLink({
+        url: "http://localhost/rpc",
+        fetch: (request, init) => {
+          const req = new Request(request, init);
+          req.headers.set("cookie", cookie);
+          return Promise.resolve(app.fetch(req));
+        },
+      }),
+    );
+  };
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => "ok",
+      (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+    );
+  const dayFrom = (today: string, n: number) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  /** A class the teacher teaches, with a student whose guardian receives notices. */
+  const mathClass = async () => {
+    const teacher = await as(DEMO.teacher);
+    const [section] = await teacher.core.sections({});
+    const roster = await teacher.core.roster({ sectionId: section!.id });
+    const t = index.schoolSchema;
+    const links = await schoolDb.select().from(t.guardianship);
+    const student = roster.find((s) =>
+      links.some((g) => g.studentId === s.id && g.receivesNotices),
+    )!;
+    const guardian = links.find((g) => g.studentId === student.id && g.receivesNotices)!;
+    const quiet = links.find((g) => g.studentId === student.id && !g.receivesNotices);
+    return { teacher, section: section!, roster, student, guardian, quiet };
+  };
+
+  it("a teacher marks today; the register, the office list and the guardian's inbox follow", async () => {
+    const { teacher, section, roster, student, guardian, quiet } = await mathClass();
+    const before = await teacher.attendance.sectionToday({ sectionId: section.id });
+    expect(before.taken).toBe(false);
+    expect(before.codes).toEqual(["present", "absent", "tardy", "excused"]);
+
+    const entries = roster.map((s) => ({
+      studentId: s.id,
+      status: s.id === student.id ? ("absent" as const) : ("present" as const),
+    }));
+    expect(await teacher.attendance.take({ sectionId: section.id, entries })).toEqual({
+      saved: roster.length,
+    });
+
+    const after = await teacher.attendance.sectionToday({ sectionId: section.id });
+    expect(after.taken).toBe(true);
+    expect(after.entries.find((e) => e.student.id === student.id)?.status).toBe("absent");
+
+    const office = await as(DEMO.office);
+    const absences = await office.attendance.absencesToday();
+    expect(absences.map((a) => [a.record.studentId, a.record.status])).toEqual([
+      [student.id, "absent"],
+    ]);
+
+    const inbox = await (await as(guardian.guardianId)).core.inbox();
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]!.title).toContain(student.givenName);
+    const quietInbox = quiet ? await (await as(quiet.guardianId)).core.inbox() : [];
+    expect(quietInbox).toHaveLength(0);
+
+    // Resending the same marks (the offline queue may) sends no second alert.
+    await teacher.attendance.take({ sectionId: section.id, entries });
+    expect(await (await as(guardian.guardianId)).core.inbox()).toHaveLength(1);
+  });
+
+  it("only the class's teachers, a substitute covering today, and the office may take it", async () => {
+    const { section, roster } = await mathClass();
+    const entries = [{ studentId: roster[0]!.id, status: "present" as const }];
+    const office = await as(DEMO.office);
+    const { today } = await office.core.me();
+    const cover = (startsOn: string, endsOn: string) =>
+      office.core.grantCover({
+        sectionId: section.id,
+        teacherId: DEMO.homeroomTeacher,
+        startsOn,
+        endsOn,
+      });
+    const sub = await as(DEMO.homeroomTeacher);
+    expect(await code(sub.attendance.take({ sectionId: section.id, entries }))).toBe("FORBIDDEN");
+    await cover(dayFrom(today, -3), dayFrom(today, -1));
+    expect(await code(sub.attendance.take({ sectionId: section.id, entries }))).toBe("FORBIDDEN");
+    await cover(today, today);
+    expect(await code(sub.attendance.take({ sectionId: section.id, entries }))).toBe("ok");
+
+    for (const id of [DEMO.parent, DEMO.student612, DEMO.billing])
+      expect(await code((await as(id)).attendance.sectionToday({ sectionId: section.id }))).toBe(
+        "FORBIDDEN",
+      );
+    // A student not on this register can't be marked through it.
+    const teacher = await as(DEMO.teacher);
+    expect(
+      await code(
+        teacher.attendance.take({
+          sectionId: section.id,
+          entries: [{ studentId: DEMO.studentK5, status: "absent" }],
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  it("offers only the school's own attendance codes", async () => {
+    const { teacher, section, roster } = await mathClass();
+    const t = index.schoolSchema;
+    await schoolDb.update(t.school).set({ attendanceCodes: ["present", "absent", "tardy"] });
+    try {
+      expect((await teacher.attendance.sectionToday({ sectionId: section.id })).codes).toEqual([
+        "present",
+        "absent",
+        "tardy",
+      ]);
+      expect(
+        await code(
+          teacher.attendance.take({
+            sectionId: section.id,
+            entries: [{ studentId: roster[0]!.id, status: "excused" }],
+          }),
+        ),
+      ).toBe("BAD_REQUEST");
+    } finally {
+      await schoolDb
+        .update(t.school)
+        .set({ attendanceCodes: ["present", "absent", "tardy", "excused"] });
+    }
+  });
+
+  it("the office corrects a past day with a reason, audited, and exports the register", async () => {
+    const office = await as(DEMO.office);
+    const { today } = await office.core.me();
+    const yesterday = dayFrom(today, -1);
+    const change = {
+      studentId: DEMO.student612,
+      date: yesterday,
+      sectionId: null,
+      status: "excused" as const,
+      reason: "Dentist",
+    };
+    expect(await code((await as(DEMO.teacher)).attendance.correct(change))).toBe("FORBIDDEN");
+    expect(await code(office.attendance.correct({ ...change, reason: " " }))).toBe("BAD_REQUEST");
+    expect(await code(office.attendance.correct({ ...change, date: dayFrom(today, 1) }))).toBe(
+      "BAD_REQUEST",
+    );
+
+    const record = await office.attendance.correct(change);
+    expect(record).toMatchObject({ status: "excused", reason: "Dentist", date: yesterday });
+
+    const t = index.schoolSchema;
+    const [principal] = await schoolDb
+      .select()
+      .from(t.person)
+      .where(eq(t.person.id, DEMO.principal));
+    const log = await audit.read(schoolDb, principal!);
+    expect(log.find((e) => e.action === "attendance.changed")).toMatchObject({
+      actorId: DEMO.office,
+      subjectId: DEMO.student612,
+      date: yesterday,
+      before: null,
+      after: "excused",
+      reason: "Dentist",
+    });
+
+    const register = await office.attendance.register({ from: yesterday, to: today });
+    expect(register.find((r) => r.record.date === yesterday)?.record).toMatchObject({
+      studentId: DEMO.student612,
+      status: "excused",
+    });
+    expect(
+      await code((await as(DEMO.teacher)).attendance.register({ from: yesterday, to: today })),
+    ).toBe("FORBIDDEN");
+
+    // Recording the reason for today's absence takes it off the unexplained list.
+    const { student } = await mathClass();
+    await office.attendance.correct({
+      studentId: student.id,
+      date: today,
+      sectionId: null,
+      status: "absent",
+      reason: "Ill",
+    });
+    const absences = await office.attendance.absencesToday();
+    expect(absences.find((a) => a.record.studentId === student.id)?.record.reason).toBe("Ill");
+  });
+});

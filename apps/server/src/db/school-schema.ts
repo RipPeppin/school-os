@@ -3,6 +3,7 @@
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
 import {
   AdminPermission,
+  AttendanceStatus,
   Language,
   Role,
   type LineItem,
@@ -31,6 +32,7 @@ import {
 export const role = pgEnum("role", Role.enum);
 export const adminPermission = pgEnum("admin_permission", AdminPermission.enum);
 export const language = pgEnum("language", Language.enum);
+export const attendanceStatus = pgEnum("attendance_status", AttendanceStatus.enum);
 
 export const school = pgTable("school", {
   id: text().primaryKey(),
@@ -40,6 +42,11 @@ export const school = pgTable("school", {
   timeZone: text("time_zone").notNull(),
   scoreScale: jsonb("score_scale").$type<School["scoreScale"]>().notNull(),
   billingTool: jsonb("billing_tool").$type<NonNullable<School["billingTool"]>>(),
+  /** The attendance marks this school uses, in the order teachers see them (issue 130). */
+  attendanceCodes: attendanceStatus("attendance_codes")
+    .array()
+    .notNull()
+    .default(["present", "absent", "tardy", "excused"]),
 });
 
 const schoolId = () =>
@@ -164,6 +171,28 @@ export const coverGrant = pgTable(
       .references(() => person.id),
   },
   (t) => [index().on(t.teacherId, t.startsOn)],
+);
+
+/**
+ * The legal register (issue 130): one mark per student, day and class; `section_id` null is the daily
+ * register. The ID is `student:section-or-day:date`, so a resent mark replaces itself.
+ */
+export const attendanceMark = pgTable(
+  "attendance_mark",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => person.id),
+    sectionId: text("section_id").references(() => section.id),
+    date: date({ mode: "string" }).notNull(),
+    status: attendanceStatus().notNull(),
+    reason: text(),
+    /** The class whose mark set this daily row; null once the office set it. */
+    fromSectionId: text("from_section_id"),
+  },
+  (t) => [index().on(t.date, t.sectionId), index().on(t.studentId, t.date)],
 );
 
 /** Append-only (a trigger refuses update and delete). Fields beyond the common ones go in `details`. */
