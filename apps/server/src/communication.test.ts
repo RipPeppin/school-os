@@ -1,0 +1,254 @@
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 131: messages, announcements and the
+// calendar with its iCal feeds (#36), served from PostgreSQL, matching the fake school and refusing
+// what docs/privacy.md forbids.
+import { createORPCClient, ORPCError } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import type { ApiClient } from "@school-os/contract";
+import { createFakeClient, DEMO } from "@school-os/fake-data";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
+  const run = `${process.pid}_${Date.now().toString(36)}`;
+  const dbUrl = (name: string) => {
+    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    u.pathname = `/school_os_comms_${name}_${run}`;
+    return u.toString();
+  };
+  const HOST = "localhost";
+
+  beforeAll(async () => {
+    // Its own control database, created by hand before db code reads the URL.
+    const control = dbUrl("control");
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    await pg.connect();
+    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
+    await pg.end();
+    process.env.CONTROL_DATABASE_URL = control;
+    index = await import("./db/index.ts");
+    const appModule = await import("./app.ts");
+    app = appModule.app;
+    const { createNotifications } = await import("./notifications.ts");
+    appModule.setNotifications(
+      createNotifications({
+        schoolFor: index.schoolById,
+        enqueue: async () => {},
+        email: async () => {},
+        signInLink: async () => "",
+      }),
+    );
+    const { seed } = await import("./db/seed.ts");
+    data = await seed({ hostname: HOST, databaseUrl: dbUrl("school") });
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    const { Client } = await import("pg");
+    const server = new URL(dbUrl("control"));
+    server.pathname = "/postgres";
+    const client = new Client({ connectionString: server.toString() });
+    await client.connect();
+    for (const name of ["school", "control"])
+      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
+    await client.end();
+  });
+
+  const cookies = new Map<string, string>();
+  const as = (personId: string): ApiClient =>
+    createORPCClient(
+      new RPCLink({
+        url: `http://${HOST}/rpc`,
+        fetch: async (request, init) => {
+          let cookie = cookies.get(personId);
+          if (cookie === undefined) {
+            const res = await app.fetch(
+              new Request(`http://${HOST}/auth/dev/sign-in`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ personId }),
+              }),
+            );
+            cookie = res.headers
+              .getSetCookie()
+              .map((c) => c.split(";")[0])
+              .join("; ");
+            cookies.set(personId, cookie);
+          }
+          const req = new Request(request, init);
+          req.headers.set("cookie", cookie);
+          return app.fetch(req);
+        },
+      }),
+    );
+  const fake = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => "ok",
+      (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+    );
+  const fetchFeed = (url: string) =>
+    app.fetch(new Request(url.replace(/^https?:\/\/[^/]+/, `http://${HOST}`)));
+
+  it("serves the same announcements, calendar and threads as the fake school before any change", async () => {
+    for (const id of Object.values(DEMO)) {
+      const [got, want] = [as(id), fake(id)];
+      expect([id, await got.announcements.list({})]).toEqual([
+        id,
+        await want.announcements.list({}),
+      ]);
+      const range = { from: "2026-11-01", to: "2027-01-31" };
+      // Events at the same time come in no particular order.
+      const byTime = <T extends { startsAt: string; id: string }>(es: T[]) =>
+        es.toSorted((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
+      expect([id, byTime(await got.calendar.events(range))]).toEqual([
+        id,
+        byTime(await want.calendar.events(range)),
+      ]);
+      const byId = <T extends { id: string }>(xs: T[]) =>
+        xs.toSorted((a, b) => a.id.localeCompare(b.id));
+      expect([id, byId(await got.calendar.sections())]).toEqual([
+        id,
+        byId(await want.calendar.sections()),
+      ]);
+      expect([id, await got.messaging.threads()]).toEqual([id, await want.messaging.threads()]);
+      // Students with the same family name, and their guardians, come in no particular order.
+      const guardiansById = (cs: Awaited<ReturnType<ApiClient["messaging"]["recipients"]>>) =>
+        cs
+          .toSorted((a, b) => a.section.id.localeCompare(b.section.id))
+          .map((c) => ({
+            ...c,
+            students: c.students
+              .toSorted((a, b) => a.student.id.localeCompare(b.student.id))
+              .map((s) => ({ ...s, guardians: byId(s.guardians) })),
+          }));
+      expect([id, guardiansById(await got.messaging.recipients())]).toEqual([
+        id,
+        guardiansById(await want.messaging.recipients()),
+      ]);
+    }
+  });
+
+  it("delivers a class announcement to its families' inboxes and refuses other classes", async () => {
+    const teacher = as(DEMO.teacher);
+    const [mine] = await teacher.calendar.sections();
+    const other = data.sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
+    const audience = { scope: "section" as const, sectionId: other.id };
+    expect(await code(teacher.announcements.create({ title: "x", body: "y", audience }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(
+      await code(
+        teacher.announcements.create({
+          title: "Urgent",
+          body: "y",
+          urgent: true,
+          audience: { scope: "section", sectionId: mine!.id },
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    const card = await teacher.announcements.create({
+      title: "Field trip Friday",
+      body: "Bring a packed lunch.",
+      audience: { scope: "section", sectionId: mine!.id },
+    });
+    const studentId = data.sections.find((s) => s.id === mine!.id)!.studentIds[0]!;
+    const guardian = data.guardianships.find(
+      (g) => g.studentId === studentId && g.receivesNotices,
+    )!;
+    const parent = as(guardian.guardianId);
+    expect((await parent.announcements.list({})).map((a) => a.id)).toContain(card.id);
+    expect((await parent.core.inbox()).map((n) => n.title)).toContain("Field trip Friday");
+    expect(await code(as(DEMO.parent).announcements.delete({ id: card.id }))).toBe("FORBIDDEN");
+    expect(await teacher.announcements.delete({ id: card.id })).toEqual({ ok: true });
+    expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
+  });
+
+  it("starts one thread per household, so a separate-household guardian is alone with the teacher", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const teacher = as(DEMO.teacher);
+    const classes = await teacher.messaging.recipients();
+    const split = await db
+      .select()
+      .from(t.guardianship)
+      .where(eq(t.guardianship.separateHousehold, true));
+    const target = classes
+      .flatMap((c) => c.students.map((s) => ({ c, s })))
+      .find(({ s }) => split.some((g) => g.studentId === s.student.id));
+    expect(target).toBeDefined();
+    const { c, s } = target!;
+    const threads = await teacher.messaging.start({
+      sectionId: c.section.id,
+      studentIds: [s.student.id],
+      subject: "Reading log",
+      body: "How is reading going at home?",
+    });
+    const lone = split.find((g) => g.studentId === s.student.id)!.guardianId;
+    const its = threads.find((th) => th.participantIds.includes(lone))!;
+    expect(its.participantIds.toSorted()).toEqual([DEMO.teacher, lone].toSorted());
+    expect(threads.length).toBeGreaterThan(1);
+    // The guardian is told, and replies; someone outside the thread can't even find it.
+    const guardian = as(lone);
+    expect((await guardian.core.inbox()).some((n) => n.title.includes("Reading log"))).toBe(true);
+    const replied = await guardian.messaging.send({ threadId: its.id, body: "Going well." });
+    expect(replied.messages.map((m) => m.body)).toEqual([
+      "How is reading going at home?",
+      "Going well.",
+    ]);
+    expect(await code(as(DEMO.parent).messaging.send({ threadId: its.id, body: "hi" }))).toBe(
+      "NOT_FOUND",
+    );
+    const marked = await teacher.messaging.update({ threadId: its.id, starred: true });
+    expect(marked.starred).toBe(true);
+    // Office oversight needs a reason, and is recorded; a teacher can't oversee.
+    expect(
+      await code(as(DEMO.homeroomTeacher).messaging.oversee({ threadId: its.id, reason: "check" })),
+    ).toBe("FORBIDDEN");
+    const seen = await as(DEMO.office).messaging.oversee({
+      threadId: its.id,
+      reason: "Parent complaint follow-up",
+    });
+    expect(seen.messages).toHaveLength(2);
+    const log = await db
+      .select()
+      .from(t.auditEntry)
+      .where(and(eq(t.auditEntry.action, "thread.opened"), eq(t.auditEntry.subjectId, its.id)));
+    expect(log.map((e) => [e.actorId, e.details.reason])).toEqual([
+      [DEMO.office, "Parent complaint follow-up"],
+    ]);
+  });
+
+  it("serves private feeds by secret link, kills a reset link, and names no students publicly", async () => {
+    const parent = as(DEMO.parent);
+    const link = await parent.calendar.feedLink();
+    const res = await fetchFeed(link.url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/calendar");
+    const ics = await res.text();
+    expect(ics).toMatch(/^BEGIN:VCALENDAR\r\n/);
+    const child = (await parent.core.me()).students[0]!;
+    expect(ics).toContain(`${child.givenName}: `);
+    expect((await parent.calendar.feedLink()).url).toBe(link.url);
+    const fresh = await parent.calendar.resetFeed();
+    expect(fresh.url).not.toBe(link.url);
+    expect((await fetchFeed(link.url)).status).toBe(404);
+    expect((await fetchFeed(fresh.url)).status).toBe(200);
+    expect((await fetchFeed(`http://${HOST}/calendar/feed/nope.ics`)).status).toBe(404);
+
+    const pub = await (await fetchFeed(`http://${HOST}/calendar/public.ics`)).text();
+    expect(pub).toMatch(/^BEGIN:VCALENDAR/);
+    for (const p of data.people.filter((x) => x.roles.includes("student")))
+      expect(pub).not.toContain(`${p.givenName} ${p.familyName}`);
+    expect(pub).not.toContain(`${child.givenName}: `);
+
+    // A class feed only for people in the class.
+    const other = data.sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
+    expect(
+      await code(as(DEMO.teacher).calendar.feed({ scope: "section", sectionId: other.id })),
+    ).toBe("FORBIDDEN");
+  });
+});

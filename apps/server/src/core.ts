@@ -25,11 +25,11 @@ const os = implement(contract).$context<Context>();
 
 type PersonRow = typeof t.person.$inferSelect;
 // The contract's optional fields are absent, never null.
-const toPerson = (row: PersonRow) =>
+export const toPerson = (row: PersonRow) =>
   Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
 
 /** Sections with their teacher and student IDs, ordered by start time. */
-async function sectionsWhere(db: SchoolDb, ids?: string[]): Promise<Section[]> {
+export async function sectionsWhere(db: SchoolDb, ids?: string[]): Promise<Section[]> {
   const rows = await db
     .select()
     .from(t.section)
