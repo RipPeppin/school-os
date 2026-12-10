@@ -66,7 +66,7 @@ Nobody can create their own account. A sign-in works only when its email belongs
 | Logs | `docker compose logs -f app` |
 | Back up now | `docker compose exec app school-os backup --dir /backups` |
 | List backups | `docker compose exec app ls -l /backups` |
-| Restore a school | `docker compose exec app school-os restore --file /backups/<file>.json --yes` |
+| Restore a school (stops the server first) | `docker compose stop app && docker compose run --rm app school-os restore --file /backups/<file>.json --yes && docker compose start app` |
 | Export a school's data | `docker compose exec app school-os export --school oak --dir /backups` |
 | Sign everyone out (incident) | `docker compose exec app school-os revoke-sessions` |
 | Read feedback-button notes | `docker compose exec app school-os feedback --school oak` |
@@ -84,7 +84,8 @@ On a start where a school has new migrations, the app first backs up each school
 
 ## Backups
 
-- The `backup` service writes each school's rows to the `backups` volume once a day and deletes copies older than `BACKUP_KEEP_DAYS` (14 by default). An app start writes one too when it has migrations to run.
+- The `backup` service writes each school's rows to the `backups` volume once a day and deletes copies older than `BACKUP_KEEP_DAYS` (14 by default). It checks every hour, so a restart backs up at once when the newest backup is over a day old, and a failed backup retries within the hour. It deletes old copies only after a backup succeeds. A failure prints a line starting `ERROR school-os backup failed` to `docker compose logs backup`; check for it. An app start writes a backup too when it has migrations to run.
+- Each backup file is written to a temporary `.partial` file and renamed when complete, and ends with a SHA-256 checksum. A restore refuses a file that is damaged, edited or cut short. Each file also records the school's host name, so a lost control database can be rebuilt with `add-school`.
 - Each backup also copies the school's uploaded files to `/backups/files/<school>/`, only the new ones each time. A copy is removed only when no kept backup lists its file, so restoring any backup from the last `BACKUP_KEEP_DAYS` finds its files. A restore puts back any listed file that storage has lost.
 - If a backup finds no stored files while earlier backups list some, it stops with `files_unreachable` and changes nothing: the process can't see the files (check the `files` volume or `S3_BUCKET`).
 - The backups live on the same server. Copy the `backups` volume somewhere else daily: a host or VPS snapshot schedule does this, or copy `/var/lib/docker/volumes/school-os_backups`.

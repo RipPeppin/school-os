@@ -1,4 +1,5 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
+import { createHash } from "node:crypto";
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +38,13 @@ describePostgres("admin command line on PostgreSQL", () => {
     const conn = await admin.connect(schoolId);
     const rows = await conn.db.select().from(index.schoolSchema.auditEntry);
     return rows.filter((r) => r.action === "host.accessed").map((r) => r.details["reason"]);
+  };
+
+  /** Re-signs an edited backup: the checksum covers every byte before `,"sha256"`. */
+  const seal = (content: Record<string, unknown>) => {
+    const { sha256: _old, ...rest } = content;
+    const text = JSON.stringify(rest).slice(0, -1);
+    return `${text},"sha256":"${createHash("sha256").update(text).digest("hex")}"}`;
   };
 
   beforeAll(async () => {
@@ -244,7 +252,7 @@ describePostgres("admin command line on PostgreSQL", () => {
     const content = JSON.parse(await readFile(file, "utf8"));
     content.tables.person[0].grade_level = "not a number";
     const broken = join(dir, "broken-backup.json");
-    await writeFile(broken, JSON.stringify(content));
+    await writeFile(broken, seal(content));
     await expect(admin.restore({ file: broken, yes: true })).rejects.toMatchObject({
       reason: "restore_failed",
     });
@@ -606,5 +614,124 @@ describePostgres("admin command line on PostgreSQL", () => {
     expect(out.schools).toEqual([]);
     expect(await readdir(empty)).toEqual([]);
     await rm(empty, { recursive: true, force: true });
+  });
+
+  it("checksums each backup, refuses a damaged one, and keeps backing up past it", async () => {
+    const out = await mkdtemp(join(tmpdir(), "school-os-damaged-"));
+    try {
+      const { file } = (await admin.backup({ school: b, dir: out })).schools[0]!;
+      const text = await readFile(file, "utf8");
+      // The control entry's host name comes along; its database URL (with a password) never does.
+      expect(JSON.parse(text).control).toEqual({ hostname: `${b}.test`, sessionsRevokedAt: null });
+      expect(text).not.toContain(url(b));
+      expect((await readdir(out)).filter((n) => n.endsWith(".partial"))).toEqual([]);
+
+      // A write cut short (a crash, a full disk) and an edit both fail the check.
+      const cut = join(out, `${b}-cut.json`);
+      await writeFile(cut, text.slice(0, text.length / 2));
+      const edited = join(out, `${b}-edited.json`);
+      await writeFile(edited, text.replace("Amal", "Zara"));
+      for (const f of [cut, edited])
+        await expect(admin.restore({ file: f, yes: true })).rejects.toMatchObject({
+          reason: "bad_backup",
+        });
+      // The damaged files in the folder don't stop the next backup.
+      expect((await admin.backup({ school: b, dir: out })).schools).toHaveLength(1);
+      expect(await names(b)).toContain("Amal");
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a second schema change while one holds the lock", async () => {
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const other = drizzle(index.CONTROL_DATABASE_URL);
+    const client = await other.$client.connect();
+    try {
+      await client.query("select pg_advisory_lock($1)", [0x5c4001]);
+      await expect(admin.migrate()).rejects.toMatchObject({ reason: "busy" });
+      await expect(admin.upgrade({ dir })).rejects.toMatchObject({ reason: "busy" });
+    } finally {
+      client.release();
+      await other.$client.end();
+    }
+    // Released with its connection: the next run goes ahead.
+    expect((await admin.migrate()).schools.length).toBeGreaterThan(0);
+  });
+
+  it("refuses to downgrade a school with migrations this release doesn't know", async () => {
+    const { db } = await admin.connect(a);
+    await db.execute(
+      sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('future', 0)`,
+    );
+    try {
+      await expect(admin.upgrade({ dir })).rejects.toMatchObject({ reason: "newer_schema" });
+      await expect(admin.migrate()).rejects.toMatchObject({ reason: "newer_schema" });
+    } finally {
+      await db.execute(sql`delete from drizzle.__drizzle_migrations where hash = 'future'`);
+    }
+  });
+
+  it("stores host names in lowercase and drops the database when registering fails", async () => {
+    const c = `cli-host-${run}`;
+    extraDbs.push(url(c));
+    await admin.addSchool({
+      id: c,
+      hostname: ` ${c.toUpperCase()}.Test`,
+      name: c,
+      databaseUrl: url(c),
+    });
+    const [row] = await index.controlDb
+      .select()
+      .from(index.controlSchema.school)
+      .where(sql`${index.controlSchema.school.id} = ${c}`);
+    expect(row?.hostname).toBe(`${c}.test`);
+
+    // Same host name, different case: registration fails, and no orphan database is left behind.
+    const d = `cli-dup-${run}`;
+    extraDbs.push(url(d));
+    await expect(
+      admin.addSchool({ id: d, hostname: `${c}.TEST`, name: d, databaseUrl: url(d) }),
+    ).rejects.toBeDefined();
+    const left = await index.controlDb.execute(
+      sql`select 1 from pg_database where datname = ${new URL(url(d)).pathname.slice(1)}`,
+    );
+    expect(left.rows).toEqual([]);
+    await index.controlDb
+      .delete(index.controlSchema.school)
+      .where(sql`${index.controlSchema.school.id} = ${c}`);
+  });
+
+  it("restores as the database owner, without a superuser", async () => {
+    const role = `cli_owner_${run}`;
+    const c = `cli-owner-${run}`;
+    const owned = new URL(url(c));
+    owned.username = role;
+    owned.password = "owner";
+    await index.controlDb.execute(
+      sql.raw(`create role ${role} login password 'owner' createdb nosuperuser`),
+    );
+    try {
+      await admin.addSchool({
+        id: c,
+        hostname: `${c}.test`,
+        name: c,
+        databaseUrl: owned.toString(),
+      });
+      const conn = await admin.connect(c);
+      await conn.db.insert(index.schoolSchema.person).values(person(`${c}-p1`, c, "Huda"));
+      const { file } = (await admin.backup({ school: c, dir })).schools[0]!;
+      await conn.db.delete(index.schoolSchema.person);
+      await admin.restore({ file, yes: true });
+      expect(await names(c)).toEqual(["Huda"]);
+    } finally {
+      await index.controlDb
+        .delete(index.controlSchema.school)
+        .where(sql`${index.controlSchema.school.id} = ${c}`);
+      await index.closeSchoolDb(owned.toString());
+      const { dropDatabase } = await import("./db/migrate.ts");
+      await dropDatabase(url(c));
+      await index.controlDb.execute(sql.raw(`drop role if exists ${role}`));
+    }
   });
 });

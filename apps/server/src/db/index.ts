@@ -113,6 +113,12 @@ export async function schoolById(schoolId: string) {
   return { schoolId, db: schoolDb(row.databaseUrl), hostname: row.hostname };
 }
 
+/** Close one school's pool, so its database can be dropped. */
+export async function closeSchoolDb(databaseUrl: string) {
+  await pools.get(databaseUrl)?.$client.end();
+  pools.delete(databaseUrl);
+}
+
 /** Close every pool, so scripts and tests can exit. */
 export async function closeAll() {
   const all = [controlDb.$client, ...[...pools.values()].map((db) => db.$client), ...retiring];
