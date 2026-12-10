@@ -49,6 +49,7 @@ describe("local disk storage", () => {
   });
 });
 
+// oxlint-disable-next-line no-restricted-properties -- S3 is optional; CI has no bucket, so skipping is correct here.
 describe.skipIf(!process.env["S3_BUCKET"])("S3-compatible storage", () => {
   behavesLikeStorage(async () => createStorage(process.env));
 });
