@@ -122,16 +122,24 @@ export const normalizePhone = (v?: string) => {
   return digits.length >= 10 ? digits.slice(-10) : undefined;
 };
 
+/** Which file column holds each template field, for files that don't use the template's names. */
+export type ColumnMapping = Partial<Record<string, string>>;
+
 /** Reads the CSV into rows, reporting each problem with its line number in plain words. */
-export function readRows(text: string): {
+export function readRows(
+  text: string,
+  mapping: ColumnMapping = {},
+): {
   rows: ImportRow[];
   problems: RowProblem[];
 } {
   const [header, ...body] = parseCsv(text);
   const problems: RowProblem[] = [];
   if (!header) return { rows: [], problems: [{ line: 1, level: "error", code: "empty" }] };
-  const index = Object.fromEntries(header.map((h, i) => [h.trim().toLowerCase(), i]));
-  const missing = IMPORT_COLUMNS.filter((c) => !(c in index));
+  const headers = Object.fromEntries(header.map((h, i) => [h.trim().toLowerCase(), i]));
+  const at = (field: string): number | undefined =>
+    headers[(mapping[field] ?? field).trim().toLowerCase()];
+  const missing = IMPORT_COLUMNS.filter((c) => at(c) === undefined);
   if (missing.length)
     return {
       rows: [],
@@ -149,8 +157,8 @@ export function readRows(text: string): {
   body.forEach((cells, i) => {
     const line = i + 2;
     const get = (c: (typeof IMPORT_COLUMNS)[number] | (typeof IMPORT_OPTIONAL_COLUMNS)[number]) => {
-      const at = index[c];
-      return at === undefined ? "" : (cells[at] ?? "").trim();
+      const col = at(c);
+      return col === undefined ? "" : (cells[col] ?? "").trim();
     };
     const grade = get("grade_level").toUpperCase();
     const gradeLevel = grade === "K" ? 0 : Number(grade);
@@ -487,8 +495,9 @@ export function importPlanFor(
   existing: Person[],
   decisions: Record<string, Decision>,
   known: { refs?: ImportRef[]; families?: FamilyLinks[] } = {},
+  mapping: ColumnMapping = {},
 ): ImportPlan & { undecided: number } {
-  const { rows, problems } = readRows(csv);
+  const { rows, problems } = readRows(csv, mapping);
   const proposal = proposeFamilies(rows, existing, known.refs);
   const undecided = proposal.uncertain.filter((u) => !decisions[u.id]).length;
   // applyDecisions needs every decision; with any missing, there is nothing to add yet.

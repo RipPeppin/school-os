@@ -1,5 +1,12 @@
 import type { ImportPreview, ImportReport } from "@school-os/contract";
-import { errorKind, hasRole, MAX_IMPORT_BYTES, parseCsv } from "@school-os/contract";
+import {
+  errorKind,
+  hasRole,
+  IMPORT_COLUMNS,
+  IMPORT_OPTIONAL_COLUMNS,
+  MAX_IMPORT_BYTES,
+  parseCsv,
+} from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -21,10 +28,14 @@ import { statusIcon } from "@school-os/ui/lib/icons";
 import { DownloadIcon, FileUpIcon } from "lucide-react";
 
 import { useFormat } from "../format.ts";
+import { ColumnMapping, guessMapping, type Mapping } from "./column-mapping.tsx";
 import { useImportCommit, useImportPreview, useMe } from "../hooks.ts";
 
-const COLUMNS =
-  "student_id,student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone";
+const COLUMNS = [...IMPORT_OPTIONAL_COLUMNS, ...IMPORT_COLUMNS].join(",");
+const FIELDS = [
+  ...IMPORT_COLUMNS.map((name) => ({ name, required: true })),
+  ...IMPORT_OPTIONAL_COLUMNS.map((name) => ({ name, required: false })),
+];
 
 // Made-up names for trying the import. Never put a real school's file in the repo.
 const SAMPLE = [
@@ -91,6 +102,14 @@ export function ImportPage() {
   const commit = useImportCommit();
   const [csv, setCsv] = useState("");
   const [fileName, setFileName] = useState<string>();
+  const [mapping, setMapping] = useState<Mapping>({});
+  // A file whose columns aren't all found by name waits here for the user to match them.
+  const [toMap, setToMap] = useState<{
+    text: string;
+    name: string;
+    headers: string[];
+    guess: Mapping;
+  }>();
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [readFailed, setReadFailed] = useState<"failed" | "tooBig" | "notUtf8">();
 
@@ -105,16 +124,25 @@ export function ImportPage() {
       </Page>
     );
 
-  const start = (text: string, name?: string) => {
+  const start = (text: string, name?: string, columns: Mapping = {}) => {
     setReadFailed(undefined);
+    setToMap(undefined);
     setCsv(text);
     setFileName(name);
+    setMapping(columns);
     setDecisions({});
     commit.reset();
     plan.reset();
-    preview.mutate({ csv: text });
+    preview.mutate({ csv: text, mapping: columns });
+  };
+  const choose = (text: string, name: string) => {
+    const headers = parseCsv(text.slice(0, 64 * 1024))[0] ?? [];
+    const { mapping: guess, complete } = guessMapping("students", FIELDS, headers);
+    if (complete) start(text, name, guess);
+    else setToMap({ text, name, headers, guess });
   };
   const reset = () => {
+    setToMap(undefined);
     setCsv("");
     preview.reset();
     plan.reset();
@@ -126,6 +154,15 @@ export function ImportPage() {
       <PageHeader title={t("import.title")} description={t("import.description")} />
       {commit.data ? (
         <Done report={commit.data} csv={csv} fileName={fileName} onAgain={reset} />
+      ) : toMap ? (
+        <ColumnMapping
+          kind="students"
+          fields={FIELDS}
+          headers={toMap.headers}
+          initial={toMap.guess}
+          onDone={(columns) => start(toMap.text, toMap.name, columns)}
+          onBack={reset}
+        />
       ) : preview.data && csv ? (
         <Review
           data={preview.data}
@@ -135,11 +172,13 @@ export function ImportPage() {
             plan.reset();
           }}
           onBack={reset}
-          onCheck={() => plan.mutate({ csv, decisions })}
+          onCheck={() => plan.mutate({ csv, decisions, mapping })}
           checking={plan.isPending}
           checkFailed={plan.isError}
           changes={plan.data?.changes}
-          onImport={() => commit.mutate({ csv, decisions, ...(fileName ? { fileName } : {}) })}
+          onImport={() =>
+            commit.mutate({ csv, decisions, mapping, ...(fileName ? { fileName } : {}) })
+          }
           importing={commit.isPending}
           failed={commit.isError}
         />
@@ -161,7 +200,7 @@ export function ImportPage() {
                 try {
                   const read = await readFile(file);
                   if ("error" in read) setReadFailed(read.error);
-                  else start(read.text, file.name);
+                  else choose(read.text, file.name);
                 } catch {
                   setReadFailed("failed");
                 }
@@ -181,7 +220,10 @@ export function ImportPage() {
             </ErrorText>
           )}
           {preview.isError && (
-            <QueryError kind={errorKind(preview.error)} onRetry={() => preview.mutate({ csv })} />
+            <QueryError
+              kind={errorKind(preview.error)}
+              onRetry={() => preview.mutate({ csv, mapping })}
+            />
           )}
 
           <div className="flex flex-wrap gap-2">

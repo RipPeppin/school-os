@@ -34,6 +34,29 @@ describe("readRows", () => {
     ]);
   });
 
+  it("reads any file's columns through a mapping to the template fields", () => {
+    const file =
+      "Pupil,Surname,Year,Parent,Parent surname,E-mail,Mobile,Ref\nOmar,حداد,7,Rania,حداد,rania@example.com,,S-9";
+    const mapping = {
+      student_given_name: "Pupil",
+      student_family_name: "surname",
+      grade_level: "Year",
+      guardian_given_name: "Parent",
+      guardian_family_name: "Parent surname",
+      guardian_email: "E-mail",
+      guardian_phone: "Mobile",
+      student_id: "Ref",
+    };
+    const { rows, problems } = readRows(file, mapping);
+    expect(problems).toEqual([]);
+    expect(rows[0]!.student).toEqual({
+      givenName: "Omar",
+      familyName: "حداد",
+      gradeLevel: 7,
+      sourceId: "S-9",
+    });
+  });
+
   it("rejects a file without the template columns", () => {
     expect(readRows("name,grade\nOmar,7").problems[0]!.code).toBe("missingColumns");
   });

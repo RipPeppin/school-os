@@ -14,14 +14,20 @@ export function importsHandlers(h: Helpers) {
   return {
     preview: os.imports.preview.handler(({ context, input }) => {
       admin.officeOrPrincipal(viewer(context));
-      const { rows, problems } = readRows(input.csv);
+      const { rows, problems } = readRows(input.csv, input.mapping);
       const proposal = proposeFamilies(rows, db.people, db.importRefs);
-      const plan = importPlanFor(input.csv, db.people, input.decisions ?? {}, known());
+      const plan = importPlanFor(
+        input.csv,
+        db.people,
+        input.decisions ?? {},
+        known(),
+        input.mapping,
+      );
       return { rows, problems, ...proposal, changes: plan.changes, rowsSkipped: plan.rowsSkipped };
     }),
     commit: os.imports.commit.handler(async ({ context, input }) => {
       admin.officeOrPrincipal(viewer(context));
-      const plan = importPlanFor(input.csv, db.people, input.decisions, known());
+      const plan = importPlanFor(input.csv, db.people, input.decisions, known(), input.mapping);
       if (plan.undecided)
         throw new ORPCError("BAD_REQUEST", {
           message: `${plan.undecided} families still need a decision.`,

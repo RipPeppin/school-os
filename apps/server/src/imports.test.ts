@@ -213,6 +213,17 @@ describePostgres("import on PostgreSQL", () => {
     });
   });
 
+  it("reads a file with its own column names through the mapping", async () => {
+    const office = await as(DEMO.office);
+    const file =
+      "First,Last,Grade,Parent first,Parent last,Email,Phone\nNadia,عيسى,6,Reem,عيسى,reem.e@example.org,";
+    const fields = ["First", "Last", "Grade", "Parent first", "Parent last", "Email", "Phone"];
+    const mapping = Object.fromEntries(IMPORT_COLUMNS.map((c, i) => [c, fields[i]!]));
+    expect((await office.imports.preview({ csv: file })).problems[0]?.code).toBe("missingColumns");
+    const preview = await office.imports.preview({ csv: file, mapping });
+    expect(preview.rows).toMatchObject([{ student: { givenName: "Nadia", familyName: "عيسى" } }]);
+  });
+
   it("refuses a file over 20 MB", async () => {
     const office = await as(DEMO.office);
     const huge = IMPORT_COLUMNS.join(",") + "\n" + "x".repeat(20 * 1024 * 1024);
