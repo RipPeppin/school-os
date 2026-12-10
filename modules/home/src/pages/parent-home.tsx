@@ -132,17 +132,21 @@ function ChildOverview({ child }: { child: Person }) {
       <PageSection title={t("home.needsYou")}>
         {loadingAttention ? <ListSkeleton rows={1} /> : <Attention items={attention} />}
       </PageSection>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[3fr_2fr]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex flex-col gap-8">
           <PageSection title={t("home.dueSoon", { name })}>
             {todo.data ? (
-              <TodoList items={todo.data} today={me.today} limit={6} />
+              <TodoList items={todo.data} today={me.today} limit={6} studentId={child.id} />
             ) : (
               <ListSkeleton />
             )}
           </PageSection>
           <PageSection title={t("home.grades")} description={me.school.gradingPeriods.at(-1)?.name}>
-            {grades.data ? <GradeList grades={grades.data} /> : <ListSkeleton rows={5} />}
+            {grades.data ? (
+              <GradeList grades={grades.data} studentId={child.id} />
+            ) : (
+              <ListSkeleton rows={5} />
+            )}
           </PageSection>
         </div>
         <div className="flex flex-col gap-8">

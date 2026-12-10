@@ -2,6 +2,17 @@
 // Pick from here before importing an icon from lucide-react directly, so a shape never means two things.
 import {
   BackpackIcon,
+  BookOpenIcon,
+  CalculatorIcon,
+  FlaskConicalIcon,
+  GaugeIcon,
+  GlobeIcon,
+  LanguagesIcon,
+  MoonStarIcon,
+  NotebookTabsIcon,
+  PencilIcon,
+  SparklesIcon,
+  UserCheckIcon,
   BusIcon,
   CalendarDaysIcon,
   CheckIcon,
@@ -10,12 +21,16 @@ import {
   ClipboardCheckIcon,
   ClockIcon,
   FileTextIcon,
+  FlagIcon,
+  HourglassIcon,
   InfoIcon,
   KanbanIcon,
+  LightbulbIcon,
   ListChecksIcon,
   MegaphoneIcon,
   MessageSquareIcon,
   PencilLineIcon,
+  PlayIcon,
   SirenIcon,
   SunIcon,
   TriangleAlertIcon,
@@ -59,6 +74,33 @@ export const eventKindIcon = {
   meeting: UsersRoundIcon,
   project: KanbanIcon,
   personal: UserIcon,
+} as const satisfies Record<string, LucideIcon>;
+
+/** Project stages. Done is a flag, not a check, because the check means success status. */
+export const projectStageIcon = {
+  idea: LightbulbIcon,
+  doing: PlayIcon,
+  waiting: HourglassIcon,
+  done: FlagIcon,
+} as const satisfies Record<string, LucideIcon>;
+
+/** School subjects (Section.subject). Use `subjectIconFor` so an unknown subject still gets a shape. */
+export const subjectIcon: Record<string, LucideIcon> = {
+  english: BookOpenIcon,
+  math: CalculatorIcon,
+  arabic: LanguagesIcon,
+  islamic: MoonStarIcon,
+  quran: SparklesIcon,
+  science: FlaskConicalIcon,
+  social: GlobeIcon,
+};
+export const subjectIconFor = (subject: string): LucideIcon => subjectIcon[subject] ?? PencilIcon;
+
+/** A class's tools. Attendance is a person with a check: the clipboard check already means a test. */
+export const classToolIcon = {
+  home: GaugeIcon,
+  grades: NotebookTabsIcon,
+  attendance: UserCheckIcon,
 } as const satisfies Record<string, LucideIcon>;
 
 /** Things people send each other. */

@@ -5,11 +5,12 @@ import {
   AdminPermission,
   Alert,
   AlertTemplate,
-  Announcement,
   Attachment,
   Discussion,
   DiscussionReply,
   RichText,
+  AnnouncementCard,
+  Audience,
   AttendanceRecord,
   AttendanceStatus,
   AuditEntry,
@@ -56,6 +57,12 @@ export const TodoItem = z.object({
   result: Result.nullable(),
   /** "overdue" is past due and not turned in. */
   state: z.enum(["overdue", "dueToday", "upcoming", "done"]),
+});
+
+const AnnouncementInput = z.object({
+  title: z.string().trim().min(1).max(120),
+  body: z.string().trim().min(1).max(5000),
+  urgent: z.boolean().default(false),
 });
 
 const MAX_RANGE_DAYS = 100;
@@ -395,7 +402,35 @@ export const contract = {
       })
       .errors({ FORBIDDEN: {} })
       .input(ByStudent.partial())
-      .output(z.array(Announcement)),
+      .output(z.array(AnnouncementCard)),
+    /** How many families a post would reach, shown beside Post before it goes out. */
+    reach: oc
+      .route({
+        method: "POST",
+        path: "/announcements/reach",
+        summary: "How many families an announcement to this audience reaches. Changes nothing",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(z.object({ audience: Audience }))
+      .output(z.object({ families: z.number().int() })),
+    /** A teacher posts to their own class; the principal and office to a grade or the school (canAnnounce). */
+    create: oc
+      .route({ method: "POST", path: "/announcements", summary: "Post an announcement" })
+      .errors({ FORBIDDEN: {} })
+      .input(AnnouncementInput.extend({ audience: Audience }))
+      .output(AnnouncementCard),
+    /** The author changes the text; the audience stays. */
+    update: oc
+      .route({ method: "PATCH", path: "/announcements/{id}", summary: "Edit an announcement" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(AnnouncementInput.extend({ id }))
+      .output(AnnouncementCard),
+    /** The author, or the principal, takes a notice down. */
+    delete: oc
+      .route({ method: "DELETE", path: "/announcements/{id}", summary: "Delete an announcement" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ id }))
+      .output(z.object({ ok: z.boolean() })),
   },
   discussions: {
     list: oc
@@ -789,4 +824,5 @@ export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./projects.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
+export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";

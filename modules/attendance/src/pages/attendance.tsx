@@ -86,6 +86,8 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
                   }}
                   variant="outline"
                   size="sm"
+                  // Four labelled marks don't fit a phone row, so they sit two by two there.
+                  className="grid w-full grid-cols-2 *:justify-start sm:flex sm:w-auto"
                 >
                   {statuses.map((s) => (
                     <ToggleGroupItem key={s} value={s}>

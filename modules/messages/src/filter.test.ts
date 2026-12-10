@@ -27,6 +27,21 @@ const thread = (id: string, over: Partial<ThreadWithPeople> = {}): ThreadWithPeo
 });
 
 describe("filterThreads", () => {
+  it("keeps starred threads at the top, each group in its given order", () => {
+    const list = [
+      thread("a"),
+      thread("b", { starred: true }),
+      thread("c"),
+      thread("d", { starred: true }),
+    ];
+    expect(filterThreads(list, { folder: "inbox", meId: "me" }).map((t) => t.id)).toEqual([
+      "b",
+      "d",
+      "a",
+      "c",
+    ]);
+  });
+
   const threads = [
     thread("a", { unread: true, sectionId: "math", sectionName: "Math 7" }),
     thread("b", { starred: true, archived: true }),

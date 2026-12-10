@@ -13,6 +13,8 @@ export const School = z.object({
   /** OKLCH hue (0–360) of the school's one accent colour (ADR 0006). */
   accentHue: z.number().min(0).max(360),
   timeZone: z.string(),
+  /** The tool the school uses for tuition and payments until billing moves in (version 1.0). */
+  billingTool: z.object({ name: z.string(), url: z.url() }).optional(),
   /** Letter grades, highest first: a percent at or above `min` gets `label`. */
   scoreScale: z.array(z.object({ label: z.string(), min: z.number() })),
   gradingPeriods: z.array(
@@ -156,7 +158,17 @@ export const Announcement = SchoolScoped.extend({
   title: z.string(),
   body: z.string(),
   publishedAt: IsoDateTime,
+  /** Set when the author changed it after posting, so readers know the text moved. */
+  editedAt: IsoDateTime.optional(),
   urgent: z.boolean(),
+});
+
+/** An announcement as readers see it: who sent it, and which class for a class notice. */
+export const AnnouncementCard = Announcement.extend({
+  author: Person.pick({ givenName: true, familyName: true, arabicName: true }),
+  /** A school or grade notice from the principal or office shows this role instead of a name. */
+  postedAs: z.enum(["principal", "office"]).optional(),
+  courseName: z.string().optional(),
 });
 
 export const CalendarEvent = SchoolScoped.extend({
@@ -283,6 +295,7 @@ export type Message = z.infer<typeof Message>;
 export type Thread = z.infer<typeof Thread>;
 export type Audience = z.infer<typeof Audience>;
 export type Announcement = z.infer<typeof Announcement>;
+export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 
 export const AlertTemplate = z.enum([

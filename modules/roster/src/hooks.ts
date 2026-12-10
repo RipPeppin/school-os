@@ -1,11 +1,33 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useApi } from "@school-os/contract/react";
+
+/** The viewer, with the school's today. */
+export function useMe() {
+  const api = useApi();
+  return useSuspenseQuery(api.core.me.queryOptions()).data;
+}
 
 /** Classes the viewer may see: a teacher's own, or every class for the principal and office. */
 export function useSections() {
   const api = useApi();
   return useQuery(api.core.sections.queryOptions({ input: {} }));
+}
+
+/** Today's attendance for each class, in the order given, so a list can show what's still to take. */
+export function useSectionsAttendance(sectionIds: string[]) {
+  const api = useApi();
+  return useQueries({
+    queries: sectionIds.map((sectionId) =>
+      api.attendance.sectionToday.queryOptions({ input: { sectionId } }),
+    ),
+  });
+}
+
+/** The grade spread, who is falling behind and the most-missed work, for a class preview. */
+export function useClassGlance(sectionId: string) {
+  const api = useApi();
+  return useQuery(api.gradebook.glance.queryOptions({ input: { sectionId } }));
 }
 
 export function useRoster(sectionId: string) {

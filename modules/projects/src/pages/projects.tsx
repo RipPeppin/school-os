@@ -17,8 +17,8 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { eventKindIcon } from "@school-os/ui/lib/icons";
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { eventKindIcon, projectStageIcon } from "@school-os/ui/lib/icons";
+import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isStale, type Person, type Project, type ProjectStage } from "@school-os/contract";
@@ -54,7 +54,7 @@ const needsDetail = (p: Project, to: ProjectStage) =>
 /**
  * Staff projects (#31): what stage each is in, who owns it, the next step and who it waits on.
  * A board (a column per stage, cards dragged by handle or keyboard) or a list sorted by due date;
- * the list is the default on a phone. Every card also has a "Move to…" menu.
+ * the list is the default on a phone. Every card also has a "…" menu to move it.
  */
 export function ProjectsPage() {
   const { t } = useTranslation();
@@ -342,22 +342,25 @@ function Board({
       onDragCancel={() => setDrag(null)}
       onDragEnd={({ active }) => onDragEnd(active.id)}
     >
-      {/* `relative` keeps the screen reader text inside the board. */}
-      <div className="relative grid grid-cols-1 gap-6 lg:grid-cols-4">
-        {STAGES.map((stage) => (
-          <Lane key={stage} stage={stage} projects={lanes[stage]} empty={empty}>
-            {(p) =>
-              card(p, {
-                handle: canEdit(p) && (
-                  <SortableItemHandle
-                    aria-label={t("projects.dragLabel", { title: p.title })}
-                    className="-ms-1 size-7 pointer-coarse:hidden"
-                  />
-                ),
-              })
-            }
-          </Lane>
-        ))}
+      {/* `relative` keeps the screen reader text inside the board. Columns follow the board's
+          own width (a container query), so an open sidebar can't squeeze four into too little room. */}
+      <div className="@container relative">
+        <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @5xl:grid-cols-4">
+          {STAGES.map((stage) => (
+            <Lane key={stage} stage={stage} projects={lanes[stage]} empty={empty}>
+              {(p) =>
+                card(p, {
+                  handle: canEdit(p) && (
+                    <SortableItemHandle
+                      aria-label={t("projects.dragLabel", { title: p.title })}
+                      className="-ms-1 size-7 pointer-coarse:hidden"
+                    />
+                  ),
+                })
+              }
+            </Lane>
+          ))}
+        </div>
       </div>
       {move.isError && <ErrorText className="mt-3">{t("projects.notSaved")}</ErrorText>}
     </DndContext>
@@ -378,9 +381,18 @@ function Lane({
   const { t } = useTranslation();
   // Lets cards drop into an empty stage. Off once it has cards, or the keyboard's up and down keys find the lane, not the next card.
   const { setNodeRef } = useDroppable({ id: stage, disabled: projects.length > 0 });
+  const Icon = projectStageIcon[stage];
   return (
-    <section aria-labelledby={`stage-${stage}`} className="flex flex-col gap-3">
-      <h2 id={`stage-${stage}`} className="flex items-center gap-2 font-heading font-semibold">
+    // Stages are categories, so the lane is neutral grey, not a hue (docs/design-system.md).
+    <section
+      aria-labelledby={`stage-${stage}`}
+      className="flex flex-col gap-3 rounded-2xl bg-muted p-2"
+    >
+      <h2
+        id={`stage-${stage}`}
+        className="flex items-start gap-2 px-1 pt-1 font-heading font-semibold"
+      >
+        <Icon aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
         {t(`projects.stage.${stage}`)}
         <span className="text-sm font-normal text-muted-foreground tabular-nums">
           {projects.length}
@@ -433,70 +445,28 @@ function ProjectCard({
   const overdue = p.stage !== "done" && !!p.dueOn && p.dueOn < today;
 
   return (
-    <article className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-card-foreground">
+    <article className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-card-foreground shadow-xs">
       <div className="flex items-start gap-1">
         {handle}
         <button
           type="button"
           onClick={onOpen}
           dir="auto"
-          className="min-w-0 flex-1 py-0.5 text-start font-medium hover:underline focus-visible:underline"
+          className="min-w-0 flex-1 py-0.5 text-start font-medium wrap-break-word hover:underline focus-visible:underline"
         >
           {p.title}
         </button>
-      </div>
-      <LabelChips labels={p.labels} />
-      {/* Both languages end these lines with the person's words, so they go after the text in a <bdi>. */}
-      {p.stage === "waiting" && p.waitingOn ? (
-        <p className="text-sm">
-          {t("projects.waitingOn", { who: "" })}
-          <bdi>{p.waitingOn}</bdi>
-        </p>
-      ) : (
-        p.stage === "doing" &&
-        p.nextStep && (
-          <p className="text-sm">
-            {t("projects.next", { step: "" })}
-            <bdi>{p.nextStep}</bdi>
-          </p>
-        )
-      )}
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        {owner && (
-          <span className="flex min-w-0 items-center gap-1.5">
-            <Avatar className="size-6" aria-hidden="true">
-              <AvatarFallback className="text-[0.625rem]">
-                {owner.givenName[0]}
-                {owner.familyName[0]}
-              </AvatarFallback>
-            </Avatar>
-            <span className="truncate">{personName(owner, i18n.language)}</span>
-          </span>
-        )}
-        {p.dueOn && (
-          <Badge
-            variant={overdue ? "destructive" : "outline"}
-            title={shortDate(p.dueOn, i18n.language)}
-          >
-            {/* Overdue already leads with the status icon. */}
-            {!overdue && <eventKindIcon.due aria-hidden="true" />}
-            {overdue
-              ? t("projects.overdue", { date: shortDate(p.dueOn, i18n.language) })
-              : t("projects.dueOn", { date: relativeDay(p.dueOn, today, i18n.language) })}
-          </Badge>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {showStage && <Badge variant="outline">{t(`projects.stage.${p.stage}`)}</Badge>}
-        {isStale(p, today) && <Badge variant="warning">{t("projects.stale")}</Badge>}
         {editable && (
           <DropdownMenu>
             <DropdownMenuTrigger
-              className={buttonVariants({ variant: "outline", size: "sm", className: "ms-auto" })}
+              className={buttonVariants({
+                variant: "ghost",
+                size: "icon-sm",
+                className: "-me-1 text-muted-foreground",
+              })}
               aria-label={t("projects.moveLabel", { title: p.title })}
             >
-              {t("projects.moveTo")}
-              <ChevronDownIcon data-icon="inline-end" />
+              <EllipsisIcon aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuGroup>
@@ -510,6 +480,57 @@ function ProjectCard({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+      </div>
+      {/* Both languages end these lines with the person's words, so they go after the text in a <bdi>. */}
+      {p.stage === "waiting" && p.waitingOn ? (
+        <p className="text-sm wrap-break-word">
+          {t("projects.waitingOn", { who: "" })}
+          <bdi>{p.waitingOn}</bdi>
+        </p>
+      ) : (
+        p.stage === "doing" &&
+        p.nextStep && (
+          <p className="text-sm wrap-break-word">
+            {t("projects.next", { step: "" })}
+            <bdi>{p.nextStep}</bdi>
+          </p>
+        )
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        {owner && (
+          <span className="flex items-center" title={personName(owner, i18n.language)}>
+            <Avatar className="size-6" aria-hidden="true">
+              <AvatarFallback className="text-[0.625rem]">
+                {owner.givenName[0]}
+                {owner.familyName[0]}
+              </AvatarFallback>
+            </Avatar>
+            <span className="sr-only">{personName(owner, i18n.language)}</span>
+          </span>
+        )}
+        {p.dueOn &&
+          // Only overdue is loud; an ordinary due date is quiet text.
+          (overdue ? (
+            <Badge
+              variant="destructive"
+              className="h-auto max-w-full whitespace-normal"
+              title={shortDate(p.dueOn, i18n.language)}
+            >
+              {t("projects.overdue", { date: shortDate(p.dueOn, i18n.language) })}
+            </Badge>
+          ) : (
+            <span className="flex items-center gap-1" title={shortDate(p.dueOn, i18n.language)}>
+              <eventKindIcon.due aria-hidden="true" className="size-3.5" />
+              {t("projects.dueOn", { date: relativeDay(p.dueOn, today, i18n.language) })}
+            </span>
+          ))}
+        {isStale(p, today) && (
+          <Badge variant="warning" className="h-auto max-w-full whitespace-normal">
+            {t("projects.stale")}
+          </Badge>
+        )}
+        {showStage && <Badge variant="outline">{t(`projects.stage.${p.stage}`)}</Badge>}
+        <LabelChips labels={p.labels} />
       </div>
       {move.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
     </article>

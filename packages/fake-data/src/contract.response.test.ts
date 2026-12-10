@@ -21,6 +21,15 @@ const csv = [
   "student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone",
   "Omar,Test,7,Rania,Test,rania@example.com,",
 ].join("\n");
+const rich = (text: string) => ({
+  type: "doc" as const,
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+const discussion = {
+  title: "Slope in sports",
+  prompt: rich("Where do you see slope?"),
+  minWords: 0,
+};
 const hook = { url: "https://hooks.example.org/school", events: ["alert.sent" as const] };
 
 // Each case calls one procedure as someone allowed to. A case that needs a record first
@@ -64,6 +73,46 @@ const cases: Cases = {
   },
   announcements: {
     list: (as) => as(DEMO.parent).announcements.list({}),
+    reach: (as) =>
+      as(DEMO.teacher).announcements.reach({ audience: { scope: "section", sectionId: mine.id } }),
+    create: (as) =>
+      as(DEMO.teacher).announcements.create({
+        title: "Field trip",
+        body: "Bring a packed lunch.",
+        audience: { scope: "section", sectionId: mine.id },
+      }),
+    update: async (as) => {
+      const c = as(DEMO.teacher);
+      const a = await c.announcements.create({
+        title: "Field trip",
+        body: "Bring a packed lunch.",
+        audience: { scope: "section", sectionId: mine.id },
+      });
+      return c.announcements.update({ id: a.id, title: "Field trip moved", body: "Now Friday." });
+    },
+    delete: async (as) => {
+      const c = as(DEMO.teacher);
+      const a = await c.announcements.create({
+        title: "Field trip",
+        body: "Bring a packed lunch.",
+        audience: { scope: "section", sectionId: mine.id },
+      });
+      return c.announcements.delete({ id: a.id });
+    },
+  },
+  discussions: {
+    list: (as) => as(DEMO.teacher).discussions.list({ sectionId: mine.id }),
+    get: async (as) => {
+      const c = as(DEMO.teacher);
+      const d = await c.discussions.create({ ...discussion, sectionId: mine.id });
+      return c.discussions.get({ id: d.id });
+    },
+    create: (as) => as(DEMO.teacher).discussions.create({ ...discussion, sectionId: mine.id }),
+    reply: async (as) => {
+      const c = as(DEMO.teacher);
+      const d = await c.discussions.create({ ...discussion, sectionId: mine.id });
+      return c.discussions.reply({ id: d.id, body: rich("Good start."), attachments: [] });
+    },
   },
   projects: {
     list: (as) => as(DEMO.teacher).projects.list(),

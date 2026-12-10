@@ -21,13 +21,13 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@school-os/ui/components/sheet";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@school-os/ui/components/dialog";
 import { Textarea } from "@school-os/ui/components/textarea";
 import {
   useCommentProject,
@@ -149,8 +149,8 @@ export function ProjectSheet({
     onClose();
   };
   return (
-    <Sheet open={!!p} onOpenChange={(o) => !o && close()}>
-      <SheetContent className="overflow-y-auto">
+    <Dialog open={!!p} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-xl overflow-y-auto">
         {p &&
           (editing ? (
             <EditForm key={p.id} project={p} staff={staff} onDone={() => setEditing(false)} />
@@ -167,14 +167,14 @@ export function ProjectSheet({
             />
           ))}
         {p && !editing && editable && (
-          <SheetFooter>
+          <DialogFooter className="sticky bottom-0 mx-0 mb-0">
             <Button variant="outline" onClick={() => setEditing(true)}>
               {t("projects.edit")}
             </Button>
-          </SheetFooter>
+          </DialogFooter>
         )}
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -204,12 +204,12 @@ function Details({
 
   return (
     <>
-      <SheetHeader>
-        <SheetTitle dir="auto">{p.title}</SheetTitle>
-        <SheetDescription>
+      <DialogHeader className="gap-0.5 p-4 pe-12">
+        <DialogTitle dir="auto">{p.title}</DialogTitle>
+        <DialogDescription>
           {t(`projects.stage.${p.stage}`)} · {t("projects.owner", { name: name(p.ownerId) })}
-        </SheetDescription>
-      </SheetHeader>
+        </DialogDescription>
+      </DialogHeader>
       <div className="flex flex-col gap-5 px-4 pb-6 text-sm">
         {asking && (
           <form
@@ -403,11 +403,11 @@ function EditForm({
         update.mutate({ id: p.id, ...form, dueOn: form.dueOn || null }, { onSuccess: onDone });
       }}
     >
-      <SheetHeader>
-        <SheetTitle>{t("projects.edit")}</SheetTitle>
-        <SheetDescription dir="auto">{p.title}</SheetDescription>
-      </SheetHeader>
-      <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-4">
+      <DialogHeader className="gap-0.5 p-4 pe-12">
+        <DialogTitle>{t("projects.edit")}</DialogTitle>
+        <DialogDescription dir="auto">{p.title}</DialogDescription>
+      </DialogHeader>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
         <PrivacyNote />
         <Field>
           <FieldLabel htmlFor="ep-title">{t("projects.titleLabel")}</FieldLabel>
@@ -470,14 +470,14 @@ function EditForm({
         />
         {update.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
       </div>
-      <SheetFooter>
+      <DialogFooter className="mx-0 mb-0">
         <Button type="button" variant="outline" onClick={onDone}>
           {t("projects.cancel")}
         </Button>
         <Button type="submit" loading={update.isPending}>
           {t("projects.save")}
         </Button>
-      </SheetFooter>
+      </DialogFooter>
     </form>
   );
 }
@@ -503,10 +503,10 @@ export function NewProjectSheet({
       setForm((f) => ({ ...f, [key]: e.target.value }));
 
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-xl">
         <form
-          className="flex h-full flex-col"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => {
             e.preventDefault();
             // shortcut: the creator owns the project; another owner is chosen with Edit details.
@@ -523,11 +523,11 @@ export function NewProjectSheet({
             );
           }}
         >
-          <SheetHeader>
-            <SheetTitle>{t("projects.new")}</SheetTitle>
-            <SheetDescription>{t("projects.noStudents")}</SheetDescription>
-          </SheetHeader>
-          <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4">
+          <DialogHeader className="gap-0.5 p-4 pe-12">
+            <DialogTitle>{t("projects.new")}</DialogTitle>
+            <DialogDescription>{t("projects.noStudents")}</DialogDescription>
+          </DialogHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
             <PrivacyNote />
             <Field>
               <FieldLabel htmlFor="np-title">{t("projects.titleLabel")}</FieldLabel>
@@ -572,13 +572,13 @@ export function NewProjectSheet({
             <LabelPicker value={labels} onChange={setLabels} />
             {create.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
           </div>
-          <SheetFooter>
+          <DialogFooter className="mx-0 mb-0">
             <Button type="submit" disabled={create.isPending}>
               {t("projects.add")}
             </Button>
-          </SheetFooter>
+          </DialogFooter>
         </form>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
