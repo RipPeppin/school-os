@@ -13,7 +13,8 @@ import { shortDate } from "@school-os/ui/lib/format";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
 import { QuizWork } from "@school-os/module-quizzes";
-import { useAssignment, useFiles, useMe, useSubmitWork } from "../hooks.ts";
+import { RubricView } from "@school-os/module-rubrics";
+import { useAssignment, useFiles, useMe, useScreenAvailable, useSubmitWork } from "../hooks.ts";
 
 /**
  * One assignment for a student (or their parent, read-only): the instructions, their work, and the
@@ -30,6 +31,7 @@ export function WorkPage({
   const me = useMe();
   const query = useAssignment(assignmentId, studentId);
   const files = useFiles();
+  const rubricsOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/rubric");
   if (query.isError)
     return (
       <Page width="narrow">
@@ -74,6 +76,9 @@ export function WorkPage({
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t("work.awaiting")}</p>
+        )}
+        {rubricsOn && assignment.submission !== "quiz" && (
+          <RubricView assignmentId={assignmentId} studentId={studentId} />
         )}
       </PageSection>
 

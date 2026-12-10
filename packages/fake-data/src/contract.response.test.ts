@@ -16,6 +16,7 @@ type Cases = { [G in keyof Contract]: { [P in keyof Contract[G]]: (as: As) => Pr
 
 const data = generateDataset();
 const quiz = data.quizzes[0]!;
+const rubric = data.rubrics[0]!;
 const mine = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
 const item = data.lineItems.find((li) => li.sectionId === mine.id)!;
 const csv = [
@@ -188,6 +189,16 @@ const cases: Cases = {
           { kind: "trueFalse", value: true },
           { kind: "number", value: 5 },
         ],
+      }),
+  },
+  rubrics: {
+    get: (as) => as("student-demo-10").rubrics.get({ assignmentId: rubric.assignmentId }),
+    save: (as) => as(DEMO.teacher).rubrics.save(rubric),
+    assess: (as) =>
+      as(DEMO.teacher).rubrics.assess({
+        assignmentId: rubric.assignmentId,
+        studentId: data.people.find((p) => p.id === "student-demo-10")!.id,
+        picks: [0, 1, null],
       }),
   },
   units: {

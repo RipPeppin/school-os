@@ -10,6 +10,7 @@ import { manifest as roster } from "@school-os/module-roster";
 import { manifest as discussions } from "@school-os/module-discussions";
 import { manifest as units } from "@school-os/module-units";
 import { manifest as quizzes } from "@school-os/module-quizzes";
+import { manifest as rubrics } from "@school-os/module-rubrics";
 import { manifest as core } from "./core/manifest.ts";
 
 /**
@@ -21,6 +22,7 @@ const NOT_ON_SERVER = new Set([
   "discussions",
   "units",
   "quizzes",
+  "rubrics",
   "projects",
   "/webhooks",
   "/alerts",
@@ -35,6 +37,7 @@ const all: ModuleManifest[] = [
   gradebook,
   units,
   quizzes,
+  rubrics,
   attendance,
   messages,
   calendar,

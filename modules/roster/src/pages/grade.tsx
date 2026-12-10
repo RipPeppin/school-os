@@ -5,6 +5,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ListChecksIcon,
+  TableIcon,
   PencilIcon,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -27,6 +28,7 @@ import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
+import { RubricGrading } from "@school-os/module-rubrics";
 
 import {
   useAssignments,
@@ -58,6 +60,7 @@ export function GradePage({
   const list = useAssignments(sectionId);
   const setPosted = useSetPosted();
   const quizzesOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/questions");
+  const rubricsOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/rubric");
   const [index, setIndex] = useState(0);
   const [editing, setEditing] = useState(false);
 
@@ -110,6 +113,16 @@ export function GradePage({
             >
               <ListChecksIcon data-icon="inline-start" />
               {t("quizzes.questions")}
+            </Link>
+          )}
+          {assignment.submission !== "quiz" && rubricsOn && (
+            <Link
+              to="/classes/$sectionId/assignments/$assignmentId/rubric"
+              params={{ sectionId, assignmentId }}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <TableIcon data-icon="inline-start" />
+              {t("rubrics.title")}
             </Link>
           )}
           {list.data && (
@@ -174,6 +187,7 @@ export function GradePage({
               assignmentId={assignmentId}
               pointsPossible={item.pointsPossible}
               mode={assignment.submission}
+              rubricsOn={rubricsOn}
               position={`${index + 1} / ${entries.length}`}
               onPrevious={index > 0 ? () => move(-1) : undefined}
               onNext={index < entries.length - 1 ? () => move(1) : undefined}
@@ -202,6 +216,7 @@ function GradeForm({
   assignmentId,
   pointsPossible,
   mode,
+  rubricsOn,
   position,
   onPrevious,
   onNext,
@@ -210,6 +225,7 @@ function GradeForm({
   assignmentId: string;
   pointsPossible: number;
   mode: SubmissionMode;
+  rubricsOn: boolean;
   position: string;
   onPrevious: (() => void) | undefined;
   onNext: (() => void) | undefined;
@@ -308,6 +324,14 @@ function GradeForm({
           </p>
         )}
       </div>
+
+      {rubricsOn && mode !== "quiz" && (
+        <RubricGrading
+          assignmentId={assignmentId}
+          studentId={student.id}
+          onScore={(points) => setScore(String(points))}
+        />
+      )}
 
       <FieldGroup>
         <div className="grid gap-4 sm:grid-cols-2">

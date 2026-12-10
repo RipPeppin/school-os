@@ -16,6 +16,7 @@ import { ProjectsPage } from "@school-os/module-projects";
 import { DiscussionsPage } from "@school-os/module-discussions";
 import { ClassUnitsPage, FamilyUnitsPage } from "@school-os/module-units";
 import { QuizBuilderPage } from "@school-os/module-quizzes";
+import { RubricBuilderPage } from "@school-os/module-rubrics";
 import { AttendancePage } from "@school-os/module-attendance";
 import { GlancePage, GradebookPage, GradesPage } from "@school-os/module-gradebook";
 import {
@@ -214,6 +215,15 @@ const quizQuestionsRoute = createRoute({
   },
 });
 
+const rubricRoute = createRoute({
+  getParentRoute: () => classRoute,
+  path: "/assignments/$assignmentId/rubric",
+  component: function RubricBuilder() {
+    const { sectionId, assignmentId } = rubricRoute.useParams();
+    return <RubricBuilderPage sectionId={sectionId} assignmentId={assignmentId} />;
+  },
+});
+
 // ?open= shows one discussion, so a link can point straight at it.
 const discussionsRoute = createRoute({
   getParentRoute: () => classRoute,
@@ -248,6 +258,7 @@ export const router = createRouter({
       classTab("/assignments", AssignmentsPage),
       gradeRoute,
       quizQuestionsRoute,
+      rubricRoute,
       discussionsRoute,
       classTab("/grades", GradebookPage),
       classTab("/attendance", AttendancePage),
