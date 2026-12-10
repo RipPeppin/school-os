@@ -46,6 +46,7 @@ import {
   Submission,
   SubmissionDraft,
 } from "./assignments.ts";
+import { ShownUnit, Unit, UnitDraft } from "./units.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
 const id = z.string().min(1);
@@ -692,6 +693,41 @@ export const contract = {
       )
       .output(DiscussionReply),
   },
+  units: {
+    list: oc
+      .route({
+        method: "GET",
+        path: "/sections/{sectionId}/units",
+        summary:
+          "A class's units in order. Its staff see hidden units too; its students and their parents see the rest",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ sectionId: SectionId }))
+      .output(z.array(ShownUnit)),
+    save: oc
+      .route({
+        method: "POST",
+        path: "/sections/{sectionId}/units",
+        summary: "Create or edit a unit in a class the teacher teaches. A new unit goes last",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(UnitDraft)
+      .output(Unit),
+    move: oc
+      .route({
+        method: "POST",
+        path: "/units/{id}/move",
+        summary: "Move a unit up or down one place",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ id, direction: z.enum(["up", "down"]) }))
+      .output(z.object({ ok: z.boolean() })),
+    delete: oc
+      .route({ method: "DELETE", path: "/units/{id}", summary: "Delete a unit" })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ id }))
+      .output(z.object({ ok: z.boolean() })),
+  },
   projects: {
     list: oc
       .route({
@@ -1075,6 +1111,7 @@ export * from "./oneroster.ts";
 export * from "./permissions.ts";
 export * from "./projects.ts";
 export * from "./assignments.ts";
+export * from "./units.ts";
 export { counts, letterFor, periodOn, weightedPercent } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export { schoolLanguage } from "./languages.ts";

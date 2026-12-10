@@ -14,6 +14,7 @@ import { AlertTemplate, SectionId } from "@school-os/contract";
 import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
 import { DiscussionsPage } from "@school-os/module-discussions";
+import { ClassUnitsPage, FamilyUnitsPage } from "@school-os/module-units";
 import { AttendancePage } from "@school-os/module-attendance";
 import { GlancePage, GradebookPage, GradesPage } from "@school-os/module-gradebook";
 import {
@@ -79,6 +80,17 @@ const gradesRoute = createRoute({
   component: function Grades() {
     const search = gradesRoute.useSearch();
     return <GradesPage studentId={search.student} classId={search.class} />;
+  },
+});
+
+const unitsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/units",
+  // ?student= picks a parent's child, ?class= the class shown, like Grades.
+  validateSearch: z.object({ student: id, class: id }),
+  component: function Units() {
+    const search = unitsRoute.useSearch();
+    return <FamilyUnitsPage studentId={search.student} classId={search.class} />;
   },
 });
 
@@ -212,6 +224,7 @@ export const router = createRouter({
     inboxRoute,
     projectsRoute,
     gradesRoute,
+    unitsRoute,
     importRoute,
     exportsRoute,
     permissionsRoute,
@@ -221,6 +234,7 @@ export const router = createRouter({
     classRoute.addChildren([
       classTab("/", GlancePage),
       classTab("/announcements", AnnouncementsPage),
+      classTab("/units", ClassUnitsPage),
       classTab("/assignments", AssignmentsPage),
       gradeRoute,
       discussionsRoute,

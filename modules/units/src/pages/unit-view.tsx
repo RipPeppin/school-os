@@ -1,0 +1,131 @@
+import { Link } from "@tanstack/react-router";
+import type { SectionId, ShownUnit, ShownUnitItem } from "@school-os/contract";
+import { ClipboardListIcon, FileTextIcon, MessagesSquareIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Badge } from "@school-os/ui/components/badge";
+import { RichTextView } from "@school-os/ui/components/rich-text-editor";
+import { AttachmentList } from "@school-os/ui/components/work-attachments";
+import { shortDate } from "@school-os/ui/lib/format";
+
+import { useFiles } from "../hooks.ts";
+
+const row = "flex items-center gap-2 rounded-lg border bg-card px-3 py-2";
+const link =
+  "text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring";
+
+/**
+ * Who is reading: the class's staff (links go to grading and the discussion tab), or a family
+ * (assignments open the student's own work; `studentId` is the parent's child).
+ */
+export type Reader = { kind: "staff" } | { kind: "family"; studentId: string | undefined };
+
+/** One unit's title and items, in order, read-only. */
+export function UnitView({
+  unit,
+  reader,
+  actions,
+}: {
+  unit: ShownUnit;
+  reader: Reader;
+  actions?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const headingId = `unit-${unit.id}`;
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id={headingId} dir="auto" className="flex-1 font-heading text-lg font-semibold">
+          {unit.title}
+        </h3>
+        {unit.hidden && <Badge variant="outline">{t("units.hiddenBadge")}</Badge>}
+        {actions}
+      </div>
+      {unit.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("units.emptyUnit")}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {unit.items.map((item, i) => (
+            <li key={i}>
+              <Item item={item} sectionId={unit.sectionId} reader={reader} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Item({
+  item,
+  sectionId,
+  reader,
+}: {
+  item: ShownUnitItem;
+  sectionId: SectionId;
+  reader: Reader;
+}) {
+  const { t } = useTranslation();
+  const files = useFiles();
+  if (item.kind === "page")
+    return (
+      <details className="group rounded-lg border bg-card px-3 py-2">
+        <summary className="flex cursor-pointer items-center gap-2 font-medium">
+          <FileTextIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span dir="auto">{item.title}</span>
+        </summary>
+        <RichTextView value={item.body} className="mt-2" />
+      </details>
+    );
+  if (item.kind === "attachment")
+    return <AttachmentList items={[item.attachment]} hrefFor={files.url} />;
+  if (item.kind === "assignment")
+    return (
+      <div className={row}>
+        <ClipboardListIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        {reader.kind === "staff" ? (
+          <Link
+            to="/classes/$sectionId/assignments/$assignmentId"
+            params={{ sectionId, assignmentId: item.assignmentId }}
+            className={link}
+            dir="auto"
+          >
+            {item.title}
+          </Link>
+        ) : (
+          <Link
+            to="/work/$assignmentId"
+            params={{ assignmentId: item.assignmentId }}
+            search={{ student: reader.studentId }}
+            className={link}
+            dir="auto"
+          >
+            {item.title}
+          </Link>
+        )}
+        <span className="ms-auto text-sm text-muted-foreground">
+          {t("units.due", { date: shortDate(item.dueAt) })}
+        </span>
+      </div>
+    );
+  return (
+    <div className={row}>
+      <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      {reader.kind === "staff" ? (
+        <Link
+          to="/classes/$sectionId/discussions"
+          params={{ sectionId }}
+          search={{ open: item.discussionId }}
+          className={link}
+          dir="auto"
+        >
+          {item.title}
+        </Link>
+      ) : (
+        // shortcut: students have no discussion screen yet (issue 196), so the title is plain text.
+        <span dir="auto">{item.title}</span>
+      )}
+      <span className="ms-auto text-sm text-muted-foreground">{t("units.discussion")}</span>
+    </div>
+  );
+}

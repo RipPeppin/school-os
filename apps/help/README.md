@@ -15,6 +15,7 @@ Run it with `pnpm --filter @school-os/help dev` (port 4321, on all interfaces). 
 | [Getting started](src/content/docs/getting-started.md) | Everyone |
 | [How do I see my child's grades?](src/content/docs/see-grades.md) | Parents, students |
 | [How do I tell the school why my child is absent?](src/content/docs/explain-absence.md) | Parents |
+| [How do I use units?](src/content/docs/units.md) | Everyone |
 | [How do I take attendance?](src/content/docs/take-attendance.md) | Teachers |
 | [How do I enter grades?](src/content/docs/enter-grades.md) | Teachers |
 | [How do I read and answer messages?](src/content/docs/messages.md) | Parents, staff |

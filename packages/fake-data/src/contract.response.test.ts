@@ -25,6 +25,11 @@ const rich = (text: string) => ({
   type: "doc" as const,
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
 });
+const unit = {
+  title: "Week 1",
+  hidden: false,
+  items: [{ kind: "page" as const, title: "Notes", body: rich("Read p. 4.") }],
+};
 const discussion = {
   title: "Slope in sports",
   prompt: rich("Where do you see slope?"),
@@ -167,6 +172,20 @@ const cases: Cases = {
       const c = as(DEMO.teacher);
       const d = await c.discussions.create({ ...discussion, sectionId: mine.id });
       return c.discussions.reply({ id: d.id, body: rich("Good start."), attachments: [] });
+    },
+  },
+  units: {
+    list: (as) => as(DEMO.teacher).units.list({ sectionId: mine.id }),
+    save: (as) => as(DEMO.teacher).units.save({ ...unit, sectionId: mine.id }),
+    move: async (as) => {
+      const c = as(DEMO.teacher);
+      const u = await c.units.save({ ...unit, sectionId: mine.id });
+      return c.units.move({ id: u.id, direction: "up" });
+    },
+    delete: async (as) => {
+      const c = as(DEMO.teacher);
+      const u = await c.units.save({ ...unit, sectionId: mine.id });
+      return c.units.delete({ id: u.id });
     },
   },
   projects: {

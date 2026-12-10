@@ -23,6 +23,7 @@
     "@school-os/module-messages": "workspace:*",
     "@school-os/module-projects": "workspace:*",
     "@school-os/module-roster": "workspace:*",
+    "@school-os/module-units": "workspace:*",
     "@school-os/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",

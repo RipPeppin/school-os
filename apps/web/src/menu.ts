@@ -8,6 +8,7 @@ import { manifest as messages } from "@school-os/module-messages";
 import { manifest as projects } from "@school-os/module-projects";
 import { manifest as roster } from "@school-os/module-roster";
 import { manifest as discussions } from "@school-os/module-discussions";
+import { manifest as units } from "@school-os/module-units";
 import { manifest as core } from "./core/manifest.ts";
 
 /**
@@ -15,7 +16,7 @@ import { manifest as core } from "./core/manifest.ts";
  * production build with VITE_API=server) doesn't see them; development and the fake-data demo
  * still do. Remove one once its server procedures land.
  */
-const NOT_ON_SERVER = new Set(["discussions", "projects", "/webhooks", "/alerts"]);
+const NOT_ON_SERVER = new Set(["discussions", "units", "projects", "/webhooks", "/alerts"]);
 const live = import.meta.env.PROD && import.meta.env.VITE_API === "server";
 
 const all: ModuleManifest[] = [
@@ -24,6 +25,7 @@ const all: ModuleManifest[] = [
   roster,
   discussions,
   gradebook,
+  units,
   attendance,
   messages,
   calendar,
