@@ -12,6 +12,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
+  const emails: { to: string; subject: string; text: string }[] = [];
   const run = `${process.pid}_${Date.now().toString(36)}`;
   const dbUrl = (name: string) => {
     const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
@@ -33,14 +34,14 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     const appModule = await import("./app.ts");
     app = appModule.app;
     const { createNotifications } = await import("./notifications.ts");
-    appModule.setNotifications(
-      createNotifications({
-        schoolFor: index.schoolById,
-        enqueue: async () => {},
-        email: async () => {},
-        signInLink: async () => "",
-      }),
-    );
+    // Deliver straight away, as the job queue would, so email copies can be checked.
+    const notifications = createNotifications({
+      schoolFor: index.schoolById,
+      enqueue: async (job) => notifications.deliver(job),
+      email: async (mail) => void emails.push(mail),
+      signInLink: async () => "",
+    });
+    appModule.setNotifications(notifications);
     const { seed } = await import("./db/seed.ts");
     data = await seed({ hostname: HOST, databaseUrl: dbUrl("school") });
   }, 120_000);
@@ -162,6 +163,10 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     const parent = as(guardian.guardianId);
     expect((await parent.announcements.list({})).map((a) => a.id)).toContain(card.id);
     expect((await parent.core.inbox()).map((n) => n.title)).toContain("Field trip Friday");
+    const email = data.people.find((x) => x.id === guardian.guardianId)?.email;
+    expect(emails.some((m) => m.to === email && m.subject.includes("Field trip Friday"))).toBe(
+      true,
+    );
     expect(await code(as(DEMO.parent).announcements.delete({ id: card.id }))).toBe("FORBIDDEN");
     expect(await teacher.announcements.delete({ id: card.id })).toEqual({ ok: true });
     expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
@@ -239,6 +244,24 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     expect((await fetchFeed(fresh.url)).status).toBe(200);
     expect((await fetchFeed(`http://${HOST}/calendar/feed/nope.ics`)).status).toBe(404);
 
+    // The public feed is off until an admin turns it on.
+    expect((await fetchFeed(`http://${HOST}/calendar/public.ics`)).status).toBe(404);
+    const principal = as(DEMO.principal);
+    expect(await principal.calendar.feedSettings()).toEqual({
+      enabled: true,
+      offForRoles: [],
+      publicFeed: false,
+    });
+    expect(
+      await code(
+        as(DEMO.office).calendar.setFeedSettings({
+          enabled: true,
+          offForRoles: [],
+          publicFeed: true,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    await principal.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true });
     const pub = await (await fetchFeed(`http://${HOST}/calendar/public.ics`)).text();
     expect(pub).toMatch(/^BEGIN:VCALENDAR/);
     for (const p of data.people.filter((x) => x.roles.includes("student")))
@@ -250,5 +273,82 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     expect(
       await code(as(DEMO.teacher).calendar.feed({ scope: "section", sectionId: other.id })),
     ).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).calendar.feedLink({ sectionId: other.id }))).toBe(
+      "FORBIDDEN",
+    );
+  });
+
+  it("gives each class feed its own secret link, with its own reset", async () => {
+    const teacher = as(DEMO.teacher);
+    const section = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+    const mine = await teacher.calendar.feedLink();
+    const cls = await teacher.calendar.feedLink({ sectionId: section.id });
+    expect(cls.url).not.toBe(mine.url);
+    const ics = await (await fetchFeed(cls.url)).text();
+    expect(ics).toContain(`NAME:${section.courseName}`);
+    const fresh = await teacher.calendar.resetFeed({ sectionId: section.id });
+    expect((await fetchFeed(cls.url)).status).toBe(404);
+    expect((await fetchFeed(fresh.url)).status).toBe(200);
+    expect((await teacher.calendar.feedLink()).url).toBe(mine.url);
+  });
+
+  it("lets the principal turn feeds off school-wide or by role", async () => {
+    const principal = as(DEMO.principal);
+    const studentLink = await as(DEMO.studentHigh).calendar.feedLink();
+    const parentLink = await as(DEMO.parent).calendar.feedLink();
+    try {
+      await principal.calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: ["student"],
+        publicFeed: false,
+      });
+      expect((await fetchFeed(studentLink.url)).status).toBe(404);
+      expect(await code(as(DEMO.studentHigh).calendar.feedLink())).toBe("FORBIDDEN");
+      expect((await fetchFeed(parentLink.url)).status).toBe(200);
+      await principal.calendar.setFeedSettings({
+        enabled: false,
+        offForRoles: [],
+        publicFeed: true,
+      });
+      expect((await fetchFeed(parentLink.url)).status).toBe(404);
+      expect((await fetchFeed(`http://${HOST}/calendar/public.ics`)).status).toBe(200);
+    } finally {
+      await principal.calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: [],
+        publicFeed: false,
+      });
+    }
+    expect((await fetchFeed(studentLink.url)).status).toBe(200);
+  });
+
+  it("drops a class from the feed once the student has left it", async () => {
+    const db = index.schoolDb(dbUrl("school"));
+    const t = index.schoolSchema;
+    const student = DEMO.studentHigh;
+    const sectionIds = new Set(
+      data.sections.filter((s) => s.studentIds.includes(student)).map((s) => s.id),
+    );
+    const feed = async () => (await as(student).calendar.feed({ scope: "me" })).ics;
+    const first = await feed();
+    const classEvent = data.events.find(
+      (e) =>
+        e.audience.scope === "section" &&
+        sectionIds.has(e.audience.sectionId) &&
+        first.includes(`UID:${e.id}@`),
+    )!;
+    expect(classEvent).toBeDefined();
+    const mine = and(eq(t.sectionMember.personId, student), eq(t.sectionMember.kind, "student"));
+    const before = await db.select().from(t.sectionMember).where(mine);
+    await db.update(t.sectionMember).set({ endsOn: "2000-01-01" }).where(mine);
+    try {
+      expect(await feed()).not.toContain(`UID:${classEvent.id}@`);
+    } finally {
+      for (const m of before)
+        await db
+          .update(t.sectionMember)
+          .set({ endsOn: m.endsOn })
+          .where(and(mine, eq(t.sectionMember.sectionId, m.sectionId)));
+    }
   });
 });

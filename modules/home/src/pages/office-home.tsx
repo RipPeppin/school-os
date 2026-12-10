@@ -1,13 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { DownloadIcon, ExternalLinkIcon, PhoneIcon } from "lucide-react";
-import { useState } from "react";
+import { ExternalLinkIcon, PhoneIcon } from "lucide-react";
 import { cn } from "@school-os/ui/lib/utils";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
-import { Button, buttonVariants } from "@school-os/ui/components/button";
-import { Input } from "@school-os/ui/components/input";
-import { toast } from "@school-os/ui/components/toast";
-import type { AttendanceRecord } from "@school-os/contract";
+import { buttonVariants } from "@school-os/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
@@ -21,19 +17,12 @@ import {
   personName,
 } from "@school-os/ui/lib/format";
 import { canAnnounce } from "@school-os/contract";
+import { ExportRegister, ReasonForm } from "@school-os/module-attendance";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
-import {
-  useAbsencesToday,
-  useAnnouncements,
-  useCorrectAttendance,
-  useEvents,
-  useFetchRegister,
-  useLatestAlert,
-  useMe,
-} from "../hooks.ts";
+import { useAbsencesToday, useAnnouncements, useEvents, useLatestAlert, useMe } from "../hooks.ts";
 
 /**
  * The office starts the day with absences: unexplained ones first, each with the
@@ -93,12 +82,15 @@ export function OfficeHome() {
 
 function Absences() {
   const { t } = useTranslation();
+  const me = useMe();
   const absences = useAbsencesToday();
   const unexplained = absences.data?.filter((a) => !a.record.reason) ?? [];
   return (
     <PageSection
       title={t("home.office.absences")}
-      actions={<ExportRegister />}
+      actions={
+        <ExportRegister from={me.school.gradingPeriods[0]?.startsOn ?? me.today} today={me.today} />
+      }
       description={
         absences.data &&
         t("home.office.absenceSummary", {
@@ -174,90 +166,6 @@ function Absences() {
         </ul>
       )}
     </PageSection>
-  );
-}
-
-/** Records why a student is away; the server keeps the change in the audit log. */
-function ReasonForm({ record, name }: { record: AttendanceRecord; name: string }) {
-  const { t } = useTranslation();
-  const [reason, setReason] = useState("");
-  const correct = useCorrectAttendance({
-    onSuccess: () => toast.add({ title: t("home.office.reasonSaved") }),
-    onError: () => toast.add({ title: t("home.office.reasonNotSaved"), type: "error" }),
-  });
-  return (
-    <form
-      className="flex gap-1"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!reason.trim()) return;
-        correct.mutate({
-          studentId: record.studentId,
-          date: record.date,
-          sectionId: record.sectionId,
-          status: record.status,
-          reason: reason.trim(),
-        });
-      }}
-    >
-      <Input
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        placeholder={t("home.office.reason")}
-        aria-label={t("home.office.reasonFor", { name })}
-        maxLength={500}
-        className="h-8 w-36"
-        required
-      />
-      <Button type="submit" variant="outline" size="sm" disabled={correct.isPending}>
-        {t("home.office.saveReason")}
-      </Button>
-    </form>
-  );
-}
-
-/** Downloads this school year's daily register as a CSV file, the legal record. */
-function ExportRegister() {
-  const { t } = useTranslation();
-  const me = useMe();
-  const fetchRegister = useFetchRegister();
-  const [busy, setBusy] = useState(false);
-  const from = me.school.gradingPeriods[0]?.startsOn ?? me.today;
-  const download = async () => {
-    setBusy(true);
-    try {
-      const rows = await fetchRegister(from, me.today);
-      const cell = (v: string) => `"${v.replaceAll('"', '""')}"`;
-      const csv = [
-        ["date", "student_id", "family_name", "given_name", "status", "reason"],
-        ...rows.map(({ record, student }) => [
-          record.date,
-          student.id,
-          student.familyName,
-          student.givenName,
-          record.status,
-          record.reason ?? "",
-        ]),
-      ]
-        .map((r) => r.map(cell).join(","))
-        .join("\r\n");
-      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `attendance-register-${from}-${me.today}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.add({ title: t("home.office.exportFailed"), type: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Button variant="outline" size="sm" onClick={() => void download()} disabled={busy}>
-      <DownloadIcon aria-hidden />
-      {t("home.office.exportRegister")}
-    </Button>
   );
 }
 

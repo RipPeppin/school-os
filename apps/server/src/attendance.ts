@@ -156,21 +156,48 @@ export const attendance = {
     });
     if (toAlert.length > 0) {
       const people = await db.select().from(t.person).where(inArray(t.person.id, toAlert));
+      // Each guardian who receives notices hears in their own language (issue 130).
+      const guardians = await db
+        .select({
+          studentId: t.guardianship.studentId,
+          id: t.person.id,
+          language: t.person.language,
+        })
+        .from(t.guardianship)
+        .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
+        .where(
+          and(inArray(t.guardianship.studentId, toAlert), eq(t.guardianship.receivesNotices, true)),
+        );
       for (const student of people) {
         const status = input.entries.find((e) => e.studentId === student.id)?.status;
         if (!status) continue;
-        // shortcut: one English/Arabic text for every guardian; use each guardian's language once notices are translated.
-        await context.notify?.({
-          title:
+        const name = student.givenName;
+        const full = `${student.givenName} ${student.familyName}`;
+        const text = {
+          en:
             status === "absent"
-              ? `${student.givenName} was marked absent today`
-              : `${student.givenName} was marked late today`,
-          body:
+              ? {
+                  title: `${name} was marked absent today`,
+                  body: `${full} is marked absent (${today}). Please tell the office the reason.`,
+                }
+              : {
+                  title: `${name} was marked late today`,
+                  body: `${full} arrived late (${today}).`,
+                },
+          ar:
             status === "absent"
-              ? `${student.givenName} ${student.familyName} is marked absent (${today}). Please tell the office the reason. / سُجّل غياب ${student.givenName} اليوم.`
-              : `${student.givenName} ${student.familyName} arrived late (${today}). / سُجّل تأخر ${student.givenName} اليوم.`,
-          guardiansOf: [student.id],
-        });
+              ? {
+                  title: `سُجّل غياب ${name} اليوم`,
+                  body: `سُجّل غياب ${full} (${today}). يُرجى إخبار المكتب بالسبب.`,
+                }
+              : { title: `سُجّل تأخر ${name} اليوم`, body: `وصل ${full} متأخرًا (${today}).` },
+        };
+        for (const language of ["en", "ar"] as const) {
+          const to = guardians
+            .filter((g) => g.studentId === student.id && (g.language ?? "en") === language)
+            .map((g) => g.id);
+          if (to.length > 0) await context.notify?.({ ...text[language], people: to });
+        }
       }
     }
     return { saved: input.entries.length };

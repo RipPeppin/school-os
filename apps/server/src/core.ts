@@ -58,7 +58,7 @@ export async function sectionsWhere(db: SchoolDb, ids?: SectionId[]): Promise<Se
 export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<School> {
   const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
   if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-  const { billingTool, ...school } = row;
+  const { billingTool, feedSettings: _feeds, ...school } = row;
   const gradingPeriods = await db
     .select({
       id: t.gradingPeriod.id,

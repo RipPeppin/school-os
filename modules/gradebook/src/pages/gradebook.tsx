@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 
+import { downloadCsv } from "@school-os/ui/lib/csv";
 import { GradebookGrid } from "../gradebook-grid.tsx";
 import { useMe, useSectionGradebook } from "../hooks.ts";
 import { gradesCsv } from "../csv.ts";
@@ -30,13 +31,10 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
   /** One row per student, ready to copy into School Pro. */
   const download = () => {
     if (!book.data) return;
-    const csv = gradesCsv(book.data, (p) => letterFor(p, me.school.scoreScale));
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `grades-${book.data.section.courseName}-${period?.name ?? periodId}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      `grades-${book.data.section.courseName}-${period?.name ?? periodId}.csv`,
+      gradesCsv(book.data, (p) => letterFor(p, me.school.scoreScale)),
+    );
   };
 
   return (

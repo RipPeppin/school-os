@@ -143,6 +143,26 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     expect(await (await as(guardian.guardianId)).core.inbox()).toHaveLength(1);
   });
 
+  it("sends each guardian the absence alert in their own language", async () => {
+    const { teacher, section, student, guardian } = await mathClass();
+    const t = index.schoolSchema;
+    await schoolDb
+      .update(t.person)
+      .set({ language: "ar" })
+      .where(eq(t.person.id, guardian.guardianId));
+    await teacher.attendance.take({
+      sectionId: section.id,
+      entries: [{ studentId: student.id, status: "tardy" }],
+    });
+    const [notice] = await (await as(guardian.guardianId)).core.inbox();
+    expect(notice!.title).toContain("تأخر");
+    expect(notice!.body).not.toContain("arrived late");
+    await schoolDb
+      .update(t.person)
+      .set({ language: "en" })
+      .where(eq(t.person.id, guardian.guardianId));
+  });
+
   it("only the class's teachers, a substitute covering today, and the office may take it", async () => {
     const { section, roster } = await mathClass();
     const entries = [{ studentId: roster[0]!.id, status: "present" as const }];
