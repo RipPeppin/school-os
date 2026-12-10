@@ -12,3 +12,4 @@ coverage
 packages/contract/openapi.json
 .astro
 apps/server/files/
+test-results

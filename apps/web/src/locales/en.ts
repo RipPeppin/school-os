@@ -403,7 +403,6 @@ export const en = {
     previous: "Previous student",
     next: "Next student",
     shortcuts: "Ctrl+Enter saves and moves on. Alt+Up and Alt+Down move between students.",
-    savedFor: "Saved for {{name}}",
     notGraded: "Couldn't save the grade. Try again.",
     turnedInOn: "Turned in {{date}}",
     noStudents: "No students on the register.",

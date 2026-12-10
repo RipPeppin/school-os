@@ -454,7 +454,6 @@ export const ar = {
     previous: "الطالب السابق",
     next: "الطالب التالي",
     shortcuts: "Ctrl+Enter يحفظ وينتقل. Alt+أعلى وAlt+أسفل للتنقل بين الطلاب.",
-    savedFor: "حُفظ لـ {{name}}",
     notGraded: "تعذّر حفظ الدرجة. حاول مرة أخرى.",
     turnedInOn: "سُلِّم {{date}}",
     noStudents: "لا طلاب في السجل.",

@@ -24,6 +24,7 @@
   "include": [
     "apps/web/src",
     "apps/web/*.ts",
+    "apps/web/e2e",
     "apps/server/src",
     "apps/server/*.ts",
     "packages/*/src",

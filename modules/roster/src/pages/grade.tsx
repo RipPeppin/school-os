@@ -17,7 +17,6 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { Textarea } from "@school-os/ui/components/textarea";
-import { toast } from "@school-os/ui/components/toast";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
@@ -82,7 +81,7 @@ export function GradePage({
           <h2 id="grade-heading" className="text-lg font-semibold" dir="auto">
             {t("work.gradeTitle", { title: item.title })}
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground" aria-live="polite">
             {t("classes.assignments.due", { date: shortDate(item.dueAt) })} ·{" "}
             {t("work.progress", { done, total: entries.length })}
           </p>
@@ -228,10 +227,8 @@ function GradeForm({
         ...(mark !== "auto" && { status: mark }),
       },
       {
-        onSuccess: () => {
-          toast.add({ title: t("work.savedFor", { name }), type: "success" });
-          onNext?.();
-        },
+        // No toast: it sat over "Save and next" (found by pnpm check:speed). The live progress line confirms.
+        onSuccess: () => onNext?.(),
       },
     );
   };
