@@ -4,14 +4,15 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
-import { assignments, canReadFile } from "./assignments.ts";
+import { can } from "./access.ts";
+import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { gradebook } from "./gradebook.ts";
 import { announcements, calendar, feedForToken, messaging, publicFeed } from "./communication.ts";
 import { core, type Context } from "./core.ts";
 import type { Notifications } from "./notifications.ts";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { PersonId } from "@school-os/contract";
 import { schoolForHost, schoolSchema, type SchoolDb } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
@@ -65,7 +66,7 @@ app.on(["GET", "POST"], "/auth/*", async (c) => {
 });
 
 // Files (issue 123): signed-in people of the school upload and download through one storage adapter.
-// A file downloads only through a record that links it (assignments.ts: canReadFile).
+// A file downloads only through a record that links it (access.ts: can.readFile).
 let files: FileStorage | undefined;
 const storage = () => (files ??= createStorage());
 
@@ -102,7 +103,11 @@ app.get("/files/:key", async (c) => {
   if (!school)
     return c.json({ message: error === 404 ? "No school on this host." : "Sign in first." }, error);
   // Unlinked or not yours: the same answer as a missing file, so keys can't be probed.
-  if (!(await canReadFile(school.db, personId, c.req.param("key"))))
+  const [person] = await school.db
+    .select()
+    .from(schoolSchema.person)
+    .where(eq(schoolSchema.person.id, personId));
+  if (!person || !(await can.readFile(school.db, person, c.req.param("key"))))
     return c.json({ message: "No such file." }, 404);
   const file = await storage()
     .get(school.schoolId, c.req.param("key"))
@@ -133,12 +138,18 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
       return matched ? c.newResponse(response.body, response) : next();
     }
-    return once(school.db, context.viewerId, key, async () => {
+    // A key counts once per person and procedure, so reusing one elsewhere never replays this answer.
+    return once(school.db, context.viewerId, `${new URL(c.req.url).pathname} ${key}`, async () => {
       const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
       return matched ? response : c.json({ message: "No such procedure." }, 404);
     });
   });
 }
+
+/** How long a saved answer is kept for resends (docs/privacy.md, Retention). */
+export const IDEMPOTENCY_KEPT_FOR = "30 days";
+/** A claim still without an answer after this was left by a crash mid-request; a resend runs again. */
+export const IDEMPOTENCY_STUCK_AFTER = "5 minutes";
 
 /**
  * Runs a change sent with an Idempotency-Key once per person and key (ADR 0003). A resend gets the
@@ -147,16 +158,23 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
  */
 async function once(db: SchoolDb, personId: PersonId, key: string, run: () => Promise<Response>) {
   const r = schoolSchema.idempotentRequest;
+  const mine = and(eq(r.personId, personId), eq(r.key, key));
+  // Forget answers past their retention, and this key's claim if a crash left it unanswered.
+  await db
+    .delete(r)
+    .where(
+      or(
+        lt(r.at, sql`now() - ${IDEMPOTENCY_KEPT_FOR}::interval`),
+        and(mine, isNull(r.status), lt(r.at, sql`now() - ${IDEMPOTENCY_STUCK_AFTER}::interval`)),
+      ),
+    );
   const claimed = await db
     .insert(r)
     .values({ personId, key })
     .onConflictDoNothing()
     .returning({ key: r.key });
   if (claimed.length === 0) {
-    const [saved] = await db
-      .select()
-      .from(r)
-      .where(and(eq(r.personId, personId), eq(r.key, key)));
+    const [saved] = await db.select().from(r).where(mine);
     if (saved?.status == null)
       return Response.json({ message: "This change is still being saved." }, { status: 409 });
     return new Response(saved.body, {
@@ -164,7 +182,6 @@ async function once(db: SchoolDb, personId: PersonId, key: string, run: () => Pr
       headers: { "content-type": "application/json" },
     });
   }
-  const mine = and(eq(r.personId, personId), eq(r.key, key));
   try {
     const response = await run();
     if (!response.ok) {

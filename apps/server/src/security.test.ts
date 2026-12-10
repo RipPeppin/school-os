@@ -10,6 +10,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -17,12 +18,9 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   let index: typeof import("./db/index.ts");
   let admin: typeof import("./admin.ts");
   let schoolA: string;
+  const dbs = suiteDatabases("security");
+  const dbUrl = dbs.url;
   const run = `${process.pid}_${Date.now().toString(36)}`;
-  const dbUrl = (name: string) => {
-    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    u.pathname = `/school_os_security_${name}_${run}`;
-    return u.toString();
-  };
   const A_HOST = "localhost";
   const B_HOST = "school-b.test";
   const B = `school-b-${run}`;
@@ -31,14 +29,10 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
 
   beforeAll(async () => {
     // Its own control database, so other test files' schools and revoke-sessions don't race it.
-    const control = dbUrl("control");
-    // Created by hand: importing db code first would fix the control URL too early.
-    const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
-    await pg.connect();
-    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
-    await pg.end();
-    process.env["CONTROL_DATABASE_URL"] = control;
+    // Seed creates it through the maintenance database.
+    process.env["CONTROL_DATABASE_URL"] = dbUrl("control");
+    // The fake school's fixed day, so "today" and "late" don't depend on when this runs.
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
     ({ app, router } = await import("./app.ts"));
@@ -62,14 +56,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
 
   afterAll(async () => {
     await index.closeAll();
-    const { Client } = await import("pg");
-    const server = new URL(dbUrl("control"));
-    server.pathname = "/postgres";
-    const client = new Client({ connectionString: server.toString() });
-    await client.connect();
-    for (const name of ["a", "b", "control"])
-      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
-    await client.end();
+    await dbs.drop();
   });
 
   const cookieOf = (res: Response) =>
@@ -559,6 +546,121 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(await code(b.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe("NOT_FOUND");
     expect(await b.gradebook.studentGrades({ studentId: DEMO.student612 })).toEqual([]);
     expect(await b.assignments.todo({ studentId: DEMO.student612 })).toEqual([]);
+  });
+
+  it("held scores and other classes' work stay with their teachers (review of #142)", async () => {
+    const sections = await sectionsOf();
+    const principal = await as(DEMO.principal);
+    const { today } = await principal.core.me();
+    const newWork = async (sectionId: string, submission: "online" | "paper" = "online") => {
+      const { categories } = await principal.assignments.list({ sectionId });
+      const saved = await principal.assignments.save({
+        sectionId,
+        categoryId: categories[0]!.id,
+        title: "Review check",
+        kind: "homework",
+        description: "",
+        dueAt: `${today}T23:00:00`,
+        pointsPossible: 10,
+        submission,
+        attachments: [],
+      });
+      return saved.lineItem.id;
+    };
+
+    // A teacher reads a student's grades only in the classes they teach.
+    const teacher = await as(DEMO.teacher);
+    const taught = new Set(
+      sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).map((s) => s.id),
+    );
+    const grades = await teacher.gradebook.studentGrades({ studentId: DEMO.student612 });
+    expect(grades.length).toBeGreaterThan(0);
+    expect(grades.every((g) => taught.has(g.section.id))).toBe(true);
+    const trend = await teacher.gradebook.trend({ studentId: DEMO.student612 });
+    expect(trend.every((g) => taught.has(g.sectionId))).toBe(true);
+    const otherClass = sections.find(
+      (s) => s.studentIds.includes(DEMO.student612) && !taught.has(s.id),
+    )!;
+    const otherWork = await newWork(otherClass.id);
+    expect(
+      await code(teacher.assignments.get({ assignmentId: otherWork, studentId: DEMO.student612 })),
+    ).toBe("FORBIDDEN");
+
+    // A teacher-parent sees their own child's held score only as a parent would: not at all.
+    const teacherParent = await as(DEMO.teacherParent);
+    const ownKids = (await teacherParent.core.me()).students.map((s) => s.id);
+    const ownClass = sections.find(
+      (s) =>
+        s.teacherIds.includes(DEMO.teacherParent) &&
+        s.studentIds.some((id) => ownKids.includes(id)),
+    )!;
+    const kid = ownClass.studentIds.find((id) => ownKids.includes(id))!;
+    const held = await newWork(ownClass.id, "paper");
+    await principal.gradebook.setResult({ lineItemId: held, studentId: kid, score: 7 });
+    const asParent = await teacherParent.assignments.get({ assignmentId: held, studentId: kid });
+    expect(asParent.result).toMatchObject({ score: null });
+    const kidsGrades = await teacherParent.gradebook.studentGrades({ studentId: kid });
+    expect(JSON.stringify(kidsGrades)).not.toContain(held);
+    const todo = await teacherParent.assignments.todo({ studentId: kid });
+    expect(todo.find((x) => x.lineItem.id === held)?.result?.score ?? null).toBeNull();
+    const asPrincipal = await principal.assignments.get({ assignmentId: held, studentId: kid });
+    expect(asPrincipal.result).toMatchObject({ score: 7 });
+  });
+
+  it("only students from grade 6 enrolled today hand in, and late work is marked late", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("a"));
+    const { setNow } = await import("./clock.ts");
+    const sections = await sectionsOf();
+    const principal = await as(DEMO.principal);
+    const { today } = await principal.core.me();
+    const newWork = async (sectionId: string) => {
+      const { categories } = await principal.assignments.list({ sectionId });
+      const saved = await principal.assignments.save({
+        sectionId,
+        categoryId: categories[0]!.id,
+        title: "Hand-in check",
+        kind: "homework",
+        description: "",
+        dueAt: `${today}T23:00:00`,
+        pointsPossible: 10,
+        submission: "online",
+        attachments: [],
+      });
+      return saved.lineItem.id;
+    };
+    const handIn = (who: ApiClient, assignmentId: string) =>
+      who.assignments.submit({ assignmentId, text: "Done", attachments: [] });
+
+    // Grades K–5 hand in on paper (issue 128).
+    const k5Class = sections.find((s) => s.studentIds.includes(DEMO.studentK5))!;
+    expect(await code(handIn(await as(DEMO.studentK5), await newWork(k5Class.id)))).toBe(
+      "FORBIDDEN",
+    );
+
+    // On time, then handed in again after the due date: late, by the server's clock.
+    const high = await as(DEMO.studentHigh);
+    const highClass = sections.find((s) => s.studentIds.includes(DEMO.studentHigh))!;
+    const work = await newWork(highClass.id);
+    expect((await handIn(high, work)).result.status).toBe("submitted");
+    setNow("2026-12-10T15:00:00Z");
+    try {
+      expect((await handIn(high, work)).result.status).toBe("late");
+    } finally {
+      setNow(FAKE_SCHOOL_NOW);
+    }
+
+    // A student whose enrolment ended yesterday hands in nothing more.
+    const mine = and(
+      eq(t.sectionMember.sectionId, SectionId.parse(highClass.id)),
+      eq(t.sectionMember.personId, DEMO.studentHigh),
+    );
+    await db.update(t.sectionMember).set({ endsOn: "2026-12-08" }).where(mine);
+    try {
+      expect(await code(handIn(high, work))).toBe("FORBIDDEN");
+    } finally {
+      await db.update(t.sectionMember).set({ endsOn: null }).where(mine);
+    }
   });
 
   it("refuses a session created before revoke-sessions, and accepts a new one", async () => {

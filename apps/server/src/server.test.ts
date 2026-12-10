@@ -5,23 +5,24 @@ import { hasRole } from "@school-os/contract";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
-import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
+import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 
 const enabled = Boolean(process.env["CONTROL_DATABASE_URL"]);
 
 describe.skipIf(!enabled)("server on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let closeAll: () => Promise<void>;
-  // A unique school database per run, so parallel runs can't collide.
-  const seedUrl =
-    process.env["SEED_DATABASE_URL"] ??
-    Object.assign(new URL(process.env["CONTROL_DATABASE_URL"] ?? "postgres://x/x"), {
-      pathname: `/school_os_test_${process.pid}_${Date.now()}`,
-    }).toString();
+  // Its own control and school databases per run: seeding points the fake school at its host, so
+  // runs sharing a control database would sign in to each other's school.
+  const dbs = suiteDatabases("server");
+  const seedUrl = process.env["SEED_DATABASE_URL"] ?? dbs.url("school");
 
   beforeAll(async () => {
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+    // The fake school's fixed day, so "today" and "late" don't depend on when this runs.
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     ({ app } = await import("./app.ts"));
     ({ closeAll } = await import("./db/index.ts"));
     const { seed } = await import("./db/seed.ts");
@@ -29,14 +30,8 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
   }, 60_000);
   afterAll(async () => {
     await closeAll();
-    // Drop the per-run database this test created, unless the caller chose one.
-    if (process.env["SEED_DATABASE_URL"]) return;
-    const client = new Client(process.env["CONTROL_DATABASE_URL"]);
-    await client.connect();
-    await client.query(
-      `drop database if exists "${new URL(seedUrl).pathname.slice(1)}" with (force)`,
-    );
-    await client.end();
+    // Drops only the databases this run named, never a SEED_DATABASE_URL the caller chose.
+    await dbs.drop();
   });
 
   const post = (path: string, body: unknown, cookie?: string) =>
@@ -476,13 +471,38 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
     const mine = entries
       .filter((e) => (e.details as { assignmentId?: string }).assignmentId === lineItemId)
       .map((e) => [e.actorId, e.subjectId, e.details]);
+    // Score and status changes are both audited (issue 129: late, missing and excused count too).
+    const graded = { before: null, after: "graded" };
     expect(mine).toEqual(
       expect.arrayContaining([
-        [DEMO.teacher, student, { assignmentId: lineItemId, before: null, after: 3 }],
+        [
+          DEMO.teacher,
+          student,
+          { assignmentId: lineItemId, before: null, after: 3, status: graded },
+        ],
         [DEMO.teacher, student, { assignmentId: lineItemId, before: 3, after: 4 }],
-        [DEMO.teacher, student, { assignmentId: lineItemId, before: 4, after: null }],
+        [
+          DEMO.teacher,
+          student,
+          {
+            assignmentId: lineItemId,
+            before: 4,
+            after: null,
+            status: { before: "graded", after: "missing" },
+          },
+        ],
+        [
+          DEMO.teacher,
+          student,
+          {
+            assignmentId: lineItemId,
+            before: null,
+            after: null,
+            status: { before: "missing", after: "excused" },
+          },
+        ],
       ]),
     );
-    expect(mine).toHaveLength(3);
+    expect(mine).toHaveLength(4);
   });
 });

@@ -16,10 +16,20 @@ import {
   toICalendar,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, childrenOf, isAdmin, mustExist, viewer } from "./access.ts";
+import {
+  audienceIncludes,
+  type Context,
+  can,
+  mustExist,
+  reachOf,
+  seesEvent,
+  viewer,
+} from "./access.ts";
 import * as audit from "./audit.ts";
+import { addDays, school, schoolNow as stamp } from "./clock.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { noticeText } from "./notice-text.ts";
 
 const os = implement(contract).$context<Context>();
 type PersonRow = typeof t.person.$inferSelect;
@@ -29,60 +39,6 @@ const peopleById = async (db: SchoolDb, ids: PersonId[]) => {
   const rows = ids.length ? await db.select().from(t.person).where(inArray(t.person.id, ids)) : [];
   return new Map(rows.map((r) => [r.id, r]));
 };
-
-async function school(db: SchoolDb) {
-  const [row] = await db.select().from(t.school);
-  if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-  return row;
-}
-
-/** School-local wall time now, "2026-12-09T13:05:00". */
-async function stamp(db: SchoolDb) {
-  const { timeZone } = await school(db);
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone,
-    dateStyle: "short",
-    timeStyle: "medium",
-  })
-    .format()
-    .replace(" ", "T");
-}
-
-const addDays = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-
-/** Students and sections an announcement or event reaches for this viewer. */
-async function reach(db: SchoolDb, person: PersonRow, studentId?: PersonId) {
-  if (studentId) await can.seeStudent(db, person, studentId);
-  const students = studentId
-    ? [...(await peopleById(db, [studentId])).values()]
-    : hasRole(person, "parent")
-      ? await childrenOf(db, person.id)
-      : hasRole(person, "student")
-        ? [person]
-        : [];
-  const members = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .where(
-      sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
-        t.sectionMember.personId,
-        students.map((s) => s.id),
-      )}`,
-    );
-  return {
-    students,
-    sectionIds: new Set(members.map((m) => m.id)),
-    // Admins see everything school-wide, unless they ask about one student.
-    everything: hasRole(person, "admin") && !studentId,
-  };
-}
-
-const audienceIncludes = (a: Audience, students: PersonRow[], sectionIds: Set<string>) =>
-  a.scope === "school" ||
-  (a.scope === "grade"
-    ? students.some((s) => s.gradeLevel === a.gradeLevel)
-    : sectionIds.has(a.sectionId));
 
 /** IDs of the students an audience reaches. */
 async function audienceStudents(db: SchoolDb, a: Audience) {
@@ -152,15 +108,11 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
 export const announcements = {
   list: os.announcements.list.handler(async ({ context, input }) => {
     const { db } = context;
-    const { students, sectionIds, everything } = await reach(
-      db,
-      await viewer(context),
-      input.studentId,
-    );
+    const reach = await reachOf(db, await viewer(context), input.studentId);
     const rows = await db.select().from(t.announcement).orderBy(desc(t.announcement.publishedAt));
     return cards(
       db,
-      rows.filter((a) => everything || audienceIncludes(a.audience, students, sectionIds)),
+      rows.filter((a) => reach.everything || audienceIncludes(a.audience, reach)),
     );
   }),
   reach: os.announcements.reach.handler(async ({ context, input }) => {
@@ -239,8 +191,7 @@ async function eventsFor(
   to: string,
   studentId?: PersonId,
 ) {
-  const { students, sectionIds, everything } = await reach(db, person, studentId);
-  const isStaff = hasRole(person, "teacher") || hasRole(person, "admin");
+  const reach = await reachOf(db, person, studentId);
   const rows = await db
     .select()
     .from(t.calendarEvent)
@@ -251,18 +202,7 @@ async function eventsFor(
       ),
     )
     .orderBy(asc(t.calendarEvent.startsAt));
-  return rows
-    .filter((e) =>
-      e.ownerId !== null
-        ? e.ownerId === person.id && !studentId
-        : // Project due dates are staff work (#31).
-          e.kind === "project"
-          ? isStaff && !studentId
-          : // The office sees school and grade events, not every class test.
-            (everything && e.audience.scope !== "section") ||
-            audienceIncludes(e.audience, students, sectionIds),
-    )
-    .map(toEvent);
+  return rows.filter((e) => seesEvent(person, e, reach, studentId)).map(toEvent);
 }
 
 async function feedTokenOf(db: SchoolDb, personId: PersonId, reset = false) {
@@ -314,7 +254,7 @@ async function buildFeed(db: SchoolDb, name: string, filename: string, events: F
 /** Everything the person sees, a year ahead; a parent's class dates name the child. No grades, no notes. */
 async function personalFeed(db: SchoolDb, person: PersonRow) {
   const today = (await stamp(db)).slice(0, 10);
-  const { students, sectionIds } = await reach(db, person);
+  const { students, sectionIds } = await reachOf(db, person);
   const sections = await sectionsWhere(db, [...sectionIds]);
   const events = (await eventsFor(db, person, addDays(today, -30), addDays(today, 365))).flatMap(
     (e) => {
@@ -368,7 +308,7 @@ export const calendar = {
     eventsFor(context.db, await viewer(context), input.from, input.to, input.studentId),
   ),
   sections: os.calendar.sections.handler(async ({ context }) => {
-    const { students, sectionIds } = await reach(context.db, await viewer(context));
+    const { students, sectionIds } = await reachOf(context.db, await viewer(context));
     const sections = await sectionsWhere(context.db, [...sectionIds]);
     return sections.map((s) => ({
       id: s.id,
@@ -402,7 +342,7 @@ export const calendar = {
     if (input.scope === "me") return personalFeed(db, person);
     const [section] = input.sectionId ? await sectionsWhere(db, [input.sectionId]) : [];
     if (!section) throw new ORPCError("NOT_FOUND");
-    if (!(await reach(db, person)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
+    if (!(await reachOf(db, person)).sectionIds.has(section.id)) throw new ORPCError("FORBIDDEN");
     const rows = await db.select().from(t.calendarEvent).orderBy(asc(t.calendarEvent.startsAt));
     return buildFeed(
       db,
@@ -448,7 +388,7 @@ async function threadViews(
       .select()
       .from(t.message)
       .where(inArray(t.message.threadId, ids))
-      .orderBy(asc(t.message.sentAt), sql`length(${t.message.id})`, asc(t.message.id)),
+      .orderBy(asc(t.message.sentAt), asc(t.message.id)),
   ]);
   const people = await peopleById(db, [...new Set(participants.map((p) => p.personId))]);
   const sectionIds = threads.flatMap((th) => th.sectionId ?? []);
@@ -495,39 +435,50 @@ async function ownThread(db: SchoolDb, threadId: string, personId: PersonId) {
   if (!row) throw new ORPCError("NOT_FOUND");
 }
 
-/** Adds a message; it brings the thread back to everyone's inbox and tells the others. */
-async function post(context: Context, threadId: string, author: PersonRow, body: string) {
-  const { db } = context;
-  const sentAt = await stamp(db);
-  const [{ count } = { count: 0 }] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(t.message)
-    .where(eq(t.message.threadId, threadId));
-  await db
+type Writer = Pick<SchoolDb, "insert" | "update" | "select">;
+
+/**
+ * A message id that sorts after earlier ones in its thread (the time in milliseconds, never repeated
+ * by this server) and never collides when two people send at once (random characters).
+ */
+let lastMs = 0;
+function messageId(threadId: string) {
+  lastMs = Math.max(Date.now(), lastMs + 1);
+  return `${threadId}-${lastMs.toString(36).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+/**
+ * Adds a message inside the caller's transaction; it brings the thread back to everyone's inbox.
+ * Returns the notice to send once the transaction commits.
+ */
+async function addMessage(
+  tx: Writer,
+  threadId: string,
+  author: PersonRow,
+  body: string,
+  sentAt: string,
+) {
+  await tx
     .insert(t.message)
-    .values({ id: `${threadId}-m${count}`, threadId, authorId: author.id, body, sentAt });
-  await db
+    .values({ id: messageId(threadId), threadId, authorId: author.id, body, sentAt });
+  await tx
     .update(t.threadParticipant)
     .set({ archived: false })
     .where(eq(t.threadParticipant.threadId, threadId));
-  await db
+  await tx
     .update(t.threadParticipant)
     .set({ readAt: sentAt })
     .where(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
-  const [thread] = await db.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
+  const [thread] = await tx.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
   const others = (
-    await db.select().from(t.threadParticipant).where(eq(t.threadParticipant.threadId, threadId))
+    await tx.select().from(t.threadParticipant).where(eq(t.threadParticipant.threadId, threadId))
   )
     .map((p) => p.personId)
     .filter((id) => id !== author.id);
   // The notice says who wrote, not what: the message stays behind sign-in.
-  await context.notify?.({
-    title: `New message: ${mustExist(thread).subject}`,
-    body: `${author.givenName} ${author.familyName} wrote to you. Sign in to read and reply.`,
-    people: others,
-  });
+  return { ...noticeText.newMessage(mustExist(thread).subject, author), people: others };
 }
 
 /** Families of a student, each with its guardians: one family is one household. */
@@ -560,9 +511,11 @@ async function familiesOf(db: SchoolDb, studentIds: PersonId[]) {
  * Parents and students reply only. Families are reached through their child.
  */
 async function recipients(db: SchoolDb, person: PersonRow) {
-  const all = hasRole(person, "admin") && person.permissions.some((p) => p !== "billing");
-  if (!hasRole(person, "teacher") && !all) return [];
-  const sections = (await sectionsWhere(db)).filter((s) => all || s.teacherIds.includes(person.id));
+  const scope = can.messageClasses(person);
+  if (scope === "none") return [];
+  const sections = (await sectionsWhere(db)).filter(
+    (s) => scope === "all" || s.teacherIds.includes(person.id),
+  );
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
   const families = await familiesOf(db, studentIds);
   const people = await peopleById(db, [...studentIds, ...families.flatMap((f) => f.guardianIds)]);
@@ -611,34 +564,50 @@ export const messaging = {
       throw new ORPCError("FORBIDDEN");
     // One conversation per family, so families never see each other. A child with two homes has two.
     const chosen = new Set(input.studentIds);
-    const ids: string[] = [];
-    for (const f of await familiesOf(db, input.studentIds)) {
-      if (f.guardianIds.length === 0) continue;
-      const id = `thread-${crypto.randomUUID()}`;
-      await db.insert(t.messageThread).values({
-        id,
-        schoolId,
-        subject: input.subject,
-        studentId: f.studentIds.find((s) => chosen.has(s)),
-        sectionId: input.sectionId,
-      });
-      await db.insert(t.threadParticipant).values(
-        [me.id, ...f.guardianIds].map((personId, position) => ({
-          threadId: id,
-          personId,
-          position,
-        })),
-      );
-      await post(context, id, me, input.body);
-      ids.push(id);
-    }
-    return threadViews(db, ids, me.id);
+    const families = (await familiesOf(db, input.studentIds)).filter(
+      (f) => f.guardianIds.length > 0,
+    );
+    const sentAt = await stamp(db);
+    // Every conversation or none: a failure halfway leaves no family without its thread.
+    const started = await db.transaction(async (tx) => {
+      const out: { id: string; notice: Awaited<ReturnType<typeof addMessage>> }[] = [];
+      for (const f of families) {
+        const id = `thread-${crypto.randomUUID()}`;
+        await tx.insert(t.messageThread).values({
+          id,
+          schoolId,
+          subject: input.subject,
+          studentId: f.studentIds.find((s) => chosen.has(s)),
+          sectionId: input.sectionId,
+        });
+        await tx.insert(t.threadParticipant).values(
+          [me.id, ...f.guardianIds].map((personId, position) => ({
+            threadId: id,
+            personId,
+            position,
+          })),
+        );
+        out.push({ id, notice: await addMessage(tx, id, me, input.body, sentAt) });
+      }
+      return out;
+    });
+    for (const { notice } of started) await context.notify?.(notice);
+    return threadViews(
+      db,
+      started.map((s) => s.id),
+      me.id,
+    );
   }),
   send: os.messaging.send.handler(async ({ context, input }) => {
     const me = await viewer(context);
-    await ownThread(context.db, input.threadId, me.id);
-    await post(context, input.threadId, me, input.body);
-    return mustExist((await threadViews(context.db, [input.threadId], me.id))[0]);
+    const { db } = context;
+    await ownThread(db, input.threadId, me.id);
+    const sentAt = await stamp(db);
+    const notice = await db.transaction((tx) =>
+      addMessage(tx, input.threadId, me, input.body, sentAt),
+    );
+    await context.notify?.(notice);
+    return mustExist((await threadViews(db, [input.threadId], me.id))[0]);
   }),
   update: os.messaging.update.handler(async ({ context, input }) => {
     const { db } = context;
@@ -670,7 +639,7 @@ export const messaging = {
   oversee: os.messaging.oversee.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const me = await viewer(context);
-    if (!isAdmin(me, "office")) throw new ORPCError("FORBIDDEN");
+    can.overseeThreads(me);
     const [thread] = await db
       .select()
       .from(t.messageThread)

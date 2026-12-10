@@ -643,7 +643,7 @@ export function generateDataset(seed = 20261209): Dataset {
     [DEMO.studentK5, "absent", undefined],
     [students[8]!.id, "absent", undefined],
     [students[15]!.id, "excused", "Dentist, back after lunch"],
-    [students[22]!.id, "absent", undefined],
+    [students[22]!.id, "absent", "Parent called: family trip"],
     [students[30]!.id, "tardy", undefined],
   ];
   for (const s of students) {

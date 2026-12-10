@@ -10,11 +10,10 @@ import {
   childrenOf,
   coveredSectionIds,
   inForceOn,
-  schoolToday,
   sectionIdsOf,
-  todayIn,
   viewer,
 } from "./access.ts";
+import { schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import * as audit from "./audit.ts";
 import { inbox, savePushSubscription } from "./notifications.ts";
@@ -24,9 +23,10 @@ export type { Context };
 const os = implement(contract).$context<Context>();
 
 type PersonRow = typeof t.person.$inferSelect;
-// The contract's optional fields are absent, never null.
-export const toPerson = (row: PersonRow) =>
-  Person.parse(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)));
+/** A row as the contract wants it: optional fields absent, never null. */
+export const present = (row: object) =>
+  Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
+export const toPerson = (row: PersonRow) => Person.parse(present(row));
 
 /** Sections with their teacher and student IDs, ordered by start time. */
 export async function sectionsWhere(db: SchoolDb, ids?: SectionId[]): Promise<Section[]> {

@@ -7,28 +7,22 @@ import type { ApiClient } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
-  const run = `${process.pid}_${Date.now().toString(36)}`;
-  const dbUrl = (name: string) => {
-    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    u.pathname = `/school_os_comms_${name}_${run}`;
-    return u.toString();
-  };
+  const dbs = suiteDatabases("comms");
+  const dbUrl = dbs.url;
   const HOST = "localhost";
 
   beforeAll(async () => {
     // Its own control database, created by hand before db code reads the URL.
-    const control = dbUrl("control");
-    const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
-    await pg.connect();
-    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
-    await pg.end();
-    process.env["CONTROL_DATABASE_URL"] = control;
+    // Its own control database, which seed creates through the maintenance database.
+    process.env["CONTROL_DATABASE_URL"] = dbUrl("control");
+    // The fake school's fixed day, so "today" and "late" don't depend on when this runs.
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     const appModule = await import("./app.ts");
     app = appModule.app;
@@ -47,14 +41,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
 
   afterAll(async () => {
     await index.closeAll();
-    const { Client } = await import("pg");
-    const server = new URL(dbUrl("control"));
-    server.pathname = "/postgres";
-    const client = new Client({ connectionString: server.toString() });
-    await client.connect();
-    for (const name of ["school", "control"])
-      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
-    await client.end();
+    await dbs.drop();
   });
 
   const cookies = new Map<string, string>();

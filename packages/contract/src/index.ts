@@ -514,10 +514,13 @@ export const contract = {
         method: "PUT",
         path: "/sections/{sectionId}/attendance/today",
         summary: "Save today's attendance for students in one class",
+        description:
+          "date is the day the teacher took it (today if left out), so a change sent later from the offline queue lands on that day. The server accepts today and the week before.",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
       .input(
         BySection.extend({
+          date: z.iso.date().optional(),
           entries: z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200),
         }),
       )
@@ -526,7 +529,7 @@ export const contract = {
       .route({
         method: "GET",
         path: "/attendance/absences/today",
-        summary: "The office's list of today's absences, unexplained first",
+        summary: "The office's list of today's unexcused absences, unexplained first",
       })
       .errors({ FORBIDDEN: {} })
       .output(
