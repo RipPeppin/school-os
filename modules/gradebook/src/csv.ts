@@ -1,4 +1,5 @@
 import type { LineItem, Person, Result } from "@school-os/contract";
+import { toCsv } from "@school-os/ui/lib/csv";
 
 type Book = {
   lineItems: LineItem[];
@@ -13,11 +14,10 @@ type Book = {
  * shortcut: School Pro's import format is still unknown (#17); match its columns once we have it.
  */
 export function gradesCsv(book: Book, letter: (percent: number | null) => string | null) {
-  const cell = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
   const byKey = new Map(book.results.map((r) => [`${r.lineItemId}:${r.studentId}`, r]));
   const score = (r: Result | undefined) =>
     r?.status === "missing" || r?.status === "excused" ? r.status : (r?.score ?? "");
-  return [
+  return toCsv([
     [
       "student_id",
       "family_name",
@@ -37,7 +37,5 @@ export function gradesCsv(book: Book, letter: (percent: number | null) => string
         letter(average) ?? "",
       ];
     }),
-  ]
-    .map((row) => row.map(cell).join(","))
-    .join("\r\n");
+  ]);
 }

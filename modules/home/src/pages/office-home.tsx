@@ -10,6 +10,7 @@ import { toast } from "@school-os/ui/components/toast";
 import type { AttendanceRecord } from "@school-os/contract";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { toCsv } from "@school-os/ui/lib/csv";
 import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import {
@@ -227,8 +228,7 @@ function ExportRegister() {
     setBusy(true);
     try {
       const rows = await fetchRegister(from, me.today);
-      const cell = (v: string) => `"${v.replaceAll('"', '""')}"`;
-      const csv = [
+      const csv = toCsv([
         ["date", "student_id", "family_name", "given_name", "status", "reason"],
         ...rows.map(({ record, student }) => [
           record.date,
@@ -238,9 +238,7 @@ function ExportRegister() {
           record.status,
           record.reason ?? "",
         ]),
-      ]
-        .map((r) => r.map(cell).join(","))
-        .join("\r\n");
+      ]);
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       const a = document.createElement("a");
       a.href = url;
