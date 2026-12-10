@@ -4,6 +4,7 @@ coverage
 *.tsbuildinfo
 *.local
 .env*
+!.env.example
 *.log
 .DS_Store
 .vscode/*
