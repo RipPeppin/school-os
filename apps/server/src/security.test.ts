@@ -486,6 +486,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         assignmentId: f.notTaught.assignment,
         posted: true,
       }),
+    "assignments.setDueDate": (f) =>
+      as(DEMO.teacher).assignments.setDueDate({
+        assignmentId: f.notTaught.assignment,
+        studentId: f.notTaught.student,
+        dueAt: "2026-12-20T23:59:00",
+      }),
     "attendance.forStudent": (f) =>
       as(DEMO.parent).attendance.forStudent({ studentId: f.notTaught.student }),
     "attendance.sectionToday": (f) =>
@@ -603,6 +609,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.queue": "read",
     "assignments.grade": "grade.changed",
     "assignments.setPosted": "not-logged",
+    "assignments.setDueDate": "not-logged", // Like editing the assignment's own date.
     "attendance.forStudent": "read",
     "attendance.sectionToday": "read",
     "attendance.take": "not-logged", // The first marks of the day; corrections are logged.
