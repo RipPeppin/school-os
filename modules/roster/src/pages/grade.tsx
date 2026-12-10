@@ -1,10 +1,16 @@
-import type { QueueEntry, SectionId } from "@school-os/contract";
+import type { QueueEntry, SectionId, SubmissionMode } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ListChecksIcon,
+  PencilIcon,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
-import { Button } from "@school-os/ui/components/button";
+import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
@@ -22,7 +28,14 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 
-import { useAssignments, useFiles, useGrade, useGradingQueue, useSetPosted } from "../hooks.ts";
+import {
+  useAssignments,
+  useFiles,
+  useGrade,
+  useGradingQueue,
+  useScreenAvailable,
+  useSetPosted,
+} from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
 
 const marks = ["late", "missing", "excused"] as const;
@@ -44,6 +57,7 @@ export function GradePage({
   const queue = useGradingQueue(assignmentId);
   const list = useAssignments(sectionId);
   const setPosted = useSetPosted();
+  const quizzesOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/questions");
   const [index, setIndex] = useState(0);
   const [editing, setEditing] = useState(false);
 
@@ -88,6 +102,16 @@ export function GradePage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {assignment.submission === "quiz" && quizzesOn && (
+            <Link
+              to="/classes/$sectionId/assignments/$assignmentId/questions"
+              params={{ sectionId, assignmentId }}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <ListChecksIcon data-icon="inline-start" />
+              {t("quizzes.questions")}
+            </Link>
+          )}
           {list.data && (
             <Button variant="outline" onClick={() => setEditing(true)}>
               <PencilIcon data-icon="inline-start" />
@@ -149,7 +173,7 @@ export function GradePage({
               entry={current}
               assignmentId={assignmentId}
               pointsPossible={item.pointsPossible}
-              online={assignment.submission === "online"}
+              mode={assignment.submission}
               position={`${index + 1} / ${entries.length}`}
               onPrevious={index > 0 ? () => move(-1) : undefined}
               onNext={index < entries.length - 1 ? () => move(1) : undefined}
@@ -177,7 +201,7 @@ function GradeForm({
   entry,
   assignmentId,
   pointsPossible,
-  online,
+  mode,
   position,
   onPrevious,
   onNext,
@@ -185,7 +209,7 @@ function GradeForm({
   entry: QueueEntry;
   assignmentId: string;
   pointsPossible: number;
-  online: boolean;
+  mode: SubmissionMode;
   position: string;
   onPrevious: (() => void) | undefined;
   onNext: (() => void) | undefined;
@@ -273,7 +297,15 @@ function GradeForm({
             <AttachmentList items={submission.attachments} hrefFor={files.url} />
           </>
         ) : (
-          <p className="text-muted-foreground">{online ? t("work.noWork") : t("work.onPaper")}</p>
+          <p className="text-muted-foreground">
+            {mode === "online"
+              ? t("work.noWork")
+              : mode !== "quiz"
+                ? t("work.onPaper")
+                : result?.submittedAt
+                  ? t("work.quizTaken", { date: shortDate(result.submittedAt) })
+                  : t("work.quizNotTaken")}
+          </p>
         )}
       </div>
 

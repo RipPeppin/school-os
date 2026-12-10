@@ -12,6 +12,7 @@ import { AttachmentList, AttachmentsField } from "@school-os/ui/components/work-
 import { shortDate } from "@school-os/ui/lib/format";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
+import { QuizWork } from "@school-os/module-quizzes";
 import { useAssignment, useFiles, useMe, useSubmitWork } from "../hooks.ts";
 
 /**
@@ -79,6 +80,9 @@ export function WorkPage({
       <PageSection title={t("work.yourWork")}>
         {assignment.submission === "paper" && <p>{t("work.paperNote")}</p>}
         {assignment.submission === "none" && <p>{t("work.noneNote")}</p>}
+        {assignment.submission === "quiz" && (
+          <QuizWork assignmentId={assignmentId} studentId={studentId} own={own} />
+        )}
         {submission && (
           <div className="flex flex-col gap-2 rounded-lg bg-muted p-3 text-sm">
             <p className="text-muted-foreground">

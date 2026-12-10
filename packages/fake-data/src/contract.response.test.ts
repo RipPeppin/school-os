@@ -15,6 +15,7 @@ type As = (viewerId: string) => ApiClient;
 type Cases = { [G in keyof Contract]: { [P in keyof Contract[G]]: (as: As) => Promise<unknown> } };
 
 const data = generateDataset();
+const quiz = data.quizzes[0]!;
 const mine = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
 const item = data.lineItems.find((li) => li.sectionId === mine.id)!;
 const csv = [
@@ -173,6 +174,21 @@ const cases: Cases = {
       const d = await c.discussions.create({ ...discussion, sectionId: mine.id });
       return c.discussions.reply({ id: d.id, body: rich("Good start."), attachments: [] });
     },
+  },
+  quizzes: {
+    get: (as) => as(DEMO.teacher).quizzes.get({ assignmentId: quiz.assignmentId }),
+    save: (as) => as(DEMO.teacher).quizzes.save(quiz),
+    take: (as) => as("student-demo-10").quizzes.take({ assignmentId: quiz.assignmentId }),
+    submit: (as) =>
+      as("student-demo-10").quizzes.submit({
+        assignmentId: quiz.assignmentId,
+        answers: [
+          { kind: "choice", picked: [1] },
+          { kind: "choice", picked: [0, 1] },
+          { kind: "trueFalse", value: true },
+          { kind: "number", value: 5 },
+        ],
+      }),
   },
   units: {
     list: (as) => as(DEMO.teacher).units.list({ sectionId: mine.id }),

@@ -1,0 +1,42 @@
+// The only file in this module that talks to the API (ADR 0002).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PersonId } from "@school-os/contract";
+import { useApi } from "@school-os/contract/react";
+
+/** The quiz with its answers, for the class's staff. Null before it has questions. */
+export function useQuiz(assignmentId: string) {
+  const api = useApi();
+  return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
+}
+
+/** The quiz as a student sees it, and their attempts. */
+export function useQuizAttempts(assignmentId: string, studentId: string | undefined) {
+  const api = useApi();
+  return useQuery(
+    api.quizzes.take.queryOptions({
+      input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
+    }),
+  );
+}
+
+/** A quiz's questions change its points; an attempt changes the result. Both show elsewhere. */
+function useRefresh() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: api.quizzes.key() }),
+      queryClient.invalidateQueries({ queryKey: api.assignments.key() }),
+      queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+    ]);
+}
+
+export function useSaveQuiz() {
+  const api = useApi();
+  return useMutation(api.quizzes.save.mutationOptions({ onSuccess: useRefresh() }));
+}
+
+export function useSubmitQuiz() {
+  const api = useApi();
+  return useMutation(api.quizzes.submit.mutationOptions({ onSuccess: useRefresh() }));
+}

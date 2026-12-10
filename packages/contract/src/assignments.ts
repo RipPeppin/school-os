@@ -28,8 +28,8 @@ export const WorkAttachment = z.discriminatedUnion("kind", [
   }),
 ]);
 
-/** How students hand the work in: online here, on paper in class, or not at all. */
-export const SubmissionMode = z.enum(["online", "paper", "none"]);
+/** How students hand the work in: online here, on paper in class, not at all, or by taking a quiz here. */
+export const SubmissionMode = z.enum(["online", "paper", "none", "quiz"]);
 
 export const Assignment = z.object({
   /** The line item's description holds the instructions. */
