@@ -89,7 +89,11 @@ export const assignments = {
       inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
     );
     const [categories, items, [students], counts] = await Promise.all([
-      db.select().from(t.category).where(eq(t.category.sectionId, input.sectionId)),
+      db
+        .select()
+        .from(t.category)
+        .where(eq(t.category.sectionId, input.sectionId))
+        .orderBy(asc(t.category.id)),
       db
         .select()
         .from(t.lineItem)

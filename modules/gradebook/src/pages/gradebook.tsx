@@ -18,6 +18,7 @@ import { downloadCsv } from "@school-os/ui/lib/csv";
 import { GradebookGrid } from "../gradebook-grid.tsx";
 import { useMe, useSectionGradebook } from "../hooks.ts";
 import { gradesCsv } from "../csv.ts";
+import { GradingRulesDialog } from "../grading-rules.tsx";
 
 /** The class's gradebook tab: every student's score on every piece of work that is due, by quarter. */
 export function GradebookPage({ sectionId }: { sectionId: string }) {
@@ -63,6 +64,13 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
               ))}
             </SelectContent>
           </Select>
+          {book.data && (
+            <GradingRulesDialog
+              sectionId={sectionId}
+              rules={book.data.rules}
+              categories={book.data.categories}
+            />
+          )}
           <Button variant="outline" size="sm" onClick={download} disabled={!book.data}>
             <DownloadIcon aria-hidden />
             {t("classes.gradebook.export")}

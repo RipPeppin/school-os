@@ -7,6 +7,7 @@ import {
   type AttendanceRecord,
   type AuditEntry,
   type Feedback,
+  type GradingRules,
   type CalendarEvent,
   type Category,
   type CoverGrant,
@@ -312,6 +313,7 @@ function categoriesFor(section: Section): Category[] {
     sectionId: section.id,
     name,
     weight,
+    dropLowest: 0,
   }));
 }
 
@@ -723,6 +725,7 @@ export function generateDataset(seed = 20261209): Dataset {
     projects: staffProjects,
     auditLog: [],
     finalGrades: [],
+    gradingRules: {},
     feedback: [],
     alerts: [],
     webhookEndpoints: [],
@@ -767,6 +770,8 @@ export type Dataset = {
   auditLog: AuditEntry[];
   /** A teacher's final grade for one student, class and grading period (issue 203). */
   finalGrades: { sectionId: string; studentId: string; gradingPeriodId: string; percent: number }[];
+  /** A class's late and missing rules by section ID, once its teacher sets them (issue 204). */
+  gradingRules: Record<string, GradingRules>;
   feedback: Feedback[];
   alerts: Alert[];
   webhookEndpoints: WebhookEndpoint[];

@@ -9,6 +9,7 @@ import {
   isOffice,
   isOwnChild,
   isPrincipal,
+  noRules,
   reachOf,
   type ViewerFacts,
   workView,
@@ -211,7 +212,8 @@ export function createHelpers(db: Dataset) {
       .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
     const itemIds = new Set(lineItems.map((li) => li.id));
     const results = db.results.filter((r) => itemIds.has(r.lineItemId));
-    return { categories, lineItems, results };
+    const rules = db.gradingRules[section.id] ?? noRules;
+    return { categories, lineItems, results, rules };
   };
   // Assignment details beyond the line item (issue 128). Seeded work is handed in online and posted.
   const assignmentMeta = new Map<

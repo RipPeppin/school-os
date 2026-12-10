@@ -104,6 +104,13 @@ const cases: Cases = {
         studentId: mine.studentIds[0]!,
         percent: 91,
       }),
+    setGradingRules: (as) =>
+      as(DEMO.teacher).gradebook.setGradingRules({
+        sectionId: mine.id,
+        latePercentPerDay: 10,
+        missingPercent: 50,
+        dropLowest: {},
+      }),
     setResult: (as) =>
       as(DEMO.teacher).gradebook.setResult({
         lineItemId: item.id,

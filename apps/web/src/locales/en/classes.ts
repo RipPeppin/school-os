@@ -79,6 +79,24 @@ export const classes = {
     latest: "Latest scores",
     period: "Grading period",
     export: "Download grades (CSV)",
+    countsAs: "Counts as {{score}}",
+    rules: {
+      open: "Grading rules",
+      title: "Grading rules",
+      description: "These change every student's grade in this class, in every quarter.",
+      late: "Late work: percent off per day",
+      lateHelp: "Taken off the points possible for each day late. A part day counts as a day.",
+      missing: "Missing work: percent given",
+      missingHelp: "What missing work with no score counts as. 0 counts it as zero.",
+      drop: "Drop lowest scores",
+      dropHelp:
+        "How many of each student's lowest scores in a category don't count. One always counts.",
+      cancel: "Cancel",
+      save: "Save rules",
+      saving: "Saving…",
+      saved: "Grading rules saved",
+      failed: "The rules weren't saved. Please try again.",
+    },
   },
   attendance: {
     title: "Today's attendance",
@@ -122,5 +140,7 @@ export const classes = {
     toRaise: "To raise this grade",
     toRaiseDetail: "Missing work first, then what's due next.",
     recent: "Recent grades",
+    missingWork: "Missing",
+    latePenalty: "Late: {{score}} before the penalty",
   },
 };

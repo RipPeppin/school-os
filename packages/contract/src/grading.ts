@@ -1,4 +1,4 @@
-import type { Category, LineItem, Result, School } from "./schemas.ts";
+import type { Category, GradingRules, LineItem, Result, School } from "./schemas.ts";
 
 // The school's grading rules, shared by the server and the fake school so both grade alike (issue 129).
 
@@ -16,28 +16,58 @@ export function counts(result: Result) {
   return result.status === "missing" || (result.score !== null && result.status !== "excused");
 }
 
+/** No late penalty, and missing work counts as zero. */
+export const noRules: GradingRules = { latePercentPerDay: 0, missingPercent: 0 };
+
+const DAY_MS = 86_400_000;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Whole days (a part day counts as one) between the due time and when the student handed it in. */
+export function daysLate(result: Result, item: LineItem) {
+  if (!result.submittedAt || result.submittedAt <= item.dueAt) return 0;
+  // Both are school-time strings without a zone, so parsing both the same way keeps the difference right.
+  return Math.ceil((Date.parse(result.submittedAt) - Date.parse(item.dueAt)) / DAY_MS);
+}
+
 /**
- * Weighted percent for one student in one section. Categories with nothing graded
- * yet drop out and the other weights scale up. Null when nothing counts yet.
+ * The score a result counts as under the class's rules (issue 204), or null when it doesn't count.
+ * A teacher's score wins; missing work without one gets the missing score; late work loses the late
+ * percent of the points possible for each day late, never below zero.
+ */
+export function countedScore(result: Result, item: LineItem, rules: GradingRules) {
+  if (!counts(result)) return null;
+  if (result.score === null) return round2((item.pointsPossible * rules.missingPercent) / 100);
+  const penalty = (item.pointsPossible * rules.latePercentPerDay * daysLate(result, item)) / 100;
+  return Math.max(0, round2(result.score - penalty));
+}
+
+/**
+ * Weighted percent for one student in one section. Each category drops its lowest scores (by percent,
+ * always keeping one), then categories with nothing graded yet drop out and the other weights scale
+ * up. Null when nothing counts yet.
  */
 export function weightedPercent(
   categories: Category[],
   lineItems: LineItem[],
   results: Result[],
+  rules: GradingRules,
 ): number | null {
   const itemById = new Map(lineItems.map((item) => [item.id, item]));
   let weighted = 0;
   let weightUsed = 0;
   for (const category of categories) {
-    let earned = 0;
-    let possible = 0;
+    const scores: { earned: number; possible: number }[] = [];
     for (const result of results) {
       const item = itemById.get(result.lineItemId);
-      if (!item || item.categoryId !== category.id || !counts(result)) continue;
-      earned += result.score ?? 0;
-      possible += item.pointsPossible;
+      if (!item || item.categoryId !== category.id) continue;
+      const earned = countedScore(result, item, rules);
+      if (earned !== null) scores.push({ earned, possible: item.pointsPossible });
     }
-    if (possible === 0) continue;
+    if (scores.length === 0) continue;
+    scores.sort((a, b) => a.earned / a.possible - b.earned / b.possible);
+    const kept = scores.slice(Math.min(category.dropLowest, scores.length - 1));
+    const earned = kept.reduce((n, s) => n + s.earned, 0);
+    const possible = kept.reduce((n, s) => n + s.possible, 0);
     weighted += (earned / possible) * category.weight;
     weightUsed += category.weight;
   }

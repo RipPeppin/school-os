@@ -1,15 +1,22 @@
 import { PersonId, SectionId, type Category, type LineItem, type Result } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
-import { letterFor, weightedPercent } from "./grading.ts";
+import { countedScore, letterFor, noRules, weightedPercent } from "./grading.ts";
 
 const scale = [
   { label: "A", min: 90 },
   { label: "B", min: 80 },
   { label: "F", min: 0 },
 ];
-const cat = (id: string, weight: number) =>
-  ({ id, schoolId: "s", sectionId: SectionId.parse("x"), name: id, weight }) satisfies Category;
+const cat = (id: string, weight: number, dropLowest = 0) =>
+  ({
+    id,
+    schoolId: "s",
+    sectionId: SectionId.parse("x"),
+    name: id,
+    weight,
+    dropLowest,
+  }) satisfies Category;
 const item = (id: string, categoryId: string, pointsPossible = 10) =>
   ({
     id,
@@ -24,7 +31,12 @@ const item = (id: string, categoryId: string, pointsPossible = 10) =>
     pointsPossible,
     source: "assignments",
   }) satisfies LineItem;
-const result = (lineItemId: string, score: number | null, status: Result["status"] = "graded") =>
+const result = (
+  lineItemId: string,
+  score: number | null,
+  status: Result["status"] = "graded",
+  submittedAt: string | null = null,
+) =>
   ({
     id: `r-${lineItemId}`,
     schoolId: "s",
@@ -32,7 +44,7 @@ const result = (lineItemId: string, score: number | null, status: Result["status
     studentId: PersonId.parse("st"),
     status,
     score,
-    submittedAt: null,
+    submittedAt,
     gradedAt: null,
   }) satisfies Result;
 
@@ -43,12 +55,17 @@ describe("weightedPercent", () => {
   it("weights categories", () => {
     // hw 15/20 = 75%, test 90% → 0.4*75 + 0.6*90 = 84
     expect(
-      weightedPercent(categories, items, [result("h1", 10), result("h2", 5), result("t1", 90)]),
+      weightedPercent(
+        categories,
+        items,
+        [result("h1", 10), result("h2", 5), result("t1", 90)],
+        noRules,
+      ),
     ).toBe(84);
   });
 
   it("scales up when a category has nothing graded", () => {
-    expect(weightedPercent(categories, items, [result("h1", 8)])).toBe(80);
+    expect(weightedPercent(categories, items, [result("h1", 8)], noRules)).toBe(80);
   });
 
   it("counts missing work as zero and skips excused and ungraded work", () => {
@@ -57,12 +74,71 @@ describe("weightedPercent", () => {
       result("h2", null, "missing"),
       result("t1", null, "excused"),
     ];
-    expect(weightedPercent(categories, items, results)).toBe(50);
-    expect(weightedPercent(categories, items, [result("h1", null, "submitted")])).toBeNull();
+    expect(weightedPercent(categories, items, results, noRules)).toBe(50);
+    expect(
+      weightedPercent(categories, items, [result("h1", null, "submitted")], noRules),
+    ).toBeNull();
   });
 
   it("is null with no results, never zero", () => {
-    expect(weightedPercent(categories, items, [])).toBeNull();
+    expect(weightedPercent(categories, items, [], noRules)).toBeNull();
+  });
+});
+
+describe("drop lowest scores (issue 204)", () => {
+  const items = [item("h1", "hw"), item("h2", "hw", 20), item("h3", "hw")];
+  const results = [result("h1", 2), result("h2", 18), result("h3", 9)];
+
+  it("drops a category's lowest scores by percent", () => {
+    // h1 20% is dropped: (18 + 9) / 30 = 90
+    expect(weightedPercent([cat("hw", 1, 1)], items, results, noRules)).toBe(90);
+  });
+
+  it("always keeps one score", () => {
+    // Dropping 5 of 2 keeps the best one, h2 18/20
+    expect(
+      weightedPercent([cat("hw", 1, 5)], items, [result("h1", 2), result("h2", 18)], noRules),
+    ).toBe(90);
+  });
+
+  it("drops missing work like any other score", () => {
+    const withMissing = [result("h1", null, "missing"), result("h3", 8)];
+    expect(weightedPercent([cat("hw", 1, 1)], items, withMissing, noRules)).toBe(80);
+  });
+});
+
+describe("late and missing rules (issue 204)", () => {
+  const rules = { latePercentPerDay: 10, missingPercent: 50 };
+  const h1 = item("h1", "hw"); // due 2026-12-02T23:59:00, out of 10
+
+  it("gives missing work without a score the missing score", () => {
+    expect(countedScore(result("h1", null, "missing"), h1, rules)).toBe(5);
+    expect(countedScore(result("h1", null, "missing"), h1, noRules)).toBe(0);
+  });
+
+  it("keeps a score the teacher entered on missing work", () => {
+    expect(countedScore(result("h1", 7, "missing"), h1, rules)).toBe(7);
+  });
+
+  it("takes off the late percent for each day or part day late", () => {
+    expect(countedScore(result("h1", 9, "graded", "2026-12-02T23:00:00"), h1, rules)).toBe(9);
+    expect(countedScore(result("h1", 9, "graded", "2026-12-03T00:30:00"), h1, rules)).toBe(8);
+    expect(countedScore(result("h1", 9, "late", "2026-12-04T08:00:00"), h1, rules)).toBe(7);
+    expect(countedScore(result("h1", 2, "graded", "2026-12-20T08:00:00"), h1, rules)).toBe(0);
+  });
+
+  it("doesn't count excused or ungraded work", () => {
+    expect(countedScore(result("h1", 9, "excused"), h1, rules)).toBeNull();
+    expect(countedScore(result("h1", null, "submitted"), h1, rules)).toBeNull();
+  });
+
+  it("feeds the weighted percent", () => {
+    const results = [
+      result("h1", 10, "graded", "2026-12-03T10:00:00"),
+      result("h2", null, "missing"),
+    ];
+    // h1 10 - 1 = 9, h2 missing 5: 14 / 20 = 70
+    expect(weightedPercent([cat("hw", 1)], [h1, item("h2", "hw")], results, rules)).toBe(70);
   });
 });
 

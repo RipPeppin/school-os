@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
   gradeChange,
   letterFor,
+  noRules,
   periodOn,
   type Person as NewPerson,
   weightedPercent,
@@ -45,7 +46,7 @@ export function gradebookHandlers(h: Helpers) {
       const view = studentWork(context, input.studentId);
       return view.sections.map((section) => {
         const book = bookOf(section, periodIdOf(input.gradingPeriodId));
-        const { categories, lineItems } = book;
+        const { categories, lineItems, rules } = book;
         // Work scheduled for a later day stays out of students' and parents' grades (issue 198).
         const results = book.results.filter(
           (r) =>
@@ -58,7 +59,7 @@ export function gradebookHandlers(h: Helpers) {
           : results.filter((r) => assignmentOf(lineItemFor(r.lineItemId)).posted);
         const percent =
           finalGradeOf(section.id, input.studentId, input.gradingPeriodId)?.percent ??
-          weightedPercent(categories, lineItems, posted);
+          weightedPercent(categories, lineItems, posted, rules);
         const recent = posted
           .filter((r) => r.gradedAt)
           .sort(
@@ -76,13 +77,17 @@ export function gradebookHandlers(h: Helpers) {
           percent,
           letter: letterFor(percent, db.school.scoreScale),
           missingCount: results.filter((r) => r.status === "missing").length,
+          rules,
           recent,
         };
       });
     }),
     section: os.gradebook.section.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId);
-      const { categories, lineItems, results } = bookOf(section, periodIdOf(input.gradingPeriodId));
+      const { categories, lineItems, results, rules } = bookOf(
+        section,
+        periodIdOf(input.gradingPeriodId),
+      );
       const students = section.studentIds.map(personById).sort(byName);
       const averages = Object.fromEntries(
         students.map((s) => [
@@ -91,6 +96,7 @@ export function gradebookHandlers(h: Helpers) {
             categories,
             lineItems,
             results.filter((r) => r.studentId === s.id),
+            rules,
           ),
         ]),
       );
@@ -100,7 +106,31 @@ export function gradebookHandlers(h: Helpers) {
           return final ? [[s.id, final.percent]] : [];
         }),
       );
-      return { section, categories, lineItems, students, results, averages, overrides };
+      return { section, categories, rules, lineItems, students, results, averages, overrides };
+    }),
+    setGradingRules: os.gradebook.setGradingRules.handler(({ context, input }) => {
+      const section = sectionFor(context, input.sectionId, "grade");
+      const categories = db.categories.filter((c) => c.sectionId === section.id);
+      const settingsOf = () => ({
+        ...(db.gradingRules[section.id] ?? noRules),
+        dropLowest: Object.fromEntries(categories.map((c) => [c.id, c.dropLowest])),
+      });
+      const before = settingsOf();
+      const { latePercentPerDay, missingPercent, dropLowest } = input;
+      db.gradingRules[section.id] = { latePercentPerDay, missingPercent };
+      for (const c of categories) c.dropLowest = dropLowest[c.id] ?? c.dropLowest;
+      const after = settingsOf();
+      db.auditLog.push({
+        id: `audit-${db.auditLog.length + 1}`,
+        schoolId: db.school.id,
+        at: admin.stamp(),
+        actorId: viewer(context).id,
+        action: "gradingRules.changed",
+        subjectId: section.id,
+        before,
+        after,
+      });
+      return after;
     }),
     setFinalGrade: os.gradebook.setFinalGrade.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId, "grade");
@@ -165,7 +195,7 @@ export function gradebookHandlers(h: Helpers) {
     trend: os.gradebook.trend.handler(({ context, input }) => {
       const view = studentWork(context, input.studentId);
       return view.sections.map((section) => {
-        const { categories, lineItems, results } = bookOf(section, periodIdOf());
+        const { categories, lineItems, results, rules } = bookOf(section, periodIdOf());
         const own = results.filter(
           (r) =>
             r.studentId === input.studentId &&
@@ -184,6 +214,7 @@ export function gradebookHandlers(h: Helpers) {
             categories,
             lineItems,
             own.filter((r) => (dateOf(r) ?? "9999") <= date),
+            rules,
           );
           return p === null ? [] : [{ date, percent: p }];
         });
@@ -198,7 +229,7 @@ export function gradebookHandlers(h: Helpers) {
     }),
     glance: os.gradebook.glance.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId);
-      const { categories, lineItems, results } = bookOf(section, periodIdOf());
+      const { categories, lineItems, results, rules } = bookOf(section, periodIdOf());
       const perStudent = section.studentIds
         .map(personById)
         .sort(byName)
@@ -206,7 +237,7 @@ export function gradebookHandlers(h: Helpers) {
           const own = results.filter((r) => r.studentId === student.id);
           return {
             student,
-            percent: weightedPercent(categories, lineItems, own),
+            percent: weightedPercent(categories, lineItems, own, rules),
             missing: own.filter((r) => r.status === "missing").length,
           };
         });

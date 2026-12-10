@@ -32,7 +32,7 @@ const item = LineItem.parse({
   pointsPossible: 10,
   source: "assignments",
 });
-const book = (score: number | null) => ({
+const book = (score: number | null, submittedAt: string | null = null) => ({
   lineItems: [item],
   students: [student("a"), student("b")],
   results: [
@@ -43,7 +43,7 @@ const book = (score: number | null) => ({
       studentId: "a",
       status: "graded",
       score,
-      submittedAt: null,
+      submittedAt,
       gradedAt: null,
     }),
   ],
@@ -51,6 +51,7 @@ const book = (score: number | null) => ({
   overrides: { b: 70 },
   section: { id: "sec" },
   categories: [],
+  rules: { latePercentPerDay: 10, missingPercent: 0 },
 });
 
 // No translations: t() returns the key, which is all these tests need.
@@ -98,6 +99,25 @@ async function typeAndPress(value: string, key: string) {
 }
 
 describe("GradebookGrid", () => {
+  it("shows what a late score counts as, tied to its cell", async () => {
+    await act(async () =>
+      root.render(
+        <GradebookGrid
+          book={book(9, "2026-01-03T12:00:00Z")}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+        />,
+      ),
+    );
+    const note = document.getElementById("0:0-counts");
+    expect(note?.textContent).toBe("classes.gradebook.countsAs");
+    expect(cell("0:0").getAttribute("aria-describedby")).toBe("0:0-counts");
+    await act(async () =>
+      root.render(<GradebookGrid book={book(9)} today="2026-02-01" gradingPeriodId="q1" />),
+    );
+    expect(cell("0:0").hasAttribute("aria-describedby")).toBe(false);
+  });
+
   it.each(["Enter", "ArrowDown", "ArrowUp"])("saves once when %s moves focus", async (key) => {
     await act(async () =>
       root.render(<GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" />),

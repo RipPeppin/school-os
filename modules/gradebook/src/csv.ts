@@ -1,4 +1,10 @@
-import type { LineItem, Person, Result } from "@school-os/contract";
+import {
+  countedScore,
+  type GradingRules,
+  type LineItem,
+  type Person,
+  type Result,
+} from "@school-os/contract";
 import { toCsv } from "@school-os/ui/lib/csv";
 
 type ClassGrades = {
@@ -7,17 +13,24 @@ type ClassGrades = {
   results: Result[];
   averages: Record<string, number | null>;
   overrides: Record<string, number>;
+  rules: GradingRules;
 };
 
 /**
  * A quarter's grades as CSV, one row per student, so teachers copy them into School Pro instead of
- * retyping them (issue 129). Missing and excused work is written as such; ungraded work is blank.
+ * retyping them (issue 129). Scores are written as they count, after late penalties and the missing
+ * score (issue 204); missing work that counts as zero and excused work are written as such; ungraded
+ * work is blank.
  * shortcut: School Pro's import format is still unknown (#17); match its columns once we have it.
  */
 export function gradesCsv(grades: ClassGrades, letter: (percent: number | null) => string | null) {
   const byKey = new Map(grades.results.map((r) => [`${r.lineItemId}:${r.studentId}`, r]));
-  const cellFor = (r: Result | undefined) =>
-    r?.status === "missing" || r?.status === "excused" ? r.status : (r?.score ?? "");
+  const cellFor = (item: LineItem, r: Result | undefined) => {
+    if (!r) return "";
+    if (r.status === "excused") return r.status;
+    const counted = countedScore(r, item, grades.rules);
+    return r.status === "missing" && !counted ? r.status : (counted ?? "");
+  };
   return toCsv([
     [
       "student_id",
@@ -33,7 +46,7 @@ export function gradesCsv(grades: ClassGrades, letter: (percent: number | null) 
         s.id,
         s.familyName,
         s.givenName,
-        ...grades.lineItems.map((item) => cellFor(byKey.get(`${item.id}:${s.id}`))),
+        ...grades.lineItems.map((item) => cellFor(item, byKey.get(`${item.id}:${s.id}`))),
         average ?? "",
         letter(average) ?? "",
       ];

@@ -36,6 +36,7 @@ export const served = [
   "gradebook.studentGrades",
   "gradebook.section",
   "gradebook.setFinalGrade",
+  "gradebook.setGradingRules",
   "gradebook.setResult",
   "gradebook.trend",
   "gradebook.glance",
