@@ -36,6 +36,8 @@ const discussion = {
   title: "Slope in sports",
   prompt: rich("Where do you see slope?"),
   minWords: 0,
+  postFirst: false,
+  graded: null,
 };
 const draft = {
   sectionId: mine.id,

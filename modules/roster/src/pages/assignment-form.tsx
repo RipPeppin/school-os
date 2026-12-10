@@ -34,7 +34,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { useFiles, useSaveAssignment, useScreenAvailable } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
-const modes = ["online", "paper", "none", "quiz"] as const satisfies SubmissionMode[];
+const modes = ["online", "paper", "none", "quiz", "discussion"] as const satisfies SubmissionMode[];
 
 /** Create or edit an assignment. Saving also creates or updates its gradebook column. */
 export function AssignmentForm({
@@ -189,7 +189,9 @@ export function AssignmentForm({
               label={t("work.handIn")}
               value={draft.submission}
               options={modes
-                .filter((m) => m !== "quiz" || quizzesOn || draft.submission === "quiz")
+                .filter(
+                  (m) => m === draft.submission || (m === "quiz" ? quizzesOn : m !== "discussion"),
+                )
                 .map((m) => ({ value: m, label: t(`work.mode.${m}`) }))}
               onChange={(v) => set("submission", SubmissionMode.parse(v))}
             />

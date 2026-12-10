@@ -19,7 +19,7 @@ const menu = (p: Person) => navFor(manifests, p).map((i) => i.labelKey.slice(4))
 describe("menus by role (#26)", () => {
   it("shows each role only its own entries", () => {
     expect(menu(person("parent"))).toEqual(["home", "grades", "units", "messages", "calendar"]);
-    expect(menu(person("student"))).toEqual(["home", "grades", "units", "calendar"]);
+    expect(menu(person("student"))).toEqual(["home", "grades", "units", "discussions", "calendar"]);
     expect(menu(person("teacher"))).toEqual([
       "home",
       "classes",

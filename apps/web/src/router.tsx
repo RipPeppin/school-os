@@ -13,7 +13,7 @@ import { AlertTemplate, SectionId } from "@school-os/contract";
 
 import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
-import { DiscussionsPage } from "@school-os/module-discussions";
+import { DiscussionsPage, StudentDiscussionsPage } from "@school-os/module-discussions";
 import { ClassUnitsPage, FamilyUnitsPage } from "@school-os/module-units";
 import { QuizBuilderPage } from "@school-os/module-quizzes";
 import { RubricBuilderPage } from "@school-os/module-rubrics";
@@ -93,6 +93,17 @@ const unitsRoute = createRoute({
   component: function Units() {
     const search = unitsRoute.useSearch();
     return <FamilyUnitsPage studentId={search.student} classId={search.class} />;
+  },
+});
+
+// A student's discussions: ?class= picks the class and ?open= one discussion (issue 196).
+const studentDiscussionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/discussions",
+  validateSearch: z.object({ class: id, open: id }),
+  component: function StudentDiscussions() {
+    const search = studentDiscussionsRoute.useSearch();
+    return <StudentDiscussionsPage classId={search.class} open={search.open} />;
   },
 });
 
@@ -245,6 +256,7 @@ export const router = createRouter({
     projectsRoute,
     gradesRoute,
     unitsRoute,
+    studentDiscussionsRoute,
     importRoute,
     exportsRoute,
     permissionsRoute,

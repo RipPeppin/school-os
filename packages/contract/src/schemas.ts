@@ -418,11 +418,17 @@ export const Discussion = SchoolScoped.extend({
   prompt: RichText,
   /** Students' replies need at least this many words; 0 means no minimum. */
   minWords: z.number().int().min(0),
+  /** Students see others' replies only after posting their own (issue 196). */
+  postFirst: z.boolean(),
+  /** A graded discussion's assignment, handed in as "discussion"; null when it isn't graded. */
+  assignmentId: Id.nullable(),
   createdAt: IsoDateTime,
 });
 
 export const DiscussionReply = SchoolScoped.extend({
   discussionId: Id,
+  /** The reply this answers, one level deep as Canvas shows; null for a reply to the prompt. */
+  parentId: Id.nullable(),
   authorId: PersonId,
   body: RichText,
   attachments: z.array(Attachment),

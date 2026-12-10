@@ -19,10 +19,32 @@ export function useDiscussion(id: string) {
   return useQuery(api.discussions.get.queryOptions({ input: { id } }));
 }
 
+/** A class's gradebook categories, for a graded discussion. Staff only. */
+export function useCategories(sectionId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    ...api.assignments.list.queryOptions({ input: { sectionId } }),
+    enabled,
+    select: (data) => data.categories,
+  });
+}
+
+/** The signed-in student's classes, for their Discussions page. */
+export function useMySections() {
+  const api = useApi();
+  return useQuery(api.core.sections.queryOptions({ input: {} }));
+}
+
+/** A graded discussion adds work, and an answer hands it in; both show in assignments and grades. */
 function useRefresh() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: api.discussions.key() });
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: api.discussions.key() }),
+      queryClient.invalidateQueries({ queryKey: api.assignments.key() }),
+      queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+    ]);
 }
 
 export function useCreateDiscussion() {

@@ -16,7 +16,8 @@ const link =
 
 /**
  * Who is reading: the class's staff (links go to grading and the discussion tab), or a family
- * (assignments open the student's own work; `studentId` is the parent's child).
+ * (assignments open the student's own work; `studentId` is the parent's child, unset for the
+ * student, who also gets discussion links).
  */
 export type Reader = { kind: "staff" } | { kind: "family"; studentId: string | undefined };
 
@@ -121,8 +122,17 @@ function Item({
         >
           {item.title}
         </Link>
+      ) : !reader.studentId ? (
+        <Link
+          to="/discussions"
+          search={{ class: sectionId, open: item.discussionId }}
+          className={link}
+          dir="auto"
+        >
+          {item.title}
+        </Link>
       ) : (
-        // shortcut: students have no discussion screen yet (issue 196), so the title is plain text.
+        // Parents don't take part in class discussions, so the title is plain text.
         <span dir="auto">{item.title}</span>
       )}
       <span className="ms-auto text-sm text-muted-foreground">{t("units.discussion")}</span>
