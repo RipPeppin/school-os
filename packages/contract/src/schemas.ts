@@ -294,8 +294,13 @@ export const AuditEntry = z.discriminatedUnion("action", [
   AuditBase.extend({
     action: z.literal("grade.changed"),
     assignmentId: Id,
+    /** The score before and after; the same when only the status or comment changed. */
     before: z.number().nullable(),
     after: z.number().nullable(),
+    /** Present when the status changed (late, missing, excused, graded…). */
+    status: z.object({ before: ResultStatus.nullable(), after: ResultStatus }).optional(),
+    /** Present when the teacher's comment changed. */
+    comment: z.object({ before: z.string().nullable(), after: z.string().nullable() }).optional(),
   }),
   AuditBase.extend({
     action: z.literal("attendance.changed"),

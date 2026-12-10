@@ -102,7 +102,8 @@ upload=$(req -F "file=@.smoke-upload.txt;type=text/plain;filename=note.txt" "$ba
 key=$(echo "$upload" | grep -o '"key":"[^"]*"' | cut -d'"' -f4 || true)
 rm -f .smoke-upload.txt
 [[ -n $key ]] || fail "the Principal uploads a file (got: $upload)"
-MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app school-os backup --school smoke --dir /backups --json >/dev/null \
+# Through the backup service, as the daily run does: it must see the files volume too.
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T backup school-os backup --school smoke --dir /backups --json >/dev/null \
   || fail "backup with a stored file"
 MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app cat "/backups/files/smoke/$key" | grep -q 'smoke file' \
   || fail "the backup holds a copy of the uploaded file"
@@ -153,7 +154,7 @@ ok "an email that belongs to nobody at the school can't sign in"
 
 "${compose[@]}" restart app >/dev/null
 for _ in $(seq 1 60); do [[ $(req "$base/health" || true) == ok ]] && break; sleep 2; done
-MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app ls /backups | grep -q '^smoke-' || fail "restart backs up the school"
-ok "a restart backs up and migrates each school, then serves again"
+"${compose[@]}" logs app | grep -q 'Every school is up to date' || fail "a restart with nothing to migrate skips the backup"
+ok "a restart with nothing to migrate skips the backup and serves again"
 
 echo "all $pass checks passed"

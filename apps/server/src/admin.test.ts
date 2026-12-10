@@ -1,5 +1,5 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonId } from "@school-os/contract";
@@ -42,7 +42,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     // Its own control database: `migrate` and `upgrade` touch every listed school, and other test
     // files register theirs in the shared one.
     const control = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    control.pathname = "/school_os_admin_test_control";
+    control.pathname = `/school_os_admin_test_control_${run}`;
     process.env["CONTROL_DATABASE_URL"] = control.toString();
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
@@ -71,7 +71,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     await pg.$client.end();
 
     await rm(dir, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   it("migrates every school and reports each one", async () => {
     const out = await admin.migrate();
@@ -99,25 +99,38 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     const { createStorage } = await import("./storage.ts");
     const saved = process.env["FILE_STORAGE_DIR"];
     process.env["FILE_STORAGE_DIR"] = join(dir, "live-files");
+    // Its own backup folder: the other tests back school b up without these files.
+    const out = join(dir, "with-files");
     try {
       const storage = createStorage();
       const body = new TextEncoder().encode("homework");
       const { key } = await storage.put(b, { name: "hw.txt", type: "text/plain", body });
-      const first = await admin.backup({ school: b, dir });
+      const first = await admin.backup({ school: b, dir: out });
       expect(first.schools[0]!.files).toEqual([key]);
 
       // The file is lost from storage (a disk failure): restore puts it back under its key.
       await storage.remove(b, key);
       expect(await storage.get(b, key)).toBeUndefined();
-      const out = await admin.restore({ file: first.schools[0]!.file, yes: true });
-      expect(out.missingFiles).toEqual([]);
+      const restored = await admin.restore({ file: first.schools[0]!.file, yes: true });
+      expect(restored.missingFiles).toEqual([]);
       expect(await storage.get(b, key)).toEqual({ type: "text/plain", body });
 
-      // Deleted by the school: the next backup drops its copy too.
+      // Deleted by the school: its copy stays while a kept backup lists it, so restoring that
+      // backup still finds the file.
+      const other = await storage.put(b, { name: "notes.txt", type: "text/plain", body });
       await storage.remove(b, key);
-      await admin.backup({ school: b, dir });
-      const copies = createStorage({ FILE_STORAGE_DIR: join(dir, "files") });
-      expect(await copies.list(b)).toEqual([]);
+      const later = await admin.backup({ school: b, dir: out });
+      expect(later.schools[0]!.files).toEqual([other.key]);
+      const copies = createStorage({ FILE_STORAGE_DIR: join(out, "files") });
+      expect((await copies.list(b)).toSorted()).toEqual([key, other.key].toSorted());
+
+      // A backup process that can't see the store (no files volume) refuses instead of
+      // deleting every copy.
+      process.env["FILE_STORAGE_DIR"] = join(dir, "not-mounted");
+      await expect(admin.backup({ school: b, dir: out })).rejects.toMatchObject({
+        reason: "files_unreachable",
+      });
+      expect((await copies.list(b)).toSorted()).toEqual([key, other.key].toSorted());
     } finally {
       process.env["FILE_STORAGE_DIR"] = saved;
     }
@@ -380,5 +393,13 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(out.message).toContain("nobody@example.org");
     expect(out.message).toContain("Zaid Nobody");
     expect(await conn.db.select().from(t.section)).toHaveLength(1);
+  });
+
+  it("backs nothing up on a start with no migrations to apply", async () => {
+    const empty = await mkdtemp(join(tmpdir(), "school-os-upgrade-"));
+    const out = await admin.upgrade({ dir: empty });
+    expect(out.schools).toEqual([]);
+    expect(await readdir(empty)).toEqual([]);
+    await rm(empty, { recursive: true, force: true });
   });
 });
