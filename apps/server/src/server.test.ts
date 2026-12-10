@@ -5,23 +5,24 @@ import { hasRole } from "@school-os/contract";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
-import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
+import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 
-const enabled = Boolean(process.env.CONTROL_DATABASE_URL);
+const enabled = Boolean(process.env["CONTROL_DATABASE_URL"]);
 
 describe.skipIf(!enabled)("server on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let closeAll: () => Promise<void>;
-  // A unique school database per run, so parallel runs can't collide.
-  const seedUrl =
-    process.env.SEED_DATABASE_URL ??
-    Object.assign(new URL(process.env.CONTROL_DATABASE_URL ?? "postgres://x/x"), {
-      pathname: `/school_os_test_${process.pid}_${Date.now()}`,
-    }).toString();
+  // Its own control and school databases per run: seeding points the fake school at its host, so
+  // runs sharing a control database would sign in to each other's school.
+  const dbs = suiteDatabases("server");
+  const seedUrl = process.env["SEED_DATABASE_URL"] ?? dbs.url("school");
 
   beforeAll(async () => {
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+    // The fake school's fixed day, so "today" and "late" don't depend on when this runs.
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     ({ app } = await import("./app.ts"));
     ({ closeAll } = await import("./db/index.ts"));
     const { seed } = await import("./db/seed.ts");
@@ -29,15 +30,9 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
   }, 60_000);
   afterAll(async () => {
     await closeAll();
-    // Drop the per-run database this test created, unless the caller chose one.
-    if (process.env.SEED_DATABASE_URL) return;
-    const client = new Client(process.env.CONTROL_DATABASE_URL);
-    await client.connect();
-    await client.query(
-      `drop database if exists "${new URL(seedUrl).pathname.slice(1)}" with (force)`,
-    );
-    await client.end();
-  });
+    // Drops only the databases this run named, never a SEED_DATABASE_URL the caller chose.
+    await dbs.drop();
+  }, 60_000);
 
   const post = (path: string, body: unknown, cookie?: string) =>
     app.fetch(
@@ -219,6 +214,71 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
     expect(await server(DEMO.homeroomTeacher).core.roster(grant)).not.toHaveLength(0);
   });
 
+  describe("gradebook and family grades (issue 129)", () => {
+    /**
+     * Same answer or same refusal. The order of classes, of IDs inside a class and of a book's
+     * results and categories isn't part of the contract; every other list's order is.
+     */
+    const outcome = (p: Promise<unknown>, unordered = false) =>
+      p.then(
+        (value) => {
+          const v = canon(value);
+          return { value: unordered && Array.isArray(v) ? v.toSorted(byKey) : v };
+        },
+        (e: unknown) => ({ code: e instanceof ORPCError ? e.code : String(e) }),
+      );
+    const unorderedKeys = ["teacherIds", "studentIds", "teacherNames", "results", "categories"];
+    const canon = (v: unknown, key = ""): unknown => {
+      if (Array.isArray(v)) {
+        const items = v.map((x) => canon(x));
+        return unorderedKeys.includes(key) ? items.toSorted(byKey) : items;
+      }
+      if (!v || typeof v !== "object") return v;
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, canon(x, k)]));
+    };
+    const byKey = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
+
+    it.each(Object.entries(DEMO))(
+      "grades, trend, to-do, gradebook, glance and to-grade match the fake school as %s",
+      async (_, id) => {
+        const [got, want] = [server(id), fake(id)];
+        const me = await want.core.me();
+        const [first] = await want.core.sections({});
+        const studentIds = me.students.length
+          ? me.students.map((s) => s.id)
+          : first && !hasRole(me.person, "student")
+            ? (await want.core.roster({ sectionId: first.id })).slice(0, 3).map((s) => s.id)
+            : [];
+        const calls: [(c: ApiClient) => Promise<unknown>, boolean][] = studentIds.flatMap(
+          (studentId) => [
+            [(c: ApiClient) => c.gradebook.studentGrades({ studentId }), true],
+            [
+              (c: ApiClient) => c.gradebook.studentGrades({ studentId, gradingPeriodId: "q1" }),
+              true,
+            ],
+            [(c: ApiClient) => c.gradebook.trend({ studentId }), true],
+            [(c: ApiClient) => c.assignments.todo({ studentId }), false],
+          ],
+        );
+        if (first)
+          calls.push(
+            [(c) => c.gradebook.section({ sectionId: first.id }), false],
+            [(c) => c.gradebook.section({ sectionId: first.id, gradingPeriodId: "q1" }), false],
+            [(c) => c.gradebook.glance({ sectionId: first.id }), false],
+          );
+        const gotAll = await Promise.all(calls.map(([call, u]) => outcome(call(got), u)));
+        const wantAll = await Promise.all(calls.map(([call, u]) => outcome(call(want), u)));
+        expect(gotAll).toEqual(wantAll);
+        expect(await outcome(got.assignments.toGrade())).toEqual(
+          await outcome(want.assignments.toGrade()),
+        );
+        // Everyone but Billing reads some real grades here, so the comparison isn't of two refusals.
+        const graded = JSON.stringify(gotAll).includes('"status":"graded"');
+        expect(graded).toBe(id !== DEMO.billing);
+      },
+    );
+  });
+
   describe("assignments (issue 128)", () => {
     const code = (p: Promise<unknown>) =>
       p.then(
@@ -342,5 +402,107 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
         await code(server(DEMO.billing).assignments.get({ assignmentId, studentId: student })),
       ).toBe("FORBIDDEN");
     });
+  });
+
+  it("families see a grade only once posted, and every score change is audited (issue 129)", async () => {
+    const teacher = server(DEMO.teacher);
+    const student = DEMO.student612;
+    const section = (await teacher.core.sections({})).find((x) => x.studentIds.includes(student));
+    expect(section).toBeDefined();
+    const { today } = await teacher.core.me();
+    const { categories } = await teacher.assignments.list({ sectionId: section!.id });
+    const created = await teacher.assignments.save({
+      sectionId: section!.id,
+      categoryId: categories[0]!.id,
+      title: "Held quiz",
+      kind: "quiz",
+      description: "",
+      dueAt: `${today}T08:00:00`,
+      pointsPossible: 10,
+      submission: "paper",
+      attachments: [],
+    });
+    const lineItemId = created.lineItem.id;
+    await teacher.gradebook.setResult({ lineItemId, studentId: student, score: 3 });
+    await teacher.gradebook.setResult({ lineItemId, studentId: student, score: 4 });
+    const recentIds = async (who: string) =>
+      (await server(who).gradebook.studentGrades({ studentId: student }))
+        .find((g) => g.section.id === section!.id)!
+        .recent.map((r) => r.lineItem.id);
+    // Held: the teacher sees it, the student does not, nor in the trend.
+    expect(await recentIds(DEMO.teacher)).toContain(lineItemId);
+    expect(await recentIds(student)).not.toContain(lineItemId);
+    const todo = await server(student).assignments.todo({ studentId: student });
+    expect(todo.find((x) => x.lineItem.id === lineItemId)?.result).toMatchObject({ score: null });
+    await teacher.assignments.setPosted({ assignmentId: lineItemId, posted: true });
+    expect(await recentIds(student)).toContain(lineItemId);
+    // The gradebook's book, the student's grade and the queue all read one result.
+    const book = await teacher.gradebook.section({ sectionId: section!.id });
+    expect(book.results.find((r) => r.lineItemId === lineItemId)).toMatchObject({
+      studentId: student,
+      score: 4,
+      status: "graded",
+    });
+    // Missing counts as zero, excused drops out.
+    await teacher.gradebook.setResult({
+      lineItemId,
+      studentId: student,
+      score: null,
+      status: "missing",
+    });
+    const missing = (await server(student).gradebook.studentGrades({ studentId: student })).find(
+      (g) => g.section.id === section!.id,
+    )!;
+    expect(missing.missingCount).toBeGreaterThan(0);
+    await teacher.gradebook.setResult({
+      lineItemId,
+      studentId: student,
+      score: null,
+      status: "excused",
+    });
+
+    const { schoolDb, schoolSchema } = await import("./db/index.ts");
+    const { eq } = await import("drizzle-orm");
+    const db = schoolDb(seedUrl);
+    const entries = await db
+      .select()
+      .from(schoolSchema.auditEntry)
+      .where(eq(schoolSchema.auditEntry.action, "grade.changed"));
+    const mine = entries
+      .filter((e) => (e.details as { assignmentId?: string }).assignmentId === lineItemId)
+      .map((e) => [e.actorId, e.subjectId, e.details]);
+    // Score and status changes are both audited (issue 129: late, missing and excused count too).
+    const graded = { before: null, after: "graded" };
+    expect(mine).toEqual(
+      expect.arrayContaining([
+        [
+          DEMO.teacher,
+          student,
+          { assignmentId: lineItemId, before: null, after: 3, status: graded },
+        ],
+        [DEMO.teacher, student, { assignmentId: lineItemId, before: 3, after: 4 }],
+        [
+          DEMO.teacher,
+          student,
+          {
+            assignmentId: lineItemId,
+            before: 4,
+            after: null,
+            status: { before: "graded", after: "missing" },
+          },
+        ],
+        [
+          DEMO.teacher,
+          student,
+          {
+            assignmentId: lineItemId,
+            before: null,
+            after: null,
+            status: { before: "missing", after: "excused" },
+          },
+        ],
+      ]),
+    );
+    expect(mine).toHaveLength(4);
   });
 });

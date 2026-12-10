@@ -13,8 +13,8 @@ const fakeSchoolUrl = () => {
 };
 
 export async function seed({
-  hostname = process.env.SEED_HOSTNAME ?? "localhost",
-  databaseUrl = process.env.SEED_DATABASE_URL ?? fakeSchoolUrl(),
+  hostname = process.env["SEED_HOSTNAME"] ?? "localhost",
+  databaseUrl = process.env["SEED_DATABASE_URL"] ?? fakeSchoolUrl(),
 } = {}) {
   // The same default seed as the fake client, so IDs match in the browser and on the server.
   const data = generateDataset();
@@ -83,6 +83,9 @@ export async function seed({
       await tx.insert(t.lineItem).values(data.lineItems.slice(i, i + 2000));
     for (let i = 0; i < data.results.length; i += 4000)
       await tx.insert(t.result).values(data.results.slice(i, i + 4000));
+    const submissions = data.submissions.map((s) => ({ ...s, schoolId: data.school.id }));
+    for (let i = 0; i < submissions.length; i += 4000)
+      await tx.insert(t.submission).values(submissions.slice(i, i + 4000));
     // shortcut: school-wide events start public, as in the fake school, until admins mark events public (#36).
     await tx.insert(t.calendarEvent).values(
       data.events.map((e) => ({

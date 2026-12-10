@@ -1,4 +1,4 @@
-import type { QueueEntry } from "@school-os/contract";
+import type { QueueEntry, SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -18,10 +18,11 @@ import {
 } from "@school-os/ui/components/select";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
+import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 
-import { useAssignments, useFileStore, useGrade, useGradingQueue, useSetPosted } from "../hooks.ts";
+import { useAssignments, useFiles, useGrade, useGradingQueue, useSetPosted } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
 
 const marks = ["late", "missing", "excused"] as const;
@@ -36,7 +37,7 @@ export function GradePage({
   sectionId,
   assignmentId,
 }: {
-  sectionId: string;
+  sectionId: SectionId;
   assignmentId: string;
 }) {
   const { t } = useTranslation();
@@ -191,15 +192,19 @@ function GradeForm({
 }) {
   const { t } = useTranslation();
   const grade = useGrade();
-  const files = useFileStore();
+  const files = useFiles();
   const ids = { score: useId(), comment: useId(), mark: useId() };
   const scoreInput = useRef<HTMLInputElement>(null);
   const { student, submission, result } = entry;
   const [score, setScore] = useState(result?.score == null ? "" : String(result.score));
-  const [comment, setComment] = useState(result?.comment ?? "");
+  const [comment, setComment, forgetComment] = useDraft(
+    `grade-comment:${assignmentId}:${student.id}`,
+    result?.comment,
+  );
   const initialMark = marks.find((m) => m === result?.status) ?? "auto";
   const [mark, setMark] = useState<(typeof marks)[number] | "auto">(initialMark);
   const name = `${student.givenName} ${student.familyName}`;
+  const [saved, setSaved] = useState(false);
 
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
   useEffect(() => scoreInput.current?.focus(), []);
@@ -218,6 +223,7 @@ function GradeForm({
     e.preventDefault();
     const value = score.trim() === "" ? null : Number(score);
     if (value !== null && !(value >= 0)) return;
+    setSaved(false);
     grade.mutate(
       {
         assignmentId,
@@ -227,8 +233,13 @@ function GradeForm({
         ...(mark !== "auto" && { status: mark }),
       },
       {
-        // No toast: it sat over "Save and next" (found by pnpm check:speed). The live progress line confirms.
-        onSuccess: () => onNext?.(),
+        // No toast: it sat over "Save and next" (found by pnpm check:speed). An inline status
+        // confirms instead, also when re-grading or saving the last student (no count change).
+        onSuccess: () => {
+          forgetComment();
+          setSaved(true);
+          onNext?.();
+        },
       },
     );
   };
@@ -350,6 +361,9 @@ function GradeForm({
           {t("work.saveNext")}
         </Button>
       </div>
+      <p className="text-sm" aria-live="polite">
+        {saved && t("work.savedFor", { name })}
+      </p>
       <p className="text-xs text-muted-foreground">{t("work.shortcuts")}</p>
     </form>
   );

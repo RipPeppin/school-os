@@ -7,55 +7,43 @@ import type { ApiClient } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
-  const run = `${process.pid}_${Date.now().toString(36)}`;
-  const dbUrl = (name: string) => {
-    const u = new URL(process.env.CONTROL_DATABASE_URL!);
-    u.pathname = `/school_os_comms_${name}_${run}`;
-    return u.toString();
-  };
+  const dbs = suiteDatabases("comms");
+  const dbUrl = dbs.url;
+  const emails: { to: string; subject: string; text: string }[] = [];
   const HOST = "localhost";
 
   beforeAll(async () => {
     // Its own control database, created by hand before db code reads the URL.
-    const control = dbUrl("control");
-    const { Client } = await import("pg");
-    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
-    await pg.connect();
-    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
-    await pg.end();
-    process.env.CONTROL_DATABASE_URL = control;
+    // Its own control database, which seed creates through the maintenance database.
+    process.env["CONTROL_DATABASE_URL"] = dbUrl("control");
+    // The fake school's fixed day, so "today" and "late" don't depend on when this runs.
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     const appModule = await import("./app.ts");
     app = appModule.app;
     const { createNotifications } = await import("./notifications.ts");
-    appModule.setNotifications(
-      createNotifications({
-        schoolFor: index.schoolById,
-        enqueue: async () => {},
-        email: async () => {},
-        signInLink: async () => "",
-      }),
-    );
+    // Deliver straight away, as the job queue would, so email copies can be checked.
+    const notifications = createNotifications({
+      schoolFor: index.schoolById,
+      enqueue: async (job) => notifications.deliver(job),
+      email: async (mail) => void emails.push(mail),
+      signInLink: async () => "",
+    });
+    appModule.setNotifications(notifications);
     const { seed } = await import("./db/seed.ts");
     data = await seed({ hostname: HOST, databaseUrl: dbUrl("school") });
   }, 120_000);
 
   afterAll(async () => {
     await index.closeAll();
-    const { Client } = await import("pg");
-    const server = new URL(dbUrl("control"));
-    server.pathname = "/postgres";
-    const client = new Client({ connectionString: server.toString() });
-    await client.connect();
-    for (const name of ["school", "control"])
-      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
-    await client.end();
-  });
+    await dbs.drop();
+  }, 60_000);
 
   const cookies = new Map<string, string>();
   const as = (personId: string): ApiClient =>
@@ -162,6 +150,22 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
     const parent = as(guardian.guardianId);
     expect((await parent.announcements.list({})).map((a) => a.id)).toContain(card.id);
     expect((await parent.core.inbox()).map((n) => n.title)).toContain("Field trip Friday");
+    const email = data.people.find((x) => x.id === guardian.guardianId)?.email;
+    expect(emails.some((m) => m.to === email && m.subject.includes("Field trip Friday"))).toBe(
+      true,
+    );
+    const classAudience = { audience: { scope: "section" as const, sectionId: mine!.id } };
+    expect(await teacher.announcements.reach(classAudience)).toEqual(
+      await fake(DEMO.teacher).announcements.reach(classAudience),
+    );
+    const edited = await teacher.announcements.update({
+      id: card.id,
+      title: "Field trip Monday",
+      body: card.body,
+    });
+    expect((await parent.announcements.list({})).find((a) => a.id === card.id)?.title).toBe(
+      edited.title,
+    );
     expect(await code(as(DEMO.parent).announcements.delete({ id: card.id }))).toBe("FORBIDDEN");
     expect(await teacher.announcements.delete({ id: card.id })).toEqual({ ok: true });
     expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
@@ -217,7 +221,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
       .select()
       .from(t.auditEntry)
       .where(and(eq(t.auditEntry.action, "thread.opened"), eq(t.auditEntry.subjectId, its.id)));
-    expect(log.map((e) => [e.actorId, e.details.reason])).toEqual([
+    expect(log.map((e) => [e.actorId, e.details["reason"]])).toEqual([
       [DEMO.office, "Parent complaint follow-up"],
     ]);
   });
@@ -239,6 +243,24 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
     expect((await fetchFeed(fresh.url)).status).toBe(200);
     expect((await fetchFeed(`http://${HOST}/calendar/feed/nope.ics`)).status).toBe(404);
 
+    // The public feed is off until an admin turns it on.
+    expect((await fetchFeed(`http://${HOST}/calendar/public.ics`)).status).toBe(404);
+    const principal = as(DEMO.principal);
+    expect(await principal.calendar.feedSettings()).toEqual({
+      enabled: true,
+      offForRoles: [],
+      publicFeed: false,
+    });
+    expect(
+      await code(
+        as(DEMO.office).calendar.setFeedSettings({
+          enabled: true,
+          offForRoles: [],
+          publicFeed: true,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    await principal.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true });
     const pub = await (await fetchFeed(`http://${HOST}/calendar/public.ics`)).text();
     expect(pub).toMatch(/^BEGIN:VCALENDAR/);
     for (const p of data.people.filter((x) => x.roles.includes("student")))
@@ -250,5 +272,90 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
     expect(
       await code(as(DEMO.teacher).calendar.feed({ scope: "section", sectionId: other.id })),
     ).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).calendar.feedLink({ sectionId: other.id }))).toBe(
+      "FORBIDDEN",
+    );
+  });
+
+  it("keeps a personal event to the person who added it", async () => {
+    const teacher = as(DEMO.teacher);
+    const event = await teacher.calendar.createPersonal({ title: "Dentist", date: "2026-12-11" });
+    const range = { from: "2026-12-10", to: "2026-12-12" };
+    expect((await teacher.calendar.events(range)).map((e) => e.id)).toContain(event.id);
+    expect((await as(DEMO.office).calendar.events(range)).map((e) => e.id)).not.toContain(event.id);
+  });
+
+  it("gives each class feed its own secret link, with its own reset", async () => {
+    const teacher = as(DEMO.teacher);
+    const section = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+    const mine = await teacher.calendar.feedLink();
+    const cls = await teacher.calendar.feedLink({ sectionId: section.id });
+    expect(cls.url).not.toBe(mine.url);
+    const ics = await (await fetchFeed(cls.url)).text();
+    expect(ics).toContain(`NAME:${section.courseName}`);
+    const fresh = await teacher.calendar.resetFeed({ sectionId: section.id });
+    expect((await fetchFeed(cls.url)).status).toBe(404);
+    expect((await fetchFeed(fresh.url)).status).toBe(200);
+    expect((await teacher.calendar.feedLink()).url).toBe(mine.url);
+  });
+
+  it("lets the principal turn feeds off school-wide or by role", async () => {
+    const principal = as(DEMO.principal);
+    const studentLink = await as(DEMO.studentHigh).calendar.feedLink();
+    const parentLink = await as(DEMO.parent).calendar.feedLink();
+    try {
+      await principal.calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: ["student"],
+        publicFeed: false,
+      });
+      expect((await fetchFeed(studentLink.url)).status).toBe(404);
+      expect(await code(as(DEMO.studentHigh).calendar.feedLink())).toBe("FORBIDDEN");
+      expect((await fetchFeed(parentLink.url)).status).toBe(200);
+      await principal.calendar.setFeedSettings({
+        enabled: false,
+        offForRoles: [],
+        publicFeed: true,
+      });
+      expect((await fetchFeed(parentLink.url)).status).toBe(404);
+      expect((await fetchFeed(`http://${HOST}/calendar/public.ics`)).status).toBe(200);
+    } finally {
+      await principal.calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: [],
+        publicFeed: false,
+      });
+    }
+    expect((await fetchFeed(studentLink.url)).status).toBe(200);
+  });
+
+  it("drops a class from the feed once the student has left it", async () => {
+    const db = index.schoolDb(dbUrl("school"));
+    const t = index.schoolSchema;
+    const student = DEMO.studentHigh;
+    const sectionIds = new Set(
+      data.sections.filter((s) => s.studentIds.includes(student)).map((s) => s.id),
+    );
+    const feed = async () => (await as(student).calendar.feed({ scope: "me" })).ics;
+    const first = await feed();
+    const classEvent = data.events.find(
+      (e) =>
+        e.audience.scope === "section" &&
+        sectionIds.has(e.audience.sectionId) &&
+        first.includes(`UID:${e.id}@`),
+    )!;
+    expect(classEvent).toBeDefined();
+    const mine = and(eq(t.sectionMember.personId, student), eq(t.sectionMember.kind, "student"));
+    const before = await db.select().from(t.sectionMember).where(mine);
+    await db.update(t.sectionMember).set({ endsOn: "2000-01-01" }).where(mine);
+    try {
+      expect(await feed()).not.toContain(`UID:${classEvent.id}@`);
+    } finally {
+      for (const m of before)
+        await db
+          .update(t.sectionMember)
+          .set({ endsOn: m.endsOn })
+          .where(and(mine, eq(t.sectionMember.sectionId, m.sectionId)));
+    }
   });
 });

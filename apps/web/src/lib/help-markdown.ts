@@ -25,7 +25,7 @@ export function parseHelp(markdown: string): Block[] {
   // Starlight keeps the page title in frontmatter; show it as the page heading.
   const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(markdown);
   if (front) {
-    const title = /^title:\s*"?(.*?)"?\s*$/m.exec(front[1]!)?.[1];
+    const title = /^title:\s*"?(.*?)"?\s*$/m.exec(front[1] ?? "")?.[1];
     if (title) blocks.push({ type: "heading", level: 1, text: inline(title) });
     markdown = markdown.slice(front[0].length);
   }
@@ -43,15 +43,15 @@ export function parseHelp(markdown: string): Block[] {
       flush();
       blocks.push({
         type: "heading",
-        level: heading[1]!.length,
-        text: inline(heading[2]!),
+        level: (heading[1] ?? "#").length,
+        text: inline(heading[2] ?? ""),
       });
     } else if (child && last?.type === "list" && !para.length) {
-      last.items.at(-1)!.children.push(inline(child[1]!));
+      last.items.at(-1)?.children.push(inline(child[1] ?? ""));
     } else if (item) {
       flush();
       const ordered = item[1] !== "-";
-      const entry = { text: inline(item[2]!), children: [] };
+      const entry = { text: inline(item[2] ?? ""), children: [] };
       if (last?.type === "list" && last.ordered === ordered) last.items.push(entry);
       else blocks.push({ type: "list", ordered, items: [entry] });
     } else para.push(line.trim());

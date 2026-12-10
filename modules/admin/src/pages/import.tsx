@@ -201,7 +201,7 @@ function Review({
                 <p className="font-medium">
                   {t(`import.uncertain.${u.kind}`, {
                     detail:
-                      u.kind === "possibleDuplicate" ? who(u.lines[0]!) : showContact(u.detail),
+                      u.kind === "possibleDuplicate" ? who(u.lines[0] ?? 0) : showContact(u.detail),
                   })}
                 </p>
                 <p className="text-sm text-muted-foreground">
@@ -209,7 +209,7 @@ function Review({
                 </p>
                 <ToggleGroup
                   aria-label={t("import.decision")}
-                  value={decisions[u.id] ? [decisions[u.id]!] : []}
+                  value={[decisions[u.id]].filter((d) => d !== undefined)}
                   onValueChange={(v: string[]) => {
                     const choice = choices[u.kind].find((c) => c === v[0]);
                     if (choice) onDecide(u.id, choice);

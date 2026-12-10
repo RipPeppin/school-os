@@ -6,7 +6,7 @@ const port = 4291;
 export default defineConfig({
   testDir: "e2e",
   testMatch: "*.e2e.ts",
-  forbidOnly: !!process.env.CI,
+  forbidOnly: !!process.env["CI"],
   reporter: "list",
   use: { baseURL: `http://localhost:${port}`, locale: "en-US" },
   projects: [

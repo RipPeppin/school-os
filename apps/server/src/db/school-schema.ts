@@ -7,12 +7,15 @@ import {
   Language,
   Role,
   type LineItem,
+  type PersonId,
   type ResultStatus,
   type School,
+  type SectionId,
   type SubmissionMode,
   type WorkAttachment,
   type Audience,
   type CalendarEvent,
+  type FeedSettings,
 } from "@school-os/contract";
 import {
   boolean,
@@ -47,6 +50,11 @@ export const school = pgTable("school", {
     .array()
     .notNull()
     .default(["present", "absent", "tardy", "excused"]),
+  /** Calendar feed switches (#36). The public feed starts off until an admin turns it on. */
+  feedSettings: jsonb("feed_settings")
+    .$type<FeedSettings>()
+    .notNull()
+    .default({ enabled: true, offForRoles: [], publicFeed: false }),
 });
 
 const schoolId = () =>
@@ -63,7 +71,7 @@ export const gradingPeriod = pgTable("grading_period", {
 });
 
 export const person = pgTable("person", {
-  id: text().primaryKey(),
+  id: text().$type<PersonId>().primaryKey(),
   schoolId: schoolId(),
   givenName: text("given_name").notNull(),
   familyName: text("family_name").notNull(),
@@ -86,6 +94,7 @@ export const family = pgTable("family", {
 
 const personId = () =>
   text("person_id")
+    .$type<PersonId>()
     .notNull()
     .references(() => person.id);
 
@@ -108,9 +117,11 @@ export const guardianship = pgTable(
     id: text().primaryKey(),
     schoolId: schoolId(),
     guardianId: text("guardian_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     studentId: text("student_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     seesGrades: boolean("sees_grades").notNull(),
@@ -124,7 +135,7 @@ export const guardianship = pgTable(
 );
 
 export const section = pgTable("section", {
-  id: text().primaryKey(),
+  id: text().$type<SectionId>().primaryKey(),
   schoolId: schoolId(),
   courseName: text("course_name").notNull(),
   subject: text().notNull(),
@@ -141,6 +152,7 @@ export const sectionMember = pgTable(
   "section_member",
   {
     sectionId: text("section_id")
+      .$type<SectionId>()
       .notNull()
       .references(() => section.id),
     personId: personId(),
@@ -159,14 +171,17 @@ export const coverGrant = pgTable(
     id: text().primaryKey(),
     schoolId: schoolId(),
     sectionId: text("section_id")
+      .$type<SectionId>()
       .notNull()
       .references(() => section.id),
     teacherId: text("teacher_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     startsOn: date("starts_on", { mode: "string" }).notNull(),
     endsOn: date("ends_on", { mode: "string" }).notNull(),
     grantedBy: text("granted_by")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
   },
@@ -183,14 +198,17 @@ export const attendanceMark = pgTable(
     id: text().primaryKey(),
     schoolId: schoolId(),
     studentId: text("student_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
-    sectionId: text("section_id").references(() => section.id),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .references(() => section.id),
     date: date({ mode: "string" }).notNull(),
     status: attendanceStatus().notNull(),
     reason: text(),
     /** The class whose mark set this daily row; null once the office set it. */
-    fromSectionId: text("from_section_id"),
+    fromSectionId: text("from_section_id").$type<SectionId>(),
   },
   (t) => [index().on(t.date, t.sectionId), index().on(t.studentId, t.date)],
 );
@@ -264,6 +282,7 @@ export const authUser = pgTable("auth_user", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text(),
   personId: text("person_id")
+    .$type<PersonId>()
     .notNull()
     .unique()
     .references(() => person.id, { onDelete: "cascade" }),
@@ -318,6 +337,7 @@ export const category = pgTable("category", {
   id: text().primaryKey(),
   schoolId: schoolId(),
   sectionId: text("section_id")
+    .$type<SectionId>()
     .notNull()
     .references(() => section.id),
   name: text().notNull(),
@@ -331,6 +351,7 @@ export const lineItem = pgTable(
     id: text().primaryKey(),
     schoolId: schoolId(),
     sectionId: text("section_id")
+      .$type<SectionId>()
       .notNull()
       .references(() => section.id),
     categoryId: text("category_id")
@@ -362,6 +383,7 @@ export const result = pgTable(
       .notNull()
       .references(() => lineItem.id),
     studentId: text("student_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     status: text().$type<ResultStatus>().notNull(),
@@ -382,6 +404,7 @@ export const submission = pgTable(
       .notNull()
       .references(() => lineItem.id),
     studentId: text("student_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     text: text().notNull(),
@@ -404,7 +427,9 @@ export const calendarEvent = pgTable(
     audience: jsonb().$type<Audience>().notNull(),
     kind: text().$type<CalendarEvent["kind"]>().notNull(),
     workKind: text("work_kind").$type<NonNullable<CalendarEvent["workKind"]>>(),
-    ownerId: text("owner_id").references(() => person.id),
+    ownerId: text("owner_id")
+      .$type<PersonId>()
+      .references(() => person.id),
     /** On the public school feed (#36). Never set for class or personal events. */
     public: boolean().notNull().default(false),
   },
@@ -417,6 +442,7 @@ export const announcement = pgTable(
     id: text().primaryKey(),
     schoolId: schoolId(),
     authorId: text("author_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     audience: jsonb().$type<Audience>().notNull(),
@@ -433,8 +459,12 @@ export const messageThread = pgTable("message_thread", {
   id: text().primaryKey(),
   schoolId: schoolId(),
   subject: text().notNull(),
-  studentId: text("student_id").references(() => person.id),
-  sectionId: text("section_id").references(() => section.id),
+  studentId: text("student_id")
+    .$type<PersonId>()
+    .references(() => person.id),
+  sectionId: text("section_id")
+    .$type<SectionId>()
+    .references(() => section.id),
 });
 
 /** One person in one thread, with their own read time ("" = marked unread), star and archive. */
@@ -461,6 +491,7 @@ export const message = pgTable(
       .notNull()
       .references(() => messageThread.id),
     authorId: text("author_id")
+      .$type<PersonId>()
       .notNull()
       .references(() => person.id),
     body: text().notNull(),
@@ -469,21 +500,25 @@ export const message = pgTable(
   (t) => [index().on(t.threadId, t.sentAt)],
 );
 
-/** A person's secret calendar feed link; resetting replaces the token (#36). */
-export const calendarFeed = pgTable("calendar_feed", {
-  personId: text("person_id")
-    .primaryKey()
-    .references(() => person.id),
-  token: text().notNull().unique(),
-  fetchCount: integer("fetch_count").notNull().default(0),
-  lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "string" }),
-});
+/** A person's secret calendar feed links, their own and one per class; resetting replaces the token (#36). */
+export const calendarFeed = pgTable(
+  "calendar_feed",
+  {
+    personId: personId(),
+    /** "" for the person's own feed, otherwise the class's section ID. */
+    sectionId: text("section_id").notNull().default(""),
+    token: text().notNull().unique(),
+    fetchCount: integer("fetch_count").notNull().default(0),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "string" }),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.sectionId] })],
+);
 
 /** Changes sent with an Idempotency-Key (ADR 0003): a resend gets the saved answer, not a second run. */
 export const idempotentRequest = pgTable(
   "idempotent_request",
   {
-    personId: text("person_id").notNull(),
+    personId: text("person_id").$type<PersonId>().notNull(),
     key: text().notNull(),
     // Null while the first send is still running.
     status: integer(),

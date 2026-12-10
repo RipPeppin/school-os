@@ -86,35 +86,35 @@ describe("buildOneRoster", () => {
     };
     for (const [file, cols] of Object.entries(required)) {
       for (const row of read(files, file)) {
-        expect(row.status).toBe("");
-        expect(row.dateLastModified).toBe("");
+        expect(row["status"]).toBe("");
+        expect(row["dateLastModified"]).toBe("");
         for (const c of cols) expect(row[c], `${file} ${c}`).not.toBe("");
       }
     }
   });
 
   it("points every enrollment at a class and user in the export", () => {
-    const classes = new Set(read(files, "classes.csv").map((r) => r.sourcedId));
-    const users = new Set(read(files, "users.csv").map((r) => r.sourcedId));
+    const classes = new Set(read(files, "classes.csv").map((r) => r["sourcedId"]));
+    const users = new Set(read(files, "users.csv").map((r) => r["sourcedId"]));
     for (const e of read(files, "enrollments.csv")) {
-      expect(classes.has(e.classSourcedId)).toBe(true);
-      expect(users.has(e.userSourcedId)).toBe(true);
+      expect(classes.has(e["classSourcedId"])).toBe(true);
+      expect(users.has(e["userSourcedId"])).toBe(true);
     }
   });
 
   it("sends the minimum: no parents, office or billing staff unless asked; email can be turned off", () => {
-    const roles = new Set(read(files, "roles.csv").map((r) => r.role));
+    const roles = new Set(read(files, "roles.csv").map((r) => r["role"]));
     expect([...roles].sort((a = "", b = "") => a.localeCompare(b))).toEqual([
       "principal",
       "student",
       "teacher",
     ]);
     const users = read(files, "users.csv");
-    expect(users.every((u) => u.agentSourcedIds === "")).toBe(true);
+    expect(users.every((u) => u["agentSourcedIds"] === "")).toBe(true);
 
     const withParents = buildOneRoster(db, { email: false, parents: true });
-    const students = read(withParents, "users.csv").filter((u) => u.grades !== "");
-    expect(students.some((u) => u.agentSourcedIds !== "")).toBe(true);
-    expect(read(withParents, "users.csv").every((u) => u.email === "")).toBe(true);
+    const students = read(withParents, "users.csv").filter((u) => u["grades"] !== "");
+    expect(students.some((u) => u["agentSourcedIds"] !== "")).toBe(true);
+    expect(read(withParents, "users.csv").every((u) => u["email"] === "")).toBe(true);
   });
 });

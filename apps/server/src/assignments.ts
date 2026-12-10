@@ -1,90 +1,52 @@
 // Assignments (issue 128): teachers set work, students hand it in, teachers grade it on one screen.
 // Each assignment is a gradebook line item and its grades are the gradebook's results (ADR 0005).
-// The access rules match packages/fake-data (docs/privacy.md).
+// The access rules are access.ts's and match packages/fake-data (docs/privacy.md).
+// Line items, results and categories belong to the gradebook (ADR 0005): every write goes through
+// gradebook.ts. shortcut: list, queue, todo and toGrade still read those tables directly and both
+// modules share one schema; move the reads behind gradebook.ts and split schemas when it pays.
 import { implement, ORPCError } from "@orpc/server";
 import {
   type Assignment,
   contract,
   hasRole,
   heldResult,
-  LineItem,
   Person,
-  type Result,
+  type PersonId,
   type Submission,
 } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, inForceOn, schoolToday, viewer } from "./access.ts";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { type Context, can, inForceOn, sectionIdsOf, viewer } from "./access.ts";
+import { addDays, schoolNow, schoolToday } from "./clock.ts";
+import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import {
+  grade,
+  lineItemFor,
+  recordHandIn,
+  resultOf,
+  saveLineItem,
+  setLineItemPosted,
+  toLineItem,
+  toResult,
+} from "./gradebook.ts";
 
 const os = implement(contract).$context<Context>();
 
-// The contract's optional fields are absent, never null.
-const present = (row: object) =>
-  Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
-
 type LineItemRow = typeof t.lineItem.$inferSelect;
-const toAssignment = ({ attachments, submission, posted, ...li }: LineItemRow): Assignment => ({
-  lineItem: LineItem.parse(present(li)),
+export const toAssignment = ({
+  attachments,
+  submission,
+  posted,
+  ...li
+}: LineItemRow): Assignment => ({
+  lineItem: toLineItem(li),
   attachments,
   submission,
   posted,
 });
-const toResult = ({ comment, ...r }: typeof t.result.$inferSelect): Result => ({
-  ...r,
-  ...(comment !== null && { comment }),
-});
 const toSubmission = ({ schoolId: _s, ...s }: typeof t.submission.$inferSelect): Submission => s;
 
-/** The school's wall-clock time, written like the contract's times ("2026-12-09T08:30:00"). */
-async function schoolNow(db: SchoolDb) {
-  const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: school!.timeZone,
-    dateStyle: "short",
-    timeStyle: "medium",
-  })
-    .format()
-    .replace(" ", "T");
-}
-
-async function lineItemFor(db: SchoolDb, id: string) {
-  const [row] = await db.select().from(t.lineItem).where(eq(t.lineItem.id, id));
-  if (!row) throw new ORPCError("NOT_FOUND");
-  return row;
-}
-
-async function sectionOf(db: SchoolDb, id: string) {
-  const [row] = await db.select().from(t.section).where(eq(t.section.id, id));
-  if (!row) throw new ORPCError("NOT_FOUND");
-  const members = await db.select().from(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
-  const of = (kind: "teacher" | "student") =>
-    members.filter((m) => m.kind === kind).map((m) => m.personId);
-  return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
-}
-
-const isStudentOf = async (db: SchoolDb, sectionId: string, studentId: string) =>
-  (
-    await db
-      .select({ id: t.sectionMember.personId })
-      .from(t.sectionMember)
-      .where(
-        and(
-          eq(t.sectionMember.sectionId, sectionId),
-          eq(t.sectionMember.personId, studentId),
-          eq(t.sectionMember.kind, "student"),
-        ),
-      )
-  ).length > 0;
-
-async function resultOf(db: SchoolDb, lineItemId: string, studentId: string) {
-  const [row] = await db
-    .select()
-    .from(t.result)
-    .where(and(eq(t.result.lineItemId, lineItemId), eq(t.result.studentId, studentId)));
-  return row ? toResult(row) : null;
-}
-
-async function submissionOf(db: SchoolDb, lineItemId: string, studentId: string) {
+async function submissionOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
   const [row] = await db
     .select()
     .from(t.submission)
@@ -101,6 +63,11 @@ export const assignments = {
     await sectionOf(db, input.sectionId);
     await can.readWork(db, viewing, input.sectionId);
     const today = await schoolToday(db);
+    const enrolled = and(
+      eq(t.sectionMember.sectionId, input.sectionId),
+      eq(t.sectionMember.kind, "student"),
+      inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
+    );
     const [categories, items, [students], counts] = await Promise.all([
       db.select().from(t.category).where(eq(t.category.sectionId, input.sectionId)),
       db
@@ -111,17 +78,13 @@ export const assignments = {
       db
         .select({ n: sql<number>`count(*)::int` })
         .from(t.sectionMember)
-        .where(
-          and(
-            eq(t.sectionMember.sectionId, input.sectionId),
-            eq(t.sectionMember.kind, "student"),
-            inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
-          ),
-        ),
+        .where(enrolled),
+      // Only students on today's register count, so "turned in" never exceeds the class size.
       db
         .select({ id: t.result.lineItemId, n: sql<number>`count(*)::int` })
         .from(t.result)
         .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
+        .innerJoin(t.sectionMember, and(eq(t.sectionMember.personId, t.result.studentId), enrolled))
         .where(
           and(eq(t.lineItem.sectionId, input.sectionId), inArray(t.result.status, [...turnedIn])),
         )
@@ -149,16 +112,15 @@ export const assignments = {
       await can.readWork(db, viewing, section.id);
       return { assignment, section, submission: null, result: null };
     }
-    await can.seeStudentWork(db, viewing, studentId);
-    if (!(await isStudentOf(db, section.id, studentId))) throw new ORPCError("NOT_FOUND");
+    const view = await can.studentWork(db, viewing, studentId);
+    if (!(await wasStudentOf(db, section.id, studentId))) throw new ORPCError("NOT_FOUND");
+    if (!view.sectionIds.includes(section.id)) throw new ORPCError("FORBIDDEN");
     const result = await resultOf(db, row.id, studentId);
-    const staff = hasRole(viewing, "teacher") || hasRole(viewing, "admin");
     return {
       assignment,
       section,
       submission: await submissionOf(db, row.id, studentId),
-      // Staff see held scores; students and parents only once posted.
-      result: result && !staff && !assignment.posted ? heldResult(result) : result,
+      result: result && !view.seesHeld && !assignment.posted ? heldResult(result) : result,
     };
   }),
 
@@ -167,53 +129,22 @@ export const assignments = {
     const viewing = await viewer(context);
     await sectionOf(db, input.sectionId);
     await can.gradeWork(db, viewing, input.sectionId);
-    const [category] = await db
-      .select()
-      .from(t.category)
-      .where(and(eq(t.category.id, input.categoryId), eq(t.category.sectionId, input.sectionId)));
-    if (!category)
-      throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
-    const due = input.dueAt.slice(0, 10);
-    const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
-    const period = periods.find((p) => p.startsOn <= due && due <= p.endsOn) ?? periods.at(-1);
-    if (!period) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "No grading periods." });
-    const { id, description, ...fields } = input;
-    const values = {
-      ...fields,
-      description: description || null,
-      gradingPeriodId: period.id,
-    };
-    if (id) {
-      const existing = await lineItemFor(db, id);
-      if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
-      const [row] = await db
-        .update(t.lineItem)
-        .set(values)
-        .where(eq(t.lineItem.id, id))
-        .returning();
-      return toAssignment(row!);
-    }
-    const [row] = await db
-      .insert(t.lineItem)
-      .values({
-        ...values,
-        id: `assignment-${crypto.randomUUID()}`,
-        schoolId,
-        assignedAt: await schoolNow(db),
-        source: "assignments",
-        // New work starts held, so the teacher posts scores when the whole class is graded.
-        posted: false,
-      })
-      .returning();
-    return toAssignment(row!);
+    const { description, ...fields } = input;
+    const row = await saveLineItem(
+      db,
+      schoolId,
+      { ...fields, description: description || null },
+      // New work starts held, so the teacher posts scores when the whole class is graded.
+      { assignedAt: await schoolNow(db), source: "assignments", posted: false },
+    );
+    return toAssignment(row);
   }),
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const viewing = await viewer(context);
     const row = await lineItemFor(db, input.assignmentId);
-    if (!hasRole(viewing, "student") || !(await isStudentOf(db, row.sectionId, viewing.id)))
-      throw new ORPCError("FORBIDDEN");
+    await can.handIn(db, viewing, row.sectionId);
     if (row.submission !== "online")
       throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
     const submittedAt = await schoolNow(db);
@@ -225,7 +156,6 @@ export const assignments = {
       attachments: input.attachments,
       submittedAt,
     };
-    const status = submittedAt > row.dueAt ? ("late" as const) : ("submitted" as const);
     const result = await db.transaction(async (tx) => {
       await tx
         .insert(t.submission)
@@ -234,28 +164,13 @@ export const assignments = {
           target: [t.submission.lineItemId, t.submission.studentId],
           set: { text: input.text, attachments: input.attachments, submittedAt },
         });
-      const [r] = await tx
-        .insert(t.result)
-        .values({
-          id: `${row.id}-${viewing.id}`,
-          schoolId,
-          lineItemId: row.id,
-          studentId: viewing.id,
-          status,
-          score: null,
-          submittedAt,
-          gradedAt: null,
-        })
-        .onConflictDoUpdate({
-          target: [t.result.lineItemId, t.result.studentId],
-          // Graded or excused work keeps its status when the student hands in again.
-          set: {
-            submittedAt,
-            status: sql`case when ${t.result.status} in ('graded', 'excused') then ${t.result.status} else ${status} end`,
-          },
-        })
-        .returning();
-      return toResult(r!);
+      return recordHandIn(tx, {
+        schoolId,
+        lineItemId: row.id,
+        studentId: viewing.id,
+        submittedAt,
+        late: submittedAt > row.dueAt,
+      });
     });
     return {
       submission: toSubmission(submission),
@@ -269,24 +184,13 @@ export const assignments = {
     const row = await lineItemFor(db, input.assignmentId);
     await can.readWork(db, viewing, row.sectionId);
     const section = await sectionOf(db, row.sectionId);
-    const today = await schoolToday(db);
-    const students = await db
-      .select({ person: t.person })
-      .from(t.sectionMember)
-      .innerJoin(t.person, eq(t.person.id, t.sectionMember.personId))
-      .where(
-        and(
-          eq(t.sectionMember.sectionId, section.id),
-          eq(t.sectionMember.kind, "student"),
-          inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
-        ),
-      );
+    const students = await studentsOn(db, section.id, await schoolToday(db));
     const [results, submissions] = await Promise.all([
       db.select().from(t.result).where(eq(t.result.lineItemId, row.id)),
       db.select().from(t.submission).where(eq(t.submission.lineItemId, row.id)),
     ]);
     const entries = students
-      .map((s) => Person.parse(present(s.person)))
+      .map((s) => Person.parse(present(s)))
       .sort((a, b) => a.familyName.localeCompare(b.familyName))
       .map((student) => {
         const r = results.find((x) => x.studentId === student.id);
@@ -305,27 +209,93 @@ export const assignments = {
     const viewing = await viewer(context);
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(db, viewing, row.sectionId, input.studentId);
-    if (!(await isStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
-    const before = await resultOf(db, row.id, input.studentId);
-    const status =
-      input.status ?? (input.score === null ? (before?.status ?? "notSubmitted") : "graded");
-    const gradedAt =
-      input.score !== null || input.status ? await schoolNow(db) : (before?.gradedAt ?? null);
-    const comment = input.comment === undefined ? (before?.comment ?? null) : input.comment || null;
-    const values = { score: input.score, status, gradedAt, comment };
-    const [r] = await db
-      .insert(t.result)
-      .values({
-        id: `${row.id}-${input.studentId}`,
-        schoolId,
-        lineItemId: row.id,
-        studentId: input.studentId,
-        submittedAt: null,
-        ...values,
+    if (!(await wasStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
+    const { assignmentId: _a, studentId, ...edit } = input;
+    return grade(db, { schoolId, actorId: viewing.id, lineItemId: row.id, studentId, edit });
+  }),
+
+  todo: os.assignments.todo.handler(async ({ context, input }) => {
+    const { db } = context;
+    const viewing = await viewer(context);
+    const view = await can.studentWork(db, viewing, input.studentId);
+    const today = await schoolToday(db);
+    const horizon = addDays(today, 14);
+    const rows = await db
+      .select({ result: t.result, item: t.lineItem })
+      .from(t.result)
+      .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
+      .where(
+        and(
+          eq(t.result.studentId, input.studentId),
+          inArray(t.lineItem.sectionId, view.sectionIds),
+        ),
+      );
+    const items = rows
+      .map(({ result: r, item }) => {
+        const due = item.dueAt.slice(0, 10);
+        const result = toResult(r);
+        const done = result.status !== "notSubmitted" && result.status !== "missing";
+        const state = done
+          ? ("done" as const)
+          : due < today
+            ? ("overdue" as const)
+            : due === today
+              ? ("dueToday" as const)
+              : ("upcoming" as const);
+        return {
+          item,
+          result: view.seesHeld || item.posted ? result : heldResult(result),
+          state,
+          due,
+        };
       })
-      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: values })
-      .returning();
-    return toResult(r!);
+      // Overdue work only when marked missing; otherwise what is due in the next two weeks.
+      .filter((x) =>
+        x.state === "overdue" ? x.result.status === "missing" : x.due >= today && x.due <= horizon,
+      )
+      .sort(
+        (a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id),
+      );
+    if (!items.length) return [];
+    const sections = new Map(
+      (await sectionsWhere(db, [...new Set(items.map((x) => x.item.sectionId))])).map((s) => [
+        s.id,
+        s,
+      ]),
+    );
+    return items.flatMap(({ item, result, state }) => {
+      const section = sections.get(item.sectionId);
+      return section ? [{ lineItem: toAssignment(item).lineItem, section, result, state }] : [];
+    });
+  }),
+
+  toGrade: os.assignments.toGrade.handler(async ({ context }) => {
+    const { db } = context;
+    const viewing = await viewer(context);
+    const today = await schoolToday(db);
+    const ids = await sectionIdsOf(db, viewing.id, "teacher", today);
+    if (!ids.length) return [];
+    const rows = await db
+      .select({ item: t.lineItem, n: sql<number>`count(*)::int` })
+      .from(t.lineItem)
+      .innerJoin(t.result, eq(t.result.lineItemId, t.lineItem.id))
+      .where(
+        and(
+          inArray(t.lineItem.sectionId, ids),
+          eq(t.result.status, "submitted"),
+          sql`left(${t.lineItem.dueAt}, 10) <= ${today}`,
+        ),
+      )
+      .groupBy(t.lineItem.id);
+    const sections = new Map((await sectionsWhere(db, ids)).map((s) => [s.id, s]));
+    return rows
+      .sort(
+        (a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id),
+      )
+      .flatMap(({ item, n }) => {
+        const section = sections.get(item.sectionId);
+        return section ? [{ lineItem: toAssignment(item).lineItem, section, waiting: n }] : [];
+      });
   }),
 
   setPosted: os.assignments.setPosted.handler(async ({ context, input }) => {
@@ -333,60 +303,6 @@ export const assignments = {
     const viewing = await viewer(context);
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(db, viewing, row.sectionId);
-    const [updated] = await db
-      .update(t.lineItem)
-      .set({ posted: input.posted })
-      .where(eq(t.lineItem.id, row.id))
-      .returning();
-    return toAssignment(updated!);
+    return toAssignment(await setLineItemPosted(db, row.id, input.posted));
   }),
 };
-
-/**
- * May this person download this stored file? Only when a record links it: an assignment's file for
- * people who may read the class's work or are its students (or their guardians), a submission's
- * file for people who may see that student's work and the class's teachers.
- */
-export async function canReadFile(db: SchoolDb, personId: string, key: string) {
-  const [viewing] = await db.select().from(t.person).where(eq(t.person.id, personId));
-  if (!viewing) return false;
-  const linked = sql`@> ${JSON.stringify([{ key }])}::jsonb`;
-  const ok = (p: Promise<unknown>) =>
-    p.then(
-      () => true,
-      () => false,
-    );
-  const items = await db
-    .select({ id: t.lineItem.id, sectionId: t.lineItem.sectionId })
-    .from(t.lineItem)
-    .where(sql`${t.lineItem.attachments} ${linked}`);
-  for (const item of items) {
-    if (await ok(can.readWork(db, viewing, item.sectionId))) return true;
-    const students = await db
-      .select({ id: t.sectionMember.personId })
-      .from(t.sectionMember)
-      .where(
-        and(eq(t.sectionMember.sectionId, item.sectionId), eq(t.sectionMember.kind, "student")),
-      );
-    for (const s of students)
-      if (
-        (s.id === viewing.id || hasRole(viewing, "parent")) &&
-        (await ok(can.seeStudentWork(db, viewing, s.id)))
-      )
-        return true;
-  }
-  const subs = await db
-    .select({ studentId: t.submission.studentId, sectionId: t.lineItem.sectionId })
-    .from(t.submission)
-    .innerJoin(t.lineItem, eq(t.lineItem.id, t.submission.lineItemId))
-    .where(sql`${t.submission.attachments} ${linked}`);
-  const staff = hasRole(viewing, "teacher") || hasRole(viewing, "admin");
-  for (const s of subs)
-    if (
-      // Staff only through the class; the student and their guardians through the student.
-      (!staff && (await ok(can.seeStudentWork(db, viewing, s.studentId)))) ||
-      (await ok(can.readWork(db, viewing, s.sectionId)))
-    )
-      return true;
-  return false;
-}

@@ -27,12 +27,15 @@ import {
   ProjectStage,
   Result,
   ResultStatus,
+  Role,
   School,
   Section,
   Thread,
   WebhookDelivery,
   WebhookEndpoint,
   WebhookEventType,
+  PersonId,
+  SectionId,
 } from "./schemas.ts";
 import {
   Assignment,
@@ -79,7 +82,7 @@ const AnnouncementInput = z.object({
 const MAX_RANGE_DAYS = 100;
 /** School dates, YYYY-MM-DD, both inclusive. */
 const CalendarRange = z
-  .object({ from: z.iso.date(), to: z.iso.date(), studentId: id.optional() })
+  .object({ from: z.iso.date(), to: z.iso.date(), studentId: PersonId.optional() })
   .refine((r) => r.from <= r.to, "from must not be after to")
   .refine(
     (r) => Date.parse(r.to) - Date.parse(r.from) <= MAX_RANGE_DAYS * 86_400_000,
@@ -95,6 +98,14 @@ export const NewPersonalEvent = z.object({
 
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
+/** Which feed link: the person's own (no class) or one class they are in (#36). */
+const FeedOf = z.object({ sectionId: SectionId.optional() }).optional();
+/** School-wide feed switches (#36): private feeds on or off, off for some roles, and the public feed. */
+export const FeedSettings = z.object({
+  enabled: z.boolean(),
+  offForRoles: z.array(Role),
+  publicFeed: z.boolean(),
+});
 const MessageBody = z.string().trim().min(1).max(5000);
 
 /** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
@@ -121,6 +132,7 @@ export const RecipientClass = z.object({
 
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type CalendarFeedLink = z.infer<typeof CalendarFeedLink>;
+export type FeedSettings = z.infer<typeof FeedSettings>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
@@ -128,8 +140,8 @@ export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 export type RecipientClass = z.infer<typeof RecipientClass>;
 
-const ByStudent = z.object({ studentId: id });
-const BySection = z.object({ sectionId: id });
+const ByStudent = z.object({ studentId: PersonId });
+const BySection = z.object({ sectionId: SectionId });
 
 const ImportInput = z.object({ csv: z.string().max(2_000_000) });
 const Contact = z.string().optional();
@@ -226,7 +238,7 @@ export const contract = {
           "Grant or remove admin permission sets. Principal only; logged; the last principal can't be removed (#26)",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
-      .input(z.object({ personId: id, permissions: z.array(AdminPermission) }))
+      .input(z.object({ personId: PersonId, permissions: z.array(AdminPermission) }))
       .output(Person),
     sections: oc
       .route({
@@ -256,7 +268,12 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
       .input(
         z
-          .object({ sectionId: id, teacherId: id, startsOn: z.iso.date(), endsOn: z.iso.date() })
+          .object({
+            sectionId: SectionId,
+            teacherId: PersonId,
+            startsOn: z.iso.date(),
+            endsOn: z.iso.date(),
+          })
           .refine((r) => r.startsOn <= r.endsOn, "startsOn must not be after endsOn"),
       )
       .output(CoverGrant),
@@ -289,20 +306,21 @@ export const contract = {
       .route({
         method: "GET",
         path: "/students/{studentId}/grades",
-        summary: "A student's grade in each class this grading period",
+        summary:
+          "A student's grade in each class for a grading period (today's by default); students and parents see posted work only",
       })
       .errors({ FORBIDDEN: {} })
-      .input(ByStudent)
+      .input(ByStudent.extend({ gradingPeriodId: id.optional() }))
       .output(z.array(ClassGrade)),
     section: oc
       .route({
         method: "GET",
         path: "/sections/{sectionId}/gradebook",
         summary:
-          "A class's gradebook: categories, work, students, results and each student's average",
+          "A class's gradebook for a grading period (today's by default): categories, work, students, results and each student's average",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-      .input(BySection)
+      .input(BySection.extend({ gradingPeriodId: id.optional() }))
       .output(
         z.object({
           section: Section,
@@ -324,7 +342,7 @@ export const contract = {
       .input(
         z.object({
           lineItemId: id,
-          studentId: id,
+          studentId: PersonId,
           score: z.number().min(0).nullable(),
           status: ResultStatus.optional(),
         }),
@@ -334,14 +352,15 @@ export const contract = {
       .route({
         method: "GET",
         path: "/students/{studentId}/grades/trend",
-        summary: "A student's grade in each class after each graded piece of work this quarter",
+        summary:
+          "A student's grade in each class after each graded piece of work this quarter; students and parents see posted work only",
       })
       .errors({ FORBIDDEN: {} })
       .input(ByStudent)
       .output(
         z.array(
           z.object({
-            sectionId: id,
+            sectionId: SectionId,
             points: z.array(z.object({ date: z.string(), percent: z.number() })),
           }),
         ),
@@ -412,7 +431,7 @@ export const contract = {
           "One assignment, with a student's submission and result (the signed-in student by default)",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-      .input(z.object({ assignmentId: id, studentId: id.optional() }))
+      .input(z.object({ assignmentId: id, studentId: PersonId.min(1).optional() }))
       .output(
         z.object({
           assignment: Assignment,
@@ -505,11 +524,14 @@ export const contract = {
         method: "PUT",
         path: "/sections/{sectionId}/attendance/today",
         summary: "Save today's attendance for students in one class",
+        description:
+          "date is the day the teacher took it (today if left out), so a change sent later from the offline queue lands on that day. The server accepts today and the week before.",
       })
-      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
       .input(
         BySection.extend({
-          entries: z.array(z.object({ studentId: id, status: AttendanceStatus })).max(200),
+          date: z.iso.date().optional(),
+          entries: z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200),
         }),
       )
       .output(z.object({ saved: z.number().int() })),
@@ -517,7 +539,7 @@ export const contract = {
       .route({
         method: "GET",
         path: "/attendance/absences/today",
-        summary: "The office's list of today's absences, unexplained first",
+        summary: "The office's list of today's unexcused absences, unexplained first",
       })
       .errors({ FORBIDDEN: {} })
       .output(
@@ -534,10 +556,10 @@ export const contract = {
       .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
       .input(
         z.object({
-          studentId: id,
+          studentId: PersonId.min(1),
           date: z.iso.date(),
           /** Null for the daily register. */
-          sectionId: id.nullable(),
+          sectionId: SectionId.min(1).nullable(),
           status: AttendanceStatus,
           reason: z.string().trim().min(1).max(500),
         }),
@@ -601,7 +623,7 @@ export const contract = {
         summary: "A class's discussions, newest first, with how many replies each has",
       })
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-      .input(z.object({ sectionId: z.string() }))
+      .input(z.object({ sectionId: SectionId }))
       .output(z.array(Discussion.extend({ replyCount: z.number().int() }))),
     get: oc
       .route({
@@ -635,7 +657,7 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(
         z.object({
-          sectionId: z.string(),
+          sectionId: SectionId,
           title: z.string().trim().min(1).max(200),
           prompt: RichText,
           minWords: z.number().int().min(0).max(5000),
@@ -684,7 +706,7 @@ export const contract = {
         z.object({
           title: z.string().trim().min(1).max(120),
           description: z.string().trim().max(1000).optional(),
-          ownerId: z.string(),
+          ownerId: PersonId,
           nextStep: z.string().trim().max(200).optional(),
           dueOn: z.string().optional(),
           labels: z.array(ProjectLabel).optional(),
@@ -699,7 +721,7 @@ export const contract = {
           id: z.string(),
           title: z.string().trim().min(1).max(120).optional(),
           description: z.string().trim().max(1000).optional(),
-          ownerId: z.string().optional(),
+          ownerId: PersonId.optional(),
           dueOn: z.string().nullable().optional(),
           labels: z.array(ProjectLabel).optional(),
         }),
@@ -747,7 +769,7 @@ export const contract = {
       .output(
         z.array(
           Section.pick({ id: true, courseName: true, gradeLevel: true }).extend({
-            studentIds: z.array(id),
+            studentIds: z.array(PersonId),
           }),
         ),
       ),
@@ -769,7 +791,7 @@ export const contract = {
       .input(
         z.object({
           scope: z.enum(["me", "section", "public"]),
-          sectionId: id.optional(),
+          sectionId: SectionId.optional(),
         }),
       )
       .output(z.object({ name: z.string(), filename: z.string(), ics: z.string() })),
@@ -777,8 +799,11 @@ export const contract = {
       .route({
         method: "GET",
         path: "/me/calendar/feed",
-        summary: "The person's private feed link",
+        summary:
+          "The person's private feed link, or one class's; FORBIDDEN when feeds are off for them",
       })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(FeedOf)
       .output(CalendarFeedLink),
     resetFeed: oc
       .route({
@@ -786,7 +811,27 @@ export const contract = {
         path: "/me/calendar/feed/reset",
         summary: "Replace the feed link; the old link stops working",
       })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(FeedOf)
       .output(CalendarFeedLink),
+    feedSettings: oc
+      .route({
+        method: "GET",
+        path: "/admin/calendar-feeds",
+        summary: "Feed switches. Principal only",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(FeedSettings),
+    setFeedSettings: oc
+      .route({
+        method: "PUT",
+        path: "/admin/calendar-feeds",
+        summary:
+          "Turn feeds off school-wide or by role, and the public feed on or off. Principal only",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(FeedSettings)
+      .output(FeedSettings),
   },
   messaging: {
     threads: oc
@@ -812,8 +857,8 @@ export const contract = {
       .errors({ FORBIDDEN: {} })
       .input(
         z.object({
-          sectionId: id,
-          studentIds: z.array(id).min(1).max(100),
+          sectionId: SectionId,
+          studentIds: z.array(PersonId).min(1).max(100),
           subject: z.string().trim().min(1).max(200),
           body: MessageBody,
         }),
@@ -995,6 +1040,7 @@ export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./projects.ts";
 export * from "./assignments.ts";
+export { counts, letterFor, periodOn, weightedPercent } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";

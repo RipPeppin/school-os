@@ -26,8 +26,11 @@ function counter() {
 
 type Act = ReturnType<typeof counter>;
 
+const walked = new Set<string>();
+
 /** Opens home as `viewer`, runs the flow, and holds it to its row in the table. */
 function flow(name: string, viewer: string, walk: (page: Page, act: Act) => Promise<void>) {
+  walked.add(name);
   test(name, async ({ page }, info) => {
     const budget = budgets.get(name);
     expect(budget, `no row for \`${name}\` in docs/usability.md`).toBeDefined();
@@ -45,8 +48,9 @@ function flow(name: string, viewer: string, walk: (page: Page, act: Act) => Prom
       type: "speed",
       description: `${act.count}/${budget.clicks} clicks, ${seconds.toFixed(1)}/${budget.seconds} s`,
     });
-    console.log(
-      `${info.project.name} ${name}: ${act.count}/${budget.clicks} clicks, ${seconds.toFixed(1)}/${budget.seconds} s`,
+    // The measured numbers are this check's report, so they go to the run's output.
+    process.stdout.write(
+      `${info.project.name} ${name}: ${act.count}/${budget.clicks} clicks, ${seconds.toFixed(1)}/${budget.seconds} s\n`,
     );
     expect(act.count, "interactions over budget").toBeLessThanOrEqual(budget.clicks);
     expect(seconds, "seconds over budget").toBeLessThanOrEqual(budget.seconds);
@@ -102,4 +106,9 @@ flow("grading", "staff-math", async (page, act) => {
     await expect(progress).toContainText(`${i + 1} of ${total} graded`);
   }
   await expect(page).toHaveURL(/\/assignments\/[^/]+$/);
+});
+
+// A budget row with no flow would otherwise pass silently.
+test("every budget in docs/usability.md has a flow", () => {
+  expect([...budgets.keys()].filter((name) => !walked.has(name))).toEqual([]);
 });

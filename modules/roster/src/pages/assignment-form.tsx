@@ -2,6 +2,7 @@ import {
   type Assignment,
   type AssignmentDraft,
   type Category,
+  type SectionId,
   SubmissionMode,
   WorkKind,
 } from "@school-os/contract";
@@ -28,8 +29,9 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
+import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFileStore, useSaveAssignment } from "../hooks.ts";
+import { useFiles, useSaveAssignment } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
 const modes = ["online", "paper", "none"] as const satisfies SubmissionMode[];
@@ -42,7 +44,7 @@ export function AssignmentForm({
   open,
   onOpenChange,
 }: {
-  sectionId: string;
+  sectionId: SectionId;
   categories: Category[];
   editing?: Assignment | undefined;
   open: boolean;
@@ -50,9 +52,16 @@ export function AssignmentForm({
 }) {
   const { t } = useTranslation();
   const save = useSaveAssignment();
-  const files = useFileStore();
+  const files = useFiles();
   const li = editing?.lineItem;
-  const [draft, setDraft] = useState<AssignmentDraft>(() => ({
+  // The text is kept on the device until saved; the other choices are quick to pick again.
+  const draftKey = `assignment:${li?.id ?? `new:${sectionId}`}`;
+  const [title, setTitle, forgetTitle] = useDraft(`${draftKey}:title`, li?.title);
+  const [description, setDescription, forgetDescription] = useDraft(
+    `${draftKey}:description`,
+    li?.description,
+  );
+  const [fields, setFields] = useState<AssignmentDraft>(() => ({
     ...(li && { id: li.id }),
     sectionId,
     categoryId: li?.categoryId ?? categories[0]?.id ?? "",
@@ -65,8 +74,9 @@ export function AssignmentForm({
     attachments: editing?.attachments ?? [],
   }));
   const [tried, setTried] = useState(false);
+  const draft = { ...fields, title, description };
   const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
-    setDraft((d) => ({ ...d, [key]: value }));
+    setFields((d) => ({ ...d, [key]: value }));
   const ids = { title: useId(), due: useId(), points: useId(), text: useId() };
   const invalid = !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
 
@@ -76,6 +86,13 @@ export function AssignmentForm({
     if (invalid) return;
     save.mutate(draft, {
       onSuccess: () => {
+        if (editing) {
+          forgetTitle();
+          forgetDescription();
+        } else {
+          setTitle("");
+          setDescription("");
+        }
         toast.add({ title: t("work.saved"), type: "success" });
         onOpenChange(false);
       },
@@ -96,7 +113,7 @@ export function AssignmentForm({
                 id={ids.title}
                 dir="auto"
                 value={draft.title}
-                onChange={(e) => set("title", e.target.value)}
+                onChange={(e) => setTitle(e.target.value)}
                 required
                 aria-invalid={(tried && !draft.title.trim()) || undefined}
               />
@@ -145,7 +162,7 @@ export function AssignmentForm({
                 dir="auto"
                 rows={4}
                 value={draft.description}
-                onChange={(e) => set("description", e.target.value)}
+                onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
             <Field>

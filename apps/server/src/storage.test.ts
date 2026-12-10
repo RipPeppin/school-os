@@ -49,6 +49,6 @@ describe("local disk storage", () => {
   });
 });
 
-describe.skipIf(!process.env.S3_BUCKET)("S3-compatible storage", () => {
+describe.skipIf(!process.env["S3_BUCKET"])("S3-compatible storage", () => {
   behavesLikeStorage(async () => createStorage(process.env));
 });

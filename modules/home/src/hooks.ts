@@ -8,7 +8,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { Audience } from "@school-os/contract";
-import { useApi, useFiles } from "@school-os/contract/react";
+import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it, so this never suspends in practice. */
 export function useMe() {
@@ -54,29 +54,6 @@ export function useSectionsAttendance(sectionIds: string[]) {
 export function useAbsencesToday() {
   const api = useApi();
   return useQuery(api.attendance.absencesToday.queryOptions());
-}
-
-/** Records the reason for a mark, or changes it; the server audits it. */
-export function useCorrectAttendance(options: { onSuccess: () => void; onError: () => void }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation(
-    api.attendance.correct.mutationOptions({
-      ...options,
-      onSuccess: async () => {
-        await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
-        options.onSuccess();
-      },
-    }),
-  );
-}
-
-/** Fetches the daily register between two dates, for the office's export. */
-export function useFetchRegister() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return (from: string, to: string) =>
-    queryClient.fetchQuery(api.attendance.register.queryOptions({ input: { from, to } }));
 }
 
 export function useThreads() {
@@ -153,7 +130,7 @@ export function useSubmitWork() {
 }
 
 /** Upload to and link to the school's file storage. */
-export const useFileStore = useFiles;
+export { useFiles } from "@school-os/contract/react";
 
 export function useEvents(from: string, to: string, studentId?: string) {
   const api = useApi();

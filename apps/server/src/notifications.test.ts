@@ -1,12 +1,18 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Email goes to a local SMTP capture server.
+import { PersonId } from "@school-os/contract";
 import { generateDataset } from "@school-os/fake-data";
 import { SMTPServer } from "smtp-server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { suiteDatabases } from "./test-databases.ts";
 import type { SchoolConnection } from "./db/index.ts";
+
+const kid = PersonId.parse("kid");
+const mum = PersonId.parse("mum");
+const dad = PersonId.parse("dad");
 
 type Mail = { to: string[]; raw: string };
 
-describe.skipIf(!process.env.CONTROL_DATABASE_URL)("notifications on PostgreSQL", () => {
+describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("notifications on PostgreSQL", () => {
   let school: SchoolConnection;
   let n: import("./notifications.ts").Notifications;
   let closeAll: () => Promise<void>;
@@ -51,7 +57,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("notifications on PostgreSQL"
       timeZone: "UTC",
       scoreScale: generateDataset().school.scoreScale,
     });
-    const person = (id: string, roles: ("student" | "parent")[], phone?: string) => ({
+    const person = (id: PersonId, roles: ("student" | "parent")[], phone?: string) => ({
       id,
       schoolId: school.schoolId,
       givenName: id,
@@ -63,21 +69,21 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("notifications on PostgreSQL"
     await db
       .insert(t.person)
       .values([
-        person("kid", ["student"]),
-        person("mum", ["parent"], "+15550001"),
-        person("dad", ["parent"], "+15550002"),
+        person(kid, ["student"]),
+        person(mum, ["parent"], "+15550001"),
+        person(dad, ["parent"], "+15550002"),
       ]);
-    const link = (id: string, guardianId: string, receivesNotices: boolean) => ({
+    const link = (id: string, guardianId: PersonId, receivesNotices: boolean) => ({
       id,
       schoolId: school.schoolId,
       guardianId,
-      studentId: "kid",
+      studentId: kid,
       seesGrades: true,
       receivesNotices,
       canPickUp: true,
       separateHousehold: true,
     });
-    await db.insert(t.guardianship).values([link("g1", "mum", true), link("g2", "dad", false)]);
+    await db.insert(t.guardianship).values([link("g1", mum, true), link("g2", dad, false)]);
 
     const { createNotifications, smtpEmail } = await import("./notifications.ts");
     n = createNotifications({
@@ -96,21 +102,17 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("notifications on PostgreSQL"
   afterAll(async () => {
     await new Promise<void>((resolve) => smtp.close(resolve));
     await closeAll();
-    const { Client } = await import("pg");
-    const client = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
-    await client.connect();
-    await client.query(`DROP DATABASE IF EXISTS "${dbName}"`);
-    await client.end();
-  });
+    await suiteDatabases("cleanup").drop(dbName);
+  }, 60_000);
 
   const deliverQueued = async () => {
     for (const job of queued.splice(0)) await n.deliver(job);
   };
 
   it("stores a notice in the inbox of guardians who receive notices, and queues delivery", async () => {
-    await n.send(school, { title: "Trip", body: "Trip on Friday.", guardiansOf: ["kid"] });
-    expect((await n.inbox(school, "mum")).map((x) => x.title)).toEqual(["Trip"]);
-    expect(await n.inbox(school, "dad")).toEqual([]);
+    await n.send(school, { title: "Trip", body: "Trip on Friday.", guardiansOf: [kid] });
+    expect((await n.inbox(school, mum)).map((x) => x.title)).toEqual(["Trip"]);
+    expect(await n.inbox(school, dad)).toEqual([]);
     expect(queued).toHaveLength(1);
   });
 
@@ -130,7 +132,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("notifications on PostgreSQL"
       title: "Closed",
       body: "School closed today.",
       emergency: true,
-      guardiansOf: ["kid"],
+      guardiansOf: [kid],
     });
     await deliverQueued();
     expect(texts.map((x) => x.to).toSorted((a, b) => a.localeCompare(b))).toEqual([
@@ -149,7 +151,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("notifications on PostgreSQL"
 
   it("does not send a channel twice when a delivery job is retried", async () => {
     texts.length = 0;
-    const [id] = await n.send(school, { title: "X", body: "Y", emergency: true, people: ["mum"] });
+    const [id] = await n.send(school, { title: "X", body: "Y", emergency: true, people: [mum] });
     await n.deliver({ schoolId: school.schoolId, noticeId: id! });
     await n.deliver({ schoolId: school.schoolId, noticeId: id! });
     queued.length = 0;
@@ -157,11 +159,11 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("notifications on PostgreSQL"
   });
 
   it("pushes notices to each saved device", async () => {
-    await n.savePushSubscription(school, "mum", {
+    await n.savePushSubscription(school, mum, {
       endpoint: "https://push.test/1",
       keys: { p256dh: "k", auth: "a" },
     });
-    await n.send(school, { title: "Push", body: "Hello", people: ["mum"] });
+    await n.send(school, { title: "Push", body: "Hello", people: [mum] });
     await deliverQueued();
     expect(pushes.map((p) => p.endpoint)).toEqual(["https://push.test/1"]);
     expect(JSON.parse(pushes[0]!.payload)).toMatchObject({ title: "Push", body: "Hello" });
