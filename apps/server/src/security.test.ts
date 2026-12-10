@@ -9,9 +9,10 @@ import * as z from "zod";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on PostgreSQL", () => {
+describePostgres("forbidden calls on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let router: typeof import("./app.ts").router;
   let index: typeof import("./db/index.ts");

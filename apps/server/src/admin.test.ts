@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { PersonId } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on PostgreSQL", () => {
+describePostgres("admin command line on PostgreSQL", () => {
   let admin: typeof import("./admin.ts");
   let index: typeof import("./db/index.ts");
   let dir: string;

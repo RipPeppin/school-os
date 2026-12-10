@@ -32,7 +32,7 @@ VITE_API=server pnpm dev
 - Sign-in is Better Auth (#109, `apps/server/src/auth.ts`) at `/auth/*`. In development, View as signs in through `POST /auth/dev/sign-in` with `{ "personId" }`, and email sign-in links print to the console. Links go only to addresses that belong to a person of the school. Google sign-in needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Who may see what lives in `apps/server/src/access.ts`, the one place for permission checks.
 - REST for OpenAPI clients is at `/api`, the RPC endpoint the web app uses is at `/rpc`.
 - After a change to `apps/server/src/db/*-schema.ts`, run `pnpm --filter @school-os/server db:generate` and commit the new files in `apps/server/drizzle/`.
-- `apps/server/src/server.test.ts` checks that each served procedure answers exactly as the fake school does. It runs when `CONTROL_DATABASE_URL` is set, as in CI, and is skipped otherwise.
+- `apps/server/src/server.test.ts` checks that each served procedure answers exactly as the fake school does. Server suites that need PostgreSQL use `describePostgres` from `apps/server/src/testing.ts`: they run when `CONTROL_DATABASE_URL` is set, skip on a laptop without it, and fail in CI without it. The control database is created if it is missing.
 
 To move a procedure to the server: add its tables to `school-schema.ts`, load them in `seed.ts`, implement it in `apps/server`, add it to the server test, and add its name to `served` in `apps/web/src/main.tsx`.
 
