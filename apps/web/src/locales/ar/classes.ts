@@ -96,6 +96,8 @@ export const classes = {
     period: "الفترة الدراسية",
     export: "تنزيل الدرجات (CSV)",
     countsAs: "تُحسب {{score}}",
+    importedFrom: { csv: "استيراد: CSV", classroom: "استيراد: Classroom" },
+    importedScore: "استُوردت {{score}}",
     rules: {
       open: "قواعد التقييم",
       title: "قواعد التقييم",

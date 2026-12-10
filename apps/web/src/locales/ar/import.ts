@@ -183,6 +183,7 @@ export const importStrings = {
   },
   reason: {
     unchanged: "لا تغيير",
+    editedHere: "غيّرها معلّم هنا، فبقيت",
     alreadyHere: "موجود في school-os",
     alreadyEnrolled: "مسجّل في هذا الفصل بالفعل",
   },
