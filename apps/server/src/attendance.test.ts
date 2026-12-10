@@ -307,7 +307,9 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
         date: today,
         entries: [other, student].map((s) => ({ studentId: s.id, status })),
       });
-    await Promise.all([take("tardy"), take("present")]);
+    await Promise.all(
+      (["tardy", "present", "tardy", "present", "tardy", "present"] as const).map(take),
+    );
     const m = index.schoolSchema.attendanceMark;
     const marks = await schoolDb
       .select()
