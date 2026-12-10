@@ -3,8 +3,9 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createHash } from "node:crypto";
-import { Hono } from "hono";
+import { Hono, type Context as HonoContext } from "hono";
 import { createMiddleware } from "hono/factory";
+import { clientIp, crossOrigin, inlineScriptHashes, rateLimit } from "./request-guards.ts";
 import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
 import { authFor, signedInPerson } from "./auth.ts";
@@ -71,9 +72,68 @@ const withSchool = createMiddleware<Env>(async (c, next) => {
   return next();
 });
 
-// Before every route, so API, sign-in and file responses carry them too. Uploaded files are served
-// as attachments from this origin only, so the cross-origin resource policy stays off for the web app.
-app.use("*", secureHeaders({ crossOriginResourcePolicy: false }));
+let pageScripts: string[] = [];
+/** main.ts passes the built index.html, so the CSP lets its inline theme script run and no other. */
+export const allowPageScripts = (html: string) => {
+  pageScripts = inlineScriptHashes(html);
+};
+
+// Before every route, so API, sign-in and file responses carry them too. Resources load from this
+// origin only (Cross-Origin-Resource-Policy: same-origin, the default).
+app.use("*", secureHeaders());
+app.use("*", async (c, next) => {
+  await next();
+  c.header(
+    "content-security-policy",
+    [
+      "default-src 'self'",
+      `script-src 'self' ${pageScripts.join(" ")}`.trim(),
+      // The UI library sets style attributes and injects style tags.
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; "),
+  );
+  c.header(
+    "permissions-policy",
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+  );
+});
+
+// Student records and submissions must not stay in a shared lab browser's cache.
+const noStore = createMiddleware(async (c, next) => {
+  await next();
+  c.header("cache-control", "private, no-store");
+});
+for (const path of ["/rpc/*", "/api/*", "/auth/*", "/files", "/files/*"]) app.use(path, noStore);
+
+// A page on another origin, a sibling subdomain included, can't make changes with a visitor's
+// cookies (SameSite=Lax lets those through for same-site requests).
+const sameOrigin = createMiddleware(async (c, next) => {
+  if (
+    !["GET", "HEAD", "OPTIONS"].includes(c.req.method) &&
+    crossOrigin(c.req.raw.headers, c.req.url, config.dev)
+  )
+    return c.json({ message: "Requests from other sites are refused." }, 403);
+  return next();
+});
+for (const path of ["/rpc/*", "/api/*", "/files"]) app.use(path, sameOrigin);
+
+/** Calls per minute to /rpc and /api for one person, or one address when signed out. */
+export const RPC_CALLS_PER_MINUTE = 600;
+/** Calendar feed fetches per minute from one address. Calendar apps poll every few hours. */
+export const FEED_FETCHES_PER_MINUTE = 60;
+/** Uploads per hour for one person: room for a few submissions with ten attachments each. */
+export const UPLOADS_PER_HOUR = 60;
+const rpcCalls = rateLimit(RPC_CALLS_PER_MINUTE, 60_000);
+const feedFetches = rateLimit(FEED_FETCHES_PER_MINUTE, 60_000);
+const uploads = rateLimit(UPLOADS_PER_HOUR, 60 * 60_000);
+const tooMany = (c: HonoContext) =>
+  c.json({ message: "Too many requests. Try again in a minute." }, 429);
 
 let draining = false;
 /** main.ts calls this on SIGTERM, so health checks fail and Caddy stops sending new requests. */
@@ -125,6 +185,8 @@ app.get("/calendar/public.ics", async (c) => {
   return icsResponse(feed);
 });
 app.get("/calendar/feed/:file", async (c) => {
+  // Before the lookup, which counts each fetch with a write.
+  if (!feedFetches(clientIp(c.req.raw.headers))) return tooMany(c);
   const feed = await feedForToken(c.var.school.db, c.req.param("file").replace(/\.ics$/, ""));
   if (!feed) return c.json({ message: "No such feed." }, 404);
   return icsResponse(feed);
@@ -147,8 +209,16 @@ const storage = () => (files ??= createStorage());
 
 app.post("/files", async (c) => {
   const { school } = c.var;
-  if (!(await signedInPerson(school, c.req.raw.headers)))
-    return c.json({ message: "Sign in first." }, 401);
+  const personId = await signedInPerson(school, c.req.raw.headers);
+  if (!personId) return c.json({ message: "Sign in first." }, 401);
+  const [person] = await school.db
+    .select()
+    .from(schoolSchema.person)
+    .where(eq(schoolSchema.person.id, personId));
+  if (!person || !can.uploadFile(person))
+    return c.json({ message: "Your role doesn't upload files." }, 403);
+  // Counted per school and person, so a loop of uploads can't fill the host's disk.
+  if (!uploads(`${school.schoolId} ${personId}`)) return tooMany(c);
   const file = (await c.req.formData()).get("file");
   if (!(file instanceof File)) return c.json({ message: "Send the file in a `file` field." }, 400);
   const upload = {
@@ -200,6 +270,10 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && (async (notice) => void notices.push(notice)),
     };
+    const caller = context.viewerId
+      ? `${school.schoolId} ${context.viewerId}`
+      : clientIp(c.req.raw.headers);
+    if (!rpcCalls(caller)) return tooMany(c);
     const key = c.req.header("idempotency-key");
     let response: Response;
     if (!key || !context.viewerId || c.req.method !== "POST") {
