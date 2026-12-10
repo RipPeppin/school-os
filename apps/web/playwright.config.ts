@@ -7,6 +7,8 @@ const port = 4291;
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: !!process.env["CI"],
+  // CI runners are given to this job alone, so use every core (the default is half).
+  ...(process.env["CI"] ? { workers: "100%" } : {}),
   reporter: "list",
   use: { baseURL: `http://localhost:${port}`, locale: "en-US" },
   projects: [
