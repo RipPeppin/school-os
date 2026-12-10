@@ -19,6 +19,7 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
+import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 
@@ -197,7 +198,10 @@ function GradeForm({
   const scoreInput = useRef<HTMLInputElement>(null);
   const { student, submission, result } = entry;
   const [score, setScore] = useState(result?.score == null ? "" : String(result.score));
-  const [comment, setComment] = useState(result?.comment ?? "");
+  const [comment, setComment, forgetComment] = useDraft(
+    `grade-comment:${assignmentId}:${student.id}`,
+    result?.comment,
+  );
   const initialMark = marks.find((m) => m === result?.status) ?? "auto";
   const [mark, setMark] = useState<(typeof marks)[number] | "auto">(initialMark);
   const name = `${student.givenName} ${student.familyName}`;
@@ -229,6 +233,7 @@ function GradeForm({
       },
       {
         onSuccess: () => {
+          forgetComment();
           toast.add({ title: t("work.savedFor", { name }), type: "success" });
           onNext?.();
         },

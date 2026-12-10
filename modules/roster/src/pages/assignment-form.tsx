@@ -29,6 +29,7 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
+import { useDraft } from "@school-os/ui/lib/drafts";
 
 import { useFileStore, useSaveAssignment } from "../hooks.ts";
 
@@ -53,7 +54,14 @@ export function AssignmentForm({
   const save = useSaveAssignment();
   const files = useFileStore();
   const li = editing?.lineItem;
-  const [draft, setDraft] = useState<AssignmentDraft>(() => ({
+  // The text is kept on the device until saved; the other choices are quick to pick again.
+  const draftKey = `assignment:${li?.id ?? `new:${sectionId}`}`;
+  const [title, setTitle, forgetTitle] = useDraft(`${draftKey}:title`, li?.title);
+  const [description, setDescription, forgetDescription] = useDraft(
+    `${draftKey}:description`,
+    li?.description,
+  );
+  const [fields, setFields] = useState<AssignmentDraft>(() => ({
     ...(li && { id: li.id }),
     sectionId,
     categoryId: li?.categoryId ?? categories[0]?.id ?? "",
@@ -66,8 +74,9 @@ export function AssignmentForm({
     attachments: editing?.attachments ?? [],
   }));
   const [tried, setTried] = useState(false);
+  const draft = { ...fields, title, description };
   const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
-    setDraft((d) => ({ ...d, [key]: value }));
+    setFields((d) => ({ ...d, [key]: value }));
   const ids = { title: useId(), due: useId(), points: useId(), text: useId() };
   const invalid = !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
 
@@ -77,6 +86,13 @@ export function AssignmentForm({
     if (invalid) return;
     save.mutate(draft, {
       onSuccess: () => {
+        if (editing) {
+          forgetTitle();
+          forgetDescription();
+        } else {
+          setTitle("");
+          setDescription("");
+        }
         toast.add({ title: t("work.saved"), type: "success" });
         onOpenChange(false);
       },
@@ -97,7 +113,7 @@ export function AssignmentForm({
                 id={ids.title}
                 dir="auto"
                 value={draft.title}
-                onChange={(e) => set("title", e.target.value)}
+                onChange={(e) => setTitle(e.target.value)}
                 required
                 aria-invalid={(tried && !draft.title.trim()) || undefined}
               />
@@ -146,7 +162,7 @@ export function AssignmentForm({
                 dir="auto"
                 rows={4}
                 value={draft.description}
-                onChange={(e) => set("description", e.target.value)}
+                onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
             <Field>
