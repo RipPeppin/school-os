@@ -12,6 +12,7 @@ Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the
 - `pnpm db:up`: starts the one shared PostgreSQL container (`school-os-pg`, port 5432) that the server and its tests use. Reuse it; don't create your own. Without it the server suites skip.
 - `pnpm server`, `pnpm db:migrate`, `pnpm db:seed`: the server and its databases; see [docs/development.md](docs/development.md#run-it-on-the-server).
 - `pnpm school-os <command> [--json]`: the admin command line (install, add-school, migrate, backup, restore, upgrade, revoke-sessions, admin grant-principal); see [docs/admin-cli.md](docs/admin-cli.md).
+- `pnpm check:db`: migration journals in order and no schema change without a migration; CI runs it.
 - `pnpm build`, `pnpm openapi` (writes `packages/contract/openapi.json`, not committed).
 
 ## Layout

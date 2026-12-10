@@ -32,6 +32,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # Drift guards (#225): migration journals and pending migrations, the OpenAPI export, the help site's types.
+      - run: pnpm check:db
+      - run: pnpm openapi
+      - run: pnpm --filter @school-os/help typecheck
       # The Pilot speed bar (docs/usability.md): click and time budgets on the built app.
       - run: pnpm --filter @school-os/web exec playwright install --with-deps --only-shell chromium
       - run: pnpm check:speed
