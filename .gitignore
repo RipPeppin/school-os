@@ -13,5 +13,7 @@ coverage
 packages/contract/openapi.json
 .astro
 .env.smoke
+apps/server/files/
+test-results
 files/
 .smoke-upload.txt

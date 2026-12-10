@@ -8,14 +8,13 @@ import { implement, ORPCError } from "@orpc/server";
 import {
   type Assignment,
   contract,
-  hasRole,
   heldResult,
   Person,
   type PersonId,
   type Submission,
 } from "@school-os/contract";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, inForceOn, sectionIdsOf, viewer } from "./access.ts";
+import { type Context, can, inForceOn, ownStudentId, sectionIdsOf, viewer } from "./access.ts";
 import { addDays, schoolNow, schoolToday } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -107,7 +106,7 @@ export const assignments = {
     const row = await lineItemFor(db, input.assignmentId);
     const section = await sectionOf(db, row.sectionId);
     const assignment = toAssignment(row);
-    const studentId = input.studentId ?? (hasRole(viewing, "student") ? viewing.id : undefined);
+    const studentId = input.studentId ?? ownStudentId(viewing);
     if (!studentId) {
       await can.readWork(db, viewing, section.id);
       return { assignment, section, submission: null, result: null };

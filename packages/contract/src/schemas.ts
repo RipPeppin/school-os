@@ -60,6 +60,19 @@ export const hasRole = (
   role: z.infer<typeof Role>,
 ) => person?.roles.includes(role) ?? false;
 
+type Staff = {
+  roles: readonly z.infer<typeof Role>[];
+  permissions: readonly z.infer<typeof AdminPermission>[];
+};
+
+/** The principal. Admin permissions count only together with the admin role (issue 150). */
+export const isPrincipal = (person: Staff) =>
+  hasRole(person, "admin") && person.permissions.includes("principal");
+
+/** Principal or Office: the admin role with either permission. Billing alone is not the office. */
+export const isOffice = (person: Staff) =>
+  hasRole(person, "admin") && person.permissions.some((p) => p === "principal" || p === "office");
+
 export const Family = SchoolScoped.extend({
   name: z.string(),
   guardianIds: z.array(PersonId),

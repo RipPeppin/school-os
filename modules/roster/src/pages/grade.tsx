@@ -17,7 +17,6 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { Textarea } from "@school-os/ui/components/textarea";
-import { toast } from "@school-os/ui/components/toast";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
@@ -83,7 +82,7 @@ export function GradePage({
           <h2 id="grade-heading" className="text-lg font-semibold" dir="auto">
             {t("work.gradeTitle", { title: item.title })}
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground" aria-live="polite">
             {t("classes.assignments.due", { date: shortDate(item.dueAt) })} ·{" "}
             {t("work.progress", { done, total: entries.length })}
           </p>
@@ -205,6 +204,7 @@ function GradeForm({
   const initialMark = marks.find((m) => m === result?.status) ?? "auto";
   const [mark, setMark] = useState<(typeof marks)[number] | "auto">(initialMark);
   const name = `${student.givenName} ${student.familyName}`;
+  const [saved, setSaved] = useState(false);
 
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
   useEffect(() => scoreInput.current?.focus(), []);
@@ -223,6 +223,7 @@ function GradeForm({
     e.preventDefault();
     const value = score.trim() === "" ? null : Number(score);
     if (value !== null && !(value >= 0)) return;
+    setSaved(false);
     grade.mutate(
       {
         assignmentId,
@@ -232,9 +233,11 @@ function GradeForm({
         ...(mark !== "auto" && { status: mark }),
       },
       {
+        // No toast: it sat over "Save and next" (found by pnpm check:speed). An inline status
+        // confirms instead, also when re-grading or saving the last student (no count change).
         onSuccess: () => {
           forgetComment();
-          toast.add({ title: t("work.savedFor", { name }), type: "success" });
+          setSaved(true);
           onNext?.();
         },
       },
@@ -358,6 +361,9 @@ function GradeForm({
           {t("work.saveNext")}
         </Button>
       </div>
+      <p className="text-sm" aria-live="polite">
+        {saved && t("work.savedFor", { name })}
+      </p>
       <p className="text-xs text-muted-foreground">{t("work.shortcuts")}</p>
     </form>
   );

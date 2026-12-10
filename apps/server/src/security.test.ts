@@ -1,7 +1,6 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 122: every forbidden call is refused by
 // the server over HTTP, with two schools in their own databases (docs/privacy.md, ADR 0004, ADR 0007).
-import { createORPCClient, ORPCError } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
+import { ORPCError } from "@orpc/client";
 import { PersonId, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
@@ -10,7 +9,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -59,40 +58,20 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     await dbs.drop();
   }, 60_000);
 
-  const cookieOf = (res: Response) =>
-    res.headers
-      .getSetCookie()
-      .map((c) => c.split(";")[0])
-      .join("; ");
-  const signIn = async (personId: string, host = A_HOST) => {
-    const res = await app.fetch(
-      new Request(`http://${host}/auth/dev/sign-in`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ personId }),
-      }),
-    );
-    return { status: res.status, cookie: cookieOf(res) };
+  const on: Record<string, ReturnType<typeof serverAs>> = {
+    [A_HOST]: serverAs(() => app, A_HOST),
+    [B_HOST]: serverAs(() => app, B_HOST),
   };
-  const clientOn = (host: string, cookie?: string): ApiClient =>
-    createORPCClient(
-      new RPCLink({
-        url: `http://${host}/rpc`,
-        fetch: (request, init) => {
-          const req = new Request(request, init);
-          if (cookie) req.headers.set("cookie", cookie);
-          return Promise.resolve(app.fetch(req));
-        },
-      }),
-    );
-  const as = async (personId: string, host = A_HOST) =>
-    clientOn(host, (await signIn(personId, host)).cookie);
+  const signIn = (personId: string, host = A_HOST) => on[host]!.signIn(personId);
+  const clientOn = (host: string, cookie?: string) =>
+    on[host]!(undefined, cookie ? { cookie } : {});
+  const as = (personId: string, host = A_HOST) => on[host]!(personId);
   const code = (p: Promise<unknown>) =>
     p.then(
       () => "ok",
       (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
     );
-  const sectionsOf = async () => (await as(DEMO.principal)).core.sections({});
+  const sectionsOf = async () => as(DEMO.principal).core.sections({});
 
   // One call per served procedure. A procedure added to the router without an entry here fails the
   // first test: write its forbidden cases below too.
@@ -220,11 +199,11 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   });
 
   it("lists teachers for cover to the office and Principal only", async () => {
-    const teachers = await (await as(DEMO.office)).core.teachers();
+    const teachers = await as(DEMO.office).core.teachers();
     expect(teachers.map((p) => p.id)).toContain(DEMO.homeroomTeacher);
     expect(teachers.every((p) => p.roles.includes("teacher"))).toBe(true);
     for (const who of [DEMO.teacher, DEMO.billing, DEMO.parent])
-      expect([who, await code((await as(who)).core.teachers())]).toEqual([who, "FORBIDDEN"]);
+      expect([who, await code(as(who).core.teachers())]).toEqual([who, "FORBIDDEN"]);
   });
 
   it("offers no View as people in production", async () => {
@@ -239,7 +218,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
 
   it("a teacher stops seeing a student once their enrolment ends", async () => {
     const t = index.schoolSchema;
-    const teacher = await as(DEMO.teacher);
+    const teacher = as(DEMO.teacher);
     const mine = await teacher.core.sections({});
     const counts = new Map<string, number>();
     for (const s of mine) for (const id of s.studentIds) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -260,10 +239,10 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   });
 
   it("the audit log: Principal reads cover grants, other staff are refused", async () => {
-    const office = await as(DEMO.office);
+    const office = as(DEMO.office);
     const [section] = await sectionsOf();
     await office.core.grantCover(cover(section!.id));
-    const { log } = await (await as(DEMO.principal)).core.permissions();
+    const { log } = await as(DEMO.principal).core.permissions();
     expect(log.some((e) => e.action === "cover.granted" && e.actorId === DEMO.office)).toBe(true);
     expect(await code(office.core.permissions())).toBe("FORBIDDEN");
   });
@@ -329,7 +308,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   });
 
   it("a person reads only their own inbox and saves a push subscription", async () => {
-    const parent = await as(DEMO.parent);
+    const parent = as(DEMO.parent);
     await parent.core.savePushSubscription({
       endpoint: `https://push.example/${run}`,
       keys: { p256dh: "k", auth: "a" },
@@ -349,9 +328,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
       body: "Bring lunch",
     });
     expect((await parent.core.inbox()).map((n) => n.title)).toContain("Trip");
-    expect((await (await as(DEMO.teacher)).core.inbox()).map((n) => n.id)).not.toContain(
-      `n-${run}`,
-    );
+    expect((await as(DEMO.teacher).core.inbox()).map((n) => n.id)).not.toContain(`n-${run}`);
   });
 
   it("refuses every served procedure without a session", async () => {
@@ -380,7 +357,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect((await signIn(DEMO.principal, B_HOST)).status).toBe(404);
     // Each principal sees only their own school's classes.
     const a = clientOn(A_HOST, aPrincipal);
-    const b = await as(B_PRINCIPAL, B_HOST);
+    const b = as(B_PRINCIPAL, B_HOST);
     expect((await b.core.me()).school.id).toBe(B);
     expect((await b.core.sections({})).map((s) => s.id)).toEqual([B_SECTION]);
     expect((await a.core.sections({})).map((s) => s.id)).not.toContain(B_SECTION);
@@ -400,7 +377,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   });
 
   it("parents see only their own children, and a second home sees no custody note", async () => {
-    const parent = await as(DEMO.parent);
+    const parent = as(DEMO.parent);
     const children = (await parent.core.me()).students.map((s) => s.id);
     const sections = await sectionsOf();
     const stranger = sections.flatMap((s) => s.studentIds).find((id) => !children.includes(id))!;
@@ -418,11 +395,11 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
       .select()
       .from(t.guardianship)
       .where(eq(t.guardianship.separateHousehold, true));
-    const second = await as(split!.guardianId);
+    const second = as(split!.guardianId);
     expect((await second.core.me()).students.map((s) => s.id)).toEqual([split!.studentId]);
     expect(await code(second.core.sections({ studentId: stranger }))).toBe("FORBIDDEN");
     const theirClass = sections.find((s) => s.studentIds.includes(split!.studentId))!;
-    const teacher = await as(theirClass.teacherIds[0]!);
+    const teacher = as(theirClass.teacherIds[0]!);
     const roster = await teacher.core.roster({ sectionId: theirClass.id });
     expect(roster.find((p) => p.id === split!.studentId)).toMatchObject({ custody: "askOffice" });
     expect(JSON.stringify(roster)).not.toContain("Court order");
@@ -439,24 +416,24 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     const sections = await sectionsOf();
     const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
     const someStudent = notTaught.studentIds[0]!;
-    const teacher = await as(DEMO.teacher);
+    const teacher = as(DEMO.teacher);
     expect(await code(teacher.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
     expect(await code(teacher.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
     // Billing sees no class lists, rosters or students' classes.
-    const billing = await as(DEMO.billing);
+    const billing = as(DEMO.billing);
     expect(await billing.core.sections({})).toEqual([]);
     expect(await code(billing.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
     expect(await code(billing.core.sections({ studentId: someStudent }))).toBe("FORBIDDEN");
     expect(await code(billing.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
     // Students read no rosters and no one else's classes.
-    const student = await as(DEMO.student612);
+    const student = as(DEMO.student612);
     expect(await code(student.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
     const other = notTaught.studentIds.find((id) => id !== DEMO.student612)!;
     expect(await code(student.core.sections({ studentId: other }))).toBe("FORBIDDEN");
   });
 
   it("a teacher-parent gets no staff powers over their child's other classes", async () => {
-    const teacherParent = await as(DEMO.teacherParent);
+    const teacherParent = as(DEMO.teacherParent);
     const children = (await teacherParent.core.me()).students.map((s) => s.id);
     expect(children.length).toBeGreaterThan(0);
     const sections = await sectionsOf();
@@ -476,7 +453,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   });
 
   it("a substitute loses the roster when the cover ends, and has none before it starts", async () => {
-    const office = await as(DEMO.office);
+    const office = as(DEMO.office);
     const { today } = await office.core.me();
     const day = (n: number) => {
       const d = new Date(`${today}T00:00:00Z`);
@@ -487,7 +464,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     const [expired, future] = sections.filter((s) => !s.teacherIds.includes(DEMO.homeroomTeacher));
     await office.core.grantCover(cover(expired!.id, day(-3), day(-1)));
     await office.core.grantCover(cover(future!.id, day(1), day(3)));
-    const sub = await as(DEMO.homeroomTeacher);
+    const sub = as(DEMO.homeroomTeacher);
     expect(await code(sub.core.roster({ sectionId: expired!.id }))).toBe("FORBIDDEN");
     expect(await code(sub.core.roster({ sectionId: future!.id }))).toBe("FORBIDDEN");
     const own = (await sub.core.sections({})).map((s) => s.id);
@@ -497,11 +474,11 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
 
   it("the gradebook, grades, to-do and to-grade refuse everyone outside the rules (issue 129)", async () => {
     const sections = await sectionsOf();
-    const principal = await as(DEMO.principal);
+    const principal = as(DEMO.principal);
     const mathClass = sections.find(
       (s) => s.teacherIds.includes(DEMO.teacher) && s.studentIds.includes(DEMO.student612),
     )!;
-    const parentsKids = (await (await as(DEMO.parent)).core.me()).students.map((s) => s.id);
+    const parentsKids = (await as(DEMO.parent).core.me()).students.map((s) => s.id);
     const taughtStudents = new Set(
       sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).flatMap((s) => s.studentIds),
     );
@@ -533,7 +510,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     const refused = (n: number) => Array<string>(n).fill("FORBIDDEN");
 
     // Billing: no grades, no gradebooks, no grading.
-    const billing = await as(DEMO.billing);
+    const billing = as(DEMO.billing);
     expect(await codes(studentReads(billing, DEMO.student612))).toEqual(refused(3));
     expect(await codes(classReads(billing, mathClass.id))).toEqual(refused(2));
     expect(await code(billing.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe(
@@ -542,7 +519,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(await billing.assignments.toGrade()).toEqual([]);
 
     // A parent: only their own children, never a gradebook or a score.
-    const parent = await as(DEMO.parent);
+    const parent = as(DEMO.parent);
     const [child] = (await parent.core.me()).students;
     expect(await codes(studentReads(parent, stranger))).toEqual(refused(3));
     expect(await codes(classReads(parent, mathClass.id))).toEqual(refused(2));
@@ -555,12 +532,12 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
       .select()
       .from(t.guardianship)
       .where(eq(t.guardianship.seesGrades, false));
-    const noGrades = await as(limited!.guardianId);
+    const noGrades = as(limited!.guardianId);
     expect(await code(noGrades.core.sections({ studentId: limited!.studentId }))).toBe("ok");
     expect(await codes(studentReads(noGrades, limited!.studentId))).toEqual(refused(3));
 
     // A student: only themself; no class gradebook, no scores, nothing to grade.
-    const student = await as(DEMO.student612);
+    const student = as(DEMO.student612);
     expect(await codes(studentReads(student, stranger))).toEqual(refused(3));
     expect(await codes(classReads(student, mathClass.id))).toEqual(refused(2));
     expect(await code(student.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe(
@@ -569,21 +546,21 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(await student.assignments.toGrade()).toEqual([]);
 
     // A teacher: only their own classes and students.
-    const teacher = await as(DEMO.teacher);
+    const teacher = as(DEMO.teacher);
     expect(await codes(classReads(teacher, notTaught.id))).toEqual(refused(2));
     expect(await code(teacher.gradebook.setResult(score(otherItem!.id, stranger)))).toBe(
       "FORBIDDEN",
     );
     expect(await codes(studentReads(teacher, stranger))).toEqual(refused(3));
     // The office reads every gradebook but changes no score.
-    const office = await as(DEMO.office);
+    const office = as(DEMO.office);
     expect(await codes(classReads(office, notTaught.id))).toEqual(["ok", "ok"]);
     expect(await code(office.gradebook.setResult(score(otherItem!.id, stranger)))).toBe(
       "FORBIDDEN",
     );
 
     // A teacher-parent never scores their own child, even in a class they teach.
-    const teacherParent = await as(DEMO.teacherParent);
+    const teacherParent = as(DEMO.teacherParent);
     const ownKids = (await teacherParent.core.me()).students.map((s) => s.id);
     const ownClass = sections.find(
       (s) =>
@@ -599,7 +576,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     // A substitute covering a class today gets its roster, not its gradebook (issue 121).
     const { today } = await office.core.me();
     await office.core.grantCover(cover(notTaught.id, today, today));
-    const sub = await as(DEMO.homeroomTeacher);
+    const sub = as(DEMO.homeroomTeacher);
     expect(await code(sub.core.roster({ sectionId: notTaught.id }))).toBe("ok");
     expect(await codes(classReads(sub, notTaught.id))).toEqual(refused(2));
     expect(await code(sub.gradebook.setResult(score(otherItem!.id, stranger)))).toBe("FORBIDDEN");
@@ -612,7 +589,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
       "NOT_FOUND",
     );
     expect(await code(principal.gradebook.setResult(score(item!.id, stranger)))).toBe("NOT_FOUND");
-    const b = await as(B_PRINCIPAL, B_HOST);
+    const b = as(B_PRINCIPAL, B_HOST);
     expect(await codes(classReads(b, mathClass.id))).toEqual(["NOT_FOUND", "NOT_FOUND"]);
     expect(await code(b.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe("NOT_FOUND");
     expect(await b.gradebook.studentGrades({ studentId: DEMO.student612 })).toEqual([]);
@@ -621,7 +598,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
 
   it("held scores and other classes' work stay with their teachers (review of PR 142)", async () => {
     const sections = await sectionsOf();
-    const principal = await as(DEMO.principal);
+    const principal = as(DEMO.principal);
     const { today } = await principal.core.me();
     const newWork = async (sectionId: string, submission: "online" | "paper" = "online") => {
       const { categories } = await principal.assignments.list({ sectionId });
@@ -640,7 +617,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     };
 
     // A teacher reads a student's grades only in the classes they teach.
-    const teacher = await as(DEMO.teacher);
+    const teacher = as(DEMO.teacher);
     const taught = new Set(
       sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).map((s) => s.id),
     );
@@ -658,7 +635,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     ).toBe("FORBIDDEN");
 
     // A teacher-parent sees their own child's held score only as a parent would: not at all.
-    const teacherParent = await as(DEMO.teacherParent);
+    const teacherParent = as(DEMO.teacherParent);
     const ownKids = (await teacherParent.core.me()).students.map((s) => s.id);
     const ownClass = sections.find(
       (s) =>
@@ -683,7 +660,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     const db = index.schoolDb(dbUrl("a"));
     const { setNow } = await import("./clock.ts");
     const sections = await sectionsOf();
-    const principal = await as(DEMO.principal);
+    const principal = as(DEMO.principal);
     const { today } = await principal.core.me();
     const newWork = async (sectionId: string) => {
       const { categories } = await principal.assignments.list({ sectionId });
@@ -705,12 +682,10 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
 
     // Grades K–5 hand in on paper (issue 128).
     const k5Class = sections.find((s) => s.studentIds.includes(DEMO.studentK5))!;
-    expect(await code(handIn(await as(DEMO.studentK5), await newWork(k5Class.id)))).toBe(
-      "FORBIDDEN",
-    );
+    expect(await code(handIn(as(DEMO.studentK5), await newWork(k5Class.id)))).toBe("FORBIDDEN");
 
     // On time, then handed in again after the due date: late, by the server's clock.
-    const high = await as(DEMO.studentHigh);
+    const high = as(DEMO.studentHigh);
     const highClass = sections.find((s) => s.studentIds.includes(DEMO.studentHigh))!;
     const work = await newWork(highClass.id);
     expect((await handIn(high, work)).result.status).toBe("submitted");
@@ -742,6 +717,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(await code(clientOn(A_HOST, before).core.me())).toBe("UNAUTHORIZED");
     // The other school's sessions are untouched.
     expect(await code(clientOn(B_HOST, otherSchool).core.me())).toBe("ok");
-    expect(await code((await as(DEMO.teacher)).core.me())).toBe("ok");
+    // A fresh sign-in, not a session cached from earlier tests.
+    expect(await code(serverAs(() => app)(DEMO.teacher).core.me())).toBe("ok");
   });
 });

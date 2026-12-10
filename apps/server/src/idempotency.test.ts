@@ -2,7 +2,7 @@
 // offline queue with the same Idempotency-Key is saved once.
 import { DEMO } from "@school-os/fake-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import * as z from "zod";
 
 const Body = z.object({ json: z.unknown() });
@@ -38,11 +38,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
         body: JSON.stringify(body),
       }),
     );
-  const cookieFor = async (personId: string) =>
-    (await post("/auth/dev/sign-in", { personId })).headers
-      .getSetCookie()
-      .map((c) => c.split(";")[0])
-      .join("; ");
+  const cookieFor = serverAs(() => app).cookie;
   const rpc = async (path: string, input: unknown, cookie: string, key?: string) => {
     const res = await post(
       `/rpc/${path}`,

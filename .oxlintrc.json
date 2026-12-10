@@ -71,6 +71,27 @@
       "rules": { "no-restricted-imports": "off" }
     },
     {
+      "files": ["apps/server/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@school-os/contract",
+                "importNames": ["hasRole", "isPrincipal", "isOffice"],
+                "message": "Role and permission rules live in access.ts (can.*); add a named rule there."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/access.ts", "apps/server/src/**/*.test.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    {
       "files": ["modules/*/src/pages/**", "modules/*/src/components/**"],
       "rules": {
         "no-restricted-imports": [

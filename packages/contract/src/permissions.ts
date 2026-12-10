@@ -1,4 +1,4 @@
-import { hasRole, type AdminPermission, type Person } from "./schemas.ts";
+import { hasRole, isPrincipal, type AdminPermission, type Person } from "./schemas.ts";
 
 // The rules for changing someone's admin permissions (#26), shared by the server and the fake server.
 
@@ -7,8 +7,6 @@ type Who = Pick<Person, "id" | "roles" | "permissions">;
 export type PermissionChange =
   | { ok: true; before: AdminPermission[]; after: AdminPermission[]; changed: boolean }
   | { ok: false; code: "FORBIDDEN" | "NOT_FOUND" | "BAD_REQUEST"; message?: string };
-
-const isPrincipal = (p: Who) => hasRole(p, "admin") && p.permissions.includes("principal");
 
 /**
  * Checks a change against everyone with the admin role, read where the change will be written (inside the

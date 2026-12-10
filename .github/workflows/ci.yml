@@ -32,6 +32,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # The Pilot speed bar (docs/usability.md): click and time budgets on the built app.
+      - run: pnpm --filter @school-os/web exec playwright install --with-deps --only-shell chromium
+      - run: pnpm check:speed
       - run: pnpm build
 
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
