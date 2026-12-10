@@ -6,7 +6,7 @@ import { PersonId, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import * as z from "zod";
-import { rm } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -159,6 +159,15 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect((await get(A_HOST, "")).status).toBe(401);
     // School B has no such file, even for its own principal.
     expect((await get(B_HOST, (await signIn(B_PRINCIPAL, B_HOST)).cookie)).status).toBe(404);
+    const getKey = (k: string) =>
+      app.fetch(new Request(`http://${A_HOST}/files/${k}`, { headers: { cookie } }));
+    expect((await getKey("missing.txt")).status).toBe(404);
+    expect((await getKey("bad%20key")).status).toBe(404);
+    // A storage failure is a server error, not a missing file: here a folder stands where a file should be.
+    const [schoolDir = ""] = await readdir(filesDir);
+    await mkdir(join(filesDir, schoolDir, "broken.txt"));
+    await writeFile(join(filesDir, schoolDir, "broken.txt.type"), "text/plain");
+    expect((await getKey("broken.txt")).status).toBe(500);
     await rm(filesDir, { recursive: true, force: true });
   });
 
