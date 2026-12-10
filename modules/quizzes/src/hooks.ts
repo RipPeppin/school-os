@@ -53,6 +53,12 @@ export function useStartQuiz() {
   );
 }
 
+/** The teacher's points for an attempt's essays; the score may then count. */
+export function useMarkQuiz() {
+  const api = useApi();
+  return useMutation(api.quizzes.mark.mutationOptions({ onSuccess: useRefresh() }));
+}
+
 export function useSubmitQuiz() {
   const api = useApi();
   return useMutation(api.quizzes.submit.mutationOptions({ onSuccess: useRefresh() }));

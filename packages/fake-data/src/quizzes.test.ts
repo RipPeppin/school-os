@@ -233,3 +233,50 @@ describe("quizzes", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
+
+describe("essay questions (issue 199)", () => {
+  it("holds the score until the teacher marks the essay, then counts it", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const withEssay = [...questions, { kind: "essay" as const, prompt: "Explain SSA.", points: 4 }];
+    await as(DEMO.teacher).quizzes.save({ assignmentId: id, questions: withEssay, attempts: 2 });
+    await as(DEMO.teacher).assignments.setPosted({ assignmentId: id, posted: true });
+    await as(layla).quizzes.start({ assignmentId: id });
+    const essay = {
+      kind: "essay" as const,
+      text: "Two sides and an angle can make two triangles.",
+    };
+    const handedIn = await as(layla).quizzes.submit({
+      assignmentId: id,
+      answers: [...right, essay],
+    });
+    expect(handedIn).toMatchObject({
+      score: null,
+      right: [true, true, null],
+      points: [2, 1, null],
+    });
+
+    const queued = async () =>
+      (await as(DEMO.teacher).assignments.queue({ assignmentId: id })).entries.find(
+        (e) => e.student.id === layla,
+      )?.result;
+    expect(await queued()).toMatchObject({ score: null, status: "submitted" });
+
+    const mark = (points: number, question = 2) =>
+      as(DEMO.teacher).quizzes.mark({
+        assignmentId: id,
+        studentId: layla,
+        attempt: 0,
+        points: [{ question, points }],
+      });
+    await expect(mark(5)).rejects.toMatchObject({ code: "BAD_REQUEST" }); // over its points
+    await expect(mark(1, 0)).rejects.toMatchObject({ code: "BAD_REQUEST" }); // not an essay
+    await expect(
+      as(layla).quizzes.mark({ assignmentId: id, studentId: layla, attempt: 0, points: [] }),
+    ).rejects.toBeDefined();
+
+    expect(await mark(3)).toMatchObject({ score: 6, points: [2, 1, 3] });
+    expect(await queued()).toMatchObject({ score: 6, status: "graded" });
+    expect((await as(layla).quizzes.take({ assignmentId: id })).attempts[0]?.score).toBe(6);
+  });
+});
