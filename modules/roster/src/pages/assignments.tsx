@@ -1,4 +1,4 @@
-import type { SectionId } from "@school-os/contract";
+import { isScheduled, type SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -10,13 +10,14 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { shortDate } from "@school-os/ui/lib/format";
 
-import { useAssignments } from "../hooks.ts";
+import { useAssignments, useMe } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
 
 /** The class's Assignments tab: newest due date first, with how many students turned each in. */
 export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const work = useAssignments(sectionId);
+  const { today } = useMe();
   const [creating, setCreating] = useState(false);
   if (work.isError)
     return (
@@ -66,6 +67,9 @@ export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
                   {t(`work.kind.${item.kind}`)} ·{" "}
                   {t("classes.assignments.due", { date: shortDate(item.dueAt) })} ·{" "}
                   {t("classes.assignments.outOf", { points: item.pointsPossible })}
+                  {isScheduled(item, today) && (
+                    <> · {t("classes.assignments.showsOn", { date: shortDate(item.assignedAt) })}</>
+                  )}
                 </span>
               </span>
               <span className="text-sm text-muted-foreground tabular-nums">

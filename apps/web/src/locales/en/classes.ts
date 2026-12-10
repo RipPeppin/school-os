@@ -56,6 +56,7 @@ export const classes = {
     due: "Due {{date}}",
     turnedIn: "{{done}} of {{total}} turned in",
     outOf: "{{points}} points",
+    showsOn: "Students see it {{date}}",
     loadFailed: "Assignments couldn't load. Check your connection and try again.",
   },
   gradebook: {

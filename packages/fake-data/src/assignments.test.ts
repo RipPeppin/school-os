@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/client";
 import { describe, expect, it } from "vitest";
+import type { SectionId } from "@school-os/contract";
 
 import { createFakeClient, DEMO } from "./index.ts";
 
@@ -154,6 +155,119 @@ describe("assignments", () => {
   });
 });
 
+describe("a student's own due date (issue 197)", () => {
+  it("moves the work on that student's to-do list and assignment page, not the class's", async () => {
+    const { student, section, created, teacher, s } = await setUp();
+    const assignmentId = created.lineItem.id;
+    const other = section.studentIds.find((id) => id !== student)!;
+    // Due yesterday for the class, in three days for this student.
+    await teacher.assignments.save({
+      id: assignmentId,
+      sectionId: section.id,
+      categoryId: created.lineItem.categoryId,
+      title: created.lineItem.title,
+      kind: "homework",
+      description: "",
+      dueAt: "2026-12-08T23:59:00",
+      pointsPossible: 20,
+      submission: "online",
+      attachments: [],
+    });
+    const set = await teacher.assignments.setDueDate({
+      assignmentId,
+      studentId: student,
+      dueAt: "2026-12-12T23:59:00",
+    });
+    expect(set.dueAt).toBe("2026-12-12T23:59:00");
+
+    const todo = await s.as(student).assignments.todo({ studentId: student });
+    const mine = todo.find((t) => t.lineItem.id === assignmentId);
+    expect(mine).toMatchObject({ state: "upcoming", lineItem: { dueAt: "2026-12-12T23:59:00" } });
+    const page = await s.as(student).assignments.get({ assignmentId });
+    expect(page.assignment.lineItem.dueAt).toBe("2026-12-12T23:59:00");
+
+    const theirs = await s.as(DEMO.teacher).assignments.get({ assignmentId, studentId: other });
+    expect(theirs.assignment.lineItem.dueAt).toBe("2026-12-08T23:59:00");
+    const { entries } = await s.as(DEMO.teacher).assignments.queue({ assignmentId });
+    expect(entries.find((e) => e.student.id === student)?.dueAt).toBe("2026-12-12T23:59:00");
+    expect(entries.find((e) => e.student.id === other)?.dueAt).toBe("2026-12-08T23:59:00");
+  });
+
+  it("marks work late from the student's own date, and back to the class's once cleared", async () => {
+    const { student, section, created, teacher, s } = await setUp();
+    const assignmentId = created.lineItem.id;
+    await teacher.assignments.save({
+      id: assignmentId,
+      sectionId: section.id,
+      categoryId: created.lineItem.categoryId,
+      title: created.lineItem.title,
+      kind: "homework",
+      description: "",
+      dueAt: "2020-01-01T23:59:00",
+      pointsPossible: 20,
+      submission: "online",
+      attachments: [],
+    });
+    await teacher.assignments.setDueDate({
+      assignmentId,
+      studentId: student,
+      dueAt: "2099-01-01T23:59:00",
+    });
+    const onTime = await s
+      .as(student)
+      .assignments.submit({ assignmentId, text: "a", attachments: [] });
+    expect(onTime.result.status).toBe("submitted");
+
+    const cleared = await s
+      .as(DEMO.teacher)
+      .assignments.setDueDate({ assignmentId, studentId: student, dueAt: null });
+    expect(cleared.dueAt).toBe("2020-01-01T23:59:00");
+    const late = await s
+      .as(student)
+      .assignments.submit({ assignmentId, text: "b", attachments: [] });
+    expect(late.result.status).toBe("late");
+  });
+
+  it("moves the due date on that student's calendar only", async () => {
+    const { student, section, s } = await setUp();
+    const book = await s.as(DEMO.teacher).gradebook.section({ sectionId: section.id });
+    const work = book.lineItems.find((li) => li.kind !== "test" && li.dueAt >= "2026-12-09")!;
+    await s.as(DEMO.teacher).assignments.setDueDate({
+      assignmentId: work.id,
+      studentId: student,
+      dueAt: "2026-12-30T23:59:00",
+    });
+    const range = { from: "2026-11-01", to: "2027-01-31" };
+    const dayOf = async (viewerId: string) =>
+      (await s.as(viewerId).calendar.events(range))
+        .find((e) => e.id === `due-${work.id}`)
+        ?.startsAt.slice(0, 10);
+    expect(await dayOf(student)).toBe("2026-12-30");
+    expect(await dayOf(DEMO.teacher)).toBe(work.dueAt.slice(0, 10));
+  });
+
+  it("lets only the class's teachers set it, for students in the class", async () => {
+    const { student, created, s } = await setUp();
+    const assignmentId = created.lineItem.id;
+    const dueAt = "2099-02-01T23:59:00";
+    expect(
+      await code(s.as(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt })),
+    ).toBe("FORBIDDEN");
+    expect(
+      await code(
+        s.as(DEMO.office).assignments.setDueDate({ assignmentId, studentId: student, dueAt }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await code(
+        s
+          .as(DEMO.teacher)
+          .assignments.setDueDate({ assignmentId, studentId: DEMO.studentK5, dueAt }),
+      ),
+    ).toBe("NOT_FOUND");
+  });
+});
+
 describe("seeded work", () => {
   it("has what each student turned in, so the grading queue shows it", async () => {
     const teacher = createFakeClient({ getViewerId: () => DEMO.teacher });
@@ -166,5 +280,117 @@ describe("seeded work", () => {
       expect(handedIn.every((e) => e.submission?.submittedAt === e.result?.submittedAt)).toBe(true);
       expect(turnedIn).toBeLessThanOrEqual(entries.length);
     }
+  });
+});
+
+describe("scheduled work (issue 198)", () => {
+  const draft = (sectionId: SectionId, categoryId: string, assignedAt: string | null) => ({
+    sectionId,
+    categoryId,
+    title: "Next week's reading",
+    kind: "homework" as const,
+    description: "",
+    dueAt: "2026-12-11T23:59:00",
+    pointsPossible: 10,
+    submission: "online" as const,
+    attachments: [],
+    assignedAt,
+  });
+
+  it("hides work from students and parents until its date, and shows it to its teachers", async () => {
+    const { student, section, created, s, teacher } = await setUp();
+    const saved = await teacher.assignments.save({
+      ...draft(section.id, created.lineItem.categoryId, "2026-12-10T00:00:00"),
+      id: created.lineItem.id,
+    });
+    const id = saved.lineItem.id;
+    expect(saved.lineItem.assignedAt).toBe("2026-12-10T00:00:00");
+    const listed = await teacher.assignments.list({ sectionId: section.id });
+    expect(listed.assignments.map((a) => a.assignment.lineItem.id)).toContain(id);
+
+    for (const viewerId of [student, DEMO.parent]) {
+      const as = s.as(viewerId);
+      const todo = await as.assignments.todo({ studentId: student });
+      expect(todo.map((t) => t.lineItem.id)).not.toContain(id);
+      expect(await code(as.assignments.get({ assignmentId: id, studentId: student }))).toBe(
+        "NOT_FOUND",
+      );
+    }
+    expect(
+      await code(
+        s.as(student).assignments.submit({ assignmentId: id, text: "x", attachments: [] }),
+      ),
+    ).toBe("NOT_FOUND");
+    const grades = await s.as(student).gradebook.studentGrades({ studentId: student });
+    expect(grades.flatMap((g) => g.recent.map((r) => r.lineItem.id))).not.toContain(id);
+
+    // Back to now: students see it at once.
+    await s.as(DEMO.teacher).assignments.save({
+      ...draft(section.id, created.lineItem.categoryId, null),
+      id,
+    });
+    const todo = await s.as(student).assignments.todo({ studentId: student });
+    expect(todo.map((t) => t.lineItem.id)).toContain(id);
+  });
+
+  it("keeps a past date when an assignment students already see is edited", async () => {
+    const { section, created, teacher } = await setUp();
+    const before = created.lineItem.assignedAt;
+    const saved = await teacher.assignments.save({
+      ...draft(section.id, created.lineItem.categoryId, null),
+      id: created.lineItem.id,
+    });
+    expect(saved.lineItem.assignedAt).toBe(before);
+  });
+});
+
+describe("copying work to another class (issue 198)", () => {
+  it("copies into another class the teacher teaches, without students' own due dates", async () => {
+    const { student, section, created, teacher } = await setUp();
+    await teacher.assignments.setDueDate({
+      assignmentId: created.lineItem.id,
+      studentId: student,
+      dueAt: "2099-02-01T23:59:00",
+    });
+    const mine = await teacher.core.sections({});
+    const other = mine.find((x) => x.id !== section.id && x.teacherIds.includes(DEMO.teacher))!;
+    const copy = await teacher.assignments.copy({
+      assignmentId: created.lineItem.id,
+      sectionId: other.id,
+    });
+    expect(copy.lineItem).toMatchObject({
+      sectionId: other.id,
+      title: "Fractions practice",
+      pointsPossible: 20,
+      dueAt: "2099-01-10T23:59:00",
+    });
+    expect(copy.lineItem.id).not.toBe(created.lineItem.id);
+    expect(copy).toMatchObject({ submission: "online", posted: false });
+    expect(copy.attachments).toEqual(created.attachments);
+    const { categories } = await teacher.assignments.list({ sectionId: other.id });
+    expect(categories.map((c) => c.id)).toContain(copy.lineItem.categoryId);
+    const { entries } = await teacher.assignments.queue({ assignmentId: copy.lineItem.id });
+    expect(entries.every((e) => e.dueAt === "2099-01-10T23:59:00")).toBe(true);
+  });
+
+  it("refuses a class the teacher doesn't teach", async () => {
+    const { created, s } = await setUp();
+    const all = await s.as(DEMO.principal).core.sections({});
+    const notMine = all.find((x) => !x.teacherIds.includes(DEMO.teacher))!;
+    expect(
+      await code(
+        s
+          .as(DEMO.teacher)
+          .assignments.copy({ assignmentId: created.lineItem.id, sectionId: notMine.id }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await code(
+        s.as(DEMO.student612).assignments.copy({
+          assignmentId: created.lineItem.id,
+          sectionId: notMine.id,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
   });
 });

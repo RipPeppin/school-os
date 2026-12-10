@@ -1,5 +1,5 @@
 {
-  "id": "ae224b62-a00c-492d-a59d-8bf701adbd5b",
+  "id": "176deeb9-f35f-4b6c-9cd6-74def6d27725",
   "prevId": "8660476e-5b06-4901-af37-0e3f43df3b97",
   "version": "7",
   "dialect": "postgresql",
@@ -983,13 +983,6 @@
           "type": "double precision",
           "primaryKey": false,
           "notNull": true
-        },
-        "drop_lowest": {
-          "name": "drop_lowest",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {
@@ -1032,12 +1025,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "category_drop_lowest_not_negative": {
-          "name": "category_drop_lowest_not_negative",
-          "value": "\"category\".\"drop_lowest\" >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.cover_grant": {
@@ -1189,6 +1177,76 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.due_date": {
+      "name": "due_date",
+      "schema": "",
+      "columns": {
+        "school_id": {
+          "name": "school_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line_item_id": {
+          "name": "line_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "student_id": {
+          "name": "student_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "due_date_school_id_school_id_fk": {
+          "name": "due_date_school_id_school_id_fk",
+          "tableFrom": "due_date",
+          "tableTo": "school",
+          "columnsFrom": ["school_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "due_date_line_item_id_line_item_id_fk": {
+          "name": "due_date_line_item_id_line_item_id_fk",
+          "tableFrom": "due_date",
+          "tableTo": "line_item",
+          "columnsFrom": ["line_item_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "due_date_student_id_person_id_fk": {
+          "name": "due_date_student_id_person_id_fk",
+          "tableFrom": "due_date",
+          "tableTo": "person",
+          "columnsFrom": ["student_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "due_date_line_item_id_student_id_pk": {
+          "name": "due_date_line_item_id_student_id_pk",
+          "columns": ["line_item_id", "student_id"]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -1526,67 +1584,6 @@
         "grading_period_dates": {
           "name": "grading_period_dates",
           "value": "\"grading_period\".\"starts_on\" <= \"grading_period\".\"ends_on\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.grading_rules": {
-      "name": "grading_rules",
-      "schema": "",
-      "columns": {
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "section_id": {
-          "name": "section_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "late_percent_per_day": {
-          "name": "late_percent_per_day",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "missing_percent": {
-          "name": "missing_percent",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "grading_rules_school_id_school_id_fk": {
-          "name": "grading_rules_school_id_school_id_fk",
-          "tableFrom": "grading_rules",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "grading_rules_section_id_section_id_fk": {
-          "name": "grading_rules_section_id_section_id_fk",
-          "tableFrom": "grading_rules",
-          "tableTo": "section",
-          "columnsFrom": ["section_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "grading_rules_percents_in_range": {
-          "name": "grading_rules_percents_in_range",
-          "value": "\"grading_rules\".\"late_percent_per_day\" between 0 and 100 and \"grading_rules\".\"missing_percent\" between 0 and 100"
         }
       },
       "isRLSEnabled": false

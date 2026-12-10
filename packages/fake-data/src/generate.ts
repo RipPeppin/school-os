@@ -19,6 +19,7 @@ import {
   type Project,
   type Result,
   type Submission,
+  type DueDate,
   type School,
   type Section,
   type Quiz,
@@ -554,7 +555,9 @@ export function generateDataset(seed = 20261209): Dataset {
         kind,
         description:
           kind === "test" ? `Covers everything since the last test. Bring a pencil.` : undefined,
-        assignedAt: at(assignedOn, 8 * 60),
+        // Seeded work is already out, so students see it and its calendar event; only a teacher's
+        // own scheduling hides work (issue 198).
+        assignedAt: at(assignedOn < TODAY ? assignedOn : TODAY, 8 * 60),
         dueAt: at(dueOn, 23 * 60 + 59),
         pointsPossible,
         source: "assignments",
@@ -707,6 +710,7 @@ export function generateDataset(seed = 20261209): Dataset {
           ]
         : [],
     ),
+    dueDates: [],
     attendance,
     threads,
     announcements,
@@ -744,6 +748,8 @@ export type Dataset = {
   results: Result[];
   /** What students handed in online: one for each seeded result that was turned in (issue 128). */
   submissions: Submission[];
+  /** Students' own due dates, where a teacher gave one (issue 197). */
+  dueDates: DueDate[];
   attendance: AttendanceRecord[];
   threads: Thread[];
   announcements: Announcement[];

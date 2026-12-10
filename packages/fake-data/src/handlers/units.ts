@@ -1,5 +1,11 @@
 import { ORPCError } from "@orpc/server";
-import { isPrincipal, type ShownUnitItem, type UnitItem } from "@school-os/contract";
+import {
+  dueAtFor,
+  isPrincipal,
+  isScheduled,
+  type ShownUnitItem,
+  type UnitItem,
+} from "@school-os/contract";
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
 export function unitsHandlers(h: Helpers) {
@@ -20,10 +26,14 @@ export function unitsHandlers(h: Helpers) {
     return unit;
   };
   /** A unit item as people read it: linked work gets its current title; deleted work drops out. */
-  const showUnitItem = (item: UnitItem): ShownUnitItem[] => {
+  const showUnitItem = (item: UnitItem, studentId?: string, staff = true): ShownUnitItem[] => {
     if (item.kind === "assignment") {
       const work = db.lineItems.find((li) => li.id === item.assignmentId);
-      return work ? [{ ...item, title: work.title, dueAt: work.dueAt }] : [];
+      // Work scheduled for a later day is staff-only until then (issue 198).
+      if (!work || (!staff && isScheduled(work, db.today))) return [];
+      // A student reads their own due date (issue 197).
+      const dueAt = studentId ? dueAtFor(work, studentId, db.dueDates) : work.dueAt;
+      return [{ ...item, title: work.title, dueAt }];
     }
     if (item.kind === "discussion") {
       const discussion = db.discussions.find((d) => d.id === item.discussionId);
@@ -45,9 +55,11 @@ export function unitsHandlers(h: Helpers) {
     list: os.units.list.handler(({ context, input }) => {
       // Hidden units are staff-only.
       const { section, staff } = readerSection(context, input.sectionId);
+      const viewing = viewer(context);
+      const student = section.studentIds.includes(viewing.id) ? viewing.id : undefined;
       return db.units
         .filter((u) => u.sectionId === section.id && (staff || !u.hidden))
-        .map((u) => ({ ...u, items: u.items.flatMap(showUnitItem) }));
+        .map((u) => ({ ...u, items: u.items.flatMap((i) => showUnitItem(i, student, staff)) }));
     }),
     save: os.units.save.handler(({ context, input }) => {
       const section = teacherSection(context, input.sectionId);

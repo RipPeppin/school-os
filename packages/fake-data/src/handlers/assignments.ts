@@ -1,9 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import {
+  dueAtFor,
   gradeChange,
   handsInOnline,
   hasRole,
   heldResult,
+  isScheduled,
   type LineItem,
   PersonId,
 } from "@school-os/contract";
@@ -27,6 +29,7 @@ export function assignmentsHandlers(h: Helpers) {
     submissions,
     periodForDue,
     assignmentOf,
+    seenBy,
     lineItemFor,
     resultOf,
     resultFor,
@@ -41,8 +44,15 @@ export function assignmentsHandlers(h: Helpers) {
       return db.lineItems
         .flatMap((lineItem) => {
           const section = view.sections.find((s) => s.id === lineItem.sectionId);
-          return section
-            ? [{ result: resultOf(lineItem.id, input.studentId), lineItem, section }]
+          // Work scheduled for a later day stays off the to-do list until then (issue 198).
+          return section && (view.seesHeld || !isScheduled(lineItem, db.today))
+            ? [
+                {
+                  result: resultOf(lineItem.id, input.studentId),
+                  lineItem: seenBy(lineItem, input.studentId),
+                  section,
+                },
+              ]
             : [];
         })
         .map(({ result, lineItem, section }) => {
@@ -86,7 +96,7 @@ export function assignmentsHandlers(h: Helpers) {
                 (r) =>
                   r.lineItemId === lineItem.id &&
                   r.status === "submitted" &&
-                  lineItem.dueAt.slice(0, 10) <= db.today,
+                  dueAtFor(lineItem, r.studentId, db.dueDates).slice(0, 10) <= db.today,
               ).length,
             })),
         )
@@ -118,15 +128,16 @@ export function assignmentsHandlers(h: Helpers) {
       const viewing = viewer(context);
       const lineItem = lineItemFor(input.assignmentId);
       const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
-      const assignment = assignmentOf(lineItem);
       const studentId = input.studentId ?? (hasRole(viewing, "student") ? viewing.id : undefined);
       if (!studentId) {
         sectionFor(context, section.id);
-        return { assignment, section, submission: null, result: null };
+        return { assignment: assignmentOf(lineItem), section, submission: null, result: null };
       }
+      const assignment = assignmentOf(seenBy(lineItem, studentId));
       const view = studentWork(context, studentId);
       if (!section.studentIds.includes(studentId)) throw new ORPCError("NOT_FOUND");
       if (!view.sections.includes(section)) throw new ORPCError("FORBIDDEN");
+      if (!view.seesHeld && isScheduled(lineItem, db.today)) throw new ORPCError("NOT_FOUND");
       const result = resultOf(lineItem.id, studentId);
       return {
         assignment,
@@ -140,20 +151,23 @@ export function assignmentsHandlers(h: Helpers) {
       const section = sectionFor(context, input.sectionId, "grade");
       if (!db.categories.some((c) => c.id === input.categoryId && c.sectionId === section.id))
         throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
-      const { id, attachments, submission, ...fields } = input;
+      const { id, attachments, submission, assignedAt: scheduled, ...fields } = input;
       const gradingPeriodId = periodForDue(input.dueAt);
       let lineItem: LineItem;
       if (id) {
         lineItem = lineItemFor(id);
         if (lineItem.sectionId !== section.id) throw new ORPCError("NOT_FOUND");
-        Object.assign(lineItem, fields, { gradingPeriodId });
+        // Null shows it now: a date already past stays, a later one becomes now.
+        const assignedAt =
+          scheduled ?? (isScheduled(lineItem, db.today) ? stamp() : lineItem.assignedAt);
+        Object.assign(lineItem, fields, { gradingPeriodId, assignedAt });
       } else {
         lineItem = {
           id: `assignment-${crypto.randomUUID()}`,
           schoolId: db.school.id,
           ...fields,
           gradingPeriodId,
-          assignedAt: stamp(),
+          assignedAt: scheduled ?? stamp(),
           source: "assignments",
         };
         db.lineItems.push(lineItem);
@@ -174,6 +188,7 @@ export function assignmentsHandlers(h: Helpers) {
         !onRegister(section).includes(viewing.id)
       )
         throw new ORPCError("FORBIDDEN");
+      if (isScheduled(lineItem, db.today)) throw new ORPCError("NOT_FOUND");
       const assignment = assignmentOf(lineItem);
       if (assignment.submission !== "online")
         throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
@@ -192,7 +207,8 @@ export function assignmentsHandlers(h: Helpers) {
       submissions.push(submission);
       const result = resultFor(lineItem.id, viewing.id);
       if (result.status !== "graded" && result.status !== "excused")
-        result.status = submittedAt > lineItem.dueAt ? "late" : "submitted";
+        result.status =
+          submittedAt > dueAtFor(lineItem, viewing.id, db.dueDates) ? "late" : "submitted";
       result.submittedAt = submittedAt;
       return { submission, result: assignment.posted ? result : heldResult(result) };
     }),
@@ -204,6 +220,7 @@ export function assignmentsHandlers(h: Helpers) {
         .sort((a, b) => a.familyName.localeCompare(b.familyName))
         .map((student) => ({
           student,
+          dueAt: dueAtFor(lineItem, student.id, db.dueDates),
           submission: submissionOf(lineItem.id, student.id),
           result: resultOf(lineItem.id, student.id),
         }));
@@ -221,11 +238,53 @@ export function assignmentsHandlers(h: Helpers) {
       else delete result.comment;
       return result;
     }),
+    setDueDate: os.assignments.setDueDate.handler(({ context, input }) => {
+      const lineItem = lineItemFor(input.assignmentId);
+      const section = sectionFor(context, lineItem.sectionId, "grade");
+      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      assertNotOwnChild(context, input.studentId);
+      const own = (d: { lineItemId: string; studentId: string }) =>
+        d.lineItemId === lineItem.id && d.studentId === input.studentId;
+      db.dueDates = db.dueDates.filter((d) => !own(d));
+      if (input.dueAt)
+        db.dueDates.push({
+          lineItemId: lineItem.id,
+          studentId: input.studentId,
+          dueAt: input.dueAt,
+        });
+      return { dueAt: dueAtFor(lineItem, input.studentId, db.dueDates) };
+    }),
     setPosted: os.assignments.setPosted.handler(({ context, input }) => {
       const lineItem = lineItemFor(input.assignmentId);
       sectionFor(context, lineItem.sectionId, "grade");
       const { lineItem: _li, ...meta } = assignmentOf(lineItem);
       assignmentMeta.set(lineItem.id, { ...meta, posted: input.posted });
+      return assignmentOf(lineItem);
+    }),
+    copy: os.assignments.copy.handler(({ context, input }) => {
+      const source = lineItemFor(input.assignmentId);
+      sectionFor(context, source.sectionId);
+      const section = sectionFor(context, input.sectionId, "grade");
+      const { attachments, submission } = assignmentOf(source);
+      if (submission === "quiz" || submission === "discussion")
+        throw new ORPCError("BAD_REQUEST", { message: "Quizzes and discussions can't be copied." });
+      // The class's category of the same name, else its first.
+      const name = db.categories.find((c) => c.id === source.categoryId)?.name;
+      const categories = db.categories.filter((c) => c.sectionId === section.id);
+      const category = categories.find((c) => c.name === name) ?? categories[0];
+      if (!category)
+        throw new ORPCError("BAD_REQUEST", { message: "That class has no categories." });
+      const lineItem: LineItem = {
+        ...source,
+        id: `assignment-${crypto.randomUUID()}`,
+        sectionId: section.id,
+        categoryId: category.id,
+        assignedAt: isScheduled(source, db.today) ? source.assignedAt : stamp(),
+        source: "assignments",
+      };
+      db.lineItems.push(lineItem);
+      // Held like new work; students' own due dates stay with the original.
+      assignmentMeta.set(lineItem.id, { attachments, submission, posted: false });
       return assignmentOf(lineItem);
     }),
   };

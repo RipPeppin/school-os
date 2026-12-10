@@ -7,12 +7,14 @@
 import { ORPCError } from "@orpc/server";
 import {
   type Assignment,
+  dueAtFor,
   heldResult,
+  isScheduled,
   Person,
   type PersonId,
   type Submission,
 } from "@school-os/contract";
-import { and, asc, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { can, inForceOn, ownStudentId, sectionIdsOf, authed } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
@@ -55,6 +57,25 @@ async function submissionOf(db: SchoolDb, lineItemId: string, studentId: PersonI
 }
 
 const turnedIn = ["submitted", "graded", "late"] as const;
+
+/** Students' own due dates (issue 197), for dueAtFor. */
+const dueDatesWhere = (db: SchoolDb, where: SQL | undefined) =>
+  db
+    .select({
+      lineItemId: t.dueDate.lineItemId,
+      studentId: t.dueDate.studentId,
+      dueAt: t.dueDate.dueAt,
+    })
+    .from(t.dueDate)
+    .where(where);
+const dueDatesOf = (db: SchoolDb, lineItemId: string, studentId?: PersonId) =>
+  dueDatesWhere(
+    db,
+    and(
+      eq(t.dueDate.lineItemId, lineItemId),
+      studentId ? eq(t.dueDate.studentId, studentId) : undefined,
+    ),
+  );
 
 export const assignments = {
   list: os.assignments.list.handler(async ({ context, input }) => {
@@ -120,9 +141,12 @@ export const assignments = {
     const view = await can.studentWork(context, studentId);
     if (!(await wasStudentOf(db, section.id, studentId))) throw new ORPCError("NOT_FOUND");
     if (!view.sectionIds.includes(section.id)) throw new ORPCError("FORBIDDEN");
+    // Work scheduled for a later day stays hidden from students and parents (issue 198).
+    if (!view.seesHeld && isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     const result = await resultOf(db, row.id, studentId);
+    const dueAt = dueAtFor(row, studentId, await dueDatesOf(db, row.id, studentId));
     return {
-      assignment,
+      assignment: { ...assignment, lineItem: { ...assignment.lineItem, dueAt } },
       section,
       submission: await submissionOf(db, row.id, studentId),
       result: result && !view.seesHeld && !assignment.posted ? heldResult(result) : result,
@@ -133,13 +157,20 @@ export const assignments = {
     const { db, schoolId } = context;
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
-    const { description, ...fields } = input;
+    const { description, assignedAt: scheduled, ...fields } = input;
+    // Null shows it now: a date already past stays, a later one becomes now.
+    const existing = input.id && !scheduled ? await lineItemFor(db, input.id) : undefined;
+    const assignedAt =
+      scheduled ??
+      (existing && !isScheduled(existing, context.today)
+        ? existing.assignedAt
+        : await schoolNow(db));
     const row = await saveLineItem(
       db,
       schoolId,
-      { ...fields, description: description || null },
+      { ...fields, description: description || null, assignedAt },
       // New work starts held, so the teacher posts scores when the whole class is graded.
-      { assignedAt: await schoolNow(db), source: "assignments", posted: false },
+      { assignedAt, source: "assignments", posted: false },
     );
     return toAssignment(row);
   }),
@@ -149,9 +180,11 @@ export const assignments = {
     const viewing = context.viewer;
     const row = await lineItemFor(db, input.assignmentId);
     await can.handIn(context, row.sectionId);
+    if (isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     if (row.submission !== "online")
       throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
     const submittedAt = await schoolNow(db);
+    const dueAt = dueAtFor(row, viewing.id, await dueDatesOf(db, row.id, viewing.id));
     const submission = {
       schoolId,
       lineItemId: row.id,
@@ -173,7 +206,7 @@ export const assignments = {
         lineItemId: row.id,
         studentId: viewing.id,
         submittedAt,
-        late: submittedAt > row.dueAt,
+        late: submittedAt > dueAt,
       });
     });
     return {
@@ -188,9 +221,10 @@ export const assignments = {
     await can.readWork(context, row.sectionId);
     const section = await sectionOf(db, row.sectionId);
     const students = await studentsOn(db, section.id, context.today);
-    const [results, submissions] = await Promise.all([
+    const [results, submissions, dueDates] = await Promise.all([
       db.select().from(t.result).where(eq(t.result.lineItemId, row.id)),
       db.select().from(t.submission).where(eq(t.submission.lineItemId, row.id)),
+      dueDatesOf(db, row.id),
     ]);
     const entries = students
       .map((s) => Person.parse(present(s)))
@@ -200,6 +234,7 @@ export const assignments = {
         const s = submissions.find((x) => x.studentId === student.id);
         return {
           student,
+          dueAt: dueAtFor(row, student.id, dueDates),
           result: r ? toResult(r) : null,
           submission: s ? toSubmission(s) : null,
         };
@@ -222,6 +257,7 @@ export const assignments = {
     const view = await can.studentWork(context, input.studentId);
     const today = context.today;
     const horizon = addDays(today, 14);
+    const own = await dueDatesWhere(db, eq(t.dueDate.studentId, input.studentId));
     // From the work itself: a student has no result row until they hand in or are graded.
     const rows = await db
       .select({ result: t.result, item: t.lineItem })
@@ -233,15 +269,25 @@ export const assignments = {
       .where(
         and(
           inArray(t.lineItem.sectionId, view.sectionIds),
+          // Work scheduled for a later day stays off the to-do list until then (issue 198).
+          view.seesHeld ? undefined : lt(t.lineItem.assignedAt, addDays(today, 1)),
           // Only work the filter below can keep: due in the window, or overdue and marked missing.
           or(
             and(gte(t.lineItem.dueAt, today), lt(t.lineItem.dueAt, addDays(horizon, 1))),
             and(lt(t.lineItem.dueAt, today), eq(t.result.status, "missing")),
+            // Work this student has their own date for; the filter below reads that date.
+            own.length
+              ? inArray(
+                  t.lineItem.id,
+                  own.map((d) => d.lineItemId),
+                )
+              : undefined,
           ),
         ),
       );
     const items = rows
-      .map(({ result: r, item }) => {
+      .map(({ result: r, item: row }) => {
+        const item = { ...row, dueAt: dueAtFor(row, input.studentId, own) };
         const due = item.dueAt.slice(0, 10);
         const result = r && toResult(r);
         const done = !!result && result.status !== "notSubmitted" && result.status !== "missing";
@@ -289,11 +335,16 @@ export const assignments = {
       .select({ item: t.lineItem, n: sql<number>`count(*)::int` })
       .from(t.lineItem)
       .innerJoin(t.result, eq(t.result.lineItemId, t.lineItem.id))
+      .leftJoin(
+        t.dueDate,
+        and(eq(t.dueDate.lineItemId, t.lineItem.id), eq(t.dueDate.studentId, t.result.studentId)),
+      )
       .where(
         and(
           inArray(t.lineItem.sectionId, ids),
           eq(t.result.status, "submitted"),
-          sql`left(${t.lineItem.dueAt}, 10) <= ${today}`,
+          // dueAtFor in SQL: each student's own date, or the class's (issue 197).
+          sql`left(coalesce(${t.dueDate.dueAt}, ${t.lineItem.dueAt}), 10) <= ${today}`,
         ),
       )
       .groupBy(t.lineItem.id);
@@ -308,10 +359,71 @@ export const assignments = {
       });
   }),
 
+  setDueDate: os.assignments.setDueDate.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const row = await lineItemFor(db, input.assignmentId);
+    await can.gradeWork(context, row.sectionId, input.studentId);
+    if (!(await wasStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
+    const { studentId, dueAt } = input;
+    if (dueAt === null)
+      await db
+        .delete(t.dueDate)
+        .where(and(eq(t.dueDate.lineItemId, row.id), eq(t.dueDate.studentId, studentId)));
+    else
+      await db
+        .insert(t.dueDate)
+        .values({ schoolId, lineItemId: row.id, studentId, dueAt })
+        .onConflictDoUpdate({
+          target: [t.dueDate.lineItemId, t.dueDate.studentId],
+          set: { dueAt },
+        });
+    return { dueAt: dueAt ?? row.dueAt };
+  }),
+
   setPosted: os.assignments.setPosted.handler(async ({ context, input }) => {
     const { db } = context;
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId);
     return toAssignment(await setLineItemPosted(db, row.id, input.posted));
+  }),
+
+  copy: os.assignments.copy.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const row = await lineItemFor(db, input.assignmentId);
+    await can.readWork(context, row.sectionId);
+    await sectionOf(db, input.sectionId);
+    await can.gradeWork(context, input.sectionId);
+    if (row.submission === "quiz" || row.submission === "discussion")
+      throw new ORPCError("BAD_REQUEST", { message: "Quizzes and discussions can't be copied." });
+    // The class's category of the same name, else its first.
+    const [[from], categories] = await Promise.all([
+      db.select().from(t.category).where(eq(t.category.id, row.categoryId)),
+      db
+        .select()
+        .from(t.category)
+        .where(eq(t.category.sectionId, input.sectionId))
+        .orderBy(asc(t.category.id)),
+    ]);
+    const category = categories.find((c) => c.name === from?.name) ?? categories[0];
+    if (!category) throw new ORPCError("BAD_REQUEST", { message: "That class has no categories." });
+    const assignedAt = isScheduled(row, context.today) ? row.assignedAt : await schoolNow(db);
+    // Held like new work; students' own due dates stay with the original.
+    const copy = await saveLineItem(
+      db,
+      schoolId,
+      {
+        sectionId: input.sectionId,
+        categoryId: category.id,
+        title: row.title,
+        kind: row.kind,
+        description: row.description,
+        dueAt: row.dueAt,
+        pointsPossible: row.pointsPossible,
+        submission: row.submission,
+        attachments: row.attachments,
+      },
+      { assignedAt, source: "assignments", posted: false },
+    );
+    return toAssignment(copy);
   }),
 };

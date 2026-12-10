@@ -81,37 +81,11 @@ describePostgres("server on PostgreSQL", () => {
     );
   });
 
-  it("refuses what the fake school refuses", async () => {
-    const code = (p: Promise<unknown>) =>
-      p.then(
-        () => "ok",
-        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
-      );
-    const sections = await server(DEMO.principal).core.sections({});
-    const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
-    expect(await code(server(DEMO.teacher).core.roster({ sectionId: notTaught.id }))).toBe(
-      "FORBIDDEN",
-    );
-    expect(await code(server(DEMO.billing).core.roster({ sectionId: notTaught.id }))).toBe(
-      "FORBIDDEN",
-    );
-    expect(await code(server(DEMO.teacher).core.roster({ sectionId: "no-such-class" }))).toBe(
-      "NOT_FOUND",
-    );
-    const children = (await server(DEMO.parent).core.me()).students.map((s) => s.id);
-    const stranger = notTaught.studentIds.find((id) => !children.includes(id))!;
-    expect(await code(server(DEMO.parent).core.sections({ studentId: stranger }))).toBe(
-      "FORBIDDEN",
-    );
-    expect(await code(server().core.me())).toBe("UNAUTHORIZED");
-    expect(await code(server("someone-else").core.me())).toBe("UNAUTHORIZED");
-    // The old development header is no longer trusted.
-    expect(await code(clientWith({ "x-viewer-id": DEMO.principal }).core.me())).toBe(
-      "UNAUTHORIZED",
-    );
-    // Students and parents read no rosters.
-    for (const who of [DEMO.student612, DEMO.parent])
-      expect(await code(server(who).core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+  // contract-suite.test.ts holds the refusals the fake school and the server share.
+  it("no longer trusts the old development header", async () => {
+    await expect(clientWith({ "x-viewer-id": DEMO.principal }).core.me()).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+    });
   });
 
   it("the development picker signs in only people of this school", async () => {
@@ -311,23 +285,6 @@ describePostgres("server on PostgreSQL", () => {
     }
   });
 
-  it("grants cover: office only, and the substitute then sees the roster", async () => {
-    const office = server(DEMO.office);
-    const { today } = await office.core.me();
-    const sections = await office.core.sections({});
-    const other = sections.find((s) => !s.teacherIds.includes(DEMO.homeroomTeacher))!;
-    const grant = {
-      sectionId: other.id,
-      teacherId: DEMO.homeroomTeacher,
-      startsOn: today,
-      endsOn: today,
-    };
-    await expect(server(DEMO.teacher).core.grantCover(grant)).rejects.toThrow("Forbidden");
-    await expect(server(DEMO.homeroomTeacher).core.roster(grant)).rejects.toThrow("Forbidden");
-    await office.core.grantCover(grant);
-    expect(await server(DEMO.homeroomTeacher).core.roster(grant)).not.toHaveLength(0);
-  });
-
   describe("gradebook and family grades (issue 129)", () => {
     /**
      * Same answer or same refusal. The order of classes, of IDs inside a class and of a book's
@@ -422,6 +379,121 @@ describePostgres("server on PostgreSQL", () => {
       const [section] = await server(DEMO.teacher).core.sections({});
       expect(await server(DEMO.teacher).assignments.list({ sectionId: section!.id })).toEqual(
         await fake(DEMO.teacher).assignments.list({ sectionId: section!.id }),
+      );
+    });
+
+    it("gives one student their own due date for the queue, their page and late marking (issue 197)", async () => {
+      const teacher = server(DEMO.teacher);
+      const section = (await teacher.core.sections({})).find((s) =>
+        s.studentIds.includes(student),
+      )!;
+      const { categories } = await teacher.assignments.list({ sectionId: section.id });
+      const { lineItem } = await teacher.assignments.save({
+        sectionId: section.id,
+        categoryId: categories[0]!.id,
+        title: "Long overdue",
+        kind: "homework",
+        description: "",
+        dueAt: "2020-01-01T23:59:00",
+        pointsPossible: 10,
+        submission: "online",
+        attachments: [],
+      });
+      const assignmentId = lineItem.id;
+      const own = "2099-01-01T23:59:00";
+      await expect(
+        server(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(
+        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
+      ).toEqual({
+        dueAt: own,
+      });
+      const { entries } = await teacher.assignments.queue({ assignmentId });
+      expect(entries.find((e) => e.student.id === student)?.dueAt).toBe(own);
+      expect(entries.find((e) => e.student.id !== student)?.dueAt).toBe(lineItem.dueAt);
+      expect(
+        (await server(student).assignments.get({ assignmentId })).assignment.lineItem.dueAt,
+      ).toBe(own);
+      const handIn = await server(student).assignments.submit({
+        assignmentId,
+        text: "a",
+        attachments: [],
+      });
+      expect(handIn.result.status).toBe("submitted");
+
+      expect(
+        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
+      ).toEqual({ dueAt: lineItem.dueAt });
+      const again = await server(student).assignments.submit({
+        assignmentId,
+        text: "b",
+        attachments: [],
+      });
+      expect(again.result.status).toBe("late");
+    });
+
+    it("hides scheduled work from families until its day, and copies work to another class (issue 198)", async () => {
+      const teacher = server(DEMO.teacher);
+      const sections = await teacher.core.sections({});
+      const section = sections.find((s) => s.studentIds.includes(student))!;
+      const { categories } = await teacher.assignments.list({ sectionId: section.id });
+      const draft = {
+        sectionId: section.id,
+        categoryId: categories[0]!.id,
+        title: "Next week",
+        kind: "homework" as const,
+        description: "",
+        dueAt: "2099-01-01T23:59:00",
+        pointsPossible: 10,
+        submission: "online" as const,
+        attachments: [],
+        assignedAt: "2099-01-01T00:00:00",
+      };
+      const { lineItem } = await teacher.assignments.save(draft);
+      const assignmentId = lineItem.id;
+      expect(lineItem.assignedAt).toBe(draft.assignedAt);
+      for (const who of [student, DEMO.parent]) {
+        expect(await code(server(who).assignments.get({ assignmentId, studentId: student }))).toBe(
+          "NOT_FOUND",
+        );
+        const todo = await server(who).assignments.todo({ studentId: student });
+        expect(todo.map((t) => t.lineItem.id)).not.toContain(assignmentId);
+      }
+      expect(
+        await code(
+          server(student).assignments.submit({ assignmentId, text: "a", attachments: [] }),
+        ),
+      ).toBe("NOT_FOUND");
+      await teacher.assignments.grade({ assignmentId, studentId: student, score: 5 });
+      await teacher.assignments.setPosted({ assignmentId, posted: true });
+      const grades = await server(student).gradebook.studentGrades({ studentId: student });
+      expect(grades.flatMap((g) => g.recent.map((r) => r.lineItem.id))).not.toContain(assignmentId);
+
+      const shown = await teacher.assignments.save({
+        ...draft,
+        id: assignmentId,
+        assignedAt: null,
+      });
+      expect(shown.lineItem.assignedAt.slice(0, 10) < "2099-01-01").toBe(true);
+      expect(await code(server(student).assignments.get({ assignmentId }))).toBe("ok");
+
+      await teacher.assignments.setDueDate({
+        assignmentId,
+        studentId: student,
+        dueAt: "2099-02-01T23:59:00",
+      });
+      const other = sections.find((s) => s.id !== section.id)!;
+      const copy = await teacher.assignments.copy({ assignmentId, sectionId: other.id });
+      expect(copy).toMatchObject({ posted: false, submission: "online" });
+      expect(copy.lineItem).toMatchObject({ sectionId: other.id, title: "Next week" });
+      const { entries } = await teacher.assignments.queue({ assignmentId: copy.lineItem.id });
+      expect(entries.every((e) => e.dueAt === draft.dueAt && !e.result)).toBe(true);
+      const notMine = (await server(DEMO.principal).core.sections({})).find(
+        (s) => !s.teacherIds.includes(DEMO.teacher),
+      )!;
+      expect(await code(teacher.assignments.copy({ assignmentId, sectionId: notMine.id }))).toBe(
+        "FORBIDDEN",
       );
     });
 

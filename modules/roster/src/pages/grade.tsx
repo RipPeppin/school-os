@@ -9,6 +9,7 @@ import {
   ArrowLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CopyIcon,
   ListChecksIcon,
   TableIcon,
   PencilIcon,
@@ -34,17 +35,22 @@ import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
+import { QuizMarking } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
 
 import {
   useAssignments,
   useFiles,
+  useMe,
+  useSections,
   useGrade,
   useGradingQueue,
   useScreenAvailable,
+  useSetDueDate,
   useSetPosted,
 } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
+import { CopyAssignment } from "./copy-assignment.tsx";
 
 const marks = ["late", "missing", "excused"] as const;
 const isGraded = (e: QueueEntry) =>
@@ -69,6 +75,12 @@ export function GradePage({
   const rubricsOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/rubric");
   const [index, setIndex] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const me = useMe();
+  // Copies go only to the teacher's own other classes.
+  const otherClasses = (useSections().data ?? []).filter(
+    (s) => s.id !== sectionId && s.teacherIds.includes(me.person.id),
+  );
 
   const entries = queue.data?.entries ?? [];
   const move = (by: number) =>
@@ -144,6 +156,15 @@ export function GradePage({
               {t("work.edit")}
             </Button>
           )}
+          {/* Quizzes and discussions carry questions and replies a copy can't take along. */}
+          {otherClasses.length > 0 &&
+            assignment.submission !== "quiz" &&
+            assignment.submission !== "discussion" && (
+              <Button variant="outline" onClick={() => setCopying(true)}>
+                <CopyIcon data-icon="inline-start" />
+                {t("work.copy")}
+              </Button>
+            )}
           <Button
             variant={assignment.posted ? "outline" : "default"}
             disabled={setPosted.isPending}
@@ -165,6 +186,14 @@ export function GradePage({
           editing={assignment}
           open
           onOpenChange={setEditing}
+        />
+      )}
+      {copying && (
+        <CopyAssignment
+          assignmentId={assignmentId}
+          classes={otherClasses}
+          open
+          onOpenChange={setCopying}
         />
       )}
 
@@ -196,17 +225,26 @@ export function GradePage({
             </ul>
           </nav>
           {current && (
-            <GradeForm
-              key={current.student.id}
-              entry={current}
-              assignmentId={assignmentId}
-              pointsPossible={item.pointsPossible}
-              mode={assignment.submission}
-              rubricsOn={rubricsOn}
-              position={`${index + 1} / ${entries.length}`}
-              onPrevious={index > 0 ? () => move(-1) : undefined}
-              onNext={index < entries.length - 1 ? () => move(1) : undefined}
-            />
+            <div className="flex min-w-0 flex-col gap-4">
+              <GradeForm
+                key={current.student.id}
+                entry={current}
+                assignmentId={assignmentId}
+                pointsPossible={item.pointsPossible}
+                mode={assignment.submission}
+                rubricsOn={rubricsOn}
+                quizzesOn={quizzesOn}
+                position={`${index + 1} / ${entries.length}`}
+                onPrevious={index > 0 ? () => move(-1) : undefined}
+                onNext={index < entries.length - 1 ? () => move(1) : undefined}
+              />
+              <DueDateForm
+                key={`due-${current.student.id}`}
+                entry={current}
+                assignmentId={assignmentId}
+                classDueAt={item.dueAt}
+              />
+            </div>
           )}
         </div>
       )}
@@ -226,12 +264,82 @@ function StatusBadge({ entry }: { entry: QueueEntry }) {
   );
 }
 
+/** One student's own due date (issue 197): their to-do list, calendar and late marking follow it. */
+function DueDateForm({
+  entry,
+  assignmentId,
+  classDueAt,
+}: {
+  entry: QueueEntry;
+  assignmentId: string;
+  classDueAt: string;
+}) {
+  const { t } = useTranslation();
+  const setDueDate = useSetDueDate();
+  const id = useId();
+  const [dueAt, setDueAt] = useState(entry.dueAt.slice(0, 16));
+  const name = `${entry.student.givenName} ${entry.student.familyName}`;
+  const own = entry.dueAt !== classDueAt;
+  const save = (value: string | null) =>
+    setDueDate.mutate(
+      { assignmentId, studentId: entry.student.id, dueAt: value },
+      { onSuccess: (r) => setDueAt(r.dueAt.slice(0, 16)) },
+    );
+
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-xl border bg-card p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (dueAt) save(`${dueAt}:00`);
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor={id}>{t("work.dueFor", { name })}</FieldLabel>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            id={id}
+            type="datetime-local"
+            required
+            value={dueAt}
+            onChange={(e) => setDueAt(e.target.value)}
+            className="w-auto"
+          />
+          <Button type="submit" variant="outline" disabled={setDueDate.isPending}>
+            {t("work.saveDueDate")}
+          </Button>
+          {own && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={setDueDate.isPending}
+              onClick={() => save(null)}
+            >
+              {t("work.classDueDate")}
+            </Button>
+          )}
+        </div>
+      </Field>
+      {own && (
+        <p className="text-sm text-muted-foreground">
+          {t("work.ownDueDate", { name, date: shortDate(classDueAt) })}
+        </p>
+      )}
+      {setDueDate.isError && <ErrorText>{t("work.dueDateFailed")}</ErrorText>}
+      <p className="text-sm" aria-live="polite">
+        {setDueDate.isSuccess && t("work.dueDateSaved")}
+      </p>
+    </form>
+  );
+}
+
 function GradeForm({
   entry,
   assignmentId,
   pointsPossible,
   mode,
   rubricsOn,
+  quizzesOn,
   position,
   onPrevious,
   onNext,
@@ -241,6 +349,7 @@ function GradeForm({
   pointsPossible: number;
   mode: SubmissionMode;
   rubricsOn: boolean;
+  quizzesOn: boolean;
   position: string;
   onPrevious: (() => void) | undefined;
   onNext: (() => void) | undefined;
@@ -342,6 +451,13 @@ function GradeForm({
         )}
       </div>
 
+      {quizzesOn && mode === "quiz" && (
+        <QuizMarking
+          assignmentId={assignmentId}
+          studentId={student.id}
+          onScore={(points) => setScore(String(points))}
+        />
+      )}
       {rubricsOn && mode !== "quiz" && (
         <RubricGrading
           assignmentId={assignmentId}

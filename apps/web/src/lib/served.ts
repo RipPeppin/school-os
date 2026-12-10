@@ -25,6 +25,8 @@ export const served = [
   "assignments.queue",
   "assignments.grade",
   "assignments.setPosted",
+  "assignments.setDueDate",
+  "assignments.copy",
   "attendance.forStudent",
   "attendance.sectionToday",
   "attendance.take",

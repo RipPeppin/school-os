@@ -16,11 +16,12 @@ import {
   type Result,
   type SectionId,
   weightedPercent,
+  dueAtFor,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { type SignedIn, authed, can, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
-import { school, schoolNow, todayIn } from "./clock.ts";
+import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -175,6 +176,8 @@ export async function saveLineItem(
   schoolId: string,
   input: Omit<NewLineItem, "id" | "schoolId" | "gradingPeriodId" | Created> & {
     id?: string | undefined;
+    /** A new day students first see it (issue 198). */
+    assignedAt?: string | undefined;
   },
   /** Set only when the line item is new. */
   created: Pick<NewLineItem, Created>,
@@ -241,12 +244,16 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
   };
 }
 
-/** Categories, late and missing rules, one grading period's work (due first, as the fake school orders it) and its results. */
+/**
+ * Categories, late and missing rules, one grading period's work (due first, as the fake school orders it) and its results.
+ * For a student or parent, `shownOn` leaves out work scheduled after that day (issue 198).
+ */
 async function bookOf(
   db: SchoolDb,
   sectionIds: SectionId[],
   periodId: string,
   studentId?: PersonId,
+  shownOn?: string,
 ) {
   const [categories, rules, items] = await Promise.all([
     // In ID order, which an update doesn't change.
@@ -260,7 +267,11 @@ async function bookOf(
       .select()
       .from(t.lineItem)
       .where(
-        and(inArray(t.lineItem.sectionId, sectionIds), eq(t.lineItem.gradingPeriodId, periodId)),
+        and(
+          inArray(t.lineItem.sectionId, sectionIds),
+          eq(t.lineItem.gradingPeriodId, periodId),
+          shownOn ? lt(t.lineItem.assignedAt, addDays(shownOn, 1)) : undefined,
+        ),
       ),
   ]);
   items.sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
@@ -358,7 +369,7 @@ export const gradebook = {
     const { scale, periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
     const sectionIds = sections.map((s) => s.id);
     const [book, finals] = await Promise.all([
-      bookOf(db, sectionIds, periodId, input.studentId),
+      bookOf(db, sectionIds, periodId, input.studentId, view.seesHeld ? undefined : context.today),
       finalGradesOf(db, sectionIds, periodId, input.studentId),
     ]);
     const teacherIds = [...new Set(sections.flatMap((s) => s.teacherIds))];
@@ -533,17 +544,27 @@ export const gradebook = {
     if (!sectionIds.length) return [];
     const { periodId } = await scaleAndPeriod(db);
     const [book, finals] = await Promise.all([
-      bookOf(db, sectionIds, periodId, input.studentId),
+      bookOf(db, sectionIds, periodId, input.studentId, view.seesHeld ? undefined : context.today),
       finalGradesOf(db, sectionIds, periodId, input.studentId),
     ]);
+    const dueDates = await db
+      .select({
+        lineItemId: t.dueDate.lineItemId,
+        studentId: t.dueDate.studentId,
+        dueAt: t.dueDate.dueAt,
+      })
+      .from(t.dueDate)
+      .where(eq(t.dueDate.studentId, input.studentId));
     return sectionIds.map((sectionId) => {
       const { categories, rules, lineItems, results } = forSection(book, sectionId);
       const own = results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
       // Missing work counts from its due date; graded work from when it was graded.
-      const dateOf = (r: Result) =>
-        r.status === "missing"
-          ? lineItems.find((li) => li.id === r.lineItemId)?.dueAt.slice(0, 10)
+      const dateOf = (r: Result) => {
+        const li = lineItems.find((x) => x.id === r.lineItemId);
+        return r.status === "missing"
+          ? li && dueAtFor(li, r.studentId, dueDates).slice(0, 10)
           : r.gradedAt?.slice(0, 10);
+      };
       const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
       const points = dates.flatMap((date) => {
         const p = weightedPercent(

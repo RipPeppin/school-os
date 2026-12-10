@@ -64,6 +64,7 @@ export const classes = {
     due: "التسليم {{date}}",
     turnedIn: "سلّم {{done}} من {{total}}",
     outOf: "{{points}} درجة",
+    showsOn: "يراه الطلاب في {{date}}",
     loadFailed: "تعذّر تحميل الواجبات. تحقق من اتصالك وحاول مرة أخرى.",
   },
   gradebook: {

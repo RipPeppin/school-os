@@ -233,3 +233,72 @@ describe("quizzes", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
+
+describe("essay questions (issue 199)", () => {
+  it("holds the score until the teacher marks the essay, then counts it", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const withEssay = [...questions, { kind: "essay" as const, prompt: "Explain SSA.", points: 4 }];
+    await as(DEMO.teacher).quizzes.save({ assignmentId: id, questions: withEssay, attempts: 2 });
+    await as(DEMO.teacher).assignments.setPosted({ assignmentId: id, posted: true });
+    await as(layla).quizzes.start({ assignmentId: id });
+    const essay = {
+      kind: "essay" as const,
+      text: "Two sides and an angle can make two triangles.",
+    };
+    const handedIn = await as(layla).quizzes.submit({
+      assignmentId: id,
+      answers: [...right, essay],
+    });
+    expect(handedIn).toMatchObject({
+      score: null,
+      right: [true, true, null],
+      points: [2, 1, null],
+    });
+
+    const queued = async () =>
+      (await as(DEMO.teacher).assignments.queue({ assignmentId: id })).entries.find(
+        (e) => e.student.id === layla,
+      )?.result;
+    expect(await queued()).toMatchObject({ score: null, status: "submitted" });
+
+    const mark = (points: number, question = 2) =>
+      as(DEMO.teacher).quizzes.mark({
+        assignmentId: id,
+        studentId: layla,
+        attempt: 0,
+        points: [{ question, points }],
+      });
+    await expect(mark(5)).rejects.toMatchObject({ code: "BAD_REQUEST" }); // over its points
+    await expect(mark(1, 0)).rejects.toMatchObject({ code: "BAD_REQUEST" }); // not an essay
+    await expect(
+      as(layla).quizzes.mark({ assignmentId: id, studentId: layla, attempt: 0, points: [] }),
+    ).rejects.toBeDefined();
+
+    expect(await mark(3)).toMatchObject({ score: 6, points: [2, 1, 3] });
+    expect(await queued()).toMatchObject({ score: 6, status: "graded" });
+    expect((await as(layla).quizzes.take({ assignmentId: id })).attempts[0]?.score).toBe(6);
+  });
+});
+
+describe("quiz statistics (issue 200)", () => {
+  it("counts each student's latest attempt, for the class's staff only", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    expect(await as(DEMO.teacher).quizzes.stats({ assignmentId: id })).toMatchObject({
+      students: 0,
+    });
+    await attempt(as, id, wrong);
+    await attempt(as, id, right);
+    expect(await as(DEMO.teacher).quizzes.stats({ assignmentId: id })).toEqual({
+      students: 1,
+      questions: [
+        { kind: "auto", right: 1, wrong: null },
+        { kind: "auto", right: 1, wrong: null },
+      ],
+    });
+    await expect(as(layla).quizzes.stats({ assignmentId: id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+});

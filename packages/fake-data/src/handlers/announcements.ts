@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  audienceIncludes,
   type Announcement,
   type AnnouncementCard,
   type Audience,
@@ -12,7 +13,7 @@ import {
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
 export function announcementsHandlers(h: Helpers) {
-  const { db, os, viewer, stamp, personById, reach, audienceIncludes } = h;
+  const { db, os, viewer, stamp, personById, reach } = h;
   const sectionIdOf = (audience: Audience) =>
     audience.scope === "section" ? audience.sectionId : undefined;
   /** The viewer, if they may post to this audience (canAnnounce). */
@@ -49,7 +50,7 @@ export function announcementsHandlers(h: Helpers) {
     list: os.announcements.list.handler(({ context, input }) => {
       const { students, sectionIds, everything } = reach(context, input.studentId);
       return db.announcements
-        .filter((a) => everything || audienceIncludes(a.audience, students, sectionIds))
+        .filter((a) => everything || audienceIncludes(a.audience, { students, sectionIds }))
         .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
         .map(announcementCard);
     }),

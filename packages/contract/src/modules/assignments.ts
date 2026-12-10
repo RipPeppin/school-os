@@ -2,6 +2,7 @@ import * as z from "zod";
 import {
   Assignment,
   AssignmentDraft,
+  DueDateInput,
   GradeInput,
   QueueEntry,
   Submission,
@@ -9,7 +10,7 @@ import {
 } from "../assignments.ts";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
-import { Category, LineItem, PersonId, Result, Section } from "../schemas.ts";
+import { Category, LineItem, PersonId, Result, Section, SectionId } from "../schemas.ts";
 
 /** One piece of a student's work, with where it stands. */
 export const TodoItem = z.object({
@@ -107,6 +108,16 @@ export const assignmentsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(GradeInput)
     .output(Result),
+  setDueDate: api
+    .route({
+      method: "PUT",
+      path: "/assignments/{assignmentId}/due-dates/{studentId}",
+      summary:
+        "Give one student a different due date, or null for the class's; the class's teachers",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(DueDateInput)
+    .output(z.object({ dueAt: z.string().describe("ISO 8601 date and time") })),
   setPosted: api
     .route({
       method: "PUT",
@@ -115,5 +126,15 @@ export const assignmentsProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ assignmentId: id, posted: z.boolean() }))
+    .output(Assignment),
+  copy: api
+    .route({
+      method: "POST",
+      path: "/assignments/{assignmentId}/copy",
+      summary:
+        "Copy an assignment into another class the signed-in teacher teaches, held, without students' own due dates",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ assignmentId: id, sectionId: SectionId.min(1) }))
     .output(Assignment),
 };
