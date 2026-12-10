@@ -111,6 +111,24 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(await names(b)).toEqual(["Amal"]);
   });
 
+  it("refuses to restore over data an interrupted restore set aside", async () => {
+    const file = (await admin.backup({ school: b, dir })).schools[0]!.file;
+    const conn = await admin.connect(b);
+    await conn.db.execute("create schema public_before_restore");
+    try {
+      await expect(admin.restore({ file, yes: true })).rejects.toMatchObject({
+        reason: "interrupted_restore",
+      });
+      const left = await conn.db.execute(
+        "select 1 from information_schema.schemata where schema_name = 'public_before_restore'",
+      );
+      expect(left.rows).toHaveLength(1);
+      expect(await names(b)).toEqual(["Amal"]);
+    } finally {
+      await conn.db.execute("drop schema public_before_restore");
+    }
+  });
+
   it("leaves schools an upgrade never reached alone", async () => {
     let failed: string | undefined;
     const upgrading = admin.upgrade({

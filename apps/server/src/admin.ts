@@ -225,23 +225,43 @@ export async function restore(opts: {
   await assertCanPauseForeignKeys(db);
   // Set the current data aside instead of dropping it, so a restore that fails puts it back.
   const aside = (schema: string) => quote(`${schema}_before_restore`);
-  const hasDrizzle = (
-    await db.execute<{ n: number }>(
-      sql`select count(*)::int as n from information_schema.schemata where schema_name = 'drizzle'`,
-    )
-  ).rows[0]?.n;
-  await db.execute(sql`drop schema if exists ${aside("public")} cascade`);
-  await db.execute(sql`drop schema if exists ${aside("drizzle")} cascade`);
+  const schemas = new Set(
+    (
+      await db.execute<{ name: string }>(
+        sql`select schema_name as name from information_schema.schemata where schema_name in ('drizzle', 'public_before_restore', 'drizzle_before_restore')`,
+      )
+    ).rows.map((r) => r.name),
+  );
+  // Data set aside by an interrupted restore may be the only copy of the old data: never drop it.
+  const leftOver = ["public_before_restore", "drizzle_before_restore"].filter((n) =>
+    schemas.has(n),
+  );
+  if (leftOver.length) {
+    throw new AdminError(
+      "interrupted_restore",
+      `${schoolId} still has ${leftOver.join(" and ")} from an earlier restore that did not finish. It may hold the only copy of the old data. Nothing was changed.`,
+      `Inspect ${leftOver.join(" and ")} in ${schoolId}'s database, then rename or drop it before you restore again.`,
+    );
+  }
+  const hasDrizzle = schemas.has("drizzle");
   await db.execute(sql`alter schema public rename to ${aside("public")}`);
   if (hasDrizzle) await db.execute(sql`alter schema drizzle rename to ${aside("drizzle")}`);
   try {
     await db.execute(sql`create schema public`);
     await rebuild();
   } catch (error) {
-    await db.execute(sql`drop schema if exists public cascade`);
-    await db.execute(sql`drop schema if exists drizzle cascade`);
-    await db.execute(sql`alter schema ${aside("public")} rename to public`);
-    if (hasDrizzle) await db.execute(sql`alter schema ${aside("drizzle")} rename to drizzle`);
+    try {
+      await db.execute(sql`drop schema if exists public cascade`);
+      await db.execute(sql`drop schema if exists drizzle cascade`);
+      await db.execute(sql`alter schema ${aside("public")} rename to public`);
+      if (hasDrizzle) await db.execute(sql`alter schema ${aside("drizzle")} rename to drizzle`);
+    } catch (rollbackError) {
+      throw new AdminError(
+        "rollback_failed",
+        `Restore failed (${errorText(error)}), and putting ${schoolId}'s old data back also failed (${errorText(rollbackError)}). The old data is in public_before_restore.`,
+        `Rename public_before_restore (and drizzle_before_restore) back to public (and drizzle) in ${schoolId}'s database by hand.`,
+      );
+    }
     throw new AdminError(
       "restore_failed",
       `Restore failed, and ${schoolId} keeps the data it had before: ${errorText(error)}`,
