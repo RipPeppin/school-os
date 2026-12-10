@@ -23,8 +23,9 @@ export function CoverPage() {
   const { t } = useTranslation();
   const { personName, shortDate } = useFormat();
   const me = useMe();
-  const sections = useAllSections();
-  const teachers = useTeachers();
+  const allowed = me.person.permissions.some((p) => p === "principal" || p === "office");
+  const sections = useAllSections(allowed);
+  const teachers = useTeachers(allowed);
   const grant = useGrantCover();
   const [sectionId, setSectionId] = useState("");
   const [teacherId, setTeacherId] = useState("");
@@ -32,7 +33,6 @@ export function CoverPage() {
   const [endsOn, setEndsOn] = useState(me.today);
   const [done, setDone] = useState("");
 
-  const allowed = me.person.permissions.some((p) => p === "principal" || p === "office");
   if (!allowed)
     return (
       <Page width="narrow">

@@ -2,6 +2,7 @@ import { Component, type ReactNode } from "react";
 import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { errorKind } from "@school-os/contract";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import {
@@ -40,9 +41,7 @@ export function AppError({ error, onRetry }: { error: unknown; onRetry: () => vo
         </AlertTitle>
         <AlertDescription className="flex flex-col items-start gap-3">
           <p>{t(chunk ? "newVersion.description" : "appError.description")}</p>
-          {!chunk && (
-            <p className="text-xs">{error instanceof Error ? error.message : String(error)}</p>
-          )}
+          {!chunk && <p className="text-xs">{t(`errors.${errorKind(error)}`)}</p>}
           <Button variant="outline" onClick={chunk ? reload : onRetry}>
             {t(chunk ? "newVersion.reload" : "appError.retry")}
           </Button>

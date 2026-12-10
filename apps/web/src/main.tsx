@@ -5,10 +5,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { ApiProvider } from "@school-os/contract/react";
+import { retryQuery } from "@school-os/contract";
 import { Toaster, toast } from "@school-os/ui/components/toast";
 import { RootErrorBoundary } from "./components/app-error.tsx";
 import { storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
-import { createServerClient, isSignedOut } from "./lib/api-client.ts";
+import { createServerClient } from "./lib/api-client.ts";
 import { startOfflineQueue } from "./lib/device.ts";
 import { served } from "./lib/served.ts";
 import i18n from "./lib/i18n.ts";
@@ -60,8 +61,8 @@ const files = useServer
   : undefined;
 const queryClient = new QueryClient({
   defaultOptions: {
-    // Signed out: show the sign-in screen at once instead of retrying.
-    queries: { staleTime: 30_000, retry: (count, error) => !isSignedOut(error) && count < 3 },
+    // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
+    queries: { staleTime: 30_000, retry: retryQuery },
   },
 });
 

@@ -1,6 +1,7 @@
 // Changes made without a connection wait here, in browser storage, until it returns (ADR 0003). Each
 // carries an idempotency key, so a resend after a lost answer never saves twice, and the person who
 // made it, so on a shared device one person's changes are never sent as another's.
+import { errorKind, type ErrorKind } from "@school-os/contract";
 
 export type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 /** `personId` is missing on a change made before the owner was known (or before this field existed). */
@@ -10,8 +11,8 @@ export type QueuedChange = {
   input: unknown;
   personId?: string | undefined;
 };
-/** A queued change the server refused on resend, with the server's reason. */
-export type RefusedChange = { change: QueuedChange; message: string };
+/** A queued change the server refused on resend, with why, for a message in the reader's language. */
+export type RefusedChange = { change: QueuedChange; kind: ErrorKind };
 
 export const QUEUE_KEY = "school-os:queue";
 
@@ -71,8 +72,7 @@ export function createOfflineQueue(options: {
       } catch (error) {
         if (worthRetrying(error)) return;
         // The screen said it was saved, so the refusal must not vanish silently.
-        const message = error instanceof Error ? error.message : String(error);
-        refused = [...refused, { change, message }];
+        refused = [...refused, { change, kind: errorKind(error) }];
       }
       drop(change.key);
     }

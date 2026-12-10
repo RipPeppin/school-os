@@ -152,7 +152,7 @@ function RefusedBanner() {
         {t("offline.refusedDescription")}
         <ul className="list-disc ps-5">
           {refused.map((r) => (
-            <li key={r.change.key}>{r.message}</li>
+            <li key={r.change.key}>{t(`errors.${r.kind}`)}</li>
           ))}
         </ul>
         <div className="mt-3">
