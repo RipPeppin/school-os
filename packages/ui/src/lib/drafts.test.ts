@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDrafts, readDraft, saveDraft } from "./drafts.ts";
+import { clearDrafts, readDraft, saveDraft, setDraftOwner } from "./drafts.ts";
 
 const memory = () => {
   const map = new Map<string, string>();
@@ -32,5 +32,15 @@ describe("drafts", () => {
     storage.setItem("school-os:theme", "dark");
     clearDrafts(storage);
     expect([...storage.map.keys()]).toEqual(["school-os:theme"]);
+  });
+
+  it("keeps each person's drafts apart on a shared device", () => {
+    const storage = memory();
+    setDraftOwner("teacher-a");
+    saveDraft(storage, "compose:body", "About Yusuf's reading");
+    setDraftOwner("teacher-b");
+    expect(readDraft(storage, "compose:body")).toBe("");
+    setDraftOwner("teacher-a");
+    expect(readDraft(storage, "compose:body")).toBe("About Yusuf's reading");
   });
 });

@@ -7,6 +7,7 @@ import { CloudOffIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { AppShell } from "@school-os/ui/components/app-shell";
 import { Spinner } from "@school-os/ui/components/spinner";
+import { setDraftOwner } from "@school-os/ui/lib/drafts";
 import { applyTheme } from "@school-os/ui/lib/theme";
 import { ThemeToggle } from "@school-os/ui/components/theme-toggle";
 import { AccountMenu } from "./components/account-menu.tsx";
@@ -29,6 +30,8 @@ export function Shell() {
 function Frame() {
   const { t, i18n } = useTranslation();
   const me = useMe();
+  // Before any screen below reads a draft (useDraft reads on its first render).
+  setDraftOwner(me.person.id);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const unread = useUnreadCount().data?.count ?? 0;
 

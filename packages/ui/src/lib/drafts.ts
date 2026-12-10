@@ -5,12 +5,21 @@ import { useState } from "react";
 const PREFIX = "school-os:draft:";
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
-export const readDraft = (storage: DraftStorage, key: string) =>
-  storage.getItem(PREFIX + key) ?? "";
+let owner = "";
+/**
+ * Drafts belong to the signed-in person, so on a shared device nobody opens another person's
+ * half-written message. The app shell sets this before any screen reads a draft.
+ */
+export function setDraftOwner(personId: string) {
+  owner = personId;
+}
+const stored = (key: string) => `${PREFIX}${owner}:${key}`;
+
+export const readDraft = (storage: DraftStorage, key: string) => storage.getItem(stored(key)) ?? "";
 
 export function saveDraft(storage: DraftStorage, key: string, text: string) {
-  if (text) storage.setItem(PREFIX + key, text);
-  else storage.removeItem(PREFIX + key);
+  if (text) storage.setItem(stored(key), text);
+  else storage.removeItem(stored(key));
 }
 
 export function clearDrafts(storage: DraftStorage) {

@@ -10,6 +10,9 @@ const memory = (): Storage => {
   };
 };
 const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+/** An error the server answered with, as the oRPC client throws it. */
+const answered = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
+const me = () => "teacher-1";
 
 describe("offline queue", () => {
   it("keeps a change made offline, even across a refresh, and sends it once the connection returns", async () => {
@@ -19,6 +22,7 @@ describe("offline queue", () => {
     const make = () =>
       createOfflineQueue({
         storage,
+        personId: me,
         send: (item) => (online ? Promise.resolve(void sent.push(item)) : offline()),
       });
     const queue = make();
@@ -38,6 +42,7 @@ describe("offline queue", () => {
     let fail = true;
     const queue = createOfflineQueue({
       storage: memory(),
+      personId: me,
       send: (item) => {
         keys.push(item.key);
         return fail ? offline() : Promise.resolve("saved");
@@ -54,20 +59,85 @@ describe("offline queue", () => {
   it("answers at once when online and passes on errors the server sent", async () => {
     const queue = createOfflineQueue({
       storage: memory(),
+      personId: me,
       send: (item) =>
-        item.input === "bad" ? Promise.reject(new Error("FORBIDDEN")) : Promise.resolve("ok"),
+        item.input === "bad" ? Promise.reject(answered(403)) : Promise.resolve("ok"),
     });
     expect(await queue.call("p", "good")).toBe("ok");
-    await expect(queue.call("p", "bad")).rejects.toThrow("FORBIDDEN");
+    await expect(queue.call("p", "bad")).rejects.toThrow("HTTP 403");
     expect(queue.pending()).toEqual([]);
   });
 
   it("tells listeners when unsent changes come and go, and clear wipes them", async () => {
-    const queue = createOfflineQueue({ storage: memory(), send: offline });
+    const queue = createOfflineQueue({ storage: memory(), send: offline, personId: me });
     const seen: number[] = [];
     queue.subscribe(() => seen.push(queue.pending().length));
     await queue.call("p", 1);
     queue.clear();
     expect(seen).toEqual([1, 0]);
+  });
+
+  it.each([401, 409, 429, 502, 503])(
+    "keeps a change when the server answers %i, and sends it later",
+    async (status) => {
+      let failing = true;
+      const sent: unknown[] = [];
+      const queue = createOfflineQueue({
+        storage: memory(),
+        personId: me,
+        send: (item) =>
+          failing ? Promise.reject(answered(status)) : Promise.resolve(void sent.push(item.input)),
+      });
+      expect(await queue.call("attendance.take", "register")).toBeUndefined();
+      expect(queue.pending()).toHaveLength(1);
+      failing = false;
+      await queue.flush();
+      expect(sent).toEqual(["register"]);
+      expect(queue.pending()).toEqual([]);
+    },
+  );
+
+  it("also sends a change made while a flush is running", async () => {
+    const sent: unknown[] = [];
+    let online = false;
+    const queue = createOfflineQueue({
+      storage: memory(),
+      personId: me,
+      send: async (item) => {
+        if (!online) throw new TypeError("Failed to fetch");
+        sent.push(item.input);
+      },
+    });
+    await queue.call("p", 1);
+    online = true;
+    const flushing = queue.flush();
+    await queue.call("p", 2); // Queued behind 1 while the flush runs.
+    await flushing;
+    expect(sent).toEqual([1, 2]);
+    expect(queue.pending()).toEqual([]);
+  });
+
+  it("never sends one person's changes as another's on a shared device", async () => {
+    const storage = memory();
+    let who = "teacher-a";
+    const sent: string[] = [];
+    let online = false;
+    const queue = createOfflineQueue({
+      storage,
+      personId: () => who,
+      send: async (item) => {
+        if (!online) throw new TypeError("Failed to fetch");
+        sent.push(`${item.personId}:${String(item.input)}`);
+      },
+    });
+    await queue.call("p", "a's register");
+    who = "teacher-b";
+    online = true;
+    await queue.flush();
+    expect(sent).toEqual([]);
+    expect(queue.pending()).toEqual([]);
+    who = "teacher-a";
+    await queue.flush();
+    expect(sent).toEqual(["teacher-a:a's register"]);
   });
 });
