@@ -12,6 +12,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
+  const emails: { to: string; subject: string; text: string }[] = [];
   const run = `${process.pid}_${Date.now().toString(36)}`;
   const dbUrl = (name: string) => {
     const u = new URL(process.env.CONTROL_DATABASE_URL!);
@@ -33,14 +34,14 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
     const appModule = await import("./app.ts");
     app = appModule.app;
     const { createNotifications } = await import("./notifications.ts");
-    appModule.setNotifications(
-      createNotifications({
-        schoolFor: index.schoolById,
-        enqueue: async () => {},
-        email: async () => {},
-        signInLink: async () => "",
-      }),
-    );
+    // Deliver straight away, as the job queue would, so email copies can be checked.
+    const notifications = createNotifications({
+      schoolFor: index.schoolById,
+      enqueue: async (job) => notifications.deliver(job),
+      email: async (mail) => void emails.push(mail),
+      signInLink: async () => "",
+    });
+    appModule.setNotifications(notifications);
     const { seed } = await import("./db/seed.ts");
     data = await seed({ hostname: HOST, databaseUrl: dbUrl("school") });
   }, 120_000);
@@ -162,6 +163,10 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("communication on PostgreSQL"
     const parent = as(guardian.guardianId);
     expect((await parent.announcements.list({})).map((a) => a.id)).toContain(card.id);
     expect((await parent.core.inbox()).map((n) => n.title)).toContain("Field trip Friday");
+    const email = data.people.find((x) => x.id === guardian.guardianId)?.email;
+    expect(emails.some((m) => m.to === email && m.subject.includes("Field trip Friday"))).toBe(
+      true,
+    );
     expect(await code(as(DEMO.parent).announcements.delete({ id: card.id }))).toBe("FORBIDDEN");
     expect(await teacher.announcements.delete({ id: card.id })).toEqual({ ok: true });
     expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
