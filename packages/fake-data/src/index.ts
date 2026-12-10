@@ -1,6 +1,15 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { hasRole, letterFor, limitsCustody, periodOn, weightedPercent } from "@school-os/contract";
+import {
+  hasRole,
+  isOffice,
+  isPrincipal,
+  letterFor,
+  limitsCustody,
+  periodOn,
+  postedAs,
+  weightedPercent,
+} from "@school-os/contract";
 import {
   applyMove,
   PersonId,
@@ -61,15 +70,8 @@ const outcome = (id: string) => {
 /** Rules and helpers the admin screens share: who may act, alerts' reach, and webhook delivery. */
 function adminArea(db: Dataset) {
   // Who may see what (ADR 0007, #26). Principal can do everything; the real server enforces the same rules.
-  const allow = (person: NewPerson, ...perms: NewPerson["permissions"]) => {
-    if (
-      !hasRole(person, "admin") ||
-      !(
-        person.permissions.includes("principal") ||
-        perms.some((x) => person.permissions.includes(x))
-      )
-    )
-      throw new ORPCError("FORBIDDEN");
+  const allow = (ok: boolean, person: NewPerson) => {
+    if (!ok) throw new ORPCError("FORBIDDEN");
     return person;
   };
   const stamp = () => `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
@@ -114,8 +116,8 @@ function adminArea(db: Dataset) {
   }
 
   return {
-    principalOnly: (person: NewPerson) => allow(person),
-    officeOrPrincipal: (person: NewPerson) => allow(person, "office"),
+    principalOnly: (person: NewPerson) => allow(isPrincipal(person), person),
+    officeOrPrincipal: (person: NewPerson) => allow(isOffice(person), person),
     stamp,
     secrets,
     deliver,
@@ -165,7 +167,6 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   const custodyLimited = new Set(db.guardianships.filter(limitsCustody).map((g) => g.studentId));
   const admin = adminArea(db);
   const isStaff = (p: NewPerson) => hasRole(p, "teacher") || hasRole(p, "admin");
-  const isPrincipal = (p: NewPerson) => hasRole(p, "admin") && p.permissions.includes("principal");
   /** Projects are staff work: parents and students never reach them (#31). */
   const staffOnly = (context: FakeContext) => {
     const person = viewer(context);
@@ -188,10 +189,6 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   };
   // The school's fixed "today" with the real clock time, so new changes sort after the seeded ones.
   const stamp = () => `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
-  // Who may see what (ADR 0007, #26). The real server enforces the same rules.
-  const isAdmin = (p: NewPerson, ...perms: NewPerson["permissions"]) =>
-    hasRole(p, "admin") &&
-    (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
   const personById = (id: string) => db.people.find((p) => p.id === id)!;
   const byName = (a: NewPerson, b: NewPerson) =>
     a.familyName.localeCompare(b.familyName) ||
@@ -216,7 +213,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         db.sections.some(
           (s) => teachesSection(s, viewing.id) && s.studentIds.includes(studentId),
         )) ||
-      isAdmin(viewing, "office");
+      isOffice(viewing);
     if (!ok) throw new ORPCError("FORBIDDEN");
     return viewing;
   };
@@ -234,7 +231,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       : undefined;
     if ((hasRole(viewing, "student") && viewing.id === studentId) || guardian?.seesGrades)
       return { viewing, seesHeld: false, sections: own };
-    if (!guardian && isAdmin(viewing, "office")) return { viewing, seesHeld: true, sections: own };
+    if (!guardian && isOffice(viewing)) return { viewing, seesHeld: true, sections: own };
     const taught =
       !guardian && hasRole(viewing, "teacher")
         ? own.filter((s) => teachesSection(s, viewing.id))
@@ -268,9 +265,8 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!section) throw new ORPCError("NOT_FOUND");
     const allowed =
       action === "grade"
-        ? isAdmin(viewing)
-        : isAdmin(viewing, "office") ||
-          (action === "register" && coversSection(section, viewing.id));
+        ? isPrincipal(viewing)
+        : isOffice(viewing) || (action === "register" && coversSection(section, viewing.id));
     if (!teachesSection(section, viewing.id) && !allowed) throw new ORPCError("FORBIDDEN");
     return section;
   };
@@ -394,14 +390,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   /** Who sent it, as readers see it: the office by role on school and grade notices. */
   const announcementCard = (a: Announcement): AnnouncementCard => {
     const author = personById(a.authorId);
-    const postedAs =
-      a.audience.scope === "section" || !hasRole(author, "admin")
-        ? undefined
-        : author.permissions.includes("principal")
-          ? ("principal" as const)
-          : author.permissions.includes("office")
-            ? ("office" as const)
-            : undefined;
+    const signedAs = postedAs(author, a.audience);
     return {
       ...a,
       author: {
@@ -409,7 +398,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         familyName: author.familyName,
         arabicName: author.arabicName,
       },
-      postedAs,
+      postedAs: signedAs,
       courseName: db.sections.find((s) => s.id === sectionIdOf(a.audience))?.courseName,
     };
   };
@@ -486,14 +475,8 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         const person = db.people.find((p) => p.id === input.personId);
         if (!person || !hasRole(person, "admin")) throw new ORPCError("NOT_FOUND");
         const after = [...new Set(input.permissions)].sort();
-        const principals = db.people.filter(
-          (p) => hasRole(p, "admin") && p.permissions.includes("principal"),
-        );
-        if (
-          person.permissions.includes("principal") &&
-          !after.includes("principal") &&
-          principals.length === 1
-        )
+        const principals = db.people.filter(isPrincipal);
+        if (isPrincipal(person) && !after.includes("principal") && principals.length === 1)
           throw new ORPCError("BAD_REQUEST", {
             message: "The school needs at least one principal.",
           });
@@ -519,7 +502,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           return db.sections.filter((s) => s.studentIds.includes(studentId));
         }
         // Billing sees no class lists (docs/privacy.md).
-        if (isAdmin(viewing, "office")) return db.sections;
+        if (isOffice(viewing)) return db.sections;
         return db.sections.filter(
           (s) =>
             teachesSection(s, viewing.id) ||
@@ -987,7 +970,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return { saved: input.entries.length };
       }),
       absencesToday: os.attendance.absencesToday.handler(({ context }) => {
-        if (!isAdmin(viewer(context), "office")) throw new ORPCError("FORBIDDEN");
+        if (!isOffice(viewer(context))) throw new ORPCError("FORBIDDEN");
         return db.attendance
           .filter((a) => a.date === db.today && a.sectionId === null && a.status === "absent")
           .map((record) => ({
@@ -1000,7 +983,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           .sort((a, b) => Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)));
       }),
       correct: os.attendance.correct.handler(({ context, input }) => {
-        if (!isAdmin(viewer(context), "office")) throw new ORPCError("FORBIDDEN");
+        if (!isOffice(viewer(context))) throw new ORPCError("FORBIDDEN");
         if (input.date > db.today) throw new ORPCError("BAD_REQUEST");
         assertNotOwnChild(context, input.studentId);
         const record = {
@@ -1016,7 +999,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return record;
       }),
       register: os.attendance.register.handler(({ context, input }) => {
-        if (!isAdmin(viewer(context), "office")) throw new ORPCError("FORBIDDEN");
+        if (!isOffice(viewer(context))) throw new ORPCError("FORBIDDEN");
         return db.attendance
           .filter((a) => a.sectionId === null && a.date >= input.from && a.date <= input.to)
           .map((record) => ({ record, student: personById(record.studentId) }))
@@ -1655,8 +1638,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       }),
       oversee: os.messaging.oversee.handler(({ context, input }) => {
         const me = viewer(context);
-        if (!isPrincipal(me) && !(hasRole(me, "admin") && me.permissions.includes("office")))
-          throw new ORPCError("FORBIDDEN");
+        if (!isOffice(me)) throw new ORPCError("FORBIDDEN");
         const thread = db.threads.find((t) => t.id === input.threadId);
         if (!thread) throw new ORPCError("NOT_FOUND");
         db.auditLog.push({
@@ -1705,7 +1687,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
    * Parents and students reply only. Families are reached through their child.
    */
   function recipients(person: SchoolPerson): RecipientClass[] {
-    const all = hasRole(person, "admin") && person.permissions.some((p) => p !== "billing");
+    const all = isOffice(person);
     if (!hasRole(person, "teacher") && !all) return [];
     const guardiansOf = (studentId: PersonId) =>
       db.families

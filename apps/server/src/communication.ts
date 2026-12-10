@@ -10,7 +10,7 @@ import {
   canMarkUrgent,
   contract,
   type FeedEvent,
-  hasRole,
+  postedAs,
   type PersonId,
   SectionId,
   type ThreadWithPeople,
@@ -21,6 +21,7 @@ import {
   audienceIncludes,
   type Context,
   can,
+  gradeStudents,
   mustExist,
   reachOf,
   seesEvent,
@@ -47,12 +48,7 @@ async function audienceStudents(db: SchoolDb, a: Audience) {
     const [section] = await sectionsWhere(db, [a.sectionId]);
     return section?.studentIds ?? [];
   }
-  const rows = await db
-    .select({ id: t.person.id, roles: t.person.roles, gradeLevel: t.person.gradeLevel })
-    .from(t.person);
-  return rows
-    .filter((p) => hasRole(p, "student") && (a.scope === "school" || p.gradeLevel === a.gradeLevel))
-    .map((p) => p.id);
+  return gradeStudents(db, a.scope === "grade" ? a.gradeLevel : undefined);
 }
 
 // ---- Announcements
@@ -82,14 +78,7 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
     : [];
   return rows.map(({ editedAt, ...a }): AnnouncementCard => {
     const author = mustExist(authors.get(a.authorId));
-    const postedAs =
-      a.audience.scope === "section" || !hasRole(author, "admin")
-        ? undefined
-        : author.permissions.includes("principal")
-          ? ("principal" as const)
-          : author.permissions.includes("office")
-            ? ("office" as const)
-            : undefined;
+    const signedAs = postedAs(author, a.audience);
     const sectionId = a.audience.scope === "section" ? a.audience.sectionId : undefined;
     const courseName = sections.find((s) => s.id === sectionId)?.courseName;
     return {
@@ -100,7 +89,7 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
         familyName: author.familyName,
         ...(author.arabicName && { arabicName: author.arabicName }),
       },
-      ...(postedAs && { postedAs }),
+      ...(signedAs && { postedAs: signedAs }),
       ...(courseName && { courseName }),
     };
   });
@@ -277,14 +266,14 @@ async function buildFeed(db: SchoolDb, name: string, filename: string, events: F
 /** Everything the person sees, a year ahead; a parent's class dates name the child. No grades, no notes. */
 async function personalFeed(db: SchoolDb, person: PersonRow) {
   const today = (await stamp(db)).slice(0, 10);
-  const { students, sectionIds } = await reachOf(db, person);
+  const { students, sectionIds, forChildren } = await reachOf(db, person);
   const sections = await sectionsWhere(db, [...sectionIds]);
   const events = (await eventsFor(db, person, addDays(today, -30), addDays(today, 365))).flatMap(
     (e) => {
       const a = e.audience;
       const section =
         a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
-      if (!hasRole(person, "parent") || !section) return [toFeed(e)];
+      if (!forChildren || !section) return [toFeed(e)];
       return students
         .filter((st) => section.studentIds.includes(st.id))
         .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
