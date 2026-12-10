@@ -112,7 +112,7 @@ ok "an email that belongs to nobody at the school can't sign in"
 
 "${compose[@]}" restart app >/dev/null
 for _ in $(seq 1 60); do [[ $(req "$base/health" || true) == ok ]] && break; sleep 2; done
-MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app ls /backups | grep -q '^smoke-' || fail "restart backs up the school"
-ok "a restart backs up and migrates each school, then serves again"
+"${compose[@]}" logs app | grep -q 'Every school is up to date' || fail "a restart with nothing to migrate skips the backup"
+ok "a restart with nothing to migrate skips the backup and serves again"
 
 echo "all $pass checks passed"
