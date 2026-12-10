@@ -7,6 +7,7 @@ Status: alpha. The server (`apps/server`) serves the core and the pilot modules 
 Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the same command and `pnpm build`.
 
 - `pnpm dev`: the app on port 5173, on all interfaces.
+- `pnpm dev:agent`: for a browser check, start the app with this and use the URL it prints once it is ready, adding `?as=<personId>` to pick the fake person; see [Checking a screen in the browser](docs/development.md#checking-a-screen-in-the-browser).
 - `pnpm check`: oxfmt check, oxlint (type-aware), `tsc`, Vitest, then `check:ui` (raw colours, token contrast) and `check:rtl` (no physical left/right classes). `pnpm fix` formats and applies lint fixes.
 - `pnpm db:up`: starts the one shared PostgreSQL container (`school-os-pg`, port 5432) that the server and its tests use. Reuse it; don't create your own. Without it the server suites skip.
 - `pnpm server`, `pnpm db:migrate`, `pnpm db:seed`: the server and its databases; see [docs/development.md](docs/development.md#run-it-on-the-server).

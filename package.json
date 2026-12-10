@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @school-os/web dev",
+    "dev:agent": "node scripts/dev-agent.mjs",
     "build": "pnpm --filter @school-os/web --filter @school-os/help build",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
