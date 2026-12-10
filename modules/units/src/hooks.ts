@@ -52,5 +52,16 @@ export function useDeleteUnit() {
   return useMutation(api.units.delete.mutationOptions({ onSuccess: useRefresh() }));
 }
 
+/** A class's syllabus; its body is null until the teacher writes one. */
+export function useSyllabus(sectionId: string) {
+  const api = useApi();
+  return useQuery(api.units.syllabus.queryOptions({ input: { sectionId } }));
+}
+
+export function useSaveSyllabus() {
+  const api = useApi();
+  return useMutation(api.units.saveSyllabus.mutationOptions({ onSuccess: useRefresh() }));
+}
+
 /** Upload to and link to the school's file storage. */
 export { useFiles } from "@school-os/contract/react";

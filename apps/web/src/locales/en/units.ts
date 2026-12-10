@@ -40,4 +40,16 @@ export const units = {
   confirmDelete: "Delete for good",
   cancel: "Cancel",
   save: "Save unit",
+  syllabus: {
+    title: "Syllabus",
+    howTo:
+      "What the class covers, how it is graded and what to bring. Its students and their parents read it.",
+    edit: "Edit syllabus",
+    none: "No syllabus yet",
+    noneTeacher: "Write the syllabus so students and parents know what to expect.",
+    noneFamily: "The teacher hasn't written a syllabus for this class yet.",
+    loadFailed: "The syllabus didn't load. Check your connection and reload the page.",
+    saveFailed: "The syllabus wasn't saved. Try again.",
+    save: "Save syllabus",
+  },
 };

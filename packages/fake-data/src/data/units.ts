@@ -1,5 +1,11 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
-import { type LineItem, type Section, type Unit, type UnitItem } from "@school-os/contract";
+import {
+  type LineItem,
+  type RichText,
+  type Section,
+  type Unit,
+  type UnitItem,
+} from "@school-os/contract";
 import { SCHOOL_ID, TODAY, doc } from "./base.ts";
 
 /** Units in the demo teacher's Geometry (grade 10, so Layla sees them) and Algebra I classes. */
@@ -55,5 +61,20 @@ export function buildUnits(sections: Section[], lineItems: LineItem[]): Unit[] {
       { kind: "discussion", discussionId: "disc-algebra-real-life" },
       { kind: "assignment", assignmentId: nextWork(algebra).id },
     ]),
+  ];
+}
+
+/** The Geometry syllabus, so its students and parents have one to read (issue 202). */
+export function buildSyllabi(sections: Section[]): { sectionId: string; body: RichText }[] {
+  const geometry = sections.find((s) => s.courseName === "Geometry")!;
+  return [
+    {
+      sectionId: geometry.id,
+      body: doc(
+        "**What we study:** congruence, similarity, right triangles, circles and area, through proofs and problems.",
+        "**Grading:** homework 20%, quizzes 30%, unit tests 50%. Late work loses 10% a day, up to five days.",
+        "**Bring every day:** a notebook, a pencil, a ruler and a protractor.",
+      ),
+    },
   ];
 }

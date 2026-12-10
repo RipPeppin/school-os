@@ -31,17 +31,19 @@ export const exports = {
       { school, people: people.map(toPerson), families, sections },
       input,
     );
-    await audit.record(db, {
-      schoolId,
-      actorId: actor.id,
-      subjectId: schoolId,
-      action: "records.exported",
-      format: "oneroster",
-      includes: [
-        ...(input.email ? ["email" as const] : []),
-        ...(input.parents ? ["parents" as const] : []),
-      ],
-    });
-    return files;
+    return audit.change(db, async () => ({
+      result: files,
+      audit: {
+        schoolId,
+        actorId: actor.id,
+        subjectId: schoolId,
+        action: "records.exported",
+        format: "oneroster",
+        includes: [
+          ...(input.email ? ["email" as const] : []),
+          ...(input.parents ? ["parents" as const] : []),
+        ],
+      },
+    }));
   }),
 };
