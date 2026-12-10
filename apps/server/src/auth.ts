@@ -9,7 +9,7 @@ import { setSessionCookie } from "better-auth/cookies";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { eq, sql } from "drizzle-orm";
 import * as z from "zod";
-import { schoolSchema as t, type SchoolConnection } from "./db/index.ts";
+import { controlDb, controlSchema, schoolSchema as t, type SchoolConnection } from "./db/index.ts";
 
 const production = process.env.NODE_ENV === "production";
 
@@ -127,5 +127,13 @@ export function authFor(school: SchoolConnection): Auth {
 /** The person signed in on this request, or undefined. */
 export async function signedInPerson(school: SchoolConnection, headers: Headers) {
   const session = await authFor(school).api.getSession({ headers });
-  return session?.user.personId;
+  if (!session) return undefined;
+  // `school-os revoke-sessions` invalidates every session created before it ran.
+  const [row] = await controlDb
+    .select({ revokedAt: controlSchema.school.sessionsRevokedAt })
+    .from(controlSchema.school)
+    .where(eq(controlSchema.school.id, school.schoolId));
+  if (row?.revokedAt && new Date(session.session.createdAt) <= new Date(row.revokedAt))
+    return undefined;
+  return session.user.personId;
 }

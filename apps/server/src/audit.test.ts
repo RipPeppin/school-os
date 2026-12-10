@@ -8,6 +8,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("audit log on PostgreSQL", ()
   let schoolId: string;
   let audit: typeof import("./audit.ts");
   let closeAll: () => Promise<void>;
+  let dbName: string;
 
   beforeAll(async () => {
     // Its own school database, so it doesn't race the seeded one in server.test.ts.
@@ -15,7 +16,8 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("audit log on PostgreSQL", ()
     const { ensureDatabase, migrateSchool } = await import("./db/migrate.ts");
     closeAll = index.closeAll;
     const url = new URL(index.CONTROL_DATABASE_URL);
-    url.pathname = "/school_os_audit_test";
+    url.pathname = `/school_os_audit_test_${process.pid}_${Date.now()}`;
+    dbName = url.pathname.slice(1);
     await ensureDatabase(url.toString());
     await migrateSchool(url.toString());
     db = index.schoolDb(url.toString());
@@ -33,7 +35,14 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("audit log on PostgreSQL", ()
       .onConflictDoNothing();
     audit = await import("./audit.ts");
   }, 60_000);
-  afterAll(() => closeAll());
+  afterAll(async () => {
+    await closeAll();
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    await client.connect();
+    await client.query(`DROP DATABASE IF EXISTS "${dbName}"`);
+    await client.end();
+  });
 
   const viewer = (
     id: string,
