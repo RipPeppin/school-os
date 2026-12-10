@@ -2,6 +2,8 @@ import * as z from "zod";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
 import {
   Category,
+  GradingRules,
+  GradingSettings,
   LineItem,
   Person,
   PersonId,
@@ -19,6 +21,8 @@ export const ClassGrade = z.object({
   percent: z.number().nullable(),
   letter: z.string().nullable(),
   missingCount: z.number().int(),
+  /** The class's late and missing rules, so a score shows as it counts (`countedScore`). */
+  rules: GradingRules,
   /** Most recent graded results, newest first. */
   recent: z.array(z.object({ lineItem: LineItem, result: Result })),
 });
@@ -49,6 +53,7 @@ export const gradebookProcedures = {
       z.object({
         section: Section,
         categories: z.array(Category),
+        rules: GradingRules,
         lineItems: z.array(LineItem),
         students: z.array(Person),
         results: z.array(Result),
@@ -75,6 +80,16 @@ export const gradebookProcedures = {
       }),
     )
     .output(z.object({ percent: z.number().nullable() })),
+  setGradingRules: api
+    .route({
+      method: "PUT",
+      path: "/sections/{sectionId}/grading-rules",
+      summary:
+        "Set a class's late and missing rules and how many low scores each category drops (categories left out keep theirs); the class's teachers and the principal only; audited",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(BySection.extend(GradingSettings.shape))
+    .output(GradingSettings),
   setResult: api
     .route({
       method: "PUT",

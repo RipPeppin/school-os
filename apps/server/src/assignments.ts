@@ -12,7 +12,7 @@ import {
   type PersonId,
   type Submission,
 } from "@school-os/contract";
-import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { can, inForceOn, ownStudentId, sectionIdsOf, authed } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
@@ -68,7 +68,11 @@ export const assignments = {
       inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
     );
     const [categories, items, [students], counts] = await Promise.all([
-      db.select().from(t.category).where(eq(t.category.sectionId, input.sectionId)),
+      db
+        .select()
+        .from(t.category)
+        .where(eq(t.category.sectionId, input.sectionId))
+        .orderBy(asc(t.category.id)),
       db
         .select()
         .from(t.lineItem)

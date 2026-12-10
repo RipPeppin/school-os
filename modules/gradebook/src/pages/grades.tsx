@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { errorKind, hasRole, periodOn } from "@school-os/contract";
+import { countedScore, errorKind, hasRole, periodOn } from "@school-os/contract";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
@@ -159,30 +159,38 @@ function ClassDetails({
               <p className="text-sm text-muted-foreground">{t("classes.grades.noneYet")}</p>
             ) : (
               <ul className="flex flex-col divide-y rounded-xl border bg-card">
-                {current.recent.map(({ lineItem, result }) => (
-                  <li key={result.id} className="flex items-center gap-3 p-3">
-                    <WorkKindIcon kind={lineItem.kind} />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-medium" dir="auto">
-                        {lineItem.title}
+                {current.recent.map(({ lineItem, result }) => {
+                  // The score as it counts, after the class's late and missing rules (issue 204).
+                  const counted = countedScore(result, lineItem, current.rules) ?? result.score;
+                  return (
+                    <li key={result.id} className="flex items-center gap-3 p-3">
+                      <WorkKindIcon kind={lineItem.kind} />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate font-medium" dir="auto">
+                          {lineItem.title}
+                        </span>
+                        <span className="text-sm text-muted-foreground">
+                          {t(`work.kind.${lineItem.kind}`)}
+                          {result.gradedAt && ` · ${shortDate(result.gradedAt)}`}
+                          {result.status === "missing" && ` · ${t("classes.grades.missingWork")}`}
+                          {result.score !== null &&
+                            counted !== result.score &&
+                            ` · ${t("classes.grades.latePenalty", { score: result.score })}`}
+                          {result.comment && (
+                            <>
+                              {" · “"}
+                              <bdi>{result.comment}</bdi>
+                              {"”"}
+                            </>
+                          )}
+                        </span>
                       </span>
-                      <span className="text-sm text-muted-foreground">
-                        {t(`work.kind.${lineItem.kind}`)}
-                        {result.gradedAt && ` · ${shortDate(result.gradedAt)}`}
-                        {result.comment && (
-                          <>
-                            {" · “"}
-                            <bdi>{result.comment}</bdi>
-                            {"”"}
-                          </>
-                        )}
+                      <span className="font-heading font-semibold tabular-nums">
+                        {counted}/{lineItem.pointsPossible}
                       </span>
-                    </span>
-                    <span className="font-heading font-semibold tabular-nums">
-                      {result.score}/{lineItem.pointsPossible}
-                    </span>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </PageSection>

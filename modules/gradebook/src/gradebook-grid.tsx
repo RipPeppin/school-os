@@ -1,5 +1,12 @@
 import { useRef, useState } from "react";
-import type { Category, LineItem, Person, Result } from "@school-os/contract";
+import {
+  type Category,
+  countedScore,
+  type GradingRules,
+  type LineItem,
+  type Person,
+  type Result,
+} from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@school-os/ui/components/hover-card";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
@@ -18,6 +25,7 @@ type Book = {
   overrides: Record<string, number>;
   section: { id: string };
   categories: Category[];
+  rules: GradingRules;
 };
 
 /**
@@ -96,6 +104,7 @@ export function GradebookGrid({
                     student={student}
                     average={average}
                     items={items}
+                    rules={book.rules}
                     resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
                   />
                 </th>
@@ -121,6 +130,7 @@ export function GradebookGrid({
                       item={item}
                       student={student}
                       result={byKey.get(`${item.id}:${student.id}`)}
+                      rules={book.rules}
                       cell={`${row}:${col}`}
                       onMove={(step) => move(row, col, step)}
                     />
@@ -203,12 +213,14 @@ function GradeCell({
   item,
   student,
   result,
+  rules,
   cell,
   onMove,
 }: {
   item: LineItem;
   student: Person;
   result: Result | undefined;
+  rules: GradingRules;
   cell: string;
   onMove: (step: 1 | -1) => void;
 }) {
@@ -246,6 +258,13 @@ function GradeCell({
 
   const status = result?.status;
   const waiting = status === "submitted" && value === "";
+  // A late penalty or the class's missing score changes what the saved score counts as (issue 204).
+  const counted = result ? countedScore(result, item, rules) : null;
+  const countsAs = counted !== null && counted !== (result?.score ?? 0) ? counted : null;
+  const describedBy = [
+    (status === "missing" || waiting) && `${cell}-status`,
+    countsAs !== null && `${cell}-counts`,
+  ].filter(Boolean);
   const label = t("classes.gradebook.cellLabel", {
     student: personName(student),
     item: item.title,
@@ -256,7 +275,7 @@ function GradeCell({
         data-cell={cell}
         inputMode="decimal"
         aria-label={label}
-        aria-describedby={status === "missing" || waiting ? `${cell}-status` : undefined}
+        aria-describedby={describedBy.length ? describedBy.join(" ") : undefined}
         value={value}
         placeholder={
           status === "missing"
@@ -302,6 +321,14 @@ function GradeCell({
           className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-info"
         />
       )}
+      {countsAs !== null && (
+        <span
+          id={`${cell}-counts`}
+          className="block px-2 text-end text-xs text-muted-foreground tabular-nums"
+        >
+          {t("classes.gradebook.countsAs", { score: countsAs })}
+        </span>
+      )}
     </div>
   );
 }
@@ -315,11 +342,13 @@ function StudentPreview({
   student,
   average,
   items,
+  rules,
   resultOf,
 }: {
   student: Person;
   average: number | null;
   items: LineItem[];
+  rules: GradingRules;
   resultOf: (itemId: string) => Result | undefined;
 }) {
   const { t } = useTranslation();
@@ -381,7 +410,8 @@ function StudentPreview({
                   <li key={item.id} className="flex items-center justify-between gap-2">
                     <span className="truncate">{item.title}</span>
                     <span className="shrink-0 tabular-nums">
-                      {result?.score}/{item.pointsPossible}
+                      {result && (countedScore(result, item, rules) ?? result.score)}/
+                      {item.pointsPossible}
                     </span>
                   </li>
                 ))}

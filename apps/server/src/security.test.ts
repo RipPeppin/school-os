@@ -144,6 +144,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "gradebook.section": (c) => c.gradebook.section({ sectionId: "any" }),
     "gradebook.setFinalGrade": (c) =>
       c.gradebook.setFinalGrade({ sectionId: "any", studentId: "any", percent: 1 }),
+    "gradebook.setGradingRules": (c) =>
+      c.gradebook.setGradingRules({
+        sectionId: "any",
+        latePercentPerDay: 10,
+        missingPercent: 0,
+        dropLowest: {},
+      }),
     "gradebook.setResult": (c) =>
       c.gradebook.setResult({ lineItemId: "any", studentId: "any", score: 1 }),
     "gradebook.trend": (c) => c.gradebook.trend({ studentId: DEMO.student612 }),
@@ -516,6 +523,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         studentId: f.notTaught.student,
         percent: 1,
       }),
+    "gradebook.setGradingRules": (f) =>
+      as(DEMO.teacher).gradebook.setGradingRules({
+        sectionId: f.notTaught.id,
+        latePercentPerDay: 10,
+        missingPercent: 0,
+        dropLowest: {},
+      }),
     "gradebook.setResult": (f) =>
       as(DEMO.teacher).gradebook.setResult({
         lineItemId: f.notTaught.assignment,
@@ -618,6 +632,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "gradebook.studentGrades": "read",
     "gradebook.section": "read",
     "gradebook.setFinalGrade": "grade.overridden",
+    "gradebook.setGradingRules": "gradingRules.changed",
     "gradebook.setResult": "grade.changed",
     "gradebook.trend": "read",
     "gradebook.glance": "read",

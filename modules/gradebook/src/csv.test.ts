@@ -53,6 +53,7 @@ describe("gradesCsv", () => {
         ],
         averages: { a: 90, b: 0, c: null },
         overrides: { b: 95 },
+        rules: { latePercentPerDay: 0, missingPercent: 0 },
       },
       (p) => (p === null ? null : p >= 90 ? "A" : "F"),
     );
@@ -61,6 +62,36 @@ describe("gradesCsv", () => {
       '"a","Test","Ann","9","90","A"',
       '"b","Test","Bo","missing","95","A"',
       '"c","Test","Cy","","",""',
+    ]);
+  });
+
+  it("writes scores as they count under the class's late and missing rules", () => {
+    const result = (student: string, status: "graded" | "missing", score: number | null) => ({
+      ...base,
+      id: student,
+      lineItemId: "w1",
+      studentId: PersonId.parse(student),
+      status,
+      score,
+    });
+    const csv = gradesCsv(
+      {
+        lineItems: [item],
+        students: [person("a", "Ann"), person("b", "Bo")],
+        // Ann handed it in a day and a bit late: two days at 10% of 10 points.
+        results: [
+          { ...result("a", "graded", 9), submittedAt: "2026-12-03T09:00:00" },
+          result("b", "missing", null),
+        ],
+        averages: { a: 70, b: 50 },
+        overrides: {},
+        rules: { latePercentPerDay: 10, missingPercent: 50 },
+      },
+      () => null,
+    );
+    expect(csv.split("\r\n").slice(1)).toEqual([
+      '"a","Test","Ann","7","70",""',
+      '"b","Test","Bo","5","50",""',
     ]);
   });
 });

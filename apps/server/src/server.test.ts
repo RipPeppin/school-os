@@ -235,6 +235,49 @@ describePostgres("server on PostgreSQL", () => {
     );
   });
 
+  it("grades by a class's late and missing rules and drop-lowest counts, and audits changing them", async () => {
+    const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+    const audit = await import("./audit.ts");
+    const db = schoolDb(seedUrl);
+    const teacher = server(DEMO.teacher);
+    const [mine] = await teacher.core.sections({});
+    const sectionId = mine!.id;
+    const book = await teacher.gradebook.section({ sectionId });
+    expect(book.rules).toEqual({ latePercentPerDay: 0, missingPercent: 0 });
+    const missing = book.results.find((r) => r.status === "missing" && r.score === null);
+    if (!missing) throw new Error("The seeded class has no missing work.");
+    const none = { sectionId, latePercentPerDay: 0, missingPercent: 0 };
+    const zeros = Object.fromEntries(book.categories.map((c) => [c.id, 0]));
+    await expect(
+      server(DEMO.parent).gradebook.setGradingRules({ ...none, dropLowest: {} }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    try {
+      const saved = await teacher.gradebook.setGradingRules({
+        ...none,
+        missingPercent: 100,
+        dropLowest: { [book.categories[0]!.id]: 1, "another-class-category": 3 },
+      });
+      expect(saved).toEqual({
+        latePercentPerDay: 0,
+        missingPercent: 100,
+        dropLowest: { ...zeros, [book.categories[0]!.id]: 1 },
+      });
+      const after = await teacher.gradebook.section({ sectionId });
+      expect(after.rules).toEqual({ latePercentPerDay: 0, missingPercent: 100 });
+      expect(after.averages[missing.studentId]).toBeGreaterThan(
+        book.averages[missing.studentId] ?? 0,
+      );
+    } finally {
+      // Later tests compare the seeded school with the fake one, so the rules go back.
+      await teacher.gradebook.setGradingRules({ ...none, dropLowest: zeros });
+    }
+    const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
+    const entries = (await audit.read(db, principal!, ["gradingRules.changed"])).filter(
+      (e) => e.subjectId === sectionId,
+    );
+    expect(entries.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("lets an import's CSV through the size limit", async () => {
     // A 1.5 MB CSV reaches the handler, which refuses a teacher, instead of the 413 other calls get.
     const csv = "x".repeat(1_500_000);

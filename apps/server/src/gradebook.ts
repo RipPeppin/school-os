@@ -5,9 +5,12 @@ import { ORPCError } from "@orpc/server";
 import {
   gradeChange,
   type GradeInput,
+  type GradingRules,
+  type GradingSettings,
   type LineItem,
   LineItem as LineItemSchema,
   letterFor,
+  noRules,
   periodOn,
   type PersonId,
   type Result,
@@ -238,15 +241,21 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
   };
 }
 
-/** Categories, one grading period's work (due first, as the fake school orders it) and its results. */
+/** Categories, late and missing rules, one grading period's work (due first, as the fake school orders it) and its results. */
 async function bookOf(
   db: SchoolDb,
   sectionIds: SectionId[],
   periodId: string,
   studentId?: PersonId,
 ) {
-  const [categories, items] = await Promise.all([
-    db.select().from(t.category).where(inArray(t.category.sectionId, sectionIds)),
+  const [categories, rules, items] = await Promise.all([
+    // In ID order, which an update doesn't change.
+    db
+      .select()
+      .from(t.category)
+      .where(inArray(t.category.sectionId, sectionIds))
+      .orderBy(asc(t.category.id)),
+    db.select().from(t.gradingRules).where(inArray(t.gradingRules.sectionId, sectionIds)),
     db
       .select()
       .from(t.lineItem)
@@ -278,6 +287,12 @@ async function bookOf(
   const posted = new Set(items.filter((i) => i.posted).map((i) => i.id));
   return {
     categories,
+    rules: new Map<string, GradingRules>(
+      rules.map((r) => [
+        r.sectionId,
+        { latePercentPerDay: r.latePercentPerDay, missingPercent: r.missingPercent },
+      ]),
+    ),
     lineItems: items.map((row) => toLineItem(row)),
     results: results.map(toResult),
     posted,
@@ -310,6 +325,7 @@ const forSection = (book: Book, sectionId: string) => {
   const ids = new Set(lineItems.map((li) => li.id));
   return {
     categories: book.categories.filter((c) => c.sectionId === sectionId),
+    rules: book.rules.get(sectionId) ?? noRules,
     lineItems,
     results: book.results.filter((r) => ids.has(r.lineItemId)),
   };
@@ -351,13 +367,13 @@ export const gradebook = {
       : [];
     const nameOf = new Map(teachers.map((p) => [p.id, `${p.givenName} ${p.familyName}`]));
     return sections.map((section) => {
-      const { categories, lineItems, results } = forSection(book, section.id);
+      const { categories, rules, lineItems, results } = forSection(book, section.id);
       // Students and parents see held work only once the teacher posts it; missing work still shows.
       const shown = view.seesHeld ? results : results.filter((r) => book.posted.has(r.lineItemId));
       // A teacher's final grade replaces the calculated one, with no sign that it did.
       const percent =
         finals.get(`${section.id}:${input.studentId}`) ??
-        weightedPercent(categories, lineItems, shown);
+        weightedPercent(categories, lineItems, shown, rules);
       const recent = shown
         .filter((r) => r.gradedAt)
         .sort(
@@ -376,6 +392,7 @@ export const gradebook = {
         percent,
         letter: letterFor(percent, scale),
         missingCount: results.filter((r) => r.status === "missing").length,
+        rules,
         recent,
       };
     });
@@ -385,11 +402,12 @@ export const gradebook = {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
     const { periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
-    const [{ categories, lineItems, results }, students, finals] = await Promise.all([
+    const [book, students, finals] = await Promise.all([
       bookOf(db, [section.id], periodId),
       studentsOf(db, section.studentIds),
       finalGradesOf(db, [section.id], periodId),
     ]);
+    const { categories, rules, lineItems, results } = forSection(book, section.id);
     const averages = Object.fromEntries(
       students.map((s) => [
         s.id,
@@ -397,6 +415,7 @@ export const gradebook = {
           categories,
           lineItems,
           results.filter((r) => r.studentId === s.id),
+          rules,
         ),
       ]),
     );
@@ -406,7 +425,52 @@ export const gradebook = {
         return percent === undefined ? [] : [[s.id, percent]];
       }),
     );
-    return { section, categories, lineItems, students, results, averages, overrides };
+    return { section, categories, rules, lineItems, students, results, averages, overrides };
+  }),
+
+  setGradingRules: os.gradebook.setGradingRules.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const { sectionId, dropLowest, ...rules } = input;
+    await can.gradeWork(context, sectionId);
+    await sectionOf(db, sectionId);
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`rules:${sectionId}`}))`);
+      const settings = async (): Promise<GradingSettings> => {
+        const categories = await tx
+          .select()
+          .from(t.category)
+          .where(eq(t.category.sectionId, sectionId));
+        const [row] = await tx
+          .select()
+          .from(t.gradingRules)
+          .where(eq(t.gradingRules.sectionId, sectionId));
+        return {
+          latePercentPerDay: row?.latePercentPerDay ?? noRules.latePercentPerDay,
+          missingPercent: row?.missingPercent ?? noRules.missingPercent,
+          dropLowest: Object.fromEntries(categories.map((c) => [c.id, c.dropLowest])),
+        };
+      };
+      const before = await settings();
+      await tx
+        .insert(t.gradingRules)
+        .values({ schoolId, sectionId, ...rules })
+        .onConflictDoUpdate({ target: t.gradingRules.sectionId, set: rules });
+      // Only this class's categories; others in the input are ignored.
+      for (const [id, n] of Object.entries(dropLowest))
+        if (id in before.dropLowest)
+          await tx.update(t.category).set({ dropLowest: n }).where(eq(t.category.id, id));
+      const after = await settings();
+      if (JSON.stringify(before) !== JSON.stringify(after))
+        await audit.record(tx, {
+          schoolId,
+          actorId: context.viewer.id,
+          action: "gradingRules.changed",
+          subjectId: sectionId,
+          before,
+          after,
+        });
+      return after;
+    });
   }),
 
   setFinalGrade: os.gradebook.setFinalGrade.handler(async ({ context, input }) => {
@@ -473,7 +537,7 @@ export const gradebook = {
       finalGradesOf(db, sectionIds, periodId, input.studentId),
     ]);
     return sectionIds.map((sectionId) => {
-      const { categories, lineItems, results } = forSection(book, sectionId);
+      const { categories, rules, lineItems, results } = forSection(book, sectionId);
       const own = results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
       // Missing work counts from its due date; graded work from when it was graded.
       const dateOf = (r: Result) =>
@@ -486,6 +550,7 @@ export const gradebook = {
           categories,
           lineItems,
           own.filter((r) => (dateOf(r) ?? "9999") <= date),
+          rules,
         );
         return p === null ? [] : [{ date, percent: p }];
       });
@@ -503,12 +568,15 @@ export const gradebook = {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
     const { scale, periodId } = await scaleAndPeriod(db);
-    const { categories, lineItems, results } = await bookOf(db, [section.id], periodId);
+    const { categories, rules, lineItems, results } = forSection(
+      await bookOf(db, [section.id], periodId),
+      section.id,
+    );
     const perStudent = (await studentsOf(db, section.studentIds)).map((student) => {
       const own = results.filter((r) => r.studentId === student.id);
       return {
         student,
-        percent: weightedPercent(categories, lineItems, own),
+        percent: weightedPercent(categories, lineItems, own, rules),
         missing: own.filter((r) => r.status === "missing").length,
       };
     });

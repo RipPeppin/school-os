@@ -420,8 +420,32 @@ export const category = pgTable(
       .references(() => section.id),
     name: text().notNull(),
     weight: doublePrecision().notNull(),
+    dropLowest: integer("drop_lowest").notNull().default(0),
   },
-  (t) => [index().on(t.sectionId)],
+  (t) => [
+    index().on(t.sectionId),
+    check("category_drop_lowest_not_negative", sql`${t.dropLowest} >= 0`),
+  ],
+);
+
+/** A class's late and missing rules (issue 204); a class without a row has neither. */
+export const gradingRules = pgTable(
+  "grading_rules",
+  {
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .primaryKey()
+      .references(() => section.id),
+    latePercentPerDay: doublePrecision("late_percent_per_day").notNull(),
+    missingPercent: doublePrecision("missing_percent").notNull(),
+  },
+  (t) => [
+    check(
+      "grading_rules_percents_in_range",
+      sql`${t.latePercentPerDay} between 0 and 100 and ${t.missingPercent} between 0 and 100`,
+    ),
+  ],
 );
 
 /** A piece of graded work. Assignments add their attachments, how work is handed in, and posting. */

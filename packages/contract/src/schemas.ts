@@ -173,6 +173,21 @@ export const Category = SchoolScoped.extend({
   name: z.string(),
   /** Share of the grade, 0–1. A section's weights add up to 1. */
   weight: z.number().min(0).max(1),
+  /** How many of a student's lowest scores in this category don't count (issue 204). */
+  dropLowest: z.number().int().min(0),
+});
+
+/** A class's late and missing rules (issue 204). Both 0 by default: missing work counts as zero. */
+export const GradingRules = z.object({
+  /** Percent of the points possible taken off for each day (or part day) work came in late. */
+  latePercentPerDay: z.number().min(0).max(100),
+  /** Percent of the points possible that missing work with no score counts as. */
+  missingPercent: z.number().min(0).max(100),
+});
+
+/** A class's rules plus how many lowest scores each category drops, by category ID. */
+export const GradingSettings = GradingRules.extend({
+  dropLowest: z.record(z.string(), z.number().int().min(0).max(50)),
 });
 
 /** What kind of work a line item is, so screens can mark tests apart from homework. */
@@ -343,6 +358,12 @@ export const AuditEntry = z.discriminatedUnion("action", [
     before: z.number().nullable(),
     after: z.number().nullable(),
   }),
+  /** A class's grading settings changed, which can change every grade in it; the subject is the class (issue 204). */
+  AuditBase.extend({
+    action: z.literal("gradingRules.changed"),
+    before: GradingSettings,
+    after: GradingSettings,
+  }),
   AuditBase.extend({
     action: z.literal("attendance.changed"),
     date: z.string(),
@@ -401,6 +422,8 @@ export type Section = z.infer<typeof Section>;
 export type Enrolment = z.infer<typeof Enrolment>;
 export type CoverGrant = z.infer<typeof CoverGrant>;
 export type Category = z.infer<typeof Category>;
+export type GradingRules = z.infer<typeof GradingRules>;
+export type GradingSettings = z.infer<typeof GradingSettings>;
 export type LineItem = z.infer<typeof LineItem>;
 export type WorkKind = z.infer<typeof WorkKind>;
 export type ResultStatus = z.infer<typeof ResultStatus>;

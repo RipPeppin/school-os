@@ -61,3 +61,14 @@ export function useSetFinalGrade({ onError }: { onError: () => void }) {
     }),
   );
 }
+
+/** Saves a class's late and missing rules and drop-lowest counts, then refreshes every grade. */
+export function useSetGradingRules() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.gradebook.setGradingRules.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+    }),
+  );
+}

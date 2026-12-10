@@ -55,7 +55,15 @@ export * from "./assignments.ts";
 export * from "./units.ts";
 export * from "./quizzes.ts";
 export * from "./rubrics.ts";
-export { counts, letterFor, periodOn, weightedPercent } from "./grading.ts";
+export {
+  countedScore,
+  counts,
+  daysLate,
+  letterFor,
+  noRules,
+  periodOn,
+  weightedPercent,
+} from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export { schoolLanguage } from "./languages.ts";
 export * from "./announcements.ts";
