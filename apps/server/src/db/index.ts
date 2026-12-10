@@ -44,6 +44,16 @@ export async function schoolForHost(hostname: string): Promise<SchoolConnection 
   return connection;
 }
 
+/** A school by ID with its host name, for background jobs that have no request. */
+export async function schoolById(schoolId: string) {
+  const [row] = await controlDb
+    .select()
+    .from(controlSchema.school)
+    .where(eq(controlSchema.school.id, schoolId));
+  if (!row) throw new Error(`No school ${schoolId}.`);
+  return { schoolId, db: schoolDb(row.databaseUrl), hostname: row.hostname };
+}
+
 /** Close every pool, so scripts and tests can exit. */
 export async function closeAll() {
   await Promise.all([controlDb, ...pools.values()].map((db) => db.$client.end()));

@@ -9,6 +9,7 @@ import { setSessionCookie } from "better-auth/cookies";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { eq, sql } from "drizzle-orm";
 import * as z from "zod";
+import { smtpEmail } from "./notifications.ts";
 import { controlDb, controlSchema, schoolSchema as t, type SchoolConnection } from "./db/index.ts";
 
 const production = process.env.NODE_ENV === "production";
@@ -21,8 +22,23 @@ if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
 /** Development: email links go here (and to the console) instead of being sent. */
 export const devOutbox: { email: string; url: string }[] = [];
 
+// Email goes over SMTP when SMTP_URL is set (issue 124); without it, production refuses.
+const mailer = process.env.SMTP_URL
+  ? smtpEmail(process.env.SMTP_URL, process.env.MAIL_FROM ?? "no-reply@localhost")
+  : undefined;
+
+/** Links being made for a notice email, which carries the link itself instead of a second email. */
+const captured = new Map<string, (url: string) => void>();
+
 async function sendMagicLink({ email, url }: { email: string; url: string }) {
-  // shortcut: no mail sender yet; production refuses until notifications land (issue 118).
+  const capture = captured.get(email);
+  if (capture) return capture(url);
+  if (mailer)
+    return mailer({
+      to: email,
+      subject: "Your sign-in link",
+      text: `Open this link to sign in. It works once, for a few minutes.\n\n${url}\n`,
+    });
   if (production)
     throw new APIError("NOT_IMPLEMENTED", { message: "Email sign-in is not set up." });
   devOutbox.push({ email, url });
@@ -136,4 +152,30 @@ export async function signedInPerson(school: SchoolConnection, headers: Headers)
   if (row?.revokedAt && new Date(session.session.createdAt) <= new Date(row.revokedAt))
     return undefined;
   return session.user.personId;
+}
+
+/** A one-time sign-in link on `origin` (the school's address) for a notice email to carry. */
+export async function signInLinkFor(
+  school: SchoolConnection,
+  email: string,
+  origin: string,
+  callbackURL = "/",
+) {
+  let url = "";
+  // shortcut: two links made for one address at the same moment would cross; fine for one worker.
+  captured.set(email, (u) => (url = u));
+  try {
+    // Through the handler, so the link is built from this origin as for a request from the app.
+    const res = await authFor(school).handler(
+      new Request(`${origin}/auth/sign-in/magic-link`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, callbackURL }),
+      }),
+    );
+    if (!res.ok) throw new Error(`Sign-in link failed: ${res.status} ${await res.text()}`);
+  } finally {
+    captured.delete(email);
+  }
+  return url;
 }

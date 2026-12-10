@@ -170,6 +170,47 @@ export const auditEntry = pgTable(
   (t) => [index().on(t.actorId, t.at), index().on(t.subjectId, t.at)],
 );
 
+/** One notice to one person: their in-app inbox (issue 124). */
+export const notice = pgTable(
+  "notice",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    recipientId: personId(),
+    title: text().notNull(),
+    body: text().notNull(),
+    emergency: boolean().notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow(),
+    readAt: timestamp("read_at", { withTimezone: true, mode: "string" }),
+  },
+  (t) => [index().on(t.recipientId, t.createdAt)],
+);
+
+/** Each attempt to send a notice by email, push or SMS, and what the provider said. */
+export const noticeDelivery = pgTable(
+  "notice_delivery",
+  {
+    id: text().primaryKey(),
+    noticeId: text("notice_id")
+      .notNull()
+      .references(() => notice.id),
+    channel: text({ enum: ["email", "push", "sms"] }).notNull(),
+    status: text().notNull(),
+    detail: text(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.noticeId)],
+);
+
+/** One Web Push subscription per device. */
+export const pushSubscription = pgTable("push_subscription", {
+  endpoint: text().primaryKey(),
+  personId: personId(),
+  keys: jsonb().$type<{ p256dh: string; auth: string }>().notNull(),
+});
+
 // Better Auth's tables (issue 109). A sign-in account belongs to exactly one person of this school.
 const createdUpdated = {
   createdAt: timestamp("created_at").notNull().defaultNow(),
