@@ -34,6 +34,14 @@ import {
   WebhookEndpoint,
   WebhookEventType,
 } from "./schemas.ts";
+import {
+  Assignment,
+  AssignmentDraft,
+  GradeInput,
+  QueueEntry,
+  Submission,
+  SubmissionDraft,
+} from "./assignments.ts";
 
 // Every record carries schoolId, so exports, audits and multi-school accounts never lose track of the school.
 const id = z.string().min(1);
@@ -381,6 +389,83 @@ export const contract = {
       .output(
         z.array(z.object({ lineItem: LineItem, section: Section, waiting: z.number().int() })),
       ),
+    list: oc
+      .route({
+        method: "GET",
+        path: "/sections/{sectionId}/assignments",
+        summary: "A class's assignments, newest due first, with how many students turned each in",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(BySection)
+      .output(
+        z.object({
+          categories: z.array(Category),
+          students: z.number().int(),
+          assignments: z.array(z.object({ assignment: Assignment, turnedIn: z.number().int() })),
+        }),
+      ),
+    get: oc
+      .route({
+        method: "GET",
+        path: "/assignments/{assignmentId}",
+        summary:
+          "One assignment, with a student's submission and result (the signed-in student by default)",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ assignmentId: id, studentId: id.optional() }))
+      .output(
+        z.object({
+          assignment: Assignment,
+          section: Section,
+          submission: Submission.nullable(),
+          result: Result.nullable(),
+        }),
+      ),
+    save: oc
+      .route({
+        method: "POST",
+        path: "/assignments",
+        summary: "Create or edit an assignment and its gradebook line item; the class's teachers",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(AssignmentDraft)
+      .output(Assignment),
+    submit: oc
+      .route({
+        method: "PUT",
+        path: "/assignments/{assignmentId}/submission",
+        summary: "Hand in work: the signed-in student, for work handed in online",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(SubmissionDraft)
+      .output(z.object({ submission: Submission, result: Result })),
+    queue: oc
+      .route({
+        method: "GET",
+        path: "/assignments/{assignmentId}/queue",
+        summary: "Every student's submission and result, for grading on one screen",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ assignmentId: id }))
+      .output(z.object({ assignment: Assignment, section: Section, entries: z.array(QueueEntry) })),
+    grade: oc
+      .route({
+        method: "PUT",
+        path: "/assignments/{assignmentId}/results/{studentId}",
+        summary: "Score, comment and status for one student; writes the gradebook result",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(GradeInput)
+      .output(Result),
+    setPosted: oc
+      .route({
+        method: "PUT",
+        path: "/assignments/{assignmentId}/posted",
+        summary: "Post scores and comments to students and parents, or hold them",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(z.object({ assignmentId: id, posted: z.boolean() }))
+      .output(Assignment),
   },
   attendance: {
     forStudent: oc
@@ -870,6 +955,7 @@ export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./projects.ts";
+export * from "./assignments.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";

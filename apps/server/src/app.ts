@@ -4,12 +4,13 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
+import { assignments, canReadFile } from "./assignments.ts";
 import { core, type Context } from "./core.ts";
 import { schoolForHost } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
-export const router = { core };
+export const router = { core, assignments };
 
 export const app = new Hono();
 
@@ -22,15 +23,16 @@ app.on(["GET", "POST"], "/auth/*", async (c) => {
 });
 
 // Files (issue 123): signed-in people of the school upload and download through one storage adapter.
-// shortcut: any signed-in person of the school can fetch a file by its unguessable key; check per-record access when a module links files to records.
+// A file downloads only through a record that links it (assignments.ts: canReadFile).
 let files: FileStorage | undefined;
 const storage = () => (files ??= createStorage());
 
 async function signedIn(req: Request) {
   const school = await schoolForHost(new URL(req.url).hostname);
   if (!school) return { error: 404 as const };
-  if (!(await signedInPerson(school, req.headers))) return { error: 401 as const };
-  return { school };
+  const personId = await signedInPerson(school, req.headers);
+  if (!personId) return { error: 401 as const };
+  return { school, personId };
 }
 
 app.post("/files", async (c) => {
@@ -54,9 +56,12 @@ app.post("/files", async (c) => {
 });
 
 app.get("/files/:key", async (c) => {
-  const { school, error } = await signedIn(c.req.raw);
+  const { school, personId, error } = await signedIn(c.req.raw);
   if (!school)
     return c.json({ message: error === 404 ? "No school on this host." : "Sign in first." }, error);
+  // Unlinked or not yours: the same answer as a missing file, so keys can't be probed.
+  if (!(await canReadFile(school.db, personId, c.req.param("key"))))
+    return c.json({ message: "No such file." }, 404);
   const file = await storage()
     .get(school.schoolId, c.req.param("key"))
     .catch(() => undefined); // An invalid key is just a missing file.

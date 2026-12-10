@@ -7,7 +7,13 @@ import {
   canChangeAnnouncement,
   canMarkUrgent,
   contract,
+  heldResult,
   smsSegments,
+  type Assignment,
+  type LineItem,
+  type Result,
+  type Submission,
+  type WorkAttachment,
   wordCount,
   WebhookEvent,
   type WebhookEndpoint,
@@ -266,6 +272,42 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     const itemIds = new Set(lineItems.map((li) => li.id));
     const results = db.results.filter((r) => itemIds.has(r.lineItemId));
     return { categories, lineItems, results };
+  };
+  // Assignment details beyond the line item (issue 128). Seeded work is handed in online and posted.
+  const assignmentMeta = new Map<
+    string,
+    { attachments: WorkAttachment[]; submission: Assignment["submission"]; posted: boolean }
+  >();
+  const submissions: Submission[] = [];
+  const assignmentOf = (lineItem: LineItem): Assignment => ({
+    lineItem,
+    ...(assignmentMeta.get(lineItem.id) ?? { attachments: [], submission: "online", posted: true }),
+  });
+  const lineItemFor = (id: string) => {
+    const item = db.lineItems.find((li) => li.id === id);
+    if (!item) throw new ORPCError("NOT_FOUND");
+    return item;
+  };
+  const submissionOf = (lineItemId: string, studentId: string) =>
+    submissions.find((x) => x.lineItemId === lineItemId && x.studentId === studentId) ?? null;
+  const resultOf = (lineItemId: string, studentId: string) =>
+    db.results.find((r) => r.lineItemId === lineItemId && r.studentId === studentId) ?? null;
+  const resultFor = (lineItemId: string, studentId: string) => {
+    let result = resultOf(lineItemId, studentId);
+    if (!result) {
+      result = {
+        id: `${lineItemId}-${studentId}`,
+        schoolId: db.school.id,
+        lineItemId,
+        studentId,
+        status: "notSubmitted",
+        score: null,
+        submittedAt: null,
+        gradedAt: null,
+      } satisfies Result;
+      db.results.push(result);
+    }
+    return result;
   };
   /** Students and sections an announcement or event can reach for this viewer. */
   const reach = (context: FakeContext, studentId?: string) => {
@@ -683,6 +725,134 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           )
           .filter((x) => x.waiting > 0)
           .sort((a, b) => a.lineItem.dueAt.localeCompare(b.lineItem.dueAt));
+      }),
+      list: os.assignments.list.handler(({ context, input }) => {
+        const section = sectionFor(context, input.sectionId);
+        const { categories, lineItems, results } = bookOf(section);
+        const done = new Set(["submitted", "graded", "late"]);
+        return {
+          categories,
+          students: onRegister(section).length,
+          assignments: lineItems.toReversed().map((li) => ({
+            assignment: assignmentOf(li),
+            turnedIn: results.filter((r) => r.lineItemId === li.id && done.has(r.status)).length,
+          })),
+        };
+      }),
+      get: os.assignments.get.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const lineItem = lineItemFor(input.assignmentId);
+        const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
+        const assignment = assignmentOf(lineItem);
+        const studentId = input.studentId ?? (hasRole(viewing, "student") ? viewing.id : undefined);
+        if (!studentId) {
+          sectionFor(context, section.id);
+          return { assignment, section, submission: null, result: null };
+        }
+        assertCanSeeStudent(context, studentId, "grades");
+        if (!section.studentIds.includes(studentId)) throw new ORPCError("NOT_FOUND");
+        const result = resultOf(lineItem.id, studentId);
+        return {
+          assignment,
+          section,
+          submission: submissionOf(lineItem.id, studentId),
+          // Staff see held scores; students and parents only once posted.
+          result: result && !isStaff(viewing) && !assignment.posted ? heldResult(result) : result,
+        };
+      }),
+      save: os.assignments.save.handler(({ context, input }) => {
+        const section = sectionFor(context, input.sectionId, "grade");
+        if (!db.categories.some((c) => c.id === input.categoryId && c.sectionId === section.id))
+          throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
+        const { id, attachments, submission, ...fields } = input;
+        const due = input.dueAt.slice(0, 10);
+        const periods = db.school.gradingPeriods;
+        const gradingPeriodId = (
+          periods.find((p) => p.startsOn <= due && due <= p.endsOn) ?? periods.at(-1)!
+        ).id;
+        let lineItem: LineItem;
+        if (id) {
+          lineItem = lineItemFor(id);
+          if (lineItem.sectionId !== section.id) throw new ORPCError("NOT_FOUND");
+          Object.assign(lineItem, fields, { gradingPeriodId });
+        } else {
+          lineItem = {
+            id: `assignment-${crypto.randomUUID()}`,
+            schoolId: db.school.id,
+            ...fields,
+            gradingPeriodId,
+            assignedAt: stamp(),
+            source: "assignments",
+          };
+          db.lineItems.push(lineItem);
+        }
+        // New work starts held; editing keeps what the teacher chose.
+        const posted = id ? assignmentOf(lineItem).posted : false;
+        assignmentMeta.set(lineItem.id, { attachments, submission, posted });
+        return assignmentOf(lineItem);
+      }),
+      submit: os.assignments.submit.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const lineItem = lineItemFor(input.assignmentId);
+        const section = db.sections.find((s) => s.id === lineItem.sectionId)!;
+        if (!hasRole(viewing, "student") || !section.studentIds.includes(viewing.id))
+          throw new ORPCError("FORBIDDEN");
+        const assignment = assignmentOf(lineItem);
+        if (assignment.submission !== "online")
+          throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
+        const submittedAt = stamp();
+        const submission = {
+          lineItemId: lineItem.id,
+          studentId: viewing.id,
+          text: input.text,
+          attachments: input.attachments,
+          submittedAt,
+        };
+        const i = submissions.findIndex(
+          (x) => x.lineItemId === lineItem.id && x.studentId === viewing.id,
+        );
+        if (i >= 0) submissions.splice(i, 1);
+        submissions.push(submission);
+        const result = resultFor(lineItem.id, viewing.id);
+        if (result.status !== "graded" && result.status !== "excused")
+          result.status = submittedAt > lineItem.dueAt ? "late" : "submitted";
+        result.submittedAt = submittedAt;
+        return { submission, result: assignment.posted ? result : heldResult(result) };
+      }),
+      queue: os.assignments.queue.handler(({ context, input }) => {
+        const lineItem = lineItemFor(input.assignmentId);
+        const section = sectionFor(context, lineItem.sectionId);
+        const entries = onRegister(section)
+          .map(personById)
+          .sort((a, b) => a.familyName.localeCompare(b.familyName))
+          .map((student) => ({
+            student,
+            submission: submissionOf(lineItem.id, student.id),
+            result: resultOf(lineItem.id, student.id),
+          }));
+        return { assignment: assignmentOf(lineItem), section, entries };
+      }),
+      grade: os.assignments.grade.handler(({ context, input }) => {
+        const lineItem = lineItemFor(input.assignmentId);
+        const section = sectionFor(context, lineItem.sectionId, "grade");
+        if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+        assertNotOwnChild(context, input.studentId);
+        const result = resultFor(lineItem.id, input.studentId);
+        result.score = input.score;
+        result.status = input.status ?? (input.score === null ? result.status : "graded");
+        if (input.score !== null || input.status) result.gradedAt = stamp();
+        if (input.comment !== undefined) {
+          if (input.comment) result.comment = input.comment;
+          else delete result.comment;
+        }
+        return result;
+      }),
+      setPosted: os.assignments.setPosted.handler(({ context, input }) => {
+        const lineItem = lineItemFor(input.assignmentId);
+        sectionFor(context, lineItem.sectionId, "grade");
+        const { lineItem: _li, ...meta } = assignmentOf(lineItem);
+        assignmentMeta.set(lineItem.id, { ...meta, posted: input.posted });
+        return assignmentOf(lineItem);
       }),
     },
     attendance: {

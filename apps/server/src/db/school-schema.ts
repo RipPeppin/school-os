@@ -1,7 +1,16 @@
 // One school's database (ADR 0004). Each table holds one contract record, and every record carries
 // its school ID, so an export or audit never loses track of the school.
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
-import { AdminPermission, Language, Role, type School } from "@school-os/contract";
+import {
+  AdminPermission,
+  Language,
+  Role,
+  type LineItem,
+  type ResultStatus,
+  type School,
+  type SubmissionMode,
+  type WorkAttachment,
+} from "@school-os/contract";
 import {
   boolean,
   date,
@@ -272,3 +281,81 @@ export const devViewer = pgTable("dev_viewer", {
   personId: personId().primaryKey(),
   position: integer().notNull(),
 });
+
+// The gradebook (issue 128). Times are the contract's ISO strings in school time, kept as written.
+export const category = pgTable("category", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  sectionId: text("section_id")
+    .notNull()
+    .references(() => section.id),
+  name: text().notNull(),
+  weight: doublePrecision().notNull(),
+});
+
+/** A piece of graded work. Assignments add their attachments, how work is handed in, and posting. */
+export const lineItem = pgTable(
+  "line_item",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .notNull()
+      .references(() => section.id),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => category.id),
+    gradingPeriodId: text("grading_period_id")
+      .notNull()
+      .references(() => gradingPeriod.id),
+    title: text().notNull(),
+    kind: text().$type<LineItem["kind"]>().notNull(),
+    description: text(),
+    assignedAt: text("assigned_at").notNull(),
+    dueAt: text("due_at").notNull(),
+    pointsPossible: doublePrecision("points_possible").notNull(),
+    source: text().$type<LineItem["source"]>().notNull(),
+    attachments: jsonb().$type<WorkAttachment[]>().notNull().default([]),
+    submission: text().$type<SubmissionMode>().notNull().default("online"),
+    posted: boolean().notNull().default(true),
+  },
+  (t) => [index().on(t.sectionId, t.dueAt)],
+);
+
+export const result = pgTable(
+  "result",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    lineItemId: text("line_item_id")
+      .notNull()
+      .references(() => lineItem.id),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => person.id),
+    status: text().$type<ResultStatus>().notNull(),
+    score: doublePrecision(),
+    submittedAt: text("submitted_at"),
+    gradedAt: text("graded_at"),
+    comment: text(),
+  },
+  (t) => [unique().on(t.lineItemId, t.studentId), index().on(t.studentId)],
+);
+
+/** A student's handed-in work: the latest hand-in replaces the one before. */
+export const submission = pgTable(
+  "submission",
+  {
+    schoolId: schoolId(),
+    lineItemId: text("line_item_id")
+      .notNull()
+      .references(() => lineItem.id),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => person.id),
+    text: text().notNull(),
+    attachments: jsonb().$type<WorkAttachment[]>().notNull(),
+    submittedAt: text("submitted_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
+);

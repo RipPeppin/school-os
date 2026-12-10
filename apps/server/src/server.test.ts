@@ -6,6 +6,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 const enabled = Boolean(process.env.CONTROL_DATABASE_URL);
 
@@ -199,5 +200,130 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
     await expect(server(DEMO.homeroomTeacher).core.roster(grant)).rejects.toThrow("Forbidden");
     await office.core.grantCover(grant);
     expect(await server(DEMO.homeroomTeacher).core.roster(grant)).not.toHaveLength(0);
+  });
+
+  describe("assignments (issue 128)", () => {
+    const code = (p: Promise<unknown>) =>
+      p.then(
+        () => "ok",
+        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+      );
+    const student = DEMO.student612;
+    const upload = async (who: string, name: string) => {
+      const cookie = cookies.get(who) ?? (await signIn(who)).cookie;
+      cookies.set(who, cookie);
+      const form = new FormData();
+      form.set("file", new File(["hello"], name, { type: "text/plain" }));
+      const res = await app.fetch(
+        new Request("http://localhost/files", { method: "POST", body: form, headers: { cookie } }),
+      );
+      return z.object({ key: z.string() }).parse(await res.json()).key;
+    };
+    const download = async (who: string, key: string) => {
+      const cookie = cookies.get(who) ?? (await signIn(who)).cookie;
+      cookies.set(who, cookie);
+      return (
+        await app.fetch(new Request(`http://localhost/files/${key}`, { headers: { cookie } }))
+      ).status;
+    };
+
+    it("lists a class's seeded work as the fake school does", async () => {
+      const [section] = await server(DEMO.teacher).core.sections({});
+      expect(await server(DEMO.teacher).assignments.list({ sectionId: section!.id })).toEqual(
+        await fake(DEMO.teacher).assignments.list({ sectionId: section!.id }),
+      );
+    });
+
+    it("creates, hands in, grades on one screen, holds and posts, with file access per record", async () => {
+      const teacher = server(DEMO.teacher);
+      const section = (await teacher.core.sections({})).find((s) =>
+        s.studentIds.includes(student),
+      )!;
+      const { categories } = await teacher.assignments.list({ sectionId: section.id });
+      const sheet = await upload(DEMO.teacher, "sheet.txt");
+      const created = await teacher.assignments.save({
+        sectionId: section.id,
+        categoryId: categories[0]!.id,
+        title: "Fractions practice",
+        kind: "homework",
+        description: "Do page 12.",
+        dueAt: "2099-01-10T23:59:00",
+        pointsPossible: 20,
+        submission: "online",
+        attachments: [{ kind: "file", key: sheet, name: "sheet.txt", type: "text/plain" }],
+      });
+      const assignmentId = created.lineItem.id;
+      expect(created).toMatchObject({ posted: false, lineItem: { source: "assignments" } });
+      expect(
+        (await teacher.assignments.list({ sectionId: section.id })).assignments.map(
+          (a) => a.assignment.lineItem.id,
+        ),
+      ).toContain(assignmentId);
+
+      const work = await upload(student, "answers.txt");
+      const handIn = await server(student).assignments.submit({
+        assignmentId,
+        text: "My answers",
+        attachments: [{ kind: "file", key: work, name: "answers.txt", type: "text/plain" }],
+      });
+      expect(handIn.result.status).toBe("submitted");
+      expect(await download(student, sheet)).toBe(200);
+      expect(await download(DEMO.teacher, work)).toBe(200);
+      expect(await download(DEMO.billing, work)).toBe(404);
+      const classmate = section.studentIds.find((id) => id !== student)!;
+      expect(await download(classmate, work)).toBe(404);
+
+      const queue = await teacher.assignments.queue({ assignmentId });
+      expect(queue.entries.find((e) => e.student.id === student)?.submission?.text).toBe(
+        "My answers",
+      );
+      await teacher.assignments.grade({
+        assignmentId,
+        studentId: student,
+        score: 18,
+        comment: "Good work",
+      });
+      expect((await server(student).assignments.get({ assignmentId })).result).toMatchObject({
+        score: null,
+        status: "submitted",
+      });
+      await teacher.assignments.setPosted({ assignmentId, posted: true });
+      expect((await server(student).assignments.get({ assignmentId })).result).toMatchObject({
+        score: 18,
+        status: "graded",
+        comment: "Good work",
+      });
+
+      await teacher.assignments.save({
+        id: assignmentId,
+        sectionId: section.id,
+        categoryId: categories[0]!.id,
+        title: "Fractions, part 2",
+        kind: "homework",
+        description: "",
+        dueAt: "2099-01-10T23:59:00",
+        pointsPossible: 25,
+        submission: "paper",
+        attachments: [],
+      });
+      const after = await server(student).assignments.get({ assignmentId });
+      expect(after.assignment).toMatchObject({
+        posted: true,
+        submission: "paper",
+        lineItem: { title: "Fractions, part 2", pointsPossible: 25 },
+      });
+      expect(
+        await code(server(student).assignments.submit({ assignmentId, text: "", attachments: [] })),
+      ).toBe("BAD_REQUEST");
+      expect(
+        await code(
+          server(DEMO.office).assignments.grade({ assignmentId, studentId: student, score: 1 }),
+        ),
+      ).toBe("FORBIDDEN");
+      expect(await code(server(student).assignments.queue({ assignmentId }))).toBe("FORBIDDEN");
+      expect(
+        await code(server(DEMO.billing).assignments.get({ assignmentId, studentId: student })),
+      ).toBe("FORBIDDEN");
+    });
   });
 });

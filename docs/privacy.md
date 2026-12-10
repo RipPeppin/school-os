@@ -47,6 +47,7 @@ Also:
 | Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `contract.test.ts` (calendar feeds) |
 | Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
 | A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `classes.test.ts` (classes and grades permissions) |
+| Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `assignments.test.ts`, `apps/server/src/server.test.ts` (assignments) |
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
 

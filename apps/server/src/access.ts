@@ -127,6 +127,32 @@ export const can = {
         (await coveredSectionIds(db, viewing.id, today)).includes(sectionId) ||
         isAdmin(viewing, "office"),
     ),
+  /** A student's grades and work: as seeStudent, but a guardian only with seesGrades. */
+  seeStudentWork: async (db: SchoolDb, viewing: PersonRow, studentId: string) => {
+    allow(await canSeeStudent(db, viewing, studentId));
+    if (hasRole(viewing, "student") || !(await isOwnChild(db, viewing, studentId))) return;
+    const [g] = await db
+      .select({ seesGrades: t.guardianship.seesGrades })
+      .from(t.guardianship)
+      .where(
+        and(eq(t.guardianship.guardianId, viewing.id), eq(t.guardianship.studentId, studentId)),
+      );
+    allow(Boolean(g?.seesGrades));
+  },
+  /** A class's work and results: its teachers, Principal and Office. Cover teachers don't (issue 121). */
+  readWork: async (db: SchoolDb, viewing: PersonRow, sectionId: string) =>
+    allow(
+      isAdmin(viewing, "office") ||
+        (await sectionIdsOf(db, viewing.id, "teacher", await schoolToday(db))).includes(sectionId),
+    ),
+  /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
+  gradeWork: async (db: SchoolDb, viewing: PersonRow, sectionId: string, studentId?: string) => {
+    allow(
+      isAdmin(viewing) ||
+        (await sectionIdsOf(db, viewing.id, "teacher", await schoolToday(db))).includes(sectionId),
+    );
+    if (studentId) allow(!(await isOwnChild(db, viewing, studentId)));
+  },
   /** Every class in the school: Principal and Office. Billing sees no class lists. */
   seeAllSections: (viewing: PersonRow) => isAdmin(viewing, "office"),
   /** Granting substitute cover: Principal and Office. */

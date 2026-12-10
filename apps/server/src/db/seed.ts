@@ -29,7 +29,7 @@ export async function seed({
   const { gradingPeriods, ...school } = data.school;
   await schoolDb(databaseUrl).transaction(async (tx) => {
     await tx.execute(
-      sql`truncate dev_viewer, cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
+      sql`truncate submission, result, line_item, category, dev_viewer, cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
     );
     await tx.insert(t.school).values(school);
     await tx
@@ -77,6 +77,12 @@ export async function seed({
       ]),
     );
     if (data.coverGrants.length > 0) await tx.insert(t.coverGrant).values(data.coverGrants);
+    await tx.insert(t.category).values(data.categories);
+    // In batches: PostgreSQL takes at most 65,535 parameters per statement.
+    for (let i = 0; i < data.lineItems.length; i += 2000)
+      await tx.insert(t.lineItem).values(data.lineItems.slice(i, i + 2000));
+    for (let i = 0; i < data.results.length; i += 4000)
+      await tx.insert(t.result).values(data.results.slice(i, i + 4000));
     await tx
       .insert(t.devViewer)
       .values(Object.values(DEMO).map((personId, position) => ({ personId, position })));
