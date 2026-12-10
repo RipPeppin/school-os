@@ -1,0 +1,45 @@
+// Text people are still writing stays on the device, so a refresh or a dropped connection never
+// loses it (ADR 0003). Signing out wipes it.
+import { useState } from "react";
+
+const PREFIX = "school-os:draft:";
+type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+export const readDraft = (storage: DraftStorage, key: string) =>
+  storage.getItem(PREFIX + key) ?? "";
+
+export function saveDraft(storage: DraftStorage, key: string, text: string) {
+  if (text) storage.setItem(PREFIX + key, text);
+  else storage.removeItem(PREFIX + key);
+}
+
+export function clearDrafts(storage: DraftStorage) {
+  const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
+  for (const key of keys) if (key?.startsWith(PREFIX)) storage.removeItem(key);
+}
+
+// localStorage can throw (private windows, blocked site data); a draft then lives only in memory.
+const browser = (): DraftStorage | undefined => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A text field's value, saved on the device as the person types. Call `set("")` once it is sent.
+ * `key` names the field, such as `message:<threadId>`.
+ */
+export function useDraft(key: string) {
+  const [text, setText] = useState(() => {
+    const storage = browser();
+    return storage ? readDraft(storage, key) : "";
+  });
+  const set = (next: string) => {
+    setText(next);
+    const storage = browser();
+    if (storage) saveDraft(storage, key, next);
+  };
+  return [text, set] as const;
+}
