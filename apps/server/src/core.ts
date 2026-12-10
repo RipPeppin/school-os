@@ -1,16 +1,17 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
-import { hasRole, type PersonId, type SectionId } from "@school-os/contract";
+import { type PersonId, type SectionId } from "@school-os/contract";
 import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   type Context,
   can,
-  childrenOf,
+  isAdminStaff,
   coveredSectionIds,
   inForceOn,
   sectionIdsOf,
+  studentsOf,
   viewer,
 } from "./access.ts";
 import { schoolToday, todayIn } from "./clock.ts";
@@ -69,11 +70,7 @@ export const core = {
       })
       .from(t.gradingPeriod)
       .orderBy(asc(t.gradingPeriod.startsOn));
-    const students = hasRole(person, "parent")
-      ? await childrenOf(db, person.id)
-      : hasRole(person, "student")
-        ? [person]
-        : [];
+    const students = await studentsOf(db, person);
     return {
       person: toPerson(person),
       school: { ...school, ...(billingTool && { billingTool }), gradingPeriods },
@@ -113,9 +110,7 @@ export const core = {
     // Billing sees no class lists (docs/privacy.md).
     if (can.seeAllSections(viewing)) return sectionsWhere(db);
     const today = await schoolToday(db);
-    const covered = hasRole(viewing, "teacher")
-      ? await coveredSectionIds(db, viewing.id, today)
-      : [];
+    const covered = can.cover(viewing) ? await coveredSectionIds(db, viewing.id, today) : [];
     return sectionsWhere(db, [
       ...(await sectionIdsOf(db, viewing.id, undefined, today)),
       ...covered,
@@ -175,7 +170,7 @@ export const core = {
       .where(eq(t.section.id, input.sectionId));
     if (!section) throw new ORPCError("NOT_FOUND");
     const [teacher] = await db.select().from(t.person).where(eq(t.person.id, input.teacherId));
-    if (!teacher || !hasRole(teacher, "teacher"))
+    if (!teacher || !can.cover(teacher))
       throw new ORPCError("BAD_REQUEST", { message: "Cover goes to a teacher." });
     const grant = { id: crypto.randomUUID(), schoolId, ...input, grantedBy: actor.id };
     await db.transaction(async (tx) => {
@@ -199,7 +194,7 @@ export const core = {
     const actor = await viewer(context);
     can.readPermissions(actor);
     const admins = (await db.select().from(t.person).orderBy(asc(t.person.familyName))).filter(
-      (p) => hasRole(p, "admin"),
+      isAdminStaff,
     );
     const log = (await audit.read(db, actor)).filter(
       (e) => e.action === "permissions.changed" || e.action === "cover.granted",
@@ -214,7 +209,7 @@ export const core = {
       .select()
       .from(t.person)
       .orderBy(asc(t.person.familyName), asc(t.person.givenName));
-    return rows.filter((p) => hasRole(p, "teacher")).map(toPerson);
+    return rows.filter(can.cover).map(toPerson);
   }),
 
   inbox: os.core.inbox.handler(async ({ context }) => {
