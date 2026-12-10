@@ -114,7 +114,7 @@ export const attendance = {
     const viewing = await viewer(context);
     const section = await sectionOr404(db, input.sectionId);
     const today = await schoolToday(db);
-    if (input.date && input.date !== today)
+    if (input.date !== today)
       throw new ORPCError("BAD_REQUEST", {
         message: `This register is for ${input.date}. Ask the office to correct that day.`,
       });
@@ -131,6 +131,13 @@ export const attendance = {
 
     const ids = input.entries.map((e) => e.studentId);
     const toAlert = await db.transaction(async (tx) => {
+      // Saves of one register take turns (a double click), so the second sees the first's marks and
+      // doesn't alert families again.
+      await tx
+        .select({ id: t.section.id })
+        .from(t.section)
+        .where(eq(t.section.id, section.id))
+        .for("update");
       const before = await tx
         .select()
         .from(m)
@@ -144,21 +151,21 @@ export const attendance = {
           .insert(m)
           .values({ ...mark, id: markId(e.studentId, section.id, today), sectionId: section.id })
           .onConflictDoUpdate({ target: m.id, set: { status: e.status } });
-        // The first class to mark a student sets the daily register; the office's word stands.
-        const daily = before.find((r) => r.sectionId === null && r.studentId === e.studentId);
-        if (!daily)
-          await tx
-            .insert(m)
-            .values({
-              ...mark,
-              id: markId(e.studentId, null, today),
-              sectionId: null,
-              fromSectionId: section.id,
-            })
-            // Two saves at once both find no daily row; the first one sets it.
-            .onConflictDoNothing();
-        else if (daily.fromSectionId === section.id)
-          await tx.update(m).set({ status: e.status }).where(eq(m.id, daily.id));
+        // The first class to mark a student sets the daily register and keeps it in step; another
+        // class's mark and the office's word (no fromSectionId) stand.
+        await tx
+          .insert(m)
+          .values({
+            ...mark,
+            id: markId(e.studentId, null, today),
+            sectionId: null,
+            fromSectionId: section.id,
+          })
+          .onConflictDoUpdate({
+            target: m.id,
+            set: { status: e.status },
+            setWhere: eq(m.fromSectionId, section.id),
+          });
       }
       return alerts;
     });

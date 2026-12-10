@@ -523,7 +523,7 @@ export const contract = {
            * The school day the screen showed. A register queued offline and sent on a later day is
            * refused instead of landing on the wrong day; the office corrects past days.
            */
-          date: z.iso.date().optional(),
+          date: z.iso.date(),
         }),
       )
       .output(z.object({ saved: z.number().int() })),

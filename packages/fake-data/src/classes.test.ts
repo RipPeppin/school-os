@@ -118,7 +118,9 @@ describe("classes and grades content", () => {
       studentId: e.student.id,
       status: "present" as const,
     }));
-    expect(await teacher.attendance.take({ sectionId: section.id, entries })).toEqual({
+    expect(
+      await teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
+    ).toEqual({
       saved: entries.length,
     });
     const after = await teacher.attendance.sectionToday({ sectionId: section.id });
@@ -128,10 +130,11 @@ describe("classes and grades content", () => {
       teacher.attendance.take({
         sectionId: section.id,
         entries: [{ studentId: DEMO.parent, status: "present" }],
+        date: before.date,
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
-      as(DEMO.parent).attendance.take({ sectionId: section.id, entries }),
+      as(DEMO.parent).attendance.take({ sectionId: section.id, entries, date: before.date }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     // A register queued offline yesterday and sent today is refused, not saved under today.
     await expect(

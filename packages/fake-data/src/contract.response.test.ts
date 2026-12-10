@@ -113,6 +113,7 @@ const cases: Cases = {
       as(DEMO.teacher).attendance.take({
         sectionId: mine.id,
         entries: [{ studentId: mine.studentIds[0]!, status: "present" }],
+        date: TODAY,
       }),
     absencesToday: (as) => as(DEMO.office).attendance.absencesToday(),
     correct: (as) =>

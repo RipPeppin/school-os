@@ -154,7 +154,8 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
     "attendance.forStudent": (c) => c.attendance.forStudent({ studentId: DEMO.student612 }),
     "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: "any" }),
-    "attendance.take": (c) => c.attendance.take({ sectionId: "any", entries: [] }),
+    "attendance.take": (c) =>
+      c.attendance.take({ sectionId: "any", entries: [], date: "2026-01-01" }),
     "attendance.absencesToday": (c) => c.attendance.absencesToday(),
     "attendance.correct": (c) =>
       c.attendance.correct({
