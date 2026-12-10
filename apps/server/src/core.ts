@@ -10,6 +10,7 @@ import {
   childrenOf,
   coveredSectionIds,
   inForceOn,
+  mustExist,
   schoolToday,
   sectionIdsOf,
   todayIn,
@@ -205,6 +206,44 @@ export const core = {
       (e) => e.action === "permissions.changed" || e.action === "cover.granted",
     );
     return { admins: admins.map(toPerson), log };
+  }),
+
+  setPermissions: os.core.setPermissions.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const actor = await viewer(context);
+    can.setPermissions(actor);
+    const after = [...new Set(input.permissions)].sort();
+    // One transaction, so two principals removing each other at once can't leave the school with none.
+    const row = await db.transaction(async (tx) => {
+      const people = await tx.select().from(t.person).for("update");
+      const person = people.find((p) => p.id === input.personId);
+      if (!person || !hasRole(person, "admin")) throw new ORPCError("NOT_FOUND");
+      const principals = people.filter(
+        (p) => hasRole(p, "admin") && p.permissions.includes("principal"),
+      );
+      if (
+        person.permissions.includes("principal") &&
+        !after.includes("principal") &&
+        principals.length === 1
+      )
+        throw new ORPCError("BAD_REQUEST", { message: "The school needs at least one principal." });
+      const [updated] = await tx
+        .update(t.person)
+        .set({ permissions: after })
+        .where(eq(t.person.id, person.id))
+        .returning();
+      await audit.record(tx, {
+        schoolId,
+        actorId: actor.id,
+        subjectId: person.id,
+        action: "permissions.changed",
+        before: person.permissions,
+        after,
+      });
+      return mustExist(updated);
+    });
+    // shortcut: the person isn't told by email yet (#26); add a notice when notifications cover it.
+    return toPerson(row);
   }),
 
   teachers: os.core.teachers.handler(async ({ context }) => {

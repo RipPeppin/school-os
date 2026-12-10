@@ -186,4 +186,6 @@ export const can = {
   importPeople: (actor: PersonRow) => allow(isAdmin(actor, "office")),
   /** Staff permissions and their audit log: Principal only. */
   readPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
+  /** Granting admin permission sets: Principal only (#26). */
+  setPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
 };

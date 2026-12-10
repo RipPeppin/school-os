@@ -123,6 +123,8 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
         endsOn: "2026-12-01",
       }),
     "core.permissions": (c) => c.core.permissions(),
+    "core.setPermissions": (c) =>
+      c.core.setPermissions({ personId: DEMO.office, permissions: ["office"] }),
     "core.teachers": (c) => c.core.teachers(),
     "core.inbox": (c) => c.core.inbox(),
     "core.savePushSubscription": (c) =>
@@ -270,6 +272,34 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     const { log } = await (await as(DEMO.principal)).core.permissions();
     expect(log.some((e) => e.action === "cover.granted" && e.actorId === DEMO.office)).toBe(true);
     expect(await code(office.core.permissions())).toBe("FORBIDDEN");
+  });
+
+  it("only a Principal changes permissions; it's logged and the last Principal stays", async () => {
+    const principal = await as(DEMO.principal);
+    const set = (c: ApiClient, permissions: ("principal" | "office" | "billing")[]) =>
+      c.core.setPermissions({ personId: DEMO.office, permissions });
+    expect(await code(set(await as(DEMO.office), ["office", "principal"]))).toBe("FORBIDDEN");
+    expect(await code(set(await as(DEMO.teacher), ["office"]))).toBe("FORBIDDEN");
+    const updated = await set(principal, ["office", "billing", "office"]);
+    expect(updated.permissions).toEqual(["billing", "office"]);
+    const { log } = await principal.core.permissions();
+    expect(
+      log.some(
+        (e) =>
+          e.action === "permissions.changed" &&
+          e.subjectId === DEMO.office &&
+          e.actorId === DEMO.principal,
+      ),
+    ).toBe(true);
+    await set(principal, ["office"]);
+    expect(
+      await code(
+        principal.core.setPermissions({ personId: DEMO.principal, permissions: ["office"] }),
+      ),
+    ).toBe("BAD_REQUEST");
+    expect(
+      await code(principal.core.setPermissions({ personId: DEMO.parent, permissions: ["office"] })),
+    ).toBe("NOT_FOUND");
   });
 
   it("a person reads only their own inbox and saves a push subscription", async () => {
