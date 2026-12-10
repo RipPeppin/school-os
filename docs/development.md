@@ -40,17 +40,20 @@ To move a procedure to the server: add its tables to `school-schema.ts`, load th
 
 `packages/fake-data` builds Cedar Hill Academy, a small K–12 school, from a fixed seed, so every run has the same people. The school's "today" is **Wednesday, December 9, 2026**, in quarter 2.
 
-| View as                  | Who                                                                          |
-| ------------------------ | ---------------------------------------------------------------------------- |
-| Nadia Haddad-Al-Rashidi  | Parent of three: Maryam (grade 2), Abdur-Rahman (grade 7), Layla (grade 10)  |
-| Maryam                   | Student, grade 2                                                             |
-| Abdur-Rahman             | Student, grade 7                                                             |
-| Layla                    | Student, grade 10                                                            |
-| Sara Mansour             | Math teacher (the default). Dashboard, classes, calendar, inbox and projects |
-| Leila Barakat            | 2nd grade homeroom teacher                                                   |
-| Khadija Abdullah-Rahman  | Principal                                                                    |
-| Dina Kamal               | Office                                                                       |
-| Samir Latif              | Billing: no messages                                                         |
+| View as                 | `?as=`             | Who                                                                          |
+| ----------------------- | ------------------ | ---------------------------------------------------------------------------- |
+| Nadia Haddad-Al-Rashidi | `guardian-demo-1`  | Parent of three: Maryam (grade 2), Abdur-Rahman (grade 7), Layla (grade 10)  |
+| Maryam                  | `student-demo-k5`  | Student, grade 2                                                             |
+| Abdur-Rahman            | `student-demo-7`   | Student, grade 7                                                             |
+| Layla                   | `student-demo-10`  | Student, grade 10                                                            |
+| Sara Mansour            | `staff-math`       | Math teacher (the default). Dashboard, classes, calendar, inbox and projects |
+| Leila Barakat           | `staff-homeroom-2` | 2nd grade homeroom teacher                                                   |
+| Daniel Toure            | `staff-homeroom-4` | 4th grade teacher with a child in 4th grade                                  |
+| Khadija Abdullah-Rahman | `staff-principal`  | Principal                                                                    |
+| Dina Kamal              | `staff-office`     | Office                                                                       |
+| Samir Latif             | `staff-billing`    | Billing: no messages                                                         |
+
+To open the app as someone without the menu, add `?as=<id>` to the address, for example `http://localhost:5173/?as=staff-principal`. It does what choosing them in View as does, and the choice stays after you remove it. It works only in development; a real school's build ignores it.
 
 Cedar Hill offers English and Arabic. Add `?languages=en` to the address and reload to try it as an English-only school: the language switch disappears and everyone sees English. Each school sets its `languages` and `defaultLanguage`; a person's saved language outside that list falls back to the default (`schoolLanguage` in the contract).
 

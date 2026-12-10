@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { ApiProvider } from "@school-os/contract/react";
 import { Toaster } from "@school-os/ui/components/toast";
-import { storedViewerId } from "./core/hooks.ts";
+import { storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { startOfflineQueue } from "./lib/device.ts";
 import i18n from "./lib/i18n.ts";
@@ -22,6 +22,10 @@ const live = useServer && import.meta.env.PROD;
 const fakeData = live ? undefined : await import("@school-os/fake-data");
 // Development only: ?languages=en opens the fake school as English-only (docs/development.md).
 const englishOnly = new URLSearchParams(location.search).get("languages") === "en";
+// Development only: ?as=<personId> picks the View as person, as the account menu does. A real school
+// (live) never loads fake data, so the parameter does nothing there.
+const viewAs = fakeData && viewerFromUrl(location.search);
+if (viewAs) storeViewerId(viewAs);
 const fake = fakeData?.createFakeClient({ getViewerId: storedViewerId, englishOnly });
 const server = useServer
   ? createServerClient({
