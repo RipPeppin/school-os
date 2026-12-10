@@ -200,6 +200,13 @@ const cases: Cases = {
     feed: (as) => as(DEMO.teacher).calendar.feed({ scope: "me" }),
     feedLink: (as) => as(DEMO.teacher).calendar.feedLink(),
     resetFeed: (as) => as(DEMO.teacher).calendar.resetFeed(),
+    feedSettings: (as) => as(DEMO.principal).calendar.feedSettings(),
+    setFeedSettings: (as) =>
+      as(DEMO.principal).calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: ["student"],
+        publicFeed: true,
+      }),
   },
   messaging: {
     threads: (as) => as(DEMO.teacher).messaging.threads(),
