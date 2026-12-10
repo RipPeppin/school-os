@@ -9,6 +9,7 @@ import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
+import { useDraft } from "@school-os/ui/lib/drafts";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { DownloadIcon } from "lucide-react";
 
@@ -16,6 +17,7 @@ import { useFormat } from "../format.ts";
 import { ColumnMapping, guessMapping, type Mapping } from "./column-mapping.tsx";
 import { download, FileChooser, headersOf, PlanTable, skippedCsv } from "./import-files.tsx";
 import { RecordsImport } from "./import-records.tsx";
+import { fingerprint, restoreDecisions, savedReview } from "./review-memory.ts";
 import { useImportCommit, useImportPreview, useMe } from "../hooks.ts";
 
 const COLUMNS = [...IMPORT_OPTIONAL_COLUMNS, ...IMPORT_COLUMNS].join(",");
@@ -122,6 +124,10 @@ function StudentsImport() {
     guess: Mapping;
   }>();
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  // The choices so far, kept on the device so an interrupted import can be resumed (#22).
+  const [saved, setSaved, forgetSaved] = useDraft("import-review");
+  const [file, setFile] = useState("");
+  const [resumed, setResumed] = useState(0);
 
   const start = (text: string, name?: string, columns: Mapping = {}) => {
     setToMap(undefined);
@@ -129,9 +135,25 @@ function StudentsImport() {
     setFileName(name);
     setMapping(columns);
     setDecisions({});
+    setResumed(0);
     commit.reset();
     plan.reset();
-    preview.mutate({ csv: text, mapping: columns });
+    preview.mutate(
+      { csv: text, mapping: columns },
+      {
+        onSuccess: async (data) => {
+          const key = await fingerprint(text, columns);
+          const back = restoreDecisions(
+            saved,
+            key,
+            data.uncertain.map((u) => u.id),
+          );
+          setFile(key);
+          setResumed(Object.keys(back).length);
+          setDecisions((all) => ({ ...back, ...all }));
+        },
+      },
+    );
   };
   const choose = (text: string, name: string) => {
     const headers = headersOf(text);
@@ -164,8 +186,11 @@ function StudentsImport() {
         <Review
           data={preview.data}
           decisions={decisions}
+          resumed={resumed}
           onDecide={(id, d) => {
-            setDecisions((all) => ({ ...all, [id]: d }));
+            const next = { ...decisions, [id]: d };
+            setDecisions(next);
+            if (file) setSaved(savedReview(file, next));
             plan.reset();
           }}
           onBack={reset}
@@ -174,7 +199,10 @@ function StudentsImport() {
           checkFailed={plan.isError}
           changes={plan.data?.changes}
           onImport={() =>
-            commit.mutate({ csv, decisions, mapping, ...(fileName ? { fileName } : {}) })
+            commit.mutate(
+              { csv, decisions, mapping, ...(fileName ? { fileName } : {}) },
+              { onSuccess: forgetSaved },
+            )
           }
           importing={commit.isPending}
           failed={commit.isError}
@@ -212,6 +240,7 @@ function StudentsImport() {
 function Review({
   data,
   decisions,
+  resumed,
   onDecide,
   onBack,
   onCheck,
@@ -224,6 +253,7 @@ function Review({
 }: {
   data: ImportPreview;
   decisions: Record<string, Decision>;
+  resumed: number;
   onDecide: (id: string, d: Decision) => void;
   onBack: () => void;
   onCheck: () => void;
@@ -271,6 +301,9 @@ function Review({
 
       {data.uncertain.length > 0 && (
         <PageSection title={t("import.decideTitle")} description={t("import.decideHelp")}>
+          {resumed > 0 && (
+            <output className="block text-sm">{t("import.resumed", { count: resumed })}</output>
+          )}
           <ul className="flex flex-col gap-3">
             {data.uncertain.map((u) => (
               <li key={u.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
