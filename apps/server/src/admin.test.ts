@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { PersonId } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
 
-describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on PostgreSQL", () => {
+describePostgres("admin command line on PostgreSQL", () => {
   let admin: typeof import("./admin.ts");
   let index: typeof import("./db/index.ts");
   let dir: string;
@@ -84,6 +85,20 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     await db.delete(t).where(sql`${t.id} = ${one.id}`);
   });
 
+  it("keeps serving when Postgres drops an idle connection", async () => {
+    const db = index.controlDb;
+    const [row] = (await db.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows;
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const other = drizzle(index.CONTROL_DATABASE_URL);
+    // Wait for the pool to drop the dead client (not on "error", which would itself be a listener).
+    const removed = new Promise((resolve) => db.$client.once("remove", resolve));
+    await other.execute(sql`select pg_terminate_backend(${row?.pid})`);
+    await other.$client.end();
+    await removed;
+    // Without a pool error listener the drop above is an uncaught error that fails the run.
+    expect((await db.execute(sql`select 1 as ok`)).rows).toEqual([{ ok: 1 }]);
+  });
+
   it("migrates every school and reports each one", async () => {
     const out = await admin.migrate();
     expect(out.schools.map((s) => s.id)).toEqual(expect.arrayContaining([a, b]));
@@ -104,6 +119,67 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(await names(b)).toEqual(["Amal"]);
     expect(await hostEntries(a)).toEqual(expect.arrayContaining(["backup", "restore"]));
     expect(await hostEntries(b)).not.toContain("backup");
+  });
+
+  it("keeps the school's data when a restore fails partway", async () => {
+    const backup = await admin.backup({ school: b, dir });
+    const file = backup.schools[0]!.file;
+    const content = JSON.parse(await readFile(file, "utf8"));
+    content.tables.person[0].grade_level = "not a number";
+    const broken = join(dir, "broken-backup.json");
+    await writeFile(broken, JSON.stringify(content));
+    await expect(admin.restore({ file: broken, yes: true })).rejects.toMatchObject({
+      reason: "restore_failed",
+    });
+    expect(await names(b)).toEqual(["Amal"]);
+    // A good restore still works afterwards: nothing was left half set aside.
+    await admin.restore({ file, yes: true });
+    expect(await names(b)).toEqual(["Amal"]);
+  });
+
+  it("refuses to restore over data an interrupted restore set aside", async () => {
+    const file = (await admin.backup({ school: b, dir })).schools[0]!.file;
+    const conn = await admin.connect(b);
+    await conn.db.execute("create schema public_before_restore");
+    try {
+      await expect(admin.restore({ file, yes: true })).rejects.toMatchObject({
+        reason: "interrupted_restore",
+      });
+      const left = await conn.db.execute(
+        "select 1 from information_schema.schemata where schema_name = 'public_before_restore'",
+      );
+      expect(left.rows).toHaveLength(1);
+      expect(await names(b)).toEqual(["Amal"]);
+    } finally {
+      await conn.db.execute("drop schema public_before_restore");
+    }
+  });
+
+  it("leaves schools an upgrade never reached alone", async () => {
+    let failed: string | undefined;
+    const upgrading = admin.upgrade({
+      dir,
+      migrateSchool: async (id) => {
+        // Writes that land after the backup, while the upgrade runs.
+        for (const school of [a, b]) {
+          const conn = await admin.connect(school);
+          await conn.db
+            .insert(index.schoolSchema.person)
+            .values(person(`${school}-p9`, school, "Dina"));
+        }
+        failed = id;
+        throw new Error("boom");
+      },
+    });
+    await expect(upgrading).rejects.toMatchObject({ reason: "upgrade_failed" });
+    // The failing school was restored; the upgrade stopped there, so the others kept their writes.
+    const kept = [];
+    for (const id of [a, b]) {
+      kept.push([id, (await names(id)).includes("Dina")]);
+      const conn = await admin.connect(id);
+      await conn.db.delete(index.schoolSchema.person).where(sql`id = ${`${id}-p9`}`);
+    }
+    expect(kept).toEqual([a, b].map((id) => [id, id !== failed]));
   });
 
   it("refuses to restore without --yes", async () => {
@@ -131,14 +207,31 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
   });
 
   it("grants principal access to a locked-out person and logs it", async () => {
-    await admin.grantPrincipal({ school: a, person: `${a}-p1`, reason: "ticket 42" });
     const conn = await admin.connect(a);
+    // A teacher with no admin role: the grant must give the role too, or access.ts ignores it.
+    await conn.db
+      .insert(index.schoolSchema.person)
+      .values({ ...person(`${a}-p4`, a, "Dawud"), roles: ["teacher"] });
+    await admin.grantPrincipal({ school: a, person: `${a}-p4`, reason: "ticket 42" });
     const people = await conn.db.select().from(index.schoolSchema.person);
-    expect(people.find((p) => p.id === `${a}-p1`)!.permissions).toContain("principal");
+    const granted = people.find((p) => p.id === `${a}-p4`)!;
+    const { isAdmin } = await import("./access.ts");
+    expect(isAdmin(granted)).toBe(true);
+    expect(granted.roles).toEqual(["teacher", "admin"]);
+    await conn.db.delete(index.schoolSchema.person).where(sql`id = ${`${a}-p4`}`);
     const rows = await conn.db.select().from(index.schoolSchema.auditEntry);
     expect(rows.map((r) => r.action)).toEqual(
       expect.arrayContaining(["permissions.changed", "host.accessed"]),
     );
+    const change = rows.find(
+      (r) => r.action === "permissions.changed" && r.subjectId === `${a}-p4`,
+    );
+    expect(change?.details).toMatchObject({
+      before: [],
+      after: ["principal"],
+      rolesBefore: ["teacher"],
+      rolesAfter: ["teacher", "admin"],
+    });
   });
 
   it("revokes sessions and prints JSON through the command line", async () => {

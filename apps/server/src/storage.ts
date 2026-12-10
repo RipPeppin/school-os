@@ -18,7 +18,7 @@ export type Upload = StoredFile & { name: string };
 export interface FileStorage {
   /** Validates and stores a file, and returns the key to fetch it with. */
   put(schoolId: string, file: Upload): Promise<{ key: string }>;
-  /** The file, or undefined if this school has no file with this key. */
+  /** The file, or undefined if this school has no file with this key (or the key is invalid). */
   get(schoolId: string, key: string): Promise<StoredFile | undefined>;
   /** Every key this school has, for backup manifests. */
   list(schoolId: string): Promise<string[]>;
@@ -36,10 +36,10 @@ export const ALLOWED_TYPES = new Set([
 ]);
 
 const SAFE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+const isKey = (schoolId: string, key: string) =>
+  SAFE.test(schoolId) && SAFE.test(key) && !key.includes("..");
 function path(schoolId: string, key: string) {
-  if (!SAFE.test(schoolId) || !SAFE.test(key) || key.includes("..")) {
-    throw new Error("Invalid file key");
-  }
+  if (!isKey(schoolId, key)) throw new Error("Invalid file key");
   return `${schoolId}/${key}`;
 }
 
@@ -62,6 +62,7 @@ function diskStorage(root: string): FileStorage {
       return { key };
     },
     async get(schoolId, key) {
+      if (!isKey(schoolId, key)) return undefined;
       const target = join(root, path(schoolId, key));
       try {
         const [body, type] = await Promise.all([
@@ -101,6 +102,7 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
       return { key };
     },
     async get(schoolId, key) {
+      if (!isKey(schoolId, key)) return undefined;
       try {
         const out = await client.send(
           new GetObjectCommand({ Bucket: bucket, Key: path(schoolId, key) }),
