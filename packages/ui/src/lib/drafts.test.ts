@@ -1,5 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { clearDrafts, readDraft, saveDraft, setDraftOwner } from "./drafts.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearDrafts, readDraft, saveDraft, setDraftOwner, useDraft } from "./drafts.ts";
+
+// One component's single state slot, kept across "renders", so useDraft runs without a DOM.
+type Slot = { key: string; text: string };
+const react = vi.hoisted(() => ({ slot: undefined as Slot | undefined }));
+vi.mock("react", () => ({
+  useState: (init: () => Slot) => {
+    react.slot ??= init();
+    return [react.slot, (next: Slot) => (react.slot = next)];
+  },
+}));
 
 const memory = () => {
   const map = new Map<string, string>();
@@ -13,6 +23,13 @@ const memory = () => {
     },
     map,
   };
+};
+
+const broken = () => {
+  const fail = () => {
+    throw new DOMException("full", "QuotaExceededError");
+  };
+  return { getItem: fail, setItem: fail, removeItem: fail, key: fail, length: 1 };
 };
 
 describe("drafts", () => {
@@ -53,5 +70,75 @@ describe("drafts", () => {
     expect(readDraft(storage, "compose:body")).toBe("");
     setDraftOwner("teacher-a");
     expect(readDraft(storage, "compose:body")).toBe("About Yusuf's reading");
+  });
+
+  it("never throws when storage does", () => {
+    setDraftOwner("teacher-a");
+    expect(readDraft(broken(), "a")).toBe("");
+    expect(() => saveDraft(broken(), "a", "text")).not.toThrow();
+    expect(() => saveDraft(broken(), "a", "")).not.toThrow();
+    expect(() => clearDrafts(broken())).not.toThrow();
+  });
+});
+
+describe("useDraft", () => {
+  let storage = memory();
+  beforeEach(() => {
+    storage = memory();
+    vi.stubGlobal("localStorage", storage);
+    react.slot = undefined;
+    setDraftOwner("student-a");
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  // A fresh mount, as after a page reload.
+  const mount = (key: string, initial?: string) => {
+    react.slot = undefined;
+    return useDraft(key, initial);
+  };
+
+  it("restores what was typed after a reload, under the owner's key", () => {
+    const [, set] = mount("hand-in:a1");
+    set("My essay");
+    expect(storage.map.get("school-os:draft:student-a:hand-in:a1")).toBe("My essay");
+    expect(mount("hand-in:a1")[0]).toBe("My essay");
+  });
+
+  it("shows another person nothing of the owner's draft", () => {
+    mount("hand-in:a1")[1]("My essay");
+    setDraftOwner("student-b");
+    expect(mount("hand-in:a1")[0]).toBe("");
+  });
+
+  it("starts an edit from the saved text when there is no draft", () => {
+    expect(mount("assignment:x:title", "Saved title")[0]).toBe("Saved title");
+    mount("assignment:x:title", "Saved title")[1]("Typed title");
+    expect(mount("assignment:x:title", "Saved title")[0]).toBe("Typed title");
+  });
+
+  it("forget removes the owner's key but keeps the field's text", () => {
+    const [, set] = mount("grade:s1");
+    set("Good work");
+    const [text, , forget] = useDraft("grade:s1");
+    forget();
+    expect(text).toBe("Good work");
+    expect(storage.length).toBe(0);
+    expect(mount("grade:s1")[0]).toBe("");
+  });
+
+  it("never shows one assignment's draft on another", () => {
+    mount("hand-in:a1")[1]("For a1");
+    expect(useDraft("hand-in:a2")[0]).toBe("");
+    useDraft("hand-in:a2")[1]("For a2");
+    expect(useDraft("hand-in:a2")[0]).toBe("For a2");
+    expect(useDraft("hand-in:a1")[0]).toBe("For a1");
+  });
+
+  it("keeps typing in memory when storage throws", () => {
+    vi.stubGlobal("localStorage", broken());
+    const [, set, forget] = mount("message:t1");
+    expect(() => set("Hello")).not.toThrow();
+    expect(useDraft("message:t1")[0]).toBe("Hello");
+    expect(() => forget()).not.toThrow();
   });
 });

@@ -16,44 +16,55 @@ export function setDraftOwner(personId: string) {
 }
 const stored = (key: string) => `${PREFIX}${owner}:${key}`;
 
-export const readDraft = (storage: DraftStorage, key: string) =>
-  (owner && storage.getItem(stored(key))) || "";
-
-export function saveDraft(storage: DraftStorage, key: string, text: string) {
-  if (!owner) return;
-  if (text) storage.setItem(stored(key), text);
-  else storage.removeItem(stored(key));
-}
-
-export function clearDrafts(storage: DraftStorage) {
-  const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
-  for (const key of keys) if (key?.startsWith(PREFIX)) storage.removeItem(key);
-}
-
-// localStorage can throw (private windows, blocked site data); a draft then lives only in memory.
-const browser = (): DraftStorage | undefined => {
+// Storage can throw on any call (a full quota, a private window, blocked site data); a draft then
+// lives only in memory instead of breaking the keystroke.
+function safely<T>(run: () => T): T | undefined {
   try {
-    return globalThis.localStorage;
+    return run();
   } catch {
     return undefined;
   }
-};
+}
+
+export const readDraft = (storage: DraftStorage, key: string) =>
+  (owner && safely(() => storage.getItem(stored(key)))) || "";
+
+export function saveDraft(storage: DraftStorage, key: string, text: string) {
+  if (!owner) return;
+  safely(() => (text ? storage.setItem(stored(key), text) : storage.removeItem(stored(key))));
+}
+
+export function clearDrafts(storage: DraftStorage) {
+  safely(() => {
+    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
+    for (const key of keys) if (key?.startsWith(PREFIX)) storage.removeItem(key);
+  });
+}
+
+const browser = (): DraftStorage | undefined => safely(() => globalThis.localStorage);
 
 /**
  * A text field's value, saved on the device as the person types. Call `set("")` once it is sent.
  * `key` names the field, such as `message:<threadId>`. `initial` is the saved text an edit starts
  * from; `forget` drops the draft but keeps the field's text, for a form that stays filled after saving.
+ * When `key` changes (another assignment or section on the same screen), the field shows that
+ * key's draft, never the last one's text.
  */
 export function useDraft(key: string, initial = "") {
-  const [text, setText] = useState(() => {
-    const draft = browser()?.getItem(PREFIX + key);
-    return draft ?? initial;
-  });
+  const load = () => {
+    const storage = browser();
+    return (storage && readDraft(storage, key)) || initial;
+  };
+  const [state, setState] = useState(() => ({ key, text: load() }));
+  const text = state.key === key ? state.text : load();
   const set = (next: string) => {
-    setText(next);
+    setState({ key, text: next });
     const storage = browser();
     if (storage) saveDraft(storage, key, next);
   };
-  const forget = () => browser()?.removeItem(PREFIX + key);
+  const forget = () => {
+    const storage = browser();
+    if (storage) saveDraft(storage, key, "");
+  };
   return [text, set, forget] as const;
 }
