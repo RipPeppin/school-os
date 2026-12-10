@@ -81,37 +81,11 @@ describePostgres("server on PostgreSQL", () => {
     );
   });
 
-  it("refuses what the fake school refuses", async () => {
-    const code = (p: Promise<unknown>) =>
-      p.then(
-        () => "ok",
-        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
-      );
-    const sections = await server(DEMO.principal).core.sections({});
-    const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
-    expect(await code(server(DEMO.teacher).core.roster({ sectionId: notTaught.id }))).toBe(
-      "FORBIDDEN",
-    );
-    expect(await code(server(DEMO.billing).core.roster({ sectionId: notTaught.id }))).toBe(
-      "FORBIDDEN",
-    );
-    expect(await code(server(DEMO.teacher).core.roster({ sectionId: "no-such-class" }))).toBe(
-      "NOT_FOUND",
-    );
-    const children = (await server(DEMO.parent).core.me()).students.map((s) => s.id);
-    const stranger = notTaught.studentIds.find((id) => !children.includes(id))!;
-    expect(await code(server(DEMO.parent).core.sections({ studentId: stranger }))).toBe(
-      "FORBIDDEN",
-    );
-    expect(await code(server().core.me())).toBe("UNAUTHORIZED");
-    expect(await code(server("someone-else").core.me())).toBe("UNAUTHORIZED");
-    // The old development header is no longer trusted.
-    expect(await code(clientWith({ "x-viewer-id": DEMO.principal }).core.me())).toBe(
-      "UNAUTHORIZED",
-    );
-    // Students and parents read no rosters.
-    for (const who of [DEMO.student612, DEMO.parent])
-      expect(await code(server(who).core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+  // contract-suite.test.ts holds the refusals the fake school and the server share.
+  it("no longer trusts the old development header", async () => {
+    await expect(clientWith({ "x-viewer-id": DEMO.principal }).core.me()).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+    });
   });
 
   it("the development picker signs in only people of this school", async () => {
@@ -266,23 +240,6 @@ describePostgres("server on PostgreSQL", () => {
     } finally {
       await db.update(schoolSchema.school).set({ languages: ["en", "ar"] });
     }
-  });
-
-  it("grants cover: office only, and the substitute then sees the roster", async () => {
-    const office = server(DEMO.office);
-    const { today } = await office.core.me();
-    const sections = await office.core.sections({});
-    const other = sections.find((s) => !s.teacherIds.includes(DEMO.homeroomTeacher))!;
-    const grant = {
-      sectionId: other.id,
-      teacherId: DEMO.homeroomTeacher,
-      startsOn: today,
-      endsOn: today,
-    };
-    await expect(server(DEMO.teacher).core.grantCover(grant)).rejects.toThrow("Forbidden");
-    await expect(server(DEMO.homeroomTeacher).core.roster(grant)).rejects.toThrow("Forbidden");
-    await office.core.grantCover(grant);
-    expect(await server(DEMO.homeroomTeacher).core.roster(grant)).not.toHaveLength(0);
   });
 
   describe("gradebook and family grades (issue 129)", () => {

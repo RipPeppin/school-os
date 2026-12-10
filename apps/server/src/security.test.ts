@@ -219,14 +219,6 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     }
   });
 
-  it("lists teachers for cover to the office and Principal only", async () => {
-    const teachers = await as(DEMO.office).core.teachers();
-    expect(teachers.map((p) => p.id)).toContain(DEMO.homeroomTeacher);
-    expect(teachers.every((p) => p.roles.includes("teacher"))).toBe(true);
-    for (const who of [DEMO.teacher, DEMO.billing, DEMO.parent])
-      expect([who, await code(as(who).core.teachers())]).toEqual([who, "FORBIDDEN"]);
-  });
-
   it("offers no View as people in production", async () => {
     const { config } = await import("./config.ts");
     config.dev = false;
@@ -235,28 +227,6 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     } finally {
       config.dev = true;
     }
-  });
-
-  it("a teacher stops seeing a student once their enrolment ends", async () => {
-    const t = index.schoolSchema;
-    const teacher = as(DEMO.teacher);
-    const mine = await teacher.core.sections({});
-    const counts = new Map<string, number>();
-    for (const s of mine) for (const id of s.studentIds) counts.set(id, (counts.get(id) ?? 0) + 1);
-    const section = mine.find((s) => s.studentIds.some((id) => counts.get(id) === 1))!;
-    const studentId = section.studentIds.find((id) => counts.get(id) === 1)!;
-    expect(await code(teacher.core.sections({ studentId }))).toBe("ok");
-    const { today } = await teacher.core.me();
-    const d = new Date(`${today}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() - 1);
-    await index
-      .schoolDb(dbUrl("a"))
-      .update(t.sectionMember)
-      .set({ endsOn: d.toISOString().slice(0, 10) })
-      .where(
-        and(eq(t.sectionMember.sectionId, section.id), eq(t.sectionMember.personId, studentId)),
-      );
-    expect(await code(teacher.core.sections({ studentId }))).toBe("FORBIDDEN");
   });
 
   it("the audit log: Principal reads cover grants, other staff are refused", async () => {
@@ -721,66 +691,6 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     teacherId: DEMO.homeroomTeacher,
     startsOn,
     endsOn,
-  });
-
-  it("staff stay inside their role and permission set", async () => {
-    const sections = await sectionsOf();
-    const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
-    const someStudent = notTaught.studentIds[0]!;
-    const teacher = as(DEMO.teacher);
-    expect(await code(teacher.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
-    expect(await code(teacher.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
-    // Billing sees no class lists, rosters or students' classes.
-    const billing = as(DEMO.billing);
-    expect(await billing.core.sections({})).toEqual([]);
-    expect(await code(billing.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
-    expect(await code(billing.core.sections({ studentId: someStudent }))).toBe("FORBIDDEN");
-    expect(await code(billing.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
-    // Students read no rosters and no one else's classes.
-    const student = as(DEMO.student612);
-    expect(await code(student.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
-    const other = notTaught.studentIds.find((id) => id !== DEMO.student612)!;
-    expect(await code(student.core.sections({ studentId: other }))).toBe("FORBIDDEN");
-  });
-
-  it("a teacher-parent gets no staff powers over their child's other classes", async () => {
-    const teacherParent = as(DEMO.teacherParent);
-    const children = (await teacherParent.core.me()).students.map((s) => s.id);
-    expect(children.length).toBeGreaterThan(0);
-    const sections = await sectionsOf();
-    const childsOther = sections.find(
-      (s) =>
-        s.studentIds.some((id) => children.includes(id)) &&
-        !s.teacherIds.includes(DEMO.teacherParent),
-    )!;
-    expect(await code(teacherParent.core.roster({ sectionId: childsOther.id }))).toBe("FORBIDDEN");
-    const notTaught = sections.find(
-      (s) =>
-        !s.teacherIds.includes(DEMO.teacherParent) &&
-        !s.studentIds.some((id) => children.includes(id)),
-    )!;
-    expect(await code(teacherParent.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
-    expect(await code(teacherParent.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
-  });
-
-  it("a substitute loses the roster when the cover ends, and has none before it starts", async () => {
-    const office = as(DEMO.office);
-    const { today } = await office.core.me();
-    const day = (n: number) => {
-      const d = new Date(`${today}T00:00:00Z`);
-      d.setUTCDate(d.getUTCDate() + n);
-      return d.toISOString().slice(0, 10);
-    };
-    const sections = await sectionsOf();
-    const [expired, future] = sections.filter((s) => !s.teacherIds.includes(DEMO.homeroomTeacher));
-    await office.core.grantCover(cover(expired!.id, day(-3), day(-1)));
-    await office.core.grantCover(cover(future!.id, day(1), day(3)));
-    const sub = as(DEMO.homeroomTeacher);
-    expect(await code(sub.core.roster({ sectionId: expired!.id }))).toBe("FORBIDDEN");
-    expect(await code(sub.core.roster({ sectionId: future!.id }))).toBe("FORBIDDEN");
-    const own = (await sub.core.sections({})).map((s) => s.id);
-    expect(own).not.toContain(expired!.id);
-    expect(own).not.toContain(future!.id);
   });
 
   it("the gradebook, grades, to-do and to-grade refuse everyone outside the rules (issue 129)", async () => {
