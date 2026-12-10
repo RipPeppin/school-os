@@ -4,9 +4,9 @@ import { createORPCClient, ORPCError } from "@orpc/client";
 import { hasRole } from "@school-os/contract";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
-import { createFakeClient, DEMO } from "@school-os/fake-data";
+import { createFakeClient, DEMO, TODAY } from "@school-os/fake-data";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 const enabled = Boolean(process.env["CONTROL_DATABASE_URL"]);
@@ -220,6 +220,13 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
   });
 
   describe("gradebook and family grades (issue 129)", () => {
+    // The fake school lives on a fixed day; put the server on it too, at noon in New York.
+    // Only Date is faked, so database timers keep running.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(`${TODAY}T17:00:00Z`));
+    });
+    afterEach(() => vi.useRealTimers());
     /**
      * Same answer or same refusal. The order of classes, of IDs inside a class and of a book's
      * results and categories isn't part of the contract; every other list's order is.
