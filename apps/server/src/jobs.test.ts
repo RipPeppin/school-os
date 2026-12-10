@@ -30,4 +30,30 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("background jobs on PostgreSQ
     expect(seen).toEqual(["hello"]);
     expect(attempts).toBe(2);
   }, 30_000);
+
+  it("clears a burst of 5,000 jobs within 30 seconds", async () => {
+    const { startJobs } = await import("./jobs.ts");
+    const total = 5000;
+    const seen = new Set<number>();
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    const jobs = await startJobs(process.env.CONTROL_DATABASE_URL!, {
+      "test.burst": async ({ n }: { n: number }) => {
+        seen.add(n);
+        if (seen.size === total) finish();
+      },
+    });
+    try {
+      const started = Date.now();
+      await jobs.sendMany(
+        "test.burst",
+        Array.from({ length: total }, (_, n) => ({ n })),
+      );
+      await done;
+      console.log(`5,000 jobs cleared in ${Date.now() - started} ms`);
+      expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: total }, (_, n) => n));
+    } finally {
+      await jobs.stop();
+    }
+  }, 30_000);
 });

@@ -80,6 +80,8 @@ Production build, one setup at a time, median of 3 runs.
 
 Live JavaScript objects are about 29 MB; the rest is the Node runtime and spare heap. With default settings the pg-boss worker finished only about 100–180 of 5,000 queued grade jobs per run, and one baseline run had 3 unexplained errors in 33,000 requests.
 
+Update (#87): the real server's worker fetches 50 jobs at a time and fetches again at once while batches come back full (`batchSize: 50`, `burstWhenBatchFull: true`, `pollingIntervalSeconds: 0.5`, one worker per queue). It drained 5,000 queued jobs in about 1.5 s on local Docker Postgres, and added about 5 MB idle and 13 MB at peak, so the worker runs in the server process rather than its own (about 175 MB more).
+
 ## Verdict (analysis)
 
 All four can build the slice today. This run supports the 2026-12-08 verdict: **keep TypeScript lean as the default.** It is the only stack that keeps one typed contract from the database to the screen, which ADR 0002 relies on. It was also the quickest for an agent and the cheapest on disk.
