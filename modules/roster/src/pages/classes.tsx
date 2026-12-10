@@ -54,6 +54,7 @@ export function ClassesPage() {
       marker={!isToday ? undefined : s === current ? "now" : s === next ? "next" : undefined}
       taken={isToday ? takenById.get(s.id) : undefined}
       takeNow={s === nextToTake}
+      cover={me.person.role === "teacher" && !s.teacherIds.includes(me.person.id)}
     />
   );
 
@@ -94,12 +95,16 @@ export function ClassesPage() {
   );
 }
 
+const nameLink =
+  "truncate font-medium outline-none after:absolute after:inset-0 hover:underline focus-visible:underline";
+
 function ClassRow({
   section: s,
   colour,
   marker,
   taken,
   takeNow,
+  cover,
 }: {
   section: Section;
   colour: ClassColor;
@@ -107,6 +112,8 @@ function ClassRow({
   /** Today's attendance: undefined for a class that doesn't meet today or is still loading. */
   taken?: boolean | undefined;
   takeNow: boolean;
+  /** Covering for another teacher: roster and register only, no grades (issue 121). */
+  cover: boolean;
 }) {
   const { t } = useTranslation();
   const params = { sectionId: s.id };
@@ -133,22 +140,23 @@ function ClassRow({
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex min-w-0 items-center gap-2">
-          <HoverCard delay={400} closeDelay={150}>
-            <HoverCardTrigger
-              render={
-                <Link
-                  to="/classes/$sectionId"
-                  params={params}
-                  className="truncate font-medium outline-none after:absolute after:inset-0 hover:underline focus-visible:underline"
-                />
-              }
-            >
+          {cover ? (
+            <Link to="/classes/$sectionId" params={params} className={nameLink}>
               {s.courseName}
-            </HoverCardTrigger>
-            <HoverCardContent align="start" className="w-80 p-0">
-              <ClassPreview section={s} colour={colour} />
-            </HoverCardContent>
-          </HoverCard>
+            </Link>
+          ) : (
+            <HoverCard delay={400} closeDelay={150}>
+              <HoverCardTrigger
+                render={<Link to="/classes/$sectionId" params={params} className={nameLink} />}
+              >
+                {s.courseName}
+              </HoverCardTrigger>
+              <HoverCardContent align="start" className="w-80 p-0">
+                <ClassPreview section={s} colour={colour} />
+              </HoverCardContent>
+            </HoverCard>
+          )}
+          {cover && <Badge variant="outline">{t("classes.cover")}</Badge>}
           {marker && (
             <Badge variant={marker === "now" ? "default" : "secondary"}>
               {t(`classes.${marker}`)}
@@ -176,12 +184,14 @@ function ClassRow({
             </span>
           )
         )}
-        <ToolLink
-          to="/classes/$sectionId/grades"
-          sectionId={s.id}
-          label={t("classes.tabs.grades")}
-          icon={classToolIcon.grades}
-        />
+        {!cover && (
+          <ToolLink
+            to="/classes/$sectionId/grades"
+            sectionId={s.id}
+            label={t("classes.tabs.grades")}
+            icon={classToolIcon.grades}
+          />
+        )}
         {!takeNow && (
           <ToolLink
             to="/classes/$sectionId/attendance"

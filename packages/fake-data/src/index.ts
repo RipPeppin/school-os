@@ -196,16 +196,35 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!ok) throw new ORPCError("FORBIDDEN");
     return viewing;
   };
-  /** A class the viewer teaches, or any class for the principal; the office may read but not grade (#26). */
+  const within = (from: string, to: string | null) => from <= db.today && (!to || db.today <= to);
+  /** A substitute covering this class today (issue 121). */
+  const coversSection = (section: Section, personId: string) =>
+    db.coverGrants.some(
+      (g) => g.sectionId === section.id && g.teacherId === personId && within(g.startsOn, g.endsOn),
+    );
+  /** Students enrolled today: the register. Past students stay in `studentIds` for their results. */
+  const onRegister = (section: Section) =>
+    section.studentIds.filter((studentId) => {
+      const e = db.enrolments.find((x) => x.sectionId === section.id && x.studentId === studentId);
+      return !e || within(e.startsOn, e.endsOn);
+    });
+  /**
+   * A class the viewer teaches, or any class for the principal; the office may read but not grade (#26).
+   * A cover teacher reaches only the roster and register, and only during the cover (issue 121).
+   */
   const sectionFor = (
     context: FakeContext,
     sectionId: string,
-    action: "read" | "grade" = "read",
+    action: "read" | "grade" | "register" = "read",
   ) => {
     const viewing = viewer(context);
     const section = db.sections.find((s) => s.id === sectionId);
     if (!section) throw new ORPCError("NOT_FOUND");
-    const allowed = action === "grade" ? isAdmin(viewing) : isAdmin(viewing, "office");
+    const allowed =
+      action === "grade"
+        ? isAdmin(viewing)
+        : isAdmin(viewing, "office") ||
+          (action === "register" && coversSection(section, viewing.id));
     if (!teachesSection(section, viewing.id) && !allowed) throw new ORPCError("FORBIDDEN");
     return section;
   };
@@ -352,7 +371,9 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         admin.principalOnly(viewer(context));
         return {
           admins: db.people.filter((p) => p.role === "admin"),
-          log: db.auditLog.filter((e) => e.action === "permissions.changed").reverse(),
+          log: db.auditLog
+            .filter((e) => e.action === "permissions.changed" || e.action === "cover.granted")
+            .reverse(),
         };
       }),
       setPermissions: os.core.setPermissions.handler(({ context, input }) => {
@@ -395,14 +416,44 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         // Billing sees no class lists (docs/privacy.md).
         if (isAdmin(viewing, "office")) return db.sections;
         return db.sections.filter(
-          (s) => teachesSection(s, viewing.id) || s.studentIds.includes(viewing.id),
+          (s) =>
+            teachesSection(s, viewing.id) ||
+            coversSection(s, viewing.id) ||
+            s.studentIds.includes(viewing.id),
         );
       }),
       roster: os.core.roster.handler(({ context, input }) =>
-        sectionFor(context, input.sectionId)
-          .studentIds.map(personById)
+        onRegister(sectionFor(context, input.sectionId, "register"))
+          .map(personById)
           .sort((a, b) => a.familyName.localeCompare(b.familyName)),
       ),
+      grantCover: os.core.grantCover.handler(({ context, input }) => {
+        const actor = admin.officeOrPrincipal(viewer(context));
+        const section = db.sections.find((s) => s.id === input.sectionId);
+        const teacher = db.people.find((p) => p.id === input.teacherId);
+        if (!section) throw new ORPCError("NOT_FOUND");
+        if (teacher?.role !== "teacher")
+          throw new ORPCError("BAD_REQUEST", { message: "Cover goes to a teacher." });
+        const grant = {
+          id: `cover-${db.coverGrants.length + 1}`,
+          schoolId: db.school.id,
+          ...input,
+          grantedBy: actor.id,
+        };
+        db.coverGrants.push(grant);
+        db.auditLog.push({
+          id: `audit-${db.auditLog.length + 1}`,
+          schoolId: db.school.id,
+          at: admin.stamp(),
+          actorId: actor.id,
+          action: "cover.granted",
+          subjectId: teacher.id,
+          sectionId: section.id,
+          startsOn: input.startsOn,
+          endsOn: input.endsOn,
+        });
+        return grant;
+      }),
     },
     gradebook: {
       studentGrades: os.gradebook.studentGrades.handler(({ context, input }) => {
@@ -614,23 +665,24 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return { records, summary };
       }),
       sectionToday: os.attendance.sectionToday.handler(({ context, input }) => {
-        const section = sectionFor(context, input.sectionId);
+        const section = sectionFor(context, input.sectionId, "register");
         const taken = db.attendance.filter(
           (a) => a.sectionId === section.id && a.date === db.today,
         );
         return {
           date: db.today,
           taken: taken.length > 0,
-          entries: section.studentIds.map((id) => ({
+          entries: onRegister(section).map((id) => ({
             student: personById(id),
             status: taken.find((a) => a.studentId === id)?.status ?? null,
           })),
         };
       }),
       take: os.attendance.take.handler(({ context, input }) => {
-        const section = sectionFor(context, input.sectionId);
+        const section = sectionFor(context, input.sectionId, "register");
+        const register = onRegister(section);
         for (const entry of input.entries) {
-          if (!section.studentIds.includes(entry.studentId)) throw new ORPCError("FORBIDDEN");
+          if (!register.includes(entry.studentId)) throw new ORPCError("FORBIDDEN");
         }
         for (const entry of input.entries) {
           const id = `att-${entry.studentId}-${section.id}-${db.today}`;

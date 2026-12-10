@@ -101,8 +101,32 @@ export const sectionMember = pgTable(
       .references(() => section.id),
     personId: personId(),
     kind: text({ enum: ["teacher", "student"] }).notNull(),
+    /** Students: the enrolment's dates. Null `ends_on` means still enrolled. */
+    startsOn: date("starts_on", { mode: "string" }),
+    endsOn: date("ends_on", { mode: "string" }),
   },
   (t) => [primaryKey({ columns: [t.sectionId, t.personId] }), index().on(t.personId)],
+);
+
+/** A substitute's access to one section's roster and register, both dates inclusive (issue 121). */
+export const coverGrant = pgTable(
+  "cover_grant",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .notNull()
+      .references(() => section.id),
+    teacherId: text("teacher_id")
+      .notNull()
+      .references(() => person.id),
+    startsOn: date("starts_on", { mode: "string" }).notNull(),
+    endsOn: date("ends_on", { mode: "string" }).notNull(),
+    grantedBy: text("granted_by")
+      .notNull()
+      .references(() => person.id),
+  },
+  (t) => [index().on(t.teacherId, t.startsOn)],
 );
 
 /** Development only: the people the View as switch offers, in order. Only the seed writes it. */

@@ -68,6 +68,28 @@ export const Section = SchoolScoped.extend({
   days: z.array(z.number().int().min(1).max(7)),
 });
 
+/**
+ * A student's place in a section, with dates. `Section.studentIds` keeps everyone ever enrolled, so
+ * past results and attendance stay readable; the register lists only enrolments open on the day.
+ */
+export const Enrolment = SchoolScoped.extend({
+  sectionId: Id,
+  studentId: Id,
+  startsOn: IsoDate,
+  /** Last day in the class; null while still enrolled. */
+  endsOn: IsoDate.nullable(),
+});
+
+/** A substitute's temporary access to one section: the roster and the register, never the gradebook. */
+export const CoverGrant = SchoolScoped.extend({
+  sectionId: Id,
+  teacherId: Id,
+  /** Both inclusive. */
+  startsOn: IsoDate,
+  endsOn: IsoDate,
+  grantedBy: Id,
+});
+
 /** OneRoster 1.2 terms (GLOSSARY.md). */
 export const Category = SchoolScoped.extend({
   sectionId: Id,
@@ -207,6 +229,13 @@ export const AuditEntry = z.discriminatedUnion("action", [
     to: ProjectStage,
   }),
   AuditBase.extend({ action: z.literal("project.deleted"), title: z.string() }),
+  /** `subjectId` is the cover teacher. */
+  AuditBase.extend({
+    action: z.literal("cover.granted"),
+    sectionId: Id,
+    startsOn: IsoDate,
+    endsOn: IsoDate,
+  }),
 ]);
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
@@ -284,6 +313,8 @@ export type Language = z.infer<typeof Language>;
 export type Person = z.infer<typeof Person>;
 export type Family = z.infer<typeof Family>;
 export type Section = z.infer<typeof Section>;
+export type Enrolment = z.infer<typeof Enrolment>;
+export type CoverGrant = z.infer<typeof CoverGrant>;
 export type Category = z.infer<typeof Category>;
 export type LineItem = z.infer<typeof LineItem>;
 export type WorkKind = z.infer<typeof WorkKind>;

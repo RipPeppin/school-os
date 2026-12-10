@@ -29,7 +29,7 @@ export async function seed({
   const { gradingPeriods, ...school } = data.school;
   await schoolDb(databaseUrl).transaction(async (tx) => {
     await tx.execute(
-      sql`truncate dev_viewer, section_member, section, family_member, family, person, grading_period, school cascade`,
+      sql`truncate dev_viewer, cover_grant, section_member, section, family_member, family, person, grading_period, school cascade`,
     );
     await tx.insert(t.school).values(school);
     await tx
@@ -63,13 +63,19 @@ export async function seed({
           personId,
           kind: "teacher" as const,
         })),
-        ...s.studentIds.map((personId) => ({
-          sectionId: s.id,
-          personId,
-          kind: "student" as const,
-        })),
+        ...s.studentIds.map((personId) => {
+          const e = data.enrolments.find((x) => x.sectionId === s.id && x.studentId === personId);
+          return {
+            sectionId: s.id,
+            personId,
+            kind: "student" as const,
+            startsOn: e?.startsOn,
+            endsOn: e?.endsOn,
+          };
+        }),
       ]),
     );
+    if (data.coverGrants.length > 0) await tx.insert(t.coverGrant).values(data.coverGrants);
     await tx
       .insert(t.devViewer)
       .values(Object.values(DEMO).map((personId, position) => ({ personId, position })));

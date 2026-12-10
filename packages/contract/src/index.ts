@@ -16,6 +16,7 @@ import {
   AuditEntry,
   CalendarEvent,
   Category,
+  CoverGrant,
   Language,
   LineItem,
   Person,
@@ -196,7 +197,7 @@ export const contract = {
         method: "GET",
         path: "/admin/permissions",
         summary:
-          "Admin staff with their permission sets, and the change log newest first. Principal only",
+          "Admin staff with their permission sets, and the log of permission changes and cover grants newest first. Principal only",
       })
       .errors({ FORBIDDEN: {} })
       .output(z.object({ admins: z.array(Person), log: z.array(AuditEntry) })),
@@ -228,6 +229,20 @@ export const contract = {
       .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
       .input(BySection)
       .output(z.array(Person)),
+    grantCover: oc
+      .route({
+        method: "POST",
+        path: "/sections/{sectionId}/cover",
+        summary:
+          "Let a substitute see the roster and take the register in a class on these dates. Principal and office; logged",
+      })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {} })
+      .input(
+        z
+          .object({ sectionId: id, teacherId: id, startsOn: z.iso.date(), endsOn: z.iso.date() })
+          .refine((r) => r.startsOn <= r.endsOn, "startsOn must not be after endsOn"),
+      )
+      .output(CoverGrant),
   },
   gradebook: {
     studentGrades: oc

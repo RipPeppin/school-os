@@ -140,6 +140,7 @@ export const en = {
     otherDays: "Other days",
     now: "Now",
     next: "Next",
+    cover: "Cover",
     takeAttendance: "Take attendance",
     attendanceTaken: "Attendance taken",
     preview: {

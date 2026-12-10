@@ -9,6 +9,8 @@ import type {
   AuditEntry,
   CalendarEvent,
   Category,
+  CoverGrant,
+  Enrolment,
   Family,
   LineItem,
   Person,
@@ -665,11 +667,26 @@ export function generateDataset(seed = 20261209): Dataset {
   const staffProjects = projects();
   const events = buildEvents(sections, lineItems, staffProjects);
 
+  // Everyone joined at the start of the year; one student in the demo teacher's first class moved away.
+  const moved = sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+  const enrolments: Enrolment[] = sections.flatMap((s) =>
+    s.studentIds.map((studentId) => ({
+      id: `enr-${s.id}-${studentId}`,
+      schoolId: school.id,
+      sectionId: s.id,
+      studentId,
+      startsOn: school.gradingPeriods[0]!.startsOn,
+      endsOn: s === moved && studentId === s.studentIds.at(-1) ? "2026-11-20" : null,
+    })),
+  );
+
   return {
     school,
     people,
     families,
     sections,
+    enrolments,
+    coverGrants: [],
     categories,
     lineItems,
     results,
@@ -694,6 +711,8 @@ export type Dataset = {
   people: Person[];
   families: Family[];
   sections: Section[];
+  enrolments: Enrolment[];
+  coverGrants: CoverGrant[];
   categories: Category[];
   lineItems: LineItem[];
   results: Result[];
