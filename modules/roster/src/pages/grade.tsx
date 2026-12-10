@@ -23,7 +23,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 
-import { useAssignments, useFileStore, useGrade, useGradingQueue, useSetPosted } from "../hooks.ts";
+import { useAssignments, useFiles, useGrade, useGradingQueue, useSetPosted } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
 
 const marks = ["late", "missing", "excused"] as const;
@@ -193,7 +193,7 @@ function GradeForm({
 }) {
   const { t } = useTranslation();
   const grade = useGrade();
-  const files = useFileStore();
+  const files = useFiles();
   const ids = { score: useId(), comment: useId(), mark: useId() };
   const scoreInput = useRef<HTMLInputElement>(null);
   const { student, submission, result } = entry;

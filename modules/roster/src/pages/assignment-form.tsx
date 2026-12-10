@@ -31,7 +31,7 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFileStore, useSaveAssignment } from "../hooks.ts";
+import { useFiles, useSaveAssignment } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
 const modes = ["online", "paper", "none"] as const satisfies SubmissionMode[];
@@ -52,7 +52,7 @@ export function AssignmentForm({
 }) {
   const { t } = useTranslation();
   const save = useSaveAssignment();
-  const files = useFileStore();
+  const files = useFiles();
   const li = editing?.lineItem;
   // The text is kept on the device until saved; the other choices are quick to pick again.
   const draftKey = `assignment:${li?.id ?? `new:${sectionId}`}`;
