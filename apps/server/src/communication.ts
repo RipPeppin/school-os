@@ -417,21 +417,24 @@ export const calendar = {
     const actor = context.viewer;
     can.setFeeds(actor);
     const { schoolId } = context;
-    await context.db.transaction(async (tx) => {
+    await audit.change(context.db, async (tx) => {
       const [before] = await tx
         .select({ feedSettings: t.school.feedSettings })
         .from(t.school)
         .where(eq(t.school.id, schoolId))
         .for("update");
       await tx.update(t.school).set({ feedSettings: input }).where(eq(t.school.id, schoolId));
-      await audit.record(tx, {
-        schoolId,
-        actorId: actor.id,
-        subjectId: schoolId,
-        action: "feeds.changed",
-        before: mustExist(before).feedSettings,
-        after: input,
-      });
+      return {
+        result: null,
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          subjectId: schoolId,
+          action: "feeds.changed",
+          before: mustExist(before).feedSettings,
+          after: input,
+        },
+      };
     });
     return input;
   }),
@@ -738,13 +741,16 @@ export const messaging = {
       .from(t.messageThread)
       .where(eq(t.messageThread.id, input.threadId));
     if (!thread) throw new ORPCError("NOT_FOUND");
-    await audit.record(db, {
-      schoolId,
-      actorId: me.id,
-      subjectId: thread.id,
-      action: "thread.opened",
-      reason: input.reason,
-    });
-    return mustExist((await threadViews(db, [thread.id], me.id))[0]);
+    // The entry commits with the read, so no one sees a thread without it being logged.
+    return audit.change(db, async (tx) => ({
+      result: mustExist((await threadViews(tx, [thread.id], me.id))[0]),
+      audit: {
+        schoolId,
+        actorId: me.id,
+        subjectId: thread.id,
+        action: "thread.opened",
+        reason: input.reason,
+      },
+    }));
   }),
 };
