@@ -328,16 +328,22 @@ export function planImport(
   existing: Person[] = [],
 ): ImportPlan {
   const lower = (v: string) => v.trim().toLowerCase();
-  // An email is one person (it is how they sign in); a phone only with the same full name, since families share phones.
+  // The same person: their email with the same given name (couples share family addresses), or their phone
+  // with the same full name (families share phones).
   const existingFor = (g: ImportRow["guardian"]) =>
     existing.find(
       (p) =>
-        (g.email && normalizeEmail(p.email) === g.email) ||
+        (g.email &&
+          normalizeEmail(p.email) === g.email &&
+          lower(p.givenName) === lower(g.givenName)) ||
         (g.phone &&
           normalizePhone(p.phone) === g.phone &&
           lower(p.givenName) === lower(g.givenName) &&
           lower(p.familyName) === lower(g.familyName)),
     )?.id;
+  // One person per email address (sign-in finds people by it): a new guardian whose address someone
+  // already has is added without it, keeping their phone.
+  const taken = new Set(existing.flatMap((p) => normalizeEmail(p.email) ?? []));
   const planned: ImportPlan["families"] = [];
   for (const fam of families) {
     const famRows = rows.filter((r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line));
@@ -357,7 +363,13 @@ export function planImport(
       .map((r) => ({ ...r.guardian, existingId: existingFor(r.guardian) }))
       .filter(
         (g, i, all) => !g.existingId || all.findIndex((o) => o.existingId === g.existingId) === i,
-      );
+      )
+      .map((g) => {
+        if (g.existingId || !g.email) return g;
+        if (taken.has(g.email)) return { ...g, email: undefined };
+        taken.add(g.email);
+        return g;
+      });
     // A child listed once per guardian is one child.
     const students = famRows
       .map((r) => r.student)
