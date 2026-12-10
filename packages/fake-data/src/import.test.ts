@@ -1,4 +1,4 @@
-import type { Person } from "@school-os/contract";
+import { PersonId, type Person } from "@school-os/contract";
 import { describe, expect, it } from "vitest";
 
 import { applyDecisions, parseCsv, proposeFamilies, readRows } from "./import.ts";
@@ -79,7 +79,7 @@ describe("proposeFamilies", () => {
     );
     const existing = [
       {
-        id: "s1",
+        id: PersonId.parse("s1"),
         role: "student",
         givenName: "Ali",
         familyName: "Khan",

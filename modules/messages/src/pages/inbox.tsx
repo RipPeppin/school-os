@@ -49,10 +49,13 @@ export function InboxPage({
   const canWrite = (recipients.data?.length ?? 0) > 0;
   const open = all.find((th) => th.id === threadId);
   const detailOpen = compose || !!threadId;
+  // Below md (no sidebar beside the page) an open chat fills the screen, like any messaging app.
+  const chatOpen = !compose && !!open;
 
   return (
     <Page>
       <PageHeader
+        className={cn(chatOpen && "max-md:hidden")}
         title={t("messages.title")}
         actions={
           canWrite && (
@@ -125,15 +128,40 @@ export function InboxPage({
               </EmptyHeader>
             </Empty>
           ) : (
-            <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
-              {shown.map((th) => (
-                <ThreadRow key={th.id} thread={th} meId={meId} selected={th.id === threadId} />
-              ))}
-            </ul>
+            <div className="flex flex-col gap-4">
+              {[
+                { key: "starred", items: shown.filter((th) => th.starred) },
+                { key: "rest", items: shown.filter((th) => !th.starred) },
+              ]
+                .filter((g) => g.items.length > 0)
+                .map((g, _, groups) => (
+                  <div key={g.key} className="flex flex-col gap-2">
+                    {/* Headings only when there are two groups to tell apart. */}
+                    {groups.length > 1 && (
+                      <h3 className="flex items-center gap-1.5 px-1 text-sm font-medium text-muted-foreground">
+                        {g.key === "starred" && (
+                          <StarIcon aria-hidden="true" className="size-3.5 fill-current" />
+                        )}
+                        {g.key === "starred" ? t("messages.starred") : t("messages.everythingElse")}
+                      </h3>
+                    )}
+                    <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+                      {g.items.map((th) => (
+                        <ThreadRow
+                          key={th.id}
+                          thread={th}
+                          meId={meId}
+                          selected={th.id === threadId}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+            </div>
           )}
         </section>
 
-        <div className={cn("min-w-0", !detailOpen && "max-lg:hidden")}>
+        <div className={cn("min-w-0 lg:sticky lg:top-20", !detailOpen && "max-lg:hidden")}>
           {compose ? (
             <Compose classes={recipients.data ?? []} />
           ) : open ? (

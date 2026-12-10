@@ -8,7 +8,7 @@ import {
 } from "@school-os/module-admin";
 import { CalendarPage } from "@school-os/module-calendar";
 import { HomePage } from "@school-os/module-home";
-import { AlertTemplate } from "@school-os/contract";
+import { AlertTemplate, SectionId } from "@school-os/contract";
 
 import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
@@ -23,7 +23,11 @@ import {
   RosterPage,
 } from "@school-os/module-roster";
 import type { ReactNode } from "react";
+import { z } from "zod";
 import { Shell } from "./shell.tsx";
+
+// A search param that is missing or not a string reads as undefined, never an error.
+const id = z.string().optional().catch(undefined);
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -31,9 +35,7 @@ const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   // ?student= is the child a parent picked, so Back and shared links keep it.
-  validateSearch: (search: Record<string, unknown>): { student?: string | undefined } => ({
-    student: typeof search.student === "string" ? search.student : undefined,
-  }),
+  validateSearch: z.object({ student: id }),
   component: function Home() {
     const { student } = homeRoute.useSearch();
     return <HomePage studentId={student} />;
@@ -50,12 +52,7 @@ const gradesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/grades",
   // ?student= picks a parent's child, ?class= the class shown, so links and Back work.
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { student?: string | undefined; class?: string | undefined } => ({
-    student: typeof search.student === "string" ? search.student : undefined,
-    class: typeof search.class === "string" ? search.class : undefined,
-  }),
+  validateSearch: z.object({ student: id, class: id }),
   component: function Grades() {
     const search = gradesRoute.useSearch();
     return <GradesPage studentId={search.student} classId={search.class} />;
@@ -65,19 +62,19 @@ const gradesRoute = createRoute({
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/calendar",
-  component: CalendarPage,
+  // ?event= opens one event and ?date= shows its day, so other screens can link to it.
+  validateSearch: z.object({ event: id, date: z.iso.date().optional().catch(undefined) }),
+  component: function Calendar() {
+    const { event, date } = calendarRoute.useSearch();
+    return <CalendarPage eventId={event} date={date} />;
+  },
 });
 
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
   // ?c= is the open conversation, ?compose a new message, so phone Back and links work.
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { c?: string | undefined; compose?: boolean | undefined } => ({
-    c: typeof search.c === "string" ? search.c : undefined,
-    compose: search.compose === true || undefined,
-  }),
+  validateSearch: z.object({ c: id, compose: z.literal(true).optional().catch(undefined) }),
   component: function Inbox() {
     const { c, compose } = inboxRoute.useSearch();
     return <InboxPage threadId={c} compose={compose} />;
@@ -118,9 +115,7 @@ const alertsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/alerts",
   // ?template= opens the alert on that template, for example "All clear" from Home.
-  validateSearch: (search: Record<string, unknown>): { template?: AlertTemplate | undefined } => ({
-    template: AlertTemplate.safeParse(search.template).data,
-  }),
+  validateSearch: z.object({ template: AlertTemplate.optional().catch(undefined) }),
   component: function Alerts() {
     return <EmergencyAlertsPage template={alertsRoute.useSearch().template} />;
   },
@@ -130,6 +125,10 @@ const alertsRoute = createRoute({
 const classRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes/$sectionId",
+  params: {
+    parse: (raw) => ({ sectionId: SectionId.parse(raw["sectionId"]) }),
+    stringify: ({ sectionId }) => ({ sectionId }),
+  },
   component: function Class() {
     const { sectionId } = classRoute.useParams();
     return (
@@ -143,7 +142,7 @@ const classRoute = createRoute({
 /** A tab inside a class: its module page, given the class. */
 function classTab<const P extends string>(
   path: P,
-  Page: (props: { sectionId: string }) => ReactNode,
+  Page: (props: { sectionId: SectionId }) => ReactNode,
 ) {
   return createRoute({
     getParentRoute: () => classRoute,
@@ -159,9 +158,7 @@ function classTab<const P extends string>(
 const discussionsRoute = createRoute({
   getParentRoute: () => classRoute,
   path: "/discussions",
-  validateSearch: (search: Record<string, unknown>): { open?: string | undefined } => ({
-    open: typeof search.open === "string" ? search.open : undefined,
-  }),
+  validateSearch: z.object({ open: id }),
   component: function Discussions() {
     const { sectionId } = classRoute.useParams();
     return <DiscussionsPage sectionId={sectionId} open={discussionsRoute.useSearch().open} />;

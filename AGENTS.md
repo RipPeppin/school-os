@@ -29,7 +29,7 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - **Fake data only**: use generated fake data everywhere. Never put real student, parent or staff data in this repo or on development machines.
 - **Research**: one note per question in `docs/research/`, plus a row in its `README.md` index. Notes about the pilot school itself stay in that school's private repo.
 - **Releases**: for version selection, release stages or release preparation, read [the versioning policy](docs/releasing.md).
-- **Branches and pull requests**: for worktrees, branches, pull requests or merging, read [the Git workflow](docs/branch-workflow.md). A thread that edits files works in its own worktree, ends each task with a pull request, and merges only when the user asks.
+- **Branches and pull requests**: for worktrees, branches, pull requests or merging, read [the Git workflow](docs/branch-workflow.md). A thread that edits files works in its own worktree, ends each task with a pull request, and turns on auto-merge for it.
 - **Commits**: sign off with `git commit -s` (DCO), write messages as `type: summary`, and keep each pull request to one change. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Keep the code easy to change
@@ -38,6 +38,16 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - Prefer deep modules: a small interface that hides a lot of behaviour. Before you add a module, wrapper or helper, apply the deletion test: would deleting it put the complexity in one place, or only move it? Add it only if it puts it in one place.
 - Test through a module's interface, so a refactor that keeps behaviour keeps its tests green.
 - After a module has changed in three or more pull requests, run `/improve-codebase-architecture` on it and file its findings as issues.
+
+## TypeScript
+
+`tsconfig.json` and `.oxlintrc.json` enforce the strict settings: no `any`, no `!` (except tests and fake data), no unchecked `as`, exhaustive switches. Don't turn a rule off to get past it; fix the type. For what lint can't check:
+
+- Data from outside (requests, URLs, storage, files) arrives as `unknown`. Parse it once where it enters, with the Zod schema from the contract when one exists, and trust the types after that.
+- Model variants as a discriminated union on a `kind` field, not an object of optional fields.
+- Use `satisfies` to check a value's shape; use `as` only after validation, and `as const` freely.
+- When a missing index forces `!`, change the shape instead: a named default, a non-empty tuple, or an early return.
+- Person and section IDs are branded (`PersonId`, `SectionId` in the contract, made with Zod `.brand()`). Get one from parsed API data or `PersonId.parse(...)`, never `as`. Brand another ID kind the same way when mixing it up would be a real bug.
 
 ## Agent skills
 

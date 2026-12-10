@@ -2,6 +2,10 @@
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import {
   applyMove,
+  PersonId,
+  canAnnounce,
+  canChangeAnnouncement,
+  canMarkUrgent,
   contract,
   smsSegments,
   wordCount,
@@ -21,6 +25,8 @@ const FEED_HOST = "school-os.example";
 
 export { DEMO, TODAY, generateDataset, type Dataset } from "./generate.ts";
 import type {
+  Announcement,
+  AnnouncementCard,
   AttendanceStatus,
   Audience,
   Person as NewPerson,
@@ -138,7 +144,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!person) throw new ORPCError("UNAUTHORIZED");
     return person;
   };
-  const childrenOf = (guardianId: string) => {
+  const childrenOf = (guardianId: PersonId) => {
     const ids = new Set(
       db.families.filter((f) => f.guardianIds.includes(guardianId)).flatMap((f) => f.studentIds),
     );
@@ -175,10 +181,10 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     (p.permissions.includes("principal") || perms.some((x) => p.permissions.includes(x)));
   const personById = (id: string) => db.people.find((p) => p.id === id)!;
   const fullName = (p: NewPerson) => `${p.givenName} ${p.familyName}`;
-  const teachesSection = (section: Section, personId: string) =>
+  const teachesSection = (section: Section, personId: PersonId) =>
     section.teacherIds.includes(personId);
   /** Can this viewer see this student's grades, work and attendance? Billing can't (#26). */
-  const assertCanSeeStudent = (context: FakeContext, studentId: string) => {
+  const assertCanSeeStudent = (context: FakeContext, studentId: PersonId) => {
     const viewing = viewer(context);
     const ok =
       (viewing.role === "student" && viewing.id === studentId) ||
@@ -229,7 +235,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     return { categories, lineItems, results };
   };
   /** Students and sections an announcement or event can reach for this viewer. */
-  const reach = (context: FakeContext, studentId?: string) => {
+  const reach = (context: FakeContext, studentId?: PersonId) => {
     const viewing = viewer(context);
     if (studentId) assertCanSeeStudent(context, studentId);
     const students = studentId
@@ -256,8 +262,47 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       return students.some((s) => s.gradeLevel === audience.gradeLevel);
     return sectionIds.has(audience.sectionId);
   };
+  const sectionIdOf = (audience: Audience) =>
+    audience.scope === "section" ? audience.sectionId : undefined;
+  /** The viewer, if they may post to this audience (canAnnounce). */
+  const postableAudience = (context: FakeContext, audience: Audience) => {
+    const person = viewer(context);
+    const section = db.sections.find((s) => s.id === sectionIdOf(audience));
+    if (audience.scope === "section" && !section) throw new ORPCError("FORBIDDEN");
+    if (!canAnnounce(person, audience, section)) throw new ORPCError("FORBIDDEN");
+    return person;
+  };
+  const changeableAnnouncement = (context: FakeContext, id: string) => {
+    const actor = viewer(context);
+    const announcement = db.announcements.find((a) => a.id === id);
+    if (!announcement) throw new ORPCError("NOT_FOUND");
+    if (!canChangeAnnouncement(actor, announcement)) throw new ORPCError("FORBIDDEN");
+    return { actor, announcement };
+  };
+  /** Who sent it, as readers see it: the office by role on school and grade notices. */
+  const announcementCard = (a: Announcement): AnnouncementCard => {
+    const author = personById(a.authorId);
+    const postedAs =
+      a.audience.scope === "section" || author.role !== "admin"
+        ? undefined
+        : author.permissions.includes("principal")
+          ? ("principal" as const)
+          : author.permissions.includes("office")
+            ? ("office" as const)
+            : undefined;
+    return {
+      ...a,
+      author: {
+        givenName: author.givenName,
+        familyName: author.familyName,
+        arabicName: author.arabicName,
+      },
+      postedAs,
+      courseName: db.sections.find((s) => s.id === sectionIdOf(a.audience))?.courseName,
+    };
+  };
   /** Calendar events this viewer sees on school dates from..to, both inclusive. */
-  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: string) => {
+  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
     const person = viewer(context);
     const { students, sectionIds, everything } = reach(context, studentId);
     return db.events
@@ -622,7 +667,55 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         const { students, sectionIds, everything } = reach(context, input.studentId);
         return db.announcements
           .filter((a) => everything || audienceIncludes(a.audience, students, sectionIds))
-          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+          .map(announcementCard);
+      }),
+      reach: os.announcements.reach.handler(({ context, input }) => {
+        postableAudience(context, input.audience);
+        const inAudience = (s: NewPerson) =>
+          input.audience.scope === "school" ||
+          (input.audience.scope === "grade"
+            ? s.gradeLevel === input.audience.gradeLevel
+            : db.sections.some(
+                (x) => x.id === sectionIdOf(input.audience) && x.studentIds.includes(s.id),
+              ));
+        const families = db.families.filter((f) =>
+          f.studentIds.some((id) => inAudience(personById(id))),
+        );
+        return { families: families.length };
+      }),
+      create: os.announcements.create.handler(({ context, input }) => {
+        const author = postableAudience(context, input.audience);
+        if (input.urgent && !canMarkUrgent(author)) throw new ORPCError("FORBIDDEN");
+        const announcement: Announcement = {
+          id: `announcement-${db.announcements.length + 1}-${Date.now().toString(36)}`,
+          schoolId: db.school.id,
+          authorId: author.id,
+          audience: input.audience,
+          title: input.title,
+          body: input.body,
+          publishedAt: stamp(),
+          urgent: input.urgent,
+        };
+        db.announcements.push(announcement);
+        return announcementCard(announcement);
+      }),
+      update: os.announcements.update.handler(({ context, input }) => {
+        const { actor, announcement } = changeableAnnouncement(context, input.id);
+        if (input.urgent && !announcement.urgent && !canMarkUrgent(actor))
+          throw new ORPCError("FORBIDDEN");
+        Object.assign(announcement, {
+          title: input.title,
+          body: input.body,
+          urgent: input.urgent,
+          editedAt: stamp(),
+        });
+        return announcementCard(announcement);
+      }),
+      delete: os.announcements.delete.handler(({ context, input }) => {
+        const { announcement } = changeableAnnouncement(context, input.id);
+        db.announcements = db.announcements.filter((a) => a !== announcement);
+        return { ok: true };
       }),
     },
     discussions: {
@@ -963,12 +1056,12 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
             (r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line),
           );
           if (!famRows.length) continue;
-          const guardianIds: string[] = [];
-          const studentIds: string[] = [];
+          const guardianIds: PersonId[] = [];
+          const studentIds: PersonId[] = [];
           for (const r of famRows) {
             const id = `import-${batch}-${r.line}`;
             db.people.push({
-              id: `${id}-s`,
+              id: PersonId.parse(`${id}-s`),
               schoolId: db.school.id,
               givenName: r.student.givenName,
               familyName: r.student.familyName,
@@ -976,7 +1069,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               role: "student",
               permissions: [],
             });
-            studentIds.push(`${id}-s`);
+            studentIds.push(PersonId.parse(`${id}-s`));
             report.studentsAdded++;
             // One guardian record per person: the same email or phone is the same guardian.
             const g = r.guardian;
@@ -989,7 +1082,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
             );
             if (!g.givenName || same) continue;
             db.people.push({
-              id: `${id}-g`,
+              id: PersonId.parse(`${id}-g`),
               schoolId: db.school.id,
               givenName: g.givenName,
               familyName: g.familyName,
@@ -998,7 +1091,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
               role: "parent",
               permissions: [],
             });
-            guardianIds.push(`${id}-g`);
+            guardianIds.push(PersonId.parse(`${id}-g`));
             report.guardiansAdded++;
           }
           db.families.push({
@@ -1177,7 +1270,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   });
 
   /** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
-  function ownThread(threadId: string, personId: string) {
+  function ownThread(threadId: string, personId: PersonId) {
     const thread = db.threads.find((t) => t.id === threadId);
     if (!thread?.participantIds.includes(personId)) throw new ORPCError("NOT_FOUND");
     return thread;
@@ -1196,7 +1289,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   }
 
   /** A new message brings the thread back to everyone's inbox. */
-  function post(thread: Thread, authorId: string, body: string) {
+  function post(thread: Thread, authorId: PersonId, body: string) {
     const sentAt = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
     thread.messages.push({ id: `${thread.id}-m${thread.messages.length}`, authorId, body, sentAt });
     thread.readAt[authorId] = sentAt;
@@ -1210,7 +1303,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   function recipients(person: SchoolPerson): RecipientClass[] {
     const all = person.role === "admin" && person.permissions.some((p) => p !== "billing");
     if (person.role !== "teacher" && !all) return [];
-    const guardiansOf = (studentId: string) =>
+    const guardiansOf = (studentId: PersonId) =>
       db.families
         .filter((f) => f.studentIds.includes(studentId))
         .flatMap((f) => f.guardianIds)

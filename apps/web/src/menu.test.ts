@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { navFor, type ModuleNavItem, type Person } from "@school-os/contract";
+import { navFor, PersonId, type ModuleNavItem, type Person } from "@school-os/contract";
 import { helpSlugFor, manifests } from "./menu.ts";
 
 // #26 "done means": each role and each admin permission set sees only its own menu.
 const person = (role: Person["role"], permissions: Person["permissions"] = []): Person => ({
-  id: "p",
+  id: PersonId.parse("p"),
   schoolId: "s",
   givenName: "A",
   familyName: "B",

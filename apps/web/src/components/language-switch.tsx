@@ -19,7 +19,8 @@ export function LanguageSwitch() {
   const offered = useMe().school.languages;
   const choices = languages.filter((l) => offered.includes(l.code));
   if (choices.length < 2) return null;
-  const current = choices.find((l) => l.code === i18n.language) ?? choices[0]!;
+  const current = choices.find((l) => l.code === i18n.language) ?? choices[0];
+  if (!current) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

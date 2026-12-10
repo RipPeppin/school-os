@@ -3,6 +3,11 @@ import * as z from "zod";
 // The target domain model (the WIP port). Every record carries a school ID (docs/features.md, "Many schools on one install").
 const Id = z.string();
 const SchoolScoped = z.object({ id: Id, schoolId: Id });
+/** IDs that are easy to mix up are branded, so a section ID can't go where a person ID belongs. */
+export const PersonId = z.string().brand<"PersonId">();
+export type PersonId = z.infer<typeof PersonId>;
+export const SectionId = z.string().brand<"SectionId">();
+export type SectionId = z.infer<typeof SectionId>;
 const IsoDate = z.string().describe("YYYY-MM-DD");
 const IsoDateTime = z.string().describe("ISO 8601 date and time");
 
@@ -16,6 +21,8 @@ export const School = z
     /** OKLCH hue (0–360) of the school's one accent colour (ADR 0006). */
     accentHue: z.number().min(0).max(360),
     timeZone: z.string(),
+    /** The tool the school uses for tuition and payments until billing moves in (version 1.0). */
+    billingTool: z.object({ name: z.string(), url: z.url() }).optional(),
     /** Letter grades, highest first: a percent at or above `min` gets `label`. */
     scoreScale: z.array(z.object({ label: z.string(), min: z.number() })),
     gradingPeriods: z.array(
@@ -36,6 +43,7 @@ export const Role = z.enum(["parent", "student", "teacher", "admin"]);
 export const AdminPermission = z.enum(["principal", "office", "billing"]);
 
 export const Person = SchoolScoped.extend({
+  id: PersonId,
   givenName: z.string(),
   familyName: z.string(),
   /** Name as the school writes it in Arabic, when it has one. */
@@ -56,17 +64,18 @@ export const Person = SchoolScoped.extend({
 
 export const Family = SchoolScoped.extend({
   name: z.string(),
-  guardianIds: z.array(Id),
-  studentIds: z.array(Id),
+  guardianIds: z.array(PersonId),
+  studentIds: z.array(PersonId),
 });
 
 /** A section of a course: what people call "a class". */
 export const Section = SchoolScoped.extend({
+  id: SectionId,
   courseName: z.string(),
   subject: z.string(),
   gradeLevel: z.number().int().min(0).max(12),
-  teacherIds: z.array(Id),
-  studentIds: z.array(Id),
+  teacherIds: z.array(PersonId),
+  studentIds: z.array(PersonId),
   room: z.string(),
   /** Minutes after midnight, school time. */
   startsAt: z.number().int(),
@@ -77,7 +86,7 @@ export const Section = SchoolScoped.extend({
 
 /** OneRoster 1.2 terms (GLOSSARY.md). */
 export const Category = SchoolScoped.extend({
-  sectionId: Id,
+  sectionId: SectionId,
   name: z.string(),
   /** Share of the grade, 0–1. A section's weights add up to 1. */
   weight: z.number().min(0).max(1),
@@ -87,7 +96,7 @@ export const Category = SchoolScoped.extend({
 export const WorkKind = z.enum(["test", "quiz", "homework", "classwork"]);
 
 export const LineItem = SchoolScoped.extend({
-  sectionId: Id,
+  sectionId: SectionId,
   categoryId: Id,
   gradingPeriodId: Id,
   /** The topic, without the kind ("Revision", not "Test: Revision"). */
@@ -111,7 +120,7 @@ export const ResultStatus = z.enum([
 
 export const Result = SchoolScoped.extend({
   lineItemId: Id,
-  studentId: Id,
+  studentId: PersonId,
   status: ResultStatus,
   score: z.number().nullable(),
   submittedAt: IsoDateTime.nullable(),
@@ -122,10 +131,10 @@ export const Result = SchoolScoped.extend({
 export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);
 
 export const AttendanceRecord = SchoolScoped.extend({
-  studentId: Id,
+  studentId: PersonId,
   date: IsoDate,
   /** Null for the daily register the office keeps. */
-  sectionId: Id.nullable(),
+  sectionId: SectionId.nullable(),
   status: AttendanceStatus,
   /** Set when a parent or the office gave a reason. */
   reason: z.string().optional(),
@@ -133,18 +142,18 @@ export const AttendanceRecord = SchoolScoped.extend({
 
 export const Message = z.object({
   id: Id,
-  authorId: Id,
+  authorId: PersonId,
   body: z.string(),
   sentAt: IsoDateTime,
 });
 
 export const Thread = SchoolScoped.extend({
   subject: z.string(),
-  participantIds: z.array(Id),
+  participantIds: z.array(PersonId),
   /** The student the conversation is about, if any. */
-  studentId: Id.optional(),
+  studentId: PersonId.optional(),
   /** The class it is about, if any. */
-  sectionId: Id.optional(),
+  sectionId: SectionId.optional(),
   messages: z.array(Message),
   /** Last time each participant opened the thread. "" means they marked it unread. */
   readAt: z.record(Id, IsoDateTime),
@@ -156,16 +165,26 @@ export const Thread = SchoolScoped.extend({
 export const Audience = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("school") }),
   z.object({ scope: z.literal("grade"), gradeLevel: z.number().int() }),
-  z.object({ scope: z.literal("section"), sectionId: Id }),
+  z.object({ scope: z.literal("section"), sectionId: SectionId }),
 ]);
 
 export const Announcement = SchoolScoped.extend({
-  authorId: Id,
+  authorId: PersonId,
   audience: Audience,
   title: z.string(),
   body: z.string(),
   publishedAt: IsoDateTime,
+  /** Set when the author changed it after posting, so readers know the text moved. */
+  editedAt: IsoDateTime.optional(),
   urgent: z.boolean(),
+});
+
+/** An announcement as readers see it: who sent it, and which class for a class notice. */
+export const AnnouncementCard = Announcement.extend({
+  author: Person.pick({ givenName: true, familyName: true, arabicName: true }),
+  /** A school or grade notice from the principal or office shows this role instead of a name. */
+  postedAs: z.enum(["principal", "office"]).optional(),
+  courseName: z.string().optional(),
 });
 
 export const CalendarEvent = SchoolScoped.extend({
@@ -179,14 +198,14 @@ export const CalendarEvent = SchoolScoped.extend({
   /** Exam and due events only: the kind of work, for its icon. */
   workKind: WorkKind.optional(),
   /** Personal events only: the one person who sees it. */
-  ownerId: Id.optional(),
+  ownerId: PersonId.optional(),
 });
 
 export const ProjectStage = z.enum(["idea", "doing", "waiting", "done"]);
 
 const AuditBase = SchoolScoped.extend({
   at: IsoDateTime,
-  actorId: Id,
+  actorId: PersonId,
   subjectId: Id,
 });
 
@@ -218,11 +237,11 @@ export const Project = SchoolScoped.extend({
   waitingOn: z.string().optional(),
   /** One line. Required when moving to "doing". */
   nextStep: z.string().optional(),
-  ownerId: Id,
-  helperIds: z.array(Id),
+  ownerId: PersonId,
+  helperIds: z.array(PersonId),
   dueOn: IsoDate.optional(),
   links: z.array(z.object({ label: z.string(), url: z.string() })),
-  comments: z.array(z.object({ authorId: Id, at: IsoDateTime, body: z.string() })),
+  comments: z.array(z.object({ authorId: PersonId, at: IsoDateTime, body: z.string() })),
   /** Any edit, comment or move. Stale after 14 days without one. */
   changedAt: IsoDateTime,
   labels: z.array(ProjectLabel),
@@ -249,8 +268,8 @@ export const Attachment = z.object({
 
 /** A class discussion: the teacher's prompt, answered by the class (Canvas-style). */
 export const Discussion = SchoolScoped.extend({
-  sectionId: Id,
-  authorId: Id,
+  sectionId: SectionId,
+  authorId: PersonId,
   title: z.string(),
   prompt: RichText,
   /** Students' replies need at least this many words; 0 means no minimum. */
@@ -260,7 +279,7 @@ export const Discussion = SchoolScoped.extend({
 
 export const DiscussionReply = SchoolScoped.extend({
   discussionId: Id,
-  authorId: Id,
+  authorId: PersonId,
   body: RichText,
   attachments: z.array(Attachment),
   createdAt: IsoDateTime,
@@ -292,6 +311,7 @@ export type Message = z.infer<typeof Message>;
 export type Thread = z.infer<typeof Thread>;
 export type Audience = z.infer<typeof Audience>;
 export type Announcement = z.infer<typeof Announcement>;
+export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 
 export const AlertTemplate = z.enum([
@@ -305,7 +325,7 @@ export const AlertTemplate = z.enum([
 
 /** An emergency text to every family, and what happened to it (#23). */
 export const Alert = SchoolScoped.extend({
-  senderId: Id,
+  senderId: PersonId,
   template: AlertTemplate,
   message: z.string(),
   sentAt: IsoDateTime,

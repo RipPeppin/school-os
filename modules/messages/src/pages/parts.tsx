@@ -56,8 +56,6 @@ export function useDates() {
       if (days < 6) return d.toLocaleDateString(lang, { weekday: "short" });
       return d.toLocaleDateString(lang, { month: "short", day: "numeric" });
     },
-    long: (iso: string) =>
-      new Date(iso).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }),
   };
 }
 

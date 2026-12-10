@@ -1,3 +1,4 @@
+import type { SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,7 +30,13 @@ const TABS = [
 const chevron = "rtl:[&>svg]:rotate-180";
 
 /** Breadcrumb, class heading and tabs around every page inside a class. */
-export function ClassLayout({ sectionId, children }: { sectionId: string; children: ReactNode }) {
+export function ClassLayout({
+  sectionId,
+  children,
+}: {
+  sectionId: SectionId;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
   const sections = useSections();
   // The roster is refused to anyone who can't open this class, so it doubles as the access check.

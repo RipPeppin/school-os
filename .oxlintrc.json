@@ -5,17 +5,29 @@
     "correctness": "error",
     "suspicious": "error"
   },
-  "ignorePatterns": ["**/dist/**", "packages/ui/src/components/**", "packages/ui/src/hooks/**"],
+  "ignorePatterns": ["**/dist/**", "prototypes/**", "packages/ui/src/components/**"],
   "rules": {
     "typescript/no-explicit-any": "error",
     "typescript/ban-ts-comment": ["error", { "ts-expect-error": "allow-with-description" }],
     "typescript/no-floating-promises": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/prefer-nullish-coalescing": [
+      "error",
+      {
+        "ignorePrimitives": { "string": true, "boolean": true },
+        "ignoreMixedLogicalExpressions": true
+      }
+    ],
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
     "react/react-in-jsx-scope": "off",
     "import/no-cycle": "error",
     "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
     "no-underscore-dangle": ["error", { "allow": ["__theme"] }],
+    "no-console": "error",
     "no-restricted-imports": [
       "error",
       {
@@ -33,6 +45,14 @@
     ]
   },
   "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "packages/fake-data/**"],
+      "rules": { "typescript/no-non-null-assertion": "off" }
+    },
+    {
+      "files": ["**/scripts/**", "**/*.test.ts", "**/*.test.tsx"],
+      "rules": { "no-console": "off" }
+    },
     {
       "files": ["packages/contract/**", "packages/fake-data/**"],
       "rules": { "no-restricted-imports": "off" }
