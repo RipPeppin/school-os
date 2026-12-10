@@ -104,4 +104,39 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
     expect((await rpc("core/grantCover", grant, "", "retry-key")).status).toBe(401);
     expect((await rpc("core/grantCover", grant, teacher, "retry-key")).status).toBe(403);
   });
+
+  it("counts a key once per procedure, so reusing it elsewhere never replays another answer", async () => {
+    const office = await cookieFor(DEMO.office);
+    const me = await rpc("core/me", undefined, office, "same-key");
+    const sections = await rpc("core/sections", {}, office, "same-key");
+    expect(sections.status).toBe(200);
+    expect(Array.isArray(sections.body.json)).toBe(true);
+    expect(sections.body.json).not.toEqual(me.body.json);
+  });
+
+  it("retries a change a crash left unanswered, and forgets answers past their retention", async () => {
+    const { eq, sql } = await import("drizzle-orm");
+    const r = index.schoolSchema.idempotentRequest;
+    const db = index.schoolDb(dbUrl("a"));
+    const office = await cookieFor(DEMO.office);
+    const key = "/rpc/core/me stuck";
+    // A claim without an answer, as a crash mid-request leaves it: still saving at first…
+    await db.insert(r).values({ personId: DEMO.office, key });
+    const send = () =>
+      post("/rpc/core/me", { json: undefined }, { cookie: office, "idempotency-key": "stuck" });
+    expect((await send()).status).toBe(409);
+    // …and run again once it is old, instead of refusing the change forever.
+    await db
+      .update(r)
+      .set({ at: sql`now() - interval '10 minutes'` })
+      .where(eq(r.key, key));
+    expect((await send()).status).toBe(200);
+    // A saved answer older than 30 days is deleted (docs/privacy.md, Retention).
+    await db
+      .update(r)
+      .set({ at: sql`now() - interval '31 days'` })
+      .where(eq(r.key, key));
+    await rpc("core/me", undefined, office, "another");
+    expect(await db.select().from(r).where(eq(r.key, key))).toEqual([]);
+  });
 });

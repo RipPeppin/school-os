@@ -130,6 +130,33 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     expect(await (await as(guardian.guardianId)).core.inbox()).toHaveLength(1);
   });
 
+  it("a register taken offline lands on the day it was taken, in the guardian's language", async () => {
+    const { teacher, section, roster, guardian } = await mathClass();
+    const office = await as(DEMO.office);
+    const { today } = await office.core.me();
+    const takenOn = dayFrom(today, -2);
+    const other = roster.find((s) => s.id !== guardian.studentId)!;
+    await index
+      .schoolDb(dbUrl("a"))
+      .update(index.schoolSchema.person)
+      .set({ language: "ar" })
+      .where(eq(index.schoolSchema.person.id, guardian.guardianId));
+    const entries = [{ studentId: guardian.studentId, status: "tardy" as const }];
+    await teacher.attendance.take({ sectionId: section.id, date: takenOn, entries });
+    const { records } = await office.attendance.forStudent({ studentId: guardian.studentId });
+    expect(records.find((r) => r.date === takenOn)?.status).toBe("tardy");
+    const inbox = await (await as(guardian.guardianId)).core.inbox();
+    expect(inbox.some((n) => n.title.startsWith("سُجّل تأخّر") && n.title.includes(takenOn))).toBe(
+      true,
+    );
+    // Only today and the week before: older or future days need the office.
+    const late = [{ studentId: other.id, status: "present" as const }];
+    for (const date of [dayFrom(today, -8), dayFrom(today, 1)])
+      expect(
+        await code(teacher.attendance.take({ sectionId: section.id, date, entries: late })),
+      ).toBe("BAD_REQUEST");
+  });
+
   it("only the class's teachers, a substitute covering today, and the office may take it", async () => {
     const { section, roster } = await mathClass();
     const entries = [{ studentId: roster[0]!.id, status: "present" as const }];
