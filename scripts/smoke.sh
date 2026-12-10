@@ -89,6 +89,13 @@ me=$(req -X POST -H 'content-type: application/json' -d '{}' "$base/rpc/core/me"
 echo "$me" | grep -q 'Haddad' || fail "signed in as the Principal (got: $me)"
 ok "the link signs the Principal in and the API answers as them"
 
+csv='student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone\nYusuf,Najjar,3,Huda,Najjar,huda@smoke.test,8135550142'
+report=$(req -X POST -H 'content-type: application/json' \
+  -d "{\"csv\":\"$csv\",\"decisions\":{}}" "$base/api/imports")
+[[ $report == *'"studentsAdded":1'* && $report == *'"guardiansAdded":1'* ]] \
+  || fail "the Principal imports a family (got: $report)"
+ok "the Principal imports a student and guardian from a CSV"
+
 req -o /dev/null -X POST -H 'content-type: application/json' \
   -d '{"email":"stranger@smoke.test","callbackURL":"/"}' "$base/auth/sign-in/magic-link"
 sleep 2

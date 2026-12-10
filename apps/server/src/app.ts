@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { authFor, signedInPerson } from "./auth.ts";
 import { assignments, canReadFile } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
+import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
 import { announcements, calendar, feedForToken, messaging, publicFeed } from "./communication.ts";
 import { core, type Context } from "./core.ts";
@@ -25,6 +26,7 @@ export const router = {
   assignments,
   attendance,
   gradebook,
+  imports,
 };
 
 let notifications: Notifications | undefined;

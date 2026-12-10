@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEMO, generateDataset } from "./generate.ts";
-import { parseCsv } from "./import.ts";
+import { parseCsv } from "@school-os/contract";
 import { ONEROSTER_COLUMNS, buildOneRoster } from "./oneroster.ts";
 
 const school = generateDataset();

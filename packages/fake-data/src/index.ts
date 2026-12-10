@@ -20,7 +20,7 @@ import {
   type WebhookEndpoint,
   type WebhookEventType,
 } from "@school-os/contract";
-import { applyDecisions, proposeFamilies, readRows } from "./import.ts";
+import { importPlanFor, proposeFamilies, readRows, type Person } from "@school-os/contract";
 import { buildOneRoster } from "./oneroster.ts";
 import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
@@ -1353,72 +1353,44 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       }),
       commit: os.imports.commit.handler(async ({ context, input }) => {
         admin.officeOrPrincipal(viewer(context));
-        const { rows } = readRows(input.csv);
-        const proposal = proposeFamilies(rows, db.people);
-        const undecided = proposal.uncertain.filter((u) => !input.decisions[u.id]);
-        if (undecided.length)
+        const plan = importPlanFor(input.csv, db.people, input.decisions);
+        if (plan.undecided)
           throw new ORPCError("BAD_REQUEST", {
-            message: `${undecided.length} families still need a decision.`,
+            message: `${plan.undecided} families still need a decision.`,
           });
-        const { families, skipLines } = applyDecisions(
-          proposal.families,
-          proposal.uncertain,
-          input.decisions,
-        );
         const report = {
           studentsAdded: 0,
           guardiansAdded: 0,
           familiesAdded: 0,
-          rowsSkipped: [...skipLines].sort((a, b) => a - b),
+          rowsSkipped: plan.rowsSkipped,
         };
         const batch = Date.now().toString(36);
-        for (const fam of families) {
-          const famRows = rows.filter(
-            (r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line),
+        let n = 0;
+        for (const fam of plan.families) {
+          const add = (p: Omit<Person, "id" | "schoolId">) => {
+            const id = PersonId.parse(`import-${batch}-${++n}`);
+            db.people.push({ id, schoolId: db.school.id, ...p });
+            return id;
+          };
+          const studentIds = fam.students.map((st) =>
+            add({ ...st, roles: ["student"], permissions: [] }),
           );
-          if (!famRows.length) continue;
-          const guardianIds: PersonId[] = [];
-          const studentIds: PersonId[] = [];
-          for (const r of famRows) {
-            const id = `import-${batch}-${r.line}`;
-            db.people.push({
-              id: PersonId.parse(`${id}-s`),
-              schoolId: db.school.id,
-              givenName: r.student.givenName,
-              familyName: r.student.familyName,
-              gradeLevel: r.student.gradeLevel,
-              roles: ["student"],
-              permissions: [],
-            });
-            studentIds.push(PersonId.parse(`${id}-s`));
-            report.studentsAdded++;
-            // One guardian record per person: the same email or phone is the same guardian.
-            const g = r.guardian;
-            const same = famRows.find(
-              (o) =>
-                o.line < r.line &&
-                ((g.email && o.guardian.email === g.email) ||
-                  (g.phone && o.guardian.phone === g.phone)) &&
-                o.guardian.givenName === g.givenName,
-            );
-            if (!g.givenName || same) continue;
-            db.people.push({
-              id: PersonId.parse(`${id}-g`),
-              schoolId: db.school.id,
+          const guardianIds = fam.guardians.map((g) =>
+            add({
               givenName: g.givenName,
               familyName: g.familyName,
               ...(g.email ? { email: g.email } : {}),
               ...(g.phone ? { phone: g.phone } : {}),
               roles: ["parent"],
               permissions: [],
-            });
-            guardianIds.push(PersonId.parse(`${id}-g`));
-            report.guardiansAdded++;
-          }
+            }),
+          );
+          report.studentsAdded += studentIds.length;
+          report.guardiansAdded += guardianIds.length;
           db.families.push({
-            id: `family-${batch}-${fam.key}`,
+            id: `family-${batch}-${report.familiesAdded}`,
             schoolId: db.school.id,
-            name: `${famRows[0]!.guardian.familyName || famRows[0]!.student.familyName} family`,
+            name: fam.name,
             guardianIds,
             studentIds,
           });

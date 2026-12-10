@@ -190,6 +190,8 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     "messaging.send": (c) => c.messaging.send({ threadId: "any", body: "y" }),
     "messaging.update": (c) => c.messaging.update({ threadId: "any", starred: true }),
     "messaging.oversee": (c) => c.messaging.oversee({ threadId: "any", reason: "check" }),
+    "imports.preview": (c) => c.imports.preview({ csv: "x" }),
+    "imports.commit": (c) => c.imports.commit({ csv: "x", decisions: {} }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {

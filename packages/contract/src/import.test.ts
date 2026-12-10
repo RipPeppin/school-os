@@ -1,4 +1,4 @@
-import { PersonId, type Person } from "@school-os/contract";
+import { PersonId, type Person } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
 import { applyDecisions, parseCsv, proposeFamilies, readRows } from "./import.ts";

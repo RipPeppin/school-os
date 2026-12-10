@@ -182,6 +182,8 @@ export const can = {
   keepRegister: (viewing: PersonRow) => allow(isAdmin(viewing, "office")),
   /** Granting substitute cover: Principal and Office. */
   grantCover: (actor: PersonRow) => allow(isAdmin(actor, "office")),
+  /** Adding students and families from a file: Principal and Office (issue 22). */
+  importPeople: (actor: PersonRow) => allow(isAdmin(actor, "office")),
   /** Staff permissions and their audit log: Principal only. */
   readPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
 };
