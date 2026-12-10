@@ -169,7 +169,13 @@ describePostgres("server on PostgreSQL", () => {
     await db.insert(t.lineItem).values({ ...item!, id: lineItemId });
     const cell = { lineItemId, studentId: roster[0]!.id };
     const scores = [1, 2, 3, 4];
-    await Promise.all(scores.map((score) => teacher.gradebook.setResult({ ...cell, score })));
+    try {
+      await Promise.all(scores.map((score) => teacher.gradebook.setResult({ ...cell, score })));
+    } finally {
+      // Later tests compare the seeded school with the fake one, so the copy goes again.
+      await db.delete(t.result).where(eq(t.result.lineItemId, lineItemId));
+      await db.delete(t.lineItem).where(eq(t.lineItem.id, lineItemId));
+    }
     const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
     const changes = (await audit.read(db, principal!)).flatMap((e) =>
       e.action === "grade.changed" &&
