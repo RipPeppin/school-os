@@ -46,18 +46,20 @@ It builds the app and serves it on port 4291 with `vite preview`, in fake-data m
 
 ## Layout check
 
-`pnpm check:layout` opens every main screen at 375, 768, 1024 and 1440 px, as a fake person who sees content there (`apps/web/e2e/layout.e2e.ts`). It fails when:
+`pnpm check:layout` opens every route in `apps/web/src/router.tsx` at 375, 768, 1024 and 1440 px, in English and in Arabic (right to left), as a fake person who sees content there (`apps/web/e2e/layout.e2e.ts`). It fails when:
 
 - the page scrolls sideways (content wider than the window);
 - a fixed or sticky part of the frame, such as the sidebar, covers `<main>`;
-- an element inside `<main>` spills out of it, for example under the sidebar. Content inside a scroll container (`overflow-x-auto`, as on wide tables) doesn't count.
+- an element inside `<main>` spills out of it, for example under the sidebar. Content inside a scroll container (`overflow-x-auto`, as on wide tables) doesn't count;
+- axe-core finds a serious or critical accessibility problem (checked at 1440 px, light mode);
+- a route in the router has no line in `screens`.
 
-It reuses the speed bar's build on port 4291 (same Chromium install), and CI runs it after `pnpm check:speed`. When you add a route, add a line to `screens` in that file. If it finds a real break you can't fix in the same pull request, file an issue and skip only that screen and width with a `TODO(#issue)`; don't loosen the check.
+It serves the app on port 4291 (same Chromium install) and runs the screens in parallel. CI builds the app once with `pnpm build` and runs the speed and layout checks on that `dist/` (`E2E_PREBUILT=1`); locally each check builds first. When you add a route, add a line to `screens` in that file. If it finds a real break you can't fix in the same pull request, file an issue and skip only that screen and width with a `TODO(#issue)`; don't loosen the check.
 
 ## Automated checks that run
 
 - `pnpm check`: format, lint, types, unit tests (fake server rules, menus by role, board moves, calendar dates), translation key parity, colour tokens and contrast, logical left/right classes.
 - `pnpm check:speed`: the Pilot speed bar above, at desktop and 320 px.
-- `pnpm check:layout`: the layout check above, every main screen at four widths.
-- axe-core: not run since the port; run it on each ported screen in light and dark mode.
+- `pnpm check:layout`: the layout check above, every route at four widths in English and Arabic, with axe-core serious and critical findings.
+- axe-core in dark mode: not run automatically; check dark mode by hand.
 - No screen-reader test has been done (VoiceOver, TalkBack or NVDA).

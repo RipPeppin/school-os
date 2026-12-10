@@ -20,12 +20,16 @@ export default defineConfig({
       testMatch: "speed.e2e.ts",
       use: { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true },
     },
-    { name: "layout", testMatch: "layout.e2e.ts" },
+    // Each screen is its own test, so the screens run side by side.
+    { name: "layout", testMatch: "layout.e2e.ts", fullyParallel: true },
   ],
   webServer: {
-    command: `vite build && vite preview --port ${port} --strictPort`,
+    // E2E_PREBUILT=1 serves the dist/ that `pnpm build` already made, so CI builds the app once.
+    command: process.env["E2E_PREBUILT"]
+      ? `vite preview --port ${port} --strictPort`
+      : `vite build && vite preview --port ${port} --strictPort`,
     url: `http://localhost:${port}`,
-    // Always build: a server left running would test an old build.
+    // Always start fresh: a server left running would test an old build.
     reuseExistingServer: false,
     timeout: 180_000,
   },
