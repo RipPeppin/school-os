@@ -5,12 +5,7 @@
     "correctness": "error",
     "suspicious": "error"
   },
-  "ignorePatterns": [
-    "**/dist/**",
-    "prototypes/**",
-    "packages/ui/src/components/**",
-    "packages/ui/src/hooks/**"
-  ],
+  "ignorePatterns": ["**/dist/**", "prototypes/**", "packages/ui/src/components/**"],
   "rules": {
     "typescript/no-explicit-any": "error",
     "typescript/ban-ts-comment": ["error", { "ts-expect-error": "allow-with-description" }],
@@ -32,6 +27,7 @@
     "import/no-cycle": "error",
     "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
     "no-underscore-dangle": ["error", { "allow": ["__theme"] }],
+    "no-console": "error",
     "no-restricted-imports": [
       "error",
       {
@@ -52,6 +48,10 @@
     {
       "files": ["**/*.test.ts", "**/*.test.tsx", "packages/fake-data/**"],
       "rules": { "typescript/no-non-null-assertion": "off" }
+    },
+    {
+      "files": ["**/scripts/**", "**/*.test.ts", "**/*.test.tsx"],
+      "rules": { "no-console": "off" }
     },
     {
       "files": ["packages/contract/**", "packages/fake-data/**"],

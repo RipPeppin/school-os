@@ -27,6 +27,7 @@ export function FeedbackButton() {
     event.preventDefault();
     if (!note.trim()) return;
     // shortcut: no server yet, so the note goes nowhere; post it to the feedback endpoint once one exists.
+    // oxlint-disable-next-line no-console -- stand-in for the feedback endpoint (shortcut above)
     console.info("feedback", { page, note });
     setNote("");
     setOpen(false);
