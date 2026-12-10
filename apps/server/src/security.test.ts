@@ -1,0 +1,274 @@
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 122: every forbidden call is refused by
+// the server over HTTP, with two schools in their own databases (docs/privacy.md, ADR 0004, ADR 0007).
+import { createORPCClient, ORPCError } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import type { ApiClient } from "@school-os/contract";
+import { DEMO } from "@school-os/fake-data";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let router: typeof import("./app.ts").router;
+  let index: typeof import("./db/index.ts");
+  let admin: typeof import("./admin.ts");
+  let schoolA: string;
+  const run = `${process.pid}_${Date.now().toString(36)}`;
+  const dbUrl = (name: string) => {
+    const u = new URL(process.env.CONTROL_DATABASE_URL!);
+    u.pathname = `/school_os_security_${name}_${run}`;
+    return u.toString();
+  };
+  const A_HOST = "localhost";
+  const B_HOST = "school-b.test";
+  const B = `school-b-${run}`;
+  const B_PRINCIPAL = "b-principal";
+  const B_SECTION = "b-section";
+
+  beforeAll(async () => {
+    // Its own control database, so other test files' schools and revoke-sessions don't race it.
+    const control = dbUrl("control");
+    // Created by hand: importing db code first would fix the control URL too early.
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.CONTROL_DATABASE_URL });
+    await pg.connect();
+    await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
+    await pg.end();
+    process.env.CONTROL_DATABASE_URL = control;
+    index = await import("./db/index.ts");
+    admin = await import("./admin.ts");
+    ({ app, router } = await import("./app.ts"));
+    const { seed } = await import("./db/seed.ts");
+    const data = await seed({ hostname: A_HOST, databaseUrl: dbUrl("a") });
+    schoolA = data.school.id;
+    await admin.addSchool({ id: B, hostname: B_HOST, name: "School B", databaseUrl: dbUrl("b") });
+    const b = index.schoolDb(dbUrl("b"));
+    const t = index.schoolSchema;
+    await b.insert(t.person).values({
+      id: B_PRINCIPAL,
+      schoolId: B,
+      givenName: "Bea",
+      familyName: "Test",
+      roles: ["admin"],
+      permissions: ["principal"],
+    });
+    const { teacherIds: _t, studentIds: _s, ...section } = data.sections[0]!;
+    await b.insert(t.section).values({ ...section, id: B_SECTION, schoolId: B });
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    const { Client } = await import("pg");
+    const server = new URL(dbUrl("control"));
+    server.pathname = "/postgres";
+    const client = new Client({ connectionString: server.toString() });
+    await client.connect();
+    for (const name of ["a", "b", "control"])
+      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
+    await client.end();
+  });
+
+  const cookieOf = (res: Response) =>
+    res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+  const signIn = async (personId: string, host = A_HOST) => {
+    const res = await app.fetch(
+      new Request(`http://${host}/auth/dev/sign-in`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ personId }),
+      }),
+    );
+    return { status: res.status, cookie: cookieOf(res) };
+  };
+  const clientOn = (host: string, cookie?: string): ApiClient =>
+    createORPCClient(
+      new RPCLink({
+        url: `http://${host}/rpc`,
+        fetch: (request, init) => {
+          const req = new Request(request, init);
+          if (cookie) req.headers.set("cookie", cookie);
+          return Promise.resolve(app.fetch(req));
+        },
+      }),
+    );
+  const as = async (personId: string, host = A_HOST) =>
+    clientOn(host, (await signIn(personId, host)).cookie);
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => "ok",
+      (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+    );
+  const sectionsOf = async () => (await as(DEMO.principal)).core.sections({});
+
+  // One call per served procedure. A procedure added to the router without an entry here fails the
+  // first test: write its forbidden cases below too.
+  const unauthenticated: Record<string, ((c: ApiClient) => Promise<unknown>) | "public"> = {
+    "core.me": (c) => c.core.me(),
+    "core.viewers": "public", // The View as list: development viewers only, empty in production.
+    "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
+    "core.sections": (c) => c.core.sections({}),
+    "core.roster": (c) => c.core.roster({ sectionId: "any" }),
+    "core.grantCover": (c) =>
+      c.core.grantCover({
+        sectionId: "any",
+        teacherId: DEMO.teacher,
+        startsOn: "2026-12-01",
+        endsOn: "2026-12-01",
+      }),
+  };
+
+  it("refuses every served procedure without a session", async () => {
+    const served: string[] = [];
+    const walk = (node: object, path: string[]) => {
+      for (const [key, value] of Object.entries(node)) {
+        if (value && typeof value === "object" && "~orpc" in value)
+          served.push([...path, key].join("."));
+        else if (value && typeof value === "object") walk(value, [...path, key]);
+      }
+    };
+    walk(router, []);
+    expect(served.toSorted()).toEqual(Object.keys(unauthenticated).toSorted());
+    const anonymous = clientOn(A_HOST);
+    for (const [path, call] of Object.entries(unauthenticated)) {
+      if (call === "public") continue;
+      expect([path, await code(call(anonymous))]).toEqual([path, "UNAUTHORIZED"]);
+    }
+  });
+
+  it("keeps schools apart: no sign-in, session or record crosses to another school", async () => {
+    const aPrincipal = (await signIn(DEMO.principal)).cookie;
+    // A's session means nothing on B's host, and B's people can't sign in on A's.
+    expect(await code(clientOn(B_HOST, aPrincipal).core.me())).toBe("UNAUTHORIZED");
+    expect((await signIn(B_PRINCIPAL, A_HOST)).status).toBe(404);
+    expect((await signIn(DEMO.principal, B_HOST)).status).toBe(404);
+    // Each principal sees only their own school's classes.
+    const a = clientOn(A_HOST, aPrincipal);
+    const b = await as(B_PRINCIPAL, B_HOST);
+    expect((await b.core.me()).school.id).toBe(B);
+    expect((await b.core.sections({})).map((s) => s.id)).toEqual([B_SECTION]);
+    expect((await a.core.sections({})).map((s) => s.id)).not.toContain(B_SECTION);
+    const aSection = (await a.core.sections({}))[0]!.id;
+    expect(await code(b.core.roster({ sectionId: aSection }))).toBe("NOT_FOUND");
+    expect(await code(a.core.roster({ sectionId: B_SECTION }))).toBe("NOT_FOUND");
+    // A's student doesn't exist in B: B's principal gets nothing back.
+    expect(await b.core.sections({ studentId: DEMO.student612 })).toEqual([]);
+    // B can't hand cover in its school to A's teacher.
+    const grant = {
+      sectionId: B_SECTION,
+      teacherId: DEMO.teacher,
+      startsOn: "2026-12-01",
+      endsOn: "2026-12-01",
+    };
+    expect(await code(b.core.grantCover(grant))).toBe("BAD_REQUEST");
+  });
+
+  it("parents see only their own children, and a second home sees no custody note", async () => {
+    const parent = await as(DEMO.parent);
+    const children = (await parent.core.me()).students.map((s) => s.id);
+    const sections = await sectionsOf();
+    const stranger = sections.flatMap((s) => s.studentIds).find((id) => !children.includes(id))!;
+    expect(await code(parent.core.sections({ studentId: stranger }))).toBe("FORBIDDEN");
+    expect(await code(parent.core.roster({ sectionId: sections[0]!.id }))).toBe("FORBIDDEN");
+    expect(
+      await code(parent.core.grantCover({ ...cover(sections[0]!.id), teacherId: DEMO.teacher })),
+    ).toBe("FORBIDDEN");
+
+    // The split household: the second home's guardian has only that child, and a teacher gets the
+    // flag, never the court note.
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("a"));
+    const { eq } = await import("drizzle-orm");
+    const [split] = await db
+      .select()
+      .from(t.guardianship)
+      .where(eq(t.guardianship.separateHousehold, true));
+    const second = await as(split!.guardianId);
+    expect((await second.core.me()).students.map((s) => s.id)).toEqual([split!.studentId]);
+    expect(await code(second.core.sections({ studentId: stranger }))).toBe("FORBIDDEN");
+    const theirClass = sections.find((s) => s.studentIds.includes(split!.studentId))!;
+    const teacher = await as(theirClass.teacherIds[0]!);
+    const roster = await teacher.core.roster({ sectionId: theirClass.id });
+    expect(roster.find((p) => p.id === split!.studentId)).toMatchObject({ custody: "askOffice" });
+    expect(JSON.stringify(roster)).not.toContain("Court order");
+  });
+
+  const cover = (sectionId: string, startsOn = "2026-12-01", endsOn = startsOn) => ({
+    sectionId,
+    teacherId: DEMO.homeroomTeacher,
+    startsOn,
+    endsOn,
+  });
+
+  it("staff stay inside their role and permission set", async () => {
+    const sections = await sectionsOf();
+    const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
+    const someStudent = notTaught.studentIds[0]!;
+    const teacher = await as(DEMO.teacher);
+    expect(await code(teacher.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+    expect(await code(teacher.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
+    // Billing sees no class lists, rosters or students' classes.
+    const billing = await as(DEMO.billing);
+    expect(await billing.core.sections({})).toEqual([]);
+    expect(await code(billing.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+    expect(await code(billing.core.sections({ studentId: someStudent }))).toBe("FORBIDDEN");
+    expect(await code(billing.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
+    // Students read no rosters and no one else's classes.
+    const student = await as(DEMO.student612);
+    expect(await code(student.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+    const other = notTaught.studentIds.find((id) => id !== DEMO.student612)!;
+    expect(await code(student.core.sections({ studentId: other }))).toBe("FORBIDDEN");
+  });
+
+  it("a teacher-parent gets no staff powers over their child's other classes", async () => {
+    const teacherParent = await as(DEMO.teacherParent);
+    const children = (await teacherParent.core.me()).students.map((s) => s.id);
+    expect(children.length).toBeGreaterThan(0);
+    const sections = await sectionsOf();
+    const childsOther = sections.find(
+      (s) =>
+        s.studentIds.some((id) => children.includes(id)) &&
+        !s.teacherIds.includes(DEMO.teacherParent),
+    )!;
+    expect(await code(teacherParent.core.roster({ sectionId: childsOther.id }))).toBe("FORBIDDEN");
+    const notTaught = sections.find(
+      (s) =>
+        !s.teacherIds.includes(DEMO.teacherParent) &&
+        !s.studentIds.some((id) => children.includes(id)),
+    )!;
+    expect(await code(teacherParent.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
+    expect(await code(teacherParent.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
+  });
+
+  it("a substitute loses the roster when the cover ends, and has none before it starts", async () => {
+    const office = await as(DEMO.office);
+    const { today } = await office.core.me();
+    const day = (n: number) => {
+      const d = new Date(`${today}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    const sections = await sectionsOf();
+    const [expired, future] = sections.filter((s) => !s.teacherIds.includes(DEMO.homeroomTeacher));
+    await office.core.grantCover(cover(expired!.id, day(-3), day(-1)));
+    await office.core.grantCover(cover(future!.id, day(1), day(3)));
+    const sub = await as(DEMO.homeroomTeacher);
+    expect(await code(sub.core.roster({ sectionId: expired!.id }))).toBe("FORBIDDEN");
+    expect(await code(sub.core.roster({ sectionId: future!.id }))).toBe("FORBIDDEN");
+    const own = (await sub.core.sections({})).map((s) => s.id);
+    expect(own).not.toContain(expired!.id);
+    expect(own).not.toContain(future!.id);
+  });
+
+  it("refuses a session created before revoke-sessions, and accepts a new one", async () => {
+    const before = (await signIn(DEMO.teacher)).cookie;
+    const otherSchool = (await signIn(B_PRINCIPAL, B_HOST)).cookie;
+    expect(await code(clientOn(A_HOST, before).core.me())).toBe("ok");
+    await admin.revokeSessions({ school: schoolA });
+    expect(await code(clientOn(A_HOST, before).core.me())).toBe("UNAUTHORIZED");
+    // The other school's sessions are untouched.
+    expect(await code(clientOn(B_HOST, otherSchool).core.me())).toBe("ok");
+    expect(await code((await as(DEMO.teacher)).core.me())).toBe("ok");
+  });
+});
