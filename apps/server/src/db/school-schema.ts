@@ -12,6 +12,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  timestamp,
 } from "drizzle-orm/pg-core";
 
 export const role = pgEnum("role", Role.enum);
@@ -103,6 +104,21 @@ export const sectionMember = pgTable(
     kind: text({ enum: ["teacher", "student"] }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.sectionId, t.personId] }), index().on(t.personId)],
+);
+
+/** Append-only (a trigger refuses update and delete). Fields beyond the common ones go in `details`. */
+export const auditEntry = pgTable(
+  "audit_entry",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    actorId: text("actor_id").notNull(),
+    subjectId: text("subject_id").notNull(),
+    action: text().notNull(),
+    details: jsonb().$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [index().on(t.actorId, t.at), index().on(t.subjectId, t.at)],
 );
 
 /** Development only: the people the View as switch offers, in order. Only the seed writes it. */

@@ -207,6 +207,20 @@ export const AuditEntry = z.discriminatedUnion("action", [
     to: ProjectStage,
   }),
   AuditBase.extend({ action: z.literal("project.deleted"), title: z.string() }),
+  AuditBase.extend({
+    action: z.literal("grade.changed"),
+    assignmentId: Id,
+    before: z.number().nullable(),
+    after: z.number().nullable(),
+  }),
+  AuditBase.extend({
+    action: z.literal("attendance.changed"),
+    date: z.string(),
+    before: AttendanceStatus.nullable(),
+    after: AttendanceStatus.nullable(),
+  }),
+  /** A hosting operator opened this school's data; the subject is the school (ADR 0007). */
+  AuditBase.extend({ action: z.literal("host.accessed"), reason: z.string() }),
 ]);
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
