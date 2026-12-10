@@ -29,7 +29,6 @@ import {
   ProjectStage,
   Result,
   ResultStatus,
-  Role,
   School,
   Section,
   Thread,

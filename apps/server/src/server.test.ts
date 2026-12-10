@@ -497,7 +497,6 @@ describePostgres("server on PostgreSQL", () => {
     });
 
     const { schoolDb, schoolSchema } = await import("./db/index.ts");
-    const { eq } = await import("drizzle-orm");
     const db = schoolDb(seedUrl);
     const entries = await db
       .select()
