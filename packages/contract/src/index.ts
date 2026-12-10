@@ -1003,6 +1003,7 @@ export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./import.ts";
+export * from "./oneroster.ts";
 export * from "./projects.ts";
 export * from "./assignments.ts";
 export { counts, letterFor, periodOn, weightedPercent } from "./grading.ts";

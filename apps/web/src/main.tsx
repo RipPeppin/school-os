@@ -58,6 +58,7 @@ const server = useServer
         "gradebook.glance",
         "imports.preview",
         "imports.commit",
+        "exports.oneRoster",
       ],
       fallback: fake,
       getViewerId: fakeData && (() => storedViewerId() ?? fakeData.DEMO.teacher),

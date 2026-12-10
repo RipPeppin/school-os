@@ -21,7 +21,7 @@ import {
   type WebhookEventType,
 } from "@school-os/contract";
 import { importPlanFor, proposeFamilies, readRows, type Person } from "@school-os/contract";
-import { buildOneRoster } from "./oneroster.ts";
+import { buildOneRoster } from "@school-os/contract";
 import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
 

@@ -2,7 +2,7 @@
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
 import { hasRole, type SectionId } from "@school-os/contract";
-import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
+import { contract, limitsCustody, Person, type School, type Section } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   type Context,
@@ -54,22 +54,28 @@ export async function sectionsWhere(db: SchoolDb, ids?: SectionId[]): Promise<Se
   });
 }
 
+/** The school with its grading periods, as the contract's School. */
+export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<School> {
+  const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
+  if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
+  const { billingTool, ...school } = row;
+  const gradingPeriods = await db
+    .select({
+      id: t.gradingPeriod.id,
+      name: t.gradingPeriod.name,
+      startsOn: t.gradingPeriod.startsOn,
+      endsOn: t.gradingPeriod.endsOn,
+    })
+    .from(t.gradingPeriod)
+    .orderBy(asc(t.gradingPeriod.startsOn));
+  return { ...school, ...(billingTool && { billingTool }), gradingPeriods };
+}
+
 export const core = {
   me: os.core.me.handler(async ({ context }) => {
     const { db, schoolId } = context;
     const person = await viewer(context);
-    const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
-    if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-    const { billingTool, ...school } = row;
-    const gradingPeriods = await db
-      .select({
-        id: t.gradingPeriod.id,
-        name: t.gradingPeriod.name,
-        startsOn: t.gradingPeriod.startsOn,
-        endsOn: t.gradingPeriod.endsOn,
-      })
-      .from(t.gradingPeriod)
-      .orderBy(asc(t.gradingPeriod.startsOn));
+    const school = await schoolRecord(db, schoolId);
     const students = hasRole(person, "parent")
       ? await childrenOf(db, person.id)
       : hasRole(person, "student")
@@ -77,7 +83,7 @@ export const core = {
         : [];
     return {
       person: toPerson(person),
-      school: { ...school, ...(billingTool && { billingTool }), gradingPeriods },
+      school,
       students: students.map(toPerson),
       today: todayIn(school.timeZone),
     };

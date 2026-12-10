@@ -194,6 +194,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     "messaging.oversee": (c) => c.messaging.oversee({ threadId: "any", reason: "check" }),
     "imports.preview": (c) => c.imports.preview({ csv: "x" }),
     "imports.commit": (c) => c.imports.commit({ csv: "x", decisions: {} }),
+    "exports.oneRoster": (c) => c.exports.oneRoster({ email: false, parents: false }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -300,6 +301,29 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect(
       await code(principal.core.setPermissions({ personId: DEMO.parent, permissions: ["office"] })),
     ).toBe("NOT_FOUND");
+  });
+
+  it("only a Principal exports OneRoster, with email and parents only when asked, and it's logged", async () => {
+    const opts = { email: false, parents: false };
+    expect(await code((await as(DEMO.office)).exports.oneRoster(opts))).toBe("FORBIDDEN");
+    expect(await code((await as(DEMO.teacher)).exports.oneRoster(opts))).toBe("FORBIDDEN");
+    const principal = await as(DEMO.principal);
+    const plain = await principal.exports.oneRoster(opts);
+    expect(Object.keys(plain)).toEqual(
+      expect.arrayContaining(["users.csv", "classes.csv", "enrollments.csv", "manifest.csv"]),
+    );
+    expect(plain["users.csv"]).not.toContain("@");
+    expect(plain["users.csv"]).not.toContain(",parent,");
+    const full = await principal.exports.oneRoster({ email: true, parents: true });
+    expect(full["users.csv"]).toContain("@");
+    const rows = await index
+      .schoolDb(dbUrl("a"))
+      .select()
+      .from(index.schoolSchema.auditEntry)
+      .where(eq(index.schoolSchema.auditEntry.action, "records.exported"));
+    expect(rows.map((r) => r.details["includes"])).toEqual(
+      expect.arrayContaining([[], ["email", "parents"]]),
+    );
   });
 
   it("a person reads only their own inbox and saves a push subscription", async () => {
