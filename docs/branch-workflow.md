@@ -24,11 +24,15 @@ Write multi-line issue, comment and pull request bodies to a file and pass `--bo
 ## Each task
 
 1. **Commit, never stash.** Every worktree shares the same stash list, so a stash can end up in the wrong task. Commit work in progress instead.
-2. **Run `pnpm check`** before you say a change is done.
+2. **Run `pnpm check`** before you say a change is done. While you edit, `pnpm check:fast` gives quicker feedback ([Agent tools](development.md#agent-tools)).
 3. **End with a pull request.** Every code or docs task ends with a signed-off commit (`git commit -s`, see [CONTRIBUTING.md](../CONTRIBUTING.md)) and a pull request to `main`. Opening a pull request is safe. Nothing reaches `main` until CI passes and it merges.
 4. **Get CI green.** Watch the pull request's checks and fix failures until they pass.
 5. **Turn on auto-merge.** After you open the pull request, queue it with `gh pr merge --auto --merge`. GitHub merges it once CI passes; you don't need to ask the owner first. Advance a local `main` with `git pull --ff-only`, and never force-push it.
 6. **Clean up.** After the merge, remove the worktree (through T3, or `git worktree remove <path>`) once it has no uncommitted or unmerged work. GitHub deletes the remote branch.
+
+### Cleaning up worktrees
+
+`pnpm worktrees` (or `pnpm worktrees status`) lists every worktree with its branch, the state of that branch's newest pull request, its count of uncommitted files and whether it has `node_modules`, then says whether it can be pruned. `pnpm worktrees prune` previews the cleanup and changes nothing; `pnpm worktrees prune --apply` does it. Prune removes a worktree and its branch only when the worktree is clean and its pull request merged at the commit it has checked out. It keeps the main checkout, the worktree you run it from, and any worktree that is dirty, detached, has an open, closed or no pull request, or was reused for new commits after its pull request merged. It also deletes local branches whose remote branch is gone when their pull request merged at the branch's tip, and forgets worktrees whose folder no longer exists. Another thread may still be working in a merged worktree, so read the preview before you apply it.
 
 ## Delegated work
 

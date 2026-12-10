@@ -7,7 +7,7 @@ Writing this policy does not change a version, create a tag or deploy anything.
 school-os is an application that schools run, either on their own server or on a hosted one. Compatibility means:
 
 - **School data survives every upgrade.** Grades, attendance, messages, files and settings written by an older version open in a newer one. Database migrations run on upgrade and never lose data. Moving from a newer version back to an older one is supported only by restoring the backup the upgrade takes first.
-- **Admins and agents can upgrade without reading code.** The admin command line (install, upgrade, backup, restore, rollback) and its `--json` output keep working across minor versions.
+- **Admins and agents can upgrade without reading code.** The [admin command line](admin-cli.md) (install, migrate, upgrade with its automatic rollback, backup, restore) and its `--json` output keep working across minor versions.
 - **Integrations keep working.** The public API, webhooks, calendar feeds, exports (CSV, OneRoster) and module manifests keep their shape within a major version.
 - **Module manifests** are a contract with module authors from 1.0 on.
 
@@ -57,7 +57,7 @@ The release tooling does not exist yet. When it does, this section names the rea
 
 ## Upgrade schedule
 
-This is a plan. There is no server or `upgrade` command yet. When there is, move this section into the admin guide next to that command.
+The server and its `upgrade` command exist ([admin command line](admin-cli.md)); this schedule for using them is still a plan, because no school runs school-os yet.
 
 A release only publishes a version. Each school's server upgrades separately, with `upgrade` ([ADR 0008](adr/0008-install-and-admin-command-line.md)): it backs up first and rolls back by itself if the upgrade fails. Plan upgrades around the school calendar, not a fixed weekday:
 

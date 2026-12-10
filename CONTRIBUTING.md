@@ -1,6 +1,6 @@
 # Contributing
 
-school-os is in planning, so most help right now is ideas and feedback, not code.
+school-os is in alpha: the app and its server run on a fake school, and no school uses it yet. Most help right now is ideas and feedback, not code.
 
 - **Feature ideas and problems.** Start a thread in [Ideas](https://github.com/Today20092/school-os/discussions/categories/ideas).
 - **Questions.** Ask in [Q&A](https://github.com/Today20092/school-os/discussions/categories/q-a).
@@ -28,12 +28,13 @@ Git adds a line with the name and email from your Git settings:
 Signed-off-by: Your Name <you@example.com>
 ```
 
-If you forgot, add the line to your last commit with `git commit --amend -s --no-edit`. For several commits, run `git rebase --signoff main`.
+If you forgot, add the line to your last commit with `git commit --amend -s --no-edit`. For several commits, run `git rebase --signoff origin/main`.
 
 We won't merge a pull request that has a commit without a sign-off. Dependabot's dependency updates are the one exception: a bot can't make the statement, and a maintainer reviews each one before it merges.
 
 ## Pull requests
 
-- Keep each pull request to one change.
+- Before you start on an issue, claim it with `pnpm ticket claim <n> --scope <paths>` so other contributors and agents see it is taken ([issue tracker](docs/agents/issue-tracker.md#claiming-with-pnpm-ticket)).
+- Keep each pull request to one change, and run `pnpm check` before you open it.
 - Follow [AGENTS.md](AGENTS.md). It holds the working rules for people and AI agents alike.
 - Write commit messages as `type: summary`, for example `docs: add attendance research note`.
