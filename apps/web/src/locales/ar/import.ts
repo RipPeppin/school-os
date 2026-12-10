@@ -181,6 +181,12 @@ export const importStrings = {
     lineItem: "مهمة",
     result: "درجة",
   },
+  resumed_zero: "لا اختيارات سابقة لهذا الملف.",
+  resumed_one: "عاد اختيارك السابق لهذا الملف.",
+  resumed_two: "عاد اختياراك السابقان لهذا الملف.",
+  resumed_few: "عادت اختياراتك السابقة ({{count}}) لهذا الملف.",
+  resumed_many: "عادت اختياراتك السابقة ({{count}}) لهذا الملف.",
+  resumed_other: "عادت اختياراتك السابقة ({{count}}) لهذا الملف.",
   reason: {
     unchanged: "لا تغيير",
     editedHere: "غيّرها معلّم هنا، فبقيت",

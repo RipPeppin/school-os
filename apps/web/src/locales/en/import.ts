@@ -167,6 +167,8 @@ export const importStrings = {
     lineItem: "assignment",
     result: "grade",
   },
+  resumed_one: "Your earlier choice for this file is back.",
+  resumed_other: "Your {{count}} earlier choices for this file are back.",
   reason: {
     unchanged: "no change",
     editedHere: "a teacher changed it here, kept",
