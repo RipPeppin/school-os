@@ -1,15 +1,21 @@
-import type { QuizAnswer, QuizAttempt, QuizQuestionForStudent } from "@school-os/contract";
-import { useId, useState, type FormEvent } from "react";
+import type {
+  QuizAnswer,
+  QuizAttempt,
+  QuizLogEntry,
+  QuizQuestionForStudent,
+} from "@school-os/contract";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
+import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
-import { shortDate } from "@school-os/ui/lib/format";
+import { shortDate, time } from "@school-os/ui/lib/format";
 
-import { useQuizAttempts, useSubmitQuiz } from "../hooks.ts";
+import { useQuizAttempts, useStartQuiz, useSubmitQuiz } from "../hooks.ts";
 
 const empty = (q: QuizQuestionForStudent): QuizAnswer =>
   q.kind === "choice"
@@ -29,7 +35,7 @@ const answered = (a: QuizAnswer) =>
 
 /**
  * A quiz on the student's work page: their attempts, and the quiz itself while attempts remain.
- * A parent (`own` false) sees the attempts only.
+ * A parent (`own` false) sees the attempts only; the class's staff also see each attempt's log.
  */
 export function QuizWork({
   assignmentId,
@@ -42,11 +48,11 @@ export function QuizWork({
 }) {
   const { t } = useTranslation();
   const query = useQuizAttempts(assignmentId, studentId);
-  const [taking, setTaking] = useState(false);
   if (query.isError) return <ErrorText>{t("quizzes.loadFailed")}</ErrorText>;
   if (!query.data) return <ListSkeleton rows={3} />;
-  const { questions, attempts, attemptsAllowed } = query.data;
-  if (questions.length === 0) return <p>{t("quizzes.notReady")}</p>;
+  const { questionCount, attempts, attemptsAllowed, timeLimit, oneAtATime, needsCode, open } =
+    query.data;
+  if (questionCount === 0) return <p>{t("quizzes.notReady")}</p>;
   const left = attemptsAllowed - attempts.length;
 
   return (
@@ -61,21 +67,21 @@ export function QuizWork({
         </ul>
       )}
       {own &&
-        (taking ? (
+        (open ? (
           <TakeQuiz
             assignmentId={assignmentId}
-            questions={questions}
-            onDone={() => setTaking(false)}
+            questions={open.questions}
+            secondsLeft={open.secondsLeft}
+            oneAtATime={oneAtATime}
           />
         ) : left > 0 ? (
-          <div className="flex flex-col items-start gap-2">
-            <p className="text-sm text-muted-foreground">
-              {t("quizzes.about", { count: questions.length, left })}
-            </p>
-            <Button onClick={() => setTaking(true)}>
-              {attempts.length === 0 ? t("quizzes.start") : t("quizzes.again")}
-            </Button>
-          </div>
+          <StartQuiz
+            assignmentId={assignmentId}
+            about={t("quizzes.about", { count: questionCount, left })}
+            timeLimit={timeLimit}
+            needsCode={needsCode}
+            again={attempts.length > 0}
+          />
         ) : (
           <p className="text-sm text-muted-foreground">{t("quizzes.noneLeft")}</p>
         ))}
@@ -89,50 +95,206 @@ export function QuizWork({
 function AttemptLine({ attempt, n }: { attempt: QuizAttempt; n: number }) {
   const { t } = useTranslation();
   const when = shortDate(attempt.submittedAt);
-  if (attempt.score === null || attempt.right === null)
-    return <>{t("quizzes.attemptHeld", { n, when })}</>;
+  const line =
+    attempt.score === null || attempt.right === null
+      ? t("quizzes.attemptHeld", { n, when })
+      : t("quizzes.attemptScore", {
+          n,
+          when,
+          right: attempt.right.filter(Boolean).length,
+          count: attempt.right.length,
+          score: attempt.score,
+        });
+  if (!attempt.log) return <>{line}</>;
+  const times = (kind: QuizLogEntry["kind"]) => attempt.log?.filter((e) => e.kind === kind) ?? [];
   return (
     <>
-      {t("quizzes.attemptScore", {
-        n,
-        when,
-        right: attempt.right.filter(Boolean).length,
-        count: attempt.right.length,
-        score: attempt.score,
-      })}
+      {line}
+      <span className="block text-muted-foreground">
+        {t("quizzes.attemptLog", {
+          start: time(attempt.startedAt),
+          end: time(attempt.submittedAt),
+          tab: times("leftTab").length,
+          full: times("leftFullScreen").length,
+        })}
+      </span>
     </>
   );
 }
 
+function StartQuiz({
+  assignmentId,
+  about,
+  timeLimit,
+  needsCode,
+  again,
+}: {
+  assignmentId: string;
+  about: string;
+  timeLimit: number | null;
+  needsCode: boolean;
+  again: boolean;
+}) {
+  const { t } = useTranslation();
+  const start = useStartQuiz();
+  const [code, setCode] = useState("");
+  const codeId = useId();
+  const wrongCode =
+    needsCode && !!start.error && "code" in start.error && start.error.code === "BAD_REQUEST";
+
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    // Full screen needs the click itself, so ask before the request. It may be refused.
+    if (document.fullscreenEnabled && !document.fullscreenElement)
+      document.documentElement.requestFullscreen().catch(() => {});
+    start.mutate({ assignmentId, ...(needsCode && { accessCode: code }) });
+  };
+
+  return (
+    <form onSubmit={send} className="flex flex-col items-start gap-2">
+      <p className="text-sm text-muted-foreground">{about}</p>
+      {timeLimit !== null && (
+        <p className="text-sm text-muted-foreground">
+          {t("quizzes.timeNote", { minutes: timeLimit })}
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">{t("quizzes.watchNote")}</p>
+      {needsCode && (
+        <Field data-invalid={wrongCode} className="max-w-60">
+          <FieldLabel htmlFor={codeId}>{t("quizzes.accessCode")}</FieldLabel>
+          <Input
+            id={codeId}
+            required
+            autoComplete="off"
+            maxLength={50}
+            value={code}
+            aria-invalid={wrongCode}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </Field>
+      )}
+      {start.isError && (
+        <ErrorText>{wrongCode ? t("quizzes.codeWrong") : t("quizzes.startFailed")}</ErrorText>
+      )}
+      <Button type="submit" disabled={start.isPending}>
+        {again ? t("quizzes.again") : t("quizzes.start")}
+      </Button>
+    </form>
+  );
+}
+
+const mmss = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
 function TakeQuiz({
   assignmentId,
   questions,
-  onDone,
+  secondsLeft,
+  oneAtATime,
 }: {
   assignmentId: string;
   questions: QuizQuestionForStudent[];
-  onDone: () => void;
+  secondsLeft: number | null;
+  oneAtATime: boolean;
 }) {
   const { t } = useTranslation();
   const submit = useSubmitQuiz();
   const [answers, setAnswers] = useState<QuizAnswer[]>(() => questions.map(empty));
+  const [shown, setShown] = useState(0);
+  const [endsAt] = useState(() => (secondsLeft === null ? null : Date.now() + secondsLeft * 1000));
+  const [left, setLeft] = useState(secondsLeft);
+  const log = useRef<QuizLogEntry[]>([]);
   const blank = answers.filter((a) => !answered(a)).length;
   const set = (i: number, a: QuizAnswer) => setAnswers((as) => as.map((x, j) => (j === i ? a : x)));
+  const handIn = () => submit.mutate({ assignmentId, answers, log: log.current });
+
+  // Note when the student leaves the tab or full screen. It only informs the teacher (issue 99).
+  useEffect(() => {
+    const note = (kind: QuizLogEntry["kind"]) =>
+      log.current.push({ kind, at: new Date().toISOString() });
+    const onVisibility = () => document.hidden && note("leftTab");
+    const onFullScreen = () => !document.fullscreenElement && note("leftFullScreen");
+    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("fullscreenchange", onFullScreen);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("fullscreenchange", onFullScreen);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    };
+  }, []);
+
+  // The clock counts from the server's time left, so leaving the page doesn't stop it.
+  useEffect(() => {
+    const tick = () =>
+      endsAt !== null && setLeft(Math.max(0, Math.round((endsAt - Date.now()) / 1000)));
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [endsAt]);
+
+  // Hand in once when time runs out; a failed hand-in leaves the button to retry.
+  const timeUp = left === 0;
+  const handedInAtZero = useRef(false);
+  useEffect(() => {
+    if (!timeUp || handedInAtZero.current) return;
+    handedInAtZero.current = true;
+    handIn();
+  });
 
   const send = (e: FormEvent) => {
     e.preventDefault();
-    submit.mutate({ assignmentId, answers }, { onSuccess: onDone });
+    handIn();
   };
+  const visible = oneAtATime ? [shown] : questions.map((_, i) => i);
 
   return (
     <form onSubmit={send} className="flex flex-col gap-4">
+      {left !== null && (
+        <p role="timer" className="self-start rounded-md bg-muted px-3 py-1 text-sm font-medium">
+          {timeUp ? t("quizzes.timeUp") : t("quizzes.timeLeft", { time: mmss(left) })}
+        </p>
+      )}
+      {left !== null && (
+        <p aria-live="polite" className="sr-only">
+          {left > 0 && left <= 60 ? t("quizzes.oneMinute") : ""}
+        </p>
+      )}
+      {oneAtATime && (
+        <p className="text-sm text-muted-foreground">
+          {t("quizzes.progress", { n: shown + 1, count: questions.length })}
+        </p>
+      )}
       <ol className="flex flex-col gap-4">
-        {questions.map((q, i) => (
-          <li key={i}>
-            <Question question={q} n={i + 1} answer={answers[i]} onChange={(a) => set(i, a)} />
-          </li>
-        ))}
+        {visible.map((i) => {
+          const q = questions[i];
+          return (
+            q && (
+              <li key={i} value={i + 1}>
+                <Question question={q} n={i + 1} answer={answers[i]} onChange={(a) => set(i, a)} />
+              </li>
+            )
+          );
+        })}
       </ol>
+      {oneAtATime && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={shown === 0}
+            onClick={() => setShown(shown - 1)}
+          >
+            {t("quizzes.previous")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={shown === questions.length - 1}
+            onClick={() => setShown(shown + 1)}
+          >
+            {t("quizzes.next")}
+          </Button>
+        </div>
+      )}
       {blank > 0 && (
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {t("quizzes.blank", { count: blank })}
@@ -142,9 +304,6 @@ function TakeQuiz({
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={submit.isPending}>
           {t("quizzes.handIn")}
-        </Button>
-        <Button type="button" variant="outline" onClick={onDone}>
-          {t("quizzes.cancel")}
         </Button>
         <span className="text-sm text-muted-foreground">{t("quizzes.final")}</span>
       </div>
@@ -249,6 +408,7 @@ function Question({
               inputMode="decimal"
               className="max-w-40"
               aria-label={t("quizzes.yourAnswer")}
+              defaultValue={answer.value === null ? "" : String(answer.value)}
               onChange={(e) =>
                 onChange({
                   kind: "number",

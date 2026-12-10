@@ -11,6 +11,7 @@ Notes are dated in their file names. Versions, prices and activity figures are a
 | [Canvas features](2026-12-08-canvas-lms-features.md) | What does Canvas do, and how does it connect to Google Workspace? | The full Canvas feature list, what is open source versus paid or hosted-only, and that its Google Calendar "sync" is a one-way calendar feed that can lag 24 hours. | [Feature list](../features.md) |
 | [Google Classroom](2026-12-08-google-classroom-capabilities.md) | What can Classroom do, and can it end double grade entry? | Classroom has no parent logins, report cards, attendance or school-wide gradebook, and its grade export does not support School Pro. | Why a new platform |
 | [Roles and student-record features](2026-12-08-school-platform-roles-and-sis-features.md) | What does each role need, and what does School Pro do that Canvas does not? | School Pro's feature floor, Florida reporting rules, and a pain-ordered module list. | [Roadmap](../roadmap.md), pilot ([#4](https://github.com/Today20092/school-os/issues/4)) |
+| [Quiz cheating deterrents](2026-12-10-quiz-cheating-deterrents.md) | How far should quizzes go to stop cheating? | A web page can only notice leaving the tab or full screen. Safe Exam Browser lists Windows, macOS and iOS, not ChromeOS. Proctoring vendors come in over LTI. Level 1 is built into quizzes. | Quizzes ([#99](https://github.com/Today20092/school-os/issues/99)) |
 
 ## Architecture
 

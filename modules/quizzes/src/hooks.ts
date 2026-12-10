@@ -36,6 +36,17 @@ export function useSaveQuiz() {
   return useMutation(api.quizzes.save.mutationOptions({ onSuccess: useRefresh() }));
 }
 
+/** Starts an attempt, or carries on the started one; the quiz view then shows it. */
+export function useStartQuiz() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.quizzes.start.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.quizzes.key() }),
+    }),
+  );
+}
+
 export function useSubmitQuiz() {
   const api = useApi();
   return useMutation(api.quizzes.submit.mutationOptions({ onSuccess: useRefresh() }));
