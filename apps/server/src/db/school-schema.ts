@@ -367,3 +367,17 @@ export const calendarFeed = pgTable("calendar_feed", {
   fetchCount: integer("fetch_count").notNull().default(0),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "string" }),
 });
+
+/** Changes sent with an Idempotency-Key (ADR 0003): a resend gets the saved answer, not a second run. */
+export const idempotentRequest = pgTable(
+  "idempotent_request",
+  {
+    personId: text("person_id").notNull(),
+    key: text().notNull(),
+    // Null while the first send is still running.
+    status: integer(),
+    body: text(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.key] })],
+);
