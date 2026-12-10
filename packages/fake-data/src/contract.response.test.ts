@@ -222,6 +222,9 @@ const cases: Cases = {
       const u = await c.units.save({ ...unit, sectionId: mine.id });
       return c.units.delete({ id: u.id });
     },
+    syllabus: (as) => as(DEMO.teacher).units.syllabus({ sectionId: mine.id }),
+    saveSyllabus: (as) =>
+      as(DEMO.teacher).units.saveSyllabus({ sectionId: mine.id, body: { type: "doc" } }),
   },
   projects: {
     list: (as) => as(DEMO.teacher).projects.list(),
