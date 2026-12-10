@@ -20,21 +20,38 @@ export const readJournal = async (migrationsFolder: string) =>
 
 const folder = (name: string) => fileURLToPath(new URL(`../../drizzle/${name}`, import.meta.url));
 
-/** Create the database in this URL if it does not exist yet. */
-export async function ensureDatabase(url: string) {
+/** Runs `run` on the server's maintenance database, given the name of the database in `url`. */
+async function onServer<T>(
+  url: string,
+  run: (admin: ReturnType<typeof drizzle>, name: string) => Promise<T>,
+) {
   const target = new URL(url);
   const name = decodeURIComponent(target.pathname.slice(1));
   target.pathname = "/postgres";
   const admin = drizzle(target.toString());
   try {
-    const { rowCount } = await admin.execute(
-      sql`select 1 from pg_database where datname = ${name}`,
-    );
-    if (!rowCount) await admin.execute(sql`create database ${sql.identifier(name)}`);
+    return await run(admin, name);
   } finally {
     await admin.$client.end();
   }
 }
+
+/** Create the database in this URL if it does not exist yet. True when this call created it. */
+export const ensureDatabase = (url: string) =>
+  onServer(url, async (admin, name) => {
+    const { rowCount } = await admin.execute(
+      sql`select 1 from pg_database where datname = ${name}`,
+    );
+    if (rowCount) return false;
+    await admin.execute(sql`create database ${sql.identifier(name)}`);
+    return true;
+  });
+
+/** Drop the database in this URL. Close its pool first (closeSchoolDb). */
+export const dropDatabase = (url: string) =>
+  onServer(url, async (admin, name) => {
+    await admin.execute(sql`drop database if exists ${sql.identifier(name)}`);
+  });
 
 export async function migrateControl() {
   await ensureDatabase(CONTROL_DATABASE_URL);

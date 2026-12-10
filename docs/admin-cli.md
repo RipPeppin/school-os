@@ -27,6 +27,11 @@
 - **`--wait`** is accepted on every command; every command already finishes before it returns.
 - **Exit codes:** `0` done, `1` failed (see `reason`), `2` bad usage.
 - **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions`, `add-principal`, `setup`, `feedback`, `grant-principal`, `disable-person` and `enable-person` write a `host.accessed` entry to each school's audit log, with the command as the reason. `add-principal` and `grant-principal` also write `permissions.changed`.
-- **Stop the server before `restore` or `upgrade`.** A rollback restores from the backup, so writes made during the upgrade would be lost.
-- **Restore needs a PostgreSQL superuser** (it loads rows with foreign-key checks off). It checks this before it changes anything. Backups restore into the current schema by column name, so an older backup restores into a newer server.
+- **Stop the server before `restore` or `upgrade`.** A rollback restores from the backup, so writes made during the upgrade would be lost. On the Docker install, see [Day to day](deploy.md#day-to-day) for the restore command that stops the server first.
+- **One schema change at a time:** `migrate`, `upgrade` and `restore` hold a PostgreSQL advisory lock in the control database. A second one started meanwhile stops with `busy` and changes nothing.
+- **No downgrades:** if a school has more migrations applied than this release knows (an older release started by mistake), `migrate` and `upgrade` stop with `newer_schema`, and `restore` refuses a backup from a newer release with `newer_backup`.
+- **Backup files** are written to a `.partial` file, flushed to disk and renamed, and end with a SHA-256 checksum. `restore` checks the checksum and the file's shape first and stops with `bad_backup` for a damaged file. `backup` skips a damaged file in the folder instead of failing. Each file also keeps the school's host name from the control database (never its database URL).
+- **Restore needs only the database owner, not a superuser.** It drops the foreign keys while it loads rows and adds them back afterwards, which checks every row. The old data is set aside until the rows and missing stored files are back, so a failure at any step puts it back. Backups restore into the current schema by column name, so an older backup restores into a newer server.
+- **`add-school`** stores the host name in lowercase. If registering the school fails, it drops the database it just created.
+- **`--idempotency-key`** claims the key before the command runs, so two runs with the same key never both run; the second stops with `idempotency_key_in_progress` until the first finishes. A failed run frees its key.
 - Not built yet: plan-then-apply previews and continuous S3 backups.
