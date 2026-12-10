@@ -19,6 +19,7 @@ import { useRoster, useScreenAvailable, useSections } from "../hooks.ts";
 const TABS = [
   { to: "/classes/$sectionId", key: "home" },
   { to: "/classes/$sectionId/announcements", key: "announcements" },
+  { to: "/classes/$sectionId/units", key: "units" },
   { to: "/classes/$sectionId/assignments", key: "assignments" },
   { to: "/classes/$sectionId/discussions", key: "discussions" },
   { to: "/classes/$sectionId/grades", key: "grades" },
