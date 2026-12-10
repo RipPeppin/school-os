@@ -74,8 +74,9 @@ On a start where a school has new migrations, the app first backs up each school
 
 ## Backups
 
-- The `backup` service writes each school's rows to the `backups` volume once a day and deletes copies older than `BACKUP_KEEP_DAYS` (14 by default). Every app start also writes one.
-- Each backup also copies the school's uploaded files to `/backups/files/<school>/`, only the new ones each time. Files the school deletes are removed from that copy at the next backup. A restore puts back any listed file that storage has lost.
+- The `backup` service writes each school's rows to the `backups` volume once a day and deletes copies older than `BACKUP_KEEP_DAYS` (14 by default). An app start writes one too when it has migrations to run.
+- Each backup also copies the school's uploaded files to `/backups/files/<school>/`, only the new ones each time. A copy is removed only when no kept backup lists its file, so restoring any backup from the last `BACKUP_KEEP_DAYS` finds its files. A restore puts back any listed file that storage has lost.
+- If a backup finds no stored files while earlier backups list some, it stops with `files_unreachable` and changes nothing: the process can't see the files (check the `files` volume or `S3_BUCKET`).
 - The backups live on the same server. Copy the `backups` volume somewhere else daily: a host or VPS snapshot schedule does this, or copy `/var/lib/docker/volumes/school-os_backups`.
 - Test a restore before the school relies on it.
 

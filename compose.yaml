@@ -74,6 +74,8 @@ services:
         done
     volumes:
       - backups:/backups
+      # Read-only: backup copies uploads into /backups/files; without this mount it sees none.
+      - files:/data/files:ro
     depends_on:
       - app
 
