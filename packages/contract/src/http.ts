@@ -15,14 +15,32 @@ export function createServerClient(options: {
   url: string;
   served: readonly string[];
   fallback: ApiClient;
-  /** shortcut: the View as person, trusted by a development server only, until sign-in (issue 109). */
+  /**
+   * The View as person. Before a call, the client signs in as them with the server's development
+   * picker (`/auth/dev/sign-in`, development servers only) whenever they change.
+   */
   getViewerId: () => string;
 }): ApiClient {
   const served = new Set(options.served);
-  const http = new RPCLink({
-    url: options.url,
-    headers: () => ({ "x-viewer-id": options.getViewerId() }),
-  });
+  const rpc = new RPCLink({ url: options.url });
+  const signInUrl = new URL("/auth/dev/sign-in", options.url);
+  let signedInAs: Promise<void> | undefined;
+  let signedInId: string | undefined;
+  const http: ClientLink<object> = {
+    call: async (path, input, callOptions) => {
+      const personId = options.getViewerId();
+      if (personId !== signedInId) {
+        signedInId = personId;
+        signedInAs = fetch(signInUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ personId }),
+        }).then(() => undefined);
+      }
+      await signedInAs;
+      return rpc.call(path, input, callOptions);
+    },
+  };
   const local: ClientLink<object> = {
     call: async (path, input, callOptions) => {
       const procedure = path.reduce<unknown>(child, options.fallback);

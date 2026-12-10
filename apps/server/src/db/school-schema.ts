@@ -170,6 +170,62 @@ export const auditEntry = pgTable(
   (t) => [index().on(t.actorId, t.at), index().on(t.subjectId, t.at)],
 );
 
+// Better Auth's tables (issue 109). A sign-in account belongs to exactly one person of this school.
+const createdUpdated = {
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+};
+
+export const authUser = pgTable("auth_user", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  email: text().notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text(),
+  personId: text("person_id")
+    .notNull()
+    .unique()
+    .references(() => person.id, { onDelete: "cascade" }),
+  ...createdUpdated,
+});
+
+export const authSession = pgTable("auth_session", {
+  id: text().primaryKey(),
+  token: text().notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  userId: text("user_id")
+    .notNull()
+    .references(() => authUser.id, { onDelete: "cascade" }),
+  ...createdUpdated,
+});
+
+export const authAccount = pgTable("auth_account", {
+  id: text().primaryKey(),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => authUser.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: timestamp("access_token_expires_at"),
+  refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+  scope: text(),
+  password: text(),
+  ...createdUpdated,
+});
+
+export const authVerification = pgTable("auth_verification", {
+  id: text().primaryKey(),
+  identifier: text().notNull(),
+  value: text().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  ...createdUpdated,
+});
+
 /** Development only: the people the View as switch offers, in order. Only the seed writes it. */
 export const devViewer = pgTable("dev_viewer", {
   personId: personId().primaryKey(),

@@ -20,10 +20,12 @@
     "@orpc/openapi": "^1.17.3",
     "@orpc/server": "^1.17.3",
     "@school-os/contract": "workspace:*",
+    "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.0",
     "pg": "^8.23.1",
-    "pg-boss": "^12.41.0"
+    "pg-boss": "^12.41.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@orpc/client": "^1.17.3",

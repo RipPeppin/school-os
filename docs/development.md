@@ -28,7 +28,7 @@ VITE_API=server pnpm dev
 
 - `pnpm db:migrate` creates the control database if it is missing, migrates it, then migrates every school database it lists. It is the one command for a clean database. `pnpm db:seed` runs the same migrations first.
 - Set `CONTROL_DATABASE_URL` for another database (default `postgres://postgres:postgres@localhost:5432/school_os_control`). The fake school's database is `school_os_fake` on the same server. Vite passes `/rpc` on to `SERVER_URL` (default `http://localhost:3000`).
-- The server has no sign-in yet (#109). In development it trusts the View as person in the `x-viewer-id` header. With `NODE_ENV=production` it refuses every call.
+- Sign-in is Better Auth (#109, `apps/server/src/auth.ts`) at `/auth/*`. In development, View as signs in through `POST /auth/dev/sign-in` with `{ "personId" }`, and email sign-in links print to the console. Google sign-in needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; production also needs `BETTER_AUTH_SECRET`. Who may see what lives in `apps/server/src/access.ts`, the one place for permission checks.
 - REST for OpenAPI clients is at `/api`, the RPC endpoint the web app uses is at `/rpc`.
 - After a change to `apps/server/src/db/*-schema.ts`, run `pnpm --filter @school-os/server db:generate` and commit the new files in `apps/server/drizzle/`.
 - `apps/server/src/server.test.ts` checks that each served procedure answers exactly as the fake school does. It runs when `CONTROL_DATABASE_URL` is set, as in CI, and is skipped otherwise.
