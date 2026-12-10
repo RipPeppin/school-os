@@ -7,6 +7,7 @@ import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { createTransport } from "nodemailer";
 import { sendNotification } from "web-push";
 import * as z from "zod";
+import { config } from "./config.ts";
 import type { SchoolConnection, SchoolDb } from "./db/index.ts";
 import {
   notice,
@@ -177,6 +178,11 @@ export function smtpEmail(url: string, from: string): EmailSender {
     await transport.sendMail({ from, ...mail });
   };
 }
+
+/** The school's email when SMTP_URL is set (issue 124). Production refuses to start without it. */
+export const configuredEmail: EmailSender | undefined = config.SMTP_URL
+  ? smtpEmail(config.SMTP_URL, config.MAIL_FROM ?? "no-reply@localhost")
+  : undefined;
 
 /** Web Push with the school's VAPID keys. */
 export function webPush(vapid: {

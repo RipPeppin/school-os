@@ -46,6 +46,23 @@
   },
   "overrides": [
     {
+      "files": ["apps/server/src/**"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "process",
+            "property": "env",
+            "message": "Read settings from apps/server/src/config.ts, which parses and checks them once. Add new variables there."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/config.ts", "apps/server/src/**/*.test.ts"],
+      "rules": { "no-restricted-properties": "off" }
+    },
+    {
       "files": ["**/*.test.ts", "**/*.test.tsx", "packages/fake-data/**"],
       "rules": { "typescript/no-non-null-assertion": "off" }
     },

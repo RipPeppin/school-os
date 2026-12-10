@@ -876,6 +876,7 @@ export type ApiClient = ContractRouterClient<Contract>;
 export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
+export { isPrivateEndpoint } from "./endpoints.ts";
 export * from "./projects.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export * from "./announcements.ts";

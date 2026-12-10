@@ -1,6 +1,7 @@
 // `school-os`: the admin command line (ADR 0008) for people and agents. Every command returns one
 // result object; `--json` prints it, failures print {reason, message, next}. Commands that touch a
 // school's data log a `host.accessed` audit entry in that school (ADR 0007).
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -147,6 +148,8 @@ async function journalLength(db: Pick<SchoolDb, "execute">) {
 }
 
 type Row = Record<string, unknown>;
+/** Sessions, OAuth tokens, unused sign-in links and push keys: never part of a school's export. */
+const SIGN_IN_TABLES = /^(auth_|push_subscription$)/;
 const quote = (name: string) => sql.identifier(name);
 
 async function publicTables(db: Pick<SchoolDb, "execute">) {
@@ -172,6 +175,7 @@ export async function backup(opts: {
       async (tx) => {
         const out: Record<string, Row[]> = {};
         for (const name of await publicTables(tx)) {
+          if (opts.reason === "export" && SIGN_IN_TABLES.test(name)) continue;
           const { rows } = await tx.execute<{ rows: Row[] }>(
             sql`select coalesce(json_agg(t), '[]'::json) as rows from ${quote(name)} t`,
           );
@@ -481,6 +485,26 @@ const StoredResult = z.looseObject({ message: z.string() });
 type Result = z.infer<typeof StoredResult>;
 
 /** Runs `run` once per key: a retry returns the stored result (ADR 0008). */
+const OUTPUT_FLAGS = new Set(["json", "wait", "help", "idempotency-key"]);
+const SECRET_OPTIONS = new Set(["database-url"]);
+
+/**
+ * What a retry must repeat to reuse its idempotency key: the command and its options, without the
+ * output flags, and with secrets (a database password) stored only as a hash.
+ */
+export function runIdentity(command: string, values: Record<string, unknown>) {
+  const options = Object.entries(values)
+    .filter(([name, value]) => value !== undefined && !OUTPUT_FLAGS.has(name))
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([name, value]) => {
+      const shown = SECRET_OPTIONS.has(name)
+        ? `sha256:${createHash("sha256").update(String(value)).digest("hex")}`
+        : String(value);
+      return `--${name}=${shown}`;
+    });
+  return [command, ...options].join(" ");
+}
+
 async function once(key: string | undefined, command: string, run: () => Promise<Result>) {
   if (!key) return run();
   const [done] = await controlDb
@@ -540,8 +564,10 @@ export async function main(argv: string[], print: (line: string) => void = conso
       print(commandHelp(command, cmd));
       return 0;
     }
-    const { message, ...data } = await once(values["idempotency-key"], argv.join(" "), () =>
-      cmd.run(values),
+    const { message, ...data } = await once(
+      values["idempotency-key"],
+      runIdentity(command, values),
+      () => cmd.run(values),
     );
     print(json ? JSON.stringify(data) : message);
     return 0;

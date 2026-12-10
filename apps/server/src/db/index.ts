@@ -1,5 +1,6 @@
 // Connections: one control database, and one database per school found through it (ADR 0004).
 import { eq } from "drizzle-orm";
+import { config } from "../config.ts";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import * as controlSchema from "./control-schema.ts";
@@ -10,8 +11,7 @@ export type ControlDb = NodePgDatabase<typeof controlSchema> & { $client: Pool }
 export type SchoolDb = NodePgDatabase<typeof schoolSchema> & { $client: Pool };
 
 export const CONTROL_DATABASE_URL =
-  process.env["CONTROL_DATABASE_URL"] ??
-  "postgres://postgres:postgres@localhost:5432/school_os_control";
+  config.CONTROL_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/school_os_control";
 
 export const controlDb: ControlDb = drizzle(CONTROL_DATABASE_URL, { schema: controlSchema });
 

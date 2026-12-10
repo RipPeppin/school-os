@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { isPrivateEndpoint } from "./endpoints.ts";
 
 // The target domain model (the WIP port). Every record carries a school ID (docs/features.md, "Many schools on one install").
 const Id = z.string();
@@ -130,7 +131,10 @@ export type Notice = z.infer<typeof Notice>;
 
 /** A browser's Web Push subscription, as `PushManager.subscribe()` returns it (issue 124). */
 export const PushSubscription = z.object({
-  endpoint: z.url(),
+  // The server POSTs here, so it must be a public HTTPS address, never the host's own network.
+  endpoint: z
+    .url({ protocol: /^https$/ })
+    .refine((url) => !isPrivateEndpoint(url), "A push endpoint must be a public address."),
   keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
 });
 export type PushSubscription = z.infer<typeof PushSubscription>;

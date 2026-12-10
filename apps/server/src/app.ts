@@ -3,6 +3,7 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { authFor, signedInPerson } from "./auth.ts";
 import { core, type Context } from "./core.ts";
 import { schoolForHost } from "./db/index.ts";
@@ -14,6 +15,24 @@ export const router = { core };
 export const app = new Hono();
 
 app.get("/health", (c) => c.text("ok"));
+
+// Refuse oversized bodies before reading them, so one request can't exhaust the process's memory.
+const tooLarge = bodyLimit({
+  maxSize: 1024 * 1024,
+  onError: (c) => c.json({ message: "That request is too large." }, 413),
+});
+app.use("/auth/*", tooLarge);
+app.use("/rpc/*", tooLarge);
+app.use("/api/*", tooLarge);
+app.use(
+  "/files",
+  bodyLimit({
+    // Room for the multipart headers around the largest file storage accepts.
+    maxSize: MAX_FILE_BYTES + 64 * 1024,
+    onError: (c) =>
+      c.json({ message: "That file is too large or of a type the school doesn't accept." }, 413),
+  }),
+);
 
 app.on(["GET", "POST"], "/auth/*", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);

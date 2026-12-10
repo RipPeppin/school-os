@@ -17,6 +17,7 @@ import {
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import * as audit from "./audit.ts";
+import { config } from "./config.ts";
 import { inbox, savePushSubscription } from "./notifications.ts";
 
 export type { Context };
@@ -84,7 +85,7 @@ export const core = {
 
   viewers: os.core.viewers.handler(async ({ context: { db } }) => {
     // View as is a development tool: production never lists people, whatever the seed left behind.
-    if (process.env["NODE_ENV"] === "production") return [];
+    if (!config.dev) return [];
     const rows = await db
       .select({ person: t.person })
       .from(t.devViewer)

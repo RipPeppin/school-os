@@ -1,5 +1,5 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonId } from "@school-os/contract";
@@ -169,8 +169,15 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
   it("exports one school's data to a file and logs it", async () => {
     const { code, out } = await cli("export", "--school", a, "--dir", dir, "--json");
     expect(code).toBe(0);
-    expect(JSON.parse(out).schools).toEqual([expect.objectContaining({ id: a })]);
+    const [school] = JSON.parse(out).schools;
+    expect(school).toEqual(expect.objectContaining({ id: a }));
     expect(await hostEntries(a)).toContain("export");
+    // Sessions, OAuth tokens and push keys aren't the school's data and never leave in an export.
+    const tables = Object.keys(JSON.parse(await readFile(school.file, "utf8")).tables);
+    expect(tables).toContain("person");
+    expect(
+      tables.filter((name) => name.startsWith("auth_") || name === "push_subscription"),
+    ).toEqual([]);
   });
 
   it("runs a command once per idempotency key", async () => {
@@ -184,16 +191,16 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
       `k-${run}`,
       "--json",
     );
-    const again = await cli(
-      ...args,
-      "--database-url",
-      url(id),
-      "--idempotency-key",
-      `k-${run}`,
-      "--json",
-    );
+    // A retry may drop --json; it is still the same command, so it replays instead of adding again.
+    const again = await cli(...args, "--database-url", url(id), "--idempotency-key", `k-${run}`);
     expect([first.code, again.code]).toEqual([0, 0]);
-    expect(again.out).toBe(first.out);
+    // The log keeps a hash of the database URL, never its password.
+    const [stored] = await index.controlDb
+      .select()
+      .from(index.controlSchema.adminRun)
+      .where(sql`${index.controlSchema.adminRun.key} = ${`k-${run}`}`);
+    expect(stored?.command).not.toContain(url(id));
+    expect(stored?.command).toMatch(/--database-url=sha256:/);
     const { inArray } = await import("drizzle-orm");
     await index.controlDb
       .delete(index.controlSchema.school)

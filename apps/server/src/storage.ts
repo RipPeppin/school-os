@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { config, type Config } from "./config.ts";
 import {
   GetObjectCommand,
   ListObjectsV2Command,
@@ -133,15 +134,19 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
 }
 
 /** S3 when S3_BUCKET is set (credentials from the usual AWS_* variables), otherwise local disk. */
-export function createStorage(env: Record<string, string | undefined> = process.env): FileStorage {
-  if (env["S3_BUCKET"]) {
+export function createStorage(
+  env: Partial<
+    Pick<Config, "S3_BUCKET" | "S3_REGION" | "S3_ENDPOINT" | "FILE_STORAGE_DIR">
+  > = config,
+): FileStorage {
+  if (env.S3_BUCKET) {
     return s3Storage(
-      env["S3_BUCKET"],
+      env.S3_BUCKET,
       new S3Client({
-        region: env["S3_REGION"] ?? "auto",
-        ...(env["S3_ENDPOINT"] && { endpoint: env["S3_ENDPOINT"], forcePathStyle: true }),
+        region: env.S3_REGION ?? "auto",
+        ...(env.S3_ENDPOINT && { endpoint: env.S3_ENDPOINT, forcePathStyle: true }),
       }),
     );
   }
-  return diskStorage(env["FILE_STORAGE_DIR"] ?? "files");
+  return diskStorage(env.FILE_STORAGE_DIR ?? "files");
 }

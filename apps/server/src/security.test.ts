@@ -18,6 +18,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   let admin: typeof import("./admin.ts");
   let schoolA: string;
   const run = `${process.pid}_${Date.now().toString(36)}`;
+  const filesDir = join(tmpdir(), `school-os-files-${run}`);
   const dbUrl = (name: string) => {
     const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
     u.pathname = `/school_os_security_${name}_${run}`;
@@ -39,6 +40,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
     await pg.end();
     process.env["CONTROL_DATABASE_URL"] = control;
+    process.env["FILE_STORAGE_DIR"] = filesDir;
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
     ({ app, router } = await import("./app.ts"));
@@ -133,7 +135,6 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
-    process.env["FILE_STORAGE_DIR"] = join(tmpdir(), `school-os-files-${run}`);
     const { cookie } = await signIn(DEMO.teacher);
     const upload = (host: string, type: string, withCookie = cookie) => {
       const form = new FormData();
@@ -158,7 +159,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
     expect((await get(A_HOST, "")).status).toBe(401);
     // School B has no such file, even for its own principal.
     expect((await get(B_HOST, (await signIn(B_PRINCIPAL, B_HOST)).cookie)).status).toBe(404);
-    await rm(process.env["FILE_STORAGE_DIR"], { recursive: true, force: true });
+    await rm(filesDir, { recursive: true, force: true });
   });
 
   it("lists teachers for cover to the office and Principal only", async () => {
@@ -170,12 +171,12 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("forbidden calls on Postgr
   });
 
   it("offers no View as people in production", async () => {
-    const before = process.env["NODE_ENV"];
-    process.env["NODE_ENV"] = "production";
+    const { config } = await import("./config.ts");
+    config.dev = false;
     try {
       expect(await clientOn(A_HOST).core.viewers()).toEqual([]);
     } finally {
-      process.env["NODE_ENV"] = before;
+      config.dev = true;
     }
   });
 

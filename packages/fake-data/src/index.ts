@@ -1,6 +1,6 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
-import { hasRole, limitsCustody } from "@school-os/contract";
+import { hasRole, isPrivateEndpoint, limitsCustody } from "@school-os/contract";
 import {
   applyMove,
   PersonId,
@@ -16,7 +16,7 @@ import {
 } from "@school-os/contract";
 import { applyDecisions, proposeFamilies, readRows } from "./import.ts";
 import { buildOneRoster } from "./oneroster.ts";
-import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
+import { webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
 import { letterFor, weightedPercent } from "./grading.ts";
 import { type FeedEvent, toICalendar } from "./ical.ts";
