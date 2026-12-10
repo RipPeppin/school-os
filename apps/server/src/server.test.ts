@@ -1,13 +1,12 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Seeds the fake school, then checks that the
 // server answers each procedure it serves exactly as the fake client does, over HTTP.
-import { createORPCClient, ORPCError } from "@orpc/client";
+import { ORPCError } from "@orpc/client";
 import { hasRole } from "@school-os/contract";
-import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
-import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
+import { cookieOf, FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
 const enabled = Boolean(process.env["CONTROL_DATABASE_URL"]);
 
@@ -34,52 +33,17 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
     await dbs.drop();
   }, 60_000);
 
-  const post = (path: string, body: unknown, cookie?: string) =>
+  const post = (path: string, body: unknown) =>
     app.fetch(
       new Request(`http://localhost${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json", ...(cookie && { cookie }) },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       }),
     );
-  const cookieOf = (res: Response) =>
-    res.headers
-      .getSetCookie()
-      .map((c) => c.split(";")[0])
-      .join("; ");
-  /** Signs in with the development picker, as View as does against a local server. */
-  const signIn = async (personId: string) => {
-    const res = await post("/auth/dev/sign-in", { personId });
-    return { status: res.status, cookie: cookieOf(res) };
-  };
-  const cookies = new Map<string, string>();
-  const clientWith = (headers: Record<string, string>): ApiClient =>
-    createORPCClient(
-      new RPCLink({
-        url: "http://localhost/rpc",
-        headers,
-        fetch: (request, init) => Promise.resolve(app.fetch(new Request(request, init))),
-      }),
-    );
-  const server = (viewerId?: string): ApiClient => {
-    if (!viewerId) return clientWith({});
-    // Signs in lazily, once per person, on the first call.
-    return createORPCClient(
-      new RPCLink({
-        url: "http://localhost/rpc",
-        fetch: async (request, init) => {
-          let cookie = cookies.get(viewerId);
-          if (cookie === undefined) {
-            cookie = (await signIn(viewerId)).cookie;
-            cookies.set(viewerId, cookie);
-          }
-          const req = new Request(request, init);
-          req.headers.set("cookie", cookie);
-          return app.fetch(req);
-        },
-      }),
-    );
-  };
+  const server = serverAs(() => app);
+  const { signIn } = server;
+  const clientWith = (headers: Record<string, string>) => server(undefined, headers);
   const fake = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
   // Order of classes and of IDs inside a class isn't part of the contract.
   const byId = (sections: Section[]) =>
@@ -287,8 +251,7 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
       );
     const student = DEMO.student612;
     const upload = async (who: string, name: string) => {
-      const cookie = cookies.get(who) ?? (await signIn(who)).cookie;
-      cookies.set(who, cookie);
+      const cookie = await server.cookie(who);
       const form = new FormData();
       form.set("file", new File(["hello"], name, { type: "text/plain" }));
       const res = await app.fetch(
@@ -297,8 +260,7 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
       return z.object({ key: z.string() }).parse(await res.json()).key;
     };
     const download = async (who: string, key: string) => {
-      const cookie = cookies.get(who) ?? (await signIn(who)).cookie;
-      cookies.set(who, cookie);
+      const cookie = await server.cookie(who);
       return (
         await app.fetch(new Request(`http://localhost/files/${key}`, { headers: { cookie } }))
       ).status;

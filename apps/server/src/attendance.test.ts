@@ -1,12 +1,10 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). The legal daily register (issue 130): teachers
 // and covering substitutes mark today's class, guardians hear of absences, the office corrects past days.
-import { createORPCClient, ORPCError } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
-import type { ApiClient } from "@school-os/contract";
+import { ORPCError } from "@orpc/client";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -47,29 +45,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     await dbs.drop();
   }, 60_000);
 
-  const as = async (personId: string): Promise<ApiClient> => {
-    const res = await app.fetch(
-      new Request("http://localhost/auth/dev/sign-in", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ personId }),
-      }),
-    );
-    const cookie = res.headers
-      .getSetCookie()
-      .map((c) => c.split(";")[0])
-      .join("; ");
-    return createORPCClient(
-      new RPCLink({
-        url: "http://localhost/rpc",
-        fetch: (request, init) => {
-          const req = new Request(request, init);
-          req.headers.set("cookie", cookie);
-          return Promise.resolve(app.fetch(req));
-        },
-      }),
-    );
-  };
+  const as = serverAs(() => app);
   const code = (p: Promise<unknown>) =>
     p.then(
       () => "ok",
@@ -82,7 +58,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
   };
   /** A class the teacher teaches, with a student whose guardian receives notices. */
   const mathClass = async () => {
-    const teacher = await as(DEMO.teacher);
+    const teacher = as(DEMO.teacher);
     const [section] = await teacher.core.sections({});
     const roster = await teacher.core.roster({ sectionId: section!.id });
     const t = index.schoolSchema;
@@ -118,26 +94,26 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     expect(after.taken).toBe(true);
     expect(after.entries.find((e) => e.student.id === student.id)?.status).toBe("absent");
 
-    const office = await as(DEMO.office);
+    const office = as(DEMO.office);
     const absences = await office.attendance.absencesToday();
     expect(absences.map((a) => [a.record.studentId, a.record.status])).toEqual([
       [student.id, "absent"],
     ]);
 
-    const inbox = await (await as(guardian.guardianId)).core.inbox();
+    const inbox = await as(guardian.guardianId).core.inbox();
     expect(inbox).toHaveLength(1);
     expect(inbox[0]!.title).toContain(student.givenName);
-    const quietInbox = quiet ? await (await as(quiet.guardianId)).core.inbox() : [];
+    const quietInbox = quiet ? await as(quiet.guardianId).core.inbox() : [];
     expect(quietInbox).toHaveLength(0);
 
     // Resending the same marks (the offline queue may) sends no second alert.
     await teacher.attendance.take({ sectionId: section.id, entries, date: before.date });
-    expect(await (await as(guardian.guardianId)).core.inbox()).toHaveLength(1);
+    expect(await as(guardian.guardianId).core.inbox()).toHaveLength(1);
   });
 
   it("a register taken offline lands on the day it was taken, in the guardian's language", async () => {
     const { teacher, section, roster, guardian } = await mathClass();
-    const office = await as(DEMO.office);
+    const office = as(DEMO.office);
     const { today } = await office.core.me();
     const takenOn = dayFrom(today, -2);
     const other = roster.find((s) => s.id !== guardian.studentId)!;
@@ -150,7 +126,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     await teacher.attendance.take({ sectionId: section.id, date: takenOn, entries });
     const { records } = await office.attendance.forStudent({ studentId: guardian.studentId });
     expect(records.find((r) => r.date === takenOn)?.status).toBe("tardy");
-    const inbox = await (await as(guardian.guardianId)).core.inbox();
+    const inbox = await as(guardian.guardianId).core.inbox();
     expect(inbox.some((n) => n.title.startsWith("سُجّل تأخر") && n.title.includes(takenOn))).toBe(
       true,
     );
@@ -178,7 +154,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
       entries: [{ studentId: student.id, status: "tardy" }],
       date: today,
     });
-    const [notice] = await (await as(guardian.guardianId)).core.inbox();
+    const [notice] = await as(guardian.guardianId).core.inbox();
     expect(notice!.title).toContain("تأخر");
     expect(notice!.body).not.toContain("arrived late");
     await schoolDb
@@ -190,7 +166,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
   it("only the class's teachers, a substitute covering today, and the office may take it", async () => {
     const { section, roster } = await mathClass();
     const entries = [{ studentId: roster[0]!.id, status: "present" as const }];
-    const office = await as(DEMO.office);
+    const office = as(DEMO.office);
     const { today } = await office.core.me();
     const cover = (startsOn: string, endsOn: string) =>
       office.core.grantCover({
@@ -199,7 +175,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
         startsOn,
         endsOn,
       });
-    const sub = await as(DEMO.homeroomTeacher);
+    const sub = as(DEMO.homeroomTeacher);
     expect(await code(sub.attendance.take({ sectionId: section.id, entries, date: today }))).toBe(
       "FORBIDDEN",
     );
@@ -213,11 +189,11 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     );
 
     for (const id of [DEMO.parent, DEMO.student612, DEMO.billing])
-      expect(await code((await as(id)).attendance.sectionToday({ sectionId: section.id }))).toBe(
+      expect(await code(as(id).attendance.sectionToday({ sectionId: section.id }))).toBe(
         "FORBIDDEN",
       );
     // A student not on this register can't be marked through it.
-    const teacher = await as(DEMO.teacher);
+    const teacher = as(DEMO.teacher);
     expect(
       await code(
         teacher.attendance.take({
@@ -256,7 +232,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
   });
 
   it("the office corrects a past day with a reason, audited, and exports the register", async () => {
-    const office = await as(DEMO.office);
+    const office = as(DEMO.office);
     const { today } = await office.core.me();
     const yesterday = dayFrom(today, -1);
     const change = {
@@ -266,7 +242,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
       status: "excused" as const,
       reason: "Dentist",
     };
-    expect(await code((await as(DEMO.teacher)).attendance.correct(change))).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).attendance.correct(change))).toBe("FORBIDDEN");
     expect(await code(office.attendance.correct({ ...change, reason: " " }))).toBe("BAD_REQUEST");
     expect(await code(office.attendance.correct({ ...change, date: dayFrom(today, 1) }))).toBe(
       "BAD_REQUEST",
@@ -295,9 +271,9 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
       studentId: DEMO.student612,
       status: "excused",
     });
-    expect(
-      await code((await as(DEMO.teacher)).attendance.register({ from: yesterday, to: today })),
-    ).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).attendance.register({ from: yesterday, to: today }))).toBe(
+      "FORBIDDEN",
+    );
 
     // Recording the reason for today's absence takes it off the unexplained list.
     const { student } = await mathClass();
