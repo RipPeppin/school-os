@@ -21,6 +21,8 @@ import {
   WebhookEvent,
   type WebhookEndpoint,
   type WebhookEventType,
+  type SectionId,
+  type FeedSettings,
 } from "@school-os/contract";
 import { applyDecisions, proposeFamilies, readRows } from "./import.ts";
 import { buildOneRoster } from "./oneroster.ts";
@@ -432,13 +434,25 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   };
   // shortcut: a made-up host and no feed served at the link yet (#36).
   const feedTokens = new Map<string, string>();
-  const feedLink = (context: FakeContext) => {
-    const { id } = viewer(context);
-    if (!feedTokens.has(id)) feedTokens.set(id, crypto.randomUUID().replaceAll("-", ""));
+  let feedSettings: FeedSettings = { enabled: true, offForRoles: [], publicFeed: false };
+  // One token per person and feed: their own (no class) or one class they are in.
+  const feedLink = (context: FakeContext, sectionId?: SectionId, reset = false) => {
+    const person = viewer(context);
+    if (!feedSettings.enabled || person.roles.some((r) => feedSettings.offForRoles.includes(r)))
+      throw new ORPCError("FORBIDDEN");
+    if (sectionId) {
+      if (!db.sections.some((s) => s.id === sectionId)) throw new ORPCError("NOT_FOUND");
+      if (!reach(context).sectionIds.has(sectionId)) throw new ORPCError("FORBIDDEN");
+    }
+    const key = `${person.id}:${sectionId ?? ""}`;
+    if (reset || !feedTokens.has(key)) feedTokens.set(key, crypto.randomUUID().replaceAll("-", ""));
     return {
       schoolId: db.school.id,
-      url: `https://calendar.school-os.example/feed/${feedTokens.get(id)}.ics`,
+      url: `https://calendar.school-os.example/feed/${feedTokens.get(key)}.ics`,
     };
+  };
+  const principalOnly = (context: FakeContext) => {
+    if (!isPrincipal(viewer(context))) throw new ORPCError("FORBIDDEN");
   };
 
   return os.router({
@@ -1572,10 +1586,20 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           events,
         );
       }),
-      feedLink: os.calendar.feedLink.handler(({ context }) => feedLink(context)),
-      resetFeed: os.calendar.resetFeed.handler(({ context }) => {
-        feedTokens.delete(viewer(context).id);
-        return feedLink(context);
+      feedLink: os.calendar.feedLink.handler(({ context, input }) =>
+        feedLink(context, input?.sectionId),
+      ),
+      resetFeed: os.calendar.resetFeed.handler(({ context, input }) =>
+        feedLink(context, input?.sectionId, true),
+      ),
+      feedSettings: os.calendar.feedSettings.handler(({ context }) => {
+        principalOnly(context);
+        return feedSettings;
+      }),
+      setFeedSettings: os.calendar.setFeedSettings.handler(({ context, input }) => {
+        principalOnly(context);
+        feedSettings = input;
+        return feedSettings;
       }),
     },
     messaging: {

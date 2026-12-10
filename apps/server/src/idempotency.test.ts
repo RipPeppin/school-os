@@ -85,6 +85,26 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
     expect(await coverCount()).toBe(before + 2);
   });
 
+  it("answers two resends sent at once with one saved change", async () => {
+    const office = await cookieFor(DEMO.office);
+    const principal = await cookieFor(DEMO.principal);
+    const { body: sections } = await rpc("core/sections", {}, principal);
+    const sectionId = z.array(z.object({ id: z.string() })).parse(sections.json)[0]!.id;
+    const grant = {
+      sectionId,
+      teacherId: DEMO.teacher,
+      startsOn: "2026-12-03",
+      endsOn: "2026-12-03",
+    };
+    // The change and its saved answer commit together, so the second waits for the first's answer.
+    const [a, b] = await Promise.all([
+      rpc("core/grantCover", grant, office, "race-key"),
+      rpc("core/grantCover", grant, office, "race-key"),
+    ]);
+    expect(a.status).toBe(200);
+    expect(b).toEqual(a);
+  });
+
   it("keeps one person's key away from another person", async () => {
     const office = await cookieFor(DEMO.office);
     const teacher = await cookieFor(DEMO.teacher);
@@ -114,23 +134,14 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
     expect(sections.body.json).not.toEqual(me.body.json);
   });
 
-  it("retries a change a crash left unanswered, and forgets answers past their retention", async () => {
+  it("forgets saved answers past their retention", async () => {
     const { eq, sql } = await import("drizzle-orm");
     const r = index.schoolSchema.idempotentRequest;
     const db = index.schoolDb(dbUrl("a"));
     const office = await cookieFor(DEMO.office);
-    const key = "/rpc/core/me stuck";
-    // A claim without an answer, as a crash mid-request leaves it: still saving at first…
-    await db.insert(r).values({ personId: DEMO.office, key });
-    const send = () =>
-      post("/rpc/core/me", { json: undefined }, { cookie: office, "idempotency-key": "stuck" });
-    expect((await send()).status).toBe(409);
-    // …and run again once it is old, instead of refusing the change forever.
-    await db
-      .update(r)
-      .set({ at: sql`now() - interval '10 minutes'` })
-      .where(eq(r.key, key));
-    expect((await send()).status).toBe(200);
+    const key = "/rpc/core/me old";
+    expect((await rpc("core/me", undefined, office, "old")).status).toBe(200);
+    expect(await db.select().from(r).where(eq(r.key, key))).toHaveLength(1);
     // A saved answer older than 30 days is deleted (docs/privacy.md, Retention).
     await db
       .update(r)

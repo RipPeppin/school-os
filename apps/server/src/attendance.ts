@@ -18,7 +18,7 @@ import { addDays, school, schoolToday } from "./clock.ts";
 import { toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
-import { studentsOn as enrolledOn } from "./results.ts";
+import { studentsOn as enrolledOn } from "./core.ts";
 
 const os = implement(contract).$context<Context>();
 const m = t.attendanceMark;
@@ -151,13 +151,32 @@ export const attendance = {
     });
     if (toAlert.length > 0) {
       const people = await db.select().from(t.person).where(inArray(t.person.id, toAlert));
+      // Each guardian who receives notices hears in their own language (issue 130).
+      const guardians = await db
+        .select({
+          studentId: t.guardianship.studentId,
+          id: t.person.id,
+          language: t.person.language,
+        })
+        .from(t.guardianship)
+        .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
+        .where(
+          and(inArray(t.guardianship.studentId, toAlert), eq(t.guardianship.receivesNotices, true)),
+        );
       for (const student of people) {
         const status = input.entries.find((e) => e.studentId === student.id)?.status;
         if (!status) continue;
-        await context.notify?.({
-          ...(status === "absent" ? noticeText.absent : noticeText.late)(student, day),
-          guardiansOf: [student.id],
-        });
+        const { translations, ...en } = (status === "absent" ? noticeText.absent : noticeText.late)(
+          student,
+          day,
+        );
+        const text = { en, ar: translations.ar };
+        for (const language of ["en", "ar"] as const) {
+          const to = guardians
+            .filter((g) => g.studentId === student.id && (g.language ?? "en") === language)
+            .map((g) => g.id);
+          if (to.length > 0) await context.notify?.({ ...text[language], people: to });
+        }
       }
     }
     return { saved: input.entries.length };

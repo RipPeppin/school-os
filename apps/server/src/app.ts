@@ -8,11 +8,17 @@ import { can } from "./access.ts";
 import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { gradebook } from "./gradebook.ts";
-import { announcements, calendar, feedForToken, messaging, publicFeed } from "./communication.ts";
+import {
+  announcements,
+  calendar,
+  feedForToken,
+  messaging,
+  publicFeedIfOn,
+} from "./communication.ts";
 import { core, type Context } from "./core.ts";
 import type { Notifications } from "./notifications.ts";
 
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import type { PersonId } from "@school-os/contract";
 import { schoolForHost, schoolSchema, type SchoolDb } from "./db/index.ts";
 import { ALLOWED_TYPES, createStorage, type FileStorage, MAX_FILE_BYTES } from "./storage.ts";
@@ -42,7 +48,9 @@ app.get("/health", (c) => c.text("ok"));
 app.get("/calendar/public.ics", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);
   if (!school) return c.json({ message: "No school on this host." }, 404);
-  return icsResponse(await publicFeed(school.db));
+  const feed = await publicFeedIfOn(school.db);
+  if (!feed) return c.json({ message: "The public feed is off." }, 404);
+  return icsResponse(feed);
 });
 app.get("/calendar/feed/:file", async (c) => {
   const school = await schoolForHost(new URL(c.req.url).hostname);
@@ -139,60 +147,69 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       return matched ? c.newResponse(response.body, response) : next();
     }
     // A key counts once per person and procedure, so reusing one elsewhere never replays this answer.
-    return once(school.db, context.viewerId, `${new URL(c.req.url).pathname} ${key}`, async () => {
-      const { matched, response } = await handler.handle(c.req.raw, { prefix, context });
-      return matched ? response : c.json({ message: "No such procedure." }, 404);
-    });
+    return once(
+      school.db,
+      context.viewerId,
+      `${new URL(c.req.url).pathname} ${key}`,
+      async (tx) => {
+        const { matched, response } = await handler.handle(c.req.raw, {
+          prefix,
+          context: { ...context, db: tx },
+        });
+        return matched ? response : c.json({ message: "No such procedure." }, 404);
+      },
+    );
   });
 }
 
 /** How long a saved answer is kept for resends (docs/privacy.md, Retention). */
 export const IDEMPOTENCY_KEPT_FOR = "30 days";
-/** A claim still without an answer after this was left by a crash mid-request; a resend runs again. */
-export const IDEMPOTENCY_STUCK_AFTER = "5 minutes";
+
+class Undo {
+  response: Response;
+  constructor(response: Response) {
+    this.response = response;
+  }
+}
 
 /**
- * Runs a change sent with an Idempotency-Key once per person and key (ADR 0003). A resend gets the
- * first answer; a failed change is forgotten so a retry runs it again.
- * shortcut: the change and its saved answer commit separately, so a crash between them can still run a resend twice; move into the handler's transaction if that bites.
+ * Runs a change sent with an Idempotency-Key once per person and key (ADR 0003). The change and its
+ * saved answer commit in one transaction; a resend waits for it and gets the first answer, and a
+ * failed change rolls back with its claim so a retry runs it again.
  */
-async function once(db: SchoolDb, personId: PersonId, key: string, run: () => Promise<Response>) {
+async function once(
+  db: SchoolDb,
+  personId: PersonId,
+  key: string,
+  run: (tx: SchoolDb) => Promise<Response>,
+) {
   const r = schoolSchema.idempotentRequest;
   const mine = and(eq(r.personId, personId), eq(r.key, key));
-  // Forget answers past their retention, and this key's claim if a crash left it unanswered.
-  await db
-    .delete(r)
-    .where(
-      or(
-        lt(r.at, sql`now() - ${IDEMPOTENCY_KEPT_FOR}::interval`),
-        and(mine, isNull(r.status), lt(r.at, sql`now() - ${IDEMPOTENCY_STUCK_AFTER}::interval`)),
-      ),
-    );
-  const claimed = await db
-    .insert(r)
-    .values({ personId, key })
-    .onConflictDoNothing()
-    .returning({ key: r.key });
-  if (claimed.length === 0) {
-    const [saved] = await db.select().from(r).where(mine);
-    if (saved?.status == null)
-      return Response.json({ message: "This change is still being saved." }, { status: 409 });
-    return new Response(saved.body, {
-      status: saved.status,
-      headers: { "content-type": "application/json" },
-    });
-  }
+  await db.delete(r).where(lt(r.at, sql`now() - ${IDEMPOTENCY_KEPT_FOR}::interval`));
   try {
-    const response = await run();
-    if (!response.ok) {
-      await db.delete(r).where(mine);
-      return response;
-    }
-    const body = await response.text();
-    await db.update(r).set({ status: response.status, body }).where(mine);
-    return new Response(body, { status: response.status, headers: response.headers });
+    return await db.transaction(async (tx) => {
+      const claimed = await tx
+        .insert(r)
+        .values({ personId, key })
+        .onConflictDoNothing()
+        .returning({ key: r.key });
+      if (claimed.length === 0) {
+        const [saved] = await tx.select().from(r).where(mine);
+        if (saved?.status == null)
+          return Response.json({ message: "This change is still being saved." }, { status: 409 });
+        return new Response(saved.body, {
+          status: saved.status,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const response = await run(tx);
+      if (!response.ok) throw new Undo(response);
+      const body = await response.text();
+      await tx.update(r).set({ status: response.status, body }).where(mine);
+      return new Response(body, { status: response.status, headers: response.headers });
+    });
   } catch (error) {
-    await db.delete(r).where(mine);
+    if (error instanceof Undo) return error.response;
     throw error;
   }
 }

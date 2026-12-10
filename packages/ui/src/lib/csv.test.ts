@@ -1,19 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { csvCell, toCsv } from "./csv.ts";
+import { toCsv } from "./csv.ts";
 
-describe("CSV for spreadsheets", () => {
-  it("quotes cells and doubles their quotes", () => {
-    expect(toCsv([["a", 'say "hi"', 3]])).toBe('"a","say ""hi""","3"');
+describe("toCsv", () => {
+  it("quotes cells, doubles quotes and joins rows with CRLF", () => {
+    expect(
+      toCsv([
+        ["a", 'say "hi"'],
+        [1, null],
+      ]),
+    ).toBe('"a","say ""hi"""\r\n"1",""');
   });
 
-  it("keeps text that a spreadsheet would run as a formula from running", () => {
-    for (const bad of ["=1+1", "+1", "-1+cmd", "@SUM(A1)", "\tx", "\rx"])
-      expect(csvCell(bad)).toBe(`"'${bad}"`);
-    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+  it("stops a spreadsheet running a cell as a formula", () => {
+    expect(toCsv([["=SUM(A1)", "+1", "-x", "@cmd", "\tx", "\rx"]])).toBe(
+      `"'=SUM(A1)","'+1","'-x","'@cmd","'\tx","'\rx"`,
+    );
   });
 
-  it("leaves numbers, including negative ones, as numbers", () => {
-    expect(csvCell(-2)).toBe('"-2"');
-    expect(csvCell(87.5)).toBe('"87.5"');
+  it("leaves numbers alone, negative ones too", () => {
+    expect(toCsv([[-3, 4.5]])).toBe('"-3","4.5"');
   });
 });

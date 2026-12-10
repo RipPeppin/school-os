@@ -27,6 +27,7 @@ import {
   ProjectStage,
   Result,
   ResultStatus,
+  Role,
   School,
   Section,
   Thread,
@@ -97,6 +98,14 @@ export const NewPersonalEvent = z.object({
 
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
+/** Which feed link: the person's own (no class) or one class they are in (#36). */
+const FeedOf = z.object({ sectionId: SectionId.optional() }).optional();
+/** School-wide feed switches (#36): private feeds on or off, off for some roles, and the public feed. */
+export const FeedSettings = z.object({
+  enabled: z.boolean(),
+  offForRoles: z.array(Role),
+  publicFeed: z.boolean(),
+});
 const MessageBody = z.string().trim().min(1).max(5000);
 
 /** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
@@ -123,6 +132,7 @@ export const RecipientClass = z.object({
 
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type CalendarFeedLink = z.infer<typeof CalendarFeedLink>;
+export type FeedSettings = z.infer<typeof FeedSettings>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type TodoItem = z.infer<typeof TodoItem>;
 export type ClassGrade = z.infer<typeof ClassGrade>;
@@ -789,8 +799,11 @@ export const contract = {
       .route({
         method: "GET",
         path: "/me/calendar/feed",
-        summary: "The person's private feed link",
+        summary:
+          "The person's private feed link, or one class's; FORBIDDEN when feeds are off for them",
       })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(FeedOf)
       .output(CalendarFeedLink),
     resetFeed: oc
       .route({
@@ -798,7 +811,27 @@ export const contract = {
         path: "/me/calendar/feed/reset",
         summary: "Replace the feed link; the old link stops working",
       })
+      .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+      .input(FeedOf)
       .output(CalendarFeedLink),
+    feedSettings: oc
+      .route({
+        method: "GET",
+        path: "/admin/calendar-feeds",
+        summary: "Feed switches. Principal only",
+      })
+      .errors({ FORBIDDEN: {} })
+      .output(FeedSettings),
+    setFeedSettings: oc
+      .route({
+        method: "PUT",
+        path: "/admin/calendar-feeds",
+        summary:
+          "Turn feeds off school-wide or by role, and the public feed on or off. Principal only",
+      })
+      .errors({ FORBIDDEN: {} })
+      .input(FeedSettings)
+      .output(FeedSettings),
   },
   messaging: {
     threads: oc

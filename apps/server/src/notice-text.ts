@@ -10,10 +10,8 @@ type Named = {
   arabicName?: string | null;
 };
 
-const both = (en: Text, ar: Text): Pick<NewNotice, "title" | "body" | "translations"> => ({
-  ...en,
-  translations: { ar },
-});
+const both = (en: Text, ar: Text) =>
+  ({ ...en, translations: { ar } }) satisfies Pick<NewNotice, "title" | "body" | "translations">;
 const arGiven = (p: Named) => p.arabicGivenName || p.givenName;
 const arFull = (p: Named) => p.arabicName || `${p.givenName} ${p.familyName}`;
 
@@ -47,8 +45,8 @@ export const noticeText = {
         body: `${student.givenName} ${student.familyName} arrived late on ${date}.`,
       },
       {
-        title: `سُجّل تأخّر ${arGiven(student)} يوم ${date}`,
-        body: `سُجّل تأخّر ${arFull(student)} عن الحضور يوم ${date}.`,
+        title: `سُجّل تأخر ${arGiven(student)} يوم ${date}`,
+        body: `سُجّل تأخر ${arFull(student)} عن الحضور يوم ${date}.`,
       },
     ),
 };

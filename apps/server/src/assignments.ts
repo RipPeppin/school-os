@@ -1,27 +1,58 @@
 // Assignments (issue 128): teachers set work, students hand it in, teachers grade it on one screen.
-// Each assignment is a gradebook line item and its grades are the gradebook's results (ADR 0005,
-// results.ts). The access rules are access.ts's and match packages/fake-data (docs/privacy.md).
+// Each assignment is a gradebook line item and its grades are the gradebook's results (ADR 0005).
+// The access rules are access.ts's and match packages/fake-data (docs/privacy.md).
+// Line items, results and categories belong to the gradebook (ADR 0005): every write goes through
+// gradebook.ts. shortcut: list, queue, todo and toGrade still read those tables directly and both
+// modules share one schema; move the reads behind gradebook.ts and split schemas when it pays.
 import { implement, ORPCError } from "@orpc/server";
-import { contract, hasRole, heldResult, Person } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, inForceOn, mustExist, sectionIdsOf, viewer } from "./access.ts";
+import {
+  type Assignment,
+  contract,
+  hasRole,
+  heldResult,
+  Person,
+  type PersonId,
+  type Submission,
+} from "@school-os/contract";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { type Context, can, inForceOn, sectionIdsOf, viewer } from "./access.ts";
 import { addDays, schoolNow, schoolToday } from "./clock.ts";
-import { present, sectionsWhere } from "./core.ts";
-import { schoolSchema as t } from "./db/index.ts";
+import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
+import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
   grade,
   lineItemFor,
+  recordHandIn,
   resultOf,
-  sectionOf,
-  studentsOn,
-  submissionOf,
-  toAssignment,
+  saveLineItem,
+  setLineItemPosted,
+  toLineItem,
   toResult,
-  toSubmission,
-  wasStudentOf,
-} from "./results.ts";
+} from "./gradebook.ts";
 
 const os = implement(contract).$context<Context>();
+
+type LineItemRow = typeof t.lineItem.$inferSelect;
+export const toAssignment = ({
+  attachments,
+  submission,
+  posted,
+  ...li
+}: LineItemRow): Assignment => ({
+  lineItem: toLineItem(li),
+  attachments,
+  submission,
+  posted,
+});
+const toSubmission = ({ schoolId: _s, ...s }: typeof t.submission.$inferSelect): Submission => s;
+
+async function submissionOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
+  const [row] = await db
+    .select()
+    .from(t.submission)
+    .where(and(eq(t.submission.lineItemId, lineItemId), eq(t.submission.studentId, studentId)));
+  return row ? toSubmission(row) : null;
+}
 
 const turnedIn = ["submitted", "graded", "late"] as const;
 
@@ -98,45 +129,15 @@ export const assignments = {
     const viewing = await viewer(context);
     await sectionOf(db, input.sectionId);
     await can.gradeWork(db, viewing, input.sectionId);
-    const [category] = await db
-      .select()
-      .from(t.category)
-      .where(and(eq(t.category.id, input.categoryId), eq(t.category.sectionId, input.sectionId)));
-    if (!category)
-      throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
-    const due = input.dueAt.slice(0, 10);
-    const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
-    const period = periods.find((p) => p.startsOn <= due && due <= p.endsOn) ?? periods.at(-1);
-    if (!period) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "No grading periods." });
-    const { id, description, ...fields } = input;
-    const values = {
-      ...fields,
-      description: description || null,
-      gradingPeriodId: period.id,
-    };
-    if (id) {
-      const existing = await lineItemFor(db, id);
-      if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
-      const [row] = await db
-        .update(t.lineItem)
-        .set(values)
-        .where(eq(t.lineItem.id, id))
-        .returning();
-      return toAssignment(mustExist(row));
-    }
-    const [row] = await db
-      .insert(t.lineItem)
-      .values({
-        ...values,
-        id: `assignment-${crypto.randomUUID()}`,
-        schoolId,
-        assignedAt: await schoolNow(db),
-        source: "assignments",
-        // New work starts held, so the teacher posts scores when the whole class is graded.
-        posted: false,
-      })
-      .returning();
-    return toAssignment(mustExist(row));
+    const { description, ...fields } = input;
+    const row = await saveLineItem(
+      db,
+      schoolId,
+      { ...fields, description: description || null },
+      // New work starts held, so the teacher posts scores when the whole class is graded.
+      { assignedAt: await schoolNow(db), source: "assignments", posted: false },
+    );
+    return toAssignment(row);
   }),
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
@@ -155,7 +156,6 @@ export const assignments = {
       attachments: input.attachments,
       submittedAt,
     };
-    const status = submittedAt > row.dueAt ? ("late" as const) : ("submitted" as const);
     const result = await db.transaction(async (tx) => {
       await tx
         .insert(t.submission)
@@ -164,28 +164,13 @@ export const assignments = {
           target: [t.submission.lineItemId, t.submission.studentId],
           set: { text: input.text, attachments: input.attachments, submittedAt },
         });
-      const [r] = await tx
-        .insert(t.result)
-        .values({
-          id: `${row.id}-${viewing.id}`,
-          schoolId,
-          lineItemId: row.id,
-          studentId: viewing.id,
-          status,
-          score: null,
-          submittedAt,
-          gradedAt: null,
-        })
-        .onConflictDoUpdate({
-          target: [t.result.lineItemId, t.result.studentId],
-          // Graded or excused work keeps its status when the student hands in again.
-          set: {
-            submittedAt,
-            status: sql`case when ${t.result.status} in ('graded', 'excused') then ${t.result.status} else ${status} end`,
-          },
-        })
-        .returning();
-      return toResult(mustExist(r));
+      return recordHandIn(tx, {
+        schoolId,
+        lineItemId: row.id,
+        studentId: viewing.id,
+        submittedAt,
+        late: submittedAt > row.dueAt,
+      });
     });
     return {
       submission: toSubmission(submission),
@@ -318,11 +303,6 @@ export const assignments = {
     const viewing = await viewer(context);
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(db, viewing, row.sectionId);
-    const [updated] = await db
-      .update(t.lineItem)
-      .set({ posted: input.posted })
-      .where(eq(t.lineItem.id, row.id))
-      .returning();
-    return toAssignment(mustExist(updated));
+    return toAssignment(await setLineItemPosted(db, row.id, input.posted));
   }),
 };

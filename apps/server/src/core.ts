@@ -1,7 +1,7 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
-import { hasRole, type SectionId } from "@school-os/contract";
+import { hasRole, type PersonId, type SectionId } from "@school-os/contract";
 import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
@@ -59,7 +59,7 @@ export const core = {
     const person = await viewer(context);
     const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
     if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-    const { billingTool, ...school } = row;
+    const { billingTool, feedSettings: _feeds, ...school } = row;
     const gradingPeriods = await db
       .select({
         id: t.gradingPeriod.id,
@@ -232,3 +232,41 @@ export const core = {
     return { ok: true };
   }),
 };
+
+export async function sectionOf(db: SchoolDb, id: SectionId) {
+  const [section] = await sectionsWhere(db, [id]);
+  if (!section) throw new ORPCError("NOT_FOUND");
+  return section;
+}
+
+/** Was the student ever in the class? Past students keep their results. */
+export const wasStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>
+  (
+    await db
+      .select({ id: t.sectionMember.personId })
+      .from(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, sectionId),
+          eq(t.sectionMember.personId, studentId),
+          eq(t.sectionMember.kind, "student"),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
+/** Students enrolled in the class on `day`. */
+export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string) {
+  const rows = await db
+    .select({ person: t.person })
+    .from(t.sectionMember)
+    .innerJoin(t.person, eq(t.person.id, t.sectionMember.personId))
+    .where(
+      and(
+        eq(t.sectionMember.sectionId, sectionId),
+        eq(t.sectionMember.kind, "student"),
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+      ),
+    );
+  return rows.map((r) => r.person);
+}

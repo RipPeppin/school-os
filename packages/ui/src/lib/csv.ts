@@ -1,16 +1,23 @@
-// CSV files people open in a spreadsheet: the grade export and the attendance register.
+type Cell = string | number | null | undefined;
 
-/**
- * One quoted cell. A cell starting with = + - @, a tab or a carriage return gets a leading quote, so
- * a title or reason like "=HYPERLINK(…)" shows as text instead of running as a formula (OWASP CSV
- * injection).
- */
-export function csvCell(value: string | number) {
-  const text = String(value);
-  const safe = typeof value === "string" && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return `"${safe.replaceAll('"', '""')}"`;
+// A text cell starting with one of these runs as a formula in Excel and Sheets (CSV injection).
+const formula = /^[=+\-@\t\r]/;
+
+/** Rows as CSV: every cell quoted, text that a spreadsheet would run as a formula prefixed with '. */
+export function toCsv(rows: Cell[][]) {
+  const cell = (v: Cell) => {
+    const text = typeof v === "string" && formula.test(v) ? `'${v}` : String(v ?? "");
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  return rows.map((row) => row.map(cell).join(",")).join("\r\n");
 }
 
-/** Rows as a CSV file's text, with Windows line ends as spreadsheets expect. */
-export const toCsv = (rows: (string | number)[][]) =>
-  rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+/** Saves text as a CSV file in the browser's downloads. */
+export function downloadCsv(name: string, csv: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}

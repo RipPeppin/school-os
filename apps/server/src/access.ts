@@ -245,14 +245,19 @@ export async function reachOf(db: SchoolDb, person: PersonRow, studentId?: Perso
       : hasRole(person, "student")
         ? [person]
         : [];
+  // Only classes the person (or their child) is in today: leaving a class stops its news and feed.
+  const today = await schoolToday(db);
   const members = await db
     .select({ id: t.sectionMember.sectionId })
     .from(t.sectionMember)
     .where(
-      sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
-        t.sectionMember.personId,
-        students.map((s) => s.id),
-      )}`,
+      and(
+        sql`(${t.sectionMember.personId} = ${person.id} and ${t.sectionMember.kind} = 'teacher') or ${inArray(
+          t.sectionMember.personId,
+          students.map((s) => s.id),
+        )}`,
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
+      ),
     );
   return {
     students,
@@ -349,3 +354,43 @@ export const can = {
   /** Staff permissions and their audit log: Principal only. */
   readPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
 };
+
+// The contract's optional fields are absent, never null.
+export const present = (row: object) =>
+  Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
+
+/** The school's wall-clock time, written like the contract's times ("2026-12-09T08:30:00"). */
+export async function schoolNow(db: SchoolDb) {
+  const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
+  if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: school.timeZone,
+    dateStyle: "short",
+    timeStyle: "medium",
+  })
+    .format(new Date())
+    .replace(" ", "T");
+}
+
+export async function sectionOf(db: SchoolDb, id: SectionId) {
+  const [row] = await db.select().from(t.section).where(eq(t.section.id, id));
+  if (!row) throw new ORPCError("NOT_FOUND");
+  const members = await db.select().from(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
+  const of = (kind: "teacher" | "student") =>
+    members.filter((m) => m.kind === kind).map((m) => m.personId);
+  return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
+}
+
+export const isStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>
+  (
+    await db
+      .select({ id: t.sectionMember.personId })
+      .from(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, sectionId),
+          eq(t.sectionMember.personId, studentId),
+          eq(t.sectionMember.kind, "student"),
+        ),
+      )
+  ).length > 0;

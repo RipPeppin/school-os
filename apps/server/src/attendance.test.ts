@@ -146,7 +146,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     const { records } = await office.attendance.forStudent({ studentId: guardian.studentId });
     expect(records.find((r) => r.date === takenOn)?.status).toBe("tardy");
     const inbox = await (await as(guardian.guardianId)).core.inbox();
-    expect(inbox.some((n) => n.title.startsWith("سُجّل تأخّر") && n.title.includes(takenOn))).toBe(
+    expect(inbox.some((n) => n.title.startsWith("سُجّل تأخر") && n.title.includes(takenOn))).toBe(
       true,
     );
     // Only today and the week before: older or future days need the office.
@@ -155,6 +155,30 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
       expect(
         await code(teacher.attendance.take({ sectionId: section.id, date, entries: late })),
       ).toBe("BAD_REQUEST");
+    await schoolDb
+      .update(index.schoolSchema.person)
+      .set({ language: "en" })
+      .where(eq(index.schoolSchema.person.id, guardian.guardianId));
+  });
+
+  it("sends each guardian the absence alert in their own language", async () => {
+    const { teacher, section, student, guardian } = await mathClass();
+    const t = index.schoolSchema;
+    await schoolDb
+      .update(t.person)
+      .set({ language: "ar" })
+      .where(eq(t.person.id, guardian.guardianId));
+    await teacher.attendance.take({
+      sectionId: section.id,
+      entries: [{ studentId: student.id, status: "tardy" }],
+    });
+    const [notice] = await (await as(guardian.guardianId)).core.inbox();
+    expect(notice!.title).toContain("تأخر");
+    expect(notice!.body).not.toContain("arrived late");
+    await schoolDb
+      .update(t.person)
+      .set({ language: "en" })
+      .where(eq(t.person.id, guardian.guardianId));
   });
 
   it("only the class's teachers, a substitute covering today, and the office may take it", async () => {
