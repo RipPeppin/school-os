@@ -76,6 +76,8 @@ export type ClassroomDecisions = Record<string, string>;
 export type ClassroomPlan = RecordsPlan & {
   unmatchedStudents: { userId: string; name: string; email?: string | undefined }[];
   unmatchedCategories: { id: string; name: string }[];
+  /** The section's own categories, to choose from for an unmatched one. */
+  sectionCategories: { id: string; name: string }[];
   /** Students and categories still waiting for a decision; the import refuses until it's 0. */
   undecided: number;
 };
@@ -95,6 +97,7 @@ export function planClassroom(
     ops: [],
     unmatchedStudents: [],
     unmatchedCategories: [],
+    sectionCategories: [],
     undecided: 0,
   };
   const section = state.sections.find((s) => s.id === sectionId);
@@ -119,8 +122,8 @@ export function planClassroom(
     let id = known?.id;
     if (!known) {
       const decision = decisions[`student:${s.userId}`];
+      plan.unmatchedStudents.push({ userId: s.userId, name, ...(email ? { email } : {}) });
       if (decision !== "create") {
-        plan.unmatchedStudents.push({ userId: s.userId, name, ...(email ? { email } : {}) });
         if (decision === "skip")
           change({ record: "student", action: "skip", name, reason: "notInSchool" });
         else plan.undecided++;
@@ -151,6 +154,7 @@ export function planClassroom(
 
   // Categories: by name in this class, else as the teacher chose.
   const sectionCategories = state.categories.filter((c) => c.sectionId === section.id);
+  plan.sectionCategories = sectionCategories.map((c) => ({ id: c.id, name: c.name }));
   // A category ID, or "skip".
   const categoryOf = new Map<string, string>();
   const used = new Set(cls.coursework.filter((w) => w.maxPoints).map((w) => w.categoryId ?? NONE));
@@ -177,7 +181,7 @@ export function planClassroom(
     const categoryId = categoryOf.get(w.categoryId ?? NONE);
     if (categoryId === undefined) continue;
     if (categoryId === "skip") {
-      skip("noCategory", w.title);
+      skip("categorySkipped", w.title);
       continue;
     }
     // Work without a due date falls in its Classroom grading period, else on the day it was set.

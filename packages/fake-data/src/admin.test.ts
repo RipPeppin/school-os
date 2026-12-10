@@ -146,7 +146,10 @@ describe("Google Classroom import", () => {
     const done = await client.imports.commitClassroom({ ...input, decisions });
     if (done.kind !== "ok") throw new Error(done.kind);
     expect(done.report.created).toBeGreaterThan(3);
-    expect(done.report.rowsSkipped.map((r) => r.code).sort()).toEqual(["noCategory", "ungraded"]);
+    expect(done.report.rowsSkipped.map((r) => r.code).sort()).toEqual([
+      "categorySkipped",
+      "ungraded",
+    ]);
 
     // A re-run finds the student it made and the work it brought in.
     const again = await client.imports.previewClassroom({ ...input, decisions });

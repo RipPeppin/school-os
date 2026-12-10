@@ -98,6 +98,7 @@ export const classes = {
     countsAs: "تُحسب {{score}}",
     importedFrom: { csv: "استيراد: CSV", classroom: "استيراد: Classroom" },
     importedScore: "استُوردت {{score}}",
+    importClassroom: "استيراد من Classroom",
     rules: {
       open: "قواعد التقييم",
       title: "قواعد التقييم",
