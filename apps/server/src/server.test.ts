@@ -4,7 +4,7 @@ import { ORPCError } from "@orpc/client";
 import { hasRole } from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 import { cookieOf, FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -163,21 +163,11 @@ describePostgres("server on PostgreSQL", () => {
     const teacher = server(DEMO.teacher);
     const [section] = await teacher.core.sections({});
     const roster = await teacher.core.roster({ sectionId: section!.id });
-    const items = await db.select().from(t.lineItem).where(eq(t.lineItem.sectionId, section!.id));
-    const results = await db
-      .select()
-      .from(t.result)
-      .where(
-        inArray(
-          t.result.lineItemId,
-          items.map((i) => i.id),
-        ),
-      );
-    const cell = items
-      .flatMap((i) => roster.map((s) => ({ lineItemId: i.id, studentId: s.id })))
-      .find(
-        (c) => !results.some((r) => r.lineItemId === c.lineItemId && r.studentId === c.studentId),
-      )!;
+    // A copy of one of the class's line items, so none of its cells has a result yet.
+    const [item] = await db.select().from(t.lineItem).where(eq(t.lineItem.sectionId, section!.id));
+    const lineItemId = `line-item-race-${crypto.randomUUID()}`;
+    await db.insert(t.lineItem).values({ ...item!, id: lineItemId });
+    const cell = { lineItemId, studentId: roster[0]!.id };
     const scores = [1, 2, 3, 4];
     await Promise.all(scores.map((score) => teacher.gradebook.setResult({ ...cell, score })));
     const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));

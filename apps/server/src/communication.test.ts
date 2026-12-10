@@ -365,14 +365,17 @@ describePostgres("communication on PostgreSQL", () => {
     expect(classEvent).toBeDefined();
     const mine = and(eq(t.sectionMember.personId, student), eq(t.sectionMember.kind, "student"));
     const before = await db.select().from(t.sectionMember).where(mine);
-    await db.update(t.sectionMember).set({ endsOn: "2000-01-01" }).where(mine);
+    await db
+      .update(t.sectionMember)
+      .set({ startsOn: "2000-01-01", endsOn: "2000-01-01" })
+      .where(mine);
     try {
       expect(await feed()).not.toContain(`UID:${classEvent.id}@`);
     } finally {
       for (const m of before)
         await db
           .update(t.sectionMember)
-          .set({ endsOn: m.endsOn })
+          .set({ startsOn: m.startsOn, endsOn: m.endsOn })
           .where(and(mine, eq(t.sectionMember.sectionId, m.sectionId)));
     }
   });
