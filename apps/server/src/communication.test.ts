@@ -1,13 +1,12 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 131: messages, announcements and the
 // calendar with its iCal feeds (#36), served from PostgreSQL, matching the fake school and refusing
 // what docs/privacy.md forbids.
-import { createORPCClient, ORPCError } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
+import { ORPCError } from "@orpc/client";
 import type { ApiClient } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
 describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -49,34 +48,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     await dbs.drop();
   }, 60_000);
 
-  const cookies = new Map<string, string>();
-  const as = (personId: string, headers: Record<string, string> = {}): ApiClient =>
-    createORPCClient(
-      new RPCLink({
-        url: `http://${HOST}/rpc`,
-        fetch: async (request, init) => {
-          let cookie = cookies.get(personId);
-          if (cookie === undefined) {
-            const res = await app.fetch(
-              new Request(`http://${HOST}/auth/dev/sign-in`, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ personId }),
-              }),
-            );
-            cookie = res.headers
-              .getSetCookie()
-              .map((c) => c.split(";")[0])
-              .join("; ");
-            cookies.set(personId, cookie);
-          }
-          const req = new Request(request, init);
-          req.headers.set("cookie", cookie);
-          for (const [name, value] of Object.entries(headers)) req.headers.set(name, value);
-          return app.fetch(req);
-        },
-      }),
-    );
+  const as = serverAs(() => app, HOST);
   const fake = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
   const code = (p: Promise<unknown>) =>
     p.then(
