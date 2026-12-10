@@ -22,7 +22,13 @@ import {
   type SectionId,
   type FeedSettings,
 } from "@school-os/contract";
-import { importPlanFor, proposeFamilies, readRows, type Person } from "@school-os/contract";
+import {
+  importPlanFor,
+  planPermissionChange,
+  proposeFamilies,
+  readRows,
+  type Person,
+} from "@school-os/contract";
 import { buildOneRoster } from "./oneroster.ts";
 import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
@@ -460,20 +466,10 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
       }),
       setPermissions: os.core.setPermissions.handler(({ context, input }) => {
         const actor = admin.principalOnly(viewer(context));
-        const person = db.people.find((p) => p.id === input.personId);
-        if (!person || !hasRole(person, "admin")) throw new ORPCError("NOT_FOUND");
-        const after = [...new Set(input.permissions)].sort();
-        const principals = db.people.filter(
-          (p) => hasRole(p, "admin") && p.permissions.includes("principal"),
-        );
-        if (
-          person.permissions.includes("principal") &&
-          !after.includes("principal") &&
-          principals.length === 1
-        )
-          throw new ORPCError("BAD_REQUEST", {
-            message: "The school needs at least one principal.",
-          });
+        const plan = planPermissionChange(db.people, actor.id, input.personId, input.permissions);
+        if (!plan.ok) throw new ORPCError(plan.code, plan.message ? { message: plan.message } : {});
+        const person = db.people.find((p) => p.id === input.personId)!;
+        if (!plan.changed) return person;
         db.auditLog.push({
           id: `audit-${db.auditLog.length + 1}`,
           schoolId: db.school.id,
@@ -481,11 +477,11 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
           actorId: actor.id,
           action: "permissions.changed",
           subjectId: person.id,
-          before: [...person.permissions],
-          after,
+          before: plan.before,
+          after: plan.after,
         });
-        // shortcut: the real server also tells the person by email (#26).
-        person.permissions = after;
+        // shortcut: nobody is told by email yet, here or on the server (#26).
+        person.permissions = plan.after;
         return person;
       }),
       sections: os.core.sections.handler(({ context, input }) => {
