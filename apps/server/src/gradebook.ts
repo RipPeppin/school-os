@@ -1,9 +1,8 @@
 // The gradebook on PostgreSQL (issue 129): weighted categories, the school's score scale, grading
 // periods, missing/late/excused flags and held vs posted work. The grading rules are the contract's
 // (grading.ts), shared with the fake school; the access rules are access.ts's (docs/privacy.md).
-import { implement, ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import {
-  contract,
   gradeChange,
   type GradeInput,
   type LineItem,
@@ -16,13 +15,13 @@ import {
   weightedPercent,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { type Context, can, mustExist, viewer } from "./access.ts";
+import { type SignedIn, authed, can, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
-import { school, schoolNow, schoolToday } from "./clock.ts";
+import { school, schoolNow, todayIn } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 
 // The gradebook owns line_item, result and category (ADR 0005). Assignments writes them only
 // through the functions below.
@@ -225,14 +224,13 @@ export async function setLineItemPosted(db: SchoolDb, id: string, posted: boolea
 const STRUGGLING = { belowPercent: 75, missingAtLeast: 2 };
 
 async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
-  const [{ scoreScale }, periods, today] = await Promise.all([
+  const [{ scoreScale, timeZone }, periods] = await Promise.all([
     school(db),
     db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn)),
-    schoolToday(db),
   ]);
   return {
     scale: scoreScale,
-    periodId: gradingPeriodId ?? periodOn(periods, today)?.id ?? "",
+    periodId: gradingPeriodId ?? periodOn(periods, todayIn(timeZone))?.id ?? "",
   };
 }
 
@@ -305,17 +303,16 @@ async function studentsOf(db: SchoolDb, studentIds: PersonId[]) {
   return rows.map(toPerson).sort(byName);
 }
 
-async function readableSection(context: Context, sectionId: SectionId) {
-  const viewing = await viewer(context);
+async function readableSection(context: SignedIn, sectionId: SectionId) {
   const section = await sectionOf(context.db, sectionId);
-  await can.readWork(context.db, viewing, sectionId);
+  await can.readWork(context, sectionId);
   return section;
 }
 
 export const gradebook = {
   studentGrades: os.gradebook.studentGrades.handler(async ({ context, input }) => {
     const { db } = context;
-    const view = await can.studentWork(db, await viewer(context), input.studentId);
+    const view = await can.studentWork(context, input.studentId);
     if (!view.sectionIds.length) return [];
     const sections = await sectionsWhere(db, view.sectionIds);
     const { scale, periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
@@ -379,9 +376,9 @@ export const gradebook = {
 
   setResult: os.gradebook.setResult.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const viewing = await viewer(context);
+    const viewing = context.viewer;
     const item = await lineItemFor(db, input.lineItemId);
-    await can.gradeWork(db, viewing, item.sectionId, input.studentId);
+    await can.gradeWork(context, item.sectionId, input.studentId);
     if (!(await wasStudentOf(db, item.sectionId, input.studentId)))
       throw new ORPCError("NOT_FOUND");
     const { lineItemId: _l, studentId, ...edit } = input;
@@ -390,7 +387,7 @@ export const gradebook = {
 
   trend: os.gradebook.trend.handler(async ({ context, input }) => {
     const { db } = context;
-    const view = await can.studentWork(db, await viewer(context), input.studentId);
+    const view = await can.studentWork(context, input.studentId);
     const { sectionIds } = view;
     if (!sectionIds.length) return [];
     const { periodId } = await scaleAndPeriod(db);

@@ -3,9 +3,8 @@
 // day); the first class to mark a student sets their daily row, which the
 // office can correct on any day so far, with a reason and an audit entry. Absent and tardy marks
 // tell the guardians who receive notices.
-import { implement, ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import {
-  contract,
   periodOn,
   TAKE_WINDOW_DAYS,
   TAKE_WINDOW_MESSAGE,
@@ -16,15 +15,15 @@ import {
   type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
-import { type Context, can, mustExist, viewer } from "./access.ts";
+import { can, mustExist, authed } from "./access.ts";
 import * as audit from "./audit.ts";
-import { addDays, school, schoolToday } from "./clock.ts";
+import { addDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 import { studentsOn as enrolledOn } from "./core.ts";
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 const m = t.attendanceMark;
 type MarkRow = typeof m.$inferSelect;
 
@@ -63,8 +62,8 @@ export const REGISTER_MAX_DAYS = 366;
 export const attendance = {
   forStudent: os.attendance.forStudent.handler(async ({ context, input }) => {
     const { db } = context;
-    await can.seeStudent(db, await viewer(context), input.studentId);
-    const today = await schoolToday(db);
+    await can.seeStudent(context, input.studentId);
+    const today = context.today;
     const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
     // This grading period only, as the contract says; the last year when today is in none.
     const from = periodOn(periods, today)?.startsOn ?? addDays(today, -365);
@@ -86,10 +85,9 @@ export const attendance = {
 
   sectionToday: os.attendance.sectionToday.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
     const section = await sectionOr404(db, input.sectionId);
-    const today = await schoolToday(db);
-    await can.readRoster(db, viewing, section.id, today);
+    const today = context.today;
+    await can.readRoster(context, section.id, today);
     const students = await studentsOn(db, section.id, today);
     const marks = await db
       .select()
@@ -109,9 +107,8 @@ export const attendance = {
   /** Safe to resend (the offline queue may): marks replace themselves and alert only on a change. */
   take: os.attendance.take.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const viewing = await viewer(context);
     const section = await sectionOr404(db, input.sectionId);
-    const today = await schoolToday(db);
+    const today = context.today;
     // The day the teacher took it (the screen sends it), not the day it reached the server.
     const day = input.date;
     if (day > today || day < addDays(today, -TAKE_WINDOW_DAYS))
@@ -119,13 +116,13 @@ export const attendance = {
         message: TAKE_WINDOW_MESSAGE,
         data: { reason: "takeWindowClosed" } satisfies ErrorData,
       });
-    await can.readRoster(db, viewing, section.id, day);
+    await can.readRoster(context, section.id, day);
     if (new Set(input.entries.map((e) => e.studentId)).size !== input.entries.length)
       throw new ORPCError("BAD_REQUEST", { message: "Each student can have only one mark." });
     const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
     for (const e of input.entries) {
       if (!onRegister.has(e.studentId)) throw new ORPCError("FORBIDDEN");
-      await can.markStudent(db, viewing, e.studentId);
+      await can.markStudent(context, e.studentId);
     }
     const codes = await codesOf(db);
     if (input.entries.some((e) => !codes.includes(e.status)))
@@ -207,8 +204,8 @@ export const attendance = {
 
   absencesToday: os.attendance.absencesToday.handler(async ({ context }) => {
     const { db } = context;
-    can.keepRegister(await viewer(context));
-    const today = await schoolToday(db);
+    can.keepRegister(context.viewer);
+    const today = context.today;
     const rows = await db
       .select({ mark: m, person: t.person })
       .from(m)
@@ -243,10 +240,10 @@ export const attendance = {
 
   correct: os.attendance.correct.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const actor = await viewer(context);
+    const actor = context.viewer;
     can.keepRegister(actor);
-    await can.markStudent(db, actor, input.studentId);
-    if (input.date > (await schoolToday(db)))
+    await can.markStudent(context, input.studentId);
+    if (input.date > context.today)
       throw new ORPCError("BAD_REQUEST", { message: "That day hasn't happened yet." });
     const [student] = await db
       .select({ id: t.person.id })
@@ -300,7 +297,7 @@ export const attendance = {
 
   register: os.attendance.register.handler(async ({ context, input }) => {
     const { db } = context;
-    can.keepRegister(await viewer(context));
+    can.keepRegister(context.viewer);
     if (input.from > input.to || input.to > addDays(input.from, REGISTER_MAX_DAYS - 1))
       throw new ORPCError("BAD_REQUEST", {
         message: `Pick up to ${REGISTER_MAX_DAYS} days, the first day before the last.`,

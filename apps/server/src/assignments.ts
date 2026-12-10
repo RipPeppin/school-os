@@ -4,18 +4,17 @@
 // Line items, results and categories belong to the gradebook (ADR 0005): every write goes through
 // gradebook.ts. shortcut: list, queue, todo and toGrade still read those tables directly and both
 // modules share one schema; move the reads behind gradebook.ts and split schemas when it pays.
-import { implement, ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import {
   type Assignment,
-  contract,
   heldResult,
   Person,
   type PersonId,
   type Submission,
 } from "@school-os/contract";
 import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
-import { type Context, can, inForceOn, ownStudentId, sectionIdsOf, viewer } from "./access.ts";
-import { addDays, schoolNow, schoolToday } from "./clock.ts";
+import { can, inForceOn, ownStudentId, sectionIdsOf, authed } from "./access.ts";
+import { addDays, schoolNow } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
@@ -29,7 +28,7 @@ import {
   toResult,
 } from "./gradebook.ts";
 
-const os = implement(contract).$context<Context>();
+const os = authed;
 /** The newest-due assignments a class list returns. */
 export const ASSIGNMENT_LIMIT = 500;
 
@@ -60,10 +59,9 @@ const turnedIn = ["submitted", "graded", "late"] as const;
 export const assignments = {
   list: os.assignments.list.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
     await sectionOf(db, input.sectionId);
-    await can.readWork(db, viewing, input.sectionId);
-    const today = await schoolToday(db);
+    await can.readWork(context, input.sectionId);
+    const today = context.today;
     const enrolled = and(
       eq(t.sectionMember.sectionId, input.sectionId),
       eq(t.sectionMember.kind, "student"),
@@ -106,16 +104,16 @@ export const assignments = {
 
   get: os.assignments.get.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
+    const viewing = context.viewer;
     const row = await lineItemFor(db, input.assignmentId);
     const section = await sectionOf(db, row.sectionId);
     const assignment = toAssignment(row);
     const studentId = input.studentId ?? ownStudentId(viewing);
     if (!studentId) {
-      await can.readWork(db, viewing, section.id);
+      await can.readWork(context, section.id);
       return { assignment, section, submission: null, result: null };
     }
-    const view = await can.studentWork(db, viewing, studentId);
+    const view = await can.studentWork(context, studentId);
     if (!(await wasStudentOf(db, section.id, studentId))) throw new ORPCError("NOT_FOUND");
     if (!view.sectionIds.includes(section.id)) throw new ORPCError("FORBIDDEN");
     const result = await resultOf(db, row.id, studentId);
@@ -129,9 +127,8 @@ export const assignments = {
 
   save: os.assignments.save.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const viewing = await viewer(context);
     await sectionOf(db, input.sectionId);
-    await can.gradeWork(db, viewing, input.sectionId);
+    await can.gradeWork(context, input.sectionId);
     const { description, ...fields } = input;
     const row = await saveLineItem(
       db,
@@ -145,9 +142,9 @@ export const assignments = {
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const viewing = await viewer(context);
+    const viewing = context.viewer;
     const row = await lineItemFor(db, input.assignmentId);
-    await can.handIn(db, viewing, row.sectionId);
+    await can.handIn(context, row.sectionId);
     if (row.submission !== "online")
       throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
     const submittedAt = await schoolNow(db);
@@ -183,11 +180,10 @@ export const assignments = {
 
   queue: os.assignments.queue.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
     const row = await lineItemFor(db, input.assignmentId);
-    await can.readWork(db, viewing, row.sectionId);
+    await can.readWork(context, row.sectionId);
     const section = await sectionOf(db, row.sectionId);
-    const students = await studentsOn(db, section.id, await schoolToday(db));
+    const students = await studentsOn(db, section.id, context.today);
     const [results, submissions] = await Promise.all([
       db.select().from(t.result).where(eq(t.result.lineItemId, row.id)),
       db.select().from(t.submission).where(eq(t.submission.lineItemId, row.id)),
@@ -209,9 +205,9 @@ export const assignments = {
 
   grade: os.assignments.grade.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const viewing = await viewer(context);
+    const viewing = context.viewer;
     const row = await lineItemFor(db, input.assignmentId);
-    await can.gradeWork(db, viewing, row.sectionId, input.studentId);
+    await can.gradeWork(context, row.sectionId, input.studentId);
     if (!(await wasStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
     const { assignmentId: _a, studentId, ...edit } = input;
     return grade(db, { schoolId, actorId: viewing.id, lineItemId: row.id, studentId, edit });
@@ -219,9 +215,8 @@ export const assignments = {
 
   todo: os.assignments.todo.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
-    const view = await can.studentWork(db, viewing, input.studentId);
-    const today = await schoolToday(db);
+    const view = await can.studentWork(context, input.studentId);
+    const today = context.today;
     const horizon = addDays(today, 14);
     // From the work itself: a student has no result row until they hand in or are graded.
     const rows = await db
@@ -282,8 +277,8 @@ export const assignments = {
 
   toGrade: os.assignments.toGrade.handler(async ({ context }) => {
     const { db } = context;
-    const viewing = await viewer(context);
-    const today = await schoolToday(db);
+    const viewing = context.viewer;
+    const today = context.today;
     const ids = await sectionIdsOf(db, viewing.id, "teacher", today);
     if (!ids.length) return [];
     const rows = await db
@@ -311,9 +306,8 @@ export const assignments = {
 
   setPosted: os.assignments.setPosted.handler(async ({ context, input }) => {
     const { db } = context;
-    const viewing = await viewer(context);
     const row = await lineItemFor(db, input.assignmentId);
-    await can.gradeWork(db, viewing, row.sectionId);
+    await can.gradeWork(context, row.sectionId);
     return toAssignment(await setLineItemPosted(db, row.id, input.posted));
   }),
 };

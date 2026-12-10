@@ -12,6 +12,7 @@ import { authFor, signedInPerson } from "./auth.ts";
 import { logServerErrors } from "./server-errors.ts";
 import { config } from "./config.ts";
 import { can } from "./access.ts";
+import { schoolToday } from "./clock.ts";
 import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { exports } from "./exports.ts";
@@ -263,7 +264,13 @@ app.get("/files/:key", async (c) => {
     .select()
     .from(schoolSchema.person)
     .where(eq(schoolSchema.person.id, personId));
-  if (!person || !(await can.readFile(school.db, person, c.req.param("key"))))
+  if (
+    !person ||
+    !(await can.readFile(
+      { db: school.db, viewer: person, today: await schoolToday(school.db) },
+      c.req.param("key"),
+    ))
+  )
     return c.json({ message: "No such file." }, 404);
   const file = await storage().get(school.schoolId, c.req.param("key"));
   if (!file) return c.json({ message: "No such file." }, 404);

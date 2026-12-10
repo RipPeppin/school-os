@@ -1,6 +1,7 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 122: every forbidden call is refused by
 // the server over HTTP, with two schools in their own databases (docs/privacy.md, ADR 0004, ADR 0007).
 import { ORPCError } from "@orpc/client";
+import { Procedure } from "@orpc/server";
 import { PersonId, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
@@ -15,6 +16,7 @@ import { describePostgres } from "./testing.ts";
 describePostgres("forbidden calls on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let router: typeof import("./app.ts").router;
+  let signedIn: typeof import("./access.ts").signedIn;
   let index: typeof import("./db/index.ts");
   let admin: typeof import("./admin.ts");
   let schoolA: string;
@@ -38,6 +40,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     index = await import("./db/index.ts");
     admin = await import("./admin.ts");
     ({ app, router } = await import("./app.ts"));
+    ({ signedIn } = await import("./access.ts"));
     const { seed } = await import("./db/seed.ts");
     const data = await seed({ hostname: A_HOST, databaseUrl: dbUrl("a") });
     schoolA = data.school.id;
@@ -349,15 +352,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
 
   it("refuses every served procedure without a session", async () => {
     const served: string[] = [];
+    const unguarded: string[] = [];
     const walk = (node: object, path: string[]) => {
       for (const [key, value] of Object.entries(node)) {
-        if (value && typeof value === "object" && "~orpc" in value)
+        if (value instanceof Procedure) {
           served.push([...path, key].join("."));
-        else if (value && typeof value === "object") walk(value, [...path, key]);
+          if (!value["~orpc"].middlewares.includes(signedIn))
+            unguarded.push([...path, key].join("."));
+        } else if (value && typeof value === "object") walk(value, [...path, key]);
       }
     };
     walk(router, []);
     expect(served.toSorted()).toEqual(Object.keys(unauthenticated).toSorted());
+    // Sign-in is structural (issue 149): every procedure but View as's list runs the one middleware.
+    expect(unguarded).toEqual(["core.viewers"]);
     const anonymous = clientOn(A_HOST);
     for (const [path, call] of Object.entries(unauthenticated)) {
       if (call === "public") continue;
