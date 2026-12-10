@@ -254,6 +254,8 @@ describePostgres("notifications on PostgreSQL", () => {
         title: `Old ${i}`,
         body: "x",
         createdAt: new Date(base + i * 60_000).toISOString(),
+        // Delivered long ago, so the outbox sweep in the recovery test leaves them alone.
+        queuedAt: new Date(base + i * 60_000).toISOString(),
       })),
     );
     const got = await n.inbox(school, dad);
