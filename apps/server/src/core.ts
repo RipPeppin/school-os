@@ -191,19 +191,21 @@ export const core = {
     if (!teacher || !can.cover(teacher))
       throw new ORPCError("BAD_REQUEST", { message: "Cover goes to a teacher." });
     const grant = { id: crypto.randomUUID(), schoolId, ...input, grantedBy: actor.id };
-    await db.transaction(async (tx) => {
+    return audit.change(db, async (tx) => {
       await tx.insert(t.coverGrant).values(grant);
-      await audit.record(tx, {
-        schoolId,
-        actorId: actor.id,
-        action: "cover.granted",
-        subjectId: teacher.id,
-        sectionId: section.id,
-        startsOn: input.startsOn,
-        endsOn: input.endsOn,
-      });
+      return {
+        result: grant,
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          action: "cover.granted",
+          subjectId: teacher.id,
+          sectionId: section.id,
+          startsOn: input.startsOn,
+          endsOn: input.endsOn,
+        },
+      };
     });
-    return grant;
   }),
 
   /** The audit log of permission changes and cover grants. Principal only (docs/privacy.md). */
@@ -226,7 +228,7 @@ export const core = {
     can.setPermissions(actor);
     // One transaction over the admins' rows, so two principals removing each other at once can't leave
     // the school with none, and the actor's own rights are checked as they stand at the write.
-    const row = await db.transaction(async (tx) => {
+    const row = await audit.change(db, async (tx) => {
       const admins = await tx
         .select()
         .from(t.person)
@@ -235,21 +237,23 @@ export const core = {
       const plan = planPermissionChange(admins, actor.id, input.personId, input.permissions);
       if (!plan.ok) throw new ORPCError(plan.code, plan.message ? { message: plan.message } : {});
       const person = mustExist(admins.find((p) => p.id === input.personId));
-      if (!plan.changed) return person;
+      if (!plan.changed) return { result: person, audit: null };
       const [updated] = await tx
         .update(t.person)
         .set({ permissions: plan.after })
         .where(eq(t.person.id, person.id))
         .returning();
-      await audit.record(tx, {
-        schoolId,
-        actorId: actor.id,
-        subjectId: person.id,
-        action: "permissions.changed",
-        before: plan.before,
-        after: plan.after,
-      });
-      return mustExist(updated);
+      return {
+        result: mustExist(updated),
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          subjectId: person.id,
+          action: "permissions.changed",
+          before: plan.before,
+          after: plan.after,
+        },
+      };
     });
     // shortcut: the person isn't told by email yet (#26); add a notice when notifications cover it.
     return toPerson(row);

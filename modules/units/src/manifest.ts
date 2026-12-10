@@ -10,6 +10,7 @@ export const manifest = {
   pages: [
     { path: "/units", title: "Units" },
     { path: "/classes/$sectionId/units", title: "Units", helpSlug: "units" },
+    { path: "/classes/$sectionId/syllabus", title: "Syllabus", helpSlug: "units" },
   ],
   nav: [
     {

@@ -50,7 +50,7 @@ import { UnitView } from "./unit-view.tsx";
 
 const EMPTY: RichText = { type: "doc" };
 
-function useEditorLabels(): RichTextLabels {
+export function useEditorLabels(): RichTextLabels {
   const { t } = useTranslation();
   return {
     toolbar: t("editor.toolbar"),

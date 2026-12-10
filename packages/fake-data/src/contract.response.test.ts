@@ -6,7 +6,7 @@
 // oRPC's OpenAPI transport; that server must be seeded from generateDataset()'s default seed.
 import { createORPCClient } from "@orpc/client";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
-import { type ApiClient, type Contract, contract } from "@school-os/contract";
+import { type ApiClient, type Contract, type QuizAnswer, contract } from "@school-os/contract";
 import { describe, expect, it } from "vitest";
 import { DEMO, TODAY, createFakeClient, generateDataset } from "./index.ts";
 
@@ -188,16 +188,22 @@ const cases: Cases = {
     get: (as) => as(DEMO.teacher).quizzes.get({ assignmentId: quiz.assignmentId }),
     save: (as) => as(DEMO.teacher).quizzes.save(quiz),
     take: (as) => as("student-demo-10").quizzes.take({ assignmentId: quiz.assignmentId }),
-    submit: (as) =>
-      as("student-demo-10").quizzes.submit({
-        assignmentId: quiz.assignmentId,
-        answers: [
-          { kind: "choice", picked: [1] },
-          { kind: "choice", picked: [0, 1] },
-          { kind: "trueFalse", value: true },
-          { kind: "number", value: 5 },
-        ],
-      }),
+    start: (as) => as("student-demo-10").quizzes.start({ assignmentId: quiz.assignmentId }),
+    submit: async (as) => {
+      const c = as("student-demo-10");
+      // The seeded quiz is shuffled, so answer each question in the order this attempt shows it.
+      const { questions } = await c.quizzes.start({ assignmentId: quiz.assignmentId });
+      const answers: QuizAnswer[] = questions.map((q) =>
+        q.kind === "choice"
+          ? { kind: "choice", picked: [0] }
+          : q.kind === "trueFalse"
+            ? { kind: "trueFalse", value: true }
+            : q.kind === "short"
+              ? { kind: "short", text: "" }
+              : { kind: "number", value: 5 },
+      );
+      return c.quizzes.submit({ assignmentId: quiz.assignmentId, answers });
+    },
   },
   rubrics: {
     get: (as) => as("student-demo-10").rubrics.get({ assignmentId: rubric.assignmentId }),
@@ -222,6 +228,9 @@ const cases: Cases = {
       const u = await c.units.save({ ...unit, sectionId: mine.id });
       return c.units.delete({ id: u.id });
     },
+    syllabus: (as) => as(DEMO.teacher).units.syllabus({ sectionId: mine.id }),
+    saveSyllabus: (as) =>
+      as(DEMO.teacher).units.saveSyllabus({ sectionId: mine.id, body: { type: "doc" } }),
   },
   projects: {
     list: (as) => as(DEMO.teacher).projects.list(),

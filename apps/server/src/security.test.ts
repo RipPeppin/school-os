@@ -2,7 +2,7 @@
 // the server over HTTP, with two schools in their own databases (docs/privacy.md, ADR 0004, ADR 0007).
 import { ORPCError } from "@orpc/client";
 import { Procedure } from "@orpc/server";
-import { PersonId, SectionId, type ApiClient } from "@school-os/contract";
+import { AuditEntry, PersonId, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import * as z from "zod";
@@ -352,19 +352,29 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect((await as(DEMO.teacher).core.inbox()).map((n) => n.id)).not.toContain(`n-${run}`);
   });
 
-  it("refuses every served procedure without a session", async () => {
-    const served: string[] = [];
-    const unguarded: string[] = [];
+  /** Every procedure the router serves, by path, and whether it runs the sign-in middleware. */
+  const walkRouter = () => {
+    const served: { path: string; signedIn: boolean }[] = [];
     const walk = (node: object, path: string[]) => {
       for (const [key, value] of Object.entries(node)) {
-        if (value instanceof Procedure) {
-          served.push([...path, key].join("."));
-          if (!value["~orpc"].middlewares.includes(signedIn))
-            unguarded.push([...path, key].join("."));
-        } else if (value && typeof value === "object") walk(value, [...path, key]);
+        if (value instanceof Procedure)
+          served.push({
+            path: [...path, key].join("."),
+            signedIn: value["~orpc"].middlewares.includes(signedIn),
+          });
+        else if (value && typeof value === "object") walk(value, [...path, key]);
       }
     };
     walk(router, []);
+    return served;
+  };
+  const servedProcedures = () => walkRouter().map((p) => p.path);
+
+  it("refuses every served procedure without a session", async () => {
+    const served = servedProcedures();
+    const unguarded = walkRouter()
+      .filter((p) => !p.signedIn)
+      .map((p) => p.path);
     expect(served.toSorted()).toEqual(Object.keys(unauthenticated).toSorted());
     // Sign-in is structural (issue 149): every procedure but View as's list runs the one middleware.
     expect(unguarded).toEqual(["core.viewers"]);
@@ -373,6 +383,274 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       if (call === "public") continue;
       expect([path, await code(call(anonymous))]).toEqual([path, "UNAUTHORIZED"]);
     }
+  });
+
+  /** Records the forbidden cases below act on, made once. */
+  type Fixture = {
+    /**
+     * A class neither DEMO.teacher teaches nor DEMO.parent's children attend, a student there whom
+     * DEMO.teacher doesn't teach anywhere, and one of its assignments.
+     */
+    notTaught: { id: string; student: string; assignment: string };
+    /** A school announcement the principal wrote. */
+    announcement: string;
+    /** A thread DEMO.teacher started with a class's families; the office isn't in it. */
+    thread: string;
+  };
+  const fixture = async (): Promise<Fixture> => {
+    const sections = await sectionsOf();
+    const principal = as(DEMO.principal);
+    const kids = (await as(DEMO.parent).core.me()).students.map((s) => s.id);
+    const taughtStudents = new Set(
+      sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).flatMap((s) => s.studentIds),
+    );
+    const notTaught = sections.find(
+      (s) => !s.teacherIds.includes(DEMO.teacher) && !s.studentIds.some((id) => kids.includes(id)),
+    )!;
+    const student = notTaught.studentIds.find((id) => !taughtStudents.has(id))!;
+    const [item] = (await principal.gradebook.section({ sectionId: notTaught.id })).lineItems;
+    const announcement = await principal.announcements.create({
+      title: "Map check",
+      body: "x",
+      audience: { scope: "school" },
+    });
+    const taught = sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+    const [thread] = await as(DEMO.teacher).messaging.start({
+      sectionId: taught.id,
+      studentIds: [taught.studentIds[0]!],
+      subject: "Map check",
+      body: "x",
+    });
+    return {
+      notTaught: { id: notTaught.id, student, assignment: item!.id },
+      announcement: announcement.id,
+      thread: thread!.id,
+    };
+  };
+
+  // One forbidden case per served procedure, or "self-scoped" for one that only ever acts on the
+  // viewer's own records (or "public" for View as's list). A procedure added to the router without an
+  // entry here fails the test: give it a viewer it must refuse.
+  const authorization: Record<
+    string,
+    ((f: Fixture) => Promise<unknown>) | "self-scoped" | "public"
+  > = {
+    "core.me": "self-scoped",
+    "core.viewers": "public",
+    "core.setLanguage": "self-scoped",
+    "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),
+    "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
+    "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
+    "core.permissions": () => as(DEMO.teacher).core.permissions(),
+    "core.setPermissions": () =>
+      as(DEMO.office).core.setPermissions({ personId: DEMO.office, permissions: ["principal"] }),
+    "core.teachers": () => as(DEMO.teacher).core.teachers(),
+    "core.inbox": "self-scoped",
+    "core.savePushSubscription": "self-scoped",
+    "assignments.todo": (f) => as(DEMO.parent).assignments.todo({ studentId: f.notTaught.student }),
+    "assignments.toGrade": "self-scoped",
+    "assignments.list": (f) => as(DEMO.parent).assignments.list({ sectionId: f.notTaught.id }),
+    "assignments.get": (f) =>
+      as(DEMO.teacher).assignments.get({
+        assignmentId: f.notTaught.assignment,
+        studentId: f.notTaught.student,
+      }),
+    "assignments.save": (f) =>
+      as(DEMO.teacher).assignments.save({
+        sectionId: f.notTaught.id,
+        categoryId: "any",
+        title: "x",
+        kind: "homework",
+        description: "",
+        dueAt: "2026-12-01T23:59:00",
+        pointsPossible: 1,
+        submission: "online",
+        attachments: [],
+      }),
+    "assignments.submit": (f) =>
+      as(DEMO.parent).assignments.submit({
+        assignmentId: f.notTaught.assignment,
+        text: "x",
+        attachments: [],
+      }),
+    "assignments.queue": (f) =>
+      as(DEMO.teacher).assignments.queue({ assignmentId: f.notTaught.assignment }),
+    "assignments.grade": (f) =>
+      as(DEMO.teacher).assignments.grade({
+        assignmentId: f.notTaught.assignment,
+        studentId: f.notTaught.student,
+        score: 1,
+      }),
+    "assignments.setPosted": (f) =>
+      as(DEMO.teacher).assignments.setPosted({
+        assignmentId: f.notTaught.assignment,
+        posted: true,
+      }),
+    "attendance.forStudent": (f) =>
+      as(DEMO.parent).attendance.forStudent({ studentId: f.notTaught.student }),
+    "attendance.sectionToday": (f) =>
+      as(DEMO.teacher).attendance.sectionToday({ sectionId: f.notTaught.id }),
+    "attendance.take": (f) =>
+      as(DEMO.teacher).attendance.take({
+        sectionId: f.notTaught.id,
+        entries: [],
+        date: "2026-12-09",
+      }),
+    "attendance.absencesToday": () => as(DEMO.teacher).attendance.absencesToday(),
+    "attendance.correct": (f) =>
+      as(DEMO.teacher).attendance.correct({
+        studentId: f.notTaught.student,
+        date: "2026-12-01",
+        sectionId: null,
+        status: "present",
+        reason: "x",
+      }),
+    "attendance.register": () =>
+      as(DEMO.teacher).attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
+    "gradebook.studentGrades": (f) =>
+      as(DEMO.parent).gradebook.studentGrades({ studentId: f.notTaught.student }),
+    "gradebook.section": (f) => as(DEMO.teacher).gradebook.section({ sectionId: f.notTaught.id }),
+    "gradebook.setResult": (f) =>
+      as(DEMO.teacher).gradebook.setResult({
+        lineItemId: f.notTaught.assignment,
+        studentId: f.notTaught.student,
+        score: 1,
+      }),
+    "gradebook.trend": (f) => as(DEMO.parent).gradebook.trend({ studentId: f.notTaught.student }),
+    "gradebook.glance": (f) => as(DEMO.teacher).gradebook.glance({ sectionId: f.notTaught.id }),
+    "announcements.list": "self-scoped",
+    "announcements.reach": () =>
+      as(DEMO.parent).announcements.reach({ audience: { scope: "school" } }),
+    "announcements.create": () =>
+      as(DEMO.parent).announcements.create({
+        title: "x",
+        body: "y",
+        audience: { scope: "school" },
+      }),
+    "announcements.update": (f) =>
+      as(DEMO.teacher).announcements.update({ id: f.announcement, title: "x", body: "y" }),
+    "announcements.delete": (f) => as(DEMO.teacher).announcements.delete({ id: f.announcement }),
+    "calendar.events": "self-scoped",
+    "calendar.sections": "self-scoped",
+    "calendar.createPersonal": "self-scoped",
+    "calendar.feed": (f) =>
+      as(DEMO.parent).calendar.feed({ scope: "section", sectionId: f.notTaught.id }),
+    "calendar.feedLink": (f) => as(DEMO.parent).calendar.feedLink({ sectionId: f.notTaught.id }),
+    "calendar.resetFeed": (f) => as(DEMO.parent).calendar.resetFeed({ sectionId: f.notTaught.id }),
+    "calendar.feedSettings": () => as(DEMO.teacher).calendar.feedSettings(),
+    "calendar.setFeedSettings": () =>
+      as(DEMO.teacher).calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: [],
+        publicFeed: true,
+      }),
+    "messaging.threads": "self-scoped",
+    "messaging.recipients": "self-scoped",
+    "messaging.start": (f) =>
+      as(DEMO.teacher).messaging.start({
+        sectionId: f.notTaught.id,
+        studentIds: [f.notTaught.student],
+        subject: "x",
+        body: "y",
+      }),
+    "messaging.send": (f) => as(DEMO.office).messaging.send({ threadId: f.thread, body: "y" }),
+    "messaging.update": (f) =>
+      as(DEMO.office).messaging.update({ threadId: f.thread, starred: true }),
+    "messaging.oversee": (f) =>
+      as(DEMO.teacher).messaging.oversee({ threadId: f.thread, reason: "check" }),
+    "imports.preview": () => as(DEMO.teacher).imports.preview({ csv: "x" }),
+    "imports.commit": () => as(DEMO.teacher).imports.commit({ csv: "x", decisions: {} }),
+    "exports.oneRoster": () => as(DEMO.teacher).exports.oneRoster({ email: false, parents: false }),
+    "feedback.send": "self-scoped",
+    "feedback.list": () => as(DEMO.teacher).feedback.list(),
+  };
+
+  it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
+    expect(servedProcedures().toSorted()).toEqual(Object.keys(authorization).toSorted());
+    const f = await fixture();
+    const allowed: string[] = [];
+    for (const [path, call] of Object.entries(authorization)) {
+      if (typeof call === "string") continue;
+      // A record the viewer may not know of is NOT_FOUND rather than FORBIDDEN (docs/privacy.md).
+      const answer = await code(call(f));
+      if (answer !== "FORBIDDEN" && answer !== "NOT_FOUND") allowed.push(`${path}: ${answer}`);
+    }
+    expect(allowed).toEqual([]);
+  });
+
+  // What each served procedure leaves in the audit log: the entry it writes with audit.change, "read"
+  // (it changes nothing), "self" (it changes only the viewer's own settings, events, messages or
+  // hand-ins), or "not-logged" (it changes shared records that no rule asks an entry for yet). A new
+  // procedure without an entry here fails the test: decide which it is.
+  const audited: Record<string, AuditEntry["action"] | "read" | "self" | "not-logged"> = {
+    "core.me": "read",
+    "core.viewers": "read",
+    "core.setLanguage": "self",
+    "core.sections": "read",
+    "core.roster": "read",
+    "core.grantCover": "cover.granted",
+    "core.permissions": "read",
+    "core.setPermissions": "permissions.changed",
+    "core.teachers": "read",
+    "core.inbox": "read",
+    "core.savePushSubscription": "self",
+    "assignments.todo": "read",
+    "assignments.toGrade": "read",
+    "assignments.list": "read",
+    "assignments.get": "read",
+    "assignments.save": "not-logged",
+    "assignments.submit": "self",
+    "assignments.queue": "read",
+    "assignments.grade": "grade.changed",
+    "assignments.setPosted": "not-logged",
+    "attendance.forStudent": "read",
+    "attendance.sectionToday": "read",
+    "attendance.take": "not-logged", // The first marks of the day; corrections are logged.
+    "attendance.absencesToday": "read",
+    "attendance.correct": "attendance.changed",
+    "attendance.register": "read",
+    "gradebook.studentGrades": "read",
+    "gradebook.section": "read",
+    "gradebook.setResult": "grade.changed",
+    "gradebook.trend": "read",
+    "gradebook.glance": "read",
+    "announcements.list": "read",
+    "announcements.reach": "read",
+    "announcements.create": "not-logged",
+    "announcements.update": "not-logged",
+    "announcements.delete": "not-logged",
+    "calendar.events": "read",
+    "calendar.sections": "read",
+    "calendar.createPersonal": "self",
+    "calendar.feed": "read",
+    "calendar.feedLink": "self",
+    "calendar.resetFeed": "self",
+    "calendar.feedSettings": "read",
+    "calendar.setFeedSettings": "feeds.changed",
+    "messaging.threads": "read",
+    "messaging.recipients": "read",
+    "messaging.start": "self",
+    "messaging.send": "self",
+    "messaging.update": "self",
+    "messaging.oversee": "thread.opened",
+    "imports.preview": "read",
+    "imports.commit": "people.imported",
+    "exports.oneRoster": "records.exported",
+    "feedback.send": "self",
+    "feedback.list": "read",
+  };
+
+  it("every served procedure declares what it leaves in the audit log", () => {
+    expect(servedProcedures().toSorted()).toEqual(Object.keys(audited).toSorted());
+    // Every kind of entry has a writer: a served procedure above, or one outside the router.
+    const elsewhere = [
+      "host.accessed", // The admin command line, with permissions.changed for grant-principal.
+      "project.moved", // Projects are still fake data only.
+      "project.deleted",
+    ];
+    const declared = new Set([...Object.values(audited), ...elsewhere]);
+    const kinds = AuditEntry.options.map((o) => o.shape.action.value);
+    expect(kinds.filter((k) => !declared.has(k))).toEqual([]);
   });
 
   it("keeps schools apart: no sign-in, session or record crosses to another school", async () => {

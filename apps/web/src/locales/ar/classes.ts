@@ -29,6 +29,7 @@ export const classes = {
     back: "اذهب إلى فصولك",
   },
   tabs: {
+    syllabus: "المنهج",
     units: "الوحدات",
     home: "نظرة عامة",
     announcements: "الإعلانات",
