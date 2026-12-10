@@ -105,6 +105,28 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("idempotency keys on Postg
     expect(b).toEqual(a);
   });
 
+  it("refuses a key reused for a different request instead of replaying the first answer", async () => {
+    const office = await cookieFor(DEMO.office);
+    const { body: sections } = await rpc("core/sections", {}, office);
+    const sectionId = z.array(z.object({ id: z.string() })).parse(sections.json)[0]!.id;
+    const grant = {
+      sectionId,
+      teacherId: DEMO.teacher,
+      startsOn: "2026-12-04",
+      endsOn: "2026-12-04",
+    };
+    expect((await rpc("core/grantCover", grant, office, "reused-key")).status).toBe(200);
+    const changed = await post(
+      "/rpc/core/grantCover",
+      { json: { ...grant, endsOn: "2026-12-05" } },
+      { cookie: office, "idempotency-key": "reused-key" },
+    );
+    expect(changed.status).toBe(422);
+    expect(obj(await changed.json())["message"]).toBe(
+      "This Idempotency-Key was used for a different request.",
+    );
+  });
+
   it("keeps one person's key away from another person", async () => {
     const office = await cookieFor(DEMO.office);
     const teacher = await cookieFor(DEMO.teacher);
