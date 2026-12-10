@@ -2,8 +2,12 @@
 import { implement, ORPCError, createRouterClient } from "@orpc/server";
 import {
   applyMove,
+  canAnnounce,
+  canChangeAnnouncement,
+  canMarkUrgent,
   contract,
   smsSegments,
+  wordCount,
   WebhookEvent,
   type WebhookEndpoint,
   type WebhookEventType,
@@ -20,6 +24,8 @@ const FEED_HOST = "school-os.example";
 
 export { DEMO, TODAY, generateDataset, type Dataset } from "./generate.ts";
 import type {
+  Announcement,
+  AnnouncementCard,
   AttendanceStatus,
   Audience,
   Person as NewPerson,
@@ -203,6 +209,20 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (!teachesSection(section, viewing.id) && !allowed) throw new ORPCError("FORBIDDEN");
     return section;
   };
+  /** A class whose discussions this viewer may read and join: its teachers, the office and principal, and its students. */
+  const discussionSection = (context: FakeContext, sectionId: string) => {
+    const viewing = viewer(context);
+    const section = db.sections.find((s) => s.id === sectionId);
+    if (!section) throw new ORPCError("NOT_FOUND");
+    if (viewing.role === "student" && section.studentIds.includes(viewing.id)) return section;
+    return sectionFor(context, sectionId);
+  };
+  const openDiscussion = (context: FakeContext, id: string) => {
+    const discussion = db.discussions.find((d) => d.id === id);
+    if (!discussion) throw new ORPCError("NOT_FOUND");
+    discussionSection(context, discussion.sectionId);
+    return discussion;
+  };
   /** Categories, work and results of one class. */
   const bookOf = (section: Section) => {
     const categories = db.categories.filter((c) => c.sectionId === section.id);
@@ -240,6 +260,45 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     if (audience.scope === "grade")
       return students.some((s) => s.gradeLevel === audience.gradeLevel);
     return sectionIds.has(audience.sectionId);
+  };
+  const sectionIdOf = (audience: Audience) =>
+    audience.scope === "section" ? audience.sectionId : undefined;
+  /** The viewer, if they may post to this audience (canAnnounce). */
+  const postableAudience = (context: FakeContext, audience: Audience) => {
+    const person = viewer(context);
+    const section = db.sections.find((s) => s.id === sectionIdOf(audience));
+    if (audience.scope === "section" && !section) throw new ORPCError("FORBIDDEN");
+    if (!canAnnounce(person, audience, section)) throw new ORPCError("FORBIDDEN");
+    return person;
+  };
+  const changeableAnnouncement = (context: FakeContext, id: string) => {
+    const actor = viewer(context);
+    const announcement = db.announcements.find((a) => a.id === id);
+    if (!announcement) throw new ORPCError("NOT_FOUND");
+    if (!canChangeAnnouncement(actor, announcement)) throw new ORPCError("FORBIDDEN");
+    return { actor, announcement };
+  };
+  /** Who sent it, as readers see it: the office by role on school and grade notices. */
+  const announcementCard = (a: Announcement): AnnouncementCard => {
+    const author = personById(a.authorId);
+    const postedAs =
+      a.audience.scope === "section" || author.role !== "admin"
+        ? undefined
+        : author.permissions.includes("principal")
+          ? ("principal" as const)
+          : author.permissions.includes("office")
+            ? ("office" as const)
+            : undefined;
+    return {
+      ...a,
+      author: {
+        givenName: author.givenName,
+        familyName: author.familyName,
+        arabicName: author.arabicName,
+      },
+      postedAs,
+      courseName: db.sections.find((s) => s.id === sectionIdOf(a.audience))?.courseName,
+    };
   };
   /** Calendar events this viewer sees on school dates from..to, both inclusive. */
   const eventsFor = (context: FakeContext, from: string, to: string, studentId?: string) => {
@@ -606,7 +665,124 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         const { students, sectionIds, everything } = reach(context, input.studentId);
         return db.announcements
           .filter((a) => everything || audienceIncludes(a.audience, students, sectionIds))
-          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+          .map(announcementCard);
+      }),
+      reach: os.announcements.reach.handler(({ context, input }) => {
+        postableAudience(context, input.audience);
+        const inAudience = (s: NewPerson) =>
+          input.audience.scope === "school" ||
+          (input.audience.scope === "grade"
+            ? s.gradeLevel === input.audience.gradeLevel
+            : db.sections.some(
+                (x) => x.id === sectionIdOf(input.audience) && x.studentIds.includes(s.id),
+              ));
+        const families = db.families.filter((f) =>
+          f.studentIds.some((id) => inAudience(personById(id))),
+        );
+        return { families: families.length };
+      }),
+      create: os.announcements.create.handler(({ context, input }) => {
+        const author = postableAudience(context, input.audience);
+        if (input.urgent && !canMarkUrgent(author)) throw new ORPCError("FORBIDDEN");
+        const announcement: Announcement = {
+          id: `announcement-${db.announcements.length + 1}-${Date.now().toString(36)}`,
+          schoolId: db.school.id,
+          authorId: author.id,
+          audience: input.audience,
+          title: input.title,
+          body: input.body,
+          publishedAt: stamp(),
+          urgent: input.urgent,
+        };
+        db.announcements.push(announcement);
+        return announcementCard(announcement);
+      }),
+      update: os.announcements.update.handler(({ context, input }) => {
+        const { actor, announcement } = changeableAnnouncement(context, input.id);
+        if (input.urgent && !announcement.urgent && !canMarkUrgent(actor))
+          throw new ORPCError("FORBIDDEN");
+        Object.assign(announcement, {
+          title: input.title,
+          body: input.body,
+          urgent: input.urgent,
+          editedAt: stamp(),
+        });
+        return announcementCard(announcement);
+      }),
+      delete: os.announcements.delete.handler(({ context, input }) => {
+        const { announcement } = changeableAnnouncement(context, input.id);
+        db.announcements = db.announcements.filter((a) => a !== announcement);
+        return { ok: true };
+      }),
+    },
+    discussions: {
+      list: os.discussions.list.handler(({ context, input }) => {
+        const section = discussionSection(context, input.sectionId);
+        return db.discussions
+          .filter((d) => d.sectionId === section.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .map((d) => ({
+            ...d,
+            replyCount: db.discussionReplies.filter((r) => r.discussionId === d.id).length,
+          }));
+      }),
+      get: os.discussions.get.handler(({ context, input }) => {
+        const discussion = openDiscussion(context, input.id);
+        const replies = db.discussionReplies
+          .filter((r) => r.discussionId === discussion.id)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const ids = new Set([discussion.authorId, ...replies.map((r) => r.authorId)]);
+        const people = [...ids]
+          .map(personById)
+          .map(({ id, givenName, familyName, arabicName, role }) => ({
+            id,
+            givenName,
+            familyName,
+            arabicName,
+            role,
+          }));
+        return { discussion, replies, people };
+      }),
+      create: os.discussions.create.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const section = db.sections.find((s) => s.id === input.sectionId);
+        if (!section) throw new ORPCError("NOT_FOUND");
+        if (!teachesSection(section, viewing.id) && !isPrincipal(viewing))
+          throw new ORPCError("FORBIDDEN");
+        const discussion = {
+          id: `disc-${db.discussions.length + 1}-${Date.now().toString(36)}`,
+          schoolId: section.schoolId,
+          sectionId: section.id,
+          authorId: viewing.id,
+          title: input.title,
+          prompt: input.prompt,
+          minWords: input.minWords,
+          createdAt: stamp(),
+        };
+        db.discussions.push(discussion);
+        return discussion;
+      }),
+      reply: os.discussions.reply.handler(({ context, input }) => {
+        const viewing = viewer(context);
+        const discussion = openDiscussion(context, input.id);
+        if (viewing.role === "student" && wordCount(input.body) < discussion.minWords)
+          throw new ORPCError("BAD_REQUEST", {
+            message: `A reply needs at least ${discussion.minWords} words.`,
+          });
+        if (wordCount(input.body) === 0 && input.attachments.length === 0)
+          throw new ORPCError("BAD_REQUEST", { message: "The reply is empty." });
+        const reply = {
+          id: `disc-reply-${db.discussionReplies.length + 1}-${Date.now().toString(36)}`,
+          schoolId: discussion.schoolId,
+          discussionId: discussion.id,
+          authorId: viewing.id,
+          body: input.body,
+          attachments: input.attachments,
+          createdAt: stamp(),
+        };
+        db.discussionReplies.push(reply);
+        return reply;
       }),
     },
     projects: {

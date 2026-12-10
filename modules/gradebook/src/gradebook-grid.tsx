@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import type { Category, LineItem, Person, Result } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@school-os/ui/components/hover-card";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
+import { Badge } from "@school-os/ui/components/badge";
 import { toast } from "@school-os/ui/components/toast";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { percent, personName, shortDate } from "@school-os/ui/lib/format";
@@ -77,7 +79,12 @@ export function GradebookGrid({ book, today }: { book: Book; today: string }) {
             return (
               <tr key={student.id} className="border-b last:border-0">
                 <th scope="row" className="sticky start-0 z-10 bg-card p-3 text-start font-medium">
-                  {personName(student)}
+                  <StudentPreview
+                    student={student}
+                    average={average}
+                    items={items}
+                    resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
+                  />
                 </th>
                 <td className="p-3 text-end tabular-nums">
                   {average === null ? (
@@ -198,5 +205,93 @@ function GradeCell({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * A student's name, with a card on hover or focus: average, missing and late work, and the latest
+ * scores. Built from the grid's own data, so it needs no extra request. The same facts are in the
+ * row, so a phone without hover loses nothing.
+ */
+function StudentPreview({
+  student,
+  average,
+  items,
+  resultOf,
+}: {
+  student: Person;
+  average: number | null;
+  items: LineItem[];
+  resultOf: (itemId: string) => Result | undefined;
+}) {
+  const { t } = useTranslation();
+  const rows = items.map((item) => ({ item, result: resultOf(item.id) }));
+  const missing = rows.filter((r) => r.result?.status === "missing");
+  const late = rows.filter((r) => r.result?.status === "late").length;
+  const recent = rows.filter((r) => r.result?.score != null).slice(0, 3);
+  return (
+    <HoverCard delay={400} closeDelay={150}>
+      {/* A button, not a link: there is no student page yet, but the keyboard can still reach it. */}
+      <HoverCardTrigger
+        render={
+          <button
+            type="button"
+            aria-label={personName(student)}
+            className="cursor-default text-start rounded-sm underline decoration-muted-foreground/40 decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        }
+      >
+        {personName(student)}
+      </HoverCardTrigger>
+      <HoverCardContent align="start" side="right" className="w-72 p-0 font-normal">
+        <div className="flex items-baseline justify-between gap-3 border-b p-3">
+          <span className="truncate font-medium">{personName(student)}</span>
+          <span className="shrink-0 font-heading text-lg font-semibold tabular-nums">
+            {average === null ? "–" : percent(average)}
+          </span>
+        </div>
+        <div className="flex flex-col gap-3 p-3">
+          {(missing.length > 0 || late > 0) && (
+            <div className="flex flex-wrap gap-1.5">
+              {missing.length > 0 && (
+                <Badge variant="destructive">
+                  {t("classes.gradebook.missingCount", { count: missing.length })}
+                </Badge>
+              )}
+              {late > 0 && (
+                <Badge variant="warning">{t("classes.gradebook.lateCount", { count: late })}</Badge>
+              )}
+            </div>
+          )}
+          {missing.length > 0 && (
+            <ul className="flex flex-col gap-0.5">
+              {missing.slice(0, 3).map(({ item }) => (
+                <li key={item.id} className="flex items-center gap-2">
+                  <WorkKindIcon kind={item.kind} size="sm" />
+                  <span className="truncate">{item.title}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {recent.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("classes.gradebook.latest")}
+              </span>
+              <ul className="flex flex-col gap-0.5">
+                {recent.map(({ item, result }) => (
+                  <li key={item.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate">{item.title}</span>
+                    <span className="shrink-0 tabular-nums">
+                      {result?.score}/{item.pointsPossible}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </HoverCardContent>
+    </HoverCard>
   );
 }

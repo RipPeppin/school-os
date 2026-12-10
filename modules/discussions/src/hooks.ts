@@ -1,0 +1,38 @@
+// The only file in this module that talks to the API (ADR 0002).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useApi } from "@school-os/contract/react";
+
+export function useMe() {
+  const api = useApi();
+  return useQuery(api.core.me.queryOptions());
+}
+
+/** A class's discussions, newest first. */
+export function useDiscussions(sectionId: string) {
+  const api = useApi();
+  return useQuery(api.discussions.list.queryOptions({ input: { sectionId } }));
+}
+
+/** One discussion with its replies and the names of everyone in it. */
+export function useDiscussion(id: string) {
+  const api = useApi();
+  return useQuery(api.discussions.get.queryOptions({ input: { id } }));
+}
+
+function useRefresh() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: api.discussions.key() });
+}
+
+export function useCreateDiscussion() {
+  const api = useApi();
+  const onSettled = useRefresh();
+  return useMutation(api.discussions.create.mutationOptions({ onSettled }));
+}
+
+export function useReply() {
+  const api = useApi();
+  const onSettled = useRefresh();
+  return useMutation(api.discussions.reply.mutationOptions({ onSettled }));
+}

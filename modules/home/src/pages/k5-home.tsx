@@ -1,14 +1,6 @@
-import {
-  BookOpenIcon,
-  CalculatorIcon,
-  LanguagesIcon,
-  MoonStarIcon,
-  PencilIcon,
-  SparklesIcon,
-  type LucideIcon,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IconTile } from "@school-os/ui/components/icon-tile";
+import { subjectIconFor } from "@school-os/ui/lib/icons";
 import { workKindEmphasis } from "@school-os/ui/components/work-kind";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
@@ -16,13 +8,6 @@ import { firstName, relativeDay } from "@school-os/ui/lib/format";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { useAnnouncements, useMe, useTodo } from "../hooks.ts";
 
-const subjectIcon: Record<string, LucideIcon> = {
-  english: BookOpenIcon,
-  math: CalculatorIcon,
-  arabic: LanguagesIcon,
-  islamic: MoonStarIcon,
-  quran: SparklesIcon,
-};
 // The tile shows the subject; its contrast follows the work kind, as WorkKindIcon does.
 
 /**
@@ -50,7 +35,7 @@ export function K5Home() {
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {soon.map((item) => {
-              const Icon = subjectIcon[item.section.subject] ?? PencilIcon;
+              const Icon = subjectIconFor(item.section.subject);
               return (
                 <li
                   key={item.lineItem.id}

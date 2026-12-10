@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { PhoneIcon } from "lucide-react";
+import { ExternalLinkIcon, PhoneIcon } from "lucide-react";
+import { cn } from "@school-os/ui/lib/utils";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { buttonVariants } from "@school-os/ui/components/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@school-os/ui/components/empty";
+import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
@@ -15,7 +16,9 @@ import {
   longDate,
   personName,
 } from "@school-os/ui/lib/format";
+import { canAnnounce } from "@school-os/contract";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
+import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { useAbsencesToday, useAnnouncements, useEvents, useLatestAlert, useMe } from "../hooks.ts";
@@ -61,10 +64,17 @@ export function OfficeHome() {
           </Link>
         </div>
       )}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[3fr_2fr]">
-        {billingOnly ? <BillingNotice /> : <Absences />}
-        <SchoolNews />
-      </div>
+      {billingOnly ? (
+        <>
+          <BillingNotice tool={me.school.billingTool} />
+          <SchoolNews className="lg:grid-cols-2" />
+        </>
+      ) : (
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <Absences />
+          <SchoolNews />
+        </div>
+      )}
     </Page>
   );
 }
@@ -153,26 +163,41 @@ function Absences() {
   );
 }
 
-function BillingNotice() {
+function BillingNotice({ tool }: { tool: { name: string; url: string } | undefined }) {
   const { t } = useTranslation();
   return (
-    <Empty className="border">
-      <EmptyHeader>
-        <EmptyTitle>{t("home.billing.title")}</EmptyTitle>
-        <EmptyDescription>{t("home.billing.detail")}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <Alert>
+      <statusIcon.info aria-hidden />
+      <AlertTitle>{t("home.billing.title")}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3 [&_a]:text-foreground [&_a]:no-underline">
+        {t("home.billing.detail")}
+        {tool && (
+          <a
+            href={tool.url}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            {t("home.billing.open", { name: tool.name })}
+            <ExternalLinkIcon data-icon="inline-end" aria-hidden />
+          </a>
+        )}
+      </AlertDescription>
+    </Alert>
   );
 }
 
-function SchoolNews() {
+function SchoolNews({ className }: { className?: string }) {
   const { t } = useTranslation();
   const me = useMe();
   const announcements = useAnnouncements();
   const events = useEvents(me.today, addDays(me.today, 21));
   return (
-    <div className="flex flex-col gap-8">
-      <PageSection title={t("home.announcements")}>
+    <div className={cn("grid grid-cols-1 content-start gap-8", className)}>
+      <PageSection
+        title={t("home.announcements")}
+        actions={canAnnounce(me.person, { scope: "school" }) && <NewAnnouncementButton />}
+      >
         {announcements.data ? (
           <AnnouncementList items={announcements.data} today={me.today} />
         ) : (

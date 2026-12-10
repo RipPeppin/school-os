@@ -90,12 +90,12 @@ function pairs(vars) {
   for (const surface of ["--background", "--card"])
     if (vars["--muted-foreground"] && vars[surface]) out.push(["--muted-foreground", surface, 4.5]);
   for (const ui of ["--input", "--ring"]) if (vars[ui]) out.push([ui, "--background", 3]);
-  // school-os: class tints are text on cards and the page; primary marks the selected toggle (3:1).
+  // school-os: class tints are text on cards and the page; primary is link text (4.5:1), which also covers the selected toggle (3:1).
   for (const name of Object.keys(vars))
     if (/^--tint-[a-z]+$/.test(name))
       for (const surface of ["--background", "--card"]) out.push([name, surface, 4.5]);
   for (const surface of ["--background", "--card"])
-    if (vars["--primary"]) out.push(["--primary", surface, 3]);
+    if (vars["--primary"]) out.push(["--primary", surface, 4.5]);
   return out;
 }
 

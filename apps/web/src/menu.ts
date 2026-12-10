@@ -6,6 +6,7 @@ import { manifest as gradebook } from "@school-os/module-gradebook";
 import { manifest as messages } from "@school-os/module-messages";
 import { manifest as projects } from "@school-os/module-projects";
 import { manifest as roster } from "@school-os/module-roster";
+import { manifest as discussions } from "@school-os/module-discussions";
 import { manifest as core } from "./core/manifest.ts";
 
 /** Menu order. A module only shows for the roles its manifest names (ADR 0005). */
@@ -13,6 +14,7 @@ export const manifests = [
   core,
   home,
   roster,
+  discussions,
   gradebook,
   attendance,
   messages,

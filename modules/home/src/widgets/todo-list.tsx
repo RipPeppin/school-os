@@ -1,5 +1,6 @@
 import type { TodoItem } from "@school-os/contract";
-import { ChevronDownIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -24,10 +25,13 @@ export function TodoList({
   items,
   today,
   limit,
+  studentId,
 }: {
   items: TodoItem[];
   today: string;
   limit?: number;
+  /** A parent's child, so the link opens that child's grades. */
+  studentId?: string | undefined;
 }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
@@ -63,18 +67,28 @@ export function TodoList({
                   </>
                 )}
               </TimelineTitle>
-              <ul className="flex flex-col divide-y rounded-xl border bg-card text-base">
+              <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card text-base">
                 {g.items.map((item) => (
-                  <li key={item.lineItem.id} className="flex items-center gap-3 p-3">
-                    <WorkKindIcon kind={item.lineItem.kind} />
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-medium">{item.lineItem.title}</span>
-                      <span className="text-sm text-muted-foreground">
-                        {t(`work.kind.${item.lineItem.kind}`)} · {item.section.courseName}
-                        {/* Missing work spans many days, so say how late each one is. */}
-                        {g.missing && ` · ${relativeDay(item.lineItem.dueAt, today)}`}
-                      </span>
-                    </div>
+                  <li key={item.lineItem.id}>
+                    <Link
+                      to="/grades"
+                      search={{ student: studentId, class: item.section.id }}
+                      className="flex items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      <WorkKindIcon kind={item.lineItem.kind} />
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate font-medium">{item.lineItem.title}</span>
+                        <span className="text-sm text-muted-foreground">
+                          {t(`work.kind.${item.lineItem.kind}`)} · {item.section.courseName}
+                          {/* Missing work spans many days, so say how late each one is. */}
+                          {g.missing && ` · ${relativeDay(item.lineItem.dueAt, today)}`}
+                        </span>
+                      </div>
+                      <ChevronRightIcon
+                        className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                        aria-hidden
+                      />
+                    </Link>
                   </li>
                 ))}
               </ul>

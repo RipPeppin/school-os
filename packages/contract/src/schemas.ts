@@ -13,6 +13,8 @@ export const School = z.object({
   /** OKLCH hue (0–360) of the school's one accent colour (ADR 0006). */
   accentHue: z.number().min(0).max(360),
   timeZone: z.string(),
+  /** The tool the school uses for tuition and payments until billing moves in (version 1.0). */
+  billingTool: z.object({ name: z.string(), url: z.url() }).optional(),
   /** Letter grades, highest first: a percent at or above `min` gets `label`. */
   scoreScale: z.array(z.object({ label: z.string(), min: z.number() })),
   gradingPeriods: z.array(
@@ -156,7 +158,17 @@ export const Announcement = SchoolScoped.extend({
   title: z.string(),
   body: z.string(),
   publishedAt: IsoDateTime,
+  /** Set when the author changed it after posting, so readers know the text moved. */
+  editedAt: IsoDateTime.optional(),
   urgent: z.boolean(),
+});
+
+/** An announcement as readers see it: who sent it, and which class for a class notice. */
+export const AnnouncementCard = Announcement.extend({
+  author: Person.pick({ givenName: true, familyName: true, arabicName: true }),
+  /** A school or grade notice from the principal or office shows this role instead of a name. */
+  postedAs: z.enum(["principal", "office"]).optional(),
+  courseName: z.string().optional(),
 });
 
 export const CalendarEvent = SchoolScoped.extend({
@@ -221,6 +233,46 @@ export const Project = SchoolScoped.extend({
   position: z.number().int().min(0),
 });
 
+/**
+ * Formatted text from the editor: a Tiptap (ProseMirror) JSON document, never HTML.
+ * Screens render it through the editor's schema, so unknown nodes and marks are dropped.
+ * shortcut: images ride inside as data URLs and nothing caps the size; move them to file storage with the real server.
+ */
+export const RichText = z.looseObject({
+  type: z.literal("doc"),
+  content: z.array(z.unknown()).optional(),
+});
+
+/** A file added to a post. shortcut: name and size only, the bytes go nowhere until there is file storage. */
+export const Attachment = z.object({
+  name: z.string().min(1).max(255),
+  size: z.number().int().nonnegative(),
+  mimeType: z.string().max(255),
+});
+
+/** A class discussion: the teacher's prompt, answered by the class (Canvas-style). */
+export const Discussion = SchoolScoped.extend({
+  sectionId: Id,
+  authorId: Id,
+  title: z.string(),
+  prompt: RichText,
+  /** Students' replies need at least this many words; 0 means no minimum. */
+  minWords: z.number().int().min(0),
+  createdAt: IsoDateTime,
+});
+
+export const DiscussionReply = SchoolScoped.extend({
+  discussionId: Id,
+  authorId: Id,
+  body: RichText,
+  attachments: z.array(Attachment),
+  createdAt: IsoDateTime,
+});
+
+export type RichText = z.infer<typeof RichText>;
+export type Attachment = z.infer<typeof Attachment>;
+export type Discussion = z.infer<typeof Discussion>;
+export type DiscussionReply = z.infer<typeof DiscussionReply>;
 export type School = z.infer<typeof School>;
 export type ProjectStage = z.infer<typeof ProjectStage>;
 export type AuditEntry = z.infer<typeof AuditEntry>;
@@ -243,6 +295,7 @@ export type Message = z.infer<typeof Message>;
 export type Thread = z.infer<typeof Thread>;
 export type Audience = z.infer<typeof Audience>;
 export type Announcement = z.infer<typeof Announcement>;
+export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 
 export const AlertTemplate = z.enum([
