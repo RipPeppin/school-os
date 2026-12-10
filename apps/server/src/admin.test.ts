@@ -136,6 +136,15 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("admin command line on Pos
     expect(rows.map((r) => r.action)).toEqual(
       expect.arrayContaining(["permissions.changed", "host.accessed"]),
     );
+    const change = rows.find(
+      (r) => r.action === "permissions.changed" && r.subjectId === `${a}-p4`,
+    );
+    expect(change?.details).toMatchObject({
+      before: [],
+      after: ["principal"],
+      rolesBefore: ["teacher"],
+      rolesAfter: ["teacher", "admin"],
+    });
   });
 
   it("revokes sessions and prints JSON through the command line", async () => {
