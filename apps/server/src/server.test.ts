@@ -220,12 +220,8 @@ describe.skipIf(!enabled)("server on PostgreSQL", () => {
   });
 
   describe("gradebook and family grades (issue 129)", () => {
-    // The fake school lives on a fixed day; put the server on it too, at noon in New York.
-    // Only Date is faked, so database timers keep running.
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date(`${TODAY}T17:00:00Z`));
-    });
+    // The fake school is frozen on TODAY; put the server on the same day so due dates line up.
+    beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${TODAY}T17:00:00Z`) }));
     afterEach(() => vi.useRealTimers());
     /**
      * Same answer or same refusal. The order of classes, of IDs inside a class and of a book's

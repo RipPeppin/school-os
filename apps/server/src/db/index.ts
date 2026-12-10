@@ -1,13 +1,16 @@
 // Connections: one control database, and one database per school found through it (ADR 0004).
 import { eq } from "drizzle-orm";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase, type NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
+import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { Pool } from "pg";
 import * as controlSchema from "./control-schema.ts";
 import * as schoolSchema from "./school-schema.ts";
 
 export { controlSchema, schoolSchema };
 export type ControlDb = NodePgDatabase<typeof controlSchema> & { $client: Pool };
-export type SchoolDb = NodePgDatabase<typeof schoolSchema> & { $client: Pool };
+/** A school database or a transaction on it: the queries are the same. */
+export type SchoolDb = PgDatabase<NodePgQueryResultHKT, typeof schoolSchema>;
+type SchoolPool = NodePgDatabase<typeof schoolSchema> & { $client: Pool };
 
 export const CONTROL_DATABASE_URL =
   process.env["CONTROL_DATABASE_URL"] ??
@@ -17,8 +20,8 @@ export const controlDb: ControlDb = drizzle(CONTROL_DATABASE_URL, { schema: cont
 
 // shortcut: one pool per school (pg's default, 10 connections), kept for the life of the process,
 // and a school's host is looked up once; restart after moving a school. Revisit with many schools.
-const pools = new Map<string, SchoolDb>();
-export function schoolDb(databaseUrl: string): SchoolDb {
+const pools = new Map<string, SchoolPool>();
+export function schoolDb(databaseUrl: string): SchoolPool {
   let db = pools.get(databaseUrl);
   if (!db) {
     db = drizzle(databaseUrl, { schema: schoolSchema });

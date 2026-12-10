@@ -1,38 +1,46 @@
 // Assignments (issue 128): teachers set work, students hand it in, teachers grade it on one screen.
 // Each assignment is a gradebook line item and its grades are the gradebook's results (ADR 0005).
 // The access rules match packages/fake-data (docs/privacy.md).
+// Line items, results and categories belong to the gradebook (ADR 0005): every write goes through
+// gradebook.ts. shortcut: list, queue, todo and toGrade still read those tables directly and both
+// modules share one schema; move the reads behind gradebook.ts and split schemas when it pays.
 import { implement, ORPCError } from "@orpc/server";
 import {
   type Assignment,
   contract,
   hasRole,
   heldResult,
-  LineItem,
   Person,
   type PersonId,
-  type Result,
-  type SectionId,
   type Submission,
 } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   type Context,
   can,
   inForceOn,
-  mustExist,
+  isStudentOf,
+  present,
+  schoolNow,
+  sectionOf,
   schoolToday,
   sectionIdsOf,
   viewer,
 } from "./access.ts";
-import * as audit from "./audit.ts";
+import {
+  lineItemFor,
+  recordHandIn,
+  resultOf,
+  saveLineItem,
+  setLineItemPosted,
+  toLineItem,
+  toResult,
+  writeResult,
+} from "./gradebook.ts";
 import { sectionsWhere } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = implement(contract).$context<Context>();
-
-// The contract's optional fields are absent, never null.
-export const present = (row: object) =>
-  Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
 
 type LineItemRow = typeof t.lineItem.$inferSelect;
 export const toAssignment = ({
@@ -41,66 +49,12 @@ export const toAssignment = ({
   posted,
   ...li
 }: LineItemRow): Assignment => ({
-  lineItem: LineItem.parse(present(li)),
+  lineItem: toLineItem(li),
   attachments,
   submission,
   posted,
 });
-export const toResult = ({ comment, ...r }: typeof t.result.$inferSelect): Result => ({
-  ...r,
-  ...(comment !== null && { comment }),
-});
 const toSubmission = ({ schoolId: _s, ...s }: typeof t.submission.$inferSelect): Submission => s;
-
-/** The school's wall-clock time, written like the contract's times ("2026-12-09T08:30:00"). */
-export async function schoolNow(db: SchoolDb) {
-  const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
-  if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: school.timeZone,
-    dateStyle: "short",
-    timeStyle: "medium",
-  })
-    .format()
-    .replace(" ", "T");
-}
-
-export async function lineItemFor(db: SchoolDb, id: string) {
-  const [row] = await db.select().from(t.lineItem).where(eq(t.lineItem.id, id));
-  if (!row) throw new ORPCError("NOT_FOUND");
-  return row;
-}
-
-export async function sectionOf(db: SchoolDb, id: SectionId) {
-  const [row] = await db.select().from(t.section).where(eq(t.section.id, id));
-  if (!row) throw new ORPCError("NOT_FOUND");
-  const members = await db.select().from(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
-  const of = (kind: "teacher" | "student") =>
-    members.filter((m) => m.kind === kind).map((m) => m.personId);
-  return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
-}
-
-export const isStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>
-  (
-    await db
-      .select({ id: t.sectionMember.personId })
-      .from(t.sectionMember)
-      .where(
-        and(
-          eq(t.sectionMember.sectionId, sectionId),
-          eq(t.sectionMember.personId, studentId),
-          eq(t.sectionMember.kind, "student"),
-        ),
-      )
-  ).length > 0;
-
-export async function resultOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
-  const [row] = await db
-    .select()
-    .from(t.result)
-    .where(and(eq(t.result.lineItemId, lineItemId), eq(t.result.studentId, studentId)));
-  return row ? toResult(row) : null;
-}
 
 async function submissionOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
   const [row] = await db
@@ -188,45 +142,15 @@ export const assignments = {
     const viewing = await viewer(context);
     await sectionOf(db, input.sectionId);
     await can.gradeWork(db, viewing, input.sectionId);
-    const [category] = await db
-      .select()
-      .from(t.category)
-      .where(and(eq(t.category.id, input.categoryId), eq(t.category.sectionId, input.sectionId)));
-    if (!category)
-      throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
-    const due = input.dueAt.slice(0, 10);
-    const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
-    const period = periods.find((p) => p.startsOn <= due && due <= p.endsOn) ?? periods.at(-1);
-    if (!period) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "No grading periods." });
-    const { id, description, ...fields } = input;
-    const values = {
-      ...fields,
-      description: description || null,
-      gradingPeriodId: period.id,
-    };
-    if (id) {
-      const existing = await lineItemFor(db, id);
-      if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
-      const [row] = await db
-        .update(t.lineItem)
-        .set(values)
-        .where(eq(t.lineItem.id, id))
-        .returning();
-      return toAssignment(mustExist(row));
-    }
-    const [row] = await db
-      .insert(t.lineItem)
-      .values({
-        ...values,
-        id: `assignment-${crypto.randomUUID()}`,
-        schoolId,
-        assignedAt: await schoolNow(db),
-        source: "assignments",
-        // New work starts held, so the teacher posts scores when the whole class is graded.
-        posted: false,
-      })
-      .returning();
-    return toAssignment(mustExist(row));
+    const { description, ...fields } = input;
+    const row = await saveLineItem(
+      db,
+      schoolId,
+      { ...fields, description: description || null },
+      // New work starts held, so the teacher posts scores when the whole class is graded.
+      { assignedAt: await schoolNow(db), source: "assignments", posted: false },
+    );
+    return toAssignment(row);
   }),
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
@@ -246,7 +170,6 @@ export const assignments = {
       attachments: input.attachments,
       submittedAt,
     };
-    const status = submittedAt > row.dueAt ? ("late" as const) : ("submitted" as const);
     const result = await db.transaction(async (tx) => {
       await tx
         .insert(t.submission)
@@ -255,28 +178,13 @@ export const assignments = {
           target: [t.submission.lineItemId, t.submission.studentId],
           set: { text: input.text, attachments: input.attachments, submittedAt },
         });
-      const [r] = await tx
-        .insert(t.result)
-        .values({
-          id: `${row.id}-${viewing.id}`,
-          schoolId,
-          lineItemId: row.id,
-          studentId: viewing.id,
-          status,
-          score: null,
-          submittedAt,
-          gradedAt: null,
-        })
-        .onConflictDoUpdate({
-          target: [t.result.lineItemId, t.result.studentId],
-          // Graded or excused work keeps its status when the student hands in again.
-          set: {
-            submittedAt,
-            status: sql`case when ${t.result.status} in ('graded', 'excused') then ${t.result.status} else ${status} end`,
-          },
-        })
-        .returning();
-      return toResult(mustExist(r));
+      return recordHandIn(tx, {
+        schoolId,
+        lineItemId: row.id,
+        studentId: viewing.id,
+        submittedAt,
+        late: submittedAt > row.dueAt,
+      });
     });
     return {
       submission: toSubmission(submission),
@@ -424,12 +332,7 @@ export const assignments = {
     const viewing = await viewer(context);
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(db, viewing, row.sectionId);
-    const [updated] = await db
-      .update(t.lineItem)
-      .set({ posted: input.posted })
-      .where(eq(t.lineItem.id, row.id))
-      .returning();
-    return toAssignment(mustExist(updated));
+    return toAssignment(await setLineItemPosted(db, row.id, input.posted));
   }),
 };
 
@@ -480,48 +383,4 @@ export async function canReadFile(db: SchoolDb, personId: PersonId, key: string)
     )
       return true;
   return false;
-}
-
-/**
- * Writes one gradebook result and, when the score changes, an audit entry in the same transaction
- * (ADR 0007), so every grade edit is traceable. Used by the gradebook grid and the grading queue.
- */
-export async function writeResult(
-  db: SchoolDb,
-  w: {
-    schoolId: string;
-    actorId: PersonId;
-    lineItemId: string;
-    studentId: PersonId;
-    before: Result | null;
-    values: Pick<Result, "score" | "status" | "gradedAt"> & { comment: string | null };
-  },
-) {
-  return db.transaction(async (tx) => {
-    const [r] = await tx
-      .insert(t.result)
-      .values({
-        id: `${w.lineItemId}-${w.studentId}`,
-        schoolId: w.schoolId,
-        lineItemId: w.lineItemId,
-        studentId: w.studentId,
-        submittedAt: null,
-        ...w.values,
-      })
-      .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: w.values })
-      .returning();
-    const before = w.before?.score ?? null;
-    if (before !== w.values.score)
-      await audit.record(tx, {
-        schoolId: w.schoolId,
-        actorId: w.actorId,
-        action: "grade.changed",
-        subjectId: w.studentId,
-        assignmentId: w.lineItemId,
-        before,
-        after: w.values.score,
-      });
-    if (!r) throw new ORPCError("INTERNAL_SERVER_ERROR");
-    return toResult(r);
-  });
 }

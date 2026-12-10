@@ -99,7 +99,7 @@ async function canSeeStudent(db: SchoolDb, viewing: PersonRow, studentId: Person
 
 /** The day the school is on, in its own time zone. */
 export const todayIn = (timeZone: string) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+  new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date()); // explicit Date so a test clock reaches it; Intl alone reads the real clock
 
 export async function schoolToday(db: SchoolDb) {
   const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
@@ -189,3 +189,43 @@ export const can = {
   /** Granting admin permission sets: Principal only (#26). */
   setPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
 };
+
+// The contract's optional fields are absent, never null.
+export const present = (row: object) =>
+  Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
+
+/** The school's wall-clock time, written like the contract's times ("2026-12-09T08:30:00"). */
+export async function schoolNow(db: SchoolDb) {
+  const [school] = await db.select({ timeZone: t.school.timeZone }).from(t.school);
+  if (!school) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: school.timeZone,
+    dateStyle: "short",
+    timeStyle: "medium",
+  })
+    .format(new Date())
+    .replace(" ", "T");
+}
+
+export async function sectionOf(db: SchoolDb, id: SectionId) {
+  const [row] = await db.select().from(t.section).where(eq(t.section.id, id));
+  if (!row) throw new ORPCError("NOT_FOUND");
+  const members = await db.select().from(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
+  const of = (kind: "teacher" | "student") =>
+    members.filter((m) => m.kind === kind).map((m) => m.personId);
+  return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
+}
+
+export const isStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>
+  (
+    await db
+      .select({ id: t.sectionMember.personId })
+      .from(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, sectionId),
+          eq(t.sectionMember.personId, studentId),
+          eq(t.sectionMember.kind, "student"),
+        ),
+      )
+  ).length > 0;
