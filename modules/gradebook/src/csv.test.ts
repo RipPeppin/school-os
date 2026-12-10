@@ -54,6 +54,7 @@ describe("gradesCsv", () => {
         averages: { a: 90, b: 0, c: null },
         overrides: { b: 95 },
         rules: { latePercentPerDay: 0, missingPercent: 0 },
+        dueDates: [],
       },
       (p) => (p === null ? null : p >= 90 ? "A" : "F"),
     );
@@ -86,6 +87,7 @@ describe("gradesCsv", () => {
         averages: { a: 70, b: 50 },
         overrides: {},
         rules: { latePercentPerDay: 10, missingPercent: 50 },
+        dueDates: [],
       },
       () => null,
     );

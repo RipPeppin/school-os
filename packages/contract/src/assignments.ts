@@ -88,13 +88,33 @@ export const DueDateInput = z.object({
 });
 
 /**
- * When work is due for one student: their own date, or the class's. Every read of a due date that
- * concerns one student (to-do, calendar, late marking) goes through here.
+ * Students' own due dates: a quiz accommodation's date (issue 201) first, then the teacher's date
+ * for that student (issue 197). Pass the result to `dueAtFor`, `countedScore` and `weightedPercent`.
+ */
+export const ownDueDates = (
+  dueDates: readonly DueDate[],
+  quizzes: readonly {
+    assignmentId: string;
+    accommodations: readonly { studentId: PersonId; dueAt: string | null }[];
+  }[],
+): DueDate[] => [
+  ...quizzes.flatMap((q) =>
+    q.accommodations.flatMap((a) =>
+      a.dueAt ? [{ lineItemId: q.assignmentId, studentId: a.studentId, dueAt: a.dueAt }] : [],
+    ),
+  ),
+  ...dueDates,
+];
+
+/**
+ * When work is due for one student: their own date (see `ownDueDates`), or the class's. Every read
+ * of a due date that concerns one student (to-do, calendar, late marking, late penalty) goes
+ * through here.
  */
 export const dueAtFor = (
   lineItem: { id: string; dueAt: string },
-  studentId: string,
-  dueDates: readonly z.infer<typeof DueDate>[],
+  studentId: PersonId,
+  dueDates: readonly DueDate[],
 ): string =>
   dueDates.find((d) => d.lineItemId === lineItem.id && d.studentId === studentId)?.dueAt ??
   lineItem.dueAt;

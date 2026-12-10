@@ -1,6 +1,7 @@
 import { PersonId, SectionId, type Category, type LineItem, type Result } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
+import { ownDueDates } from "./assignments.ts";
 import { countedScore, letterFor, noRules, weightedPercent } from "./grading.ts";
 
 const scale = [
@@ -60,12 +61,13 @@ describe("weightedPercent", () => {
         items,
         [result("h1", 10), result("h2", 5), result("t1", 90)],
         noRules,
+        [],
       ),
     ).toBe(84);
   });
 
   it("scales up when a category has nothing graded", () => {
-    expect(weightedPercent(categories, items, [result("h1", 8)], noRules)).toBe(80);
+    expect(weightedPercent(categories, items, [result("h1", 8)], noRules, [])).toBe(80);
   });
 
   it("counts missing work as zero and skips excused and ungraded work", () => {
@@ -74,14 +76,14 @@ describe("weightedPercent", () => {
       result("h2", null, "missing"),
       result("t1", null, "excused"),
     ];
-    expect(weightedPercent(categories, items, results, noRules)).toBe(50);
+    expect(weightedPercent(categories, items, results, noRules, [])).toBe(50);
     expect(
-      weightedPercent(categories, items, [result("h1", null, "submitted")], noRules),
+      weightedPercent(categories, items, [result("h1", null, "submitted")], noRules, []),
     ).toBeNull();
   });
 
   it("is null with no results, never zero", () => {
-    expect(weightedPercent(categories, items, [], noRules)).toBeNull();
+    expect(weightedPercent(categories, items, [], noRules, [])).toBeNull();
   });
 });
 
@@ -91,19 +93,19 @@ describe("drop lowest scores (issue 204)", () => {
 
   it("drops a category's lowest scores by percent", () => {
     // h1 20% is dropped: (18 + 9) / 30 = 90
-    expect(weightedPercent([cat("hw", 1, 1)], items, results, noRules)).toBe(90);
+    expect(weightedPercent([cat("hw", 1, 1)], items, results, noRules, [])).toBe(90);
   });
 
   it("always keeps one score", () => {
     // Dropping 5 of 2 keeps the best one, h2 18/20
     expect(
-      weightedPercent([cat("hw", 1, 5)], items, [result("h1", 2), result("h2", 18)], noRules),
+      weightedPercent([cat("hw", 1, 5)], items, [result("h1", 2), result("h2", 18)], noRules, []),
     ).toBe(90);
   });
 
   it("drops missing work like any other score", () => {
     const withMissing = [result("h1", null, "missing"), result("h3", 8)];
-    expect(weightedPercent([cat("hw", 1, 1)], items, withMissing, noRules)).toBe(80);
+    expect(weightedPercent([cat("hw", 1, 1)], items, withMissing, noRules, [])).toBe(80);
   });
 });
 
@@ -112,24 +114,24 @@ describe("late and missing rules (issue 204)", () => {
   const h1 = item("h1", "hw"); // due 2026-12-02T23:59:00, out of 10
 
   it("gives missing work without a score the missing score", () => {
-    expect(countedScore(result("h1", null, "missing"), h1, rules)).toBe(5);
-    expect(countedScore(result("h1", null, "missing"), h1, noRules)).toBe(0);
+    expect(countedScore(result("h1", null, "missing"), h1, rules, [])).toBe(5);
+    expect(countedScore(result("h1", null, "missing"), h1, noRules, [])).toBe(0);
   });
 
   it("keeps a score the teacher entered on missing work", () => {
-    expect(countedScore(result("h1", 7, "missing"), h1, rules)).toBe(7);
+    expect(countedScore(result("h1", 7, "missing"), h1, rules, [])).toBe(7);
   });
 
   it("takes off the late percent for each day or part day late", () => {
-    expect(countedScore(result("h1", 9, "graded", "2026-12-02T23:00:00"), h1, rules)).toBe(9);
-    expect(countedScore(result("h1", 9, "graded", "2026-12-03T00:30:00"), h1, rules)).toBe(8);
-    expect(countedScore(result("h1", 9, "late", "2026-12-04T08:00:00"), h1, rules)).toBe(7);
-    expect(countedScore(result("h1", 2, "graded", "2026-12-20T08:00:00"), h1, rules)).toBe(0);
+    expect(countedScore(result("h1", 9, "graded", "2026-12-02T23:00:00"), h1, rules, [])).toBe(9);
+    expect(countedScore(result("h1", 9, "graded", "2026-12-03T00:30:00"), h1, rules, [])).toBe(8);
+    expect(countedScore(result("h1", 9, "late", "2026-12-04T08:00:00"), h1, rules, [])).toBe(7);
+    expect(countedScore(result("h1", 2, "graded", "2026-12-20T08:00:00"), h1, rules, [])).toBe(0);
   });
 
   it("doesn't count excused or ungraded work", () => {
-    expect(countedScore(result("h1", 9, "excused"), h1, rules)).toBeNull();
-    expect(countedScore(result("h1", null, "submitted"), h1, rules)).toBeNull();
+    expect(countedScore(result("h1", 9, "excused"), h1, rules, [])).toBeNull();
+    expect(countedScore(result("h1", null, "submitted"), h1, rules, [])).toBeNull();
   });
 
   it("feeds the weighted percent", () => {
@@ -138,7 +140,35 @@ describe("late and missing rules (issue 204)", () => {
       result("h2", null, "missing"),
     ];
     // h1 10 - 1 = 9, h2 missing 5: 14 / 20 = 70
-    expect(weightedPercent([cat("hw", 1)], [h1, item("h2", "hw")], results, rules)).toBe(70);
+    expect(weightedPercent([cat("hw", 1)], [h1, item("h2", "hw")], results, rules, [])).toBe(70);
+  });
+});
+
+describe("a student's own due date (issues 197, 201, 265)", () => {
+  const rules = { latePercentPerDay: 10, missingPercent: 50 };
+  const h1 = item("h1", "hw"); // due 2026-12-02T23:59:00 for the class
+  const st = PersonId.parse("st");
+  const handedIn = result("h1", 9, "graded", "2026-12-04T08:00:00"); // two days late for the class
+  const teacherDate = { lineItemId: "h1", studentId: st, dueAt: "2026-12-05T23:59:00" };
+
+  it("takes the late penalty from the student's own date", () => {
+    expect(countedScore(handedIn, h1, rules, [teacherDate])).toBe(9);
+    expect(weightedPercent([cat("hw", 1)], [h1], [handedIn], rules, [teacherDate])).toBe(90);
+  });
+
+  it("puts a quiz accommodation's date before the teacher's date for the student", () => {
+    const quiz = {
+      assignmentId: "h1",
+      accommodations: [{ studentId: st, dueAt: "2026-12-03T23:59:00" }],
+    };
+    const own = ownDueDates([teacherDate], [quiz]);
+    // One day late from the accommodation's date, not on time from the teacher's.
+    expect(countedScore(handedIn, h1, rules, own)).toBe(8);
+  });
+
+  it("leaves other students on the class's date", () => {
+    const other = { ...handedIn, studentId: PersonId.parse("other") };
+    expect(countedScore(other, h1, rules, [teacherDate])).toBe(7);
   });
 });
 

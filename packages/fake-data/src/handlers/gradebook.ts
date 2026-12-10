@@ -47,6 +47,7 @@ export function gradebookHandlers(h: Helpers) {
       return view.sections.map((section) => {
         const book = bookOf(section, periodIdOf(input.gradingPeriodId));
         const { categories, lineItems, rules } = book;
+        const dueDates = book.dueDates.filter((d) => d.studentId === input.studentId);
         // Work scheduled for a later day stays out of students' and parents' grades (issue 198).
         const results = book.results.filter(
           (r) =>
@@ -59,7 +60,7 @@ export function gradebookHandlers(h: Helpers) {
           : results.filter((r) => assignmentOf(lineItemFor(r.lineItemId)).posted);
         const percent =
           finalGradeOf(section.id, input.studentId, input.gradingPeriodId)?.percent ??
-          weightedPercent(categories, lineItems, posted, rules);
+          weightedPercent(categories, lineItems, posted, rules, dueDates);
         const recent = posted
           .filter((r) => r.gradedAt)
           .sort(
@@ -78,13 +79,14 @@ export function gradebookHandlers(h: Helpers) {
           letter: letterFor(percent, db.school.scoreScale),
           missingCount: results.filter((r) => r.status === "missing").length,
           rules,
+          dueDates,
           recent,
         };
       });
     }),
     section: os.gradebook.section.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId);
-      const { categories, lineItems, results, rules } = bookOf(
+      const { categories, lineItems, results, rules, dueDates } = bookOf(
         section,
         periodIdOf(input.gradingPeriodId),
       );
@@ -97,6 +99,7 @@ export function gradebookHandlers(h: Helpers) {
             lineItems,
             results.filter((r) => r.studentId === s.id),
             rules,
+            dueDates,
           ),
         ]),
       );
@@ -106,7 +109,17 @@ export function gradebookHandlers(h: Helpers) {
           return final ? [[s.id, final.percent]] : [];
         }),
       );
-      return { section, categories, rules, lineItems, students, results, averages, overrides };
+      return {
+        section,
+        categories,
+        rules,
+        lineItems,
+        students,
+        results,
+        dueDates,
+        averages,
+        overrides,
+      };
     }),
     setGradingRules: os.gradebook.setGradingRules.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId, "grade");
@@ -195,7 +208,7 @@ export function gradebookHandlers(h: Helpers) {
     trend: os.gradebook.trend.handler(({ context, input }) => {
       const view = studentWork(context, input.studentId);
       return view.sections.map((section) => {
-        const { categories, lineItems, results, rules } = bookOf(section, periodIdOf());
+        const { categories, lineItems, results, rules, dueDates } = bookOf(section, periodIdOf());
         const own = results.filter(
           (r) =>
             r.studentId === input.studentId &&
@@ -206,7 +219,7 @@ export function gradebookHandlers(h: Helpers) {
         // Missing work counts from its due date; graded work from when it was graded.
         const dateOf = (r: (typeof own)[number]) =>
           r.status === "missing"
-            ? dueAtFor(lineItemFor(r.lineItemId), r.studentId, db.dueDates).slice(0, 10)
+            ? dueAtFor(lineItemFor(r.lineItemId), r.studentId, dueDates).slice(0, 10)
             : r.gradedAt?.slice(0, 10);
         const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
         const points = dates.flatMap((date) => {
@@ -215,6 +228,7 @@ export function gradebookHandlers(h: Helpers) {
             lineItems,
             own.filter((r) => (dateOf(r) ?? "9999") <= date),
             rules,
+            dueDates,
           );
           return p === null ? [] : [{ date, percent: p }];
         });
@@ -229,7 +243,7 @@ export function gradebookHandlers(h: Helpers) {
     }),
     glance: os.gradebook.glance.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId);
-      const { categories, lineItems, results, rules } = bookOf(section, periodIdOf());
+      const { categories, lineItems, results, rules, dueDates } = bookOf(section, periodIdOf());
       const perStudent = section.studentIds
         .map(personById)
         .sort(byName)
@@ -237,7 +251,7 @@ export function gradebookHandlers(h: Helpers) {
           const own = results.filter((r) => r.studentId === student.id);
           return {
             student,
-            percent: weightedPercent(categories, lineItems, own, rules),
+            percent: weightedPercent(categories, lineItems, own, rules, dueDates),
             missing: own.filter((r) => r.status === "missing").length,
           };
         });

@@ -166,7 +166,7 @@ export const Quiz = z.object({
 });
 
 /** The attempts, time limit and own due date (null: the assignment's) one student gets. */
-export function quizFor(quiz: Quiz, studentId: string) {
+export function quizFor(quiz: Quiz, studentId: PersonId) {
   const a = quiz.accommodations.find((x) => x.studentId === studentId);
   return {
     attempts: quiz.attempts + (a?.extraAttempts ?? 0),

@@ -161,7 +161,8 @@ function ClassDetails({
               <ul className="flex flex-col divide-y rounded-xl border bg-card">
                 {current.recent.map(({ lineItem, result }) => {
                   // The score as it counts, after the class's late and missing rules (issue 204).
-                  const counted = countedScore(result, lineItem, current.rules) ?? result.score;
+                  const counted =
+                    countedScore(result, lineItem, current.rules, current.dueDates) ?? result.score;
                   return (
                     <li key={result.id} className="flex items-center gap-3 p-3">
                       <WorkKindIcon kind={lineItem.kind} />

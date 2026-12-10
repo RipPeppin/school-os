@@ -421,6 +421,13 @@ describePostgres("server on PostgreSQL", () => {
         attachments: [],
       });
       expect(handIn.result.status).toBe("submitted");
+      // The gradebook counts the late penalty from the same date (issue 265).
+      const book = await teacher.gradebook.section({ sectionId: section.id });
+      expect(book.dueDates).toContainEqual({
+        lineItemId: assignmentId,
+        studentId: student,
+        dueAt: own,
+      });
 
       expect(
         await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),

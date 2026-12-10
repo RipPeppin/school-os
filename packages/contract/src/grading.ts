@@ -1,3 +1,4 @@
+import { dueAtFor, type DueDate } from "./assignments.ts";
 import type { Category, GradingRules, LineItem, Result, School } from "./schemas.ts";
 
 // The school's grading rules, shared by the server and the fake school so both grade alike (issue 129).
@@ -23,21 +24,28 @@ const DAY_MS = 86_400_000;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Whole days (a part day counts as one) between the due time and when the student handed it in. */
-export function daysLate(result: Result, item: LineItem) {
-  if (!result.submittedAt || result.submittedAt <= item.dueAt) return 0;
+export function daysLate(result: Result, dueAt: string) {
+  if (!result.submittedAt || result.submittedAt <= dueAt) return 0;
   // Both are school-time strings without a zone, so parsing both the same way keeps the difference right.
-  return Math.ceil((Date.parse(result.submittedAt) - Date.parse(item.dueAt)) / DAY_MS);
+  return Math.ceil((Date.parse(result.submittedAt) - Date.parse(dueAt)) / DAY_MS);
 }
 
 /**
  * The score a result counts as under the class's rules (issue 204), or null when it doesn't count.
  * A teacher's score wins; missing work without one gets the missing score; late work loses the late
- * percent of the points possible for each day late, never below zero.
+ * percent of the points possible for each day late from the student's own due date (`ownDueDates`),
+ * never below zero.
  */
-export function countedScore(result: Result, item: LineItem, rules: GradingRules) {
+export function countedScore(
+  result: Result,
+  item: LineItem,
+  rules: GradingRules,
+  dueDates: readonly DueDate[],
+) {
   if (!counts(result)) return null;
   if (result.score === null) return round2((item.pointsPossible * rules.missingPercent) / 100);
-  const penalty = (item.pointsPossible * rules.latePercentPerDay * daysLate(result, item)) / 100;
+  const late = daysLate(result, dueAtFor(item, result.studentId, dueDates));
+  const penalty = (item.pointsPossible * rules.latePercentPerDay * late) / 100;
   return Math.max(0, round2(result.score - penalty));
 }
 
@@ -51,6 +59,7 @@ export function weightedPercent(
   lineItems: LineItem[],
   results: Result[],
   rules: GradingRules,
+  dueDates: readonly DueDate[],
 ): number | null {
   const itemById = new Map(lineItems.map((item) => [item.id, item]));
   let weighted = 0;
@@ -60,7 +69,7 @@ export function weightedPercent(
     for (const result of results) {
       const item = itemById.get(result.lineItemId);
       if (!item || item.categoryId !== category.id) continue;
-      const earned = countedScore(result, item, rules);
+      const earned = countedScore(result, item, rules, dueDates);
       if (earned !== null) scores.push({ earned, possible: item.pointsPossible });
     }
     if (scores.length === 0) continue;

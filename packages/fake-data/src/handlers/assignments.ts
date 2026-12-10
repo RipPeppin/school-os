@@ -33,6 +33,7 @@ export function assignmentsHandlers(h: Helpers) {
     lineItemFor,
     resultOf,
     resultFor,
+    dueDates,
   } = h;
   const submissionOf = (lineItemId: string, studentId: PersonId) =>
     submissions.find((x) => x.lineItemId === lineItemId && x.studentId === studentId) ?? null;
@@ -96,7 +97,7 @@ export function assignmentsHandlers(h: Helpers) {
                 (r) =>
                   r.lineItemId === lineItem.id &&
                   r.status === "submitted" &&
-                  dueAtFor(lineItem, r.studentId, db.dueDates).slice(0, 10) <= db.today,
+                  dueAtFor(lineItem, r.studentId, dueDates()).slice(0, 10) <= db.today,
               ).length,
             })),
         )
@@ -208,7 +209,7 @@ export function assignmentsHandlers(h: Helpers) {
       const result = resultFor(lineItem.id, viewing.id);
       if (result.status !== "graded" && result.status !== "excused")
         result.status =
-          submittedAt > dueAtFor(lineItem, viewing.id, db.dueDates) ? "late" : "submitted";
+          submittedAt > dueAtFor(lineItem, viewing.id, dueDates()) ? "late" : "submitted";
       result.submittedAt = submittedAt;
       return { submission, result: assignment.posted ? result : heldResult(result) };
     }),
@@ -220,7 +221,7 @@ export function assignmentsHandlers(h: Helpers) {
         .sort((a, b) => a.familyName.localeCompare(b.familyName))
         .map((student) => ({
           student,
-          dueAt: dueAtFor(lineItem, student.id, db.dueDates),
+          dueAt: dueAtFor(lineItem, student.id, dueDates()),
           submission: submissionOf(lineItem.id, student.id),
           result: resultOf(lineItem.id, student.id),
         }));
@@ -252,7 +253,7 @@ export function assignmentsHandlers(h: Helpers) {
           studentId: input.studentId,
           dueAt: input.dueAt,
         });
-      return { dueAt: dueAtFor(lineItem, input.studentId, db.dueDates) };
+      return { dueAt: dueAtFor(lineItem, input.studentId, dueDates()) };
     }),
     setPosted: os.assignments.setPosted.handler(({ context, input }) => {
       const lineItem = lineItemFor(input.assignmentId);

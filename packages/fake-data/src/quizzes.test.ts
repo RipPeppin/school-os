@@ -1,6 +1,7 @@
 // Quizzes (issues 194, 99): building, taking and marking, who sees answers and scores, and the
 // cheating deterrents.
 import { describe, expect, it } from "vitest";
+import { countedScore } from "@school-os/contract";
 import { DEMO, createFakeClient, generateDataset } from "./index.ts";
 
 const data = generateDataset();
@@ -209,6 +210,66 @@ describe("quizzes", () => {
     const other = await as(classmate).quizzes.take({ assignmentId: id });
     expect(other).toMatchObject({ attemptsAllowed: 1, timeLimit: 10, dueAt: null });
     expect(JSON.stringify(other)).not.toContain(layla);
+  });
+
+  it("moves an accommodation's due date onto the student's to-do, calendar and late penalty (issues 201, 265)", async () => {
+    const { as } = school();
+    const assignment = await as(DEMO.teacher).assignments.save({
+      sectionId: geometry.id,
+      categoryId: category.id,
+      title: "Extended quiz",
+      kind: "quiz",
+      description: "",
+      dueAt: `${data.today}T00:01`, // already past for the class
+      pointsPossible: 10,
+      submission: "quiz",
+      attachments: [],
+    });
+    const id = assignment.lineItem.id;
+    const dueAt = "2026-12-20T23:59";
+    await as(DEMO.teacher).quizzes.save({
+      assignmentId: id,
+      questions,
+      attempts: 1,
+      accommodations: [{ studentId: layla, extraMinutes: 0, extraAttempts: 0, dueAt }],
+    });
+
+    const todo = await as(layla).assignments.todo({ studentId: layla });
+    expect(todo.find((t) => t.lineItem.id === id)?.lineItem.dueAt).toBe(dueAt);
+
+    await as(DEMO.teacher).gradebook.setGradingRules({
+      sectionId: geometry.id,
+      latePercentPerDay: 50,
+      missingPercent: 0,
+      dropLowest: {},
+    });
+    await attempt(as, id, right);
+    const book = await as(DEMO.teacher).gradebook.section({ sectionId: geometry.id });
+    const handedIn = book.results.find((r) => r.lineItemId === id && r.studentId === layla)!;
+    const item = book.lineItems.find((li) => li.id === id)!;
+    // On time from the student's own date: full marks, no late penalty.
+    expect(countedScore(handedIn, item, book.rules, book.dueDates)).toBe(3);
+  });
+
+  it("moves an accommodation's due date on that student's calendar (issue 201)", async () => {
+    const { as } = school();
+    const seeded = data.quizzes[0]!;
+    const work = data.lineItems.find((li) => li.id === seeded.assignmentId)!;
+    const teacher = data.sections.find((x) => x.id === work.sectionId)!.teacherIds[0]!;
+    const [student] = await as(teacher).core.roster({ sectionId: work.sectionId });
+    await as(teacher).quizzes.save({
+      ...seeded,
+      accommodations: [
+        { studentId: student!.id, extraMinutes: 0, extraAttempts: 0, dueAt: "2026-12-28T23:59" },
+      ],
+    });
+    const range = { from: "2026-11-01", to: "2027-01-31" };
+    const dayOf = async (viewerId: string) =>
+      (await as(viewerId).calendar.events(range))
+        .find((e) => e.id === `due-${work.id}`)
+        ?.startsAt.slice(0, 10);
+    expect(await dayOf(student!.id)).toBe("2026-12-28");
+    expect(await dayOf(teacher)).toBe(work.dueAt.slice(0, 10));
   });
 
   it("keeps accommodations to students in the class, one entry each", async () => {

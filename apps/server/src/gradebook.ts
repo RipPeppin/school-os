@@ -275,20 +275,35 @@ async function bookOf(
       ),
   ]);
   items.sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
-  const results = items.length
-    ? await db
-        .select()
-        .from(t.result)
-        .where(
-          and(
-            inArray(
-              t.result.lineItemId,
-              items.map((i) => i.id),
+  const itemIds = items.map((i) => i.id);
+  const [results, dueDates] = items.length
+    ? await Promise.all([
+        db
+          .select()
+          .from(t.result)
+          .where(
+            and(
+              inArray(t.result.lineItemId, itemIds),
+              studentId ? eq(t.result.studentId, studentId) : undefined,
             ),
-            studentId ? eq(t.result.studentId, studentId) : undefined,
           ),
-        )
-    : [];
+        // Students' own due dates (issue 197), which the late penalty counts from (issue 265).
+        // shortcut: the server doesn't serve quizzes yet, so there are no accommodation dates to add.
+        db
+          .select({
+            lineItemId: t.dueDate.lineItemId,
+            studentId: t.dueDate.studentId,
+            dueAt: t.dueDate.dueAt,
+          })
+          .from(t.dueDate)
+          .where(
+            and(
+              inArray(t.dueDate.lineItemId, itemIds),
+              studentId ? eq(t.dueDate.studentId, studentId) : undefined,
+            ),
+          ),
+      ])
+    : [[], []];
   const order = new Map(items.map((li, i) => [li.id, i]));
   results.sort(
     (a, b) =>
@@ -306,6 +321,7 @@ async function bookOf(
     ),
     lineItems: items.map((row) => toLineItem(row)),
     results: results.map(toResult),
+    dueDates,
     posted,
   };
 }
@@ -339,6 +355,7 @@ const forSection = (book: Book, sectionId: string) => {
     rules: book.rules.get(sectionId) ?? noRules,
     lineItems,
     results: book.results.filter((r) => ids.has(r.lineItemId)),
+    dueDates: book.dueDates.filter((d) => ids.has(d.lineItemId)),
   };
 };
 
@@ -378,13 +395,13 @@ export const gradebook = {
       : [];
     const nameOf = new Map(teachers.map((p) => [p.id, `${p.givenName} ${p.familyName}`]));
     return sections.map((section) => {
-      const { categories, rules, lineItems, results } = forSection(book, section.id);
+      const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
       // Students and parents see held work only once the teacher posts it; missing work still shows.
       const shown = view.seesHeld ? results : results.filter((r) => book.posted.has(r.lineItemId));
       // A teacher's final grade replaces the calculated one, with no sign that it did.
       const percent =
         finals.get(`${section.id}:${input.studentId}`) ??
-        weightedPercent(categories, lineItems, shown, rules);
+        weightedPercent(categories, lineItems, shown, rules, dueDates);
       const recent = shown
         .filter((r) => r.gradedAt)
         .sort(
@@ -404,6 +421,7 @@ export const gradebook = {
         letter: letterFor(percent, scale),
         missingCount: results.filter((r) => r.status === "missing").length,
         rules,
+        dueDates,
         recent,
       };
     });
@@ -418,7 +436,7 @@ export const gradebook = {
       studentsOf(db, section.studentIds),
       finalGradesOf(db, [section.id], periodId),
     ]);
-    const { categories, rules, lineItems, results } = forSection(book, section.id);
+    const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
     const averages = Object.fromEntries(
       students.map((s) => [
         s.id,
@@ -427,6 +445,7 @@ export const gradebook = {
           lineItems,
           results.filter((r) => r.studentId === s.id),
           rules,
+          dueDates,
         ),
       ]),
     );
@@ -436,7 +455,17 @@ export const gradebook = {
         return percent === undefined ? [] : [[s.id, percent]];
       }),
     );
-    return { section, categories, rules, lineItems, students, results, averages, overrides };
+    return {
+      section,
+      categories,
+      rules,
+      lineItems,
+      students,
+      results,
+      dueDates,
+      averages,
+      overrides,
+    };
   }),
 
   setGradingRules: os.gradebook.setGradingRules.handler(async ({ context, input }) => {
@@ -547,16 +576,8 @@ export const gradebook = {
       bookOf(db, sectionIds, periodId, input.studentId, view.seesHeld ? undefined : context.today),
       finalGradesOf(db, sectionIds, periodId, input.studentId),
     ]);
-    const dueDates = await db
-      .select({
-        lineItemId: t.dueDate.lineItemId,
-        studentId: t.dueDate.studentId,
-        dueAt: t.dueDate.dueAt,
-      })
-      .from(t.dueDate)
-      .where(eq(t.dueDate.studentId, input.studentId));
     return sectionIds.map((sectionId) => {
-      const { categories, rules, lineItems, results } = forSection(book, sectionId);
+      const { categories, rules, lineItems, results, dueDates } = forSection(book, sectionId);
       const own = results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
       // Missing work counts from its due date; graded work from when it was graded.
       const dateOf = (r: Result) => {
@@ -572,6 +593,7 @@ export const gradebook = {
           lineItems,
           own.filter((r) => (dateOf(r) ?? "9999") <= date),
           rules,
+          dueDates,
         );
         return p === null ? [] : [{ date, percent: p }];
       });
@@ -589,7 +611,7 @@ export const gradebook = {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
     const { scale, periodId } = await scaleAndPeriod(db);
-    const { categories, rules, lineItems, results } = forSection(
+    const { categories, rules, lineItems, results, dueDates } = forSection(
       await bookOf(db, [section.id], periodId),
       section.id,
     );
@@ -597,7 +619,7 @@ export const gradebook = {
       const own = results.filter((r) => r.studentId === student.id);
       return {
         student,
-        percent: weightedPercent(categories, lineItems, own, rules),
+        percent: weightedPercent(categories, lineItems, own, rules, dueDates),
         missing: own.filter((r) => r.status === "missing").length,
       };
     });

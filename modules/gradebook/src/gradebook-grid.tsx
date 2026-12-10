@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   type Category,
   countedScore,
+  type DueDate,
   type GradingRules,
   type LineItem,
   type Person,
@@ -26,6 +27,7 @@ type Book = {
   section: { id: string };
   categories: Category[];
   rules: GradingRules;
+  dueDates: DueDate[];
 };
 
 /**
@@ -105,6 +107,7 @@ export function GradebookGrid({
                     average={average}
                     items={items}
                     rules={book.rules}
+                    dueDates={book.dueDates}
                     resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
                   />
                 </th>
@@ -131,6 +134,7 @@ export function GradebookGrid({
                       student={student}
                       result={byKey.get(`${item.id}:${student.id}`)}
                       rules={book.rules}
+                      dueDates={book.dueDates}
                       cell={`${row}:${col}`}
                       onMove={(step) => move(row, col, step)}
                     />
@@ -214,6 +218,7 @@ function GradeCell({
   student,
   result,
   rules,
+  dueDates,
   cell,
   onMove,
 }: {
@@ -221,6 +226,7 @@ function GradeCell({
   student: Person;
   result: Result | undefined;
   rules: GradingRules;
+  dueDates: DueDate[];
   cell: string;
   onMove: (step: 1 | -1) => void;
 }) {
@@ -259,7 +265,7 @@ function GradeCell({
   const status = result?.status;
   const waiting = status === "submitted" && value === "";
   // A late penalty or the class's missing score changes what the saved score counts as (issue 204).
-  const counted = result ? countedScore(result, item, rules) : null;
+  const counted = result ? countedScore(result, item, rules, dueDates) : null;
   const countsAs = counted !== null && counted !== (result?.score ?? 0) ? counted : null;
   const describedBy = [
     (status === "missing" || waiting) && `${cell}-status`,
@@ -343,12 +349,14 @@ function StudentPreview({
   average,
   items,
   rules,
+  dueDates,
   resultOf,
 }: {
   student: Person;
   average: number | null;
   items: LineItem[];
   rules: GradingRules;
+  dueDates: DueDate[];
   resultOf: (itemId: string) => Result | undefined;
 }) {
   const { t } = useTranslation();
@@ -410,7 +418,7 @@ function StudentPreview({
                   <li key={item.id} className="flex items-center justify-between gap-2">
                     <span className="truncate">{item.title}</span>
                     <span className="shrink-0 tabular-nums">
-                      {result && (countedScore(result, item, rules) ?? result.score)}/
+                      {result && (countedScore(result, item, rules, dueDates) ?? result.score)}/
                       {item.pointsPossible}
                     </span>
                   </li>

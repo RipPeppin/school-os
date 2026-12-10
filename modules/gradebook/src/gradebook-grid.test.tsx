@@ -52,6 +52,7 @@ const book = (score: number | null, submittedAt: string | null = null) => ({
   section: { id: "sec" },
   categories: [],
   rules: { latePercentPerDay: 10, missingPercent: 0 },
+  dueDates: [],
 });
 
 // No translations: t() returns the key, which is all these tests need.
