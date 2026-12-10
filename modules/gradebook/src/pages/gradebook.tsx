@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DownloadIcon } from "lucide-react";
-import { errorKind, letterFor, periodOn } from "@school-os/contract";
-import { Button } from "@school-os/ui/components/button";
+import { Link } from "@tanstack/react-router";
+import { DownloadIcon, FileUpIcon } from "lucide-react";
+import { errorKind, hasRole, letterFor, periodOn } from "@school-os/contract";
+import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
@@ -70,6 +71,17 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
               rules={book.data.rules}
               categories={book.data.categories}
             />
+          )}
+          {/* The class's teacher or the principal imports grades from Google Classroom (#22). */}
+          {(hasRole(me.person, "teacher") || me.person.permissions.includes("principal")) && (
+            <Link
+              to="/import"
+              search={{ section: sectionId }}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <FileUpIcon aria-hidden />
+              {t("classes.gradebook.importClassroom")}
+            </Link>
           )}
           <Button variant="outline" size="sm" onClick={download} disabled={!book.data}>
             <DownloadIcon aria-hidden />

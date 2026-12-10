@@ -16,6 +16,7 @@ import { DownloadIcon } from "lucide-react";
 import { useFormat } from "../format.ts";
 import { ColumnMapping, guessMapping, type Mapping } from "./column-mapping.tsx";
 import { download, FileChooser, headersOf, PlanTable, skippedCsv } from "./import-files.tsx";
+import { ClassroomImport } from "./import-classroom.tsx";
 import { RecordsImport } from "./import-records.tsx";
 import { fingerprint, restoreDecisions, savedReview } from "./review-memory.ts";
 import { useImportCommit, useImportPreview, useMe } from "../hooks.ts";
@@ -40,7 +41,7 @@ const SAMPLE = [
 
 type Decision = "join" | "separate" | "skip" | "add";
 type Change = ImportPreview["changes"][number];
-type Kind = "students" | "staff" | "sections" | "enrolment" | "grades";
+type Kind = "students" | "staff" | "sections" | "enrolment" | "grades" | "classroom";
 
 const choices: Record<ImportPreview["uncertain"][number]["kind"], Decision[]> = {
   sameSurnameNoContact: ["join", "separate"],
@@ -59,12 +60,24 @@ const showContact = (v: string) =>
  * Bringing a school's records in from spreadsheets (#22): students and families, staff, classes,
  * class lists and grades. Office imports all but grades; only the principal imports grades.
  */
-export function ImportPage() {
+export function ImportPage({ section }: { section?: string | undefined } = {}) {
   const { t } = useTranslation();
   const me = useMe();
-  const [kind, setKind] = useState<Kind>("students");
+  // A class's gradebook links here with its section, to import that class from Google Classroom.
   const has = (p: string) =>
     hasRole(me.person, "admin") && me.person.permissions.some((x) => x === p);
+  const [kind, setKind] = useState<Kind>(section && has("principal") ? "classroom" : "students");
+  // A teacher imports only their own Google Classroom class (owner, 2026-12-10).
+  if (!has("principal") && !has("office") && hasRole(me.person, "teacher"))
+    return (
+      <Page width="narrow">
+        <PageHeader
+          title={t("import.classroom.title")}
+          description={t("import.classroom.description")}
+        />
+        <ClassroomImport initialSection={section} />
+      </Page>
+    );
   if (!has("principal") && !has("office"))
     return (
       <Page width="narrow">
@@ -77,7 +90,7 @@ export function ImportPage() {
     "staff",
     "sections",
     "enrolment",
-    ...(has("principal") ? ["grades" as const] : []),
+    ...(has("principal") ? ["grades" as const, "classroom" as const] : []),
   ];
   return (
     <Page width="narrow">
@@ -98,7 +111,13 @@ export function ImportPage() {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {kind === "students" ? <StudentsImport /> : <RecordsImport key={kind} kind={kind} />}
+      {kind === "students" ? (
+        <StudentsImport />
+      ) : kind === "classroom" ? (
+        <ClassroomImport initialSection={section} />
+      ) : (
+        <RecordsImport key={kind} kind={kind} />
+      )}
     </Page>
   );
 }

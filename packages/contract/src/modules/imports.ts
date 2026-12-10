@@ -116,6 +116,7 @@ export const ClassroomPreview = RecordsPreview.extend({
     z.object({ userId: z.string(), name: z.string(), email: z.string().optional() }),
   ),
   unmatchedCategories: z.array(z.object({ id: z.string(), name: z.string() })),
+  sectionCategories: z.array(z.object({ id: z.string(), name: z.string() })),
   undecided: z.number(),
 });
 export type ClassroomPreview = z.infer<typeof ClassroomPreview>;

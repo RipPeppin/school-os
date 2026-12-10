@@ -127,6 +127,9 @@ describe("Classroom import plan", () => {
       "category:k2": "c-q",
     });
     expect(plan.undecided).toBe(0);
+    // Decided rows stay listed, so the teacher can change their mind.
+    expect(plan.unmatchedStudents.map((s) => s.userId)).toEqual(["u2"]);
+    expect(plan.unmatchedCategories.map((c) => c.id)).toEqual(["k2"]);
     const id = PersonId.parse("p-gc-u2");
     expect(plan.ops).toContainEqual({
       op: "createStudent",
@@ -174,7 +177,7 @@ describe("Classroom import plan", () => {
       name: "Sami Haddad",
       reason: "notInSchool",
     });
-    expect(skip.rowsSkipped).toContainEqual({ line: 0, code: "noCategory", detail: "Poster" });
+    expect(skip.rowsSkipped).toContainEqual({ line: 0, code: "categorySkipped", detail: "Poster" });
 
     const after: RecordsState = {
       ...state,

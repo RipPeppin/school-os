@@ -111,7 +111,7 @@ export function PlanTable({ changes, records }: { changes: Change[]; records: re
             <ul className="flex flex-col gap-1">
               {flagged.map((c) => (
                 <li key={`${c.record}-${c.line}-${c.name}`}>
-                  {t("import.lineWho", { line: c.line, name: c.name })} ·{" "}
+                  {c.line ? t("import.lineWho", { line: c.line, name: c.name }) : c.name} ·{" "}
                   {t(`import.flag.${c.flag}`)}
                 </li>
               ))}
@@ -156,7 +156,7 @@ export function PlanTable({ changes, records }: { changes: Change[]; records: re
               <ul className="mt-2 flex flex-col gap-1 text-sm">
                 {list.map((c) => (
                   <li key={`${c.record}-${c.line}-${c.name}`}>
-                    {t("import.lineWho", { line: c.line, name: c.name })} ·{" "}
+                    {c.line ? t("import.lineWho", { line: c.line, name: c.name }) : c.name} ·{" "}
                     {t(`import.recordOne.${c.record}`)}
                     {c.reason && ` · ${t(`import.reason.${c.reason}`)}`}
                     {c.flag && ` · ${t(`import.flag.${c.flag}`)}`}

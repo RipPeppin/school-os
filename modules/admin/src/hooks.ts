@@ -97,6 +97,37 @@ export function useRecordsPreview() {
   return useMutation(api.imports.previewRecords.mutationOptions());
 }
 
+/** The person's own Google Classroom classes, or why Classroom can't be read (#22). */
+export function useClassroomCourses(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.imports.classroomCourses.queryOptions(), enabled, retry: false });
+}
+
+/** Where to send the browser to give school-os read-only Classroom access. */
+export function useClassroomConnect() {
+  const api = useApi();
+  return useMutation(
+    api.imports.classroomConnect.mutationOptions({ onSuccess: ({ url }) => location.assign(url) }),
+  );
+}
+
+/** What importing a Classroom class into a section will do. Changes nothing. */
+export function useClassroomPreview() {
+  const api = useApi();
+  return useMutation(api.imports.previewClassroom.mutationOptions());
+}
+
+/** Imports a Classroom class into a section, then refreshes every screen. */
+export function useClassroomCommit() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.imports.commitClassroom.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries(),
+    }),
+  );
+}
+
 /** Imports a staff, sections, enrolment or grades file, then refreshes every screen. */
 export function useRecordsCommit() {
   const api = useApi();

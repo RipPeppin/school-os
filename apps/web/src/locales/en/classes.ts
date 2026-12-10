@@ -82,6 +82,7 @@ export const classes = {
     countsAs: "Counts as {{score}}",
     importedFrom: { csv: "Import: CSV", classroom: "Import: Classroom" },
     importedScore: "imported as {{score}}",
+    importClassroom: "Import from Classroom",
     rules: {
       open: "Grading rules",
       title: "Grading rules",

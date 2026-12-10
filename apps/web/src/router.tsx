@@ -144,7 +144,12 @@ const projectsRoute = createRoute({
 const importRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/import",
-  component: ImportPage,
+  // ?section= is the class a gradebook sent here to import from Google Classroom.
+  validateSearch: z.object({ section: id }),
+  component: function Import() {
+    const { section } = importRoute.useSearch();
+    return <ImportPage section={section} />;
+  },
 });
 
 const exportsRoute = createRoute({
