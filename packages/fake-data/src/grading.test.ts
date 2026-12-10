@@ -1,4 +1,10 @@
-import type { Category, LineItem, Result } from "@school-os/contract";
+import {
+  PersonId,
+  SectionId,
+  type Category,
+  type LineItem,
+  type Result,
+} from "@school-os/contract";
 import { describe, expect, it } from "vitest";
 
 import { letterFor, weightedPercent } from "./grading.ts";
@@ -9,12 +15,12 @@ const scale = [
   { label: "F", min: 0 },
 ];
 const cat = (id: string, weight: number) =>
-  ({ id, schoolId: "s", sectionId: "x", name: id, weight }) satisfies Category;
+  ({ id, schoolId: "s", sectionId: SectionId.parse("x"), name: id, weight }) satisfies Category;
 const item = (id: string, categoryId: string, pointsPossible = 10) =>
   ({
     id,
     schoolId: "s",
-    sectionId: "x",
+    sectionId: SectionId.parse("x"),
     categoryId,
     gradingPeriodId: "q2",
     title: id,
@@ -29,7 +35,7 @@ const result = (lineItemId: string, score: number | null, status: Result["status
     id: `r-${lineItemId}`,
     schoolId: "s",
     lineItemId,
-    studentId: "st",
+    studentId: PersonId.parse("st"),
     status,
     score,
     submittedAt: null,

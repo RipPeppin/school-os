@@ -8,7 +8,7 @@ import {
 } from "@school-os/module-admin";
 import { CalendarPage } from "@school-os/module-calendar";
 import { HomePage } from "@school-os/module-home";
-import { AlertTemplate } from "@school-os/contract";
+import { AlertTemplate, SectionId } from "@school-os/contract";
 
 import { InboxPage } from "@school-os/module-messages";
 import { ProjectsPage } from "@school-os/module-projects";
@@ -143,6 +143,10 @@ const alertsRoute = createRoute({
 const classRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes/$sectionId",
+  params: {
+    parse: (raw) => ({ sectionId: SectionId.parse(raw["sectionId"]) }),
+    stringify: ({ sectionId }) => ({ sectionId }),
+  },
   component: function Class() {
     const { sectionId } = classRoute.useParams();
     return (
@@ -156,7 +160,7 @@ const classRoute = createRoute({
 /** A tab inside a class: its module page, given the class. */
 function classTab<const P extends string>(
   path: P,
-  Page: (props: { sectionId: string }) => ReactNode,
+  Page: (props: { sectionId: SectionId }) => ReactNode,
 ) {
   return createRoute({
     getParentRoute: () => classRoute,

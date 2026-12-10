@@ -47,7 +47,7 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - Model variants as a discriminated union on a `kind` field, not an object of optional fields.
 - Use `satisfies` to check a value's shape; use `as` only after validation, and `as const` freely.
 - When a missing index forces `!`, change the shape instead: a named default, a non-empty tuple, or an early return.
-- Brand an ID type (`string & { readonly __brand: "StudentId" }`) when mixing two kinds of ID would be a real bug.
+- Person and section IDs are branded (`PersonId`, `SectionId` in the contract, made with Zod `.brand()`). Get one from parsed API data or `PersonId.parse(...)`, never `as`. Brand another ID kind the same way when mixing it up would be a real bug.
 
 ## Agent skills
 

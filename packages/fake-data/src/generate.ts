@@ -20,6 +20,7 @@ import type {
   WebhookDelivery,
   WebhookEndpoint,
 } from "@school-os/contract";
+import { PersonId, SectionId } from "@school-os/contract";
 
 import { boys, familyNames, fathers, girls, mothers } from "./names.ts";
 import { createRandom, type Random } from "./random.ts";
@@ -30,16 +31,16 @@ export const TODAY = "2026-12-09";
 
 /** Fixed IDs the "view as" switch and the tests rely on. */
 export const DEMO = {
-  parent: "guardian-demo-1",
-  studentK5: "student-demo-k5",
-  student612: "student-demo-7",
-  studentHigh: "student-demo-10",
-  teacher: "staff-math",
-  homeroomTeacher: "staff-homeroom-2",
-  principal: "staff-principal",
-  office: "staff-office",
-  billing: "staff-billing",
-} as const;
+  parent: PersonId.parse("guardian-demo-1"),
+  studentK5: PersonId.parse("student-demo-k5"),
+  student612: PersonId.parse("student-demo-7"),
+  studentHigh: PersonId.parse("student-demo-10"),
+  teacher: PersonId.parse("staff-math"),
+  homeroomTeacher: PersonId.parse("staff-homeroom-2"),
+  principal: PersonId.parse("staff-principal"),
+  office: PersonId.parse("staff-office"),
+  billing: PersonId.parse("staff-billing"),
+};
 
 const Q2 = {
   id: "q2",
@@ -364,7 +365,7 @@ export function generateDataset(seed = 20261209): Dataset {
   for (const [id, givenName, familyName, title, permissions = []] of staffSpecs) {
     const isAdmin = permissions.length > 0;
     people.push({
-      id,
+      id: PersonId.parse(id),
       schoolId: SCHOOL_ID,
       givenName,
       familyName,
@@ -405,10 +406,10 @@ export function generateDataset(seed = 20261209): Dataset {
     const [familyName, familyArabic] =
       fi === 0 ? (["Haddad-Al-Rashidi", "حداد الراشدي"] as const) : takeSurname();
     const familyId = plan.id ?? `family-${fi}`;
-    const guardianIds: string[] = [];
+    const guardianIds: PersonId[] = [];
     const twoParents = fi === 0 || rnd.chance(0.75);
     const mother = rnd.pick(mothers);
-    guardianIds.push(plan.guardianId ?? `guardian-${++guardianCount}`);
+    guardianIds.push(PersonId.parse(plan.guardianId ?? `guardian-${++guardianCount}`));
     people.push({
       id: guardianIds[0]!,
       schoolId: SCHOOL_ID,
@@ -421,7 +422,7 @@ export function generateDataset(seed = 20261209): Dataset {
     });
     if (twoParents) {
       const father = fi === 0 ? "Samir" : rnd.pick(fathers);
-      const id = `guardian-${++guardianCount}`;
+      const id = PersonId.parse(`guardian-${++guardianCount}`);
       guardianIds.push(id);
       people.push({
         id,
@@ -446,7 +447,7 @@ export function generateDataset(seed = 20261209): Dataset {
               ] as const
             )[i]!
           : rnd.pick(girl ? girls : boys);
-      const id = fi === 0 ? demoStudentIds[i]! : `student-${++studentCount}`;
+      const id = fi === 0 ? demoStudentIds[i]! : PersonId.parse(`student-${++studentCount}`);
       people.push({
         id,
         schoolId: SCHOOL_ID,
@@ -476,7 +477,7 @@ export function generateDataset(seed = 20261209): Dataset {
   // A child whose parents live apart: a second family record with the other parent.
   const shared = families[5]!;
   const otherParent: Person = {
-    id: `guardian-${++guardianCount}`,
+    id: PersonId.parse(`guardian-${++guardianCount}`),
     schoolId: SCHOOL_ID,
     givenName: "Waleed",
     familyName: "Nasser",
@@ -496,7 +497,7 @@ export function generateDataset(seed = 20261209): Dataset {
 
   // A student who joined last week: no grades yet.
   const newStudent: Person = {
-    id: "student-new",
+    id: PersonId.parse("student-new"),
     schoolId: SCHOOL_ID,
     givenName: "Inaya",
     familyName: "Wahid",
@@ -527,12 +528,12 @@ export function generateDataset(seed = 20261209): Dataset {
     const startsAt = 8 * 60 + (period % 7) * 55;
     const k5Special = spec.grades[0]! <= 5 && ["islamic", "arabic", "quran"].includes(spec.subject);
     return {
-      id: `section-${i}`,
+      id: SectionId.parse(`section-${i}`),
       schoolId: SCHOOL_ID,
       courseName: spec.course,
       subject: spec.subject,
       gradeLevel: spec.grades[0]!,
-      teacherIds: [spec.teacher],
+      teacherIds: [PersonId.parse(spec.teacher)],
       studentIds: students.filter((s) => spec.grades.includes(s.gradeLevel!)).map((s) => s.id),
       room: spec.grades[0]! <= 5 ? `Room ${101 + spec.grades[0]!}` : `Room ${201 + (i % 12)}`,
       startsAt,
@@ -716,7 +717,7 @@ export type Dataset = {
 function resultFor(
   rnd: Random,
   item: LineItem,
-  studentId: string,
+  studentId: PersonId,
   dueOn: string,
   skill: number,
   missRate: number,
@@ -779,7 +780,7 @@ function resultFor(
 }
 
 /** Each line is [author, text, sent at]. */
-type Lines = [string, string, string][];
+type Lines = [PersonId, string, string][];
 
 function buildThreads(sections: Section[], families: Family[]): Thread[] {
   const course = (name: string) => sections.find((s) => s.courseName === name)!;
@@ -788,9 +789,9 @@ function buildThreads(sections: Section[], families: Family[]): Thread[] {
   const thread = (
     id: string,
     subject: string,
-    participants: string[],
-    studentId: string | undefined,
-    sectionId: string | undefined,
+    participants: PersonId[],
+    studentId: PersonId | undefined,
+    sectionId: SectionId | undefined,
     messages: Lines,
     readAt: Record<string, string>,
     extra: Pick<Thread, "starredBy" | "archivedBy"> = { starredBy: [], archivedBy: [] },
@@ -920,12 +921,12 @@ function buildThreads(sections: Section[], families: Family[]): Thread[] {
     thread(
       "thread-teacher-1",
       "Algebra II test retake",
-      ["guardian-7", DEMO.teacher],
+      [PersonId.parse("guardian-7"), DEMO.teacher],
       undefined,
       course("Algebra II").id,
       [
         [
-          "guardian-7",
+          PersonId.parse("guardian-7"),
           "Can my son retake the unit test? He was sick that week.",
           "2026-12-09T07:20:00",
         ],
@@ -935,11 +936,11 @@ function buildThreads(sections: Section[], families: Family[]): Thread[] {
     thread(
       "thread-teacher-2",
       `${geometry.courseName}: calculator`,
-      ["guardian-12", DEMO.teacher],
+      [PersonId.parse("guardian-12"), DEMO.teacher],
       undefined,
       geometry.id,
       [
-        ["guardian-12", "Which calculator should we buy?", "2026-12-01T18:00:00"],
+        [PersonId.parse("guardian-12"), "Which calculator should we buy?", "2026-12-01T18:00:00"],
         [
           DEMO.teacher,
           "Any scientific calculator works. No graphing calculator needed this year.",
@@ -956,12 +957,12 @@ function buildThreads(sections: Section[], families: Family[]): Thread[] {
     thread(
       "thread-principal-arabic",
       "موعد اجتماع أولياء الأمور",
-      ["guardian-3", DEMO.principal],
+      [PersonId.parse("guardian-3"), DEMO.principal],
       undefined,
       undefined,
       [
         [
-          "guardian-3",
+          PersonId.parse("guardian-3"),
           "السلام عليكم، هل يمكن تغيير موعد اجتماع أولياء الأمور إلى يوم الخميس؟",
           "2026-12-08T18:30:00",
         ],
@@ -1043,7 +1044,7 @@ function buildAnnouncements(sections: Section[]): Announcement[] {
   const algebra = sections.find((s) => s.courseName === "Algebra I")!;
   const a = (
     id: string,
-    authorId: string,
+    authorId: PersonId,
     audience: Announcement["audience"],
     title: string,
     body: string,
@@ -1070,7 +1071,7 @@ function buildAnnouncements(sections: Section[]): Announcement[] {
     ),
     a(
       "ann-trip",
-      "staff-social",
+      PersonId.parse("staff-social"),
       { scope: "grade", gradeLevel: 7 },
       "7th grade museum trip: permission slips due Monday",
       "The trip is on Tuesday, December 15. Please sign the slip in the backpack and send it back by Monday.",
@@ -1207,7 +1208,7 @@ function projects(): Project[] {
     id: string,
     title: string,
     stage: Project["stage"],
-    ownerId: string,
+    ownerId: PersonId,
     changedDaysAgo: number,
     extra: Partial<Project> = {},
   ): Project => ({
