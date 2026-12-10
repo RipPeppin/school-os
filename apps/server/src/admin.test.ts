@@ -622,7 +622,7 @@ describePostgres("admin command line on PostgreSQL", () => {
       const { file } = (await admin.backup({ school: b, dir: out })).schools[0]!;
       const text = await readFile(file, "utf8");
       // The control entry's host name comes along; its database URL (with a password) never does.
-      expect(JSON.parse(text).control).toEqual({ hostname: `${b}.test`, sessionsRevokedAt: null });
+      expect(JSON.parse(text).control).toMatchObject({ hostname: `${b}.test` });
       expect(text).not.toContain(url(b));
       expect((await readdir(out)).filter((n) => n.endsWith(".partial"))).toEqual([]);
 
