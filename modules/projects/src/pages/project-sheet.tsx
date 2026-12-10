@@ -217,6 +217,7 @@ function Details({
             className="flex flex-col gap-3 rounded-xl border p-3"
             onSubmit={(e) => {
               e.preventDefault();
+              if (move.isPending) return;
               move.mutate(
                 {
                   id: p.id,
@@ -306,6 +307,7 @@ function Details({
             className="flex flex-col gap-2"
             onSubmit={(e) => {
               e.preventDefault();
+              if (comment.isPending) return;
               comment.mutate({ id: p.id, body: note }, { onSuccess: () => setNote("") });
             }}
           >
@@ -401,6 +403,7 @@ function EditForm({
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
+        if (update.isPending) return;
         update.mutate({ id: p.id, ...form, dueOn: form.dueOn || null }, { onSuccess: onDone });
       }}
     >
@@ -510,6 +513,7 @@ export function NewProjectSheet({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => {
             e.preventDefault();
+            if (create.isPending) return;
             // shortcut: the creator owns the project; another owner is chosen with Edit details.
             create.mutate(
               { ...form, ownerId, labels },

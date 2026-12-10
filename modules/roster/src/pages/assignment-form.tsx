@@ -76,6 +76,7 @@ export function AssignmentForm({
     attachments: editing?.attachments ?? [],
   }));
   const [tried, setTried] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const draft = { ...fields, title, description };
   const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
     setFields((d) => ({ ...d, [key]: value }));
@@ -84,6 +85,7 @@ export function AssignmentForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (save.isPending || uploading) return;
     setTried(true);
     if (invalid) return;
     save.mutate(draft, {
@@ -174,6 +176,7 @@ export function AssignmentForm({
                 onChange={(v) => set("attachments", v)}
                 upload={files.upload}
                 hrefFor={files.url}
+                onUploadingChange={setUploading}
                 labels={{
                   addFile: t("work.addFile"),
                   uploading: t("work.uploading"),
@@ -198,7 +201,7 @@ export function AssignmentForm({
           </FieldGroup>
           {save.isError && <ErrorText>{t("work.notSaved")}</ErrorText>}
           <DialogFooter>
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || uploading}>
               {t("work.save")}
             </Button>
           </DialogFooter>

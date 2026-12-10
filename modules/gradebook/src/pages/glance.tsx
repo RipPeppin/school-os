@@ -1,8 +1,10 @@
+import { errorKind } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { percent, personName } from "@school-os/ui/lib/format";
 
 import { DistributionChart } from "../charts.tsx";
@@ -16,7 +18,13 @@ export function GlancePage({ sectionId }: { sectionId: string }) {
   const { t } = useTranslation();
   const glance = useClassGlance(sectionId);
   const data = glance.data;
-  if (!data) return <ListSkeleton rows={6} />;
+  if (!data)
+    return glance.isError ? (
+      <QueryError kind={errorKind(glance.error)} onRetry={glance.refetch} />
+    ) : (
+      <ListSkeleton rows={6} />
+    );
+
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
       <PageSection

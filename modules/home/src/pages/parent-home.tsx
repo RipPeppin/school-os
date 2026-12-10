@@ -1,4 +1,4 @@
-import { periodOn, type Person } from "@school-os/contract";
+import { errorKind, periodOn, type Person } from "@school-os/contract";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
@@ -10,6 +10,7 @@ import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { Attention, type AttentionItem } from "../widgets/attention.tsx";
 import { ChildSwitcher } from "../widgets/child-switcher.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { GradeList } from "../widgets/grade-list.tsx";
 import { addDays, firstName, greetingKey, longDate } from "@school-os/ui/lib/format";
 import {
@@ -126,17 +127,31 @@ function ChildOverview({ child }: { child: Person }) {
     });
   }
 
-  const loadingAttention = grades.isPending || attendance.isPending || threads.isPending;
+  // "Nothing needs you" only when every source answered: a failed one shows its error instead.
+  const attentionSources = [grades, attendance, threads, announcements];
+  const failed = attentionSources.find((q) => q.isLoadingError);
+  const loadingAttention = attentionSources.some((q) => q.isPending);
   return (
     <>
       <PageSection title={t("home.needsYou")}>
-        {loadingAttention ? <ListSkeleton rows={1} /> : <Attention items={attention} />}
+        {failed ? (
+          <QueryError
+            kind={errorKind(failed.error)}
+            onRetry={() => attentionSources.filter((q) => q.isLoadingError).map((q) => q.refetch())}
+          />
+        ) : loadingAttention ? (
+          <ListSkeleton rows={1} />
+        ) : (
+          <Attention items={attention} />
+        )}
       </PageSection>
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex flex-col gap-8">
           <PageSection title={t("home.dueSoon", { name })}>
             {todo.data ? (
               <TodoList items={todo.data} today={me.today} limit={6} studentId={child.id} />
+            ) : todo.isError ? (
+              <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
             ) : (
               <ListSkeleton />
             )}
@@ -147,6 +162,8 @@ function ChildOverview({ child }: { child: Person }) {
           >
             {grades.data ? (
               <GradeList grades={grades.data} studentId={child.id} />
+            ) : grades.isError ? (
+              <QueryError kind={errorKind(grades.error)} onRetry={grades.refetch} />
             ) : (
               <ListSkeleton rows={5} />
             )}
@@ -156,16 +173,26 @@ function ChildOverview({ child }: { child: Person }) {
           <PageSection title={t("home.announcements")}>
             {announcements.data ? (
               <AnnouncementList items={announcements.data} today={me.today} />
+            ) : announcements.isError ? (
+              <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
             ) : (
               <ListSkeleton />
             )}
           </PageSection>
           <PageSection title={t("home.comingUp")}>
-            {events.data ? <UpcomingEvents events={events.data} /> : <ListSkeleton />}
+            {events.data ? (
+              <UpcomingEvents events={events.data} />
+            ) : events.isError ? (
+              <QueryError kind={errorKind(events.error)} onRetry={events.refetch} />
+            ) : (
+              <ListSkeleton />
+            )}
           </PageSection>
           <PageSection title={t("home.attendance")} description={t("home.thisQuarter")}>
             {attendance.data ? (
               <AttendanceSummary summary={attendance.data.summary} />
+            ) : attendance.isError ? (
+              <QueryError kind={errorKind(attendance.error)} onRetry={attendance.refetch} />
             ) : (
               <ListSkeleton rows={1} />
             )}

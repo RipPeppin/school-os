@@ -188,6 +188,7 @@ function UnitEditor({
   const [adding, setAdding] = useState<"attachment" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tried, setTried] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const titleMissing = title.trim() === "";
   const pageMissingTitle = rows.some((r) => r.item.kind === "page" && r.item.title.trim() === "");
 
@@ -217,6 +218,7 @@ function UnitEditor({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (save.isPending || uploading) return;
     setTried(true);
     if (titleMissing || pageMissingTitle) return;
     save.mutate(
@@ -315,6 +317,7 @@ function UnitEditor({
               {adding === "attachment" && (
                 <AttachmentsField
                   value={[]}
+                  onUploadingChange={setUploading}
                   onChange={(added) => {
                     add(
                       ...added.map((attachment) => ({ kind: "attachment" as const, attachment })),
@@ -416,7 +419,7 @@ function UnitEditor({
                 <Button type="button" variant="outline" onClick={onClose}>
                   {t("units.cancel")}
                 </Button>
-                <Button type="submit" disabled={save.isPending}>
+                <Button type="submit" disabled={save.isPending || uploading}>
                   {t("units.save")}
                 </Button>
               </div>

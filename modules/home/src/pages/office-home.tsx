@@ -16,12 +16,13 @@ import {
   longDate,
   personName,
 } from "@school-os/ui/lib/format";
-import { canAnnounce } from "@school-os/contract";
+import { canAnnounce, errorKind } from "@school-os/contract";
 import { ExportRegister, ReasonForm } from "@school-os/module-attendance";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   useAbsencesToday,
   useAnnouncements,
@@ -41,7 +42,8 @@ export function OfficeHome() {
   const billingOnly = !me.person.permissions.some((p) => p !== "billing");
   const principal = me.person.permissions.includes("principal");
   const alertsOnServer = useScreenAvailable()("/alerts");
-  const latest = useLatestAlert(principal && alertsOnServer).data;
+  const latestAlert = useLatestAlert(principal && alertsOnServer);
+  const latest = latestAlert.data;
   // An emergency sent today stays open until the principal sends "All clear".
   const open = latest && latest.template !== "allClear" && latest.sentAt.startsWith(me.today);
   return (
@@ -59,6 +61,9 @@ export function OfficeHome() {
           )
         }
       />
+      {latestAlert.isLoadingError && (
+        <QueryError kind={errorKind(latestAlert.error)} onRetry={latestAlert.refetch} />
+      )}
       {open && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive bg-card p-4">
           <statusIcon.destructive className="size-5 shrink-0 text-destructive" aria-hidden />
@@ -109,7 +114,11 @@ function Absences() {
       }
     >
       {!absences.data ? (
-        <ListSkeleton rows={4} />
+        absences.isError ? (
+          <QueryError kind={errorKind(absences.error)} onRetry={absences.refetch} />
+        ) : (
+          <ListSkeleton rows={4} />
+        )
       ) : absences.data.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <statusIcon.success className="size-4 text-success" aria-hidden />
@@ -215,12 +224,20 @@ function SchoolNews({ className }: { className?: string }) {
       >
         {announcements.data ? (
           <AnnouncementList items={announcements.data} today={me.today} />
+        ) : announcements.isError ? (
+          <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
         ) : (
           <ListSkeleton />
         )}
       </PageSection>
       <PageSection title={t("home.comingUp")}>
-        {events.data ? <UpcomingEvents events={events.data} /> : <ListSkeleton />}
+        {events.data ? (
+          <UpcomingEvents events={events.data} />
+        ) : events.isError ? (
+          <QueryError kind={errorKind(events.error)} onRetry={events.refetch} />
+        ) : (
+          <ListSkeleton />
+        )}
       </PageSection>
     </div>
   );

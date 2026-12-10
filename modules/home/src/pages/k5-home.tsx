@@ -1,3 +1,4 @@
+import { errorKind } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { IconTile } from "@school-os/ui/components/icon-tile";
 import { subjectIconFor } from "@school-os/ui/lib/icons";
@@ -6,6 +7,7 @@ import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
 import { firstName, relativeDay } from "@school-os/ui/lib/format";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { useAnnouncements, useMe, useTodo } from "../hooks.ts";
 
 // The tile shows the subject; its contrast follows the work kind, as WorkKindIcon does.
@@ -27,7 +29,11 @@ export function K5Home() {
       <PageHeader title={t("home.k5.hello", { name: firstName(me.person) })} />
       <PageSection title={t("home.k5.work")}>
         {!todo.data ? (
-          <ListSkeleton rows={2} />
+          todo.isError ? (
+            <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
+          ) : (
+            <ListSkeleton rows={2} />
+          )
         ) : soon.length === 0 ? (
           <p className="rounded-2xl border bg-card p-6 text-center text-lg">
             {t("home.k5.nothing")}
@@ -57,6 +63,9 @@ export function K5Home() {
           </ul>
         )}
       </PageSection>
+      {announcements.isLoadingError && (
+        <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
+      )}
       {fromTeacher && (
         <PageSection title={t("home.k5.fromTeacher")}>
           <div className="rounded-2xl border bg-card p-5">

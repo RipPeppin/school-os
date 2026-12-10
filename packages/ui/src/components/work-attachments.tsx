@@ -66,18 +66,23 @@ export function AttachmentList({
   );
 }
 
-/** Add files (uploaded at once) and links to a list of attachments. */
+/**
+ * Add files (uploaded at once) and links to a list of attachments. The form around it holds its
+ * submit while `onUploadingChange` says files are still uploading.
+ */
 export function AttachmentsField({
   value,
   onChange,
   upload,
   hrefFor,
+  onUploadingChange,
   labels,
 }: {
   value: AttachmentItem[];
   onChange: (value: AttachmentItem[]) => void;
   upload: (file: File) => Promise<{ key: string }>;
   hrefFor: (key: string) => string | undefined;
+  onUploadingChange?: (uploading: boolean) => void;
   labels: {
     addFile: string;
     uploading: string;
@@ -93,23 +98,31 @@ export function AttachmentsField({
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // A link added or a file removed while files upload must survive the upload finishing.
+  const latest = useRef(value);
+  latest.current = value;
 
-  const addFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const addFiles = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    if (fileInput.current) fileInput.current.value = "";
+    if (!files.length) return;
     setBusy(true);
+    onUploadingChange?.(true);
     setError(undefined);
-    try {
-      const added: AttachmentItem[] = [];
-      for (const file of files)
-        added.push({ kind: "file", name: file.name, type: file.type, ...(await upload(file)) });
-      onChange([...value, ...added]);
-    } catch {
-      setError(labels.uploadFailed);
-    } finally {
-      setBusy(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
+    // One file failing keeps the ones that uploaded.
+    const settled = await Promise.allSettled(files.map((file) => upload(file)));
+    const added: AttachmentItem[] = [];
+    settled.forEach((r, i) => {
+      const file = files[i];
+      if (r.status === "fulfilled" && file)
+        added.push({ kind: "file", name: file.name, type: file.type, ...r.value });
+    });
+    if (added.length) onChange([...latest.current, ...added]);
+    if (added.length < files.length) setError(labels.uploadFailed);
+    setBusy(false);
+    onUploadingChange?.(false);
   };
+
   const addLink = () => {
     const url = link.trim();
     if (!/^https?:\/\/\S+\.\S+/.test(url)) return setError(labels.badLink);

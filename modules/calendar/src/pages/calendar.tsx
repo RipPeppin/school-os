@@ -726,17 +726,23 @@ function AddEventDialog({
 }) {
   const { t } = useTranslation();
   const add = useAddPersonalEvent();
+  const [noTitle, setNoTitle] = useState(false);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (add.isPending) return;
     const form = new FormData(e.currentTarget);
     const get = (key: string) => {
       const v = form.get(key);
       return typeof v === "string" ? v : "";
     };
+    // `required` lets a title of only spaces through.
+    const title = get("title").trim();
+    setNoTitle(!title);
+    if (!title) return;
     const date = get("date");
     add.mutate(
-      { title: get("title"), date, time: get("time") || undefined },
+      { title, date, time: get("time") || undefined },
       { onSuccess: () => onClose(parseLocal(date)) },
     );
   }
@@ -747,6 +753,7 @@ function AddEventDialog({
       onOpenChange={(o) => {
         if (!o) onClose();
         add.reset();
+        setNoTitle(false);
       }}
     >
       <DialogContent>
@@ -758,7 +765,15 @@ function AddEventDialog({
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="event-title">{t("calendar.newEvent.name")}</FieldLabel>
-              <Input id="event-title" name="title" required maxLength={200} autoComplete="off" />
+              <Input
+                id="event-title"
+                name="title"
+                required
+                maxLength={200}
+                autoComplete="off"
+                aria-invalid={noTitle || undefined}
+              />
+              {noTitle && <ErrorText>{t("calendar.newEvent.needTitle")}</ErrorText>}
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field>
@@ -929,8 +944,8 @@ function FeedLink() {
           <p className="text-sm">
             <strong>{t("calendar.feed.private")}</strong> {t("calendar.feed.privateDetail")}
           </p>
-          <p className="text-xs text-muted-foreground">{t("calendar.feed.preview")}</p>
         </div>
+        {reset.isError && <ErrorText>{t("calendar.feed.resetFailed")}</ErrorText>}
         <DialogFooter>
           {confirming ? (
             <>

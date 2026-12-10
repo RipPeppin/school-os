@@ -8,6 +8,7 @@ import { Button } from "@school-os/ui/components/button";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useFormat } from "../format.ts";
 import {
@@ -48,7 +49,7 @@ export function WebhooksPage() {
     <Page width="narrow">
       <PageHeader title={t("webhooks.title")} description={t("webhooks.description")} />
       <PageSection title={t("webhooks.endpoints")}>
-        {data.isError && <ErrorText>{t("webhooks.failed")}</ErrorText>}
+        {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
         {data.data && endpoints.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("webhooks.none")}</p>
         )}
@@ -305,6 +306,7 @@ function DeliveryRow({ delivery: d, url }: { delivery: WebhookDelivery; url: str
           {t("webhooks.resend")}
         </Button>
       </div>
+      {resend.isError && <ErrorText>{t("webhooks.resendFailed")}</ErrorText>}
     </li>
   );
 }

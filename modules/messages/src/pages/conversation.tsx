@@ -45,6 +45,7 @@ export function Conversation({
   const waiting = usePendingReplies(thread.id);
   const scroller = useRef<HTMLOListElement>(null);
   const back = () => void navigate({ to: "/inbox" });
+  const notUpdated = () => toast.add({ title: t("messages.notUpdated"), type: "error" });
   const others = thread.participants.filter((p) => p.id !== meId);
   const nameOf = (id: string) => {
     const p = thread.participants.find((x) => x.id === id);
@@ -93,14 +94,22 @@ export function Conversation({
             <IconAction
               label={thread.starred ? t("messages.unstar") : t("messages.star")}
               pressed={thread.starred}
-              onClick={() => update.mutate({ threadId: thread.id, starred: !thread.starred })}
+              onClick={() =>
+                update.mutate(
+                  { threadId: thread.id, starred: !thread.starred },
+                  { onError: notUpdated },
+                )
+              }
             >
               <StarIcon aria-hidden="true" className={cn(thread.starred && "fill-current")} />
             </IconAction>
             <IconAction
               label={t("messages.markUnread")}
               onClick={() =>
-                update.mutate({ threadId: thread.id, unread: true }, { onSuccess: back })
+                update.mutate(
+                  { threadId: thread.id, unread: true },
+                  { onSuccess: back, onError: notUpdated },
+                )
               }
             >
               <MailIcon aria-hidden="true" />
@@ -110,7 +119,7 @@ export function Conversation({
               onClick={() =>
                 update.mutate(
                   { threadId: thread.id, archived: !thread.archived },
-                  { onSuccess: back },
+                  { onSuccess: back, onError: notUpdated },
                 )
               }
             >
@@ -191,7 +200,7 @@ export function Conversation({
           className="flex items-end gap-2 border-t p-2 lg:p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!body.trim()) return;
+            if (!body.trim() || send.isPending) return;
             send.mutate(
               { threadId: thread.id, body },
               {

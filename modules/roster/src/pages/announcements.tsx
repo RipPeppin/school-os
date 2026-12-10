@@ -1,8 +1,9 @@
-import { type Audience, type SectionId, canAnnounce } from "@school-os/contract";
+import { type Audience, type SectionId, canAnnounce, errorKind } from "@school-os/contract";
 import { AnnouncementList, NewAnnouncementButton } from "@school-os/module-home";
 import { useTranslation } from "react-i18next";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useClassAnnouncements, useMe, useSections } from "../hooks.ts";
 
@@ -22,7 +23,11 @@ export function AnnouncementsPage({ sectionId }: { sectionId: SectionId }) {
       }
     >
       {!announcements.data ? (
-        <ListSkeleton rows={3} />
+        announcements.isError ? (
+          <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
+        ) : (
+          <ListSkeleton rows={3} />
+        )
       ) : announcements.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("classes.announcements.none")}</p>
       ) : (

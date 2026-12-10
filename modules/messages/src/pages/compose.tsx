@@ -43,7 +43,9 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (start.isPending) return;
     const found: Errors = {};
+
     if (!sectionId) found.sectionId = t("messages.errors.class");
     if (to.size === 0) found.to = t("messages.errors.to");
     if (!subject.trim()) found.subject = t("messages.errors.subject");

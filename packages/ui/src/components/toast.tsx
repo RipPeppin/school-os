@@ -1,5 +1,6 @@
 import * as React from "react";
 import * as ToastPrimitive from "@ui-sdk/react/toast";
+import { useTranslation } from "react-i18next";
 import { cn } from "@school-os/ui/lib/utils";
 
 import { Button } from "@school-os/ui/components/button";
@@ -105,9 +106,10 @@ function ToastClose({
   render = <Button variant="ghost" size="icon-sm" />,
   ...props
 }: React.ComponentProps<typeof ToastPrimitive.ToastClose>) {
+  const { t } = useTranslation();
   return (
     <ToastPrimitive.ToastClose
-      aria-label="Close toast"
+      aria-label={t("toast.close")}
       render={render}
       className={cn(
         "relative shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground",

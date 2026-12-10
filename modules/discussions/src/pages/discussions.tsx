@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { hasRole } from "@school-os/contract";
+import { errorKind, hasRole } from "@school-os/contract";
 import { CheckIcon, ChevronLeftIcon, MessagesSquareIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +24,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { PageHeader, PageSection } from "@school-os/ui/components/page";
 import {
   Select,
@@ -125,8 +126,12 @@ export function StudentDiscussionsPage({
 }) {
   const { t } = useTranslation();
   const sections = useMySections();
-  if (sections.isError) return <p role="alert">{t("discussions.loadFailed")}</p>;
-  if (!sections.data) return <ListSkeleton rows={5} />;
+  if (!sections.data)
+    return sections.isError ? (
+      <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />
+    ) : (
+      <ListSkeleton rows={5} />
+    );
   const current = sections.data.find((s) => s.id === classId) ?? sections.data[0];
   return (
     <div className="flex flex-col gap-8">
@@ -178,7 +183,11 @@ function DiscussionList({ place }: { place: Place }) {
       <div className="flex flex-col gap-4">
         {creating && <NewDiscussion sectionId={sectionId} onClose={() => setCreating(false)} />}
         {!discussions.data ? (
-          <ListSkeleton rows={2} />
+          discussions.isError ? (
+            <QueryError kind={errorKind(discussions.error)} onRetry={discussions.refetch} />
+          ) : (
+            <ListSkeleton rows={2} />
+          )
         ) : discussions.data.length === 0 ? (
           !creating && (
             <Empty>
@@ -246,6 +255,7 @@ function NewDiscussion({ sectionId, onClose }: { sectionId: SectionId; onClose: 
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (create.isPending) return;
     setTried(true);
     if (titleMissing || promptMissing || gradedBad) return;
     create.mutate(
@@ -412,14 +422,20 @@ function DiscussionThread({ id, place }: { id: string; place: Place }) {
     </ToDiscussion>
   );
 
-  if (thread.isError)
+  if (!thread.data) {
+    if (!thread.isError) return <ListSkeleton rows={3} />;
+    const kind = errorKind(thread.error);
     return (
       <div className="flex flex-col gap-2">
         {back}
-        <p role="alert">{t("discussions.notFound")}</p>
+        {kind === "notFound" ? (
+          <p role="alert">{t("discussions.notFound")}</p>
+        ) : (
+          <QueryError kind={kind} onRetry={thread.refetch} />
+        )}
       </div>
     );
-  if (!thread.data) return <ListSkeleton rows={3} />;
+  }
 
   const { discussion, replies, people, mustPost } = thread.data;
   const nameOf = (personId: string) => {
@@ -623,8 +639,10 @@ function ReplyBox({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (reply.isPending) return;
     setTried(true);
     if (short || empty) return;
+
     reply.mutate(
       { id, ...(parentId && { parentId }), body, attachments: files },
       {
