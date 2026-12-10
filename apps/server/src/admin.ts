@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PersonId } from "@school-os/contract";
-import { isStaffAdmin } from "./access.ts";
+import { isStaffAdmin, linkedFileKeys } from "./access.ts";
 import { eq, inArray, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
 import {
@@ -470,6 +470,31 @@ export async function revokeSessions(opts: { school?: string | undefined }) {
 }
 
 /**
+ * Deletes stored files no record links (abandoned uploads, replaced attachments) once they are older
+ * than the grace window, which leaves time for a form someone is still filling in (issue 216).
+ */
+export async function pruneFiles(opts: { school?: string | undefined; graceHours: number }) {
+  if (!Number.isFinite(opts.graceHours) || opts.graceHours < 1)
+    throw new AdminError(
+      "missing_option",
+      "--grace-hours must be a number of hours, at least 1.",
+      "school-os prune-files --grace-hours 24",
+    );
+  const storage = createStorage();
+  const cutoff = new Date(Date.now() - opts.graceHours * 3600_000);
+  const schools = [];
+  for (const id of await schoolIds(opts.school)) {
+    const { db } = await connect(id);
+    const linked = await linkedFileKeys(db);
+    const removed = (await storage.list(id, cutoff)).filter((key) => !linked.has(key));
+    for (const key of removed) await storage.remove(id, key);
+    schools.push({ id, removed });
+  }
+  const total = schools.reduce((n, s) => n + s.removed.length, 0);
+  return { message: `Deleted ${total} unlinked file(s) in ${schools.length} school(s).`, schools };
+}
+
+/**
  * The first person of a new school: a Principal who signs in with this email (Google or an email
  * link) and imports everyone else. Running it again with the same email changes nothing.
  */
@@ -764,6 +789,13 @@ const COMMANDS: Record<
     example: "school-os revoke-sessions --json",
     run: (v) => revokeSessions({ school: str(v, "school") }),
   },
+  "prune-files": {
+    usage: "[--school] [--grace-hours 24]",
+    summary: "Delete stored files no record links, once older than the grace window.",
+    example: "school-os prune-files --grace-hours 24 --json",
+    run: (v) =>
+      pruneFiles({ school: str(v, "school"), graceHours: Number(str(v, "grace-hours") ?? "24") }),
+  },
   "add-principal": {
     usage: "--school --email --given-name --family-name",
     summary: "Add a school's first Principal, who signs in with this email.",
@@ -918,6 +950,7 @@ export async function main(argv: string[], print: (line: string) => void = conso
         "given-name": { type: "string" },
         "family-name": { type: "string" },
         reason: { type: "string" },
+        "grace-hours": { type: "string" },
       },
     });
     json = values.json ?? false;

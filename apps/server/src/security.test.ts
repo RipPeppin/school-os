@@ -174,19 +174,21 @@ describePostgres("forbidden calls on PostgreSQL", () => {
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
     const { cookie } = await signIn(DEMO.teacher);
-    const upload = (host: string, type: string, withCookie = cookie) => {
-      const form = new FormData();
-      form.set("file", new File(["hello"], "note.txt", { type }));
-      return app.fetch(
+    const upload = (host: string, type: string, withCookie = cookie, body = "hello") =>
+      app.fetch(
         new Request(`http://${host}/files`, {
           method: "POST",
-          headers: withCookie ? { cookie: withCookie } : {},
-          body: form,
+          headers: { "content-type": type, ...(withCookie ? { cookie: withCookie } : {}) },
+          body,
         }),
       );
-    };
     expect((await upload(A_HOST, "text/plain", "")).status).toBe(401);
     expect((await upload(A_HOST, "text/html")).status).toBe(400);
+    // A page or program declared as an allowed type is refused by its content.
+    expect((await upload(A_HOST, "text/plain", cookie, "<html><script>x</script>")).status).toBe(
+      400,
+    );
+    expect((await upload(A_HOST, "image/png", cookie, "<svg onload=x>")).status).toBe(400);
     const res = await upload(A_HOST, "text/plain");
     expect(res.status).toBe(201);
     const { key } = z.object({ key: z.string() }).parse(await res.json());
@@ -775,9 +777,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
 
   it("parents can't upload, and a loop of uploads is stopped", async () => {
     const upload = async (personId: string) => {
-      const form = new FormData();
-      form.set("file", new File(["hello"], "note.txt", { type: "text/plain" }));
-      return (await post("/files", { cookie: await fresh.cookie(personId) }, form)).status;
+      const headers = { cookie: await fresh.cookie(personId), "content-type": "text/plain" };
+      return (await post("/files", headers, "hello")).status;
     };
     expect(await upload(DEMO.parent)).toBe(403);
     expect(await upload(DEMO.student612)).toBe(201);

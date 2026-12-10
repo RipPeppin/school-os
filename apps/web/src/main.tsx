@@ -48,9 +48,13 @@ const screenAvailable = (path: string) => !screenUnavailable(path);
 const files = useServer
   ? {
       upload: async (file: File) => {
-        const body = new FormData();
-        body.set("file", file);
-        const res = await fetch("/files", { method: "POST", body, credentials: "include" });
+        // The body is the file itself, so the server can stream it instead of parsing a form.
+        const res = await fetch("/files", {
+          method: "POST",
+          body: file,
+          headers: { "content-type": file.type || "application/octet-stream" },
+          credentials: "include",
+        });
         const json: unknown = await res.json();
         const key = json && typeof json === "object" ? Reflect.get(json, "key") : undefined;
         if (!res.ok || typeof key !== "string") throw new Error(`Upload failed (${res.status})`);
