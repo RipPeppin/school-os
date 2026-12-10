@@ -1,0 +1,84 @@
+import * as z from "zod";
+import { api } from "../procedure.ts";
+import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
+import { PersonId } from "../schemas.ts";
+
+export const AlertTemplate = z.enum([
+  "closure",
+  "lockdown",
+  "weather",
+  "earlyDismissal",
+  "allClear",
+  "custom",
+]);
+
+/** An emergency text to every family, and what happened to it (#23). */
+export const Alert = SchoolScoped.extend({
+  senderId: PersonId,
+  template: AlertTemplate,
+  message: z.string(),
+  sentAt: IsoDateTime,
+  /** A test goes only to the sender's own phone. */
+  test: z.boolean(),
+  segments: z.number().int(),
+  report: z.object({
+    sent: z.number().int(),
+    delivered: z.number().int(),
+    failed: z.number().int(),
+    optedOut: z.number().int(),
+    noMobile: z.number().int(),
+    /** Families none of whose phones got the text, so the office can call them. */
+    notReached: z.array(
+      z.object({
+        familyId: Id,
+        name: z.string(),
+        reason: z.enum(["failed", "optedOut", "noMobile"]),
+      }),
+    ),
+  }),
+});
+
+export type AlertTemplate = z.infer<typeof AlertTemplate>;
+export type Alert = z.infer<typeof Alert>;
+
+/** Emergency texts to every family (#23). Principal only. */
+export const alertsProcedures = {
+  audience: api
+    .route({
+      method: "GET",
+      path: "/alerts/audience",
+      summary: "Who an alert would reach right now",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(
+      z.object({
+        families: z.number().int(),
+        phones: z.number().int(),
+        noMobile: z.number().int(),
+        optedOut: z.number().int(),
+      }),
+    ),
+  send: api
+    .route({
+      method: "POST",
+      path: "/alerts",
+      summary: "Text every family (or only the sender, for a test) and post an urgent announcement",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(
+      z.object({
+        template: AlertTemplate,
+        message: z.string().trim().min(1).max(1000),
+        test: z.boolean(),
+      }),
+    )
+    .output(Alert),
+  latest: api
+    .route({
+      method: "GET",
+      path: "/alerts/latest",
+      summary: "The most recent real alert, so the principal is reminded to send All clear",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(Alert.nullable()),
+};

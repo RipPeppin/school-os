@@ -1,0 +1,102 @@
+import * as z from "zod";
+import { apiErrors } from "../errors.ts";
+import { BySection, ByStudent, api } from "../procedure.ts";
+import { AttendanceRecord, AttendanceStatus, Person, PersonId, SectionId } from "../schemas.ts";
+
+/**
+ * How far back a teacher's register may land (today and this many days before): a change queued
+ * offline over a long weekend still saves. Older days go to the office's correction.
+ */
+export const TAKE_WINDOW_DAYS = 7;
+export const TAKE_WINDOW_MESSAGE =
+  "Attendance can be saved for today and the week before only. Ask the office.";
+
+export const attendanceProcedures = {
+  forStudent: api
+    .route({
+      method: "GET",
+      path: "/students/{studentId}/attendance",
+      summary: "A student's daily register this grading period, newest first, with totals",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(ByStudent)
+    .output(
+      z.object({
+        records: z.array(AttendanceRecord),
+        /** Days this grading period by status. */
+        summary: z.record(AttendanceStatus, z.number().int()),
+      }),
+    ),
+  sectionToday: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/attendance/today",
+      summary: "Today's attendance in one class, and whether it has been taken",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(BySection)
+    .output(
+      z.object({
+        date: z.string(),
+        taken: z.boolean(),
+        /** The marks this school uses, in the order to offer them. */
+        codes: z.array(AttendanceStatus).min(1),
+        entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
+      }),
+    ),
+  take: api
+    .route({
+      method: "PUT",
+      path: "/sections/{sectionId}/attendance/today",
+      summary: "Save today's attendance for students in one class",
+      description:
+        "date is the day the screen showed, so a change sent later from the offline queue lands on that day. Accepted for today and the TAKE_WINDOW_DAYS before; older days are the office's to correct.",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      BySection.extend({
+        entries: z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200),
+        /** The school day the screen showed (see TAKE_WINDOW_DAYS). */
+        date: z.iso.date(),
+      }),
+    )
+    .output(z.object({ saved: z.number().int() })),
+  absencesToday: api
+    .route({
+      method: "GET",
+      path: "/attendance/absences/today",
+      summary: "The office's list of today's unexcused absences, unexplained first",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(
+      z.array(z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) })),
+    ),
+  correct: api
+    .route({
+      method: "POST",
+      path: "/attendance/corrections",
+      summary: "Change a mark or record its reason, on any day so far; audited",
+    })
+    .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        studentId: PersonId.min(1),
+        date: z.iso.date(),
+        /** Null for the daily register. */
+        sectionId: SectionId.min(1).nullable(),
+        status: AttendanceStatus,
+        reason: z.string().trim().min(1).max(500),
+      }),
+    )
+    .output(AttendanceRecord),
+  register: api
+    .route({
+      method: "GET",
+      path: "/attendance/register",
+      summary: "The legal daily register between two dates, for export",
+      description: "At most 366 days, from on or before to.",
+    })
+    .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
+    .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
+    .output(z.array(z.object({ record: AttendanceRecord, student: Person }))),
+};

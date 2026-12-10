@@ -1,0 +1,114 @@
+import * as z from "zod";
+import { api, id } from "../procedure.ts";
+import { CalendarEvent, FeedSettings, PersonId, Section, SectionId } from "../schemas.ts";
+
+const MAX_RANGE_DAYS = 100;
+/** School dates, YYYY-MM-DD, both inclusive. */
+const CalendarRange = z
+  .object({ from: z.iso.date(), to: z.iso.date(), studentId: PersonId.optional() })
+  .refine((r) => r.from <= r.to, "from must not be after to")
+  .refine(
+    (r) => Date.parse(r.to) - Date.parse(r.from) <= MAX_RANGE_DAYS * 86_400_000,
+    `A range covers at most ${MAX_RANGE_DAYS} days`,
+  );
+
+/** A personal event: no time means all day. */
+export const NewPersonalEvent = z.object({
+  title: z.string().trim().min(1).max(200),
+  date: z.iso.date(),
+  time: z.iso.time({ precision: -1 }).optional(),
+});
+
+/** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
+export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
+/** Which feed link: the person's own (no class) or one class they are in (#36). */
+const FeedOf = z.object({ sectionId: SectionId.optional() }).optional();
+
+export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
+export type CalendarFeedLink = z.infer<typeof CalendarFeedLink>;
+
+export const calendarProcedures = {
+  events: api
+    .route({
+      method: "GET",
+      path: "/me/calendar/events",
+      summary:
+        "Events the signed-in person sees on school dates from to to (both inclusive), soonest first. A parent may narrow to one child.",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(CalendarRange)
+    .output(z.array(CalendarEvent)),
+  sections: api
+    .route({
+      method: "GET",
+      path: "/me/calendar/sections",
+      summary:
+        "Classes whose events the signed-in person sees: taught, taken, or a child's. For a parent, studentIds names which of their children take it.",
+    })
+    .output(
+      z.array(
+        Section.pick({ id: true, courseName: true, gradeLevel: true }).extend({
+          studentIds: z.array(PersonId),
+        }),
+      ),
+    ),
+  createPersonal: api
+    .route({
+      method: "POST",
+      path: "/me/calendar/events",
+      summary: "Add a personal event only the signed-in person sees",
+    })
+    .input(NewPersonalEvent)
+    .output(CalendarEvent),
+  /**
+   * An iCal (RFC 5545) feed: "me" is everything the viewer sees plus due dates,
+   * "section" is one class, "public" is school-wide events with no student names.
+   */
+  feed: api
+    .route({ method: "GET", path: "/me/calendar/feed.ics", summary: "A calendar file to import" })
+    .errors({ NOT_FOUND: {}, FORBIDDEN: {} })
+    .input(
+      z.object({
+        scope: z.enum(["me", "section", "public"]),
+        sectionId: SectionId.optional(),
+      }),
+    )
+    .output(z.object({ name: z.string(), filename: z.string(), ics: z.string() })),
+  feedLink: api
+    .route({
+      method: "GET",
+      path: "/me/calendar/feed",
+      summary:
+        "The person's private feed link, or one class's; FORBIDDEN when feeds are off for them",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(FeedOf)
+    .output(CalendarFeedLink),
+  resetFeed: api
+    .route({
+      method: "POST",
+      path: "/me/calendar/feed/reset",
+      summary: "Replace the feed link; the old link stops working",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(FeedOf)
+    .output(CalendarFeedLink),
+  feedSettings: api
+    .route({
+      method: "GET",
+      path: "/admin/calendar-feeds",
+      summary: "Feed switches. Principal only",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(FeedSettings),
+  setFeedSettings: api
+    .route({
+      method: "PUT",
+      path: "/admin/calendar-feeds",
+      summary:
+        "Turn feeds off school-wide or by role, and the public feed on or off. Principal only",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(FeedSettings)
+    .output(FeedSettings),
+};

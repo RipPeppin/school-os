@@ -5,6 +5,7 @@ Every string on screen comes from a translation file in `apps/web/src/locales/`,
 ## Consequences
 
 - A test fails when the Arabic file is missing an English key, or an Arabic plural lacks one of its six forms.
+- Each area's strings live in their own file, `locales/<lang>/<area>.ts`, exporting one object named after the area's top-level key (`calendar.ts` exports `calendar`, read as `t("calendar.title")`). The shell's own strings are in `locales/<lang>/shell.ts`. `en.ts` and `ar.ts` only join the files, so adding a module's strings means two new files and one line in each barrel (#176). It is still one i18next namespace, so keys don't change. `locales/layout.test.ts` fails when a module's key is added to `shell.ts` or written straight into a barrel.
 - School content (course names, assignment titles, messages) is not translated; it shows as the school wrote it. Names show in Arabic when the school has an Arabic spelling.
 - The Arabic text is machine-drafted until a fluent speaker at the pilot school reviews it.
 

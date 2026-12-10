@@ -1,16 +1,12 @@
 import * as z from "zod";
+import { Id, IsoDate, IsoDateTime, SchoolScoped } from "./record.ts";
 import { isPushServiceEndpoint } from "./endpoints.ts";
 
-// The target domain model (the WIP port). Every record carries a school ID (docs/features.md, "Many schools on one install").
-const Id = z.string();
-const SchoolScoped = z.object({ id: Id, schoolId: Id });
 /** IDs that are easy to mix up are branded, so a section ID can't go where a person ID belongs. */
 export const PersonId = z.string().brand<"PersonId">();
 export type PersonId = z.infer<typeof PersonId>;
 export const SectionId = z.string().brand<"SectionId">();
 export type SectionId = z.infer<typeof SectionId>;
-const IsoDate = z.string().describe("YYYY-MM-DD");
-const IsoDateTime = z.string().describe("ISO 8601 date and time");
 
 export const Language = z.enum(["en", "ar"]);
 
@@ -373,40 +369,6 @@ export const AuditEntry = z.discriminatedUnion("action", [
   }),
 ]);
 
-// shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
-export const ProjectLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);
-
-/** Staff work such as an event, a trip or accreditation (#31). Never student details. */
-/** A note from the feedback button on every screen until beta ends (issue 132): who sent it and from which page. */
-export const Feedback = SchoolScoped.extend({
-  at: IsoDateTime,
-  personId: PersonId,
-  personName: z.string(),
-  page: z.string().max(500),
-  note: z.string().min(1).max(5000),
-});
-export type Feedback = z.infer<typeof Feedback>;
-
-export const Project = SchoolScoped.extend({
-  title: z.string(),
-  description: z.string().optional(),
-  stage: ProjectStage,
-  /** Who or what, when the stage is "waiting". */
-  waitingOn: z.string().optional(),
-  /** One line. Required when moving to "doing". */
-  nextStep: z.string().optional(),
-  ownerId: PersonId,
-  helperIds: z.array(PersonId),
-  dueOn: IsoDate.optional(),
-  links: z.array(z.object({ label: z.string(), url: z.string() })),
-  comments: z.array(z.object({ authorId: PersonId, at: IsoDateTime, body: z.string() })),
-  /** Any edit, comment or move. Stale after 14 days without one. */
-  changedAt: IsoDateTime,
-  labels: z.array(ProjectLabel),
-  /** 0-based order in its stage's column; the server keeps each stage's positions 0..n-1. */
-  position: z.number().int().min(0),
-});
-
 /**
  * Formatted text from the editor: a Tiptap (ProseMirror) JSON document, never HTML.
  * Screens render it through the editor's schema, so unknown nodes and marks are dropped.
@@ -417,47 +379,10 @@ export const RichText = z.looseObject({
   content: z.array(z.unknown()).optional(),
 });
 
-/** A file added to a post. shortcut: name and size only, the bytes go nowhere until there is file storage. */
-export const Attachment = z.object({
-  name: z.string().min(1).max(255),
-  size: z.number().int().nonnegative(),
-  mimeType: z.string().max(255),
-});
-
-/** A class discussion: the teacher's prompt, answered by the class (Canvas-style). */
-export const Discussion = SchoolScoped.extend({
-  sectionId: SectionId,
-  authorId: PersonId,
-  title: z.string(),
-  prompt: RichText,
-  /** Students' replies need at least this many words; 0 means no minimum. */
-  minWords: z.number().int().min(0),
-  /** Students see others' replies only after posting their own (issue 196). */
-  postFirst: z.boolean(),
-  /** A graded discussion's assignment, handed in as "discussion"; null when it isn't graded. */
-  assignmentId: Id.nullable(),
-  createdAt: IsoDateTime,
-});
-
-export const DiscussionReply = SchoolScoped.extend({
-  discussionId: Id,
-  /** The reply this answers, one level deep as Canvas shows; null for a reply to the prompt. */
-  parentId: Id.nullable(),
-  authorId: PersonId,
-  body: RichText,
-  attachments: z.array(Attachment),
-  createdAt: IsoDateTime,
-});
-
 export type RichText = z.infer<typeof RichText>;
-export type Attachment = z.infer<typeof Attachment>;
-export type Discussion = z.infer<typeof Discussion>;
-export type DiscussionReply = z.infer<typeof DiscussionReply>;
 export type School = z.infer<typeof School>;
 export type ProjectStage = z.infer<typeof ProjectStage>;
 export type AuditEntry = z.infer<typeof AuditEntry>;
-export type ProjectLabel = z.infer<typeof ProjectLabel>;
-export type Project = z.infer<typeof Project>;
 export type Role = z.infer<typeof Role>;
 export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;
@@ -480,84 +405,3 @@ export type Audience = z.infer<typeof Audience>;
 export type Announcement = z.infer<typeof Announcement>;
 export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
-
-export const AlertTemplate = z.enum([
-  "closure",
-  "lockdown",
-  "weather",
-  "earlyDismissal",
-  "allClear",
-  "custom",
-]);
-
-/** An emergency text to every family, and what happened to it (#23). */
-export const Alert = SchoolScoped.extend({
-  senderId: PersonId,
-  template: AlertTemplate,
-  message: z.string(),
-  sentAt: IsoDateTime,
-  /** A test goes only to the sender's own phone. */
-  test: z.boolean(),
-  segments: z.number().int(),
-  report: z.object({
-    sent: z.number().int(),
-    delivered: z.number().int(),
-    failed: z.number().int(),
-    optedOut: z.number().int(),
-    noMobile: z.number().int(),
-    /** Families none of whose phones got the text, so the office can call them. */
-    notReached: z.array(
-      z.object({
-        familyId: Id,
-        name: z.string(),
-        reason: z.enum(["failed", "optedOut", "noMobile"]),
-      }),
-    ),
-  }),
-});
-
-/** Events other systems can subscribe to (#34). Each is listed in the OpenAPI file's `webhooks`. */
-export const WebhookEventType = z.enum([
-  "student.enrolled",
-  "attendance.recorded",
-  "announcement.published",
-  "alert.sent",
-]);
-
-/** What every webhook body looks like: the event, when, and the record's ids. Never names or grades. */
-export const WebhookEvent = z.object({
-  type: WebhookEventType,
-  timestamp: IsoDateTime,
-  data: z.record(z.string(), z.string()),
-});
-
-/** Where the school sends events (#34). The secret is shown once, when it is created. */
-export const WebhookEndpoint = SchoolScoped.extend({
-  url: z.string(),
-  events: z.array(WebhookEventType).min(1),
-  paused: z.boolean(),
-  /** Allowed to reach an address on the school's own network. */
-  allowPrivate: z.boolean(),
-  /** The last 4 characters, so the admin can tell secrets apart. */
-  secretEnd: z.string(),
-  createdAt: IsoDateTime,
-});
-
-export const WebhookDelivery = SchoolScoped.extend({
-  endpointId: Id,
-  event: WebhookEventType,
-  at: IsoDateTime,
-  test: z.boolean(),
-  status: z.enum(["delivered", "failed"]),
-  /** The receiver's HTTP status, or null when it couldn't be reached. */
-  responseCode: z.number().nullable(),
-  /** The signed headers that were sent, for checking a receiver. */
-  headers: z.record(z.string(), z.string()),
-  body: z.string(),
-});
-
-export type AlertTemplate = z.infer<typeof AlertTemplate>;
-export type Alert = z.infer<typeof Alert>;
-export type WebhookEventType = z.infer<typeof WebhookEventType>;
-export type WebhookEndpoint = z.infer<typeof WebhookEndpoint>;
-export type WebhookDelivery = z.infer<typeof WebhookDelivery>;
