@@ -347,7 +347,6 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
   );
 }
 
-
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
     eventsFor(context.db, await viewer(context), input.from, input.to, input.studentId),
