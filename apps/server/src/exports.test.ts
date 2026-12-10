@@ -1,4 +1,4 @@
-// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). The full school data export (#132): every school record, so a
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). The full school data export (issue 132): every school record, so a
 // school can leave at any time; Principal only, audited, and no sign-in secrets.
 import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";

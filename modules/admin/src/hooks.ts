@@ -132,7 +132,7 @@ export function useSendAlert() {
 }
 
 /** Builds the OneRoster files on demand, for download. */
-/** Every school record as JSON files, for the principal to keep or take elsewhere (#132). */
+/** Every school record as JSON files, for the principal to keep or take elsewhere (issue 132). */
 export function useFullExport() {
   const api = useApi();
   return useMutation(api.exports.full.mutationOptions());
