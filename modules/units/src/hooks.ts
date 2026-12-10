@@ -47,6 +47,12 @@ export function useMoveUnit() {
   return useMutation(api.units.move.mutationOptions({ onSuccess: useRefresh() }));
 }
 
+/** Marks a practice quiz's answers. Nothing is stored, so nothing needs refreshing. */
+export function usePractice() {
+  const api = useApi();
+  return useMutation(api.units.practice.mutationOptions());
+}
+
 export function useDeleteUnit() {
   const api = useApi();
   return useMutation(api.units.delete.mutationOptions({ onSuccess: useRefresh() }));

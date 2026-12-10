@@ -343,6 +343,23 @@ export function inQuizOrder(
   return questions.flatMap((_, i) => back.get(i) ?? []);
 }
 
+/**
+ * A practice quiz's layout (issue 207): the teacher's order, matching answers sorted by text. It
+ * stores no attempt, so marking must rebuild the same layout; sorted gives nothing away.
+ */
+export const practiceLayout = (questions: QuizQuestion[]): QuizLayout => ({
+  order: questions.map((_, i) => i),
+  options: questions.map((q) =>
+    q.kind === "choice"
+      ? q.options.map((_, i) => i)
+      : q.kind === "matching"
+        ? q.pairs
+            .map((_, i) => i)
+            .sort((a, b) => (q.pairs[a]?.right ?? "").localeCompare(q.pairs[b]?.right ?? ""))
+        : [],
+  ),
+});
+
 export const quizPoints = (questions: QuizQuestion[]) =>
   questions.reduce((sum, q) => sum + q.points, 0);
 

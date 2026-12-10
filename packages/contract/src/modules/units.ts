@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { api, id } from "../procedure.ts";
+import { QuizAnswer } from "../quizzes.ts";
 import { RichText, SectionId } from "../schemas.ts";
 import { ShownUnit, Unit, UnitDraft } from "../units.ts";
 
@@ -38,6 +39,30 @@ export const unitsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ id }))
     .output(z.object({ ok: z.boolean() })),
+  practice: api
+    .route({
+      method: "POST",
+      path: "/units/{id}/practice",
+      summary:
+        "Mark answers to a practice quiz in a unit, in the order it shows them. Nothing is stored: it never counts",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        id,
+        /** The practice quiz's place in the unit's items, from 0. */
+        item: z.number().int().min(0).max(99),
+        answers: z.array(QuizAnswer).max(50),
+      }),
+    )
+    .output(
+      z.object({
+        /** By question, in the order shown. */
+        right: z.array(z.boolean()),
+        score: z.number(),
+        total: z.number(),
+      }),
+    ),
   syllabus: api
     .route({
       method: "GET",

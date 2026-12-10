@@ -2,6 +2,7 @@
 // A unit holds pages, files and links, and links to the class's assignments and discussions.
 import * as z from "zod";
 import { WorkAttachment } from "./assignments.ts";
+import { QuizQuestion, QuizQuestionForStudent } from "./quizzes.ts";
 import { RichText, SectionId } from "./schemas.ts";
 
 const id = z.string().min(1);
@@ -14,6 +15,25 @@ const PageItem = z.object({
 const AttachmentItem = z.object({ kind: z.literal("attachment"), attachment: WorkAttachment });
 const AssignmentItem = z.object({ kind: z.literal("assignment"), assignmentId: id });
 const DiscussionItem = z.object({ kind: z.literal("discussion"), discussionId: id });
+/**
+ * A practice quiz (issue 207): marked at once, never stored, so it has no line item and stays out
+ * of the gradebook, the to-do list and report cards. No essays: nobody would mark them.
+ */
+const PracticeItem = z.object({
+  kind: z.literal("practice"),
+  title: z.string().trim().min(1).max(200),
+  questions: z
+    .array(QuizQuestion)
+    .min(1)
+    .max(50)
+    .refine((qs) => !qs.some((q) => q.kind === "essay"), {
+      message: "A practice quiz can't have essays.",
+    })
+    .refine(
+      (qs) => qs.every((q) => q.kind !== "choice" || q.correct.every((i) => i < q.options.length)),
+      { message: "A right answer must be one of the options." },
+    ),
+});
 
 /** One thing in a unit, as the teacher saves it. Order is the array order. */
 export const UnitItem = z.discriminatedUnion("kind", [
@@ -21,6 +41,7 @@ export const UnitItem = z.discriminatedUnion("kind", [
   AttachmentItem,
   AssignmentItem,
   DiscussionItem,
+  PracticeItem,
 ]);
 
 /** An item as people read it: linked work carries its current title (and due date). */
@@ -29,6 +50,11 @@ export const ShownUnitItem = z.discriminatedUnion("kind", [
   AttachmentItem,
   AssignmentItem.extend({ title: z.string(), dueAt: z.string() }),
   DiscussionItem.extend({ title: z.string() }),
+  /** `questions` (with answers) for the class's staff only; everyone gets `shown`, without them. */
+  PracticeItem.extend({
+    questions: z.array(QuizQuestion).nullable(),
+    shown: z.array(QuizQuestionForStudent),
+  }),
 ]);
 
 /** Create (no id) or edit a unit. */

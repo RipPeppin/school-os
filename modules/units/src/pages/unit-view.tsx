@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { SectionId, ShownUnit, ShownUnitItem } from "@school-os/contract";
-import { ClipboardListIcon, FileTextIcon, MessagesSquareIcon } from "lucide-react";
+import { PracticeQuiz } from "@school-os/module-quizzes";
+import { ClipboardListIcon, FileTextIcon, ListChecksIcon, MessagesSquareIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
@@ -8,7 +9,7 @@ import { RichTextView } from "@school-os/ui/components/rich-text-editor";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { shortDate } from "@school-os/ui/lib/format";
 
-import { useFiles } from "../hooks.ts";
+import { useFiles, usePractice } from "../hooks.ts";
 
 const row = "flex items-center gap-2 rounded-lg border bg-card px-3 py-2";
 const link =
@@ -48,7 +49,13 @@ export function UnitView({
         <ul className="flex flex-col gap-2">
           {unit.items.map((item, i) => (
             <li key={i}>
-              <Item item={item} sectionId={unit.sectionId} reader={reader} />
+              <Item
+                item={item}
+                unitId={unit.id}
+                index={i}
+                sectionId={unit.sectionId}
+                reader={reader}
+              />
             </li>
           ))}
         </ul>
@@ -59,15 +66,20 @@ export function UnitView({
 
 function Item({
   item,
+  unitId,
+  index,
   sectionId,
   reader,
 }: {
   item: ShownUnitItem;
+  unitId: string;
+  index: number;
   sectionId: SectionId;
   reader: Reader;
 }) {
   const { t } = useTranslation();
   const files = useFiles();
+  const practice = usePractice();
   if (item.kind === "page")
     return (
       <details className="group rounded-lg border bg-card px-3 py-2">
@@ -76,6 +88,24 @@ function Item({
           <span dir="auto">{item.title}</span>
         </summary>
         <RichTextView value={item.body} className="mt-2" />
+      </details>
+    );
+  if (item.kind === "practice")
+    return (
+      <details className="group rounded-lg border bg-card px-3 py-2">
+        <summary className="flex cursor-pointer items-center gap-2 font-medium">
+          <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span dir="auto">{item.title}</span>
+          <span className="ms-auto text-sm font-normal text-muted-foreground">
+            {t("units.practice")}
+          </span>
+        </summary>
+        <div className="mt-3">
+          <PracticeQuiz
+            questions={item.shown}
+            check={(answers) => practice.mutateAsync({ id: unitId, item: index, answers })}
+          />
+        </div>
       </details>
     );
   if (item.kind === "attachment")

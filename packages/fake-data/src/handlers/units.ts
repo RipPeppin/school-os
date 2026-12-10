@@ -1,5 +1,14 @@
 import { ORPCError } from "@orpc/server";
-import { isPrincipal, type ShownUnitItem, type UnitItem } from "@school-os/contract";
+import {
+  inQuizOrder,
+  isPrincipal,
+  markQuiz,
+  practiceLayout,
+  quizPoints,
+  shownQuestions,
+  type ShownUnitItem,
+  type UnitItem,
+} from "@school-os/contract";
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
 export function unitsHandlers(h: Helpers) {
@@ -20,7 +29,7 @@ export function unitsHandlers(h: Helpers) {
     return unit;
   };
   /** A unit item as people read it: linked work gets its current title; deleted work drops out. */
-  const showUnitItem = (item: UnitItem): ShownUnitItem[] => {
+  const showUnitItem = (item: UnitItem, staff: boolean): ShownUnitItem[] => {
     if (item.kind === "assignment") {
       const work = db.lineItems.find((li) => li.id === item.assignmentId);
       return work ? [{ ...item, title: work.title, dueAt: work.dueAt }] : [];
@@ -28,6 +37,10 @@ export function unitsHandlers(h: Helpers) {
     if (item.kind === "discussion") {
       const discussion = db.discussions.find((d) => d.id === item.discussionId);
       return discussion ? [{ ...item, title: discussion.title }] : [];
+    }
+    if (item.kind === "practice") {
+      const shown = shownQuestions(item.questions, practiceLayout(item.questions));
+      return [{ ...item, questions: staff ? item.questions : null, shown }];
     }
     return [item];
   };
@@ -47,7 +60,7 @@ export function unitsHandlers(h: Helpers) {
       const { section, staff } = readerSection(context, input.sectionId);
       return db.units
         .filter((u) => u.sectionId === section.id && (staff || !u.hidden))
-        .map((u) => ({ ...u, items: u.items.flatMap(showUnitItem) }));
+        .map((u) => ({ ...u, items: u.items.flatMap((item) => showUnitItem(item, staff)) }));
     }),
     save: os.units.save.handler(({ context, input }) => {
       const section = teacherSection(context, input.sectionId);
@@ -88,6 +101,24 @@ export function unitsHandlers(h: Helpers) {
       const unit = openUnit(context, input.id);
       db.units.splice(db.units.indexOf(unit), 1);
       return { ok: true };
+    }),
+    practice: os.units.practice.handler(({ context, input }) => {
+      const unit = db.units.find((u) => u.id === input.id);
+      if (!unit) throw new ORPCError("NOT_FOUND");
+      const { staff } = readerSection(context, unit.sectionId);
+      const item = unit.items[input.item];
+      if ((unit.hidden && !staff) || item?.kind !== "practice") throw new ORPCError("NOT_FOUND");
+      const { questions } = item;
+      const answers = inQuizOrder(questions, practiceLayout(questions), input.answers);
+      if (!answers)
+        throw new ORPCError("BAD_REQUEST", { message: "Answer each question shown, once." });
+      // Practice stores nothing: no attempt, no result, so it never reaches the gradebook (issue 207).
+      const { right, points } = markQuiz(questions, answers);
+      return {
+        right: right.map((r) => r === true),
+        score: points.reduce<number>((sum, p) => sum + (p ?? 0), 0),
+        total: quizPoints(questions),
+      };
     }),
     syllabus: os.units.syllabus.handler(({ context, input }) => {
       const { section } = readerSection(context, input.sectionId);

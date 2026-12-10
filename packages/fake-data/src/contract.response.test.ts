@@ -240,6 +240,21 @@ const cases: Cases = {
       const u = await c.units.save({ ...unit, sectionId: mine.id });
       return c.units.delete({ id: u.id });
     },
+    practice: async (as) => {
+      const c = as(DEMO.teacher);
+      const u = await c.units.save({
+        ...unit,
+        sectionId: mine.id,
+        items: [
+          {
+            kind: "practice",
+            title: "Try it",
+            questions: [{ kind: "trueFalse", prompt: "2 + 2 = 4", points: 1, correct: true }],
+          },
+        ],
+      });
+      return c.units.practice({ id: u.id, item: 0, answers: [{ kind: "trueFalse", value: true }] });
+    },
     syllabus: (as) => as(DEMO.teacher).units.syllabus({ sectionId: mine.id }),
     saveSyllabus: (as) =>
       as(DEMO.teacher).units.saveSyllabus({ sectionId: mine.id, body: { type: "doc" } }),
