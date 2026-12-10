@@ -18,4 +18,9 @@ export const exports = {
   rows_other: "{{count}} rows",
   later:
     "Coming with the server: a nightly upload to Clever or ClassLink, and a record of each export in the privacy log.",
+  full: "All school data",
+  fullHelp:
+    "Every record in school-os, one file per kind: people, families, classes, attendance, grades, messages and the audit log. Keep it safe: it holds personal data about every family. Sign-in keys and uploaded files are not included. Each download is recorded in the audit log.",
+  fullDownload: "Download all school data",
+  fullPreparing: "Preparing the download…",
 };

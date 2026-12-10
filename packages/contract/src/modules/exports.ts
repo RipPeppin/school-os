@@ -12,4 +12,13 @@ export const exportsProcedures = {
     .errors({ FORBIDDEN: {} })
     .input(z.object({ email: z.boolean(), parents: z.boolean() }))
     .output(z.record(z.string(), z.string())),
+  full: api
+    .route({
+      method: "POST",
+      path: "/exports/full",
+      summary:
+        "Every school record, one JSON file per kind (file name to contents), so the school can leave at any time. Principal only; sign-in secrets and uploaded files are left out",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(z.record(z.string(), z.string())),
 };

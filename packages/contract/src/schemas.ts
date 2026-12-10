@@ -387,7 +387,7 @@ export const AuditEntry = z.discriminatedUnion("action", [
   /** School records left the school in a bulk export; the subject is the school (disclosure log, docs/privacy.md). */
   AuditBase.extend({
     action: z.literal("records.exported"),
-    format: z.literal("oneroster"),
+    format: z.enum(["oneroster", "full"]),
     includes: z.array(z.enum(["email", "parents"])),
   }),
   /** The calendar feed switches changed; the subject is the school. */

@@ -1,6 +1,8 @@
 // The OneRoster 1.2 CSV export (#35) from PostgreSQL. The file format is shared with the fake server in
 // @school-os/contract; this file reads the school's records and logs the disclosure (docs/privacy.md).
 import { buildOneRoster, type Family, type PersonId } from "@school-os/contract";
+import { getTableName, is } from "drizzle-orm";
+import { PgTable } from "drizzle-orm/pg-core";
 import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolRecord, sectionsWhere, toPerson } from "./core.ts";
@@ -8,7 +10,52 @@ import { schoolSchema as t } from "./db/index.ts";
 
 const os = authed;
 
+/**
+ * Left out of the full export: sign-in sessions, keys and tokens, which would let someone act as a
+ * person, and replay caches. Every other table goes in, so a new table is exported without a change.
+ */
+const SECRETS = new Set([
+  "auth_user",
+  "auth_session",
+  "auth_account",
+  "auth_verification",
+  "dev_viewer",
+  "push_subscription",
+  "idempotent_request",
+  "calendar_feed",
+]);
+const exported = Object.values(t).flatMap((v) =>
+  is(v, PgTable) && !SECRETS.has(getTableName(v)) ? [v] : [],
+);
+
 export const exports = {
+  // shortcut: uploaded files (attachments, hand-ins) stay in storage; add them to this download once exports run as a background job.
+  full: os.exports.full.handler(async ({ context }) => {
+    const { db, schoolId } = context;
+    const actor = context.viewer;
+    can.exportRecords(actor);
+    return audit.change(db, async (tx) => {
+      const tables = await Promise.all(
+        exported.map(
+          async (table) => [getTableName(table), await tx.select().from(table)] as const,
+        ),
+      );
+      return {
+        result: Object.fromEntries(
+          tables.map(([name, rows]) => [`${name}.json`, JSON.stringify(rows, null, 2)]),
+        ),
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          subjectId: schoolId,
+          action: "records.exported",
+          format: "full",
+          includes: ["email", "parents"],
+        },
+      };
+    });
+  }),
+
   oneRoster: os.exports.oneRoster.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const actor = context.viewer;

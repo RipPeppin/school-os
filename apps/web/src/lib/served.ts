@@ -43,6 +43,7 @@ export const served = [
   "imports.preview",
   "imports.commit",
   "exports.oneRoster",
+  "exports.full",
   "announcements.list",
   "announcements.reach",
   "announcements.create",
