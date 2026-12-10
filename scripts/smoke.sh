@@ -13,7 +13,7 @@ jar=$(mktemp)
 pass=0
 
 if [[ ! -f ${SMOKE_ENV:-.env.smoke} ]]; then
-  printf 'POSTGRES_PASSWORD=smoke-%s\nBETTER_AUTH_SECRET=%s\nSCHOOL_HOSTNAMES=localhost\n' \
+  printf 'POSTGRES_PASSWORD=smoke-%s\nBETTER_AUTH_SECRET=%s\nSCHOOL_HOSTNAMES=localhost\nSMTP_URL=smtp://mailpit:1025\n' \
     "$RANDOM$RANDOM" "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" > .env.smoke
 fi
 # The app and backup services read the same settings instead of .env.

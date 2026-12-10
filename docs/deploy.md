@@ -9,7 +9,7 @@ Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
 - A Linux server with Docker and the Compose plugin: 2 GB of memory and 20 GB of disk is enough for one school.
 - A host name for each school (for example `school.example.org`), with DNS pointing at the server.
 - Ports 80 and 443 open to the internet, so Caddy can get certificates.
-- For staff sign-in: a Google OAuth client. For parent sign-in by email link: an SMTP account.
+- For staff sign-in: a Google OAuth client. An SMTP account: the server won't start without one, because it sends parents their sign-in links by email.
 
 ## First install
 
@@ -46,7 +46,7 @@ Nobody can create their own account. A sign-in works only when its email belongs
 ## Sign-in setup
 
 - **Google** (staff on Google Workspace): in Google Cloud Console, create an OAuth client of type *Web application*. Add `https://<host name>/auth/callback/google` as an authorised redirect URI for every school host name. Put the ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-- **Email link** (parents without Google): set `SMTP_URL` and `MAIL_FROM`. Without SMTP, email sign-in is off and the server refuses to send links.
+- **Email link** (parents without Google): set `SMTP_URL` and `MAIL_FROM`. Both are required: in production the server refuses to start without `SMTP_URL`, rather than print sign-in links to its log.
 - The development "View as" picker is never available on a production server.
 
 ## Day to day
