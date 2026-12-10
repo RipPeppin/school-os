@@ -34,6 +34,8 @@ const server = useServer
         "core.teachers",
         "core.inbox",
         "core.savePushSubscription",
+        "feedback.send",
+        "feedback.list",
         "core.permissions",
         "core.setPermissions",
         "assignments.todo",

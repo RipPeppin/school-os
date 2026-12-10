@@ -96,6 +96,13 @@ report=$(req -X POST -H 'content-type: application/json' \
   || fail "the Principal imports a family (got: $report)"
 ok "the Principal imports a student and guardian from a CSV"
 
+sent=$(req -X POST -H 'content-type: application/json' \
+  -d '{"json":{"page":"/import?x=1","note":"Smoke note"}}' "$base/rpc/feedback/send")
+[[ $sent == *'feedback-'* ]] || fail "the feedback button saves a note (got: $sent)"
+"${compose[@]}" exec -T app school-os feedback --school smoke --json | grep -q '"page":"/import"' \
+  || fail "the host lists the note, without its query string"
+ok "a feedback note is saved and the host can list it"
+
 # A relative path: Windows curl can't open /tmp paths inside -F.
 printf 'smoke file' > .smoke-upload.txt
 upload=$(req -F "file=@.smoke-upload.txt;type=text/plain;filename=note.txt" "$base/files" || true)

@@ -1394,6 +1394,25 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return buildOneRoster(db, input);
       }),
     },
+    feedback: {
+      send: os.feedback.send.handler(({ context, input }) => {
+        const person = viewer(context);
+        const id = `feedback-${db.feedback.length + 1}`;
+        db.feedback.push({
+          id,
+          schoolId: db.school.id,
+          at: admin.stamp(),
+          personId: person.id,
+          personName: `${person.givenName} ${person.familyName}`,
+          ...input,
+        });
+        return { id };
+      }),
+      list: os.feedback.list.handler(({ context }) => {
+        admin.principalOnly(viewer(context));
+        return db.feedback.toReversed();
+      }),
+    },
     imports: {
       preview: os.imports.preview.handler(({ context, input }) => {
         admin.officeOrPrincipal(viewer(context));

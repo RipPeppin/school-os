@@ -359,6 +359,7 @@ export const can = {
   readPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
   /** Bulk exports that send records outside the school: Principal only (docs/privacy.md). */
   exportRecords: (actor: PersonRow) => allow(isAdmin(actor)),
+  readFeedback: (actor: PersonRow) => allow(isAdmin(actor)),
   /** Granting admin permission sets: Principal only (#26). */
   setPermissions: (actor: PersonRow) => allow(isAdmin(actor)),
 };

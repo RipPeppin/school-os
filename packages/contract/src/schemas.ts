@@ -334,6 +334,16 @@ export const AuditEntry = z.discriminatedUnion("action", [
 export const ProjectLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);
 
 /** Staff work such as an event, a trip or accreditation (#31). Never student details. */
+/** A note from the feedback button on every screen until beta ends (issue 132): who sent it and from which page. */
+export const Feedback = SchoolScoped.extend({
+  at: IsoDateTime,
+  personId: PersonId,
+  personName: z.string(),
+  page: z.string().max(500),
+  note: z.string().min(1).max(5000),
+});
+export type Feedback = z.infer<typeof Feedback>;
+
 export const Project = SchoolScoped.extend({
   title: z.string(),
   description: z.string().optional(),

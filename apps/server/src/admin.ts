@@ -23,6 +23,7 @@ import {
   readJournal,
   SCHOOL_MIGRATIONS,
 } from "./db/migrate.ts";
+import { feedbackList } from "./feedback.ts";
 import { setupSchool, SetupProblems } from "./setup.ts";
 import { createStorage, type FileStorage } from "./storage.ts";
 import * as z from "zod";
@@ -455,6 +456,19 @@ export async function setup(opts: { school: string; file: string }) {
   }
 }
 
+/** The feedback-button notes for host triage (issue 132). Reading them is host access, so it is logged. */
+export async function listFeedback(opts: { school: string }) {
+  const { db, schoolId } = await connect(opts.school);
+  const notes = await feedbackList(db);
+  await logHostAccess(db, schoolId, "feedback");
+  return {
+    message: notes.length
+      ? notes.map((n) => `${n.at}  ${n.personName}  ${n.page}\n  ${n.note}`).join("\n")
+      : `No feedback for ${schoolId} yet.`,
+    notes,
+  };
+}
+
 export async function grantPrincipal(opts: { school: string; person: string; reason: string }) {
   const { db, schoolId } = await connect(opts.school);
   const [row] = await db
@@ -624,6 +638,12 @@ const COMMANDS: Record<
       "Set a school's time zone, grading periods, staff, classes and enrolments from a JSON file.",
     example: "school-os setup --school oak --file setup.json",
     run: (v) => setup({ school: need(v, "school"), file: need(v, "file") }),
+  },
+  feedback: {
+    usage: "--school",
+    summary: "List a school's feedback-button notes, newest first (logged).",
+    example: "school-os feedback --school oak --json",
+    run: (v) => listFeedback({ school: need(v, "school") }),
   },
   "admin grant-principal": {
     usage: "--school --person --reason",
