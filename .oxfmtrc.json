@@ -6,6 +6,7 @@
     ".github/ISSUE_TEMPLATE/**",
     "pnpm-lock.yaml",
     "**/dist/**",
-    "packages/contract/openapi.json"
+    "packages/contract/openapi.json",
+    "prototypes/**"
   ]
 }
