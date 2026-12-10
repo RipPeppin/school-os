@@ -4,7 +4,7 @@ import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FAKE_SCHOOL_NOW, suiteDatabases } from "./test-databases.ts";
 
@@ -92,7 +92,8 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     )!;
     const guardian = links.find((g) => g.studentId === student.id && g.receivesNotices)!;
     const quiet = links.find((g) => g.studentId === student.id && !g.receivesNotices);
-    return { teacher, section: section!, roster, student, guardian, quiet };
+    const { today } = await teacher.core.me();
+    return { teacher, section: section!, roster, student, guardian, quiet, today };
   };
 
   it("a teacher marks today; the register, the office list and the guardian's inbox follow", async () => {
@@ -105,9 +106,13 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
       studentId: s.id,
       status: s.id === student.id ? ("absent" as const) : ("present" as const),
     }));
-    expect(await teacher.attendance.take({ sectionId: section.id, entries })).toEqual({
-      saved: roster.length,
-    });
+    // Two saves at once (a double click) both succeed: the first sets the daily register.
+    expect(
+      await Promise.all([
+        teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
+        teacher.attendance.take({ sectionId: section.id, entries, date: before.date }),
+      ]),
+    ).toEqual([{ saved: roster.length }, { saved: roster.length }]);
 
     const after = await teacher.attendance.sectionToday({ sectionId: section.id });
     expect(after.taken).toBe(true);
@@ -126,7 +131,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     expect(quietInbox).toHaveLength(0);
 
     // Resending the same marks (the offline queue may) sends no second alert.
-    await teacher.attendance.take({ sectionId: section.id, entries });
+    await teacher.attendance.take({ sectionId: section.id, entries, date: before.date });
     expect(await (await as(guardian.guardianId)).core.inbox()).toHaveLength(1);
   });
 
@@ -162,7 +167,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
   });
 
   it("sends each guardian the absence alert in their own language", async () => {
-    const { teacher, section, student, guardian } = await mathClass();
+    const { teacher, section, student, guardian, today } = await mathClass();
     const t = index.schoolSchema;
     await schoolDb
       .update(t.person)
@@ -171,6 +176,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     await teacher.attendance.take({
       sectionId: section.id,
       entries: [{ studentId: student.id, status: "tardy" }],
+      date: today,
     });
     const [notice] = await (await as(guardian.guardianId)).core.inbox();
     expect(notice!.title).toContain("تأخر");
@@ -194,11 +200,17 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
         endsOn,
       });
     const sub = await as(DEMO.homeroomTeacher);
-    expect(await code(sub.attendance.take({ sectionId: section.id, entries }))).toBe("FORBIDDEN");
+    expect(await code(sub.attendance.take({ sectionId: section.id, entries, date: today }))).toBe(
+      "FORBIDDEN",
+    );
     await cover(dayFrom(today, -3), dayFrom(today, -1));
-    expect(await code(sub.attendance.take({ sectionId: section.id, entries }))).toBe("FORBIDDEN");
+    expect(await code(sub.attendance.take({ sectionId: section.id, entries, date: today }))).toBe(
+      "FORBIDDEN",
+    );
     await cover(today, today);
-    expect(await code(sub.attendance.take({ sectionId: section.id, entries }))).toBe("ok");
+    expect(await code(sub.attendance.take({ sectionId: section.id, entries, date: today }))).toBe(
+      "ok",
+    );
 
     for (const id of [DEMO.parent, DEMO.student612, DEMO.billing])
       expect(await code((await as(id)).attendance.sectionToday({ sectionId: section.id }))).toBe(
@@ -211,13 +223,14 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
         teacher.attendance.take({
           sectionId: section.id,
           entries: [{ studentId: DEMO.studentK5, status: "absent" }],
+          date: today,
         }),
       ),
     ).toBe("FORBIDDEN");
   });
 
   it("offers only the school's own attendance codes", async () => {
-    const { teacher, section, roster } = await mathClass();
+    const { teacher, section, roster, today } = await mathClass();
     const t = index.schoolSchema;
     await schoolDb.update(t.school).set({ attendanceCodes: ["present", "absent", "tardy"] });
     try {
@@ -231,6 +244,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
           teacher.attendance.take({
             sectionId: section.id,
             entries: [{ studentId: roster[0]!.id, status: "excused" }],
+            date: today,
           }),
         ),
       ).toBe("BAD_REQUEST");
@@ -296,5 +310,28 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("attendance on PostgreSQL"
     });
     const absences = await office.attendance.absencesToday();
     expect(absences.find((a) => a.record.studentId === student.id)?.record.reason).toBe("Ill");
+  });
+
+  it("saves of one register take turns; the daily register follows its class, not over the office", async () => {
+    const { teacher, section, roster, student, today } = await mathClass();
+    const other = roster.find((s) => s.id !== student.id)!;
+    const take = (status: "tardy" | "present") =>
+      teacher.attendance.take({
+        sectionId: section.id,
+        date: today,
+        entries: [other, student].map((s) => ({ studentId: s.id, status })),
+      });
+    await Promise.all(
+      (["tardy", "present", "tardy", "present", "tardy", "present"] as const).map(take),
+    );
+    const m = index.schoolSchema.attendanceMark;
+    const marks = await schoolDb
+      .select()
+      .from(m)
+      .where(and(inArray(m.studentId, [other.id, student.id]), eq(m.date, today)));
+    const status = (id: string, sectionId: string | null) =>
+      marks.find((r) => r.studentId === id && r.sectionId === sectionId)?.status;
+    expect(status(other.id, null)).toBe(status(other.id, section.id));
+    expect(status(student.id, null)).toBe("absent"); // The office's correction above stands.
   });
 });

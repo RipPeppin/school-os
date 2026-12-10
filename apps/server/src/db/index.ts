@@ -16,7 +16,17 @@ export const CONTROL_DATABASE_URL =
   process.env["CONTROL_DATABASE_URL"] ??
   "postgres://postgres:postgres@localhost:5432/school_os_control";
 
-export const controlDb: ControlDb = drizzle(CONTROL_DATABASE_URL, { schema: controlSchema });
+// An idle client dropped by Postgres (restart, failover, a dropped test database) makes the pool
+// emit 'error'; with no listener that crashes the process. pg already discards that client, and
+// the next query opens a new one, so the error needs no handling beyond being caught.
+const survivingIdleErrors = <T extends { $client: Pool }>(db: T): T => {
+  db.$client.on("error", () => {});
+  return db;
+};
+
+export const controlDb: ControlDb = survivingIdleErrors(
+  drizzle(CONTROL_DATABASE_URL, { schema: controlSchema }),
+);
 
 // shortcut: one pool per school (pg's default, 10 connections), kept for the life of the process,
 // and a school's host is looked up once; restart after moving a school. Revisit with many schools.
@@ -24,7 +34,7 @@ const pools = new Map<string, SchoolPool>();
 export function schoolDb(databaseUrl: string): SchoolPool {
   let db = pools.get(databaseUrl);
   if (!db) {
-    db = drizzle(databaseUrl, { schema: schoolSchema });
+    db = survivingIdleErrors(drizzle(databaseUrl, { schema: schoolSchema }));
     pools.set(databaseUrl, db);
   }
   return db;
