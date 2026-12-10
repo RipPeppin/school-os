@@ -29,7 +29,7 @@ import {
 } from "@school-os/module-roster";
 import type { ReactNode } from "react";
 import { z } from "zod";
-import { AppError } from "./components/app-error.tsx";
+import { AppError, NotFound, ScreenError } from "./components/app-error.tsx";
 import { SignIn } from "./components/sign-in.tsx";
 import { isSignedOut } from "./lib/api-client.ts";
 import { Shell } from "./shell.tsx";
@@ -247,6 +247,9 @@ const discussionsRoute = createRoute({
 });
 
 export const router = createRouter({
+  // Every route below the root fails on its own, inside the shell, so the sidebar keeps working.
+  defaultErrorComponent: ScreenError,
+  defaultNotFoundComponent: NotFound,
   routeTree: rootRoute.addChildren([
     homeRoute,
     workRoute,

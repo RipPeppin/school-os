@@ -46,6 +46,9 @@ export const en = {
     loading: "Loading…",
     englishOnly: "This help page is in English for now.",
     fullPage: "Open the full page",
+    failed:
+      "Couldn't load this help page. Check your connection, or reload to get the latest version.",
+    reload: "Reload",
   },
   notYet: {
     title: "Not available yet",
@@ -75,6 +78,23 @@ export const en = {
     title: "school-os didn't load",
     description: "The server didn't answer as expected. Check your connection and try again.",
     retry: "Try again",
+  },
+  screenError: {
+    title: "This screen hit a problem",
+    description:
+      "Something went wrong showing this part of school-os. The rest of the app still works. Try again, or go back to Home.",
+    retry: "Try again",
+    home: "Back to Home",
+  },
+  newVersion: {
+    title: "school-os has been updated",
+    description: "Reload the page to get the new version.",
+    reload: "Reload",
+  },
+  notFound: {
+    title: "Page not found",
+    description: "This link is old or mistyped, or the page has moved.",
+    home: "Back to Home",
   },
   account: { viewAs: "View as (development only)", signOut: "Sign out" },
   offline: {
