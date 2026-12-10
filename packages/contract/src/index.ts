@@ -995,7 +995,6 @@ export { navFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./projects.ts";
 export * from "./assignments.ts";
-export { counts, currentPeriodItems, letterFor, weightedPercent } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
 export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";

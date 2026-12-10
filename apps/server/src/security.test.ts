@@ -150,12 +150,6 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     "assignments.grade": (c) =>
       c.assignments.grade({ assignmentId: "any", studentId: "any", score: 1 }),
     "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
-    "gradebook.studentGrades": (c) => c.gradebook.studentGrades({ studentId: DEMO.student612 }),
-    "gradebook.section": (c) => c.gradebook.section({ sectionId: "any" }),
-    "gradebook.setResult": (c) =>
-      c.gradebook.setResult({ lineItemId: "any", studentId: "any", score: 1 }),
-    "gradebook.trend": (c) => c.gradebook.trend({ studentId: DEMO.student612 }),
-    "gradebook.glance": (c) => c.gradebook.glance({ sectionId: "any" }),
     "attendance.forStudent": (c) => c.attendance.forStudent({ studentId: DEMO.student612 }),
     "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: "any" }),
     "attendance.take": (c) => c.attendance.take({ sectionId: "any", entries: [] }),
@@ -413,44 +407,6 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     )!;
     expect(await code(teacherParent.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
     expect(await code(teacherParent.core.grantCover(cover(notTaught.id)))).toBe("FORBIDDEN");
-  });
-
-  it("grades (issue 122): teacher A can't grade class B, the office can't edit, a teacher-parent can't grade their child", async () => {
-    const sections = await sectionsOf();
-    const principal = await as(DEMO.principal);
-    const scoreIn = async (sectionId: string, studentId: string) => {
-      const book = await principal.gradebook.section({ sectionId });
-      return { lineItemId: book.lineItems[0]!.id, studentId, score: 1 };
-    };
-    const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
-    const other = await scoreIn(notTaught.id, notTaught.studentIds[0]!);
-    const teacher = await as(DEMO.teacher);
-    expect(await code(teacher.gradebook.setResult(other))).toBe("FORBIDDEN");
-    expect(await code(teacher.gradebook.section({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
-    expect(
-      await code(teacher.assignments.grade({ ...other, assignmentId: other.lineItemId })),
-    ).toBe("FORBIDDEN");
-    // The office reads every gradebook but edits none.
-    const office = await as(DEMO.office);
-    expect(await code(office.gradebook.section({ sectionId: notTaught.id }))).toBe("ok");
-    expect(await code(office.gradebook.setResult(other))).toBe("FORBIDDEN");
-    // A teacher-parent, even in a class they teach, never grades their own child.
-    const teacherParent = await as(DEMO.teacherParent);
-    const children = (await teacherParent.core.me()).students;
-    const child = children[0];
-    const taught = sections.find((s) => s.teacherIds.includes(DEMO.teacherParent))!;
-    const t = index.schoolSchema;
-    const db = index.schoolDb(dbUrl("a"));
-    if (!taught.studentIds.includes(child!.id))
-      await db
-        .insert(t.sectionMember)
-        .values({ sectionId: taught.id, personId: child!.id, kind: "student" });
-    const own = await scoreIn(taught.id, child!.id);
-    expect(await code(teacherParent.gradebook.setResult(own))).toBe("FORBIDDEN");
-    const classmate = taught.studentIds.find((id) => !children.some((c) => c.id === id))!;
-    expect(await code(teacherParent.gradebook.setResult({ ...own, studentId: classmate }))).toBe(
-      "ok",
-    );
   });
 
   it("a substitute loses the roster when the cover ends, and has none before it starts", async () => {

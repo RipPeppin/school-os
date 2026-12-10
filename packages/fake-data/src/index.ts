@@ -7,10 +7,7 @@ import {
   canChangeAnnouncement,
   canMarkUrgent,
   contract,
-  currentPeriodItems,
   heldResult,
-  letterFor,
-  weightedPercent,
   smsSegments,
   type Assignment,
   type LineItem,
@@ -26,7 +23,7 @@ import { applyDecisions, proposeFamilies, readRows } from "./import.ts";
 import { buildOneRoster } from "./oneroster.ts";
 import { isPrivateEndpoint, webhookHeaders } from "./webhooks.ts";
 import { DEMO, addDays, generateDataset, type Dataset } from "./generate.ts";
-
+import { letterFor, weightedPercent } from "./grading.ts";
 import { type FeedEvent, toICalendar } from "@school-os/contract";
 
 // shortcut: a fixed host for feed UIDs; the real server uses the school's own domain.
@@ -269,11 +266,9 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
   /** Categories, work and results of one class. */
   const bookOf = (section: Section) => {
     const categories = db.categories.filter((c) => c.sectionId === section.id);
-    const lineItems = currentPeriodItems(
-      db.lineItems.filter((li) => li.sectionId === section.id),
-      db.school.gradingPeriods,
-      db.today,
-    ).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    const lineItems = db.lineItems
+      .filter((li) => li.sectionId === section.id)
+      .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
     const itemIds = new Set(lineItems.map((li) => li.id));
     const results = db.results.filter((r) => itemIds.has(r.lineItemId));
     return { categories, lineItems, results };
@@ -283,11 +278,6 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     string,
     { attachments: WorkAttachment[]; submission: Assignment["submission"]; posted: boolean }
   >();
-  /** The student and their guardians see held work without score or comment (issue 129). */
-  const asFamilySees = (viewerId: string, studentId: string, results: Result[]) =>
-    viewerId === studentId || childrenOf(viewerId).some((c) => c.id === studentId)
-      ? results.map((r) => (assignmentOf(lineItemFor(r.lineItemId)).posted ? r : heldResult(r)))
-      : results;
   const submissions: Submission[] = [];
   const assignmentOf = (lineItem: LineItem): Assignment => ({
     lineItem,
@@ -544,16 +534,15 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     },
     gradebook: {
       studentGrades: os.gradebook.studentGrades.handler(({ context, input }) => {
-        const viewing = assertCanSeeStudent(context, input.studentId, "grades");
+        assertCanSeeStudent(context, input.studentId, "grades");
         return db.sections
           .filter((s) => s.studentIds.includes(input.studentId))
           .map((section) => {
-            const book = bookOf(section);
-            const { categories, lineItems } = book;
-            const results = asFamilySees(
-              viewing.id,
-              input.studentId,
-              book.results.filter((r) => r.studentId === input.studentId),
+            const categories = db.categories.filter((c) => c.sectionId === section.id);
+            const lineItems = db.lineItems.filter((li) => li.sectionId === section.id);
+            const itemIds = new Set(lineItems.map((li) => li.id));
+            const results = db.results.filter(
+              (r) => r.studentId === input.studentId && itemIds.has(r.lineItemId),
             );
             const percent = weightedPercent(categories, lineItems, results);
             const recent = results
@@ -621,16 +610,12 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
         return result;
       }),
       trend: os.gradebook.trend.handler(({ context, input }) => {
-        const viewing = assertCanSeeStudent(context, input.studentId, "grades");
+        assertCanSeeStudent(context, input.studentId, "grades");
         return db.sections
           .filter((s) => s.studentIds.includes(input.studentId))
           .map((section) => {
             const { categories, lineItems, results } = bookOf(section);
-            const own = asFamilySees(
-              viewing.id,
-              input.studentId,
-              results.filter((r) => r.studentId === input.studentId),
-            );
+            const own = results.filter((r) => r.studentId === input.studentId);
             // Missing work counts from its due date; graded work from when it was graded.
             const dateOf = (r: (typeof own)[number]) =>
               r.status === "missing"
