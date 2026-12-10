@@ -6,6 +6,7 @@ import {
   AttendanceStatus,
   Language,
   Role,
+  type ImportRef,
   type LineItem,
   type PersonId,
   type ResultStatus,
@@ -265,6 +266,19 @@ export const auditEntry = pgTable(
     index().on(t.at),
     index().on(t.action, t.at),
   ],
+);
+
+/** Where an imported record came from (#22): a re-run finds it by source and source ID and updates it. */
+export const importRef = pgTable(
+  "import_ref",
+  {
+    schoolId: schoolId(),
+    kind: text().$type<ImportRef["kind"]>().notNull(),
+    source: text().notNull(),
+    sourceId: text("source_id").notNull(),
+    recordId: text("record_id").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.source, t.sourceId] })],
 );
 
 /** Notes from the feedback button (issue 132). The page is the route only, never its query string. */

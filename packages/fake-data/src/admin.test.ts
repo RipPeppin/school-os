@@ -30,6 +30,35 @@ describe("student import", () => {
     const report = await office.imports.commit({ csv, decisions: {} });
     expect(report).toMatchObject({ studentsAdded: 3, guardiansAdded: 2, familiesAdded: 2 });
   });
+
+  it("previews what it will do, then a re-run with student_id updates instead of adding", async () => {
+    const file = (grade: number) =>
+      [
+        "student_id,student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone",
+        `T-1,Omar,Test,${grade},Rania,Test,rania.t@example.com,`,
+        "T-2,,Test,3,,,,",
+      ].join("\n");
+    const office = as(DEMO.office);
+    const preview = await office.imports.preview({ csv: file(7), decisions: {} });
+    expect(preview.changes.map((c) => [c.record, c.action])).toEqual([
+      ["family", "create"],
+      ["student", "create"],
+      ["guardian", "create"],
+    ]);
+    expect(preview.rowsSkipped).toEqual([{ line: 3, code: "noStudentName" }]);
+    await office.imports.commit({ csv: file(7), decisions: {} });
+
+    const again = await office.imports.preview({ csv: file(8), decisions: {} });
+    expect(again.uncertain).toEqual([]);
+    const report = await office.imports.commit({ csv: file(8), decisions: {} });
+    expect(report).toMatchObject({ studentsAdded: 0, studentsUpdated: 1, familiesAdded: 0 });
+    // Grade 8 is now stored: the same file once more changes nothing.
+    const third = await office.imports.preview({ csv: file(8), decisions: {} });
+    expect(third.changes.find((c) => c.record === "student")).toMatchObject({
+      action: "skip",
+      reason: "unchanged",
+    });
+  });
 });
 
 describe("emergency alerts", () => {
