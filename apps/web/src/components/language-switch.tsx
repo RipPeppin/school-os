@@ -23,11 +23,10 @@ export function LanguageSwitch() {
   if (!current) return null;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        className={buttonVariants({ variant: "ghost", size: "sm" })}
-        aria-label={t("language.choose")}
-      >
+      {/* The name includes the visible label, so voice control can say "English" (WCAG 2.5.3). */}
+      <DropdownMenuTrigger className={buttonVariants({ variant: "ghost", size: "sm" })}>
         <LanguagesIcon />
+        <span className="sr-only">{t("language.choose")}: </span>
         <span lang={current.code}>{current.label}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

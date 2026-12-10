@@ -35,7 +35,10 @@ ok() { pass=$((pass + 1)); echo "ok $pass - $1"; }
 fail() { echo "not ok - $1" >&2; "${compose[@]}" logs --tail 50 app >&2 || true; exit 1; }
 req() { curl -sk -b "$jar" -c "$jar" "$@"; }
 
-"${compose[@]}" up -d --build --wait --wait-timeout 300 || fail "stack starts"
+# SMOKE_PREBUILT=1 tests the school-os:latest image already built (CI builds it with the layer cache).
+build=--build
+[[ -n ${SMOKE_PREBUILT:-} ]] && build=--no-build
+"${compose[@]}" up -d "$build" --wait --wait-timeout 300 || fail "stack starts"
 ok "stack starts and the app is healthy"
 
 "${compose[@]}" exec -T app school-os add-school --id smoke --hostname localhost --name "Smoke School" --json >/dev/null \

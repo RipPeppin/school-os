@@ -2,7 +2,7 @@
 
 import { ChevronLeftIcon, ChevronRightIcon, ChevronsUpDownIcon } from "lucide-react";
 import type * as React from "react";
-import { DayPicker } from "react-day-picker";
+import { DayPicker, labelDayButton } from "react-day-picker";
 import { cn } from "@school-os/ui/lib/utils";
 
 // Defined in the stylesheet installed alongside this component. Kept as class
@@ -41,8 +41,8 @@ export function Calendar({
     range_start: "range-start",
     today:
       "*:after:pointer-events-none *:after:absolute *:after:bottom-1 *:after:start-1/2 *:after:z-1 *:after:size-[3px] *:after:-translate-x-1/2 rtl:*:after:translate-x-1/2 *:after:rounded-full *:after:bg-primary [&[data-selected]:not(.range-middle)>*]:after:bg-background [&[data-disabled]>*]:after:bg-foreground/30 *:after:transition-colors",
-    week_number: "size-(--cell-size) p-0 text-xs font-medium text-muted-foreground/72",
-    weekday: "size-(--cell-size) p-0 text-xs font-medium text-muted-foreground/72",
+    week_number: "size-(--cell-size) p-0 text-xs font-medium text-muted-foreground",
+    weekday: "size-(--cell-size) p-0 text-xs font-medium text-muted-foreground",
   };
   const mergedClassNames: typeof defaultClassNames = Object.keys(defaultClassNames).reduce(
     (acc, key) => {
@@ -105,6 +105,19 @@ export function Calendar({
     mode,
     showOutsideDays,
     ...props,
+    labels: {
+      // The day's name starts with the number shown on it ("29, Sunday, November 29th, 2026"), so voice
+      // control users can say what they see (WCAG 2.5.3).
+      labelDayButton: (date, modifiers, options, dateLib) => {
+        const fromLocale = props.locale?.labels?.labelDayButton ?? labelDayButton;
+        const full =
+          typeof fromLocale === "string"
+            ? fromLocale
+            : fromLocale(date, modifiers, options, dateLib);
+        return `${dateLib ? dateLib.format(date, "d") : date.getDate()}, ${full}`;
+      },
+      ...props.labels,
+    } satisfies React.ComponentProps<typeof DayPicker>["labels"],
   };
 
   return <DayPicker {...(dayPickerProps as React.ComponentProps<typeof DayPicker>)} />;
