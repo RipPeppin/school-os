@@ -2,8 +2,14 @@
 // The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
 import { implement, ORPCError } from "@orpc/server";
 import { hasRole, type SectionId } from "@school-os/contract";
-import { contract, limitsCustody, Person, type Section } from "@school-os/contract";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import {
+  contract,
+  limitsCustody,
+  Person,
+  planPermissionChange,
+  type Section,
+} from "@school-os/contract";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   type Context,
   can,
@@ -212,24 +218,21 @@ export const core = {
     const { db, schoolId } = context;
     const actor = await viewer(context);
     can.setPermissions(actor);
-    const after = [...new Set(input.permissions)].sort();
-    // One transaction, so two principals removing each other at once can't leave the school with none.
+    // One transaction over the admins' rows, so two principals removing each other at once can't leave
+    // the school with none, and the actor's own rights are checked as they stand at the write.
     const row = await db.transaction(async (tx) => {
-      const people = await tx.select().from(t.person).for("update");
-      const person = people.find((p) => p.id === input.personId);
-      if (!person || !hasRole(person, "admin")) throw new ORPCError("NOT_FOUND");
-      const principals = people.filter(
-        (p) => hasRole(p, "admin") && p.permissions.includes("principal"),
-      );
-      if (
-        person.permissions.includes("principal") &&
-        !after.includes("principal") &&
-        principals.length === 1
-      )
-        throw new ORPCError("BAD_REQUEST", { message: "The school needs at least one principal." });
+      const admins = await tx
+        .select()
+        .from(t.person)
+        .where(sql`'admin' = any(${t.person.roles})`)
+        .for("update");
+      const plan = planPermissionChange(admins, actor.id, input.personId, input.permissions);
+      if (!plan.ok) throw new ORPCError(plan.code, plan.message ? { message: plan.message } : {});
+      const person = mustExist(admins.find((p) => p.id === input.personId));
+      if (!plan.changed) return person;
       const [updated] = await tx
         .update(t.person)
-        .set({ permissions: after })
+        .set({ permissions: plan.after })
         .where(eq(t.person.id, person.id))
         .returning();
       await audit.record(tx, {
@@ -237,8 +240,8 @@ export const core = {
         actorId: actor.id,
         subjectId: person.id,
         action: "permissions.changed",
-        before: person.permissions,
-        after,
+        before: plan.before,
+        after: plan.after,
       });
       return mustExist(updated);
     });
