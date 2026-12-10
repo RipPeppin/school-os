@@ -1,6 +1,7 @@
 // Background jobs on pg-boss (ADR 0010), stored in the control database. Each job name has one
 // typed handler; a handler that throws is retried, then the job is marked failed.
 import { PgBoss } from "pg-boss";
+import { log } from "./log.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- each handler declares its own data type
 export type JobHandlers = Record<string, (data: any) => Promise<void>>;
@@ -23,8 +24,8 @@ export async function startJobs<H extends JobHandlers>(
   handlers: H,
 ): Promise<Jobs<H>> {
   const boss = new PgBoss(connectionString);
-  // oxlint-disable-next-line no-console -- pg-boss errors have no caller to throw to.
-  boss.on("error", (error) => console.error("pg-boss:", error));
+  // pg-boss errors have no caller to throw to.
+  boss.on("error", (error) => log.error("pg-boss error", { error }));
   await boss.start();
   for (const [name, handler] of Object.entries(handlers)) {
     await boss.createQueue(name, RETRY);

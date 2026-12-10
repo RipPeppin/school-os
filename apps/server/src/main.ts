@@ -4,6 +4,7 @@ import { signInLinkFor } from "./auth.ts";
 import { config, missingForProduction } from "./config.ts";
 import { CONTROL_DATABASE_URL, schoolById } from "./db/index.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
+import { devPrint, log } from "./log.ts";
 import {
   type DeliveryJob,
   configuredEmail,
@@ -32,7 +33,7 @@ const notifications = createNotifications({
   },
   email:
     configuredEmail ??
-    (async (mail) => console.info(`Email to ${mail.to}: ${mail.subject}\n${mail.text}`)),
+    (async (mail) => devPrint(`Email to ${mail.to}: ${mail.subject}\n${mail.text}`)),
   push:
     config.VAPID_PUBLIC_KEY && config.VAPID_PRIVATE_KEY
       ? webPush({
@@ -60,5 +61,5 @@ jobs = await startJobs(CONTROL_DATABASE_URL, {
 process.once("SIGTERM", () => void jobs?.stop());
 
 serve({ fetch: app.fetch, port: config.PORT, hostname: "0.0.0.0" }, () =>
-  console.log(`school-os server on http://localhost:${config.PORT}`),
+  log.info("school-os server started", { port: config.PORT }),
 );
