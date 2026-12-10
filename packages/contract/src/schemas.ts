@@ -224,6 +224,8 @@ export const Result = SchoolScoped.extend({
   submittedAt: IsoDateTime.nullable(),
   gradedAt: IsoDateTime.nullable(),
   comment: z.string().optional(),
+  /** Set when an import brought this score in (#22): where from, and the score it brought, kept after a teacher changes it. */
+  imported: z.object({ source: z.enum(["csv", "classroom"]), score: z.number() }).optional(),
 });
 
 export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);

@@ -80,6 +80,8 @@ export const classes = {
     period: "Grading period",
     export: "Download grades (CSV)",
     countsAs: "Counts as {{score}}",
+    importedFrom: { csv: "Import: CSV", classroom: "Import: Classroom" },
+    importedScore: "imported as {{score}}",
     rules: {
       open: "Grading rules",
       title: "Grading rules",

@@ -148,7 +148,8 @@ export function importsHandlers(h: Helpers) {
               { score: o.score, comment: o.comment },
               admin.stamp(),
             );
-            const { comment, ...rest } = values;
+            const { comment, ...graded } = values;
+            const rest = { ...graded, imported: { source: "csv" as const, score: o.score } };
             if (before) Object.assign(before, rest, comment === null ? {} : { comment });
             else
               db.results.push({
