@@ -8,7 +8,7 @@ import { createORPCClient } from "@orpc/client";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
 import { type ApiClient, type Contract, contract } from "@school-os/contract";
 import { describe, expect, it } from "vitest";
-import { DEMO, createFakeClient, generateDataset } from "./index.ts";
+import { DEMO, TODAY, createFakeClient, generateDataset } from "./index.ts";
 
 type As = (viewerId: string) => ApiClient;
 // The type makes a procedure without a case fail `tsc`; the runtime check below fails Vitest.
@@ -30,6 +30,17 @@ const discussion = {
   prompt: rich("Where do you see slope?"),
   minWords: 0,
 };
+const draft = {
+  sectionId: mine.id,
+  categoryId: data.categories.find((c) => c.sectionId === mine.id)!.id,
+  title: "Contract check",
+  kind: "homework" as const,
+  description: "",
+  dueAt: "2099-01-01T23:59:00",
+  pointsPossible: 10,
+  submission: "online" as const,
+  attachments: [],
+};
 const hook = { url: "https://hooks.example.org/school", events: ["alert.sent" as const] };
 
 // Each case calls one procedure as someone allowed to. A case that needs a record first
@@ -44,6 +55,20 @@ const cases: Cases = {
       as(DEMO.principal).core.setPermissions({ personId: DEMO.office, permissions: ["office"] }),
     sections: (as) => as(DEMO.teacher).core.sections({}),
     roster: (as) => as(DEMO.teacher).core.roster({ sectionId: mine.id }),
+    grantCover: (as) =>
+      as(DEMO.office).core.grantCover({
+        sectionId: mine.id,
+        teacherId: DEMO.homeroomTeacher,
+        startsOn: TODAY,
+        endsOn: TODAY,
+      }),
+    teachers: (as) => as(DEMO.office).core.teachers(),
+    inbox: (as) => as(DEMO.parent).core.inbox(),
+    savePushSubscription: (as) =>
+      as(DEMO.parent).core.savePushSubscription({
+        endpoint: "https://fcm.googleapis.com/fcm/send/device",
+        keys: { p256dh: "key", auth: "secret" },
+      }),
   },
   gradebook: {
     studentGrades: (as) => as(DEMO.parent).gradebook.studentGrades({ studentId: DEMO.student612 }),
@@ -60,6 +85,26 @@ const cases: Cases = {
   assignments: {
     todo: (as) => as(DEMO.parent).assignments.todo({ studentId: DEMO.student612 }),
     toGrade: (as) => as(DEMO.teacher).assignments.toGrade(),
+    list: (as) => as(DEMO.teacher).assignments.list({ sectionId: mine.id }),
+    get: (as) => as(DEMO.teacher).assignments.get({ assignmentId: item.id }),
+    save: (as) => as(DEMO.teacher).assignments.save(draft),
+    // Seeded work is handed in online; each `as` may be a fresh fake, so nothing is created first.
+    submit: (as) =>
+      as(mine.studentIds[0]!).assignments.submit({
+        assignmentId: item.id,
+        text: "Done",
+        attachments: [{ kind: "link", url: "https://example.org/work" }],
+      }),
+    queue: (as) => as(DEMO.teacher).assignments.queue({ assignmentId: item.id }),
+    grade: (as) =>
+      as(DEMO.teacher).assignments.grade({
+        assignmentId: item.id,
+        studentId: mine.studentIds[0]!,
+        score: 1,
+        comment: "Fine",
+      }),
+    setPosted: (as) =>
+      as(DEMO.teacher).assignments.setPosted({ assignmentId: item.id, posted: true }),
   },
   attendance: {
     forStudent: (as) => as(DEMO.parent).attendance.forStudent({ studentId: DEMO.student612 }),
@@ -68,8 +113,18 @@ const cases: Cases = {
       as(DEMO.teacher).attendance.take({
         sectionId: mine.id,
         entries: [{ studentId: mine.studentIds[0]!, status: "present" }],
+        date: TODAY,
       }),
     absencesToday: (as) => as(DEMO.office).attendance.absencesToday(),
+    correct: (as) =>
+      as(DEMO.office).attendance.correct({
+        studentId: DEMO.student612,
+        date: "2026-01-05",
+        sectionId: null,
+        status: "excused",
+        reason: "Doctor's note",
+      }),
+    register: (as) => as(DEMO.office).attendance.register({ from: "2025-08-01", to: "2026-12-31" }),
   },
   announcements: {
     list: (as) => as(DEMO.parent).announcements.list({}),
@@ -146,6 +201,13 @@ const cases: Cases = {
     feed: (as) => as(DEMO.teacher).calendar.feed({ scope: "me" }),
     feedLink: (as) => as(DEMO.teacher).calendar.feedLink(),
     resetFeed: (as) => as(DEMO.teacher).calendar.resetFeed(),
+    feedSettings: (as) => as(DEMO.principal).calendar.feedSettings(),
+    setFeedSettings: (as) =>
+      as(DEMO.principal).calendar.setFeedSettings({
+        enabled: true,
+        offForRoles: ["student"],
+        publicFeed: true,
+      }),
   },
   messaging: {
     threads: (as) => as(DEMO.teacher).messaging.threads(),
@@ -163,6 +225,8 @@ const cases: Cases = {
     send: (as) => as(DEMO.teacher).messaging.send({ threadId: "thread-geometry", body: "Hi" }),
     update: (as) =>
       as(DEMO.teacher).messaging.update({ threadId: "thread-geometry", starred: true }),
+    oversee: (as) =>
+      as(DEMO.principal).messaging.oversee({ threadId: "thread-geometry", reason: "Complaint" }),
   },
   webhooks: {
     list: (as) => as(DEMO.principal).webhooks.list(),
@@ -200,6 +264,13 @@ const cases: Cases = {
       return c.alerts.latest();
     },
   },
+  feedback: {
+    send: (as) => as(DEMO.parent).feedback.send({ page: "/", note: "The menu is hard to find." }),
+    list: async (as) => {
+      await as(DEMO.teacher).feedback.send({ page: "/classes", note: "Love the roster." });
+      return as(DEMO.principal).feedback.list();
+    },
+  },
   exports: {
     oneRoster: (as) => as(DEMO.principal).exports.oneRoster({ email: false, parents: true }),
   },
@@ -216,9 +287,22 @@ const targets: [string, As][] = [
 if (url)
   targets.push([
     "http",
-    // shortcut: the viewer goes in x-viewer-id, as in the backend slice; change it to match the server's sign-in (issue 108).
-    (viewerId) =>
-      createORPCClient(new OpenAPILink(contract, { url, headers: { "x-viewer-id": viewerId } })),
+    // Signs in with the server's development picker (issue 109), then sends its session cookie.
+    (viewerId) => {
+      const cookie = fetch(new URL("/auth/dev/sign-in", url), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ personId: viewerId }),
+      }).then((res) =>
+        res.headers
+          .getSetCookie()
+          .map((c) => c.split(";")[0])
+          .join("; "),
+      );
+      return createORPCClient(
+        new OpenAPILink(contract, { url, headers: async () => ({ cookie: await cookie }) }),
+      );
+    },
   ]);
 
 const procedures = Object.entries(contract).flatMap(([group, procs]) =>

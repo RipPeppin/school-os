@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import {
+  CoverPage,
   EmergencyAlertsPage,
   ExportsPage,
   ImportPage,
@@ -7,7 +8,7 @@ import {
   WebhooksPage,
 } from "@school-os/module-admin";
 import { CalendarPage } from "@school-os/module-calendar";
-import { HomePage } from "@school-os/module-home";
+import { HomePage, WorkPage } from "@school-os/module-home";
 import { AlertTemplate, SectionId } from "@school-os/contract";
 
 import { InboxPage } from "@school-os/module-messages";
@@ -20,16 +21,25 @@ import {
   AssignmentsPage,
   ClassesPage,
   ClassLayout,
+  GradePage,
   RosterPage,
 } from "@school-os/module-roster";
 import type { ReactNode } from "react";
 import { z } from "zod";
+import { AppError } from "./components/app-error.tsx";
+import { SignIn } from "./components/sign-in.tsx";
+import { isSignedOut } from "./lib/api-client.ts";
 import { Shell } from "./shell.tsx";
 
 // A search param that is missing or not a string reads as undefined, never an error.
 const id = z.string().optional().catch(undefined);
 
-const rootRoute = createRootRoute({ component: Shell });
+const rootRoute = createRootRoute({
+  component: Shell,
+  // Signed out (or the session ended): the sign-in screen instead of the app.
+  errorComponent: ({ error, reset }) =>
+    isSignedOut(error) ? <SignIn /> : <AppError error={error} onRetry={reset} />,
+});
 
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -39,6 +49,19 @@ const homeRoute = createRoute({
   component: function Home() {
     const { student } = homeRoute.useSearch();
     return <HomePage studentId={student} />;
+  },
+});
+
+// One assignment for a student, or read-only for a parent (?student= is the child).
+const workRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/work/$assignmentId",
+  validateSearch: (search: Record<string, unknown>): { student?: string | undefined } => ({
+    student: typeof search["student"] === "string" ? search["student"] : undefined,
+  }),
+  component: function Work() {
+    const { assignmentId } = workRoute.useParams();
+    return <WorkPage assignmentId={assignmentId} studentId={workRoute.useSearch().student} />;
   },
 });
 
@@ -105,6 +128,12 @@ const permissionsRoute = createRoute({
   component: PermissionsPage,
 });
 
+const coverRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cover",
+  component: CoverPage,
+});
+
 const webhooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/webhooks",
@@ -154,6 +183,15 @@ function classTab<const P extends string>(
   });
 }
 
+const gradeRoute = createRoute({
+  getParentRoute: () => classRoute,
+  path: "/assignments/$assignmentId",
+  component: function Grade() {
+    const { sectionId, assignmentId } = gradeRoute.useParams();
+    return <GradePage sectionId={sectionId} assignmentId={assignmentId} />;
+  },
+});
+
 // ?open= shows one discussion, so a link can point straight at it.
 const discussionsRoute = createRoute({
   getParentRoute: () => classRoute,
@@ -168,6 +206,7 @@ const discussionsRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     homeRoute,
+    workRoute,
     classesRoute,
     calendarRoute,
     inboxRoute,
@@ -176,12 +215,14 @@ export const router = createRouter({
     importRoute,
     exportsRoute,
     permissionsRoute,
+    coverRoute,
     webhooksRoute,
     alertsRoute,
     classRoute.addChildren([
       classTab("/", GlancePage),
       classTab("/announcements", AnnouncementsPage),
       classTab("/assignments", AssignmentsPage),
+      gradeRoute,
       discussionsRoute,
       classTab("/grades", GradebookPage),
       classTab("/attendance", AttendancePage),

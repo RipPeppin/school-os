@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796864977333,
+      "tag": "0000_flippant_mach_iv",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796868106158,
+      "tag": "0001_sessions_revoked_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796870415638,
+      "tag": "0002_admin_run",
+      "breakpoints": true
+    }
+  ]
+}

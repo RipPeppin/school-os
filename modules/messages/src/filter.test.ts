@@ -11,7 +11,7 @@ const person = (id: PersonId, givenName: string, arabicName?: string) => ({
   givenName,
   familyName: "Haddad",
   ...(arabicName && { arabicName }),
-  role: "parent" as const,
+  roles: ["parent" as const],
   permissions: [],
 });
 

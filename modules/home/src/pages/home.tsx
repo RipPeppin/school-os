@@ -1,4 +1,5 @@
 import { lazy } from "react";
+import { hasRole } from "@school-os/contract";
 import type { Person } from "@school-os/contract";
 import { useMe } from "../hooks.ts";
 
@@ -14,7 +15,7 @@ const TeacherHome = lazy(() =>
 const OfficeHome = lazy(() => import("./office-home.tsx").then((m) => ({ default: m.OfficeHome })));
 
 /** Kindergarten to 5th grade get the simpler student home. */
-export const isK5 = (person: Person) => person.role === "student" && (person.gradeLevel ?? 0) <= 5;
+export const isK5 = (person: Person) => hasRole(person, "student") && (person.gradeLevel ?? 0) <= 5;
 
 /**
  * Each person opens to what needs their attention now (docs/features.md, "Home screen per role").
@@ -22,8 +23,10 @@ export const isK5 = (person: Person) => person.role === "student" && (person.gra
  */
 export function HomePage({ studentId }: { studentId?: string | undefined }) {
   const { person } = useMe();
-  if (person.role === "parent") return <ParentHome studentId={studentId} />;
-  if (person.role === "student") return isK5(person) ? <K5Home /> : <StudentHome />;
-  if (person.role === "teacher") return <TeacherHome />;
+  if (hasRole(person, "student")) return isK5(person) ? <K5Home /> : <StudentHome />;
+  if (hasRole(person, "teacher")) return <TeacherHome />;
+  // Staff who are also parents open to their work; their children are under Grades (issue 119).
+  if (hasRole(person, "parent") && !hasRole(person, "admin"))
+    return <ParentHome studentId={studentId} />;
   return <OfficeHome />;
 }

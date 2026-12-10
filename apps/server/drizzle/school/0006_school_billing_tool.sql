@@ -1,0 +1,1 @@
+ALTER TABLE "school" ADD COLUMN "billing_tool" jsonb;

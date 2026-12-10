@@ -24,6 +24,28 @@ export function useSetPermissions() {
   );
 }
 
+/** Every class, for choosing which one needs cover. */
+export function useAllSections() {
+  const api = useApi();
+  return useQuery(api.core.sections.queryOptions({ input: {} }));
+}
+
+export function useTeachers() {
+  const api = useApi();
+  return useQuery(api.core.teachers.queryOptions());
+}
+
+/** Grants cover, then refreshes core so the audit log and class lists show it. */
+export function useGrantCover() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.grantCover.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
 export function useWebhooks() {
   const api = useApi();
   return useQuery(api.webhooks.list.queryOptions());

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { isPushServiceEndpoint } from "./endpoints.ts";
 
 // The target domain model (the WIP port). Every record carries a school ID (docs/features.md, "Many schools on one install").
 const Id = z.string();
@@ -43,7 +44,8 @@ export const Person = SchoolScoped.extend({
   arabicGivenName: z.string().optional(),
   email: z.string().optional(),
   phone: z.string().optional(),
-  role: Role,
+  /** One account per person: a teacher whose children study here is ["teacher", "parent"] (issue 119). */
+  roles: z.array(Role).min(1),
   /** Students only. 0 is kindergarten. */
   gradeLevel: z.number().int().min(0).max(12).optional(),
   permissions: z.array(AdminPermission).default([]),
@@ -53,11 +55,53 @@ export const Person = SchoolScoped.extend({
   language: Language.optional(),
 });
 
+/** Does this person hold this role? Someone can hold several (issue 119). */
+export const hasRole = (
+  person: { roles: readonly z.infer<typeof Role>[] } | undefined,
+  role: z.infer<typeof Role>,
+) => person?.roles.includes(role) ?? false;
+
+type Staff = {
+  roles: readonly z.infer<typeof Role>[];
+  permissions: readonly z.infer<typeof AdminPermission>[];
+};
+
+/** The principal. Admin permissions count only together with the admin role (issue 150). */
+export const isPrincipal = (person: Staff) =>
+  hasRole(person, "admin") && person.permissions.includes("principal");
+
+/** Principal or Office: the admin role with either permission. Billing alone is not the office. */
+export const isOffice = (person: Staff) =>
+  hasRole(person, "admin") && person.permissions.some((p) => p === "principal" || p === "office");
+
 export const Family = SchoolScoped.extend({
   name: z.string(),
   guardianIds: z.array(PersonId),
   studentIds: z.array(PersonId),
 });
+
+/**
+ * One guardian's link to one student, with what they may do (docs/privacy.md). A child with two
+ * homes has one family record per household and a guardianship per parent.
+ */
+export const Guardianship = SchoolScoped.extend({
+  guardianId: PersonId,
+  studentId: PersonId,
+  /** May read the child's grades and work. */
+  seesGrades: z.boolean(),
+  /** Gets school notices and alerts about the child. */
+  receivesNotices: z.boolean(),
+  /** May collect the child from school. */
+  canPickUp: z.boolean(),
+  /** Lives apart from the child's other guardians: never shares their threads or contact details. */
+  separateHousehold: z.boolean(),
+  /** Office only: court orders and pickup limits. Never sent to teachers or other guardians. */
+  custodyNote: z.string().optional(),
+});
+
+/** Staff see only "ask the office" for a student with a custody note or a pickup limit (docs/privacy.md). */
+export const limitsCustody = (g: { custodyNote?: string | null | undefined; canPickUp: boolean }) =>
+  Boolean(g.custodyNote) || !g.canPickUp;
 
 /** A section of a course: what people call "a class". */
 export const Section = SchoolScoped.extend({
@@ -73,6 +117,49 @@ export const Section = SchoolScoped.extend({
   endsAt: z.number().int(),
   /** Days the class meets, 1 = Monday … 5 = Friday. */
   days: z.array(z.number().int().min(1).max(7)),
+});
+
+/**
+ * A student's place in a section, with dates. `Section.studentIds` keeps everyone ever enrolled, so
+ * past results and attendance stay readable; the register lists only enrolments open on the day.
+ */
+export const Enrolment = SchoolScoped.extend({
+  sectionId: SectionId,
+  studentId: PersonId,
+  startsOn: IsoDate,
+  /** Last day in the class; null while still enrolled. */
+  endsOn: IsoDate.nullable(),
+});
+
+/** One notice in a person's in-app inbox (issue 124). Email, push and SMS are copies of it. */
+export const Notice = z.object({
+  id: Id,
+  title: z.string(),
+  body: z.string(),
+  emergency: z.boolean(),
+  createdAt: z.iso.datetime({ offset: true }),
+  readAt: z.iso.datetime({ offset: true }).optional(),
+});
+export type Notice = z.infer<typeof Notice>;
+
+/** A browser's Web Push subscription, as `PushManager.subscribe()` returns it (issue 124). */
+export const PushSubscription = z.object({
+  // The server POSTs here, so it must be a known browser push service, never an arbitrary host.
+  endpoint: z
+    .url({ protocol: /^https$/ })
+    .refine(isPushServiceEndpoint, "A push endpoint must be on a browser push service."),
+  keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+});
+export type PushSubscription = z.infer<typeof PushSubscription>;
+
+/** A substitute's temporary access to one section: the roster and the register, never the gradebook. */
+export const CoverGrant = SchoolScoped.extend({
+  sectionId: SectionId,
+  teacherId: PersonId,
+  /** Both inclusive. */
+  startsOn: IsoDate,
+  endsOn: IsoDate,
+  grantedBy: PersonId,
 });
 
 /** OneRoster 1.2 terms (GLOSSARY.md). */
@@ -206,6 +293,9 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("permissions.changed"),
     before: z.array(AdminPermission),
     after: z.array(AdminPermission),
+    /** Set when the change granted a role too, as a host's grant-principal does. */
+    rolesBefore: z.array(Role).optional(),
+    rolesAfter: z.array(Role).optional(),
   }),
   AuditBase.extend({
     action: z.literal("project.moved"),
@@ -214,12 +304,66 @@ export const AuditEntry = z.discriminatedUnion("action", [
     to: ProjectStage,
   }),
   AuditBase.extend({ action: z.literal("project.deleted"), title: z.string() }),
+  /** `subjectId` is the cover teacher. */
+  AuditBase.extend({
+    action: z.literal("cover.granted"),
+    sectionId: SectionId,
+    startsOn: IsoDate,
+    endsOn: IsoDate,
+  }),
+  AuditBase.extend({
+    action: z.literal("grade.changed"),
+    assignmentId: Id,
+    /** The score before and after; the same when only the status or comment changed. */
+    before: z.number().nullable(),
+    after: z.number().nullable(),
+    /** Present when the status changed (late, missing, excused, graded…). */
+    status: z.object({ before: ResultStatus.nullable(), after: ResultStatus }).optional(),
+    /** Present when the teacher's comment changed. */
+    comment: z.object({ before: z.string().nullable(), after: z.string().nullable() }).optional(),
+  }),
+  AuditBase.extend({
+    action: z.literal("attendance.changed"),
+    date: z.string(),
+    before: AttendanceStatus.nullable(),
+    after: AttendanceStatus.nullable(),
+    sectionId: SectionId.nullable().optional(),
+    reason: z.string().optional(),
+  }),
+  /** A hosting operator opened this school's data; the subject is the school (ADR 0007). */
+  AuditBase.extend({ action: z.literal("host.accessed"), reason: z.string() }),
+  /** Principal or Office opened a thread they are not in; the subject is the thread. */
+  AuditBase.extend({ action: z.literal("thread.opened"), reason: z.string() }),
+  /** School records left the school in a bulk export; the subject is the school (disclosure log, docs/privacy.md). */
+  AuditBase.extend({
+    action: z.literal("records.exported"),
+    format: z.literal("oneroster"),
+    includes: z.array(z.enum(["email", "parents"])),
+  }),
+  /** A students-and-families import; the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("people.imported"),
+    studentsAdded: z.number().int(),
+    guardiansAdded: z.number().int(),
+    guardiansReused: z.number().int(),
+    familiesAdded: z.number().int(),
+  }),
 ]);
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
 export const ProjectLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);
 
 /** Staff work such as an event, a trip or accreditation (#31). Never student details. */
+/** A note from the feedback button on every screen until beta ends (issue 132): who sent it and from which page. */
+export const Feedback = SchoolScoped.extend({
+  at: IsoDateTime,
+  personId: PersonId,
+  personName: z.string(),
+  page: z.string().max(500),
+  note: z.string().min(1).max(5000),
+});
+export type Feedback = z.infer<typeof Feedback>;
+
 export const Project = SchoolScoped.extend({
   title: z.string(),
   description: z.string().optional(),
@@ -290,7 +434,10 @@ export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;
 export type Person = z.infer<typeof Person>;
 export type Family = z.infer<typeof Family>;
+export type Guardianship = z.infer<typeof Guardianship>;
 export type Section = z.infer<typeof Section>;
+export type Enrolment = z.infer<typeof Enrolment>;
+export type CoverGrant = z.infer<typeof CoverGrant>;
 export type Category = z.infer<typeof Category>;
 export type LineItem = z.infer<typeof LineItem>;
 export type WorkKind = z.infer<typeof WorkKind>;

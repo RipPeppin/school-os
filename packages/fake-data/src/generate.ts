@@ -7,20 +7,25 @@ import type {
   RichText,
   AttendanceRecord,
   AuditEntry,
+  Feedback,
   CalendarEvent,
   Category,
+  CoverGrant,
+  Enrolment,
   Family,
+  Guardianship,
   LineItem,
   Person,
   Project,
   Result,
+  Submission,
   School,
   Section,
   Thread,
   WebhookDelivery,
   WebhookEndpoint,
 } from "@school-os/contract";
-import { PersonId, SectionId } from "@school-os/contract";
+import { hasRole, PersonId, SectionId } from "@school-os/contract";
 
 import { boys, familyNames, fathers, girls, mothers } from "./names.ts";
 import { createRandom, type Random } from "./random.ts";
@@ -37,6 +42,8 @@ export const DEMO = {
   studentHigh: PersonId.parse("student-demo-10"),
   teacher: PersonId.parse("staff-math"),
   homeroomTeacher: PersonId.parse("staff-homeroom-2"),
+  // Teaches 4th grade and has a child in it (issue 119).
+  teacherParent: PersonId.parse("staff-homeroom-4"),
   principal: PersonId.parse("staff-principal"),
   office: PersonId.parse("staff-office"),
   billing: PersonId.parse("staff-billing"),
@@ -370,7 +377,7 @@ export function generateDataset(seed = 20261209): Dataset {
       givenName,
       familyName,
       email: `${givenName.split(" ").at(-1)!.toLowerCase()}.${familyName.toLowerCase()}@cedarhill.example`,
-      role: isAdmin ? "admin" : "teacher",
+      roles: [isAdmin ? "admin" : "teacher"],
       permissions,
       title,
     });
@@ -417,7 +424,7 @@ export function generateDataset(seed = 20261209): Dataset {
       familyName,
       email: `${(fi === 0 ? "nadia" : mother).toLowerCase()}.${familyName.toLowerCase()}@example.com`,
       phone: `(813) 555-01${String(guardianCount % 100).padStart(2, "0")}`,
-      role: "parent",
+      roles: ["parent"],
       permissions: [],
     });
     if (twoParents) {
@@ -431,7 +438,7 @@ export function generateDataset(seed = 20261209): Dataset {
         familyName,
         email: `${father.toLowerCase()}.${familyName.toLowerCase()}@example.com`,
         phone: `(813) 555-01${String(guardianCount % 100).padStart(2, "0")}`,
-        role: "parent",
+        roles: ["parent"],
         permissions: [],
       });
     }
@@ -459,7 +466,7 @@ export function generateDataset(seed = 20261209): Dataset {
           gradeLevel >= 3
             ? `${givenName.toLowerCase()}.${familyName.toLowerCase()}@students.cedarhill.example`
             : undefined,
-        role: "student",
+        roles: ["student"],
         gradeLevel,
         permissions: [],
       });
@@ -474,6 +481,11 @@ export function generateDataset(seed = 20261209): Dataset {
     });
   });
 
+  // A teacher whose child is in her own class: one account, both roles (issue 119, docs/privacy.md).
+  const teacherParent = people.find((p) => p.id === DEMO.teacherParent)!;
+  teacherParent.roles.push("parent");
+  families[1]!.guardianIds.push(teacherParent.id);
+
   // A child whose parents live apart: a second family record with the other parent.
   const shared = families[5]!;
   const otherParent: Person = {
@@ -483,7 +495,7 @@ export function generateDataset(seed = 20261209): Dataset {
     familyName: "Nasser",
     email: "waleed.nasser@example.com",
     phone: "(813) 555-0199",
-    role: "parent",
+    roles: ["parent"],
     permissions: [],
   };
   people.push(otherParent);
@@ -504,7 +516,7 @@ export function generateDataset(seed = 20261209): Dataset {
     arabicName: "عناية وحيد",
     arabicGivenName: "عناية",
     email: "inaya.wahid@students.cedarhill.example",
-    role: "student",
+    roles: ["student"],
     gradeLevel: 7,
     permissions: [],
   };
@@ -518,7 +530,7 @@ export function generateDataset(seed = 20261209): Dataset {
   });
   const joinedOn = "2026-12-03";
 
-  const students = people.filter((p) => p.role === "student");
+  const students = people.filter((p) => hasRole(p, "student"));
 
   // Sections, with each teacher's classes in back-to-back periods.
   const periodOf = new Map<string, number>();
@@ -633,7 +645,7 @@ export function generateDataset(seed = 20261209): Dataset {
     [DEMO.studentK5, "absent", undefined],
     [students[8]!.id, "absent", undefined],
     [students[15]!.id, "excused", "Dentist, back after lunch"],
-    [students[22]!.id, "absent", undefined],
+    [students[22]!.id, "absent", "Parent called: family trip"],
     [students[30]!.id, "tardy", undefined],
   ];
   for (const s of students) {
@@ -660,20 +672,70 @@ export function generateDataset(seed = 20261209): Dataset {
     }
   }
 
+  // Every guardian sees and hears about every child in their household, except the second home's
+  // parent: a court order limits pickup and records, and only the office reads the note.
+  const limited = (id: string) => id === otherParent.id;
+  const guardianships: Guardianship[] = families.flatMap((f) =>
+    f.guardianIds.flatMap((guardianId) =>
+      f.studentIds.map((studentId) => ({
+        id: `guardianship-${guardianId}-${studentId}`,
+        schoolId: SCHOOL_ID,
+        guardianId,
+        studentId,
+        seesGrades: !limited(guardianId),
+        receivesNotices: true,
+        canPickUp: !limited(guardianId),
+        separateHousehold: limited(guardianId),
+        ...(limited(guardianId) && {
+          custodyNote:
+            "Court order on file: no pickup, no school records. The office keeps the copy.",
+        }),
+      })),
+    ),
+  );
   const threads = buildThreads(sections, families);
   const announcements = buildAnnouncements(sections);
   const { discussions, discussionReplies } = buildDiscussions(sections);
   const staffProjects = projects();
   const events = buildEvents(sections, lineItems, staffProjects);
 
+  // Everyone joined at the start of the year; one student in the demo teacher's first class moved away.
+  const moved = sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+  const enrolments: Enrolment[] = sections.flatMap((s) =>
+    s.studentIds.map((studentId) => ({
+      id: `enr-${s.id}-${studentId}`,
+      schoolId: school.id,
+      sectionId: s.id,
+      studentId,
+      startsOn: school.gradingPeriods[0]!.startsOn,
+      endsOn: s === moved && studentId === s.studentIds.at(-1) ? "2026-11-20" : null,
+    })),
+  );
+
   return {
     school,
     people,
     families,
+    guardianships,
     sections,
+    enrolments,
+    coverGrants: [],
     categories,
     lineItems,
     results,
+    submissions: results.flatMap((r) =>
+      r.submittedAt
+        ? [
+            {
+              lineItemId: r.lineItemId,
+              studentId: r.studentId,
+              text: "My answers are below. I showed my working for each one.",
+              attachments: [],
+              submittedAt: r.submittedAt,
+            },
+          ]
+        : [],
+    ),
     attendance,
     threads,
     announcements,
@@ -682,6 +744,7 @@ export function generateDataset(seed = 20261209): Dataset {
     events,
     projects: staffProjects,
     auditLog: [],
+    feedback: [],
     alerts: [],
     webhookEndpoints: [],
     webhookDeliveries: [],
@@ -694,10 +757,15 @@ export type Dataset = {
   school: School;
   people: Person[];
   families: Family[];
+  guardianships: Guardianship[];
   sections: Section[];
+  enrolments: Enrolment[];
+  coverGrants: CoverGrant[];
   categories: Category[];
   lineItems: LineItem[];
   results: Result[];
+  /** What students handed in online: one for each seeded result that was turned in (issue 128). */
+  submissions: Submission[];
   attendance: AttendanceRecord[];
   threads: Thread[];
   announcements: Announcement[];
@@ -707,6 +775,7 @@ export type Dataset = {
   projects: Project[];
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
+  feedback: Feedback[];
   alerts: Alert[];
   webhookEndpoints: WebhookEndpoint[];
   webhookDeliveries: WebhookDelivery[];

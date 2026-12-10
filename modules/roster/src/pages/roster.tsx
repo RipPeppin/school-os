@@ -12,7 +12,8 @@ import {
 } from "@tanstack/react-table";
 import { UsersIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Person } from "@school-os/contract";
+import type { RosterEntry } from "@school-os/contract";
+import { Badge } from "@school-os/ui/components/badge";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import {
   DataTable,
@@ -42,12 +43,18 @@ const features = tableFeatures({
   sortFns: { alphanumeric: sortFn_alphanumeric },
 });
 
-const col = createColumnHelper<typeof features, Person>();
+const col = createColumnHelper<typeof features, RosterEntry>();
 
 /** A column title in the current language; columns are defined once, outside render. */
 function Title({ k }: { k: "familyName" | "givenName" }) {
   const { t } = useTranslation();
   return t(`classes.people.${k}`);
+}
+
+/** Custody details stay with the office; staff see only where to ask (docs/privacy.md). */
+function CustodyBadge() {
+  const { t } = useTranslation();
+  return <Badge variant="warning">{t("classes.people.custody")}</Badge>;
 }
 
 const columns = col.columns([
@@ -69,6 +76,12 @@ const columns = col.columns([
     sortFn: "alphanumeric",
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title={<Title k="givenName" />} />
+    ),
+    cell: ({ row }) => (
+      <span className="flex flex-wrap items-center gap-2">
+        {row.original.givenName}
+        {row.original.custody && <CustodyBadge />}
+      </span>
     ),
   }),
 ]);
@@ -98,7 +111,7 @@ export function RosterPage({ sectionId }: { sectionId: string }) {
   );
 }
 
-function People({ students }: { students: Person[] }) {
+function People({ students }: { students: RosterEntry[] }) {
   const { t } = useTranslation();
   const table = useTable({
     columns,

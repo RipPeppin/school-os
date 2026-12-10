@@ -1,4 +1,10 @@
-import { FileDownIcon, FileUpIcon, ShieldCheckIcon, WebhookIcon } from "lucide-react";
+import {
+  FileDownIcon,
+  FileUpIcon,
+  ShieldCheckIcon,
+  UserRoundCheckIcon,
+  WebhookIcon,
+} from "lucide-react";
 import type { ModuleManifest, Person } from "@school-os/contract";
 
 const principal = (p: Person) => p.permissions.includes("principal");
@@ -12,6 +18,7 @@ export const manifest = {
     { path: "/import", title: "Import students" },
     { path: "/exports", title: "Data exports" },
     { path: "/permissions", title: "Staff permissions" },
+    { path: "/cover", title: "Cover", helpSlug: "arrange-cover" },
     { path: "/webhooks", title: "Webhooks" },
     { path: "/alerts", title: "Emergency alert", helpSlug: "send-emergency-alert" },
   ],
@@ -36,6 +43,13 @@ export const manifest = {
       icon: ShieldCheckIcon,
       helpSlug: "staff-permissions",
       visible: principal,
+    },
+    {
+      to: "/cover",
+      labelKey: "nav.cover",
+      icon: UserRoundCheckIcon,
+      helpSlug: "arrange-cover",
+      visible: (p) => principal(p) || p.permissions.includes("office"),
     },
     {
       to: "/webhooks",
