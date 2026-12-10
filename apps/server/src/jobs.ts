@@ -58,6 +58,7 @@ export async function startJobs<H extends JobHandlers>(
         data.map((d) => ({ data: d })),
       );
     },
-    stop: () => boss.stop(),
+    // Running jobs get 20 seconds to finish, inside main.ts's 25-second shutdown deadline.
+    stop: () => boss.stop({ graceful: true, timeout: 20_000 }),
   };
 }
