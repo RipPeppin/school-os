@@ -8,6 +8,7 @@ import {
   QuizAttempt,
   QuizDraft,
   QuizLogEntry,
+  QUIZ_LOG_LIMIT,
   QuizStats,
 } from "../quizzes.ts";
 import { PersonId } from "../schemas.ts";
@@ -79,7 +80,9 @@ export const quizzesProcedures = {
       z.object({
         assignmentId: id,
         answers: z.array(QuizAnswer).max(100),
-        log: z.array(QuizLogEntry).max(200).default([]),
+        log: z.array(QuizLogEntry).max(QUIZ_LOG_LIMIT).default([]),
+        /** Entries the page left out of `log` (see `capLog`). */
+        logDropped: z.number().int().min(0).default(0),
       }),
     )
     .output(QuizAttempt),

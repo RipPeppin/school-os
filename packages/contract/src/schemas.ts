@@ -358,6 +358,14 @@ export const AuditEntry = z.discriminatedUnion("action", [
     before: z.number().nullable(),
     after: z.number().nullable(),
   }),
+  /** One student's own due date changed, which moves their late penalty; `subjectId` is the student (issues 197, 152). */
+  AuditBase.extend({
+    action: z.literal("dueDate.changed"),
+    assignmentId: Id,
+    /** Null: the class's date. */
+    before: IsoDateTime.nullable(),
+    after: IsoDateTime.nullable(),
+  }),
   /** A class's grading settings changed, which can change every grade in it; the subject is the class (issue 204). */
   AuditBase.extend({
     action: z.literal("gradingRules.changed"),

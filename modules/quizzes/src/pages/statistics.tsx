@@ -1,5 +1,5 @@
 import { type Quiz } from "@school-os/contract";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
@@ -23,7 +23,7 @@ export function QuizStatistics({ assignmentId, quiz }: { assignmentId: string; q
           {questions.map((s, i) => (
             <li key={i} className="flex flex-col gap-0.5">
               <span className="font-medium">
-                {t("quizzes.question", { n: i + 1 })}: {quiz.questions[i]?.prompt}
+                {t("quizzes.question", { n: i + 1 })}: <bdi>{quiz.questions[i]?.prompt}</bdi>
               </span>
               <span className="text-sm text-muted-foreground">
                 {s.kind === "essay"
@@ -32,7 +32,13 @@ export function QuizStatistics({ assignmentId, quiz }: { assignmentId: string; q
               </span>
               {s.kind === "auto" && s.wrong && (
                 <span className="text-sm text-muted-foreground">
-                  {t("quizzes.statsWrong", { answer: s.wrong.answer, count: s.wrong.count })}
+                  <Trans
+                    i18nKey="quizzes.statsWrong"
+                    count={s.wrong.count}
+                    values={{ count: s.wrong.count }}
+                    // The student's text goes in as a node, never into the parsed string.
+                    components={{ answer: <bdi>{s.wrong.answer}</bdi> }}
+                  />
                 </span>
               )}
             </li>

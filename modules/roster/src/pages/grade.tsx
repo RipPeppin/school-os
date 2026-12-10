@@ -33,7 +33,7 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
-import { shortDate } from "@school-os/ui/lib/format";
+import { personName, shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 import { QuizMarking } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
@@ -278,7 +278,7 @@ function DueDateForm({
   const setDueDate = useSetDueDate();
   const id = useId();
   const [dueAt, setDueAt] = useState(entry.dueAt.slice(0, 16));
-  const name = `${entry.student.givenName} ${entry.student.familyName}`;
+  const name = personName(entry.student);
   const own = entry.dueAt !== classDueAt;
   const save = (value: string | null) =>
     setDueDate.mutate(
@@ -367,7 +367,7 @@ function GradeForm({
   );
   const initialMark = marks.find((m) => m === result?.status) ?? "auto";
   const [mark, setMark] = useState<(typeof marks)[number] | "auto">(initialMark);
-  const name = `${student.givenName} ${student.familyName}`;
+  const name = personName(student);
   const [saved, setSaved] = useState(false);
 
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.

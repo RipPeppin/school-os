@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   QuizDraft,
+  capLog,
   forStudent,
   inQuizOrder,
   layoutFor,
@@ -225,5 +226,16 @@ describe("quizStats", () => {
 
   it("is empty before anyone hands in", () => {
     expect(quizStats(more, []).questions[0]).toEqual({ kind: "auto", right: 0, wrong: null });
+  });
+});
+
+describe("capLog (issue 99)", () => {
+  it("keeps the first entries the hand-in may carry and counts the rest", () => {
+    const entry = { kind: "leftTab" as const, at: "2026-12-10T09:00:00.000Z" };
+    const long = Array.from({ length: 205 }, () => entry);
+    const capped = capLog(long);
+    expect(capped.log).toHaveLength(200);
+    expect(capped.logDropped).toBe(5);
+    expect(capLog([entry])).toEqual({ log: [entry], logDropped: 0 });
   });
 });

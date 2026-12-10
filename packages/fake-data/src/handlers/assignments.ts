@@ -17,6 +17,7 @@ export function assignmentsHandlers(h: Helpers) {
     db,
     os,
     viewer,
+    admin,
     stamp,
     personById,
     teachesSection,
@@ -245,6 +246,19 @@ export function assignmentsHandlers(h: Helpers) {
       assertNotOwnChild(context, input.studentId);
       const own = (d: { lineItemId: string; studentId: string }) =>
         d.lineItemId === lineItem.id && d.studentId === input.studentId;
+      const before = db.dueDates.find(own)?.dueAt ?? null;
+      if (before !== input.dueAt)
+        db.auditLog.push({
+          id: `audit-${db.auditLog.length + 1}`,
+          schoolId: db.school.id,
+          at: admin.stamp(),
+          actorId: viewer(context).id,
+          action: "dueDate.changed",
+          subjectId: input.studentId,
+          assignmentId: lineItem.id,
+          before,
+          after: input.dueAt,
+        });
       db.dueDates = db.dueDates.filter((d) => !own(d));
       if (input.dueAt)
         db.dueDates.push({
@@ -263,7 +277,8 @@ export function assignmentsHandlers(h: Helpers) {
     }),
     copy: os.assignments.copy.handler(({ context, input }) => {
       const source = lineItemFor(input.assignmentId);
-      sectionFor(context, source.sectionId);
+      // Only from a class the viewer teaches, or any for the principal; the office only reads (issue 198).
+      sectionFor(context, source.sectionId, "grade");
       const section = sectionFor(context, input.sectionId, "grade");
       const { attachments, submission } = assignmentOf(source);
       if (submission === "quiz" || submission === "discussion")

@@ -2,6 +2,7 @@ import {
   blankParts,
   type QuizAnswer,
   type QuizAttempt,
+  capLog,
   type QuizLogEntry,
   type QuizQuestionForStudent,
 } from "@school-os/contract";
@@ -28,27 +29,48 @@ import { shortDate, time } from "@school-os/ui/lib/format";
 import { useQuizAttempts, useStartQuiz, useSubmitQuiz } from "../hooks.ts";
 
 function empty(q: QuizQuestionForStudent): QuizAnswer {
-  if (q.kind === "choice") return { kind: "choice", picked: [] };
-  if (q.kind === "trueFalse") return { kind: "trueFalse", value: null };
-  if (q.kind === "short" || q.kind === "essay") return { kind: q.kind, text: "" };
-  if (q.kind === "matching") return { kind: "matching", picked: q.lefts.map(() => null) };
-  if (q.kind === "blank")
-    return {
-      kind: "blank",
-      texts: blankParts(q.prompt)
-        .slice(1)
-        .map(() => ""),
-    };
-  return { kind: "number", value: null };
+  switch (q.kind) {
+    case "choice":
+      return { kind: "choice", picked: [] };
+    case "trueFalse":
+      return { kind: "trueFalse", value: null };
+    case "short":
+    case "essay":
+      return { kind: q.kind, text: "" };
+    case "matching":
+      return { kind: "matching", picked: q.lefts.map(() => null) };
+    case "blank":
+      return {
+        kind: "blank",
+        texts: blankParts(q.prompt)
+          .slice(1)
+          .map(() => ""),
+      };
+    case "number":
+      return { kind: "number", value: null };
+    default:
+      return q satisfies never;
+  }
 }
 
 /** Fully answered: a partly matched or partly filled question still counts as blank. */
 function answered(a: QuizAnswer) {
-  if (a.kind === "choice") return a.picked.length > 0;
-  if (a.kind === "short" || a.kind === "essay") return a.text.trim() !== "";
-  if (a.kind === "matching") return a.picked.every((p) => p !== null);
-  if (a.kind === "blank") return a.texts.every((text) => text.trim() !== "");
-  return a.value !== null;
+  switch (a.kind) {
+    case "choice":
+      return a.picked.length > 0;
+    case "short":
+    case "essay":
+      return a.text.trim() !== "";
+    case "matching":
+      return a.picked.every((p) => p !== null);
+    case "blank":
+      return a.texts.every((text) => text.trim() !== "");
+    case "trueFalse":
+    case "number":
+      return a.value !== null;
+    default:
+      return a satisfies never;
+  }
 }
 
 /**
@@ -152,6 +174,8 @@ function AttemptLine({ attempt, n }: { attempt: QuizAttempt; n: number }) {
           tab: times("leftTab").length,
           full: times("leftFullScreen").length,
         })}
+        {attempt.logDropped > 0 &&
+          ` ${t("quizzes.attemptLogDropped", { count: attempt.logDropped })}`}
       </span>
     </>
   );
@@ -241,7 +265,7 @@ function TakeQuiz({
   const log = useRef<QuizLogEntry[]>([]);
   const blank = answers.filter((a) => !answered(a)).length;
   const set = (i: number, a: QuizAnswer) => setAnswers((as) => as.map((x, j) => (j === i ? a : x)));
-  const handIn = () => submit.mutate({ assignmentId, answers, log: log.current });
+  const handIn = () => submit.mutate({ assignmentId, answers, ...capLog(log.current) });
 
   // Note when the student leaves the tab or full screen. It only informs the teacher (issue 99).
   useEffect(() => {

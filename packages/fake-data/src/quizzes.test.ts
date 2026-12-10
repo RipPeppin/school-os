@@ -160,11 +160,16 @@ describe("quizzes", () => {
     const id = await quizIn(as);
     const log = [{ kind: "leftTab" as const, at: "2026-12-10T09:05:00.000Z" }];
     await as(layla).quizzes.start({ assignmentId: id });
-    const sent = await as(layla).quizzes.submit({ assignmentId: id, answers: right, log });
-    expect(sent.log).toBeNull();
+    const sent = await as(layla).quizzes.submit({
+      assignmentId: id,
+      answers: right,
+      log,
+      logDropped: 4,
+    });
+    expect(sent).toMatchObject({ log: null, logDropped: 0 });
     expect((await as(layla).quizzes.take({ assignmentId: id })).attempts[0]?.log).toBeNull();
     const seen = await as(DEMO.teacher).quizzes.take({ assignmentId: id, studentId: layla });
-    expect(seen.attempts[0]).toMatchObject({ log, score: 3 });
+    expect(seen.attempts[0]).toMatchObject({ log, logDropped: 4, score: 3 });
     expect(seen.open).toBeNull();
   });
 

@@ -607,7 +607,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.queue": "read",
     "assignments.grade": "grade.changed",
     "assignments.setPosted": "not-logged",
-    "assignments.setDueDate": "not-logged", // Like editing the assignment's own date.
+    "assignments.setDueDate": "dueDate.changed", // It feeds the late penalty.
     "assignments.copy": "not-logged", // Like creating an assignment.
     "attendance.forStudent": "read",
     "attendance.sectionToday": "read",

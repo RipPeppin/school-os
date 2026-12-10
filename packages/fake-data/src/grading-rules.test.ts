@@ -99,5 +99,8 @@ describe("grading rules", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await as(DEMO.principal).gradebook.setGradingRules(input);
     expect(db.auditLog.filter((e) => e.action === "gradingRules.changed")).toHaveLength(1);
+    // Saving the same rules again changes nothing, so it logs nothing, as on the server.
+    await as(DEMO.principal).gradebook.setGradingRules(input);
+    expect(db.auditLog.filter((e) => e.action === "gradingRules.changed")).toHaveLength(1);
   });
 });
