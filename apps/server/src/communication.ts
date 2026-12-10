@@ -28,6 +28,7 @@ import {
   viewer,
 } from "./access.ts";
 import * as audit from "./audit.ts";
+import type { NewNotice } from "./notifications.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -560,39 +561,51 @@ async function ownThread(db: SchoolDb, threadId: string, personId: PersonId) {
   if (!row) throw new ORPCError("NOT_FOUND");
 }
 
-/** Adds a message; it brings the thread back to everyone's inbox and tells the others. */
-async function post(context: Context, threadId: string, author: PersonRow, body: string) {
-  const { db } = context;
-  const sentAt = await stamp(db);
-  const [{ count } = { count: 0 }] = await db
+/**
+ * Adds a message inside the caller's transaction; it brings the thread back to everyone's inbox.
+ * Returns the notice for the others, to send once the transaction commits.
+ */
+async function addMessage(
+  tx: SchoolDb,
+  threadId: string,
+  author: PersonRow,
+  body: string,
+  sentAt: string,
+): Promise<NewNotice> {
+  // Lock the thread so two replies at once get consecutive message IDs instead of colliding.
+  const [thread] = await tx
+    .select()
+    .from(t.messageThread)
+    .where(eq(t.messageThread.id, threadId))
+    .for("update");
+  const [{ count } = { count: 0 }] = await tx
     .select({ count: sql<number>`count(*)::int` })
     .from(t.message)
     .where(eq(t.message.threadId, threadId));
-  await db
+  await tx
     .insert(t.message)
     .values({ id: `${threadId}-m${count}`, threadId, authorId: author.id, body, sentAt });
-  await db
+  await tx
     .update(t.threadParticipant)
     .set({ archived: false })
     .where(eq(t.threadParticipant.threadId, threadId));
-  await db
+  await tx
     .update(t.threadParticipant)
     .set({ readAt: sentAt })
     .where(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
-  const [thread] = await db.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
   const others = (
-    await db.select().from(t.threadParticipant).where(eq(t.threadParticipant.threadId, threadId))
+    await tx.select().from(t.threadParticipant).where(eq(t.threadParticipant.threadId, threadId))
   )
     .map((p) => p.personId)
     .filter((id) => id !== author.id);
   // The notice says who wrote, not what: the message stays behind sign-in.
-  await context.notify?.({
+  return {
     title: `New message: ${mustExist(thread).subject}`,
     body: `${author.givenName} ${author.familyName} wrote to you. Sign in to read and reply.`,
     people: others,
-  });
+  };
 }
 
 /** Families of a student, each with its guardians: one family is one household. */
@@ -676,33 +689,45 @@ export const messaging = {
       throw new ORPCError("FORBIDDEN");
     // One conversation per family, so families never see each other. A child with two homes has two.
     const chosen = new Set(input.studentIds);
+    const families = await familiesOf(db, input.studentIds);
+    const sentAt = await stamp(db);
     const ids: string[] = [];
-    for (const f of await familiesOf(db, input.studentIds)) {
-      if (f.guardianIds.length === 0) continue;
-      const id = `thread-${crypto.randomUUID()}`;
-      await db.insert(t.messageThread).values({
-        id,
-        schoolId,
-        subject: input.subject,
-        studentId: f.studentIds.find((s) => chosen.has(s)),
-        sectionId: input.sectionId,
-      });
-      await db.insert(t.threadParticipant).values(
-        [me.id, ...f.guardianIds].map((personId, position) => ({
-          threadId: id,
-          personId,
-          position,
-        })),
-      );
-      await post(context, id, me, input.body);
-      ids.push(id);
-    }
+    // All families or none, so a failure part-way never leaves some families written to twice on retry.
+    const notices = await db.transaction(async (tx) => {
+      const out: NewNotice[] = [];
+      for (const f of families) {
+        if (f.guardianIds.length === 0) continue;
+        const id = `thread-${crypto.randomUUID()}`;
+        await tx.insert(t.messageThread).values({
+          id,
+          schoolId,
+          subject: input.subject,
+          studentId: f.studentIds.find((s) => chosen.has(s)),
+          sectionId: input.sectionId,
+        });
+        await tx.insert(t.threadParticipant).values(
+          [me.id, ...f.guardianIds].map((personId, position) => ({
+            threadId: id,
+            personId,
+            position,
+          })),
+        );
+        out.push(await addMessage(tx, id, me, input.body, sentAt));
+        ids.push(id);
+      }
+      return out;
+    });
+    for (const notice of notices) await context.notify?.(notice);
     return threadViews(db, ids, me.id);
   }),
   send: os.messaging.send.handler(async ({ context, input }) => {
     const me = await viewer(context);
     await ownThread(context.db, input.threadId, me.id);
-    await post(context, input.threadId, me, input.body);
+    const sentAt = await stamp(context.db);
+    const notice = await context.db.transaction((tx) =>
+      addMessage(tx, input.threadId, me, input.body, sentAt),
+    );
+    await context.notify?.(notice);
     return mustExist((await threadViews(context.db, [input.threadId], me.id))[0]);
   }),
   update: os.messaging.update.handler(async ({ context, input }) => {

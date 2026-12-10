@@ -204,6 +204,20 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
       "How is reading going at home?",
       "Going well.",
     ]);
+    // Replies sent at the same moment all save, each with its own message.
+    const burst = ["1", "2", "3", "4", "5", "6"];
+    await Promise.all(
+      burst.map((body, i) =>
+        (i % 2 ? teacher : guardian).messaging.send({ threadId: its.id, body }),
+      ),
+    );
+    const all = (await guardian.messaging.threads()).find((x) => x.id === its.id);
+    expect(
+      all?.messages
+        .map((m) => m.body)
+        .slice(2)
+        .toSorted(),
+    ).toEqual(burst);
     expect(await code(as(DEMO.parent).messaging.send({ threadId: its.id, body: "hi" }))).toBe(
       "NOT_FOUND",
     );
@@ -217,7 +231,7 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
       threadId: its.id,
       reason: "Parent complaint follow-up",
     });
-    expect(seen.messages).toHaveLength(2);
+    expect(seen.messages).toHaveLength(8);
     const log = await db
       .select()
       .from(t.auditEntry)
