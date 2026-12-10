@@ -130,6 +130,26 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
         endpoint: "https://push.example/x",
         keys: { p256dh: "k", auth: "a" },
       }),
+    "assignments.list": (c) => c.assignments.list({ sectionId: "any" }),
+    "assignments.get": (c) => c.assignments.get({ assignmentId: "any" }),
+    "assignments.save": (c) =>
+      c.assignments.save({
+        sectionId: "any",
+        categoryId: "any",
+        title: "x",
+        kind: "homework",
+        description: "",
+        dueAt: "2026-12-01T23:59:00",
+        pointsPossible: 1,
+        submission: "online",
+        attachments: [],
+      }),
+    "assignments.submit": (c) =>
+      c.assignments.submit({ assignmentId: "any", text: "x", attachments: [] }),
+    "assignments.queue": (c) => c.assignments.queue({ assignmentId: "any" }),
+    "assignments.grade": (c) =>
+      c.assignments.grade({ assignmentId: "any", studentId: "any", score: 1 }),
+    "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
     "announcements.list": (c) => c.announcements.list({}),
     "announcements.reach": (c) => c.announcements.reach({ audience: { scope: "school" } }),
     "announcements.create": (c) =>
@@ -151,7 +171,7 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     "messaging.oversee": (c) => c.messaging.oversee({ threadId: "any", reason: "check" }),
   };
 
-  it("uploads and downloads a file for signed-in people of this school only", async () => {
+  it("uploads files for signed-in people of this school only", async () => {
     process.env.FILE_STORAGE_DIR = join(tmpdir(), `school-os-files-${run}`);
     const { cookie } = await signIn(DEMO.teacher);
     const upload = (host: string, type: string, withCookie = cookie) => {
@@ -172,8 +192,8 @@ describe.skipIf(!process.env.CONTROL_DATABASE_URL)("forbidden calls on PostgreSQ
     const { key } = z.object({ key: z.string() }).parse(await res.json());
     const get = (host: string, withCookie = cookie) =>
       app.fetch(new Request(`http://${host}/files/${key}`, { headers: { cookie: withCookie } }));
-    const file = await get(A_HOST);
-    expect([file.status, await file.text()]).toEqual([200, "hello"]);
+    // A file downloads only through a record that links it (server.test.ts covers the linked case).
+    expect((await get(A_HOST)).status).toBe(404);
     expect((await get(A_HOST, "")).status).toBe(401);
     // School B has no such file, even for its own principal.
     expect((await get(B_HOST, (await signIn(B_PRINCIPAL, B_HOST)).cookie)).status).toBe(404);

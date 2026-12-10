@@ -30,6 +30,17 @@ const discussion = {
   prompt: rich("Where do you see slope?"),
   minWords: 0,
 };
+const draft = {
+  sectionId: mine.id,
+  categoryId: data.categories.find((c) => c.sectionId === mine.id)!.id,
+  title: "Contract check",
+  kind: "homework" as const,
+  description: "",
+  dueAt: "2099-01-01T23:59:00",
+  pointsPossible: 10,
+  submission: "online" as const,
+  attachments: [],
+};
 const hook = { url: "https://hooks.example.org/school", events: ["alert.sent" as const] };
 
 // Each case calls one procedure as someone allowed to. A case that needs a record first
@@ -74,6 +85,26 @@ const cases: Cases = {
   assignments: {
     todo: (as) => as(DEMO.parent).assignments.todo({ studentId: DEMO.student612 }),
     toGrade: (as) => as(DEMO.teacher).assignments.toGrade(),
+    list: (as) => as(DEMO.teacher).assignments.list({ sectionId: mine.id }),
+    get: (as) => as(DEMO.teacher).assignments.get({ assignmentId: item.id }),
+    save: (as) => as(DEMO.teacher).assignments.save(draft),
+    // Seeded work is handed in online; each `as` may be a fresh fake, so nothing is created first.
+    submit: (as) =>
+      as(mine.studentIds[0]!).assignments.submit({
+        assignmentId: item.id,
+        text: "Done",
+        attachments: [{ kind: "link", url: "https://example.org/work" }],
+      }),
+    queue: (as) => as(DEMO.teacher).assignments.queue({ assignmentId: item.id }),
+    grade: (as) =>
+      as(DEMO.teacher).assignments.grade({
+        assignmentId: item.id,
+        studentId: mine.studentIds[0]!,
+        score: 1,
+        comment: "Fine",
+      }),
+    setPosted: (as) =>
+      as(DEMO.teacher).assignments.setPosted({ assignmentId: item.id, posted: true }),
   },
   attendance: {
     forStudent: (as) => as(DEMO.parent).attendance.forStudent({ studentId: DEMO.student612 }),

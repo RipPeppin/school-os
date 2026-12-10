@@ -31,6 +31,13 @@ const server =
           "core.teachers",
           "core.inbox",
           "core.savePushSubscription",
+          "assignments.list",
+          "assignments.get",
+          "assignments.save",
+          "assignments.submit",
+          "assignments.queue",
+          "assignments.grade",
+          "assignments.setPosted",
         ],
         fallback: fake,
         getViewerId: () => storedViewerId() ?? DEMO.teacher,
@@ -39,6 +46,22 @@ const server =
     : undefined;
 if (server) startOfflineQueue(server.queue);
 const client = server?.client ?? fake;
+// The server's file storage; fake data keeps none (ApiProvider's default).
+const files =
+  import.meta.env.VITE_API === "server"
+    ? {
+        upload: async (file: File) => {
+          const body = new FormData();
+          body.set("file", file);
+          const res = await fetch("/files", { method: "POST", body, credentials: "include" });
+          const json: unknown = await res.json();
+          const key = json && typeof json === "object" ? Reflect.get(json, "key") : undefined;
+          if (!res.ok || typeof key !== "string") throw new Error(`Upload failed (${res.status})`);
+          return { key };
+        },
+        url: (key: string) => `/files/${encodeURIComponent(key)}`,
+      }
+    : undefined;
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
 
 const root = document.getElementById("root");
@@ -47,7 +70,7 @@ if (!root) throw new Error("index.html is missing #root");
 createRoot(root).render(
   <StrictMode>
     <I18nextProvider i18n={i18n}>
-      <ApiProvider client={client}>
+      <ApiProvider client={client} files={files}>
         <QueryClientProvider client={queryClient}>
           <Toaster>
             <RouterProvider router={router} />

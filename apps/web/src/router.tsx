@@ -8,7 +8,7 @@ import {
   WebhooksPage,
 } from "@school-os/module-admin";
 import { CalendarPage } from "@school-os/module-calendar";
-import { HomePage } from "@school-os/module-home";
+import { HomePage, WorkPage } from "@school-os/module-home";
 import { AlertTemplate } from "@school-os/contract";
 
 import { InboxPage } from "@school-os/module-messages";
@@ -21,6 +21,7 @@ import {
   AssignmentsPage,
   ClassesPage,
   ClassLayout,
+  GradePage,
   RosterPage,
 } from "@school-os/module-roster";
 import type { ReactNode } from "react";
@@ -38,6 +39,19 @@ const homeRoute = createRoute({
   component: function Home() {
     const { student } = homeRoute.useSearch();
     return <HomePage studentId={student} />;
+  },
+});
+
+// One assignment for a student, or read-only for a parent (?student= is the child).
+const workRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/work/$assignmentId",
+  validateSearch: (search: Record<string, unknown>): { student?: string | undefined } => ({
+    student: typeof search.student === "string" ? search.student : undefined,
+  }),
+  component: function Work() {
+    const { assignmentId } = workRoute.useParams();
+    return <WorkPage assignmentId={assignmentId} studentId={workRoute.useSearch().student} />;
   },
 });
 
@@ -175,6 +189,15 @@ function classTab<const P extends string>(
   });
 }
 
+const gradeRoute = createRoute({
+  getParentRoute: () => classRoute,
+  path: "/assignments/$assignmentId",
+  component: function Grade() {
+    const { sectionId, assignmentId } = gradeRoute.useParams();
+    return <GradePage sectionId={sectionId} assignmentId={assignmentId} />;
+  },
+});
+
 // ?open= shows one discussion, so a link can point straight at it.
 const discussionsRoute = createRoute({
   getParentRoute: () => classRoute,
@@ -191,6 +214,7 @@ const discussionsRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     homeRoute,
+    workRoute,
     classesRoute,
     calendarRoute,
     inboxRoute,
@@ -206,6 +230,7 @@ export const router = createRouter({
       classTab("/", GlancePage),
       classTab("/announcements", AnnouncementsPage),
       classTab("/assignments", AssignmentsPage),
+      gradeRoute,
       discussionsRoute,
       classTab("/grades", GradebookPage),
       classTab("/attendance", AttendancePage),
