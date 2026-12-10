@@ -1,5 +1,5 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does).
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import { describePostgres } from "./testing.ts";
 
 describePostgres("background jobs on PostgreSQL", () => {
@@ -44,6 +44,8 @@ describePostgres("background jobs on PostgreSQL", () => {
         retryLimit: 10,
         retryDelay: 30,
         retryBackoff: true,
+        expireInSeconds: 900,
+        deadLetter: "notice.deliver.dead",
       });
     } finally {
       await boss.stop();
@@ -67,12 +69,71 @@ describePostgres("background jobs on PostgreSQL", () => {
       const started = Date.now();
       await jobs.sendMany(
         "test.burst",
-        Array.from({ length: total }, (_, n) => ({ n })),
+        Array.from({ length: total }, (_, n) => ({ data: { n } })),
       );
       await done;
       console.log(`5,000 jobs cleared in ${Date.now() - started} ms`);
       expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: total }, (_, n) => n));
     } finally {
+      await jobs.stop();
+    }
+  }, 30_000);
+
+  it("skips a job whose ID is already queued", async () => {
+    const { startJobs } = await import("./jobs.ts");
+    const { PgBoss } = await import("pg-boss");
+    const url = process.env["CONTROL_DATABASE_URL"]!;
+    let runs = 0;
+    const jobs = await startJobs(url, {
+      "test.once": async ({ tag }: { tag: string }) => {
+        if (tag) runs++;
+      },
+    });
+    const id = crypto.randomUUID();
+    await jobs.sendMany("test.once", [{ id, data: { tag: "x" } }]);
+    await jobs.sendMany("test.once", [{ id, data: { tag: "x" } }]);
+    const boss = new PgBoss(url);
+    await boss.start();
+    try {
+      await expect.poll(() => runs, { timeout: 10_000 }).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(runs).toBe(1);
+    } finally {
+      await boss.stop();
+      await jobs.stop();
+    }
+  }, 30_000);
+
+  it("moves an exhausted job to its dead-letter queue and logs no personal data", async () => {
+    const { startJobs } = await import("./jobs.ts");
+    const { log } = await import("./log.ts");
+    const { PgBoss } = await import("pg-boss");
+    const url = process.env["CONTROL_DATABASE_URL"]!;
+    const errors = vi.spyOn(log, "error").mockReturnValue(true);
+    const jobs = await startJobs(url, {
+      "test.doomed": async ({ tag }: { tag: string }) => {
+        throw new Error(`550 rejected ${tag}`);
+      },
+    });
+    const boss = new PgBoss(url);
+    await boss.start();
+    try {
+      const id = await jobs.send("test.doomed", { tag: "mum@example.test" });
+      const dead = async () => (await boss.fetch("test.doomed.dead")) ?? [];
+      await expect
+        .poll(async () => (await dead()).length, { timeout: 25_000, interval: 500 })
+        .toBe(1);
+      const failed = await boss.getJobById("test.doomed", id!);
+      expect(failed?.state).toBe("failed");
+      expect(JSON.stringify(failed?.output)).not.toContain("example.test");
+      expect(errors).toHaveBeenCalledWith(
+        "job failed",
+        expect.objectContaining({ queue: "test.doomed" }),
+      );
+      expect(JSON.stringify(errors.mock.calls)).not.toContain("example.test");
+    } finally {
+      errors.mockRestore();
+      await boss.stop();
       await jobs.stop();
     }
   }, 30_000);

@@ -33,3 +33,20 @@ export function devPrint(text: string) {
   if (!config.dev) throw new Error("devPrint is for development only.");
   process.stdout.write(`${text}\n`);
 }
+
+/**
+ * An error reduced to its kind, for logs and records outside the school's database: never its
+ * message, which can carry an email address, a phone number or a sign-in link (privacy.md).
+ */
+export function errorKind(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) return { name: typeof error };
+  const code =
+    "code" in error && (typeof error.code === "string" || typeof error.code === "number")
+      ? error.code
+      : undefined;
+  return {
+    name: error.name,
+    ...(code !== undefined && { code }),
+    ...(error instanceof AggregateError && { errors: error.errors.map(errorKind) }),
+  };
+}

@@ -295,8 +295,15 @@ export const notice = pgTable(
       .notNull()
       .defaultNow(),
     readAt: timestamp("read_at", { withTimezone: true, mode: "string" }),
+    /** When its delivery job was queued; null until then (the outbox, issue 213). */
+    queuedAt: timestamp("queued_at", { withTimezone: true, mode: "string" }),
   },
-  (t) => [index().on(t.recipientId, t.createdAt)],
+  (t) => [
+    index().on(t.recipientId, t.createdAt),
+    index("notice_unqueued_idx")
+      .on(t.createdAt)
+      .where(sql`${t.queuedAt} is null`),
+  ],
 );
 
 /** Each attempt to send a notice by email, push or SMS, and what the provider said. */

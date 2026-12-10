@@ -26,6 +26,8 @@ export type Context = {
   origin: string;
   /** Queues a notice for core notifications, sent once the request commits; unset where none are configured. */
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
+  /** Queues the host's email about new feedback, once the request commits; unset where none is configured. */
+  tellHost?: (() => Promise<unknown>) | undefined;
 };
 type PersonRow = typeof t.person.$inferSelect;
 

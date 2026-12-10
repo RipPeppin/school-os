@@ -34,7 +34,7 @@ describePostgres("attendance on PostgreSQL", () => {
         schoolFor: async () => {
           throw new Error("not delivering in this test");
         },
-        enqueue: async (job) => void queued.push(job),
+        enqueue: async (batch) => void queued.push(...batch),
         email: async () => {},
         signInLink: async () => "",
       }),

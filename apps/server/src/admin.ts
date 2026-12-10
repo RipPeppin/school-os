@@ -27,6 +27,7 @@ import {
   SCHOOL_MIGRATIONS,
 } from "./db/migrate.ts";
 import { feedbackList } from "./feedback.ts";
+import { jobCounts } from "./jobs.ts";
 import { setupSchool, SetupProblems } from "./setup.ts";
 import { createStorage, type FileStorage } from "./storage.ts";
 import * as z from "zod";
@@ -899,6 +900,23 @@ export async function doctor() {
       return `${(await storage.list(id)).length} file(s)`;
     });
   }
+  // Counts only: failed and dead-letter jobs don't fail the check, they show what to look into.
+  await check("background jobs", "Check the server log for pg-boss errors", async () => {
+    // The server sets up the queue when it first starts; until then there is nothing to count.
+    const { rows } = await controlDb.execute(
+      sql`select to_regclass('pgboss.queue') is not null as installed`,
+    );
+    if (!z.array(z.object({ installed: z.boolean() })).parse(rows)[0]?.installed)
+      return "no job queue yet";
+    const counts = await jobCounts(CONTROL_DATABASE_URL);
+    if (counts.length === 0) return "no queues yet";
+    return counts
+      .map(
+        (q) =>
+          `${q.queue}: ${q.queued} queued, ${q.active} running, ${q.failed} failed, ${q.deadLetters} dead letters`,
+      )
+      .join("; ");
+  });
   const failed = checks.filter((c) => !c.ok);
   if (failed.length) {
     throw new AdminError(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { format } from "./log.ts";
+import { errorKind, format } from "./log.ts";
 
 describe("server log", () => {
   it("writes one JSON line with the level, message and fields", () => {
@@ -19,5 +19,16 @@ describe("server log", () => {
       message: "pg-boss error",
       error: { name: "TypeError", message: "boom", stack: error.stack },
     });
+  });
+
+  it("reduces an error to its kind, without a message that could carry an address", () => {
+    const smtp = Object.assign(new Error("550 rejected mum@example.test"), { code: "EENVELOPE" });
+    const kind = errorKind(new AggregateError([smtp, new TypeError("+15550001")], "not delivered"));
+    expect(kind).toEqual({
+      name: "AggregateError",
+      errors: [{ name: "Error", code: "EENVELOPE" }, { name: "TypeError" }],
+    });
+    expect(JSON.stringify(kind)).not.toMatch(/example\.test|1555/);
+    expect(errorKind("oops")).toEqual({ name: "string" });
   });
 });

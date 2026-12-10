@@ -292,6 +292,8 @@ export function createStorage(
       env.S3_BUCKET,
       new S3Client({
         region: env.S3_REGION ?? "auto",
+        // A store that stops answering fails the call instead of holding the request open.
+        requestHandler: { connectionTimeout: 10_000, requestTimeout: 60_000 },
         ...(env.S3_ENDPOINT && { endpoint: env.S3_ENDPOINT, forcePathStyle: true }),
       }),
     );

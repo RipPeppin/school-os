@@ -32,7 +32,9 @@ describePostgres("communication on PostgreSQL", () => {
     // Deliver straight away, as the job queue would, so email copies can be checked.
     const notifications = createNotifications({
       schoolFor: index.schoolById,
-      enqueue: async (job) => notifications.deliver(job),
+      enqueue: async (batch) => {
+        for (const job of batch) await notifications.deliver(job);
+      },
       email: async (mail) => {
         emails.push(mail);
         await onEmail();
