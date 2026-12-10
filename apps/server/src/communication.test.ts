@@ -154,6 +154,18 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     expect(emails.some((m) => m.to === email && m.subject.includes("Field trip Friday"))).toBe(
       true,
     );
+    const classAudience = { audience: { scope: "section" as const, sectionId: mine!.id } };
+    expect(await teacher.announcements.reach(classAudience)).toEqual(
+      await fake(DEMO.teacher).announcements.reach(classAudience),
+    );
+    const edited = await teacher.announcements.update({
+      id: card.id,
+      title: "Field trip Monday",
+      body: card.body,
+    });
+    expect((await parent.announcements.list({})).find((a) => a.id === card.id)?.title).toBe(
+      edited.title,
+    );
     expect(await code(as(DEMO.parent).announcements.delete({ id: card.id }))).toBe("FORBIDDEN");
     expect(await teacher.announcements.delete({ id: card.id })).toEqual({ ok: true });
     expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
@@ -263,6 +275,14 @@ describe.skipIf(!process.env["CONTROL_DATABASE_URL"])("communication on PostgreS
     expect(await code(as(DEMO.teacher).calendar.feedLink({ sectionId: other.id }))).toBe(
       "FORBIDDEN",
     );
+  });
+
+  it("keeps a personal event to the person who added it", async () => {
+    const teacher = as(DEMO.teacher);
+    const event = await teacher.calendar.createPersonal({ title: "Dentist", date: "2026-12-11" });
+    const range = { from: "2026-12-10", to: "2026-12-12" };
+    expect((await teacher.calendar.events(range)).map((e) => e.id)).toContain(event.id);
+    expect((await as(DEMO.office).calendar.events(range)).map((e) => e.id)).not.toContain(event.id);
   });
 
   it("gives each class feed its own secret link, with its own reset", async () => {
