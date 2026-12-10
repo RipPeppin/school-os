@@ -15,7 +15,6 @@ import {
   type Assignment,
   type LineItem,
   type Result,
-  type Submission,
   type WorkAttachment,
   wordCount,
   WebhookEvent,
@@ -316,7 +315,7 @@ export function createFakeRouter(db: Dataset = generateDataset()) {
     string,
     { attachments: WorkAttachment[]; submission: Assignment["submission"]; posted: boolean }
   >();
-  const submissions: Submission[] = [];
+  const submissions = db.submissions;
   const assignmentOf = (lineItem: LineItem): Assignment => ({
     lineItem,
     ...(assignmentMeta.get(lineItem.id) ?? { attachments: [], submission: "online", posted: true }),

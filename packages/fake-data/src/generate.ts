@@ -17,6 +17,7 @@ import type {
   Person,
   Project,
   Result,
+  Submission,
   School,
   Section,
   Thread,
@@ -721,6 +722,19 @@ export function generateDataset(seed = 20261209): Dataset {
     categories,
     lineItems,
     results,
+    submissions: results.flatMap((r) =>
+      r.submittedAt
+        ? [
+            {
+              lineItemId: r.lineItemId,
+              studentId: r.studentId,
+              text: "My answers are below. I showed my working for each one.",
+              attachments: [],
+              submittedAt: r.submittedAt,
+            },
+          ]
+        : [],
+    ),
     attendance,
     threads,
     announcements,
@@ -748,6 +762,8 @@ export type Dataset = {
   categories: Category[];
   lineItems: LineItem[];
   results: Result[];
+  /** What students handed in online: one for each seeded result that was turned in (issue 128). */
+  submissions: Submission[];
   attendance: AttendanceRecord[];
   threads: Thread[];
   announcements: Announcement[];
