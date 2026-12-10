@@ -65,6 +65,27 @@ export const quizzes = {
   blank_other: "You left {{count}} questions blank. They will count as wrong.",
   sendFailed: "Your answers weren't handed in. Check your connection and try again.",
   handIn: "Hand in",
-  cancel: "Cancel",
   final: "You can't change your answers after you hand in.",
+  timeLimit: "Time limit in minutes",
+  timeLimitHelp: "Leave it empty for no limit. When time runs out, the quiz hands itself in.",
+  timeLimitBad: "Enter whole minutes from 1 to 600, or leave it empty.",
+  accessCode: "Access code",
+  accessCodeHelp: "Leave it empty for none. Students need it to start, so give it out in class.",
+  shuffle: "Shuffle the questions and their options for each attempt",
+  oneAtATime: "Show one question at a time",
+  watchNoteTeacher:
+    "You'll see when a student left the quiz's tab or full screen. It doesn't stop or mark down the attempt.",
+  timeNote: "Time limit: {{minutes}} min. The clock keeps running if you leave the page.",
+  watchNote:
+    "The quiz opens in full screen. Your teacher sees if you leave the tab or full screen.",
+  codeWrong: "That access code isn't right. Ask your teacher for it.",
+  startFailed: "The quiz didn't start. Check your connection and try again.",
+  timeLeft: "Time left: {{time}}",
+  oneMinute: "Less than a minute left. The quiz hands itself in when time runs out.",
+  timeUp: "Time is up. Your answers are being handed in.",
+  progress: "Question {{n}} of {{count}}",
+  previous: "Previous question",
+  next: "Next question",
+  attemptLog:
+    "Started {{start}}, handed in {{end}}. Left the tab: {{tab}}. Left full screen: {{full}}.",
 };
