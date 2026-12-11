@@ -85,9 +85,15 @@ async function blockingAxe(page: Page) {
     document.getAnimations().every((a) => !(a instanceof CSSTransition)),
   );
   const { violations } = await new AxeBuilder({ page }).analyze();
-  return violations
-    .filter((v) => v.impact === "serious" || v.impact === "critical")
-    .map((v) => `${v.impact} ${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(", ")})`);
+  return (
+    violations
+      .filter((v) => v.impact === "serious" || v.impact === "critical")
+      // With axe's data (measured colours and ratio for contrast), so a CI-only failure explains itself.
+      .map(
+        (v) =>
+          `${v.impact} ${v.id}: ${v.help} (${v.nodes.map((n) => `${n.target.join(" ")} ${JSON.stringify(n.any[0]?.data ?? null)}`).join(", ")})`,
+      )
+  );
 }
 
 /** `route` is the screen's path in src/router.tsx, so the coverage test can find what is missing. */
