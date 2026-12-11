@@ -217,7 +217,8 @@ describe("quizzes", () => {
       kind: "quiz",
       description: "",
       dueAt: "2020-01-01T23:59",
-      pointsPossible: 10,
+      // Its period is closed, so the points already match the questions' total.
+      pointsPossible: 3,
       submission: "quiz",
       attachments: [],
     });

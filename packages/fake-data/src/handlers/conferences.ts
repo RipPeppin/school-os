@@ -51,7 +51,7 @@ export function visibleConferenceSlots(
 }
 
 export function conferencesHandlers(h: Helpers) {
-  const { db, os, viewer, childrenOf, personById } = h;
+  const { db, os, viewer, childrenOf, personById, stamp } = h;
   const visible = (context: FakeContext, slotId: string) =>
     visibleConferenceSlots(h, context).find((s) => s.id === slotId);
   return {
@@ -123,37 +123,49 @@ export function conferencesHandlers(h: Helpers) {
     }),
   };
 
-  /** A message from the teacher to each of the child's families, through the inbox they already use. */
+  /**
+   * A message from the teacher to each of the child's guardians, through the inbox they already use,
+   * in the guardian's language (the way the server's notice-text.ts picks one per reader).
+   */
   function tellFamily(slot: ConferenceSlotRecord, studentId: PersonId) {
     const child = personById(studentId);
     const teacher = personById(slot.teacherId);
-    const day = new Date(`${slot.startsAt}Z`).toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    });
-    const sentAt = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
-    for (const f of db.families.filter(
-      (x) => x.studentIds.includes(studentId) && x.guardianIds.length,
-    )) {
+    const time = slot.startsAt.slice(11, 16);
+    const day = (locale: string) =>
+      new Date(`${slot.startsAt}Z`).toLocaleDateString(locale, {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+    const text = {
+      en: {
+        subject: `Conference cancelled: ${child.givenName} with ${teacher.givenName} ${teacher.familyName}`,
+        body: `I've cancelled ${child.givenName}'s conference on ${day("en-US")} at ${time}. Book another time on the Conferences page, or reply here.`,
+      },
+      ar: {
+        subject: `أُلغي لقاء ${child.arabicGivenName || child.givenName} مع ${teacher.arabicName || `${teacher.givenName} ${teacher.familyName}`}`,
+        body: `ألغيتُ لقاء ${child.arabicGivenName || child.givenName} يوم ${day("ar-u-nu-latn")} الساعة ${time}. احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا.`,
+      },
+    };
+    const sentAt = stamp();
+    const guardianIds = new Set(
+      db.families.filter((f) => f.studentIds.includes(studentId)).flatMap((f) => f.guardianIds),
+    );
+    for (const guardianId of guardianIds) {
+      const { subject, body } = text[personById(guardianId).language ?? db.school.defaultLanguage];
       const thread: Thread = {
         id: `thread-${crypto.randomUUID()}`,
         schoolId: db.school.id,
-        subject: `Conference cancelled: ${child.givenName} with ${teacher.givenName} ${teacher.familyName}`,
-        participantIds: [teacher.id, ...f.guardianIds],
+        subject,
+        participantIds: [teacher.id, guardianId],
         studentId,
         messages: [],
         readAt: { [teacher.id]: sentAt },
         starredBy: [],
         archivedBy: [],
       };
-      thread.messages.push({
-        id: `${thread.id}-m0`,
-        authorId: teacher.id,
-        body: `I've cancelled ${child.givenName}'s conference on ${day} at ${slot.startsAt.slice(11, 16)}. Book another time on the Conferences page, or reply here.`,
-        sentAt,
-      });
+      thread.messages.push({ id: `${thread.id}-m0`, authorId: teacher.id, body, sentAt });
       db.threads.push(thread);
     }
   }

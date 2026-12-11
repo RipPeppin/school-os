@@ -57,8 +57,11 @@ export function planTeacherRole(
   return { ok: true, before, after, changed: before.length !== after.length };
 }
 
-/** What a signed-in person with no role may still call: who they are, and their language (issue 284). */
-const OPEN_WITHOUT_ROLE = new Set(["core.me", "core.setLanguage"]);
+/**
+ * What a signed-in person with no role may still call: who they are, their language, and View as's
+ * list, which the server serves without a session at all (issue 284).
+ */
+const OPEN_WITHOUT_ROLE = new Set(["core.me", "core.setLanguage", "core.viewers"]);
 
 /** Refuses a person with no role every procedure but those above, so they see no school data (issue 284). */
 export const refusedWithoutRole = (person: Pick<Person, "roles">, path: readonly string[]) =>

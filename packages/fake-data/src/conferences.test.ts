@@ -129,12 +129,24 @@ describe("conferences", () => {
     expect(notice?.unread).toBe(true);
     expect(notice?.studentId).toBe(DEMO.student612);
     expect(notice?.participantIds).toContain(DEMO.teacher);
-    expect(notice?.messages.at(-1)?.body).toMatch(/cancelled.*11 December 2026 at 13:15/);
+    expect(notice?.messages.at(-1)?.body).toMatch(/cancelled.*December 11, 2026 at 13:15/);
     // Only that family hears about it, and removing an open time sends nothing.
     expect(await as(otherParent).messaging.threads()).toEqual(before);
     const count = (await as(DEMO.parent).messaging.threads()).length;
     await as(DEMO.teacher).conferences.cancel({ slotId: "conference-3" });
     expect(await as(DEMO.parent).messaging.threads()).toHaveLength(count);
+  });
+
+  it("tells each parent in their own language when the teacher cancels (issue 281)", async () => {
+    const as = await school();
+    await as(DEMO.parent).core.setLanguage({ language: "ar" });
+    await as(DEMO.parent).conferences.book({ slotId: "conference-2", studentId: DEMO.student612 });
+    await as(DEMO.teacher).conferences.cancel({ slotId: "conference-2" });
+    const notice = (await as(DEMO.parent).messaging.threads()).find(
+      (t) => t.studentId === DEMO.student612 && t.subject.startsWith("أُلغي"),
+    );
+    expect(notice?.messages.at(-1)?.body).toContain("13:15");
+    expect(notice?.messages.at(-1)?.body).not.toMatch(/cancelled|December/);
   });
 
   it("lets a teacher offer back-to-back slots without overlaps or past dates", async () => {

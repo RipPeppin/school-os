@@ -300,6 +300,46 @@ describe("import safety (#22)", () => {
     await expect(save("2026-10-01T08:00:00", 20, open.lineItem.id)).rejects.toThrow("closed");
     expect(db.results.find((r) => r.lineItemId === item.id)?.score).toBe(7);
   });
+
+  it("keeps a closed period's points when a quiz or rubric would change them (PR 292)", async () => {
+    const db = generateDataset();
+    const category = db.categories[0]!;
+    const principal = client(db, DEMO.principal);
+    // Quarter 1 ended on 2026-10-23.
+    const work = (submission: "quiz" | "none") =>
+      principal.assignments.save({
+        sectionId: category.sectionId,
+        categoryId: category.id,
+        title: "Quarter 1 check",
+        kind: "quiz",
+        description: "",
+        dueAt: "2026-10-01T08:00:00",
+        pointsPossible: 5,
+        submission,
+        attachments: [],
+        assignedAt: null,
+      });
+    const quiz = (await work("quiz")).lineItem;
+    const question = { kind: "trueFalse" as const, prompt: "True?", points: 1, correct: true };
+    await expect(
+      principal.quizzes.save({ assignmentId: quiz.id, questions: [question], attempts: 1 }),
+    ).rejects.toThrow("closed");
+    const marked = (await work("none")).lineItem;
+    const levels = [
+      { title: "All", points: 8 },
+      { title: "None", points: 0 },
+    ];
+    await expect(
+      principal.rubrics.save({
+        assignmentId: marked.id,
+        criteria: [{ title: "Accuracy", levels }],
+      }),
+    ).rejects.toThrow("closed");
+    expect(db.lineItems.filter((li) => [quiz.id, marked.id].includes(li.id))).toMatchObject([
+      { pointsPossible: 5 },
+      { pointsPossible: 5 },
+    ]);
+  });
 });
 
 describe("emergency alerts", () => {
@@ -437,6 +477,8 @@ describe("staff with no role yet (issue 284)", () => {
     const client = as(DEMO.newStaff);
     expect((await client.core.me()).person.roles).toEqual([]);
     expect(await client.core.setLanguage({ language: "ar" })).toEqual({ ok: true });
+    // View as's list needs no session on the server, so a role doesn't matter for it either.
+    expect((await client.core.viewers()).length).toBeGreaterThan(0);
     await expect(client.core.sections({})).rejects.toThrow("Forbidden");
     await expect(client.core.inbox()).rejects.toThrow("Forbidden");
     await expect(client.core.teachers()).rejects.toThrow("Forbidden");
