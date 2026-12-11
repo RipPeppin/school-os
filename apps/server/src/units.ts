@@ -59,6 +59,15 @@ async function itemShower(
           : [],
       ])
     : [[], []];
+  // Parents read no discussions (access.ts: discuss), so links to them drop out for parents.
+  const discussionIds = items.flatMap((i) => (i.kind === "discussion" ? [i.discussionId] : []));
+  const discussions =
+    discussionIds.length && (staff || studentId)
+      ? await db
+          .select({ id: t.discussion.id, title: t.discussion.title })
+          .from(t.discussion)
+          .where(inArray(t.discussion.id, discussionIds))
+      : [];
   return (item: UnitItem): ShownUnitItem[] => {
     if (item.kind === "assignment") {
       const work = works.find((w) => w.id === item.assignmentId);
@@ -68,8 +77,10 @@ async function itemShower(
       const dueAt = studentId ? dueAtFor(work, studentId, dueDates) : work.dueAt;
       return [{ ...item, title: work.title, dueAt }];
     }
-    // shortcut: discussions are not on the server yet, so their links drop out as deleted ones do; show them once issue 301 serves discussions.
-    if (item.kind === "discussion") return [];
+    if (item.kind === "discussion") {
+      const discussion = discussions.find((d) => d.id === item.discussionId);
+      return discussion ? [{ ...item, title: discussion.title }] : [];
+    }
     if (item.kind === "practice") {
       const shown = shownQuestions(item.questions, practiceLayout(item.questions));
       return [{ ...item, questions: staff ? item.questions : null, shown }];
@@ -111,10 +122,20 @@ export const units = {
           .from(t.lineItem)
           .where(inArray(t.lineItem.id, workIds))
       : [];
-    // Discussions aren't on the server yet (issue 301), so a discussion link is to no work of this class.
+    const discussionIds = input.items.flatMap((i) =>
+      i.kind === "discussion" ? [i.discussionId] : [],
+    );
+    const discussions = discussionIds.length
+      ? await db
+          .select({ id: t.discussion.id, sectionId: t.discussion.sectionId })
+          .from(t.discussion)
+          .where(inArray(t.discussion.id, discussionIds))
+      : [];
     if (
-      input.items.some((i) => i.kind === "discussion") ||
-      workIds.some((id) => works.find((w) => w.id === id)?.sectionId !== input.sectionId)
+      workIds.some((id) => works.find((w) => w.id === id)?.sectionId !== input.sectionId) ||
+      discussionIds.some(
+        (id) => discussions.find((d) => d.id === id)?.sectionId !== input.sectionId,
+      )
     )
       throw new ORPCError("BAD_REQUEST", { message: "Link only this class's work." });
     const { id, sectionId, title, hidden, items } = input;

@@ -1087,4 +1087,136 @@ describePostgres("server on PostgreSQL", () => {
     );
     expect(mine).toHaveLength(4);
   });
+
+  // Last in the file: the graded discussion these add is Geometry work the parity cases above compare.
+  describe("discussions (issue 301)", () => {
+    const outcome = (p: Promise<unknown>) =>
+      p.catch((e: unknown) => (e instanceof ORPCError ? e.code : String(e)));
+    const layla = DEMO.studentHigh; // In Geometry; DEMO.parent's child. Hasn't answered its graded discussion.
+    const course = async (name: string) =>
+      (await server(DEMO.principal).core.sections({})).find((s) => s.courseName === name)!;
+    const text = (words: number) => ({
+      type: "doc" as const,
+      content: [{ type: "paragraph", content: [{ type: "text", text: "word ".repeat(words) }] }],
+    });
+
+    it("lists and opens discussions, and units link them, as the fake school does", async () => {
+      const [geometry, algebra] = [await course("Geometry"), await course("Algebra I")];
+      const viewers = [
+        DEMO.teacher,
+        DEMO.principal,
+        DEMO.office,
+        DEMO.parent,
+        DEMO.billing,
+        layla,
+        geometry.studentIds.find((id) => id !== layla)!,
+        algebra.studentIds[0]!,
+      ];
+      for (const sectionId of [geometry.id, algebra.id]) {
+        const [discussion] = await server(DEMO.teacher).discussions.list({ sectionId });
+        for (const who of viewers) {
+          const [got, want] = [server(who), fake(who)];
+          const same = async (call: (c: ApiClient) => Promise<unknown>) =>
+            expect([who, await outcome(call(got))]).toEqual([who, await outcome(call(want))]);
+          await same((c) => c.discussions.list({ sectionId }));
+          await same((c) => c.discussions.get({ id: discussion!.id }));
+          // A unit's discussion link shows to people who may open the discussion; parents get none.
+          await same((c) => c.units.list({ sectionId }));
+        }
+      }
+    });
+
+    it("refuses students whose enrolment ended", async () => {
+      const geometry = await course("Geometry");
+      const [discussion] = await server(DEMO.teacher).discussions.list({ sectionId: geometry.id });
+      const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+      const ended = and(
+        eq(t.sectionMember.sectionId, geometry.id),
+        eq(t.sectionMember.personId, layla),
+      );
+      const db = schoolDb(seedUrl);
+      const [was] = await db.select().from(t.sectionMember).where(ended);
+      // Both dates move, since the table checks that an enrolment starts on or before it ends.
+      await db
+        .update(t.sectionMember)
+        .set({ startsOn: "2020-01-01", endsOn: "2020-01-01" })
+        .where(ended);
+      try {
+        const student = server(layla);
+        expect(await outcome(student.discussions.list({ sectionId: geometry.id }))).toBe(
+          "FORBIDDEN",
+        );
+        expect(await outcome(student.discussions.get({ id: discussion!.id }))).toBe("FORBIDDEN");
+        const answer = { id: discussion!.id, body: text(100), attachments: [] };
+        expect(await outcome(student.discussions.reply(answer))).toBe("FORBIDDEN");
+      } finally {
+        await db
+          .update(t.sectionMember)
+          .set({ startsOn: was!.startsOn, endsOn: was!.endsOn })
+          .where(ended);
+      }
+    });
+
+    it("starts a graded discussion whose answers hand it in, and checks what a reply links", async () => {
+      const geometry = await course("Geometry");
+      const teacher = server(DEMO.teacher);
+      const { categories } = await teacher.gradebook.section({ sectionId: geometry.id });
+      const draft = {
+        sectionId: geometry.id,
+        title: "Angles at home",
+        prompt: text(5),
+        minWords: 3,
+        postFirst: true,
+        graded: { categoryId: categories[0]!.id, pointsPossible: 5, dueAt: "2030-01-01T23:59:00" },
+      };
+      expect(
+        await outcome(
+          teacher.discussions.create({ ...draft, graded: { ...draft.graded, categoryId: "nope" } }),
+        ),
+      ).toBe("BAD_REQUEST");
+      const discussion = await teacher.discussions.create(draft);
+      const assignmentId = discussion.assignmentId!;
+      const work = await teacher.assignments.get({ assignmentId });
+      expect([work.assignment.submission, work.assignment.posted]).toEqual(["discussion", true]);
+
+      // Files follow the stored-file rules: allowed types, at most 10 MB.
+      const answer = { id: discussion.id, body: text(4), attachments: [] };
+      for (const file of [
+        { name: "run.exe", size: 10, mimeType: "application/x-msdownload" },
+        { name: "big.pdf", size: 11 * 1024 * 1024, mimeType: "application/pdf" },
+      ])
+        expect(
+          await outcome(server(layla).discussions.reply({ ...answer, attachments: [file] })),
+        ).toBe("BAD_REQUEST");
+      const file = { name: "angles.png", size: 1000, mimeType: "image/png" };
+      const reply = await server(layla).discussions.reply({ ...answer, attachments: [file] });
+      expect(reply.attachments).toEqual([file]);
+      const handedIn = await teacher.assignments.get({ assignmentId, studentId: layla });
+      expect(handedIn.submission?.text.trim()).toBe("word word word word");
+      expect(handedIn.result?.status).toBe("submitted");
+      // A teacher's reply hands nothing in.
+      await teacher.discussions.reply({ ...answer, parentId: reply.id });
+      expect((await server(layla).discussions.get({ id: discussion.id })).replies).toHaveLength(2);
+
+      // A unit links only its own class's discussions.
+      const algebra = await course("Algebra I");
+      const [other] = await teacher.discussions.list({ sectionId: algebra.id });
+      const link = (discussionId: string) => ({
+        sectionId: geometry.id,
+        title: "Talk",
+        hidden: false,
+        items: [{ kind: "discussion" as const, discussionId }],
+      });
+      expect(await outcome(teacher.units.save(link(other!.id)))).toBe("BAD_REQUEST");
+      const unit = await teacher.units.save(link(discussion.id));
+      const items = async (who: string) =>
+        (await server(who).units.list({ sectionId: geometry.id })).find((u) => u.id === unit.id)!
+          .items;
+      expect(await items(layla)).toEqual([
+        { kind: "discussion", discussionId: discussion.id, title: "Angles at home" },
+      ]);
+      expect(await items(DEMO.parent)).toEqual([]);
+      await teacher.units.delete({ id: unit.id });
+    });
+  });
 });

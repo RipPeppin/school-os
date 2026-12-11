@@ -152,6 +152,73 @@ describe.each(targets)("core contract and refusals (%s)", (_, start) => {
     );
   });
 
+  it("discussions: post-first hides classmates' replies until a student answers, and only the class joins in", async () => {
+    const geometry = (await sectionsOf()).find((s) => s.courseName === "Geometry")!;
+    const layla = DEMO.studentHigh; // In Geometry, hasn't answered its graded discussion yet.
+    const graded = (await as(DEMO.teacher).discussions.list({ sectionId: geometry.id })).find(
+      (d) => d.postFirst,
+    )!;
+    expect(graded.replyCount).toBe(1);
+    const id = graded.id;
+    const text = (words: number) => ({
+      type: "doc" as const,
+      content: [{ type: "paragraph", content: [{ type: "text", text: "word ".repeat(words) }] }],
+    });
+    const answer = { id, body: text(graded.minWords), attachments: [] };
+
+    // Before answering, Layla gets no classmate's reply and may not reply to one.
+    const before = await as(layla).discussions.get({ id });
+    expect([before.mustPost, before.replies]).toEqual([true, []]);
+    const [classmate] = (await as(DEMO.teacher).discussions.get({ id })).replies;
+    expect(await code(as(layla).discussions.reply({ ...answer, parentId: classmate!.id }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(
+      await code(as(layla).discussions.reply({ ...answer, body: text(graded.minWords - 1) })),
+    ).toBe("BAD_REQUEST");
+    // Parents, students of other classes and billing neither read nor post.
+    for (const who of [DEMO.parent, DEMO.student612, DEMO.billing]) {
+      expect([who, await code(as(who).discussions.get({ id }))]).toEqual([who, "FORBIDDEN"]);
+      expect([who, await code(as(who).discussions.reply(answer))]).toEqual([who, "FORBIDDEN"]);
+      expect([who, await code(as(who).discussions.list({ sectionId: geometry.id }))]).toEqual([
+        who,
+        "FORBIDDEN",
+      ]);
+    }
+    for (const who of [layla, DEMO.parent, DEMO.office]) {
+      const draft = { ...answer, sectionId: geometry.id, title: "x", prompt: text(1) };
+      const create = { ...draft, minWords: 0, postFirst: false, graded: null };
+      expect([who, await code(as(who).discussions.create(create))]).toEqual([who, "FORBIDDEN"]);
+    }
+
+    // Her answer hands the graded discussion in, and then she reads everyone's replies.
+    const mine = await as(layla).discussions.reply(answer);
+    const after = await as(layla).discussions.get({ id });
+    expect(after.mustPost).toBe(false);
+    expect(after.replies.map((r) => r.id)).toEqual([classmate!.id, mine.id]);
+    const handedIn = await as(DEMO.teacher).assignments.get({
+      assignmentId: graded.assignmentId!,
+      studentId: layla,
+    });
+    expect(handedIn.result?.status).toBe("submitted");
+
+    // Threads are one level deep and stay in their discussion.
+    const reply = await as(layla).discussions.reply({ ...answer, parentId: classmate!.id });
+    expect(reply.parentId).toBe(classmate!.id);
+    expect(await code(as(layla).discussions.reply({ ...answer, parentId: reply.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    const algebra = (await sectionsOf()).find((s) => s.courseName === "Algebra I")!;
+    const [elsewhere] = await as(DEMO.teacher).discussions.list({ sectionId: algebra.id });
+    const [other] = (await as(DEMO.teacher).discussions.get({ id: elsewhere!.id })).replies;
+    expect(await code(as(DEMO.teacher).discussions.reply({ ...answer, parentId: other!.id }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await code(as(DEMO.teacher).discussions.get({ id: "no-such-discussion" }))).toBe(
+      "NOT_FOUND",
+    );
+  });
+
   it("refuses rosters and students' classes outside the viewer's reach", async () => {
     const sections = await sectionsOf();
     const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;

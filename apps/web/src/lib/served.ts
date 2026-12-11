@@ -80,4 +80,8 @@ export const served = [
   "rubrics.get",
   "rubrics.save",
   "rubrics.assess",
+  "discussions.list",
+  "discussions.get",
+  "discussions.create",
+  "discussions.reply",
 ] as const satisfies readonly ProcedurePath[];
