@@ -38,6 +38,8 @@ const exported = [
   t.dueDate,
   t.calendarEvent,
   t.announcement,
+  t.unit,
+  t.syllabus,
 ];
 const messageTables = [t.messageThread, t.threadParticipant, t.message];
 

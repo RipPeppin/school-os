@@ -70,4 +70,11 @@ export const served = [
   "messaging.send",
   "messaging.update",
   "messaging.oversee",
+  "units.list",
+  "units.save",
+  "units.move",
+  "units.delete",
+  "units.practice",
+  "units.syllabus",
+  "units.saveSyllabus",
 ] as const satisfies readonly ProcedurePath[];

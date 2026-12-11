@@ -10,9 +10,11 @@ import {
   type LineItem,
   type PersonId,
   type ResultStatus,
+  type RichText,
   type School,
   type SectionId,
   type SubmissionMode,
+  type UnitItem,
   type WorkAttachment,
   type Audience,
   type CalendarEvent,
@@ -589,6 +591,36 @@ export const dueDate = pgTable(
   },
   (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
 );
+
+/** A class's unit (issue 193): its items in order, as the teacher saved them. */
+export const unit = pgTable(
+  "unit",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .notNull()
+      .references(() => section.id),
+    /** Its place in the class's list; gaps are fine, ties are not. */
+    position: integer().notNull(),
+    title: text().notNull(),
+    hidden: boolean().notNull(),
+    items: jsonb().$type<UnitItem[]>().notNull(),
+  },
+  // GIN: a file download finds the units linking its key (access.ts: canReadFile).
+  (t) => [unique().on(t.sectionId, t.position), index().using("gin", t.items.op("jsonb_path_ops"))],
+);
+
+/** A class's syllabus (issue 202); no row until the teacher writes one. */
+export const syllabus = pgTable("syllabus", {
+  sectionId: text("section_id")
+    .$type<SectionId>()
+    .primaryKey()
+    .references(() => section.id),
+  schoolId: schoolId(),
+  body: jsonb().$type<RichText>().notNull(),
+});
 
 // Calendar, announcements and messages (issue 131). Times are school-local wall time, as the contract has them.
 export const calendarEvent = pgTable(

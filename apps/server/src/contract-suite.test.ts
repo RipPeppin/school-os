@@ -108,6 +108,43 @@ describe.each(targets)("core contract and refusals (%s)", (_, start) => {
     expect(await code(as("nobody").core.me())).toBe("UNAUTHORIZED");
   });
 
+  it("units: staff see hidden units and answer keys, the class's families neither, others nothing", async () => {
+    const geometry = (await sectionsOf()).find((s) => s.courseName === "Geometry")!;
+    const sectionId = geometry.id;
+    const titles = async (who: string) =>
+      (await as(who).units.list({ sectionId })).map((u) => [u.title, u.hidden]);
+    expect(await titles(DEMO.teacher)).toEqual([
+      ["Unit 4: Triangles and congruence", false],
+      ["Unit 5: Similarity", true],
+    ]);
+    for (const who of ["student-demo-10", DEMO.parent]) {
+      expect([who, await titles(who)]).toEqual([
+        who,
+        [["Unit 4: Triangles and congruence", false]],
+      ]);
+      const [unit] = await as(who).units.list({ sectionId });
+      expect(JSON.stringify(unit)).not.toContain("correct");
+      expect((await as(who).units.syllabus({ sectionId })).body).not.toBeNull();
+    }
+    const hidden = (await as(DEMO.teacher).units.list({ sectionId }))[1]!;
+    for (const who of [DEMO.student612, DEMO.billing]) {
+      expect([who, await code(as(who).units.list({ sectionId }))]).toEqual([who, "FORBIDDEN"]);
+      expect([who, await code(as(who).units.syllabus({ sectionId }))]).toEqual([who, "FORBIDDEN"]);
+    }
+    const draft = { sectionId, title: "x", hidden: false, items: [] };
+    for (const who of ["student-demo-10", DEMO.parent, DEMO.office])
+      expect([who, await code(as(who).units.save(draft))]).toEqual([who, "FORBIDDEN"]);
+    expect(await code(as("student-demo-10").units.move({ id: hidden.id, direction: "up" }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(
+      await code(as("student-demo-10").units.practice({ id: hidden.id, item: 0, answers: [] })),
+    ).toBe("NOT_FOUND");
+    expect(await code(as(DEMO.teacher).units.list({ sectionId: "no-such-class" }))).toBe(
+      "NOT_FOUND",
+    );
+  });
+
   it("refuses rosters and students' classes outside the viewer's reach", async () => {
     const sections = await sectionsOf();
     const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;

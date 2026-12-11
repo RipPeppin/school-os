@@ -1,10 +1,10 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Seeds the fake school, then checks that the
 // server answers each procedure it serves exactly as the fake client does, over HTTP.
 import { ORPCError } from "@orpc/client";
-import { hasRole } from "@school-os/contract";
+import { hasRole, PersonId } from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
 import { createFakeClient, DEMO } from "@school-os/fake-data";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 import { cookieOf, FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -350,6 +350,174 @@ describePostgres("server on PostgreSQL", () => {
         expect(graded).toBe(id !== DEMO.billing);
       },
     );
+  });
+
+  describe("units, syllabus and practice quizzes (issue 299)", () => {
+    const code = (p: Promise<unknown>) =>
+      p.then(
+        () => "ok",
+        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+      );
+    const student = "student-demo-10"; // In the demo teacher's Geometry class.
+    const course = async (name: string) =>
+      (await server(DEMO.teacher).core.sections({})).find((s) => s.courseName === name)!;
+
+    it("lists units, practice quizzes and the syllabus as the fake school does", async () => {
+      const geometry = await course("Geometry");
+      for (const who of [DEMO.teacher, DEMO.principal, DEMO.office, student, DEMO.parent]) {
+        const [got, want] = [server(who), fake(who)];
+        const sectionId = geometry.id;
+        expect([who, await got.units.list({ sectionId })]).toEqual([
+          who,
+          await want.units.list({ sectionId }),
+        ]);
+        expect(await got.units.syllabus({ sectionId })).toEqual(
+          await want.units.syllabus({ sectionId }),
+        );
+      }
+      const [unit] = await server(student).units.list({ sectionId: geometry.id });
+      const item = unit!.items.findIndex((i) => i.kind === "practice");
+      // Students never get the answer key.
+      expect(JSON.stringify(unit)).not.toContain("correct");
+      const answers = [
+        { kind: "choice" as const, picked: [1] },
+        { kind: "trueFalse" as const, value: true },
+        { kind: "matching" as const, picked: [0, 1, 2] },
+      ];
+      const call = { id: unit!.id, item, answers };
+      expect(await server(student).units.practice(call)).toEqual(
+        await fake(student).units.practice(call),
+      );
+      expect(await code(server(student).units.practice({ ...call, answers: [] }))).toBe(
+        "BAD_REQUEST",
+      );
+      expect(await code(server(student).units.practice({ ...call, item: 0 }))).toBe("NOT_FOUND");
+      expect(await code(server(DEMO.student612).units.practice(call))).toBe("FORBIDDEN");
+    });
+
+    it("lets only the class's teacher and the Principal change units, and moves keep one order", async () => {
+      const geometry = await course("Geometry");
+      const teacher = server(DEMO.teacher);
+      const page = { kind: "page" as const, title: "Notes", body: { type: "doc" as const } };
+      const draft = { sectionId: geometry.id, title: "Review", hidden: true, items: [page] };
+      for (const who of [student, DEMO.parent, DEMO.office, DEMO.billing])
+        expect([who, await code(server(who).units.save(draft))]).toEqual([who, "FORBIDDEN"]);
+      const added = await teacher.units.save(draft);
+      const extra = await server(DEMO.principal).units.save({ ...draft, title: "Extra" });
+      const titles = async (who: string = DEMO.teacher) =>
+        (await server(who).units.list({ sectionId: geometry.id })).map((u) => u.title);
+      expect((await titles()).slice(-2)).toEqual(["Review", "Extra"]);
+      // Hidden units stay with staff.
+      expect(await titles(student)).not.toContain("Review");
+
+      // Many moves at once still leave one unit per place.
+      await Promise.all(
+        (["up", "down", "up", "down"] as const).map((direction) =>
+          teacher.units.move({ id: added.id, direction }),
+        ),
+      );
+      expect((await titles()).toSorted()).toEqual(
+        ["Unit 4: Triangles and congruence", "Unit 5: Similarity", "Review", "Extra"].toSorted(),
+      );
+      const order = async () =>
+        (await teacher.units.list({ sectionId: geometry.id })).map((u) => u.id);
+      const [a, b, c, d] = await order();
+      await teacher.units.move({ id: a!, direction: "up" });
+      await teacher.units.move({ id: d!, direction: "down" });
+      expect(await order()).toEqual([a, b, c, d]);
+      await teacher.units.move({ id: d!, direction: "up" });
+      expect(await order()).toEqual([a, b, d, c]);
+
+      await teacher.units.save({ ...draft, id: added.id, title: "Final review", hidden: false });
+      expect(await titles(student)).toContain("Final review");
+      for (const who of [student, DEMO.office]) {
+        expect(await code(server(who).units.move({ id: added.id, direction: "up" }))).toBe(
+          "FORBIDDEN",
+        );
+        expect(await code(server(who).units.delete({ id: added.id }))).toBe("FORBIDDEN");
+      }
+      const algebra = await course("Algebra I");
+      expect(
+        await code(teacher.units.save({ ...draft, id: added.id, sectionId: algebra.id })),
+      ).toBe("BAD_REQUEST");
+      const otherWork = (await teacher.assignments.list({ sectionId: algebra.id })).assignments[0]!
+        .assignment.lineItem.id;
+      expect(
+        await code(
+          teacher.units.save({
+            ...draft,
+            items: [{ kind: "assignment", assignmentId: otherWork }],
+          }),
+        ),
+      ).toBe("BAD_REQUEST");
+      await teacher.units.delete({ id: added.id });
+      await teacher.units.delete({ id: extra.id });
+      expect(await titles()).toEqual(["Unit 4: Triangles and congruence", "Unit 5: Similarity"]);
+
+      const body = { type: "doc" as const, content: [{ type: "paragraph" }] };
+      expect(await code(server(student).units.saveSyllabus({ sectionId: geometry.id, body }))).toBe(
+        "FORBIDDEN",
+      );
+      await teacher.units.saveSyllabus({ sectionId: geometry.id, body });
+      expect(await server(DEMO.parent).units.syllabus({ sectionId: geometry.id })).toEqual({
+        body,
+      });
+    });
+
+    it("serves a unit's file to whoever reads the unit, and units to students enrolled today", async () => {
+      const geometry = await course("Geometry");
+      const teacher = server(DEMO.teacher);
+      const cookie = await server.cookie(DEMO.teacher);
+      const res = await app.fetch(
+        new Request("http://localhost/files", {
+          method: "POST",
+          body: "hello",
+          headers: { cookie, "content-type": "text/plain" },
+        }),
+      );
+      const key = z.object({ key: z.string() }).parse(await res.json()).key;
+      const download = async (who: string) =>
+        (
+          await app.fetch(
+            new Request(`http://localhost/files/${key}`, {
+              headers: { cookie: await server.cookie(who) },
+            }),
+          )
+        ).status;
+      const file = { kind: "file" as const, key, name: "notes.txt", type: "text/plain" };
+      const draft = {
+        sectionId: geometry.id,
+        title: "Files",
+        hidden: true,
+        items: [{ kind: "attachment" as const, attachment: file }],
+      };
+      const unit = await teacher.units.save(draft);
+      expect(await download(DEMO.teacher)).toBe(200);
+      expect(await download(student)).toBe(404);
+      await teacher.units.save({ ...draft, id: unit.id, hidden: false });
+      expect(await download(student)).toBe(200);
+      expect(await download(DEMO.parent)).toBe(200);
+      expect(await download(DEMO.student612)).toBe(404);
+
+      // A student whose enrolment ended reads the class's units no more.
+      const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+      const ended = and(
+        eq(t.sectionMember.sectionId, geometry.id),
+        eq(t.sectionMember.personId, PersonId.parse(student)),
+      );
+      const db = schoolDb(seedUrl);
+      const [was] = await db.select().from(t.sectionMember).where(ended);
+      await db.update(t.sectionMember).set({ endsOn: "2020-01-01" }).where(ended);
+      try {
+        expect(await code(server(student).units.list({ sectionId: geometry.id }))).toBe(
+          "FORBIDDEN",
+        );
+        expect(await download(student)).toBe(404);
+      } finally {
+        await db.update(t.sectionMember).set({ endsOn: was!.endsOn }).where(ended);
+        await teacher.units.delete({ id: unit.id });
+      }
+    });
   });
 
   describe("assignments (issue 128)", () => {
