@@ -255,7 +255,10 @@ export function gradebookHandlers(h: Helpers) {
           const own = results.filter((r) => r.studentId === student.id);
           return {
             student,
-            percent: weightedPercent(categories, lineItems, own, rules, dueDates),
+            // The teacher's final grade replaces the calculated one here too (issue 309).
+            percent:
+              finalGradeOf(section.id, student.id)?.percent ??
+              weightedPercent(categories, lineItems, own, rules, dueDates),
             missing: own.filter((r) => r.status === "missing").length,
           };
         });

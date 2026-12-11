@@ -457,6 +457,23 @@ describePostgres("server on PostgreSQL", () => {
       );
     });
 
+    it("counts a teacher's final grade in the class at a glance (issue 309)", async () => {
+      const [section] = await server(DEMO.teacher).core.sections({});
+      const sectionId = section!.id;
+      const before = await server(DEMO.teacher).gradebook.glance({ sectionId });
+      // A student doing fine, given a failing final grade: flagged, and counted at the lowest letter.
+      const fine = section!.studentIds.find(
+        (id) => !before.struggling.some((s) => s.student.id === id),
+      )!;
+      const final = { sectionId, studentId: fine };
+      await server(DEMO.teacher).gradebook.setFinalGrade({ ...final, percent: 10 });
+      const after = await server(DEMO.teacher).gradebook.glance({ sectionId });
+      expect(after.struggling.find((s) => s.student.id === fine)?.percent).toBe(10);
+      expect(after.distribution.at(-1)!.count).toBe(before.distribution.at(-1)!.count + 1);
+      // Later tests compare grades with the fake school, so take it back.
+      await server(DEMO.teacher).gradebook.setFinalGrade({ ...final, percent: null });
+    });
+
     it("hides scheduled work from families until its day, and copies work to another class (issue 198)", async () => {
       const teacher = server(DEMO.teacher);
       const sections = await teacher.core.sections({});

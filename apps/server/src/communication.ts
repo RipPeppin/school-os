@@ -10,6 +10,7 @@ import {
   canMarkUrgent,
   type FeedEvent,
   hasNoRole,
+  onOwnDueDates,
   postedAs,
   type PersonId,
   SectionId,
@@ -22,6 +23,7 @@ import {
   type Viewing,
   can,
   gradeStudents,
+  inForceOn,
   mustExist,
   reachOf,
   seesEvent,
@@ -199,19 +201,87 @@ const toEvent = ({ public: _public, workKind, ownerId, ...e }: EventRow): Calend
   ...(ownerId && { ownerId }),
 });
 
-async function eventsFor(v: Viewing, from: string, to: string, studentId?: PersonId) {
+/** The assignment behind a work event: its id is "due-" or, for a test, "event-" and the assignment's. */
+const lineItemIdOf = (e: { id: string; kind: string }) =>
+  e.kind === "due" || e.kind === "exam" ? e.id.replace(/^(due|event)-/, "") : undefined;
+
+/**
+ * Calendar events the person sees on school dates from..to, both inclusive, each with the
+ * children it is for when that is only some of them (see onOwnDueDates).
+ */
+async function datedFor(v: Viewing, from: string, to: string, studentId?: PersonId) {
   const { db, viewer: person } = v;
   const reach = await reachOf(v, studentId);
+  const studentIds = reach.students.map((s) => s.id);
+  // Each child's work sits on their own due date, siblings in one class too (issues 197, 309).
+  const dueDates = studentIds.length
+    ? await db
+        .select({
+          lineItemId: t.dueDate.lineItemId,
+          studentId: t.dueDate.studentId,
+          dueAt: t.dueDate.dueAt,
+        })
+        .from(t.dueDate)
+        .where(inArray(t.dueDate.studentId, studentIds))
+    : [];
+  const movedIds = [...new Set(dueDates.map((d) => d.lineItemId))];
+  // Times are "YYYY-MM-DDTHH:MM:SS" text, so plain comparisons match whole days and use the index.
+  const inWindow = and(
+    gte(t.calendarEvent.endsAt, from),
+    lt(t.calendarEvent.startsAt, addDays(to, 1)),
+  );
   const rows = await db
     .select()
     .from(t.calendarEvent)
     .where(
-      // Times are "YYYY-MM-DDTHH:MM:SS" text, so plain comparisons match whole days and use the index.
-      and(gte(t.calendarEvent.endsAt, from), lt(t.calendarEvent.startsAt, addDays(to, 1))),
-    )
-    .orderBy(asc(t.calendarEvent.startsAt));
-  return rows.filter((e) => seesEvent(person, e, reach, studentId)).map(toEvent);
+      movedIds.length
+        ? or(
+            inWindow,
+            inArray(
+              t.calendarEvent.id,
+              movedIds.flatMap((id) => [`due-${id}`, `event-${id}`]),
+            ),
+          )
+        : inWindow,
+    );
+  const items = movedIds.length
+    ? await db
+        .select({ id: t.lineItem.id, dueAt: t.lineItem.dueAt, sectionId: t.lineItem.sectionId })
+        .from(t.lineItem)
+        .where(inArray(t.lineItem.id, movedIds))
+    : [];
+  const members = items.length
+    ? await db
+        .select({ personId: t.sectionMember.personId, sectionId: t.sectionMember.sectionId })
+        .from(t.sectionMember)
+        .where(
+          and(
+            inArray(t.sectionMember.personId, studentIds),
+            inArray(
+              t.sectionMember.sectionId,
+              items.map((li) => li.sectionId),
+            ),
+            inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, v.today),
+          ),
+        )
+    : [];
+  return rows
+    .filter((e) => seesEvent(person, e, reach, studentId))
+    .flatMap((row): { event: CalendarEvent; studentIds: PersonId[] }[] => {
+      const event = toEvent(row);
+      const li = items.find((x) => x.id === lineItemIdOf(row));
+      if (!li) return [{ event, studentIds: [] }];
+      const ids = studentIds.filter((id) =>
+        members.some((m) => m.personId === id && m.sectionId === li.sectionId),
+      );
+      return onOwnDueDates(event, li, ids, dueDates);
+    })
+    .filter(({ event: e }) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
+    .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
 }
+
+const eventsFor = async (v: Viewing, from: string, to: string, studentId?: PersonId) =>
+  (await datedFor(v, from, to, studentId)).map((d) => d.event);
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
 async function feedTokenOf(db: SchoolDb, personId: PersonId, sectionId: string, reset: boolean) {
@@ -286,12 +356,14 @@ async function personalFeed(v: Viewing) {
   const { db, viewer: person, today } = v;
   const { students, sectionIds, forChildren } = await reachOf(v);
   const sections = await sectionsWhere(db, [...sectionIds]);
-  const events = (await eventsFor(v, addDays(today, -30), addDays(today, 365))).flatMap((e) => {
+  const dated = await datedFor(v, addDays(today, -30), addDays(today, 365));
+  const events = dated.flatMap(({ event: e, studentIds: only }) => {
     const a = e.audience;
     const section = a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
     if (!forChildren || !section) return [toFeed(e)];
     return students
       .filter((st) => section.studentIds.includes(st.id))
+      .filter((st) => !only.length || only.includes(st.id))
       .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
   });
   const s = await school(db);

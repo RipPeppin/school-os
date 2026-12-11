@@ -2,12 +2,12 @@ import { ORPCError } from "@orpc/server";
 import {
   audienceIncludes,
   type CalendarEvent,
-  dueAtFor,
   type FeedEvent,
   type FeedSettings,
   hasRole,
   isPrincipal,
   isScheduled,
+  onOwnDueDates,
   PersonId,
   type SectionId,
   toICalendar,
@@ -22,24 +22,21 @@ const FEED_HOST = "school-os.example";
 
 export function calendarHandlers(h: Helpers) {
   const { db, os, viewer, isStaff, reach, dueDates } = h;
-  /** Calendar events this viewer sees on school dates from..to, both inclusive. */
-  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
+  /**
+   * Calendar events this viewer sees on school dates from..to, both inclusive, each with the
+   * children it is for when that is only some of them (see onOwnDueDates).
+   */
+  const datedFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
     const person = viewer(context);
     const { students, sectionIds, everything } = reach(context, studentId);
-    // One student's work moves to their own due dates (issue 197).
-    // shortcut: a parent looking at all their children at once sees the class's dates.
-    const own = students.length === 1 ? students[0]?.id : undefined;
-    const work = new Map(
-      dueDates().flatMap((d) => {
-        const li = d.studentId === own && db.lineItems.find((x) => x.id === d.lineItemId);
-        return li ? [[workEventId(li), li] as const] : [];
-      }),
-    );
-    const moved = (e: CalendarEvent): CalendarEvent => {
+    // Each child's work sits on their own due date, siblings in one class too (issues 197, 309).
+    const work = new Map(db.lineItems.map((li) => [workEventId(li), li]));
+    const moved = (e: CalendarEvent): { event: CalendarEvent; studentIds: PersonId[] }[] => {
       const li = work.get(e.id);
-      if (!li || !own) return e;
-      const day = dueAtFor(li, own, dueDates()).slice(0, 10);
-      return { ...e, startsAt: day + e.startsAt.slice(10), endsAt: day + e.endsAt.slice(10) };
+      if (!li) return [{ event: e, studentIds: [] }];
+      const inClass = db.sections.find((s) => s.id === li.sectionId)?.studentIds ?? [];
+      const ids = students.filter((s) => inClass.includes(s.id)).map((s) => s.id);
+      return onOwnDueDates(e, li, ids, dueDates());
     };
     // Work scheduled for a later day stays off students' and parents' calendars (issue 198).
     const scheduled = new Set(
@@ -48,8 +45,6 @@ export function calendarHandlers(h: Helpers) {
     const seesScheduled = isStaff(person) && !studentId;
     return db.events
       .filter((e) => seesScheduled || !scheduled.has(e.id))
-      .map(moved)
-      .filter((e) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
       .filter((e) =>
         e.ownerId !== undefined
           ? e.ownerId === person.id && !studentId
@@ -60,14 +55,19 @@ export function calendarHandlers(h: Helpers) {
               (everything && e.audience.scope !== "section") ||
               audienceIncludes(e.audience, { students, sectionIds }),
       )
+      .flatMap(moved)
+      .filter(({ event: e }) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
       .concat(
         // Booked conferences show for the teacher and the child's family only (issue 205).
         visibleConferenceSlots(h, context, from)
           .flatMap((s) => bookedAsEvent(s, studentId))
-          .filter((e) => e.startsAt.slice(0, 10) <= to),
+          .filter((e) => e.startsAt.slice(0, 10) <= to)
+          .map((event) => ({ event, studentIds: [] })),
       )
-      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+      .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
   };
+  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) =>
+    datedFor(context, from, to, studentId).map((d) => d.event);
   // shortcut: a made-up host and no feed served at the link yet (#36).
   const feedTokens = new Map<string, string>();
   let feedSettings: FeedSettings = { enabled: true, offForRoles: [], publicFeed: false };
@@ -175,13 +175,14 @@ export function calendarHandlers(h: Helpers) {
       }
 
       // A parent's feed names the child on each class date; no grades, no notes.
-      const events = eventsFor(context, from, to).flatMap((e) => {
+      const events = datedFor(context, from, to).flatMap(({ event: e, studentIds: only }) => {
         const a = e.audience;
         const section =
           a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
         if (!hasRole(person, "parent") || !section) return [toFeed(e)];
         return students
           .filter((st) => section.studentIds.includes(st.id))
+          .filter((st) => !only.length || only.includes(st.id))
           .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
       });
       return build(
