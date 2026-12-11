@@ -6,6 +6,7 @@ import {
   mayHoldTeacherRole,
   planPermissionChange,
   planTeacherRole,
+  PERMISSION_LOG_ACTIONS,
 } from "@school-os/contract";
 import { DEMO } from "../generate.ts";
 import { type Helpers } from "./helpers.ts";
@@ -52,7 +53,7 @@ export function coreHandlers(h: Helpers) {
         admins: db.people.filter((p) => hasRole(p, "admin")),
         staff: db.people.filter(mayHoldTeacherRole),
         log: db.auditLog
-          .filter((e) => e.action === "permissions.changed" || e.action === "cover.granted")
+          .filter((e) => PERMISSION_LOG_ACTIONS.some((a) => a === e.action))
           .reverse(),
       };
     }),
@@ -87,12 +88,9 @@ export function coreHandlers(h: Helpers) {
         schoolId: db.school.id,
         at: admin.stamp(),
         actorId: actor.id,
-        action: "permissions.changed",
+        action: input.teacher ? "role.granted" : "role.removed",
         subjectId: person.id,
-        before: person.permissions,
-        after: person.permissions,
-        rolesBefore: plan.before,
-        rolesAfter: plan.after,
+        role: "teacher",
       });
       person.roles = plan.after;
       return person;

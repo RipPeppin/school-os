@@ -332,6 +332,9 @@ export const AuditEntry = z.discriminatedUnion("action", [
     rolesBefore: z.array(Role).optional(),
     rolesAfter: z.array(Role).optional(),
   }),
+  /** The principal gave or took a role, today only the teacher role (issue 284). */
+  AuditBase.extend({ action: z.literal("role.granted"), role: Role }),
+  AuditBase.extend({ action: z.literal("role.removed"), role: Role }),
   AuditBase.extend({
     action: z.literal("project.moved"),
     title: z.string(),
@@ -446,6 +449,13 @@ export type RichText = z.infer<typeof RichText>;
 export type School = z.infer<typeof School>;
 export type ProjectStage = z.infer<typeof ProjectStage>;
 export type AuditEntry = z.infer<typeof AuditEntry>;
+/** The entries the Permissions page's log shows: who may do what, and who changed it. */
+export const PERMISSION_LOG_ACTIONS = [
+  "permissions.changed",
+  "role.granted",
+  "role.removed",
+  "cover.granted",
+] as const satisfies readonly AuditEntry["action"][];
 export type Role = z.infer<typeof Role>;
 export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;

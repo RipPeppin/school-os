@@ -9,6 +9,7 @@ import {
   planTeacherRole,
   type School,
   type Section,
+  PERMISSION_LOG_ACTIONS,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import {
@@ -224,7 +225,7 @@ export const core = {
       .from(t.person)
       .where(or(sql`cardinality(${t.person.roles}) = 0`, sql`'teacher' = any(${t.person.roles})`))
       .orderBy(asc(t.person.familyName), asc(t.person.givenName));
-    const log = await audit.read(db, actor, ["permissions.changed", "cover.granted"]);
+    const log = await audit.read(db, actor, PERMISSION_LOG_ACTIONS);
     return { admins: admins.map(toPerson), staff: staff.map(toPerson), log };
   }),
 
@@ -290,11 +291,8 @@ export const core = {
           schoolId,
           actorId: actor.id,
           subjectId: person.id,
-          action: "permissions.changed",
-          before: person.permissions,
-          after: person.permissions,
-          rolesBefore: plan.before,
-          rolesAfter: plan.after,
+          action: input.teacher ? "role.granted" : "role.removed",
+          role: "teacher",
         },
       };
     });

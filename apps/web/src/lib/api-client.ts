@@ -2,7 +2,7 @@
 // imports oRPC; .oxlintrc.json allows it here.
 import { createORPCClient, DynamicLink, ORPCError, type ClientLink } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import type { ApiClient, Contract } from "@school-os/contract";
+import type { ApiClient, ProcedurePath } from "@school-os/contract";
 import {
   createOfflineQueue,
   type OfflineQueue,
@@ -19,13 +19,6 @@ export const isSignedOut = (error: unknown) =>
  * so the queue's flush ends and the next one can run once the connection returns.
  */
 export const CALL_TIMEOUT_MS = 20_000;
-
-/** Every procedure's dotted path, such as "core.roster", so a typo in `served` fails `tsc`. */
-export type ProcedurePath<T = Contract, P extends string = ""> = {
-  [K in keyof T & string]: T[K] extends { "~orpc": unknown }
-    ? `${P}${K}`
-    : ProcedurePath<T[K], `${P}${K}.`>;
-}[keyof T & string];
 
 const child = (node: unknown, key: string): unknown =>
   (typeof node === "object" || typeof node === "function") && node !== null
