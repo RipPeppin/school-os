@@ -10,6 +10,8 @@ import {
   type QuizAnswer,
   type QuizLayout,
   type QuizLogEntry,
+  type QuizLogEvent,
+  QUIZ_LOG_LIMIT,
   overTime,
   quizFor,
   type QuizQuestion,
@@ -71,14 +73,31 @@ export function quizzesHandlers(h: Helpers) {
       timeLimit: number | null;
       startedAt: string;
       startedMs: number;
+      /** The leave-tab log so far (issue 308), and every entry id seen, so a resent one counts once. */
+      log: QuizLogEntry[];
+      logDropped: number;
+      logIds: Set<string>;
     }
   >();
+  const addLog = (
+    open: { log: QuizLogEntry[]; logDropped: number; logIds: Set<string> },
+    events: readonly QuizLogEvent[],
+  ) => {
+    for (const { id, kind, at } of events) {
+      if (open.logIds.has(id)) continue;
+      open.logIds.add(id);
+      if (open.log.length < QUIZ_LOG_LIMIT) open.log.push({ kind, at });
+      else open.logDropped += 1;
+    }
+  };
   const openView = (open: {
     quiz: Quiz;
     layout: QuizLayout;
     timeLimit: number | null;
+    startedAt: string;
     startedMs: number;
   }) => ({
+    startedAt: open.startedAt,
     questions: shownQuestions(open.quiz.questions, open.layout),
     secondsLeft:
       open.timeLimit === null
@@ -204,6 +223,9 @@ export function quizzesHandlers(h: Helpers) {
         timeLimit: own.timeLimit,
         startedAt: stamp(),
         startedMs: Date.now(),
+        log: [],
+        logDropped: 0,
+        logIds: new Set<string>(),
       };
       openAttempts.set(key, open);
       return openView(open);
@@ -219,6 +241,7 @@ export function quizzesHandlers(h: Helpers) {
       const answers = inQuizOrder(open.quiz.questions, open.layout, input.answers);
       if (!answers)
         throw new ORPCError("BAD_REQUEST", { message: "Answer each question once, in order." });
+      addLog(open, input.log);
       const submittedAt = stamp();
       const attempt = {
         answers,
@@ -226,14 +249,23 @@ export function quizzesHandlers(h: Helpers) {
         startedAt: open.startedAt,
         submittedAt,
         late: overTime(open.timeLimit, (Date.now() - open.startedMs) / 1000),
-        log: input.log,
-        logDropped: input.logDropped,
+        log: open.log,
+        logDropped: open.logDropped + input.logDropped,
         questions: open.quiz.questions,
       };
       openAttempts.delete(key);
       quizAttempts.set(key, [...attemptsOf(lineItem.id, viewing.id), attempt]);
       scoreResult(lineItem, viewing.id);
       return attemptView(attempt, assignmentOf(lineItem).posted, false);
+    }),
+    log: os.quizzes.log.handler(({ context, input }) => {
+      const lineItem = quizWork(input.assignmentId);
+      const viewing = taker(context, lineItem.sectionId);
+      // Only the signed-in student's own started attempt takes entries; a handed-in one is closed.
+      const open = openAttempts.get(`${lineItem.id}:${viewing.id}`);
+      if (!open) throw new ORPCError("BAD_REQUEST", { message: "Start the quiz first." });
+      addLog(open, input.events);
+      return { ok: true };
     }),
     mark: os.quizzes.mark.handler(({ context, input }) => {
       const lineItem = quizWork(input.assignmentId);

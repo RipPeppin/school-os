@@ -7,7 +7,7 @@ import {
   QuizAnswer,
   QuizAttempt,
   QuizDraft,
-  QuizLogEntry,
+  QuizLogEvent,
   QUIZ_LOG_LIMIT,
   QuizStats,
 } from "../quizzes.ts";
@@ -80,12 +80,28 @@ export const quizzesProcedures = {
       z.object({
         assignmentId: id,
         answers: z.array(QuizAnswer).max(100),
-        log: z.array(QuizLogEntry).max(QUIZ_LOG_LIMIT).default([]),
+        /** Entries the `log` call has not stored yet; one already stored is kept once. */
+        log: z.array(QuizLogEvent).max(QUIZ_LOG_LIMIT).default([]),
         /** Entries the page left out of `log` (see `capLog`). */
         logDropped: z.number().int().min(0).default(0),
       }),
     )
     .output(QuizAttempt),
+  log: api
+    .route({
+      method: "POST",
+      path: "/assignments/{assignmentId}/quiz/log",
+      summary:
+        "Add when the signed-in student left the tab or full screen to their started attempt, so a reload can't lose it. An entry sent again is kept once",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        assignmentId: id,
+        events: z.array(QuizLogEvent).min(1).max(QUIZ_LOG_LIMIT),
+      }),
+    )
+    .output(z.object({ ok: z.boolean() })),
   mark: api
     .route({
       method: "POST",

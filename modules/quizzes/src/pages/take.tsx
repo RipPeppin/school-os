@@ -26,7 +26,7 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { shortDate, time } from "@school-os/ui/lib/format";
 
-import { useQuizAttempts, useStartQuiz, useSubmitQuiz } from "../hooks.ts";
+import { useQuizAttempts, useQuizLeaveLog, useStartQuiz, useSubmitQuiz } from "../hooks.ts";
 
 function empty(q: QuizQuestionForStudent): QuizAnswer {
   switch (q.kind) {
@@ -127,6 +127,7 @@ export function QuizWork({
             assignmentId={assignmentId}
             questions={open.questions}
             secondsLeft={open.secondsLeft}
+            startedAt={open.startedAt}
             oneAtATime={oneAtATime}
           />
         ) : left > 0 ? (
@@ -259,11 +260,13 @@ function TakeQuiz({
   assignmentId,
   questions,
   secondsLeft,
+  startedAt,
   oneAtATime,
 }: {
   assignmentId: string;
   questions: QuizQuestionForStudent[];
   secondsLeft: number | null;
+  startedAt: string;
   oneAtATime: boolean;
 }) {
   const { t } = useTranslation();
@@ -272,15 +275,19 @@ function TakeQuiz({
   const [shown, setShown] = useState(0);
   const [endsAt] = useState(() => (secondsLeft === null ? null : Date.now() + secondsLeft * 1000));
   const [left, setLeft] = useState(secondsLeft);
-  const log = useRef<QuizLogEntry[]>([]);
+  const log = useQuizLeaveLog(assignmentId, startedAt);
   const blank = answers.filter((a) => !answered(a)).length;
   const set = (i: number, a: QuizAnswer) => setAnswers((as) => as.map((x, j) => (j === i ? a : x)));
-  const handIn = () => submit.mutate({ assignmentId, answers, ...capLog(log.current) });
+  // The page shows a failed hand-in from `submit.isError`; the unsent log stays for the retry.
+  const handIn = () => {
+    void submit
+      .mutateAsync({ assignmentId, answers, ...capLog(log.unsent()) })
+      .then(log.clear, () => {});
+  };
 
   // Note when the student leaves the tab or full screen. It only informs the teacher (issue 99).
+  const { note } = log;
   useEffect(() => {
-    const note = (kind: QuizLogEntry["kind"]) =>
-      log.current.push({ kind, at: new Date().toISOString() });
     const onVisibility = () => document.hidden && note("leftTab");
     const onFullScreen = () => !document.fullscreenElement && note("leftFullScreen");
     document.addEventListener("visibilitychange", onVisibility);
@@ -290,7 +297,7 @@ function TakeQuiz({
       document.removeEventListener("fullscreenchange", onFullScreen);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     };
-  }, []);
+  }, [note]);
 
   // The clock counts from the server's time left, so leaving the page doesn't stop it.
   useEffect(() => {
