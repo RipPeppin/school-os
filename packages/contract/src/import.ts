@@ -264,9 +264,10 @@ export function proposeFamilies(
 
   // A family whose students were all imported before was settled then; a re-run doesn't ask again.
   const settled = (f: ProposedFamily) =>
-    f.rowLines.every((l) =>
-      refFor(refs, rows.find((r) => r.line === l)?.student.sourceId, existing),
-    );
+    f.rowLines.every((l) => {
+      const r = rows.find((x) => x.line === l);
+      return r && knownStudent(refs, r.student, existing);
+    });
   const uncertain: Uncertain[] = [];
   // Two families with the same surname and no shared contact may be one family with old details.
   for (let a = 0; a < families.length; a++) {
@@ -311,14 +312,8 @@ export function proposeFamilies(
   }
   // A student who may already be in school-os: same name and grade. One found by source ID is no question.
   for (const r of rows) {
-    if (refFor(refs, r.student.sourceId, existing)) continue;
-    const match = existing.find(
-      (p) =>
-        hasRole(p, "student") &&
-        p.givenName.toLowerCase() === r.student.givenName.toLowerCase() &&
-        p.familyName.toLowerCase() === r.student.familyName.toLowerCase() &&
-        p.gradeLevel === r.student.gradeLevel,
-    );
+    if (knownStudent(refs, r.student, existing)) continue;
+    const match = existing.find((p) => sameStudent(p, r.student));
     if (match)
       uncertain.push({
         id: `dup-${r.line}`,
@@ -340,8 +335,14 @@ export function proposeFamilies(
       knownFamilies.filter((f) => f.guardianIds.includes(id)).flatMap((f) => f.studentIds),
     );
     if (!theirs.size) continue;
-    const known = (r: ImportRow) => refFor(refs, r.student.sourceId, existing)?.id;
-    if (mine.some((r) => theirs.has(known(r) ?? PersonId.parse("none")))) continue;
+    // Their own child: found as the rest of the import finds students, or by name and grade among theirs.
+    const theirChild = (r: ImportRow) => {
+      const childId = knownStudent(refs, r.student, existing)?.id;
+      return childId
+        ? theirs.has(childId)
+        : existing.some((p) => theirs.has(p.id) && sameStudent(p, r.student));
+    };
+    if (mine.some(theirChild)) continue;
     const first = got(mine[0]);
     uncertain.push({
       id: `guardian-${id}`,
@@ -413,13 +414,32 @@ export function applyDecisions(
   return { families: result, skipLines, sameAs };
 }
 
-/** The student a source ID was imported as, if they're still here. */
-const refFor = (refs: ImportRef[], sourceId: string | undefined, people: Person[]) => {
-  const id = sourceId
-    ? refs.find((r) => r.kind === "person" && r.source === "csv" && r.sourceId === sourceId)
-        ?.recordId
-    : undefined;
-  return people.find((p) => p.id === id);
+/** A student here with a file row's name and grade. */
+const sameStudent = (p: Person, s: ImportRow["student"]) =>
+  hasRole(p, "student") &&
+  lower(p.givenName) === lower(s.givenName) &&
+  lower(p.familyName) === lower(s.familyName) &&
+  p.gradeLevel === s.gradeLevel;
+
+/**
+ * Students' import refs for rows with no student ID: keyed by the row's name and grade, so a re-run finds
+ * the student a past run added or the office called the same student.
+ * shortcut: the key holds the grade, so next year's file asks once more; add the template's own key if it gets one.
+ */
+const ROW_SOURCE = "csv-row";
+const rowKey = (s: ImportRow["student"]) =>
+  `${lower(s.givenName)} ${lower(s.familyName)}/${s.gradeLevel}`;
+
+/** The student a row was imported as, if they're still here: by its source ID, or else by its row key. */
+const knownStudent = (refs: ImportRef[], s: ImportRow["student"], people: Person[]) => {
+  const [source, sourceId] = s.sourceId ? ["csv", s.sourceId] : [ROW_SOURCE, rowKey(s)];
+  const id = refs.find(
+    (r) => r.kind === "person" && r.source === source && r.sourceId === sourceId,
+  )?.recordId;
+  const found = people.find((p) => p.id === id);
+  // Two students here with the row's name and grade: the key can't tell them apart, so ask.
+  if (!s.sourceId && people.filter((p) => sameStudent(p, s)).length > 1) return undefined;
+  return found;
 };
 
 /** Guardians' import refs: the source that keys a guardian by a child, so one with no email or phone is found again. */
@@ -429,7 +449,7 @@ const guardianKey = (studentId: string, g: { givenName: string; familyName: stri
 
 /**
  * The refs a commit stores for one planned family, once its people have IDs (in plan order): each
- * student's source ID, and each guardian keyed by every child of the family, so a re-run finds them all.
+ * student's source ID or row key, and each guardian keyed by every child of the family, so a re-run finds them all.
  */
 export function importRefsFor(
   fam: ImportPlan["families"][number],
@@ -441,11 +461,13 @@ export function importRefsFor(
     return id ? [{ ...s, id }] : [];
   });
   return [
-    ...students.flatMap((s) =>
-      s.sourceId
-        ? [{ kind: "person" as const, source: "csv", sourceId: s.sourceId, recordId: s.id }]
-        : [],
-    ),
+    ...students.map((s) => ({
+      kind: "person" as const,
+      ...(s.sourceId
+        ? { source: "csv", sourceId: s.sourceId }
+        : { source: ROW_SOURCE, sourceId: rowKey(s) }),
+      recordId: s.id,
+    })),
     ...fam.guardians.flatMap((g, i) => {
       const recordId = guardianIds[i];
       return recordId
@@ -507,8 +529,7 @@ export function planImport(
     // A child listed once per guardian is one child: the same source ID, or else the same name and grade.
     const students = famRows
       .map((r) => {
-        const found =
-          refFor(known.refs ?? [], r.student.sourceId, existing)?.id ?? sameAs.get(r.line);
+        const found = knownStudent(known.refs ?? [], r.student, existing)?.id ?? sameAs.get(r.line);
         return { ...r.student, line: r.line, existingId: found };
       })
       .filter(

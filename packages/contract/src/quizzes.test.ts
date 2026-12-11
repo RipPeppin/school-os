@@ -6,6 +6,7 @@ import {
   inQuizOrder,
   layoutFor,
   markQuiz,
+  overTime,
   quizStats,
   shownQuestions,
   type QuizQuestion,
@@ -237,5 +238,13 @@ describe("capLog (issue 99)", () => {
     expect(capped.log).toHaveLength(200);
     expect(capped.logDropped).toBe(5);
     expect(capLog([entry])).toEqual({ log: [entry], logDropped: 0 });
+  });
+});
+
+describe("overTime (issue 282)", () => {
+  it("lets the page's own hand-in at zero arrive a little late, and never with no limit", () => {
+    expect(overTime(10, 600 + 30)).toBe(false);
+    expect(overTime(10, 600 + 31)).toBe(true);
+    expect(overTime(null, 99_999)).toBe(false);
   });
 });

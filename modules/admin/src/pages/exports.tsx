@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { hasRole } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
+import { Field, FieldLabel } from "@school-os/ui/components/field";
+import { Textarea } from "@school-os/ui/components/textarea";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { DownloadIcon } from "lucide-react";
 
@@ -21,6 +23,10 @@ export function ExportsPage() {
   const full = useFullExport();
   const [email, setEmail] = useState(true);
   const [parents, setParents] = useState(false);
+  const [messages, setMessages] = useState(false);
+  const [reason, setReason] = useState("");
+  const [tried, setTried] = useState(false);
+  const reasonId = useId();
 
   if (!(hasRole(me.person, "admin") && me.person.permissions.includes("principal")))
     return (
@@ -37,6 +43,15 @@ export function ExportsPage() {
   };
   const download = () =>
     exp.mutate({ email, parents }, { onSuccess: save(`oneroster-${me.today}.zip`) });
+
+  const short = messages && reason.trim().length < 3;
+  const downloadAll = () => {
+    setTried(true);
+    if (short) return;
+    full.mutate(messages ? { messagesReason: reason.trim() } : undefined, {
+      onSuccess: save(`school-data-${me.today}.zip`),
+    });
+  };
 
   const rows = (text: string) => text.trimEnd().split("\r\n").length - 1;
 
@@ -99,14 +114,37 @@ export function ExportsPage() {
         <p className="text-sm text-muted-foreground">{t("exports.later")}</p>
       </PageSection>
       <PageSection title={t("exports.full")} description={t("exports.fullHelp")}>
+        <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+          <label className="grid grid-cols-[auto_1fr] items-start gap-x-3">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-primary"
+              checked={messages}
+              onChange={(e) => setMessages(e.target.checked)}
+            />
+            <span className="font-medium">{t("exports.messages")}</span>
+            <span className="col-start-2 text-sm text-muted-foreground">
+              {t("exports.messagesHelp")}
+            </span>
+          </label>
+          {messages && (
+            <Field data-invalid={(tried && short) || undefined}>
+              <FieldLabel htmlFor={reasonId}>{t("exports.messagesReason")}</FieldLabel>
+              <Textarea
+                id={reasonId}
+                dir="auto"
+                rows={3}
+                maxLength={500}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                aria-invalid={(tried && short) || undefined}
+              />
+              {tried && short && <ErrorText>{t("exports.messagesReasonNeeded")}</ErrorText>}
+            </Field>
+          )}
+        </div>
         <div>
-          <Button
-            variant="outline"
-            onClick={() =>
-              full.mutate(undefined, { onSuccess: save(`school-data-${me.today}.zip`) })
-            }
-            disabled={full.isPending}
-          >
+          <Button variant="outline" onClick={downloadAll} disabled={full.isPending}>
             <DownloadIcon data-icon="inline-start" />
             {full.isPending ? t("exports.fullPreparing") : t("exports.fullDownload")}
           </Button>

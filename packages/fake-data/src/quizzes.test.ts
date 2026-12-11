@@ -1,6 +1,6 @@
 // Quizzes (issues 194, 99): building, taking and marking, who sees answers and scores, and the
 // cheating deterrents.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { countedScore } from "@school-os/contract";
 import { DEMO, createFakeClient, generateDataset } from "./index.ts";
 
@@ -154,6 +154,38 @@ describe("quizzes", () => {
     expect(await as(layla).quizzes.start({ assignmentId: id })).toMatchObject({
       questions: started.questions,
     });
+  });
+
+  it("keeps a hand-in after the time limit and its extra time, and marks it late (issue 282)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { as } = school();
+      const id = await quizIn(as, 2, { timeLimit: 10 });
+      const quiz = (await as(DEMO.teacher).quizzes.get({ assignmentId: id }))!;
+      await as(DEMO.teacher).quizzes.save({
+        ...quiz,
+        assignmentId: id,
+        accommodations: [{ studentId: layla, extraMinutes: 5, extraAttempts: 0, dueAt: null }],
+      });
+      const handIn = async (minutes: number) => {
+        await as(layla).quizzes.start({ assignmentId: id });
+        vi.setSystemTime(Date.now() + minutes * 60_000);
+        return as(layla).quizzes.submit({ assignmentId: id, answers: right });
+      };
+      expect(await handIn(14)).toMatchObject({ late: false }); // inside the extra time
+      expect(await handIn(16)).toMatchObject({ late: true });
+      const seen = await as(DEMO.teacher).quizzes.take({ assignmentId: id, studentId: layla });
+      expect(seen.attempts.map((a) => a.late)).toEqual([false, true]);
+      const book = await as(DEMO.teacher).gradebook.section({ sectionId: geometry.id });
+      const result = book.results.find((r) => r.lineItemId === id && r.studentId === layla)!;
+      expect(result.status).toBe("late");
+      // Before the due date, so the per-day late penalty takes nothing.
+      const item = book.lineItems.find((li) => li.id === id)!;
+      const rules = { latePercentPerDay: 10, missingPercent: 0 };
+      expect(countedScore(result, item, rules, book.dueDates)).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows when the student left the tab to the class's staff only", async () => {
