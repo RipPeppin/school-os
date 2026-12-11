@@ -24,8 +24,8 @@ export const CalendarEvent = SchoolScoped.extend({
   /** Personal events only: the one person who sees it. */
   ownerId: PersonId.optional(),
   /**
-   * Work on some of a parent's children's own due date: only these children (issue 309). Absent,
-   * the event is for everyone it reaches.
+   * Work on some of a parent's children's own due date: only these children (issue 309). Empty: the
+   * class's date a teacher-parent keeps, for none of their children. Absent: for everyone it reaches.
    */
   studentIds: z.array(PersonId).optional(),
 });

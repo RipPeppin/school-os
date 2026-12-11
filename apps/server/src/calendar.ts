@@ -105,10 +105,10 @@ async function datedFor(v: Viewing, from: string, to: string, studentId?: Person
     : [];
   return rows
     .filter((e) => seesEvent(person, e, reach, studentId))
-    .flatMap((row): { event: CalendarEvent; studentIds: PersonId[] }[] => {
+    .flatMap((row): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const event = toEvent(row);
       const li = items.find((x) => x.id === lineItemIdOf(row));
-      if (!li) return [{ event, studentIds: [] }];
+      if (!li) return [{ event }];
       const ids = studentIds.filter((id) =>
         members.some((m) => m.personId === id && m.sectionId === li.sectionId),
       );
@@ -117,18 +117,13 @@ async function datedFor(v: Viewing, from: string, to: string, studentId?: Person
       return onOwnDueDates(event, li, ids, dueDates, classToo);
     })
     .filter(({ event: e }) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
-    .concat(
-      (await conferenceMeetings(v, from, to, studentId)).map((event) => ({
-        event,
-        studentIds: [],
-      })),
-    )
+    .concat((await conferenceMeetings(v, from, to, studentId)).map((event) => ({ event })))
     .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
 }
 
 const eventsFor = async (v: Viewing, from: string, to: string, studentId?: PersonId) =>
   (await datedFor(v, from, to, studentId)).map(({ event, studentIds }) =>
-    studentIds.length ? { ...event, studentIds } : event,
+    studentIds ? { ...event, studentIds } : event,
   );
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
@@ -210,10 +205,10 @@ async function personalFeed(v: Viewing) {
     const a = e.audience;
     const section = a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
     // A class the parent teaches shows as the teacher sees it, unless the date is their child's own.
-    if (!forChildren || !section || (!only.length && teaches.has(section.id))) return [toFeed(e)];
+    if (!forChildren || !section || (!only?.length && teaches.has(section.id))) return [toFeed(e)];
     return students
       .filter((st) => section.studentIds.includes(st.id))
-      .filter((st) => !only.length || only.includes(st.id))
+      .filter((st) => !only || only.includes(st.id))
       .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
   });
   const s = await school(db);

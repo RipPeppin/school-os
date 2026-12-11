@@ -31,9 +31,9 @@ export function calendarHandlers(h: Helpers) {
     const { students, sectionIds, everything } = reach(context, studentId);
     // Each child's work sits on their own due date, siblings in one class too (issues 197, 309).
     const work = new Map(db.lineItems.map((li) => [workEventId(li), li]));
-    const moved = (e: CalendarEvent): { event: CalendarEvent; studentIds: PersonId[] }[] => {
+    const moved = (e: CalendarEvent): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const li = work.get(e.id);
-      if (!li) return [{ event: e, studentIds: [] }];
+      if (!li) return [{ event: e }];
       const section = db.sections.find((s) => s.id === li.sectionId);
       const ids = students.filter((s) => section?.studentIds.includes(s.id)).map((s) => s.id);
       // A teacher whose own child is in the class still sees the class's date.
@@ -64,13 +64,13 @@ export function calendarHandlers(h: Helpers) {
         visibleConferenceSlots(h, context, from)
           .flatMap((s) => bookedAsEvent(s, studentId))
           .filter((e) => e.startsAt.slice(0, 10) <= to)
-          .map((event) => ({ event, studentIds: [] })),
+          .map((event) => ({ event })),
       )
       .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
   };
   const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) =>
     datedFor(context, from, to, studentId).map(({ event, studentIds }) =>
-      studentIds.length ? { ...event, studentIds } : event,
+      studentIds ? { ...event, studentIds } : event,
     );
   // shortcut: a made-up host and no feed served at the link yet (#36).
   const feedTokens = new Map<string, string>();
@@ -184,11 +184,11 @@ export function calendarHandlers(h: Helpers) {
         const section =
           a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
         // A class the parent teaches shows as the teacher sees it, unless the date is their child's own.
-        const plain = !only.length && !!section && teachesSection(section, person.id);
+        const plain = !only?.length && !!section && teachesSection(section, person.id);
         if (!hasRole(person, "parent") || !section || plain) return [toFeed(e)];
         return students
           .filter((st) => section.studentIds.includes(st.id))
-          .filter((st) => !only.length || only.includes(st.id))
+          .filter((st) => !only || only.includes(st.id))
           .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
       });
       return build(
