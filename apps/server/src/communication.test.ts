@@ -97,6 +97,41 @@ describePostgres("communication on PostgreSQL", () => {
     }
   });
 
+  it("lets only teachers opt into other section events in the in-app calendar", async () => {
+    const teacher = as(DEMO.teacher);
+    const taught = new Set(
+      data.sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).map((s) => s.id),
+    );
+    const taughtGrades = new Set(
+      data.sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).map((s) => s.gradeLevel),
+    );
+    const range = { from: "2026-12-07", to: "2027-01-17" };
+    const otherEvent = data.events.find((e) => {
+      const { audience } = e;
+      if (audience.scope !== "section") return false;
+      const section = data.sections.find((s) => s.id === audience.sectionId);
+      return (
+        section !== undefined &&
+        !taught.has(section.id) &&
+        !taughtGrades.has(section.gradeLevel) &&
+        e.startsAt.slice(0, 10) >= range.from &&
+        e.startsAt.slice(0, 10) <= range.to
+      );
+    });
+    if (!otherEvent) throw new Error("Expected an event in another teacher's section");
+
+    expect((await teacher.calendar.events(range)).map((e) => e.id)).not.toContain(otherEvent.id);
+    expect(
+      (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
+    ).toContain(otherEvent.id);
+    expect(
+      await code(as(DEMO.parent).calendar.events({ ...range, includeOtherSections: true })),
+    ).toBe("FORBIDDEN");
+
+    const feed = await teacher.calendar.feed({ scope: "me" });
+    expect(feed.ics).not.toContain(`UID:${otherEvent.id}@`);
+  });
+
   it("delivers a class announcement to its families' inboxes and refuses other classes", async () => {
     const teacher = as(DEMO.teacher);
     const [mine] = await teacher.calendar.sections();
@@ -169,7 +204,9 @@ describePostgres("communication on PostgreSQL", () => {
     });
     const lone = split.find((g) => g.studentId === s.student.id)!.guardianId;
     const its = threads.find((th) => th.participantIds.includes(lone))!;
-    expect(its.participantIds.toSorted()).toEqual([DEMO.teacher, lone].toSorted());
+    expect(its.participantIds.toSorted((a, b) => a.localeCompare(b))).toEqual(
+      [DEMO.teacher, lone].toSorted((a, b) => a.localeCompare(b)),
+    );
     expect(threads.length).toBeGreaterThan(1);
     // The guardian is told, and replies; someone outside the thread can't even find it.
     const guardian = as(lone);
@@ -191,7 +228,7 @@ describePostgres("communication on PostgreSQL", () => {
       all?.messages
         .map((m) => m.body)
         .slice(2)
-        .toSorted(),
+        .toSorted((a, b) => a.localeCompare(b)),
     ).toEqual(burst);
     // From the offline queue (an idempotency key), the notice goes out once, after the reply commits.
     const committed: boolean[] = [];

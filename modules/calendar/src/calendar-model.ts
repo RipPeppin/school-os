@@ -23,6 +23,28 @@ export function storeView(v: View) {
   }
 }
 
+const OTHER_TEACHERS_KEY = "calendar-other-teachers";
+/** The sidebar calendar for other teachers' class events, which a teacher may opt into. */
+export const OTHER_TEACHERS_CAL_KEY = "other-teachers";
+
+export function storedOtherTeachers(personId: string) {
+  try {
+    return localStorage.getItem(`${OTHER_TEACHERS_KEY}:${personId}`) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function storeOtherTeachers(personId: string, enabled: boolean) {
+  try {
+    const key = `${OTHER_TEACHERS_KEY}:${personId}`;
+    if (enabled) localStorage.setItem(key, "true");
+    else localStorage.removeItem(key);
+  } catch {
+    // The setting lasts for this visit if storage is blocked.
+  }
+}
+
 export const startDay = (e: CalendarEvent) => e.startsAt.slice(0, 10);
 export const endDay = (e: CalendarEvent) => e.endsAt.slice(0, 10);
 
@@ -31,6 +53,8 @@ export type CalendarScope = {
   byChild: boolean;
   sections: readonly { id: string; studentIds: readonly string[] }[];
   students: readonly { id: string; gradeLevel?: number | null | undefined }[];
+  /** A teacher who opted into other teachers' class events. */
+  includeOtherSections?: boolean;
 };
 
 /** The calendars an event belongs to. A class test for two of a parent's children is on both. */
@@ -38,6 +62,9 @@ export function calendarKeys(e: CalendarEvent, scope: CalendarScope): string[] {
   if (e.ownerId) return ["personal"];
   const a = e.audience;
   if (a.scope === "section") {
+    // Another teacher's class, shown because the teacher opted in.
+    if (scope.includeOtherSections && !scope.sections.some((s) => s.id === a.sectionId))
+      return [OTHER_TEACHERS_CAL_KEY];
     if (!scope.byChild) return [`section:${a.sectionId}`];
     // Work on a child's own due date belongs to that child only (issue 309).
     const kids = e.studentIds ?? scope.sections.find((s) => s.id === a.sectionId)?.studentIds ?? [];

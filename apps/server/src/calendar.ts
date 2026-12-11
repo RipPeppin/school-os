@@ -46,8 +46,15 @@ const lineItemIdOf = (e: { id: string; kind: string }) =>
  * Calendar events the person sees on school dates from..to, both inclusive, each with the
  * children it is for when that is only some of them (see onOwnDueDates).
  */
-async function datedFor(v: Viewing, from: string, to: string, studentId?: PersonId) {
+async function datedFor(
+  v: Viewing,
+  from: string,
+  to: string,
+  studentId?: PersonId,
+  includeOtherSections = false,
+) {
   const { db, viewer: person } = v;
+  if (includeOtherSections) can.seeOtherCalendarSections(person);
   const reach = await reachOf(v, studentId);
   const { teaches } = await factsOf(v);
   const studentIds = reach.students.map((s) => s.id);
@@ -104,7 +111,7 @@ async function datedFor(v: Viewing, from: string, to: string, studentId?: Person
         )
     : [];
   return rows
-    .filter((e) => seesEvent(person, e, reach, studentId))
+    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections))
     .flatMap((row): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const event = toEvent(row);
       const li = items.find((x) => x.id === lineItemIdOf(row));
@@ -121,8 +128,14 @@ async function datedFor(v: Viewing, from: string, to: string, studentId?: Person
     .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
 }
 
-const eventsFor = async (v: Viewing, from: string, to: string, studentId?: PersonId) =>
-  (await datedFor(v, from, to, studentId)).map(({ event, studentIds }) =>
+const eventsFor = async (
+  v: Viewing,
+  from: string,
+  to: string,
+  studentId?: PersonId,
+  includeOtherSections = false,
+) =>
+  (await datedFor(v, from, to, studentId, includeOtherSections)).map(({ event, studentIds }) =>
     studentIds ? { ...event, studentIds } : event,
   );
 
@@ -284,7 +297,7 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
 
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
-    eventsFor(context, input.from, input.to, input.studentId),
+    eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
   ),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
