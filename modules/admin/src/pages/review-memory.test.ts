@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fingerprint, restoreDecisions, savedReview } from "./review-memory.ts";
+import { fingerprint, restoreClassroom, restoreDecisions, savedReview } from "./review-memory.ts";
 
 describe("review choices kept for an interrupted import (#22)", () => {
   it("brings back the choices made for the same file and mapping", async () => {
@@ -28,5 +28,20 @@ describe("review choices kept for an interrupted import (#22)", () => {
     expect(
       restoreDecisions(JSON.stringify({ file, decisions: { "dup-3": "delete" } }), file, ["dup-3"]),
     ).toEqual({});
+  });
+});
+
+describe("Classroom review choices kept for resuming (#22)", () => {
+  it("brings back the teacher's choices, and nothing it can't read", () => {
+    const choices = [
+      { kind: "student" as const, userId: "u2", choice: "skip" as const },
+      { kind: "mapCategory" as const, categoryId: "k2", to: "c-q" },
+    ];
+    expect(restoreClassroom(JSON.stringify(choices))).toEqual(choices);
+    expect(restoreClassroom("")).toEqual([]);
+    expect(restoreClassroom("{not json")).toEqual([]);
+    expect(
+      restoreClassroom(JSON.stringify([{ kind: "student", userId: "u2", choice: "delete" }])),
+    ).toEqual([]);
   });
 });

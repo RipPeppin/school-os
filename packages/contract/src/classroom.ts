@@ -2,6 +2,7 @@
 // system: each server reads Classroom through a `ClassroomSource` (Google's API, or generated data in
 // development and tests) and plans the run here, so both servers import the same way. A run only
 // writes `RecordOp`s, the same ones the CSV grades import uses.
+import * as z from "zod";
 import { normalizeEmail } from "./import.ts";
 import {
   gradeWindow,
@@ -71,8 +72,26 @@ export type ClassroomSource = {
   read(courseId: string): Promise<ClassroomClass>;
 };
 
-/** "create" or "skip" for `student:<userId>`; a category ID or "skip" for `category:<id>` ("none" for work without one). */
-export type ClassroomDecisions = Record<string, string>;
+/**
+ * The teacher's answers about what school-os doesn't know: add or leave out a Classroom student, and
+ * file a Classroom category (`categoryId` "none" for work without one) under a class category or leave its work out.
+ */
+export const ClassroomDecision = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("student"),
+    userId: z.string().max(300),
+    choice: z.enum(["create", "skip"]),
+  }),
+  z.object({ kind: z.literal("skipCategory"), categoryId: z.string().max(300) }),
+  z.object({
+    kind: z.literal("mapCategory"),
+    categoryId: z.string().max(300),
+    to: z.string().max(300),
+  }),
+]);
+export type ClassroomDecision = z.infer<typeof ClassroomDecision>;
+export const ClassroomDecisions = z.array(ClassroomDecision).max(2000);
+export type ClassroomDecisions = z.infer<typeof ClassroomDecisions>;
 
 export type ClassroomPlan = RecordsPlan & {
   unmatchedStudents: { userId: string; name: string; email?: string | undefined }[];
@@ -109,6 +128,22 @@ export function planClassroom(
   const skip = (code: string, detail: string) => plan.rowsSkipped.push({ line: 0, code, detail });
   const change = (c: Omit<RecordsPlan["changes"][number], "line">) =>
     plan.changes.push({ line: 0, ...c });
+  const studentChoice = new Map<string, "create" | "skip">();
+  /** A section category ID, or "skip". */
+  const categoryChoice = new Map<string, string>();
+  for (const d of decisions) {
+    switch (d.kind) {
+      case "student":
+        studentChoice.set(d.userId, d.choice);
+        break;
+      case "skipCategory":
+        categoryChoice.set(d.categoryId, "skip");
+        break;
+      case "mapCategory":
+        categoryChoice.set(d.categoryId, d.to);
+        break;
+    }
+  }
 
   // Students: an earlier run's, then by Google email; the rest wait for "create" or "skip".
   const studentIds = new Map<string, PersonId>();
@@ -122,7 +157,7 @@ export function planClassroom(
         : undefined);
     let id = known?.id;
     if (!known) {
-      const decision = decisions[`student:${s.userId}`];
+      const decision = studentChoice.get(s.userId);
       plan.unmatchedStudents.push({ userId: s.userId, name, ...(email ? { email } : {}) });
       if (decision !== "create") {
         if (decision === "skip")
@@ -168,7 +203,7 @@ export function planClassroom(
       continue;
     }
     plan.unmatchedCategories.push({ id: key, name: name ?? "" });
-    const decision = decisions[`category:${key}`];
+    const decision = categoryChoice.get(key);
     if (decision === "skip" || sectionCategories.some((c) => c.id === decision))
       categoryOf.set(key, decision ?? "skip");
     else plan.undecided++;

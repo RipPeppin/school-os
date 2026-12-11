@@ -2,7 +2,12 @@
 // Office previews and commits, families get guardianships, a re-run can't add the same people twice.
 import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import { IMPORT_COLUMNS, SectionId, type ApiClient } from "@school-os/contract";
+import {
+  IMPORT_COLUMNS,
+  SectionId,
+  type ApiClient,
+  type ClassroomDecisions,
+} from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -519,10 +524,10 @@ describePostgres("import on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
     expect((await (await as(DEMO.principal)).imports.previewClassroom(input)).kind).toBe("ok");
 
-    const decisions = {
-      [`student:gu-new-${sectionId}`]: "create",
-      "category:gk-projects": "skip",
-    };
+    const decisions: ClassroomDecisions = [
+      { kind: "student", userId: `gu-new-${sectionId}`, choice: "create" },
+      { kind: "skipCategory", categoryId: "gk-projects" },
+    ];
     const done = await teacher.imports.commitClassroom({ ...input, decisions });
     if (done.kind !== "ok") throw new Error(done.kind);
     const [zayd] = await schoolDb.select().from(t.person).where(eq(t.person.givenName, "Zayd"));
@@ -575,7 +580,7 @@ describePostgres("import on PostgreSQL", () => {
         });
         expect(await teacher.imports.classroomCourses()).toEqual({ kind: "problem", problem });
         expect(
-          await teacher.imports.commitClassroom({ courseId: "gc-x", sectionId, decisions: {} }),
+          await teacher.imports.commitClassroom({ courseId: "gc-x", sectionId, decisions: [] }),
         ).toEqual({ kind: "problem", problem });
       }
     } finally {

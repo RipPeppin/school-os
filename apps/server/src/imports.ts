@@ -24,7 +24,7 @@ import { classroomFor } from "./classroom.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
-import { grade, saveLineItem, toLineItem, toResult } from "./gradebook.ts";
+import { grade, gradebookRecords, saveLineItem } from "./gradebook.ts";
 
 const os = authed;
 
@@ -61,18 +61,15 @@ async function known(db: Pick<SchoolDb, "select">) {
 
 /** Staff, sections, enrolment and grades: what the import rules compare a file with. */
 async function recordsState(db: SchoolDb, today: string) {
-  const [people, refs, sections, members, gradingPeriods, categories, lineItems, results, edited] =
-    await Promise.all([
-      db.select().from(t.person),
-      db.select().from(t.importRef),
-      sectionsWhere(db),
-      db.select().from(t.sectionMember).where(eq(t.sectionMember.kind, "student")),
-      db.select().from(t.gradingPeriod),
-      db.select().from(t.category),
-      db.select().from(t.lineItem),
-      db.select().from(t.result),
-      editedSinceImport(db),
-    ]);
+  const [people, refs, sections, members, gradingPeriods, gradebook, edited] = await Promise.all([
+    db.select().from(t.person),
+    db.select().from(t.importRef),
+    sectionsWhere(db),
+    db.select().from(t.sectionMember).where(eq(t.sectionMember.kind, "student")),
+    db.select().from(t.gradingPeriod),
+    gradebookRecords(db),
+    editedSinceImport(db),
+  ]);
   return {
     today,
     gradingPeriods,
@@ -80,9 +77,7 @@ async function recordsState(db: SchoolDb, today: string) {
     refs,
     sections,
     enrolments: members.map((m) => ({ sectionId: m.sectionId, studentId: m.personId })),
-    categories,
-    lineItems: lineItems.map(toLineItem),
-    results: results.map(toResult),
+    ...gradebook,
     edited,
   };
 }
@@ -249,7 +244,7 @@ export const imports = {
       cls,
       input.sectionId,
       await recordsState(context.db, context.today),
-      input.decisions ?? {},
+      input.decisions ?? [],
     );
     const { ops: _ops, fileProblem, ...preview } = plan;
     return {
@@ -272,7 +267,7 @@ export const imports = {
         cls,
         input.sectionId,
         await recordsState(tx, context.today),
-        input.decisions ?? {},
+        input.decisions ?? [],
       );
       if (plan.undecided)
         throw new ORPCError("BAD_REQUEST", {
@@ -345,7 +340,7 @@ export const imports = {
     return {
       rows,
       problems,
-      ...proposeFamilies(rows, people, rest.refs),
+      ...proposeFamilies(rows, people, rest.refs, rest.families),
       changes: plan.changes,
       rowsSkipped: plan.rowsSkipped,
     };

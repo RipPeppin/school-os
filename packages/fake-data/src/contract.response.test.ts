@@ -418,7 +418,10 @@ const cases: Cases = {
       as(DEMO.teacher).imports.commitClassroom({
         courseId: `gc-${mine.id}`,
         sectionId: mine.id,
-        decisions: { [`student:gu-new-${mine.id}`]: "skip", "category:gk-projects": "skip" },
+        decisions: [
+          { kind: "student", userId: `gu-new-${mine.id}`, choice: "skip" },
+          { kind: "skipCategory", categoryId: "gk-projects" },
+        ],
       }),
   },
 };

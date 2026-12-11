@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { SafePath } from "../endpoints.ts";
 import { apiErrors } from "../errors.ts";
+import { ClassroomDecisions } from "../classroom.ts";
 import { DECISIONS } from "../import.ts";
 import { api } from "../procedure.ts";
 import { SectionId } from "../schemas.ts";
@@ -57,7 +58,12 @@ export const ImportPreview = z.object({
   uncertain: z.array(
     z.object({
       id: z.string(),
-      kind: z.enum(["sameSurnameNoContact", "sharedPhoneDifferentSurnames", "possibleDuplicate"]),
+      kind: z.enum([
+        "sameSurnameNoContact",
+        "sharedPhoneDifferentSurnames",
+        "possibleDuplicate",
+        "guardianOtherChildren",
+      ]),
       lines: z.array(z.number()),
       familyKeys: z.array(z.string()),
       detail: z.string(),
@@ -110,8 +116,7 @@ const ClassroomFailed = z.object({ kind: z.literal("problem"), problem: Classroo
 const ClassroomInput = z.object({
   courseId: z.string().min(1).max(200),
   sectionId: SectionId,
-  /** "create" or "skip" per `student:<id>`; a category ID or "skip" per `category:<id>`. */
-  decisions: z.record(z.string().max(300), z.string().max(300)).optional(),
+  decisions: ClassroomDecisions.optional(),
 });
 export const ClassroomPreview = RecordsPreview.extend({
   unmatchedStudents: z.array(

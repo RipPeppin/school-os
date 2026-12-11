@@ -46,6 +46,7 @@ const choices: Record<ImportPreview["uncertain"][number]["kind"], Decision[]> = 
   sameSurnameNoContact: ["join", "separate"],
   sharedPhoneDifferentSurnames: ["join", "skip"],
   possibleDuplicate: ["same", "add", "skip"],
+  guardianOtherChildren: ["add", "skip"],
 };
 
 /** Normalized 10-digit phones back to (813) 555-0101 for reading. */
@@ -328,7 +329,11 @@ function Review({
                 <p className="font-medium">
                   {t(`import.uncertain.${u.kind}`, {
                     detail:
-                      u.kind === "possibleDuplicate" ? who(u.lines[0] ?? 0) : showContact(u.detail),
+                      u.kind === "possibleDuplicate"
+                        ? who(u.lines[0] ?? 0)
+                        : u.kind === "guardianOtherChildren"
+                          ? `\u2068${u.detail}\u2069`
+                          : showContact(u.detail),
                   })}
                 </p>
                 <p className="text-sm text-muted-foreground">

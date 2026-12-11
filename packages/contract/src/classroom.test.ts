@@ -94,7 +94,7 @@ const cls: ClassroomClass = {
 
 describe("Classroom import plan", () => {
   it("matches students by Google email and waits for a decision on the rest", () => {
-    const plan = planClassroom(cls, section.id, state, {});
+    const plan = planClassroom(cls, section.id, state, []);
     expect(plan.unmatchedStudents).toEqual([
       { userId: "u2", name: "Sami Haddad", email: "sami@students.example" },
     ]);
@@ -122,10 +122,10 @@ describe("Classroom import plan", () => {
   });
 
   it("creates a student and maps a category when told to", () => {
-    const plan = planClassroom(cls, section.id, state, {
-      "student:u2": "create",
-      "category:k2": "c-q",
-    });
+    const plan = planClassroom(cls, section.id, state, [
+      { kind: "student", userId: "u2", choice: "create" },
+      { kind: "mapCategory", categoryId: "k2", to: "c-q" },
+    ]);
     expect(plan.undecided).toBe(0);
     // Decided rows stay listed, so the teacher can change their mind.
     expect(plan.unmatchedStudents.map((s) => s.userId)).toEqual(["u2"]);
@@ -165,10 +165,10 @@ describe("Classroom import plan", () => {
   });
 
   it("skips a student or category when told to, and a re-run finds what it made", () => {
-    const skip = planClassroom(cls, section.id, state, {
-      "student:u2": "skip",
-      "category:k2": "skip",
-    });
+    const skip = planClassroom(cls, section.id, state, [
+      { kind: "student", userId: "u2", choice: "skip" },
+      { kind: "skipCategory", categoryId: "k2" },
+    ]);
     expect(skip.undecided).toBe(0);
     expect(skip.changes).toContainEqual({
       line: 0,
@@ -211,10 +211,10 @@ describe("Classroom import plan", () => {
         },
       ],
     };
-    const again = planClassroom(cls, section.id, after, {
-      "student:u2": "skip",
-      "category:k2": "skip",
-    });
+    const again = planClassroom(cls, section.id, after, [
+      { kind: "student", userId: "u2", choice: "skip" },
+      { kind: "skipCategory", categoryId: "k2" },
+    ]);
     expect(again.ops).toEqual([]);
     expect(again.changes.map((c) => [c.record, c.action, c.reason])).toContainEqual([
       "result",
@@ -228,10 +228,10 @@ describe("Classroom import plan", () => {
       ...state,
       gradingPeriods: [{ id: "q1", startsOn: "2026-08-15", endsOn: "2026-12-05" }],
     };
-    const plan = planClassroom(cls, section.id, closedState, {
-      "student:u2": "skip",
-      "category:k2": "skip",
-    });
+    const plan = planClassroom(cls, section.id, closedState, [
+      { kind: "student", userId: "u2", choice: "skip" },
+      { kind: "skipCategory", categoryId: "k2" },
+    ]);
     expect(plan.ops).toContainEqual({
       op: "grade",
       lineItemSourceId: "gc1/w1",
@@ -242,12 +242,10 @@ describe("Classroom import plan", () => {
   });
 
   it("enrols a matched student who isn't in the class yet", () => {
-    const plan = planClassroom(
-      cls,
-      section.id,
-      { ...state, enrolments: [] },
-      { "student:u2": "skip", "category:k2": "skip" },
-    );
+    const plan = planClassroom(cls, section.id, { ...state, enrolments: [] }, [
+      { kind: "student", userId: "u2", choice: "skip" },
+      { kind: "skipCategory", categoryId: "k2" },
+    ]);
     expect(plan.ops[0]).toEqual({
       op: "enrol",
       sectionId: section.id,
