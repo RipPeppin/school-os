@@ -86,8 +86,8 @@ export type RecordOp =
       op: "updateStaff";
       id: PersonId;
       set: Partial<StaffFields>;
-      /** Someone already here by email: remember where they came from, and make them staff. */
-      link?: { sourceId: string; addTeacherRole: boolean } | undefined;
+      /** Someone already here by email: remember where they came from. Roles come only from the Permissions page (issue 284). */
+      link?: { sourceId: string } | undefined;
     }
   | { op: "createSection"; sourceId: string; section: SectionFields; teacherId?: PersonId }
   | { op: "updateSection"; id: SectionId; set: Partial<SectionFields>; teacherId?: PersonId }
@@ -317,7 +317,7 @@ export function planRecords(
           },
           fields,
         );
-        const link = known ? undefined : { sourceId, addTeacherRole: !hasRole(same, "teacher") };
+        const link = known ? undefined : { sourceId };
         if (!Object.keys(set).length && !link) {
           plan.changes.push({ line, record: "staff", action: "skip", name, reason: "unchanged" });
           continue;

@@ -92,6 +92,18 @@ describe("staff import", () => {
     });
   });
 
+  it("links a parent found by email without giving them a role", () => {
+    // Roles come only from the Permissions page (issue 284).
+    const parent: Person = { ...teacher, id: PersonId.parse("p-p"), roles: ["parent"] };
+    const plan = planRecords("staff", file("staff", "T-9,Amira,Saleh,amira@example.org,,"), {
+      ...empty,
+      people: [parent],
+    });
+    expect(plan.ops).toEqual([
+      { op: "updateStaff", id: parent.id, set: {}, link: { sourceId: "T-9" } },
+    ]);
+  });
+
   it("flags an update to someone edited in school-os since their last import", () => {
     const plan = planRecords("staff", file("staff", "T-1,Amira,Saleh,amira@example.org,,Head"), {
       ...empty,

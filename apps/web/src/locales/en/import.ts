@@ -17,6 +17,10 @@ export const importStrings = {
     /** Two facts side by side, such as a class and its Classroom section. */
     pair: "{{first}} · {{second}}",
     studentChoice: "What to do with {{name}}",
+    askOfficeTitle_one: "{{count}} student isn't in school-os yet",
+    askOfficeTitle_other: "{{count}} students aren't in school-os yet",
+    askOfficeHelp:
+      "Only the office adds students. Ask them to add these students, then import again to put them in this class with their grades.",
     create: "Add to school-os",
     skip: "Leave out",
     categoryChoice: "Classroom category “{{name}}” goes into",
@@ -247,6 +251,7 @@ export const importStrings = {
     alreadyHere: "already in school-os",
     alreadyEnrolled: "already in this class",
     notInSchool: "you chose to leave them out",
+    askOffice: "not in school-os yet: ask the office to add them",
   },
   flaggedTitle_one: "Check {{count}} row before you import",
   flaggedTitle_other: "Check {{count}} rows before you import",

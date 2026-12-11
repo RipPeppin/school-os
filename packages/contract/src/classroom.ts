@@ -94,6 +94,8 @@ export const ClassroomDecisions = z.array(ClassroomDecision).max(2000);
 export type ClassroomDecisions = z.infer<typeof ClassroomDecisions>;
 
 export type ClassroomPlan = RecordsPlan & {
+  /** Only the office or a principal creates people; a teacher's run lists unmatched students for the office (issue 284). */
+  createsPeople: boolean;
   unmatchedStudents: { userId: string; name: string; email?: string | undefined }[];
   unmatchedCategories: { id: string; name: string }[];
   /** The section's own categories, to choose from for an unmatched one. */
@@ -110,8 +112,11 @@ export function planClassroom(
   sectionId: SectionId,
   state: RecordsState,
   decisions: ClassroomDecisions,
+  by: { createsPeople: boolean },
 ): ClassroomPlan {
+  const { createsPeople } = by;
   const plan: ClassroomPlan = {
+    createsPeople,
     changes: [],
     rowsSkipped: [],
     ops: [],
@@ -145,7 +150,8 @@ export function planClassroom(
     }
   }
 
-  // Students: an earlier run's, then by Google email; the rest wait for "create" or "skip".
+  // Students: an earlier run's, then by Google email; the rest wait for "create" or "skip", or, in a
+  // teacher's run, are left for the office to add.
   const studentIds = new Map<string, PersonId>();
   for (const s of cls.students) {
     const name = `${s.givenName} ${s.familyName}`.trim();
@@ -159,6 +165,10 @@ export function planClassroom(
     if (!known) {
       const decision = studentChoice.get(s.userId);
       plan.unmatchedStudents.push({ userId: s.userId, name, ...(email ? { email } : {}) });
+      if (!createsPeople) {
+        change({ record: "student", action: "skip", name, reason: "askOffice" });
+        continue;
+      }
       if (decision !== "create") {
         if (decision === "skip")
           change({ record: "student", action: "skip", name, reason: "notInSchool" });

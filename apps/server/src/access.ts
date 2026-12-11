@@ -358,6 +358,8 @@ export const can = {
   grantCover: (actor: PersonRow) => allow(isOffice(actor)),
   /** Adding students and families from a file: Principal and Office (issue 22). */
   importPeople: (actor: PersonRow) => allow(isOffice(actor)),
+  /** Whether an import may create people, not just match them: Principal and Office (issue 284). */
+  createPeople: (actor: PersonRow) => isOffice(actor),
   /**
    * Office imports everything but grades; the principal imports grades; a teacher imports their own
    * Classroom class only into a section they teach (owner, 2026-12-10).

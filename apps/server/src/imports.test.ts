@@ -538,7 +538,7 @@ describePostgres("import on PostgreSQL", () => {
     ).toHaveLength(1);
   });
 
-  it("imports a teacher's own Classroom class into a section they teach, all or nothing", async () => {
+  it("imports a teacher's own Classroom class, creating no one; the principal's run adds people", async () => {
     const t = index.schoolSchema;
     const [mine] = await schoolDb
       .select({ id: t.sectionMember.sectionId })
@@ -557,6 +557,7 @@ describePostgres("import on PostgreSQL", () => {
     const preview = await teacher.imports.previewClassroom(input);
     if (preview.kind !== "ok") throw new Error(preview.kind);
     expect(preview.preview.unmatchedStudents.map((s) => s.name)).toEqual(["Zayd Rahman"]);
+    expect(preview.preview.createsPeople).toBe(false);
     expect(await code(teacher.imports.commitClassroom(input))).toBe("BAD_REQUEST");
 
     // Office never imports grades; a teacher only into their own section; the principal anywhere.
@@ -571,8 +572,23 @@ describePostgres("import on PostgreSQL", () => {
       { kind: "student", userId: `gu-new-${sectionId}`, choice: "create" },
       { kind: "skipCategory", categoryId: "gk-projects" },
     ];
+    // Only the office or a principal creates people (issue 284): the teacher's "create" adds no one.
     const done = await teacher.imports.commitClassroom({ ...input, decisions });
     if (done.kind !== "ok") throw new Error(done.kind);
+    expect(await schoolDb.select().from(t.person).where(eq(t.person.givenName, "Zayd"))).toEqual(
+      [],
+    );
+    const [teacherRun] = await schoolDb
+      .select()
+      .from(t.auditEntry)
+      .where(eq(t.auditEntry.action, "records.imported"))
+      .orderBy(desc(t.auditEntry.at))
+      .limit(1);
+    expect(teacherRun).toMatchObject({ actorId: DEMO.teacher, subjectId: sectionId });
+
+    const principal = await as(DEMO.principal);
+    const added = await principal.imports.commitClassroom({ ...input, decisions });
+    if (added.kind !== "ok") throw new Error(added.kind);
     const [zayd] = await schoolDb.select().from(t.person).where(eq(t.person.givenName, "Zayd"));
     expect(zayd).toMatchObject({ roles: ["student"], familyName: "Rahman" });
     const graded = await schoolDb
@@ -587,13 +603,13 @@ describePostgres("import on PostgreSQL", () => {
       .orderBy(desc(t.auditEntry.at))
       .limit(1);
     expect(entry).toMatchObject({
-      actorId: DEMO.teacher,
+      actorId: DEMO.principal,
       subjectId: sectionId,
       details: { source: "classroom", courseId: input.courseId },
     });
 
     // A re-run changes nothing.
-    const again = await teacher.imports.commitClassroom({ ...input, decisions });
+    const again = await principal.imports.commitClassroom({ ...input, decisions });
     expect(again).toMatchObject({ kind: "ok", report: { created: 0, updated: 0 } });
   });
 
