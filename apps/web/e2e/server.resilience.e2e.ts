@@ -1,12 +1,25 @@
-// The production-hardening mechanisms (issues 219–223) in a real browser against the real server
-// (playwright.resilience.config.ts): the offline queue, drafts, session expiry, error states and
-// double-submit safety. `pnpm check:resilience`.
 import { expect, test, type Page, type Request } from "@playwright/test";
 
-const teacher = "staff-math";
-const otherTeacher = "staff-homeroom-2";
+// The production-hardening mechanisms (issues 219–223) on the real stack (playwright.server.config.ts):
+// the offline queue, drafts, session expiry, error states and double-submit safety. The browser's calls
+// go over the network here, so Playwright can cut the connection or answer in the server's place.
+// Runs after server.e2e.ts and changes other records than it does.
+const TEACHER = "staff-math"; // Sara Mansour, teaches Math 7
+const OTHER_TEACHER = "staff-homeroom-2";
+const SECTION = "section-36"; // Math 7
+const NOT_SENT = "Not sent yet — saved on this device";
 
-/** The server's oRPC calls to `procedure` (such as "messaging/send") this page makes from now on. */
+/** Signs in through the development picker, as View as does; the cookie lands in the page's context. */
+async function signIn(page: Page, personId: string) {
+  const origin = new URL(test.info().project.use.baseURL ?? "").origin;
+  const res = await page.request.post("/auth/dev/sign-in", {
+    data: { personId },
+    headers: { origin },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+}
+
+/** The calls this page makes from now on to one procedure, such as "messaging/send". */
 function rpcCalls(page: Page, procedure: string) {
   const calls: Request[] = [];
   page.on("request", (r) => {
@@ -15,49 +28,38 @@ function rpcCalls(page: Page, procedure: string) {
   return calls;
 }
 
-/** Opens the teacher's first class on its attendance tab. */
-async function openAttendance(page: Page) {
-  await page.goto(`/classes?as=${teacher}`);
-  await page.getByRole("main").getByRole("link").first().click();
-  await page.getByRole("link", { name: "Attendance", exact: true }).click();
-  await expect(page.getByRole("button", { name: /^Save:/ })).toBeVisible();
-}
-
-/** Opens the teacher's first conversation. */
-async function openConversation(page: Page, as = teacher) {
-  await page.goto(`/inbox?as=${as}`);
-  await page.getByRole("main").getByRole("listitem").getByRole("link").first().click();
-  await expect(page.getByPlaceholder("Write a reply")).toBeVisible();
-}
-
 test("a change made offline waits on the device and is sent once when the connection returns", async ({
   page,
   context,
 }) => {
-  await openAttendance(page);
+  await signIn(page, TEACHER);
+  await page.goto(`/classes/${SECTION}/attendance`);
+  const save = page.getByRole("button", { name: /^Save:/ });
+  await expect(save).toBeVisible();
   const takes = rpcCalls(page, "attendance/take");
-  const absent = page.getByRole("button", { name: "Absent" }).first();
-  await absent.click();
+  // The last student, so server.e2e.ts's mark on the first stays as it was.
+  const excused = page.getByRole("button", { name: "Excused" }).last();
+  await excused.click();
+  await expect(excused).toHaveAttribute("aria-pressed", "true");
 
   await context.setOffline(true);
-  await page.getByRole("button", { name: "Save: 1 not present" }).click();
-  await expect(page.getByText("Not sent yet — saved on this device")).toBeVisible();
-  await expect(page.getByText(/1 change will be sent/)).toBeVisible();
+  await save.click();
+  await expect(page.getByText(NOT_SENT)).toBeVisible();
+  await expect(page.getByText(/^1 change will be sent/)).toBeVisible();
   // The screen keeps showing the change while it waits.
-  await expect(absent).toHaveAttribute("aria-pressed", "true");
+  await expect(excused).toHaveAttribute("aria-pressed", "true");
 
   await context.setOffline(false);
-  await expect(page.getByText("Not sent yet — saved on this device")).toBeHidden();
-  const sent = await Promise.all(takes.map(async (r) => ({ r, res: await r.response() })));
-  const delivered = sent.filter(({ res }) => res?.ok());
-  expect(delivered).toHaveLength(1);
+  await expect(page.getByText(NOT_SENT)).toBeHidden();
+  const answers = await Promise.all(takes.map((r) => r.response()));
+  expect(answers.filter((a) => a?.ok())).toHaveLength(1);
+  // Every attempt, offline or not, carried the same key, so the server could never save it twice.
   const keys = new Set(takes.map((r) => r.headers()["idempotency-key"]));
-  expect(keys.size).toBe(1);
-  expect([...keys][0]).toMatch(/^[\da-f-]{36}$/);
+  expect([...keys]).toEqual([expect.stringMatching(/^[\da-f-]{36}$/)]);
 
   // The server has it: a fresh load shows the saved mark.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Absent" }).first()).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Excused" }).last()).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -67,36 +69,43 @@ test("a draft survives a reload and never shows to the next person on the device
   page,
 }) => {
   const subject = `Draft ${Date.now()}`;
-  const compose = async (as: string) => {
-    await page.goto(`/inbox?compose=true&as=${as}`);
-    return page.getByLabel("Subject");
+  const field = page.getByLabel("Subject");
+  const compose = async (personId: string) => {
+    await signIn(page, personId);
+    await page.goto("/inbox?compose=true");
+    await expect(field).toBeVisible();
   };
 
-  await (await compose(teacher)).fill(subject);
+  await compose(TEACHER);
+  await field.fill(subject);
   await page.reload();
-  await expect(page.getByLabel("Subject")).toHaveValue(subject);
+  await expect(field).toHaveValue(subject);
 
-  // View as someone else on the same device: their form is empty.
-  await expect(await compose(otherTeacher)).toHaveValue("");
+  // Someone else signs in on the same device: their form is empty.
+  await compose(OTHER_TEACHER);
+  await expect(field).toHaveValue("");
   // The draft is still the first teacher's.
-  await expect(await compose(teacher)).toHaveValue(subject);
+  await compose(TEACHER);
+  await expect(field).toHaveValue(subject);
 
   // Signing out wipes it from the device.
   await page.getByRole("button", { name: /Sara Mansour/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await page.waitForURL((url) => url.pathname === "/");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   const left = await page.evaluate(() =>
     Object.keys(localStorage).filter((k) => k.startsWith("school-os:draft:")),
   );
   expect(left).toEqual([]);
-  await expect(await compose(teacher)).toHaveValue("");
+  await compose(TEACHER);
+  await expect(field).toHaveValue("");
 });
 
 test("an ended session shows the sign-in screen without a storm of retries", async ({
   page,
   context,
 }) => {
-  await page.goto(`/?as=${teacher}`);
+  await signIn(page, TEACHER);
+  await page.goto("/");
   const messages = page.getByRole("link", { name: /^Messages/ }).first();
   await expect(messages).toBeVisible();
   const refused: string[] = [];
@@ -104,7 +113,7 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
     if (r.status() === 401) refused.push(r.url());
   });
 
-  // The server ends the session: from now on it answers 401.
+  // The session ends: from now on the server answers 401.
   await context.clearCookies();
   await messages.click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -112,14 +121,13 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
   expect(refused.length).toBeGreaterThan(0);
   const settled = refused.length;
   await page.waitForTimeout(3_000);
-  expect(refused.length).toBe(settled);
+  expect(refused).toHaveLength(settled);
   expect(settled).toBeLessThan(10);
 });
 
 test("a server error shows a message in the reader's language, and Try again recovers", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
   let failing = true;
   await page.route("**/rpc/messaging/threads", (route) =>
     failing
@@ -137,31 +145,36 @@ test("a server error shows a message in the reader's language, and Try again rec
         })
       : route.fallback(),
   );
-  await page.goto(`/inbox?as=${teacher}`);
+  await signIn(page, TEACHER);
+  await page.goto("/inbox");
+  const problem = page.getByText("The school system had a problem. Try again in a moment.");
   // After the query's own retries give up.
-  await expect(
-    page.getByText("The school system had a problem. Try again in a moment."),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(problem).toBeVisible({ timeout: 30_000 });
 
   failing = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("main").getByRole("listitem").first()).toBeVisible();
-  await expect(page.getByText("The school system had a problem.")).toBeHidden();
+  await expect(problem).toBeHidden();
 });
 
 test("an unknown address shows the not-found page", async ({ page }) => {
-  await page.goto(`/no-such-page?as=${teacher}`);
+  await signIn(page, TEACHER);
+  await page.goto("/no-such-page");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to Home" })).toBeVisible();
 });
 
 test("a double-clicked Send sends the message once", async ({ page }) => {
-  await openConversation(page);
+  await signIn(page, TEACHER);
+  await page.goto("/inbox");
+  await page.getByRole("main").getByRole("listitem").getByRole("link").first().click();
+  const reply = page.getByPlaceholder("Write a reply");
+  await expect(reply).toBeVisible();
   const sends = rpcCalls(page, "messaging/send");
   const body = `Once only ${Date.now()}`;
-  await page.getByPlaceholder("Write a reply").fill(body);
+  await reply.fill(body);
   await page.getByRole("button", { name: "Send" }).dblclick();
-  await expect(page.getByPlaceholder("Write a reply")).toHaveValue("");
+  await expect(reply).toHaveValue("");
   // The open conversation, not the inbox list, which previews the latest message too.
   const conversation = page.getByRole("article");
   await expect(conversation.getByText(body)).toHaveCount(1);
