@@ -245,10 +245,13 @@ describe("a teacher whose child is in their class (issue 309)", () => {
       dueAt: "2027-01-14T23:59:00",
     });
     viewerId = DEMO.teacherParent;
-    const days = (await client.calendar.events(range))
+    const copies = (await client.calendar.events(range))
       .filter((e) => e.id.startsWith(`due-${work.id}`))
-      .map((e) => e.startsAt.slice(0, 10))
-      .toSorted();
-    expect(days).toEqual([work.dueAt.slice(0, 10), "2027-01-14"].toSorted());
+      .map((e) => [e.startsAt.slice(0, 10), e.studentIds]);
+    // The class's date is for none of the teacher's children; the child's own date names the child.
+    expect(Object.fromEntries(copies)).toEqual({
+      [work.dueAt.slice(0, 10)]: [],
+      "2027-01-14": [kid],
+    });
   });
 });

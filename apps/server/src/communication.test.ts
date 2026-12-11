@@ -462,11 +462,14 @@ describePostgres("communication on PostgreSQL", () => {
       studentId: kid,
       dueAt: "2027-01-14T23:59:00",
     });
-    const teacherDays = (await as(DEMO.teacherParent).calendar.events(range))
+    const teacherCopies = (await as(DEMO.teacherParent).calendar.events(range))
       .filter((e) => e.id.startsWith(`due-${ownWork.id}`))
-      .map((e) => e.startsAt.slice(0, 10))
-      .toSorted();
-    expect(teacherDays).toEqual([ownWork.dueAt.slice(0, 10), "2027-01-14"].toSorted());
+      .map((e) => [e.startsAt.slice(0, 10), e.studentIds]);
+    // The class's date is for none of the teacher's children; the child's own date names the child.
+    expect(Object.fromEntries(teacherCopies)).toEqual({
+      [ownWork.dueAt.slice(0, 10)]: [],
+      "2027-01-14": [kid],
+    });
 
     // The parent's feed names each child on their own day; feed times are UTC, so compare days.
     const name = (id: string) => data.people.find((p) => p.id === id)!.givenName;

@@ -43,6 +43,8 @@ describe("calendar keys", () => {
       studentIds: ["kid-b"],
     });
     expect(calendarKeys(due, parent)).toEqual(["student:kid-b"]);
+    // The class's date a teacher-parent keeps is for none of their children.
+    expect(calendarKeys({ ...due, studentIds: [] }, parent)).toEqual(["school"]);
   });
 
   it("falls back to the school calendar when no child matches", () => {
