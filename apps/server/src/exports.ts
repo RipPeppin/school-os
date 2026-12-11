@@ -44,6 +44,9 @@ const exported = [
   t.rubricPicks,
   t.discussion,
   t.discussionReply,
+  t.quiz,
+  t.quizAttempt,
+  t.quizScore,
 ];
 const messageTables = [t.messageThread, t.threadParticipant, t.message];
 

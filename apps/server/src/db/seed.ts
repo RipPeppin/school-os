@@ -31,7 +31,7 @@ export async function seed({
   const { gradingPeriods, ...school } = data.school;
   await schoolDb(databaseUrl).transaction(async (tx) => {
     await tx.execute(
-      sql`truncate discussion_reply, discussion, rubric_picks, rubric, unit, syllabus, submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
+      sql`truncate quiz_score, quiz_attempt, quiz, discussion_reply, discussion, rubric_picks, rubric, unit, syllabus, submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
     );
     await tx.insert(t.school).values(school);
     await tx
@@ -81,10 +81,15 @@ export async function seed({
     if (data.coverGrants.length > 0) await tx.insert(t.coverGrant).values(data.coverGrants);
     await tx.insert(t.category).values(data.categories);
     // In batches: PostgreSQL takes at most 65,535 parameters per statement.
-    // A graded discussion is handed in by replying to it (issue 196).
+    // A graded discussion is handed in by replying to it (issue 196), a quiz by taking it (issue 194).
     const discussionWork = new Set(data.discussions.flatMap((d) => d.assignmentId ?? []));
+    const quizWork = new Set(data.quizzes.map((q) => q.assignmentId));
     const lineItems = data.lineItems.map((li) =>
-      discussionWork.has(li.id) ? { ...li, submission: "discussion" as const } : li,
+      discussionWork.has(li.id)
+        ? { ...li, submission: "discussion" as const }
+        : quizWork.has(li.id)
+          ? { ...li, submission: "quiz" as const }
+          : li,
     );
     for (let i = 0; i < lineItems.length; i += 2000)
       await tx.insert(t.lineItem).values(lineItems.slice(i, i + 2000));
@@ -102,6 +107,14 @@ export async function seed({
           lineItemId: r.assignmentId,
           schoolId: data.school.id,
           criteria: r.criteria,
+        })),
+      );
+    if (data.quizzes.length > 0)
+      await tx.insert(t.quiz).values(
+        data.quizzes.map(({ assignmentId, ...q }) => ({
+          ...q,
+          lineItemId: assignmentId,
+          schoolId: data.school.id,
         })),
       );
     if (data.discussions.length > 0) await tx.insert(t.discussion).values(data.discussions);

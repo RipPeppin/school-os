@@ -84,4 +84,12 @@ export const served = [
   "discussions.get",
   "discussions.create",
   "discussions.reply",
+  "quizzes.get",
+  "quizzes.save",
+  "quizzes.take",
+  "quizzes.start",
+  "quizzes.submit",
+  "quizzes.log",
+  "quizzes.mark",
+  "quizzes.stats",
 ] as const satisfies readonly ProcedurePath[];

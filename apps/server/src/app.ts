@@ -23,6 +23,7 @@ import { announcements } from "./announcements.ts";
 import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
 import { messaging } from "./messaging.ts";
 import { discussions } from "./discussions.ts";
+import { quizzes } from "./quizzes.ts";
 import { rubrics } from "./rubrics.ts";
 import { units } from "./units.ts";
 import { core, type Context } from "./core.ts";
@@ -62,6 +63,7 @@ export const router = {
   units,
   rubrics,
   discussions,
+  quizzes,
 };
 
 let notifications: Notifications | undefined;

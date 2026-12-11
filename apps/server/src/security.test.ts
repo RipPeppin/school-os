@@ -106,6 +106,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
           .from(index.schoolSchema.auditEntry)
       ).map((e) => e.id),
     );
+  const quizDraft = (assignmentId: string) => ({
+    assignmentId,
+    questions: [{ kind: "essay" as const, id: "q1", prompt: "Why?", points: 1 }],
+    attempts: 1,
+    accommodations: [],
+  });
+  const leftTab = { id: "e1", kind: "leftTab" as const, at: "2026-12-09T10:00:00Z" };
+  const essayMark = (assignmentId: string, studentId: PersonId) => ({
+    assignmentId,
+    studentId,
+    attempt: 0,
+    points: [{ questionId: "q1", points: 1 }],
+  });
 
   // One call per served procedure. A procedure added to the router without an entry here fails the
   // first test: write its forbidden cases below too.
@@ -254,6 +267,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       }),
     "discussions.reply": (c) =>
       c.discussions.reply({ id: "any", body: { type: "doc" }, attachments: [] }),
+    "quizzes.get": (c) => c.quizzes.get({ assignmentId: "any" }),
+    "quizzes.save": (c) => c.quizzes.save(quizDraft("any")),
+    "quizzes.take": (c) => c.quizzes.take({ assignmentId: "any" }),
+    "quizzes.start": (c) => c.quizzes.start({ assignmentId: "any" }),
+    "quizzes.submit": (c) => c.quizzes.submit({ assignmentId: "any", answers: [] }),
+    "quizzes.log": (c) => c.quizzes.log({ assignmentId: "any", events: [leftTab] }),
+    "quizzes.mark": (c) => c.quizzes.mark(essayMark("any", DEMO.student612)),
+    "quizzes.stats": (c) => c.quizzes.stats({ assignmentId: "any" }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -515,6 +536,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     unit: string;
     /** A discussion in notTaught, started by the principal. */
     discussion: string;
+    /** A quiz in notTaught, set by the principal. */
+    quiz: string;
   };
   const fixture = async (): Promise<Fixture> => {
     const sections = await sectionsOf();
@@ -527,7 +550,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       (s) => !s.teacherIds.includes(DEMO.teacher) && !s.studentIds.some((id) => kids.includes(id)),
     )!;
     const student = notTaught.studentIds.find((id) => !taughtStudents.has(id))!;
-    const [item] = (await principal.gradebook.section({ sectionId: notTaught.id })).lineItems;
+    const book = await principal.gradebook.section({ sectionId: notTaught.id });
+    const [item] = book.lineItems;
+    const quizWork = await principal.assignments.save({
+      sectionId: notTaught.id,
+      categoryId: book.categories[0]!.id,
+      title: "Map check",
+      kind: "quiz",
+      description: "",
+      dueAt: "2030-01-01T23:59:00",
+      pointsPossible: 1,
+      submission: "quiz",
+      attachments: [],
+    });
+    await principal.quizzes.save(quizDraft(quizWork.lineItem.id));
     const announcement = await principal.announcements.create({
       title: "Map check",
       body: "x",
@@ -560,6 +596,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       thread: thread!.id,
       unit: unit.id,
       discussion: discussion.id,
+      quiz: quizWork.lineItem.id,
     };
   };
 
@@ -789,6 +826,21 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         body: { type: "doc", content: [{ type: "text", text: "Hello" }] },
         attachments: [],
       }),
+    "quizzes.get": (f) => as(DEMO.teacher).quizzes.get({ assignmentId: f.quiz }),
+    "quizzes.save": (f) => as(DEMO.office).quizzes.save(quizDraft(f.quiz)),
+    "quizzes.take": (f) =>
+      as(DEMO.parent).quizzes.take({
+        assignmentId: f.quiz,
+        studentId: PersonId.parse(f.notTaught.student),
+      }),
+    "quizzes.start": (f) => as(DEMO.student612).quizzes.start({ assignmentId: f.quiz }),
+    "quizzes.submit": (f) =>
+      as(DEMO.student612).quizzes.submit({ assignmentId: f.quiz, answers: [] }),
+    "quizzes.log": (f) =>
+      as(DEMO.studentHigh).quizzes.log({ assignmentId: f.quiz, events: [leftTab] }),
+    "quizzes.mark": (f) =>
+      as(DEMO.office).quizzes.mark(essayMark(f.quiz, PersonId.parse(f.notTaught.student))),
+    "quizzes.stats": (f) => as(DEMO.parent).quizzes.stats({ assignmentId: f.quiz }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -893,6 +945,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "discussions.get": "read",
     "discussions.create": "not-logged", // Like creating an assignment.
     "discussions.reply": "self", // The viewer's own post, and their hand-in of a graded one.
+    "quizzes.get": "read",
+    "quizzes.save": "not-logged", // Like changing an assignment's points.
+    "quizzes.take": "read",
+    "quizzes.start": "self",
+    "quizzes.submit": "self", // The student's own hand-in, marked by the quiz.
+    "quizzes.log": "self",
+    "quizzes.mark": "grade.changed",
+    "quizzes.stats": "read",
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -980,6 +1040,23 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       ),
     ).toBe("NOT_FOUND");
     expect(await code(a.discussions.list({ sectionId: B_SECTION }))).toBe("NOT_FOUND");
+    // So do quizzes, their attempts and marks.
+    const geometry = (await a.core.sections({})).find((s) => s.courseName === "Geometry")!;
+    const aQuiz = { assignmentId: `${geometry.id}-quiz-1` };
+    expect((await a.quizzes.get(aQuiz))?.questions.length).toBeGreaterThan(0);
+    expect(await code(b.quizzes.get(aQuiz))).toBe("NOT_FOUND");
+    expect(await code(b.quizzes.take({ ...aQuiz, studentId: aStudent }))).toBe("NOT_FOUND");
+    expect(await code(b.quizzes.stats(aQuiz))).toBe("NOT_FOUND");
+    expect(
+      await code(
+        b.quizzes.mark({
+          ...aQuiz,
+          studentId: aStudent,
+          attempt: 0,
+          points: [{ questionId: "q7", points: 1 }],
+        }),
+      ),
+    ).toBe("NOT_FOUND");
     // A's student doesn't exist in B: B's principal gets nothing back.
     expect(await b.core.sections({ studentId: DEMO.student612 })).toEqual([]);
     // B can't hand cover in its school to A's teacher.
@@ -1480,6 +1557,33 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.teacher,
         call: (c) =>
           c.gradebook.setResult({ lineItemId: assignmentId, studentId: student, score: 0.25 }),
+        subject: student,
+      },
+      "quizzes.mark": {
+        actor: DEMO.teacher,
+        // A one-essay quiz of its own, which the student takes before the teacher marks it.
+        call: async (c) => {
+          const quiz = await c.assignments.save({
+            sectionId,
+            categoryId: item!.categoryId,
+            title: `Audit quiz ${run}`,
+            kind: "quiz",
+            description: "",
+            dueAt: "2099-01-01T23:59:00",
+            pointsPossible: 1,
+            submission: "quiz",
+            attachments: [],
+          });
+          const quizId = quiz.lineItem.id;
+          await c.quizzes.save(quizDraft(quizId));
+          const taker = fresh(student);
+          await taker.quizzes.start({ assignmentId: quizId });
+          await taker.quizzes.submit({
+            assignmentId: quizId,
+            answers: [{ kind: "essay", text: "x" }],
+          });
+          return c.quizzes.mark(essayMark(quizId, student));
+        },
         subject: student,
       },
       "calendar.setFeedSettings": {
