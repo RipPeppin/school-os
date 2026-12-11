@@ -335,6 +335,44 @@ describe("full export", () => {
     for (const left of ["threads", "alerts", "webhookEndpoints", "webhookDeliveries"])
       expect(files).not.toContain(`${left}.json`);
   });
+
+  const withDb = () => {
+    const db = generateDataset();
+    return {
+      db,
+      client: createRouterClient(createFakeRouter(db), { context: { viewerId: DEMO.principal } }),
+    };
+  };
+
+  it("leaves out the reasons for opening threads unless messages are included", async () => {
+    const { db, client } = withDb();
+    await client.messaging.oversee({
+      threadId: db.threads[0]!.id,
+      reason: "Quoting: secret words",
+    });
+    const files = await client.exports.full();
+    expect(files["auditLog.json"]).not.toContain("secret words");
+    expect(files["auditLog.json"]).not.toContain("thread.opened");
+  });
+
+  it("includes private messages only with a written reason, and logs the reason", async () => {
+    const { db, client } = withDb();
+    await expect(client.exports.full({ messagesReason: " " })).rejects.toThrow(
+      "Input validation failed",
+    );
+    await client.messaging.oversee({ threadId: db.threads[0]!.id, reason: "A safeguarding check" });
+    const files = await client.exports.full({ messagesReason: "Court order 42" });
+    expect(Object.keys(files)).toContain("threads.json");
+    expect(Object.keys(files)).not.toContain("alerts.json");
+    expect(files["auditLog.json"]).toContain("A safeguarding check");
+    expect(db.auditLog.at(-1)).toMatchObject({
+      actorId: DEMO.principal,
+      action: "records.exported",
+      format: "full",
+      includes: ["email", "parents", "messages"],
+      reason: "Court order 42",
+    });
+  });
 });
 
 describe("granting permissions (#26)", () => {
