@@ -92,34 +92,37 @@ export function AppShell({
         <Sidebar collapsible="icon" side={side}>
           <SidebarHeader>{brand}</SidebarHeader>
           <SidebarContent>
-            {nav.map((group, i) => (
-              <SidebarGroup key={group.label ?? i}>
-                {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {group.items.map((item) => (
-                      <SidebarMenuItem key={item.href}>
-                        <NavMenuButton
-                          render={renderLink(item)}
-                          isActive={item.isActive ?? false}
-                          aria-current={item.isActive ? "page" : undefined}
-                          tooltip={item.label}
-                        >
-                          <item.icon />
-                          <span>{item.label}</span>
-                          {item.badgeLabel && <span className="sr-only">{item.badgeLabel}</span>}
-                        </NavMenuButton>
-                        {item.badge ? (
-                          <SidebarMenuBadge aria-hidden={!!item.badgeLabel}>
-                            {item.badge > 99 ? "99+" : item.badge}
-                          </SidebarMenuBadge>
-                        ) : null}
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            ))}
+            {/* The navigation landmark, so screen readers can jump to the menu. */}
+            <nav>
+              {nav.map((group, i) => (
+                <SidebarGroup key={group.label ?? i}>
+                  {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {group.items.map((item) => (
+                        <SidebarMenuItem key={item.href}>
+                          <NavMenuButton
+                            render={renderLink(item)}
+                            isActive={item.isActive ?? false}
+                            aria-current={item.isActive ? "page" : undefined}
+                            tooltip={item.label}
+                          >
+                            <item.icon />
+                            <span>{item.label}</span>
+                            {item.badgeLabel && <span className="sr-only">{item.badgeLabel}</span>}
+                          </NavMenuButton>
+                          {item.badge ? (
+                            <SidebarMenuBadge aria-hidden={!!item.badgeLabel}>
+                              {item.badge > 99 ? "99+" : item.badge}
+                            </SidebarMenuBadge>
+                          ) : null}
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              ))}
+            </nav>
           </SidebarContent>
           {sidebarFooter && <SidebarFooter>{sidebarFooter}</SidebarFooter>}
           <SidebarRail />

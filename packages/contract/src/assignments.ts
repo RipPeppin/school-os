@@ -109,6 +109,36 @@ export const dueAtFor = (
   dueDates.find((d) => d.lineItemId === lineItem.id && d.studentId === studentId)?.dueAt ??
   lineItem.dueAt;
 
+/**
+ * A work event on these students' calendar, on each one's own due date (issues 197, 309): one copy
+ * per date, with the students it is for, so siblings in one class each see their own day. The
+ * earliest copy keeps the event's id. With no students (staff), the class's event, for everyone.
+ */
+export const onOwnDueDates = <E extends { id: string; startsAt: string; endsAt: string }>(
+  event: E,
+  lineItem: { id: string; dueAt: string },
+  studentIds: readonly PersonId[],
+  dueDates: readonly DueDate[],
+): { event: E; studentIds: PersonId[] }[] => {
+  if (!studentIds.length) return [{ event, studentIds: [] }];
+  const byDay = new Map<string, PersonId[]>();
+  for (const s of studentIds) {
+    const day = dueAtFor(lineItem, s, dueDates).slice(0, 10);
+    byDay.set(day, [...(byDay.get(day) ?? []), s]);
+  }
+  return [...byDay]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, ids], i) => ({
+      event: {
+        ...event,
+        id: i === 0 ? event.id : `${event.id}:${day}`,
+        startsAt: day + event.startsAt.slice(10),
+        endsAt: day + event.endsAt.slice(10),
+      },
+      studentIds: ids,
+    }));
+};
+
 export const SubmissionDraft = z.object({
   assignmentId: id,
   text: z.string().max(50_000),

@@ -9,7 +9,7 @@ import { Toaster, toast } from "@school-os/ui/components/toast";
 import { RootErrorBoundary } from "./components/app-error.tsx";
 import { storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { retryQuery } from "@school-os/contract";
-import { createServerClient } from "./lib/api-client.ts";
+import { createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { pendingChanges, sessionEnded, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
 import { served } from "./lib/served.ts";
@@ -35,6 +35,10 @@ const queryClient = new QueryClient({
   defaultOptions: {
     // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
     queries: { staleTime: 30_000, retry: retryQuery },
+    // Run changes even when the browser says it is offline: a queueable change then waits in the
+    // offline queue and the screen says so, and any other change fails with a message. By default
+    // TanStack Query pauses them, leaving the button busy and the change only in memory.
+    mutations: { networkMode: "always" },
   },
 });
 const fake = fakeData?.createFakeClient({ getViewerId: storedViewerId, englishOnly });
@@ -90,7 +94,12 @@ window.addEventListener("vite:preloadError", () => {
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");
 
-createRoot(root).render(
+createRoot(root, {
+  // React logs every error a boundary catches. Signed out is how the sign-in screen opens, not a fault.
+  onCaughtError: (error) => {
+    if (!isSignedOut(error)) reportError(error);
+  },
+}).render(
   <StrictMode>
     <I18nextProvider i18n={i18n}>
       <RootErrorBoundary>

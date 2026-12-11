@@ -23,7 +23,12 @@ export default defineConfig({
       use: { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true },
     },
     // Each screen is its own test, so the screens run side by side.
-    { name: "layout", testMatch: "layout.e2e.ts", fullyParallel: true },
+    // Keyboard checks (accessibility.e2e.ts) ride along, so `pnpm check:layout` and CI run them too.
+    {
+      name: "layout",
+      testMatch: ["layout.e2e.ts", "accessibility.e2e.ts"],
+      fullyParallel: true,
+    },
   ],
   webServer: {
     // E2E_PREBUILT=1 serves the dist/ that `pnpm build` already made, so CI builds the app once.

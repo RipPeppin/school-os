@@ -320,7 +320,13 @@ describe("import safety (#22)", () => {
         assignedAt: null,
       });
     const quiz = (await work("quiz")).lineItem;
-    const question = { kind: "trueFalse" as const, prompt: "True?", points: 1, correct: true };
+    const question = {
+      kind: "trueFalse" as const,
+      id: "q1",
+      prompt: "True?",
+      points: 1,
+      correct: true,
+    };
     await expect(
       principal.quizzes.save({ assignmentId: quiz.id, questions: [question], attempts: 1 }),
     ).rejects.toThrow("closed");

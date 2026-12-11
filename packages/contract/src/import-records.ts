@@ -468,7 +468,8 @@ export function planRecords(
           continue;
         }
         const pointsPossible = Number(get("points_possible"));
-        if (!(pointsPossible > 0)) {
+        // "Infinity" parses as a number, and JSON would send it back as null.
+        if (!(Number.isFinite(pointsPossible) && pointsPossible > 0)) {
           skip(line, "badPoints", get("points_possible"));
           continue;
         }
@@ -484,7 +485,7 @@ export function planRecords(
           continue;
         }
         const score = get("score") === "" ? undefined : Number(get("score"));
-        if (score !== undefined && !(score >= 0)) {
+        if (score !== undefined && !(Number.isFinite(score) && score >= 0)) {
           skip(line, "badScore", get("score"));
           continue;
         }

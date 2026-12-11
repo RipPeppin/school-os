@@ -46,8 +46,10 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Whole days (a part day counts as one) between the due time and when the student handed it in. */
 export function daysLate(result: Result, dueAt: string) {
   if (!result.submittedAt || result.submittedAt <= dueAt) return 0;
-  // Both are school-time strings without a zone, so parsing both the same way keeps the difference right.
-  return Math.ceil((Date.parse(result.submittedAt) - Date.parse(dueAt)) / DAY_MS);
+  // Both are school wall times without a zone. Read as UTC so a daylight-saving change in the
+  // machine's own zone (a browser's, for the fake school) doesn't add or take away an hour.
+  const wall = (at: string) => Date.parse(`${at.slice(0, 10)}T${at.slice(11, 19) || "00:00:00"}Z`);
+  return Math.ceil((wall(result.submittedAt) - wall(dueAt)) / DAY_MS);
 }
 
 /**
