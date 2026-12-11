@@ -230,6 +230,8 @@ app.on(["GET", "POST"], "/auth/*", (c) => authFor(c.var.school).handler(c.req.ra
 
 // Google's consent for the Classroom import (#22), then back to the screen that asked.
 app.get("/classroom/connect", async (c) => {
+  if (!(await signedInPerson(c.var.school, c.req.raw.headers)))
+    return c.json({ message: "Sign in first." }, 401);
   const returnTo = SafePath.safeParse(c.req.query("returnTo") ?? "/import");
   if (!returnTo.success) return c.body(null, 400);
   return connectClassroom(c.var.school, c.req.raw.headers, returnTo.data);
