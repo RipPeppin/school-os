@@ -530,6 +530,160 @@ describePostgres("server on PostgreSQL", () => {
     });
   });
 
+  describe("rubrics (issue 300)", () => {
+    const outcome = (p: Promise<unknown>) =>
+      p.catch((e: unknown) => (e instanceof ORPCError ? e.code : String(e)));
+    const layla = DEMO.studentHigh; // In the demo teacher's Geometry class; DEMO.parent's child.
+    const workOf = async () => {
+      const geometry = (await server(DEMO.teacher).core.sections({})).find(
+        (s) => s.courseName === "Geometry",
+      )!;
+      // The seeded rubric is on Geometry's "Graphing" homework, posted, worth 10 points.
+      return `${geometry.id}-item-10`;
+    };
+    const criteria = [
+      {
+        title: "Accuracy",
+        levels: [
+          { title: "All", points: 6 },
+          { title: "Some", points: 2 },
+        ],
+      },
+      {
+        title: "Neatness",
+        levels: [
+          { title: "Neat", points: 4 },
+          { title: "Messy", points: 0 },
+        ],
+      },
+    ];
+
+    it("reads rubrics as the fake school does", async () => {
+      const assignmentId = await workOf();
+      for (const who of [
+        DEMO.teacher,
+        DEMO.principal,
+        DEMO.office,
+        layla,
+        DEMO.parent,
+        DEMO.student612,
+        DEMO.billing,
+      ])
+        for (const input of [{ assignmentId }, { assignmentId, studentId: layla }])
+          expect([who, input, await outcome(server(who).rubrics.get(input))]).toEqual([
+            who,
+            input,
+            await outcome(fake(who).rubrics.get(input)),
+          ]);
+      expect((await server(layla).rubrics.get({ assignmentId })).rubric?.criteria).toHaveLength(3);
+    });
+
+    it("holds picks until posted, and drops those a new rubric no longer fits", async () => {
+      const assignmentId = await workOf();
+      const teacher = server(DEMO.teacher);
+      const seeded = (await teacher.rubrics.get({ assignmentId })).rubric!;
+      const assess = (picks: (number | null)[]) =>
+        teacher.rubrics.assess({ assignmentId, studentId: layla, picks });
+      const picksFor = async (who: string) =>
+        (await server(who).rubrics.get({ assignmentId, studentId: layla })).picks;
+      try {
+        expect(await assess([0, 1, null])).toEqual([0, 1, null]);
+        for (const who of [DEMO.teacher, layla, DEMO.parent])
+          expect([who, await picksFor(who)]).toEqual([who, [0, 1, null]]);
+        await teacher.assignments.setPosted({ assignmentId, posted: false });
+        for (const who of [layla, DEMO.parent])
+          expect([who, await picksFor(who)]).toEqual([who, null]);
+        expect(await picksFor(DEMO.teacher)).toEqual([0, 1, null]);
+        await teacher.assignments.setPosted({ assignmentId, posted: true });
+
+        // Picks must name one level of each criterion.
+        for (const bad of [
+          [0, 1],
+          [0, 1, 3],
+          [0, 1, null, 0],
+        ])
+          expect([bad, await outcome(assess(bad))]).toEqual([bad, "BAD_REQUEST"]);
+        await assess([2, 2, 2]);
+        expect(await teacher.rubrics.save({ assignmentId, criteria })).toEqual({
+          assignmentId,
+          criteria,
+        });
+        const { assignment } = await teacher.assignments.get({ assignmentId });
+        expect(assignment.lineItem.pointsPossible).toBe(10);
+        expect(await picksFor(DEMO.teacher)).toBeNull();
+
+        // No criteria removes the rubric, and its picks with it.
+        await assess([0, 1]);
+        expect(await teacher.rubrics.save({ assignmentId, criteria: [] })).toBeNull();
+        expect(await teacher.rubrics.get({ assignmentId, studentId: layla })).toEqual({
+          rubric: null,
+          picks: null,
+        });
+        expect(await outcome(assess([0, 1]))).toBe("NOT_FOUND");
+        const nothing = criteria.map((c) => ({
+          ...c,
+          levels: c.levels.map((l) => ({ ...l, points: 0 })),
+        }));
+        expect(await outcome(teacher.rubrics.save({ assignmentId, criteria: nothing }))).toBe(
+          "BAD_REQUEST",
+        );
+      } finally {
+        // Later tests compare the seeded school with the fake one.
+        await teacher.assignments.setPosted({ assignmentId, posted: true });
+        await server(DEMO.principal).rubrics.save(seeded);
+        const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+        await schoolDb(seedUrl)
+          .delete(t.rubricPicks)
+          .where(eq(t.rubricPicks.lineItemId, assignmentId));
+      }
+    });
+
+    it("lets only the class's graders change rubrics, never on quizzes or closed periods", async () => {
+      const assignmentId = await workOf();
+      const save = { assignmentId, criteria };
+      for (const who of [layla, DEMO.parent, DEMO.office, DEMO.billing]) {
+        expect([who, await outcome(server(who).rubrics.save(save))]).toEqual([who, "FORBIDDEN"]);
+        expect([
+          who,
+          await outcome(server(who).rubrics.assess({ assignmentId, studentId: layla, picks: [] })),
+        ]).toEqual([who, "FORBIDDEN"]);
+      }
+      // Not in the class: nothing to assess.
+      expect(
+        await outcome(
+          server(DEMO.teacher).rubrics.assess({
+            assignmentId,
+            studentId: DEMO.student612,
+            picks: [0, 0, 0],
+          }),
+        ),
+      ).toBe("NOT_FOUND");
+      expect(await outcome(server(DEMO.teacher).rubrics.get({ assignmentId: "nope" }))).toBe(
+        "NOT_FOUND",
+      );
+
+      const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+      const db = schoolDb(seedUrl);
+      const items = await db.select().from(t.lineItem);
+      const quiz = items.find((li) => li.submission === "quiz")!;
+      expect(
+        await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId: quiz.id })),
+      ).toBe("BAD_REQUEST");
+      // Quarter 1 ended on 2026-10-23: its points stay.
+      const closed = items.find(
+        (li) => li.submission !== "quiz" && li.dueAt < "2026-10-01" && li.pointsPossible !== 10,
+      )!;
+      expect(
+        await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId: closed.id })),
+      ).toBe("FORBIDDEN");
+      const [after] = await db.select().from(t.lineItem).where(eq(t.lineItem.id, closed.id));
+      expect(after!.pointsPossible).toBe(closed.pointsPossible);
+      expect(
+        (await server(DEMO.principal).rubrics.get({ assignmentId: closed.id })).rubric,
+      ).toBeNull();
+    });
+  });
+
   describe("assignments (issue 128)", () => {
     const code = (p: Promise<unknown>) =>
       p.then(

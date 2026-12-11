@@ -1,0 +1,112 @@
+// Rubrics (issue 195). The behaviour is packages/fake-data/src/handlers/rubrics.ts's; who may read
+// and change them is access.ts's. A rubric's total becomes its assignment's points through the gradebook.
+// Picks only fill the grading form: the score the teacher then saves is audited as grade.changed.
+import { ORPCError } from "@orpc/server";
+import { isScheduled, picksFit, rubricPoints } from "@school-os/contract";
+import { and, eq, inArray } from "drizzle-orm";
+import { authed, can, ownStudentId } from "./access.ts";
+import { wasStudentOf } from "./core.ts";
+import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { lineItemFor, setLineItemPoints } from "./gradebook.ts";
+
+const os = authed;
+
+async function rubricOf(db: SchoolDb, lineItemId: string) {
+  const [row] = await db.select().from(t.rubric).where(eq(t.rubric.lineItemId, lineItemId));
+  return row ? { assignmentId: row.lineItemId, criteria: row.criteria } : null;
+}
+
+export const rubrics = {
+  get: os.rubrics.get.handler(async ({ context, input }) => {
+    const { db } = context;
+    const row = await lineItemFor(db, input.assignmentId);
+    const studentId = input.studentId ?? ownStudentId(context.viewer);
+    if (!studentId) {
+      await can.readWork(context, row.sectionId);
+      return { rubric: await rubricOf(db, row.id), picks: null };
+    }
+    const view = await can.studentWork(context, studentId);
+    if (!view.sectionIds.includes(row.sectionId)) throw new ORPCError("FORBIDDEN");
+    // Work scheduled for a later day stays hidden from students and parents (issue 198).
+    if (!view.seesHeld && isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
+    const rubric = await rubricOf(db, row.id);
+    // Picked levels are held from the student and parents until the grades are posted.
+    if (!view.seesHeld && !row.posted) return { rubric, picks: null };
+    const [picked] = await db
+      .select({ picks: t.rubricPicks.picks })
+      .from(t.rubricPicks)
+      .where(and(eq(t.rubricPicks.lineItemId, row.id), eq(t.rubricPicks.studentId, studentId)));
+    return { rubric, picks: picked?.picks ?? null };
+  }),
+
+  save: os.rubrics.save.handler(async ({ context, input }) => {
+    const { db, schoolId, today } = context;
+    const { criteria } = input;
+    const found = await lineItemFor(db, input.assignmentId);
+    await can.gradeWork(context, found.sectionId);
+    if (found.submission === "quiz")
+      throw new ORPCError("BAD_REQUEST", { message: "A quiz is marked by its questions." });
+    const total = rubricPoints(criteria);
+    if (criteria.length > 0 && !(total > 0))
+      throw new ORPCError("BAD_REQUEST", { message: "Give at least one level some points." });
+    return db.transaction(async (tx) => {
+      // Saves of one assignment's rubric take turns; assessments wait for the rubric row.
+      const [row] = await tx
+        .select()
+        .from(t.lineItem)
+        .where(eq(t.lineItem.id, found.id))
+        .for("update");
+      if (!row) throw new ORPCError("NOT_FOUND");
+      if (criteria.length === 0) {
+        // Its picks go with it.
+        await tx.delete(t.rubric).where(eq(t.rubric.lineItemId, row.id));
+        return null;
+      }
+      await setLineItemPoints(tx, today, row, total);
+      await tx
+        .insert(t.rubric)
+        .values({ lineItemId: row.id, schoolId, criteria })
+        .onConflictDoUpdate({ target: t.rubric.lineItemId, set: { criteria } });
+      // Picks made against the old criteria may no longer fit.
+      const picked = await tx
+        .select()
+        .from(t.rubricPicks)
+        .where(eq(t.rubricPicks.lineItemId, row.id));
+      const misfits = picked.filter((p) => !picksFit(criteria, p.picks)).map((p) => p.studentId);
+      if (misfits.length > 0)
+        await tx
+          .delete(t.rubricPicks)
+          .where(
+            and(eq(t.rubricPicks.lineItemId, row.id), inArray(t.rubricPicks.studentId, misfits)),
+          );
+      return { assignmentId: row.id, criteria };
+    });
+  }),
+
+  assess: os.rubrics.assess.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const { studentId, picks } = input;
+    const row = await lineItemFor(db, input.assignmentId);
+    await can.gradeWork(context, row.sectionId, studentId);
+    if (!(await wasStudentOf(db, row.sectionId, studentId))) throw new ORPCError("NOT_FOUND");
+    return db.transaction(async (tx) => {
+      // Shared: assessments don't wait for each other, but a rubric change waits for them.
+      const [rubric] = await tx
+        .select()
+        .from(t.rubric)
+        .where(eq(t.rubric.lineItemId, row.id))
+        .for("share");
+      if (!rubric) throw new ORPCError("NOT_FOUND");
+      if (!picksFit(rubric.criteria, picks))
+        throw new ORPCError("BAD_REQUEST", { message: "Pick at most one level per criterion." });
+      await tx
+        .insert(t.rubricPicks)
+        .values({ lineItemId: row.id, studentId, schoolId, picks })
+        .onConflictDoUpdate({
+          target: [t.rubricPicks.lineItemId, t.rubricPicks.studentId],
+          set: { picks },
+        });
+      return picks;
+    });
+  }),
+};
