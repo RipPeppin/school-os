@@ -311,4 +311,27 @@ describe("re-running an import", () => {
     // The next run finds them by that source ID and asks nothing.
     expect(proposeFamilies(readRows(file).rows, [yusuf, huda], refs).uncertain).toEqual([]);
   });
+
+  it("asks before giving a guardian here other children than the ones they already have", () => {
+    const file = withId("S-2,Maryam,Haddad,1,Huda,Najjar,huda@example.org,");
+    const { uncertain } = proposeFamilies(
+      readRows(file).rows,
+      [yusuf, huda],
+      known.refs,
+      known.families,
+    );
+    const asked = uncertain.find((u) => u.kind === "guardianOtherChildren");
+    expect(asked).toMatchObject({ lines: [2], detail: "Huda Najjar" });
+    expect(importPlanFor(file, [yusuf, huda], {}, known).undecided).toBe(1);
+    expect(importPlanFor(file, [yusuf, huda], { [asked!.id]: "skip" }, known).families).toEqual([]);
+
+    // Listed with a child they already have, a new sibling is no question.
+    const sibling = withId(
+      "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,",
+      "S-2,Maryam,Najjar,1,Huda,Najjar,huda@example.org,",
+    );
+    expect(
+      proposeFamilies(readRows(sibling).rows, [yusuf, huda], known.refs, known.families).uncertain,
+    ).toEqual([]);
+  });
 });

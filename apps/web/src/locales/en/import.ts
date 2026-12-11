@@ -14,6 +14,8 @@ export const importStrings = {
     decideHelp: "These students and categories aren't in this class in school-os yet.",
     notInSchool: "not in school-os",
     noEmail: "no email",
+    /** Two facts side by side, such as a class and its Classroom section. */
+    pair: "{{first}} · {{second}}",
     studentChoice: "What to do with {{name}}",
     create: "Add to school-os",
     skip: "Leave out",
@@ -161,6 +163,8 @@ export const importStrings = {
     sameSurnameNoContact: "Two {{detail}} families share no email or phone. Are they one family?",
     sharedPhoneDifferentSurnames: "Parents with different family names share the phone {{detail}}.",
     possibleDuplicate: "{{detail}} may already be in school-os.",
+    guardianOtherChildren:
+      "{{detail}} is already in school-os with other children. Check it is the same person before adding these.",
   },
   choice: {
     join: "One family",

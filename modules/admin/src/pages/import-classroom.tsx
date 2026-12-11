@@ -1,4 +1,10 @@
-import { errorKind, type ClassroomPreview, type SkippedRow } from "@school-os/contract";
+import {
+  errorKind,
+  type ClassroomDecision,
+  type ClassroomDecisions,
+  type ClassroomPreview,
+  type SkippedRow,
+} from "@school-os/contract";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
@@ -15,6 +21,7 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
+import { useDraft } from "@school-os/ui/lib/drafts";
 import { statusIcon } from "@school-os/ui/lib/icons";
 
 import {
@@ -25,6 +32,7 @@ import {
   useClassroomPreview,
 } from "../hooks.ts";
 import { PlanTable } from "./import-files.tsx";
+import { restoreClassroom } from "./review-memory.ts";
 
 type Problem = Extract<
   NonNullable<ReturnType<typeof useClassroomCourses>["data"]>,
@@ -34,6 +42,9 @@ type Problem = Extract<
 const RECORDS = ["student", "enrolment", "lineItem", "result"] as const;
 /** The last part of a Google scope, the key of its plain name ("classroom.rosters.readonly"). */
 const scopeKey = (scope: string) => scope.split("/").at(-1)?.replaceAll(".", "_") ?? scope;
+/** What a decision is about: one Classroom student, or one Classroom category. */
+const subjectOf = (d: ClassroomDecision) =>
+  d.kind === "student" ? `student:${d.userId}` : `category:${d.categoryId}`;
 
 /**
  * A teacher's own Google Classroom class into a section they teach (#22): choose the class and the
@@ -47,150 +58,177 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
   const commit = useClassroomCommit();
   const [sectionId, setSectionId] = useState(initialSection);
   const [courseId, setCourseId] = useState<string>();
-  const [decisions, setDecisions] = useState<Record<string, string>>({});
+  const [decisions, setDecisions] = useState<ClassroomDecisions>([]);
+  // The choices so far, kept on the device per class and section so an interrupted import resumes (#22).
+  const [saved, setSaved, forgetSaved] = useDraft(`import-classroom:${courseId}:${sectionId}`);
   const why = (s: SkippedRow) => t(`import.problem.${s.code}`, { detail: s.detail ?? "" });
 
   const section = sections.data?.find((s) => s.id === sectionId);
-  const check = (next: Record<string, string>) => {
+  const check = (next: ClassroomDecisions) => {
     if (!section || !courseId) return;
     setDecisions(next);
     commit.reset();
     preview.mutate({ courseId, sectionId: section.id, decisions: next });
   };
-  const decide = (key: string, value: string) => check({ ...decisions, [key]: value });
+  const decide = (d: ClassroomDecision) => {
+    const next = [...decisions.filter((x) => subjectOf(x) !== subjectOf(d)), d];
+    setSaved(JSON.stringify(next));
+    check(next);
+  };
   const reset = () => {
-    setDecisions({});
+    setDecisions([]);
     preview.reset();
     commit.reset();
   };
 
-  if (courses.isPending || sections.isPending)
-    return <output className="block">{t("import.classroom.loading")}</output>;
-  if (courses.isError)
-    return <QueryError kind={errorKind(courses.error)} onRetry={courses.refetch} />;
-  if (sections.isError)
-    return <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />;
-  if (courses.data.kind === "problem") return <ProblemAlert problem={courses.data.problem} />;
-
+  const result = preview.data;
+  const plan = result?.kind === "ok" ? result.preview : undefined;
   const done = commit.data;
-  if (done?.kind === "problem") return <ProblemAlert problem={done.problem} />;
-  if (done)
-    return (
-      <div className="flex flex-col gap-4 rounded-xl border bg-card p-6" aria-live="polite">
-        <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
-          <statusIcon.success className="size-5 text-success" aria-hidden />
-          {t("import.doneTitle")}
-        </h2>
-        <ul className="flex flex-col gap-1">
-          <li>{t("import.doneCreated", { n: done.report.created })}</li>
-          <li>{t("import.doneChanged", { n: done.report.updated })}</li>
-          <li>{t("import.doneLeftOut", { n: done.report.rowsSkipped.length })}</li>
-        </ul>
-        <div>
-          <Button variant="outline" onClick={reset}>
-            {t("import.classroom.another")}
-          </Button>
+  // One live region, in the page from the start, so screen readers hear each change of its text.
+  const announcement =
+    done?.kind === "ok"
+      ? t("import.doneTitle")
+      : plan && plan.undecided > 0
+        ? t("import.classroom.undecided", { count: plan.undecided })
+        : "";
+  return (
+    <>
+      <output className="sr-only">{announcement}</output>
+      {body()}
+    </>
+  );
+
+  function body() {
+    if (courses.isPending || sections.isPending)
+      return <output className="block">{t("import.classroom.loading")}</output>;
+    if (courses.isError)
+      return <QueryError kind={errorKind(courses.error)} onRetry={courses.refetch} />;
+    if (sections.isError)
+      return <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />;
+    if (courses.data.kind === "problem") return <ProblemAlert problem={courses.data.problem} />;
+
+    if (done?.kind === "problem") return <ProblemAlert problem={done.problem} />;
+    if (done)
+      return (
+        <div className="flex flex-col gap-4 rounded-xl border bg-card p-6">
+          <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
+            <statusIcon.success className="size-5 text-success" aria-hidden />
+            {t("import.doneTitle")}
+          </h2>
+          <ul className="flex flex-col gap-1">
+            <li>{t("import.doneCreated", { n: done.report.created })}</li>
+            <li>{t("import.doneChanged", { n: done.report.updated })}</li>
+            <li>{t("import.doneLeftOut", { n: done.report.rowsSkipped.length })}</li>
+          </ul>
+          <div>
+            <Button variant="outline" onClick={reset}>
+              {t("import.classroom.another")}
+            </Button>
+          </div>
         </div>
+      );
+
+    if (result?.kind === "problem") return <ProblemAlert problem={result.problem} />;
+
+    return (
+      <div className="flex flex-col gap-8">
+        <PageSection title={t("import.classroom.chooseTitle")}>
+          <p className="text-sm text-muted-foreground">{t("import.classroom.help")}</p>
+          {courses.data.courses.length === 0 ? (
+            <p>{t("import.classroom.noCourses")}</p>
+          ) : (
+            <FieldGroup>
+              <Choice
+                label={t("import.classroom.course")}
+                placeholder={t("import.classroom.pick")}
+                value={courseId}
+                options={courses.data.courses.map((c) => ({
+                  value: c.id,
+                  label: c.section
+                    ? t("import.classroom.pair", { first: c.name, second: c.section })
+                    : c.name,
+                }))}
+                onChange={(v) => {
+                  setCourseId(v);
+                  reset();
+                }}
+              />
+              <Choice
+                label={t("import.classroom.section")}
+                placeholder={t("import.classroom.pick")}
+                value={sectionId}
+                options={sections.data.map((s) => ({ value: s.id, label: s.courseName }))}
+                onChange={(v) => {
+                  setSectionId(v);
+                  reset();
+                }}
+              />
+            </FieldGroup>
+          )}
+          <div>
+            <Button
+              variant={plan ? "outline" : "default"}
+              disabled={!section || !courseId || preview.isPending}
+              onClick={() => check(decisions.length ? decisions : restoreClassroom(saved))}
+            >
+              {preview.isPending ? t("import.reading") : t("import.classroom.check")}
+            </Button>
+          </div>
+          {preview.isError && (
+            <QueryError kind={errorKind(preview.error)} onRetry={() => check(decisions)} />
+          )}
+        </PageSection>
+
+        {plan && (
+          <>
+            <Decisions plan={plan} decisions={decisions} onDecide={decide} />
+            <PlanTable changes={plan.changes} records={RECORDS} />
+            {plan.rowsSkipped.length > 0 && (
+              <PageSection
+                title={t("import.classroom.leftOutTitle", { count: plan.rowsSkipped.length })}
+              >
+                <ul className="flex flex-col divide-y rounded-xl border bg-card">
+                  {plan.rowsSkipped.map((s, i) => (
+                    <li key={`${s.code}-${s.detail}-${i}`} className="p-3">
+                      {why(s)}
+                    </li>
+                  ))}
+                </ul>
+              </PageSection>
+            )}
+            <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
+              <p className="text-sm text-muted-foreground">{t("import.classroom.noMessages")}</p>
+              {plan.undecided > 0 && (
+                <p className="text-sm">
+                  {t("import.classroom.undecided", { count: plan.undecided })}
+                </p>
+              )}
+              {commit.isError && <ErrorText>{t("import.failed")}</ErrorText>}
+              <div>
+                <Button
+                  disabled={
+                    commit.isPending ||
+                    plan.undecided > 0 ||
+                    !plan.changes.some((c) => c.action !== "skip")
+                  }
+                  onClick={() =>
+                    section &&
+                    courseId &&
+                    commit.mutate(
+                      { courseId, sectionId: section.id, decisions },
+                      { onSuccess: (r) => r.kind === "ok" && forgetSaved() },
+                    )
+                  }
+                >
+                  {commit.isPending ? t("import.importing") : t("import.importRecords")}
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     );
-
-  const result = preview.data;
-  if (result?.kind === "problem") return <ProblemAlert problem={result.problem} />;
-  const plan = result?.preview;
-
-  return (
-    <div className="flex flex-col gap-8">
-      <PageSection title={t("import.classroom.chooseTitle")}>
-        <p className="text-sm text-muted-foreground">{t("import.classroom.help")}</p>
-        {courses.data.courses.length === 0 ? (
-          <p>{t("import.classroom.noCourses")}</p>
-        ) : (
-          <FieldGroup>
-            <Choice
-              label={t("import.classroom.course")}
-              placeholder={t("import.classroom.pick")}
-              value={courseId}
-              options={courses.data.courses.map((c) => ({
-                value: c.id,
-                label: c.section ? `${c.name} · ${c.section}` : c.name,
-              }))}
-              onChange={(v) => {
-                setCourseId(v);
-                reset();
-              }}
-            />
-            <Choice
-              label={t("import.classroom.section")}
-              placeholder={t("import.classroom.pick")}
-              value={sectionId}
-              options={sections.data.map((s) => ({ value: s.id, label: s.courseName }))}
-              onChange={(v) => {
-                setSectionId(v);
-                reset();
-              }}
-            />
-          </FieldGroup>
-        )}
-        <div>
-          <Button
-            variant={plan ? "outline" : "default"}
-            disabled={!section || !courseId || preview.isPending}
-            onClick={() => check(decisions)}
-          >
-            {preview.isPending ? t("import.reading") : t("import.classroom.check")}
-          </Button>
-        </div>
-        {preview.isError && (
-          <QueryError kind={errorKind(preview.error)} onRetry={() => check(decisions)} />
-        )}
-      </PageSection>
-
-      {plan && (
-        <>
-          <Decisions plan={plan} decisions={decisions} onDecide={decide} />
-          <PlanTable changes={plan.changes} records={RECORDS} />
-          {plan.rowsSkipped.length > 0 && (
-            <PageSection
-              title={t("import.classroom.leftOutTitle", { count: plan.rowsSkipped.length })}
-            >
-              <ul className="flex flex-col divide-y rounded-xl border bg-card">
-                {plan.rowsSkipped.map((s, i) => (
-                  <li key={`${s.code}-${s.detail}-${i}`} className="p-3">
-                    {why(s)}
-                  </li>
-                ))}
-              </ul>
-            </PageSection>
-          )}
-          <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
-            <p className="text-sm text-muted-foreground">{t("import.classroom.noMessages")}</p>
-            {plan.undecided > 0 && (
-              <output className="text-sm">
-                {t("import.classroom.undecided", { count: plan.undecided })}
-              </output>
-            )}
-            {commit.isError && <ErrorText>{t("import.failed")}</ErrorText>}
-            <div>
-              <Button
-                disabled={
-                  commit.isPending ||
-                  plan.undecided > 0 ||
-                  !plan.changes.some((c) => c.action !== "skip")
-                }
-                onClick={() =>
-                  section &&
-                  courseId &&
-                  commit.mutate({ courseId, sectionId: section.id, decisions })
-                }
-              >
-                {commit.isPending ? t("import.importing") : t("import.importRecords")}
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
+  }
 }
 
 /** Students and categories school-os doesn't know: each needs a choice before the import. */
@@ -200,10 +238,15 @@ function Decisions({
   onDecide,
 }: {
   plan: ClassroomPreview;
-  decisions: Record<string, string>;
-  onDecide: (key: string, value: string) => void;
+  decisions: ClassroomDecisions;
+  onDecide: (d: ClassroomDecision) => void;
 }) {
   const { t } = useTranslation();
+  const chosen = (key: string) => {
+    const d = decisions.find((x) => subjectOf(x) === key);
+    if (!d) return undefined;
+    return d.kind === "student" ? d.choice : d.kind === "skipCategory" ? "skip" : d.to;
+  };
   if (!plan.unmatchedStudents.length && !plan.unmatchedCategories.length) return null;
   return (
     <PageSection
@@ -220,14 +263,19 @@ function Decisions({
                   <bdi>{s.name}</bdi>
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {s.email ? <bdi>{s.email}</bdi> : t("import.classroom.noEmail")} ·{" "}
-                  {t("import.classroom.notInSchool")}
+                  {t("import.classroom.pair", {
+                    first: s.email ? `\u2068${s.email}\u2069` : t("import.classroom.noEmail"),
+                    second: t("import.classroom.notInSchool"),
+                  })}
                 </p>
               </div>
               <ToggleGroup
                 aria-label={t("import.classroom.studentChoice", { name: s.name })}
-                value={decisions[key] ? [decisions[key]] : []}
-                onValueChange={(v: string[]) => v[0] && onDecide(key, v[0])}
+                value={chosen(key) ? [chosen(key) ?? ""] : []}
+                onValueChange={(v: string[]) =>
+                  (v[0] === "create" || v[0] === "skip") &&
+                  onDecide({ kind: "student", userId: s.userId, choice: v[0] })
+                }
                 variant="outline"
               >
                 <ToggleGroupItem value="create">{t("import.classroom.create")}</ToggleGroupItem>
@@ -245,12 +293,18 @@ function Decisions({
                   name: c.name || t("import.classroom.noCategory"),
                 })}
                 placeholder={t("import.classroom.pick")}
-                value={decisions[key]}
+                value={chosen(key)}
                 options={[
                   ...plan.sectionCategories.map((x) => ({ value: x.id, label: x.name })),
                   { value: "skip", label: t("import.classroom.skipWork") },
                 ]}
-                onChange={(v) => onDecide(key, v)}
+                onChange={(v) =>
+                  onDecide(
+                    v === "skip"
+                      ? { kind: "skipCategory", categoryId: c.id }
+                      : { kind: "mapCategory", categoryId: c.id, to: v },
+                  )
+                }
               />
             </li>
           );
@@ -270,7 +324,11 @@ function ProblemAlert({ problem }: { problem: Problem }) {
     problem.kind === "expired";
   return (
     <Alert variant={problem.kind === "unavailable" ? "default" : "destructive"}>
-      <statusIcon.destructive aria-hidden />
+      {problem.kind === "unavailable" ? (
+        <statusIcon.info aria-hidden />
+      ) : (
+        <statusIcon.destructive aria-hidden />
+      )}
       <AlertTitle>{t(`import.classroom.problem.${problem.kind}.title`)}</AlertTitle>
       <AlertDescription>
         <p>{t(`import.classroom.problem.${problem.kind}.body`)}</p>
@@ -323,7 +381,7 @@ function Choice(props: {
         <SelectContent>
           {props.options.map((o) => (
             <SelectItem key={o.value} value={o.value}>
-              {o.label}
+              <bdi>{o.label}</bdi>
             </SelectItem>
           ))}
         </SelectContent>

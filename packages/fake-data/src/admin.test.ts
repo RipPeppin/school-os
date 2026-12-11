@@ -7,6 +7,7 @@ import {
   createFakeRouter,
   generateDataset,
 } from "./index.ts";
+import type { ClassroomDecisions } from "@school-os/contract";
 import { verifyWebhook } from "./webhooks.ts";
 
 /** One fake school whose signed-in person can change mid-test. */
@@ -144,10 +145,10 @@ describe("Google Classroom import", () => {
     expect(first.preview.unmatchedCategories.map((c) => c.name)).toEqual(["Classroom projects"]);
     await expect(client.imports.commitClassroom(input)).rejects.toThrow("decision");
 
-    const decisions = {
-      [`student:gu-new-${sectionId}`]: "create",
-      "category:gk-projects": "skip",
-    };
+    const decisions: ClassroomDecisions = [
+      { kind: "student", userId: `gu-new-${sectionId}`, choice: "create" },
+      { kind: "skipCategory", categoryId: "gk-projects" },
+    ];
     const done = await client.imports.commitClassroom({ ...input, decisions });
     if (done.kind !== "ok") throw new Error(done.kind);
     expect(done.report.created).toBeGreaterThan(3);

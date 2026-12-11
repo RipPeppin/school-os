@@ -14,6 +14,7 @@ export const importStrings = {
     decideHelp: "هؤلاء الطلاب وهذه الفئات ليست في هذا الفصل في school-os بعد.",
     notInSchool: "ليس في school-os",
     noEmail: "بلا بريد",
+    pair: "{{first}} · {{second}}",
     studentChoice: "ماذا تفعل مع {{name}}",
     create: "أضِف إلى school-os",
     skip: "اتركه",
@@ -177,6 +178,8 @@ export const importStrings = {
     sameSurnameNoContact: "عائلتان باسم {{detail}} لا تشتركان في بريد أو هاتف. هل هما عائلة واحدة؟",
     sharedPhoneDifferentSurnames: "أولياء أمور بأسماء عائلات مختلفة يشتركون في الهاتف {{detail}}.",
     possibleDuplicate: "قد يكون {{detail}} موجودًا في school-os.",
+    guardianOtherChildren:
+      "{{detail}} موجود في school-os مع أطفال آخرين. تأكّد أنه الشخص نفسه قبل إضافة هؤلاء.",
   },
   choice: {
     join: "عائلة واحدة",

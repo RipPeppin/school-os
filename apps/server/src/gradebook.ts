@@ -56,6 +56,16 @@ export const toResult = ({
   ...(readOnly && { readOnly }),
 });
 
+/** Every category, line item and result, for an import to compare a file with (ADR 0005: through this module). */
+export async function gradebookRecords(db: Pick<SchoolDb, "select">) {
+  const [categories, lineItems, results] = await Promise.all([
+    db.select().from(t.category),
+    db.select().from(t.lineItem),
+    db.select().from(t.result),
+  ]);
+  return { categories, lineItems: lineItems.map(toLineItem), results: results.map(toResult) };
+}
+
 export async function lineItemFor(db: SchoolDb, id: string) {
   const [row] = await db.select().from(t.lineItem).where(eq(t.lineItem.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");

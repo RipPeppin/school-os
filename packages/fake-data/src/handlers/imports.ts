@@ -216,7 +216,7 @@ export function importsHandlers(h: Helpers) {
   ) => {
     const section = mayImportClassroom(context, input.sectionId);
     const cls = await classroomFor(context).read(input.courseId);
-    return planClassroom(cls, section.id, state(), input.decisions ?? {});
+    return planClassroom(cls, section.id, state(), input.decisions ?? []);
   };
 
   return {
@@ -285,7 +285,7 @@ export function importsHandlers(h: Helpers) {
     preview: os.imports.preview.handler(({ context, input }) => {
       admin.officeOrPrincipal(viewer(context));
       const { rows, problems } = readRows(input.csv, input.mapping);
-      const proposal = proposeFamilies(rows, db.people, db.importRefs);
+      const proposal = proposeFamilies(rows, db.people, db.importRefs, known().families);
       const plan = importPlanFor(
         input.csv,
         db.people,

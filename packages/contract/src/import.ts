@@ -78,7 +78,11 @@ export type ProposedFamily = {
 
 export type Uncertain = {
   id: string;
-  kind: "sameSurnameNoContact" | "sharedPhoneDifferentSurnames" | "possibleDuplicate";
+  kind:
+    | "sameSurnameNoContact"
+    | "sharedPhoneDifferentSurnames"
+    | "possibleDuplicate"
+    | "guardianOtherChildren";
   lines: number[];
   /** For family questions: the proposed families involved. */
   familyKeys: string[];
@@ -223,7 +227,12 @@ export function readRows(
  * join one family (the owner's rule, #22). Then lists what a person must confirm,
  * because nothing merges silently.
  */
-export function proposeFamilies(rows: ImportRow[], existing: Person[], refs: ImportRef[] = []) {
+export function proposeFamilies(
+  rows: ImportRow[],
+  existing: Person[],
+  refs: ImportRef[] = [],
+  knownFamilies: FamilyLinks[] = [],
+) {
   // Union-find over rows, joined by shared contact.
   const parent = rows.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(got(parent[i]))));
@@ -319,8 +328,48 @@ export function proposeFamilies(rows: ImportRow[], existing: Person[], refs: Imp
         detail: match.id,
       });
   }
+  // A guardian here listed only with children they don't already have: perhaps another person with
+  // the same contact, or a second household. Asked once per guardian; a new sibling beside a known child isn't.
+  const byGuardian = new Map<PersonId, ImportRow[]>();
+  for (const r of rows) {
+    const id = existingGuardian(existing, r.guardian);
+    if (id) byGuardian.set(id, [...(byGuardian.get(id) ?? []), r]);
+  }
+  for (const [id, mine] of byGuardian) {
+    const theirs = new Set(
+      knownFamilies.filter((f) => f.guardianIds.includes(id)).flatMap((f) => f.studentIds),
+    );
+    if (!theirs.size) continue;
+    const known = (r: ImportRow) => refFor(refs, r.student.sourceId, existing)?.id;
+    if (mine.some((r) => theirs.has(known(r) ?? PersonId.parse("none")))) continue;
+    const first = got(mine[0]);
+    uncertain.push({
+      id: `guardian-${id}`,
+      kind: "guardianOtherChildren",
+      lines: mine.map((r) => r.line),
+      familyKeys: [...new Set(mine.map((r) => familyOf(r.line).key))],
+      detail: `${first.guardian.givenName} ${first.guardian.familyName}`.trim(),
+    });
+  }
   return { families, uncertain };
 }
+
+const lower = (v: string) => v.trim().toLowerCase();
+/**
+ * Someone already here a file's guardian is: their email with the same given name (couples share family
+ * addresses), or their phone with the same full name (families share phones).
+ */
+const existingGuardian = (existing: Person[], g: ImportRow["guardian"]) =>
+  existing.find(
+    (p) =>
+      (g.email &&
+        normalizeEmail(p.email) === g.email &&
+        lower(p.givenName) === lower(g.givenName)) ||
+      (g.phone &&
+        normalizePhone(p.phone) === g.phone &&
+        lower(p.givenName) === lower(g.givenName) &&
+        lower(p.familyName) === lower(g.familyName)),
+  )?.id;
 
 /**
  * Applies the office's decisions. Returns the final families (joined where asked)
@@ -341,7 +390,8 @@ export function applyDecisions(
     const d = decisions[u.id];
     if (u.kind === "possibleDuplicate" && d === "same")
       u.lines.forEach((l) => sameAs.set(l, PersonId.parse(u.detail)));
-    // A shared phone across surnames is either one family or a mistake to fix in the file and re-import.
+    // A shared phone across surnames is either one family or a mistake to fix in the file and re-import;
+    // a possible duplicate or a guardian with other children is added, linked, or left out.
     if (u.kind !== "sameSurnameNoContact" && d === "skip") u.lines.forEach((l) => skipLines.add(l));
     if (u.kind === "sameSurnameNoContact" && d === "join") {
       const [a, b] = u.familyKeys.map((k) =>
@@ -447,20 +497,6 @@ export function planImport(
   const changes: ImportChange[] = [];
   const fullName = (p: { givenName: string; familyName: string }) =>
     `${p.givenName} ${p.familyName}`.trim();
-  const lower = (v: string) => v.trim().toLowerCase();
-  // The same person: their email with the same given name (couples share family addresses), or their phone
-  // with the same full name (families share phones).
-  const existingFor = (g: ImportRow["guardian"]) =>
-    existing.find(
-      (p) =>
-        (g.email &&
-          normalizeEmail(p.email) === g.email &&
-          lower(p.givenName) === lower(g.givenName)) ||
-        (g.phone &&
-          normalizePhone(p.phone) === g.phone &&
-          lower(p.givenName) === lower(g.givenName) &&
-          lower(p.familyName) === lower(g.familyName)),
-    )?.id;
   // One person per email address (sign-in finds people by it): a new guardian whose address someone
   // already has is added without it, keeping their phone.
   const taken = new Set(existing.flatMap((p) => normalizeEmail(p.email) ?? []));
@@ -510,7 +546,7 @@ export function planImport(
       .map((r) => ({
         ...r.guardian,
         line: r.line,
-        existingId: existingFor(r.guardian) ?? byChild(r.guardian),
+        existingId: existingGuardian(existing, r.guardian) ?? byChild(r.guardian),
       }))
       .filter(
         (g, i, all) => !g.existingId || all.findIndex((o) => o.existingId === g.existingId) === i,
@@ -575,7 +611,7 @@ export function importPlanFor(
   mapping: ColumnMapping = {},
 ): ImportPlan & { undecided: number } {
   const { rows, problems } = readRows(csv, mapping);
-  const proposal = proposeFamilies(rows, existing, known.refs);
+  const proposal = proposeFamilies(rows, existing, known.refs, known.families);
   const undecided = proposal.uncertain.filter((u) => !decisions[u.id]).length;
   // applyDecisions needs every decision; with any missing, there is nothing to add yet.
   if (undecided) return { families: [], rowsSkipped: [], changes: [], undecided };
