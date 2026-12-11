@@ -3,7 +3,9 @@
 // (grading.ts), shared with the fake school; the access rules are access.ts's (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
 import {
+  classGlance,
   gradeChange,
+  gradeTrend,
   type GradeInput,
   type GradingRules,
   type GradingSettings,
@@ -15,23 +17,22 @@ import {
   noRules,
   periodOn,
   type PersonId,
+  recentGrades,
   type Result,
   type SectionId,
-  trendWithFinal,
   weightedPercent,
-  dueAtFor,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { type SignedIn, authed, can, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
-import { present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
+import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
 
-// The gradebook owns line_item, result and category (ADR 0005). Assignments writes them only
-// through the functions below.
+// ---- Records: the gradebook owns line_item, result and category (ADR 0005). Assignments and
+// imports write them only through the functions below.
 
 type LineItemRow = typeof t.lineItem.$inferSelect;
 export const toLineItem = ({
@@ -271,8 +272,7 @@ export async function setLineItemPosted(db: SchoolDb, id: string, posted: boolea
   return row;
 }
 
-/** The class glance flags a student below this average, or with this much missing work. */
-const STRUGGLING = { belowPercent: 75, missingAtLeast: 2 };
+// ---- Loading: what the procedures read. The grade calculations are the contract's (grading.ts).
 
 async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
   const [{ scoreScale, timeZone }, periods] = await Promise.all([
@@ -367,7 +367,7 @@ async function bookOf(
   };
 }
 
-/** Teachers' final grades for one grading period, keyed `sectionId:studentId` (issue 203). */
+/** Teachers' final grades for one grading period, looked up by class and student (issue 203). */
 async function finalGradesOf(
   db: SchoolDb,
   sectionIds: SectionId[],
@@ -384,7 +384,8 @@ async function finalGradesOf(
         studentId ? eq(t.finalGrade.studentId, studentId) : undefined,
       ),
     );
-  return new Map(rows.map((r) => [`${r.sectionId}:${r.studentId}`, r.percent]));
+  const percents = new Map(rows.map((r) => [`${r.sectionId}:${r.studentId}`, r.percent]));
+  return (section: string, student: string) => percents.get(`${section}:${student}`);
 }
 
 type Book = Awaited<ReturnType<typeof bookOf>>;
@@ -412,11 +413,15 @@ async function studentsOf(db: SchoolDb, studentIds: PersonId[]) {
   return rows.map(toPerson).sort(byName);
 }
 
+// ---- Guards
+
 async function readableSection(context: SignedIn, sectionId: SectionId) {
   const section = await sectionOf(context.db, sectionId);
   await can.readWork(context, sectionId);
   return section;
 }
+
+// ---- Procedures
 
 export const gradebook = {
   studentGrades: os.gradebook.studentGrades.handler(async ({ context, input }) => {
@@ -431,39 +436,28 @@ export const gradebook = {
       finalGradesOf(db, sectionIds, periodId, input.studentId),
     ]);
     const teacherIds = [...new Set(sections.flatMap((s) => s.teacherIds))];
-    const teachers = teacherIds.length
-      ? await db.select().from(t.person).where(inArray(t.person.id, teacherIds))
-      : [];
-    const nameOf = new Map(teachers.map((p) => [p.id, `${p.givenName} ${p.familyName}`]));
+    const teachers = await peopleById(db, teacherIds);
+    const nameOf = (id: PersonId) => {
+      const p = teachers.get(id);
+      return p ? `${p.givenName} ${p.familyName}` : "";
+    };
     return sections.map((section) => {
       const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
       // Students and parents see held work only once the teacher posts it; missing work still shows.
       const shown = view.seesHeld ? results : results.filter((r) => book.posted.has(r.lineItemId));
       // A teacher's final grade replaces the calculated one, with no sign that it did.
       const percent =
-        finals.get(`${section.id}:${input.studentId}`) ??
+        finals(section.id, input.studentId) ??
         weightedPercent(categories, lineItems, shown, rules, dueDates);
-      const recent = shown
-        .filter((r) => r.gradedAt)
-        .sort(
-          (a, b) =>
-            (b.gradedAt ?? "").localeCompare(a.gradedAt ?? "") ||
-            a.lineItemId.localeCompare(b.lineItemId),
-        )
-        .slice(0, 3)
-        .flatMap((result) => {
-          const lineItem = lineItems.find((li) => li.id === result.lineItemId);
-          return lineItem ? [{ result, lineItem }] : [];
-        });
       return {
         section,
-        teacherNames: section.teacherIds.map((id) => nameOf.get(id) ?? ""),
+        teacherNames: section.teacherIds.map(nameOf),
         percent,
         letter: letterFor(percent, scale),
         missingCount: results.filter((r) => r.status === "missing").length,
         rules,
         dueDates,
-        recent,
+        recent: recentGrades(shown, lineItems),
       };
     });
   }),
@@ -492,7 +486,7 @@ export const gradebook = {
     );
     const overrides = Object.fromEntries(
       students.flatMap((s) => {
-        const percent = finals.get(`${section.id}:${s.id}`);
+        const percent = finals(section.id, s.id);
         return percent === undefined ? [] : [[s.id, percent]];
       }),
     );
@@ -624,28 +618,10 @@ export const gradebook = {
       finalGradesOf(db, sectionIds, periodId, input.studentId),
     ]);
     return sectionIds.map((sectionId) => {
-      const { categories, rules, lineItems, results, dueDates } = forSection(book, sectionId);
-      const own = results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
-      // Missing work counts from its due date; graded work from when it was graded.
-      const dateOf = (r: Result) => {
-        const li = lineItems.find((x) => x.id === r.lineItemId);
-        return r.status === "missing"
-          ? li && dueAtFor(li, r.studentId, dueDates).slice(0, 10)
-          : r.gradedAt?.slice(0, 10);
-      };
-      const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
-      const points = dates.flatMap((date) => {
-        const p = weightedPercent(
-          categories,
-          lineItems,
-          own.filter((r) => (dateOf(r) ?? "9999") <= date),
-          rules,
-          dueDates,
-        );
-        return p === null ? [] : [{ date, percent: p }];
-      });
-      const final = finals.get(`${sectionId}:${input.studentId}`);
-      return { sectionId, points: trendWithFinal(points, final, context.today) };
+      const sectionBook = forSection(book, sectionId);
+      const own = sectionBook.results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
+      const final = finals(sectionId, input.studentId);
+      return { sectionId, points: gradeTrend(sectionBook, own, final, context.today) };
     });
   }),
 
@@ -657,49 +633,10 @@ export const gradebook = {
       bookOf(db, [section.id], periodId),
       finalGradesOf(db, [section.id], periodId),
     ]);
-    const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
-    const perStudent = (await studentsOf(db, section.studentIds)).map((student) => {
-      const own = results.filter((r) => r.studentId === student.id);
-      return {
-        student,
-        // The teacher's final grade replaces the calculated one here too (issue 309).
-        percent:
-          finals.get(`${section.id}:${student.id}`) ??
-          weightedPercent(categories, lineItems, own, rules, dueDates),
-        missing: own.filter((r) => r.status === "missing").length,
-      };
-    });
-    const distribution = scale.map(({ label }) => ({
-      letter: label,
-      count: perStudent.filter((s) => letterFor(s.percent, scale) === label).length,
-    }));
-    const struggling = perStudent
-      .filter(
-        (s) =>
-          (s.percent !== null && s.percent < STRUGGLING.belowPercent) ||
-          s.missing >= STRUGGLING.missingAtLeast,
-      )
-      .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100));
-    const hardest = lineItems
-      .flatMap((lineItem: LineItem) => {
-        const scored = results.filter((r) => r.lineItemId === lineItem.id && r.score !== null);
-        if (scored.length === 0) return [];
-        const total = scored.reduce((n, r) => n + (r.score ?? 0), 0);
-        return [
-          { lineItem, averagePercent: (total / scored.length / lineItem.pointsPossible) * 100 },
-        ];
-      })
-      .sort((a, b) => a.averagePercent - b.averagePercent)
-      .slice(0, 3)
-      .map((x) => ({ ...x, averagePercent: Math.round(x.averagePercent) }));
-    const missingByItem = lineItems
-      .map((lineItem) => ({
-        lineItem,
-        missing: results.filter((r) => r.lineItemId === lineItem.id && r.status === "missing")
-          .length,
-      }))
-      .filter((x) => x.missing > 0)
-      .sort((a, b) => b.missing - a.missing);
-    return { section, distribution, struggling, hardest, missingByItem };
+    const students = await studentsOf(db, section.studentIds);
+    const glance = classGlance(forSection(book, section.id), students, scale, (id) =>
+      finals(section.id, id),
+    );
+    return { section, ...glance };
   }),
 };

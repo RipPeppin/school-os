@@ -37,6 +37,11 @@ type PersonRow = typeof t.person.$inferSelect;
 export const present = (row: object) =>
   Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
 export const toPerson = (row: PersonRow) => Person.parse(present(row));
+/** People rows by ID; IDs with no row are left out. */
+export const peopleById = async (db: SchoolDb, ids: PersonId[]) => {
+  const rows = ids.length ? await db.select().from(t.person).where(inArray(t.person.id, ids)) : [];
+  return new Map(rows.map((r) => [r.id, r]));
+};
 
 /** Sections with their teacher and student IDs, ordered by start time. */
 export async function sectionsWhere(db: SchoolDb, ids?: SectionId[]): Promise<Section[]> {

@@ -67,15 +67,18 @@ export * from "./units.ts";
 export * from "./quizzes.ts";
 export * from "./rubrics.ts";
 export {
+  classGlance,
   countedScore,
   counts,
   daysLate,
+  gradeTrend,
   handInStatus,
   letterFor,
   lockedByClosedPeriod,
   noRules,
   onTodoList,
   periodOn,
+  recentGrades,
   type TodoState,
   todoState,
   trendWithFinal,

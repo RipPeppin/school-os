@@ -1,13 +1,14 @@
 import { ORPCError } from "@orpc/server";
 import {
+  classGlance,
   gradeChange,
+  gradeTrend,
   letterFor,
   noRules,
   periodOn,
   type Person as NewPerson,
-  trendWithFinal,
+  recentGrades,
   weightedPercent,
-  dueAtFor,
   isScheduled,
 } from "@school-os/contract";
 import { type Helpers } from "./helpers.ts";
@@ -63,17 +64,6 @@ export function gradebookHandlers(h: Helpers) {
         const percent =
           finalGradeOf(section.id, input.studentId, input.gradingPeriodId)?.percent ??
           weightedPercent(categories, lineItems, posted, rules, dueDates);
-        const recent = posted
-          .filter((r) => r.gradedAt)
-          .sort(
-            (a, b) =>
-              b.gradedAt!.localeCompare(a.gradedAt!) || a.lineItemId.localeCompare(b.lineItemId),
-          )
-          .slice(0, 3)
-          .map((result) => ({
-            result,
-            lineItem: lineItems.find((li) => li.id === result.lineItemId)!,
-          }));
         return {
           section,
           teacherNames: section.teacherIds.map((id) => fullName(personById(id))),
@@ -82,7 +72,7 @@ export function gradebookHandlers(h: Helpers) {
           missingCount: results.filter((r) => r.status === "missing").length,
           rules,
           dueDates,
-          recent,
+          recent: recentGrades(posted, lineItems),
         };
       });
     }),
@@ -213,80 +203,28 @@ export function gradebookHandlers(h: Helpers) {
     trend: os.gradebook.trend.handler(({ context, input }) => {
       const view = studentWork(context, input.studentId);
       return view.sections.map((section) => {
-        const { categories, lineItems, results, rules, dueDates } = bookOf(section, periodIdOf());
-        const own = results.filter(
+        const book = bookOf(section, periodIdOf());
+        const own = book.results.filter(
           (r) =>
             r.studentId === input.studentId &&
             (view.seesHeld ||
               (assignmentOf(lineItemFor(r.lineItemId)).posted &&
                 !isScheduled(lineItemFor(r.lineItemId), db.today))),
         );
-        // Missing work counts from its due date; graded work from when it was graded.
-        const dateOf = (r: (typeof own)[number]) =>
-          r.status === "missing"
-            ? dueAtFor(lineItemFor(r.lineItemId), r.studentId, dueDates).slice(0, 10)
-            : r.gradedAt?.slice(0, 10);
-        const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
-        const points = dates.flatMap((date) => {
-          const p = weightedPercent(
-            categories,
-            lineItems,
-            own.filter((r) => (dateOf(r) ?? "9999") <= date),
-            rules,
-            dueDates,
-          );
-          return p === null ? [] : [{ date, percent: p }];
-        });
         const final = finalGradeOf(section.id, input.studentId)?.percent;
-        return { sectionId: section.id, points: trendWithFinal(points, final, db.today) };
+        return { sectionId: section.id, points: gradeTrend(book, own, final, db.today) };
       });
     }),
     glance: os.gradebook.glance.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId);
-      const { categories, lineItems, results, rules, dueDates } = bookOf(section, periodIdOf());
-      const perStudent = section.studentIds
-        .map(personById)
-        .sort(byName)
-        .map((student) => {
-          const own = results.filter((r) => r.studentId === student.id);
-          return {
-            student,
-            // The teacher's final grade replaces the calculated one here too (issue 309).
-            percent:
-              finalGradeOf(section.id, student.id)?.percent ??
-              weightedPercent(categories, lineItems, own, rules, dueDates),
-            missing: own.filter((r) => r.status === "missing").length,
-          };
-        });
-      const distribution = db.school.scoreScale.map(({ label }) => ({
-        letter: label,
-        count: perStudent.filter((s) => letterFor(s.percent, db.school.scoreScale) === label)
-          .length,
-      }));
-      const struggling = perStudent
-        .filter((s) => (s.percent !== null && s.percent < 75) || s.missing >= 2)
-        .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100));
-      const hardest = lineItems
-        .flatMap((lineItem) => {
-          const scored = results.filter((r) => r.lineItemId === lineItem.id && r.score !== null);
-          if (scored.length === 0) return [];
-          const total = scored.reduce((n, r) => n + r.score!, 0);
-          return [
-            { lineItem, averagePercent: (total / scored.length / lineItem.pointsPossible) * 100 },
-          ];
-        })
-        .sort((a, b) => a.averagePercent - b.averagePercent)
-        .slice(0, 3)
-        .map((x) => ({ ...x, averagePercent: Math.round(x.averagePercent) }));
-      const missingByItem = lineItems
-        .map((lineItem) => ({
-          lineItem,
-          missing: results.filter((r) => r.lineItemId === lineItem.id && r.status === "missing")
-            .length,
-        }))
-        .filter((x) => x.missing > 0)
-        .sort((a, b) => b.missing - a.missing);
-      return { section, distribution, struggling, hardest, missingByItem };
+      const students = section.studentIds.map(personById).sort(byName);
+      const glance = classGlance(
+        bookOf(section, periodIdOf()),
+        students,
+        db.school.scoreScale,
+        (id) => finalGradeOf(section.id, id)?.percent,
+      );
+      return { section, ...glance };
     }),
   };
 }
