@@ -51,7 +51,7 @@ It builds the app and serves it on port 4291 with `vite preview`, in fake-data m
 - the page scrolls sideways (content wider than the window);
 - a fixed or sticky part of the frame, such as the sidebar, covers `<main>`;
 - an element inside `<main>` spills out of it, for example under the sidebar. Content inside a scroll container (`overflow-x-auto`, as on wide tables) doesn't count;
-- axe-core finds a serious or critical accessibility problem (checked at 1440 px, light mode);
+- axe-core finds a serious or critical accessibility problem (checked at 1440 px, in light mode and again in dark mode);
 - a route in the router has no line in `screens`.
 
 It serves the app on port 4291 (same Chromium install) and runs the screens in parallel. CI builds the app once with `pnpm build` and runs the speed and layout checks on that `dist/` (`E2E_PREBUILT=1`); locally each check builds first. When you add a route, add a line to `screens` in that file. If it finds a real break you can't fix in the same pull request, file an issue and skip only that screen and width with a `TODO(#issue)`; don't loosen the check.
@@ -60,6 +60,5 @@ It serves the app on port 4291 (same Chromium install) and runs the screens in p
 
 - `pnpm check`: format, lint, types, unit tests (fake server rules, menus by role, board moves, calendar dates), translation key parity, colour tokens and contrast, logical left/right classes.
 - `pnpm check:speed`: the Pilot speed bar above, at desktop and 320 px.
-- `pnpm check:layout`: the layout check above, every route at four widths in English and Arabic, with axe-core serious and critical findings.
-- axe-core in dark mode: not run automatically; check dark mode by hand.
+- `pnpm check:layout`: the layout check above, every route at four widths in English and Arabic, with axe-core serious and critical findings in light and dark mode. It also runs the keyboard checks in `apps/web/e2e/accessibility.e2e.ts`, with no mouse: the skip link is the first Tab stop and moves focus to `<main>`; one `<main>`, a navigation and one `<h1>`; sidebar links and the View as switcher work by keyboard; the phone menu sheet, the View as menu and the gradebook's Grading rules dialog close with Escape and return focus to their button; in the gradebook Enter saves a score and moves down; in fast grading Ctrl+Enter saves and moves to the next student.
 - No screen-reader test has been done (VoiceOver, TalkBack or NVDA).
