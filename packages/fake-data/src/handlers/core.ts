@@ -37,7 +37,6 @@ export function coreHandlers(h: Helpers) {
       if (!db.school.languages.includes(input.language)) throw errors.BAD_REQUEST();
       const person = viewer(context);
       person.language = input.language;
-      if (db.importEdits[person.id]) db.importEdits[person.id] = "edited";
       return { ok: true };
     }),
     permissions: os.core.permissions.handler(({ context }) => {
@@ -67,7 +66,6 @@ export function coreHandlers(h: Helpers) {
       });
       // shortcut: nobody is told by email yet, here or on the server (#26).
       person.permissions = plan.after;
-      if (db.importEdits[person.id]) db.importEdits[person.id] = "edited";
       return person;
     }),
     sections: os.core.sections.handler(({ context, input }) => {

@@ -10,6 +10,7 @@ import {
   planClassroom,
   type RecordOp,
   importPlanFor,
+  importRefsFor,
   PersonId,
   planRecords,
   proposeFamilies,
@@ -392,25 +393,12 @@ export const imports = {
               importedAt: imported,
             })),
           );
-        const refs = added.flatMap((s) =>
-          s.sourceId
-            ? [
-                {
-                  schoolId,
-                  kind: "person" as const,
-                  source: "csv",
-                  sourceId: s.sourceId,
-                  recordId: s.id,
-                },
-              ]
-            : [],
-        );
-        if (refs.length) await tx.insert(t.importRef).values(refs);
 
-        const newGuardians = fam.guardians
-          .filter((g) => !g.existingId)
-          .map((g) => ({
-            id: newId(),
+        const guardianRows = fam.guardians.map((g) => ({ g, id: g.existingId ?? newId() }));
+        const newGuardians = guardianRows
+          .filter(({ g }) => !g.existingId)
+          .map(({ g, id }) => ({
+            id,
             schoolId,
             givenName: g.givenName,
             familyName: g.familyName,
@@ -427,6 +415,17 @@ export const imports = {
             .set({ roles: sql`array_append(${t.person.roles}, 'parent')` })
             .where(and(inArray(t.person.id, reused), sql`not ('parent' = any(${t.person.roles}))`));
         if (newGuardians.length) await tx.insert(t.person).values(newGuardians);
+        // Where each person came from, so a re-run finds them again (a known ref stays as it is).
+        const refs = importRefsFor(
+          fam,
+          students.map((s) => s.id),
+          guardianRows.map((r) => r.id),
+        );
+        if (refs.length)
+          await tx
+            .insert(t.importRef)
+            .values(refs.map((r) => ({ schoolId, ...r })))
+            .onConflictDoNothing();
         const guardianIds = [...reused, ...newGuardians.map((g) => g.id)];
 
         const familyId = fam.existingFamilyId ?? `family-${randomUUID()}`;

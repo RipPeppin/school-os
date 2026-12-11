@@ -199,8 +199,42 @@ function changed<T extends object>(
   return out;
 }
 
-/** A teacher changed an imported score here: a re-run keeps the teacher's score. */
-export const editedHere = (r: Result | undefined) => !!r?.imported && r.score !== r.imported.score;
+/** A score a teacher typed here, or changed after it was imported: a re-run keeps it. */
+export const editedHere = (r: Result | undefined) =>
+  r?.score !== null && r?.score !== undefined && (!r.imported || r.score !== r.imported.score);
+
+/**
+ * Where a grade due on `due` lands. The school has no school-year record, so the year is 1 August to
+ * 31 July (a US school year), and only grading periods that overlap the year holding today count.
+ * "outsideYear" when no such period holds the day; otherwise whether that period has ended (closed).
+ */
+export function gradeWindow(
+  state: Pick<RecordsState, "today" | "gradingPeriods">,
+  due: string,
+): "outsideYear" | { closed: boolean } {
+  const y = Number(state.today.slice(0, 4)) - (state.today.slice(5) < "08-01" ? 1 : 0);
+  const [start, end] = [`${y}-08-01`, `${y + 1}-07-31`];
+  const period = state.gradingPeriods.find(
+    (p) => p.startsOn <= end && p.endsOn >= start && p.startsOn <= due && due <= p.endsOn,
+  );
+  return period ? { closed: period.endsOn < state.today } : "outsideYear";
+}
+
+/**
+ * Why a re-run leaves a score already here alone, if it does: the same score; a closed period's grade,
+ * which stays read-only; or a teacher's own score, flagged so the preview points it out.
+ */
+export function keptScore(
+  before: Result | undefined,
+  next: { score: number; comment?: string | undefined },
+  closed: boolean,
+): { reason: "unchanged" | "readOnly" | "editedHere"; flag?: ImportFlag } | undefined {
+  if (before?.score === next.score && (!next.comment || before.comment === next.comment))
+    return { reason: "unchanged" };
+  if (before && (before.readOnly || closed)) return { reason: "readOnly" };
+  if (editedHere(before)) return { reason: "editedHere", flag: "editedSinceImport" };
+  return undefined;
+}
 
 /** Reads the file and works out what importing it will do, changing nothing. */
 export function planRecords(
@@ -441,7 +475,8 @@ export function planRecords(
           continue;
         }
         // Only the current school year imports for the pilot (#22).
-        if (!state.gradingPeriods.some((p) => p.startsOn <= due && due <= p.endsOn)) {
+        const window = gradeWindow(state, due);
+        if (window === "outsideYear") {
           skip(line, "outsideYear", due);
           continue;
         }
@@ -463,6 +498,8 @@ export function planRecords(
         if (!assignments.has(sourceId)) {
           assignments.add(sourceId);
           const known = state.lineItems.find((li) => li.id === refOf("lineItem", sourceId));
+          // A closed period's points possible stay: changing them would change its read-only grades.
+          if (known && window.closed) item.pointsPossible = known.pointsPossible;
           const set = known ? changed<typeof item>(known, item) : item;
           if (known && !Object.keys(set).length)
             plan.changes.push({
@@ -494,18 +531,17 @@ export function planRecords(
           (r) => r.lineItemId === itemId && r.studentId === student.id,
         );
         const name = `${fullName(student)} · ${title}`;
-        if (before?.score === score && (!get("comment") || before.comment === get("comment"))) {
-          plan.changes.push({ line, record: "result", action: "skip", name, reason: "unchanged" });
+        const kept = keptScore(before, { score, comment: get("comment") }, window.closed);
+        if (kept?.reason === "readOnly") {
+          skip(line, "readOnly", name);
           continue;
         }
-        if (editedHere(before)) {
-          plan.changes.push({ line, record: "result", action: "skip", name, reason: "editedHere" });
+        if (kept) {
+          plan.changes.push({ line, record: "result", action: "skip", name, ...kept });
           continue;
         }
         // A period that has ended is closed: its grades import read-only (#22).
-        const closed = state.gradingPeriods.some(
-          (p) => p.startsOn <= due && due <= p.endsOn && p.endsOn < state.today,
-        );
+        const { closed } = window;
         plan.ops.push({
           op: "grade",
           lineItemSourceId: sourceId,

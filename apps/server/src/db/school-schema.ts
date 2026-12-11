@@ -100,7 +100,8 @@ export const person = pgTable(
     language: language(),
     // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
     disabled: boolean().notNull().default(false),
-    // An edit through school-os after the last import gets flagged in the next import's preview (#22).
+    // Set by a school-os edit of a field the import writes (name, grade, email, phone, title), so the next
+    // import's preview flags it (#22). No such edit exists yet; language and permission changes don't count.
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }),
     importedAt: timestamp("imported_at", { withTimezone: true, mode: "string" }),
   },

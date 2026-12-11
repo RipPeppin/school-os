@@ -228,6 +228,14 @@ async function saveLineItemIn(
   if (id) {
     const existing = await lineItemFor(db, id);
     if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
+    // A closed period's grades are read-only, so its points possible, which scale them, are too (#22).
+    const was = periods.find((p) => p.id === existing.gradingPeriodId);
+    if (
+      was &&
+      input.pointsPossible !== existing.pointsPossible &&
+      was.endsOn < todayIn((await school(db)).timeZone)
+    )
+      throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
     const [row] = await db.update(t.lineItem).set(values).where(eq(t.lineItem.id, id)).returning();
     if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR");
     return row;

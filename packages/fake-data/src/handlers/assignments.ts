@@ -159,6 +159,10 @@ export function assignmentsHandlers(h: Helpers) {
       if (id) {
         lineItem = lineItemFor(id);
         if (lineItem.sectionId !== section.id) throw new ORPCError("NOT_FOUND");
+        // A closed period's grades are read-only, so its points possible, which scale them, are too (#22).
+        const was = db.school.gradingPeriods.find((p) => p.id === lineItem.gradingPeriodId);
+        if (was && was.endsOn < db.today && input.pointsPossible !== lineItem.pointsPossible)
+          throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
         // Null shows it now: a date already past stays, a later one becomes now.
         const assignedAt =
           scheduled ?? (isScheduled(lineItem, db.today) ? stamp() : lineItem.assignedAt);

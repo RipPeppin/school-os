@@ -1,7 +1,14 @@
 import { PersonId, type Person } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
-import { applyDecisions, importPlanFor, parseCsv, proposeFamilies, readRows } from "./import.ts";
+import {
+  applyDecisions,
+  importPlanFor,
+  importRefsFor,
+  parseCsv,
+  proposeFamilies,
+  readRows,
+} from "./import.ts";
 
 const header =
   "student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone";
@@ -257,5 +264,51 @@ describe("re-running an import", () => {
     expect(plan.changes.filter((c) => c.action === "create")).toEqual([
       { line: 3, record: "student", action: "create", name: "Maryam Najjar" },
     ]);
+  });
+
+  it("finds a guardian with no email or phone again by their child, so a re-run adds nobody twice", () => {
+    const sami: Person = {
+      ...huda,
+      id: PersonId.parse("p-sami"),
+      givenName: "Sami",
+      email: undefined,
+    };
+    const file = withId("S-1,Yusuf,Najjar,3,Sami,Najjar,,");
+    const first = importPlanFor(file, [yusuf], {}, { refs: known.refs });
+    const [fam] = first.families;
+    // What the commit stores: the student's source ID and the guardian keyed by the child.
+    const refs = importRefsFor(fam!, [yusuf.id], [sami.id]);
+    expect(refs).toContainEqual(
+      expect.objectContaining({ source: "csv-guardian", recordId: sami.id }),
+    );
+
+    const again = importPlanFor(file, [yusuf, sami], {}, { refs: [...known.refs, ...refs] });
+    expect(again.families[0]!.guardians).toEqual([
+      expect.objectContaining({ existingId: sami.id }),
+    ]);
+    expect(again.changes).toContainEqual(
+      expect.objectContaining({ record: "guardian", action: "skip", reason: "alreadyHere" }),
+    );
+  });
+
+  it("links a row to a student already here when the office says it is the same student", () => {
+    const file = withId("S-7,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,");
+    const { uncertain } = proposeFamilies(readRows(file).rows, [yusuf, huda]);
+    const dup = uncertain.find((u) => u.kind === "possibleDuplicate")!;
+    const plan = importPlanFor(file, [yusuf, huda], { [dup.id]: "same" });
+    const [fam] = plan.families;
+    expect(fam!.students).toEqual([expect.objectContaining({ existingId: yusuf.id })]);
+    expect(plan.changes).toContainEqual(
+      expect.objectContaining({ record: "student", action: "skip", reason: "unchanged" }),
+    );
+    const refs = importRefsFor(fam!, [yusuf.id], [huda.id]);
+    expect(refs).toContainEqual({
+      kind: "person",
+      source: "csv",
+      sourceId: "S-7",
+      recordId: yusuf.id,
+    });
+    // The next run finds them by that source ID and asks nothing.
+    expect(proposeFamilies(readRows(file).rows, [yusuf, huda], refs).uncertain).toEqual([]);
   });
 });

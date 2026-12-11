@@ -1,4 +1,4 @@
-import type { ImportPreview, ImportReport } from "@school-os/contract";
+import type { Decision, ImportPreview, ImportReport } from "@school-os/contract";
 import { errorKind, hasRole, IMPORT_COLUMNS, IMPORT_OPTIONAL_COLUMNS } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,14 +39,13 @@ const SAMPLE = [
   "S-107,Noor,Saleh,3,Omar,Saleh,omar.saleh@example,",
 ].join("\n");
 
-type Decision = "join" | "separate" | "skip" | "add";
 type Change = ImportPreview["changes"][number];
 type Kind = "students" | "staff" | "sections" | "enrolment" | "grades" | "classroom";
 
 const choices: Record<ImportPreview["uncertain"][number]["kind"], Decision[]> = {
   sameSurnameNoContact: ["join", "separate"],
   sharedPhoneDifferentSurnames: ["join", "skip"],
-  possibleDuplicate: ["add", "skip"],
+  possibleDuplicate: ["same", "add", "skip"],
 };
 
 /** Normalized 10-digit phones back to (813) 555-0101 for reading. */

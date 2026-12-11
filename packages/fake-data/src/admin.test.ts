@@ -172,6 +172,22 @@ describe("import safety (#22)", () => {
   const client = (db: Dataset, viewerId: string) =>
     createRouterClient(createFakeRouter(db), { context: { viewerId } });
 
+  it("re-runs without adding a guardian who has no email or phone again", async () => {
+    const db = generateDataset();
+    const office = client(db, DEMO.office);
+    const csv = [
+      "student_id,student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone",
+      "SQ-1,Ziyad,Qasim,5,Hamza,Qasim,,",
+    ].join("\n");
+    expect(await office.imports.commit({ csv, decisions: {} })).toMatchObject({
+      guardiansAdded: 1,
+    });
+    expect(await office.imports.commit({ csv, decisions: {} })).toMatchObject({
+      studentsAdded: 0,
+      guardiansAdded: 0,
+    });
+  });
+
   it("flags someone edited in school-os since their last import, until the next import", async () => {
     const db = generateDataset();
     const office = client(db, DEMO.office);
@@ -183,7 +199,11 @@ describe("import safety (#22)", () => {
     expect(await flagOf("Head of maths")).toBeUndefined();
 
     const bilal = db.people.find((p) => p.email === "bilal.h@example.org")!;
+    // A language change is not an edit of anything the import writes.
     await client(db, bilal.id).core.setLanguage({ language: "ar" });
+    expect(await flagOf("Head of maths")).toBeUndefined();
+    // No screen edits a person's imported fields yet; one that does marks them edited, as here.
+    db.importEdits[bilal.id] = "edited";
     expect(await flagOf("Head of maths")).toBe("editedSinceImport");
 
     await office.imports.commitRecords({ kind: "staff", csv: staff("Head of maths") });
@@ -220,6 +240,30 @@ describe("import safety (#22)", () => {
       score: 7,
       readOnly: true,
     });
+
+    // A re-run with a new score is left out, and its points possible can't change by hand either.
+    const again = await principal.imports.commitRecords({
+      kind: "grades",
+      csv: grades.replace(",10,2026-10-01,7,", ",20,2026-10-01,3,"),
+    });
+    expect(again.rowsSkipped).toMatchObject([{ line: 2, code: "readOnly" }]);
+    await expect(
+      principal.assignments.save({
+        id: item.id,
+        sectionId: item.sectionId,
+        categoryId: item.categoryId,
+        title: item.title,
+        kind: item.kind,
+        description: "",
+        dueAt: item.dueAt,
+        pointsPossible: 20,
+        submission: "none",
+        attachments: [],
+        assignedAt: null,
+      }),
+    ).rejects.toThrow("closed");
+    expect(item.pointsPossible).toBe(10);
+    expect(db.results.find((r) => r.lineItemId === item.id)?.score).toBe(7);
   });
 });
 
