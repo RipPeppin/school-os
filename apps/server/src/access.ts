@@ -164,7 +164,8 @@ const teachesToday = async (v: Viewing, sectionId: SectionId) =>
 /**
  * May this person download this stored file? Only when a record links it: an assignment's file for
  * people who may read the class's work, its students enrolled today and their guardians who see
- * grades; a submission's file for people who may see that student's work in that class.
+ * grades; a unit's file for people who may read that unit; a submission's file for people who may
+ * see that student's work in that class.
  */
 async function canReadFile(v: Viewing, key: string) {
   const { db, viewer: viewing, today } = v;
@@ -201,6 +202,18 @@ async function canReadFile(v: Viewing, key: string) {
       if (enrolled.length > 0) return true;
     }
   }
+  // A unit's file: for whoever reads that unit (hidden ones staff only).
+  const units = await db
+    .select({ sectionId: t.unit.sectionId, hidden: t.unit.hidden })
+    .from(t.unit)
+    .where(sql`${t.unit.items} @> ${JSON.stringify([{ attachment: { key } }])}::jsonb`);
+  for (const u of units) {
+    const reader = await can.readClass(v, u.sectionId).catch((e: unknown) => {
+      if (e instanceof ORPCError) return undefined;
+      throw e;
+    });
+    if (reader && (reader.staff || !u.hidden)) return true;
+  }
   const subs = await db
     .select({ studentId: t.submission.studentId, sectionId: t.lineItem.sectionId })
     .from(t.submission)
@@ -220,9 +233,15 @@ export async function linkedFileKeys(db: SchoolDb) {
     ...(await db.select({ attachments: t.lineItem.attachments }).from(t.lineItem)),
     ...(await db.select({ attachments: t.submission.attachments }).from(t.submission)),
   ];
-  return new Set(
-    rows.flatMap((r) => r.attachments.flatMap((a) => (a.kind === "file" ? [a.key] : []))),
+  const unitFiles = (await db.select({ items: t.unit.items }).from(t.unit)).flatMap((u) =>
+    u.items.flatMap((i) =>
+      i.kind === "attachment" && i.attachment.kind === "file" ? [i.attachment.key] : [],
+    ),
   );
+  return new Set([
+    ...rows.flatMap((r) => r.attachments.flatMap((a) => (a.kind === "file" ? [a.key] : []))),
+    ...unitFiles,
+  ]);
 }
 
 export type Reach = policy.Reach<PersonRow>;
@@ -320,6 +339,31 @@ export const can = {
   /** A class's work and results: its teachers, Principal and Office. Cover teachers don't (issue 121). */
   readWork: async (v: Viewing, sectionId: SectionId) =>
     allow(isOffice(v.viewer) || (await teachesToday(v, sectionId))),
+  /**
+   * A class's units and syllabus (issues 193, 202): a student enrolled today and their parents read
+   * them as family; otherwise its teachers, Principal and Office as staff (readWork).
+   */
+  readClass: async (v: Viewing, sectionId: SectionId) => {
+    const { db, viewer, today } = v;
+    const family = [viewer.id, ...(await childrenOf(db, viewer.id)).map((c) => c.id)];
+    const [enrolled] = await db
+      .select({ id: t.sectionMember.personId })
+      .from(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, sectionId),
+          eq(t.sectionMember.kind, "student"),
+          inArray(t.sectionMember.personId, family),
+          memberOn(today),
+        ),
+      )
+      .limit(1);
+    // A student reads their own due dates; a parent the class's.
+    if (enrolled)
+      return { staff: false, studentId: enrolled.id === viewer.id ? viewer.id : undefined };
+    allow(isOffice(viewer) || (await teachesToday(v, sectionId)));
+    return { staff: true, studentId: undefined };
+  },
   /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
   gradeWork: async (v: Viewing, sectionId: SectionId, studentId?: PersonId) => {
     allow(isPrincipal(v.viewer) || (await teachesToday(v, sectionId)));

@@ -22,6 +22,7 @@ import { gradebook } from "./gradebook.ts";
 import { announcements } from "./announcements.ts";
 import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
 import { messaging } from "./messaging.ts";
+import { units } from "./units.ts";
 import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
@@ -56,6 +57,7 @@ export const router = {
   imports,
   exports,
   feedback,
+  units,
 };
 
 let notifications: Notifications | undefined;
@@ -224,6 +226,8 @@ app.on(["GET", "POST"], "/auth/*", (c) => authFor(c.var.school).handler(c.req.ra
 
 // Google's consent for the Classroom import (#22), then back to the screen that asked.
 app.get("/classroom/connect", async (c) => {
+  if (!(await signedInPerson(c.var.school, c.req.raw.headers)))
+    return c.json({ message: "Sign in first." }, 401);
   const returnTo = SafePath.safeParse(c.req.query("returnTo") ?? "/import");
   if (!returnTo.success) return c.body(null, 400);
   return connectClassroom(c.var.school, c.req.raw.headers, returnTo.data);
