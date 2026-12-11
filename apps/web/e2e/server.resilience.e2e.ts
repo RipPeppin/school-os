@@ -115,7 +115,9 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
 
   // The session ends: from now on the server answers 401.
   await context.clearCookies();
-  await messages.click();
+  // Opening Messages asks the server; a background refetch can get the 401 first and swap the
+  // page for the sign-in screen, taking the link away, so a missed click is fine.
+  await messages.click({ timeout: 5_000 }).catch(() => undefined);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
   expect(refused.length).toBeGreaterThan(0);

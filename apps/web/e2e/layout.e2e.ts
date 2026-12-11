@@ -80,6 +80,10 @@ function layoutProblems(): string[] {
 
 /** Serious and critical axe-core findings on the current page, as readable lines. */
 async function blockingAxe(page: Page) {
+  // A control that just turned enabled fades in from half opacity; check it once it has settled.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => !(a instanceof CSSTransition)),
+  );
   const { violations } = await new AxeBuilder({ page }).analyze();
   return violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")
