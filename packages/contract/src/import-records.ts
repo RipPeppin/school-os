@@ -86,7 +86,7 @@ export type RecordOp =
       op: "updateStaff";
       id: PersonId;
       set: Partial<StaffFields>;
-      /** Someone already here by email: remember where they came from. Roles come only from the Permissions page (#284). */
+      /** Someone already here by email: remember where they came from. Roles come only from the Permissions page (issue 284). */
       link?: { sourceId: string } | undefined;
     }
   | { op: "createSection"; sourceId: string; section: SectionFields; teacherId?: PersonId }

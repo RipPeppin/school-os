@@ -93,7 +93,7 @@ describe("staff import", () => {
   });
 
   it("links a parent found by email without giving them a role", () => {
-    // Roles come only from the Permissions page (#284).
+    // Roles come only from the Permissions page (issue 284).
     const parent: Person = { ...teacher, id: PersonId.parse("p-p"), roles: ["parent"] };
     const plan = planRecords("staff", file("staff", "T-9,Amira,Saleh,amira@example.org,,"), {
       ...empty,

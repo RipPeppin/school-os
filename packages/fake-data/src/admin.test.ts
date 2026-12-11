@@ -150,7 +150,7 @@ describe("Google Classroom import", () => {
       { kind: "student", userId: `gu-new-${sectionId}`, choice: "create" },
       { kind: "skipCategory", categoryId: "gk-projects" },
     ];
-    // Only the office or a principal creates people (#284): the teacher's run leaves Zayd for the office.
+    // Only the office or a principal creates people (issue 284): the teacher's run leaves Zayd for the office.
     const done = await client.imports.commitClassroom({ ...input, decisions });
     if (done.kind !== "ok") throw new Error(done.kind);
     const after = await client.imports.previewClassroom({ ...input, decisions });

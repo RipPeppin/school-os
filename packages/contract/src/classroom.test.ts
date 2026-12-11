@@ -92,7 +92,7 @@ const cls: ClassroomClass = {
   ],
 };
 
-/** Who runs the import: the office or a principal may create people; a teacher may not (#284). */
+/** Who runs the import: the office or a principal may create people; a teacher may not (issue 284). */
 const office = { createsPeople: true };
 const teacher = { createsPeople: false };
 
@@ -126,7 +126,7 @@ describe("Classroom import plan", () => {
   });
 
   it("lets a teacher enrol only students the school has, and lists the rest for the office", () => {
-    // A forged "create" is ignored too: only the office or a principal creates people (#284).
+    // A forged "create" is ignored too: only the office or a principal creates people (issue 284).
     const plan = planClassroom(
       cls,
       section.id,

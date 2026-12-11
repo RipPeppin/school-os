@@ -94,7 +94,7 @@ export const ClassroomDecisions = z.array(ClassroomDecision).max(2000);
 export type ClassroomDecisions = z.infer<typeof ClassroomDecisions>;
 
 export type ClassroomPlan = RecordsPlan & {
-  /** Only the office or a principal creates people; a teacher's run lists unmatched students for the office (#284). */
+  /** Only the office or a principal creates people; a teacher's run lists unmatched students for the office (issue 284). */
   createsPeople: boolean;
   unmatchedStudents: { userId: string; name: string; email?: string | undefined }[];
   unmatchedCategories: { id: string; name: string }[];

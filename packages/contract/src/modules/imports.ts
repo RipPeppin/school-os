@@ -119,7 +119,7 @@ const ClassroomInput = z.object({
   decisions: ClassroomDecisions.optional(),
 });
 export const ClassroomPreview = RecordsPreview.extend({
-  /** False in a teacher's run: unmatched students are listed for the office, not created (#284). */
+  /** False in a teacher's run: unmatched students are listed for the office, not created (issue 284). */
   createsPeople: z.boolean(),
   unmatchedStudents: z.array(
     z.object({ userId: z.string(), name: z.string(), email: z.string().optional() }),

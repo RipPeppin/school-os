@@ -572,7 +572,7 @@ describePostgres("import on PostgreSQL", () => {
       { kind: "student", userId: `gu-new-${sectionId}`, choice: "create" },
       { kind: "skipCategory", categoryId: "gk-projects" },
     ];
-    // Only the office or a principal creates people (#284): the teacher's "create" adds no one.
+    // Only the office or a principal creates people (issue 284): the teacher's "create" adds no one.
     const done = await teacher.imports.commitClassroom({ ...input, decisions });
     if (done.kind !== "ok") throw new Error(done.kind);
     expect(await schoolDb.select().from(t.person).where(eq(t.person.givenName, "Zayd"))).toEqual(

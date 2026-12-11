@@ -232,7 +232,7 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
   }
 }
 
-/** A teacher's run: students school-os doesn't have yet, for the office to add (#284). */
+/** A teacher's run: students school-os doesn't have yet, for the office to add (issue 284). */
 function AskOffice({ students }: { students: ClassroomPreview["unmatchedStudents"] }) {
   const { t } = useTranslation();
   if (!students.length) return null;
