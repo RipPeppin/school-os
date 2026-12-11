@@ -1,5 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { type ConferenceSlot, errorKind, hasRole, type Person } from "@school-os/contract";
+import {
+  ConferenceClash,
+  type ConferenceSlot,
+  errorKind,
+  hasRole,
+  type Person,
+} from "@school-os/contract";
 import { useEffect, useId, useMemo, useRef } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -91,6 +97,11 @@ function FamilySection({ students, slots }: { students: Person[]; slots: Confere
   const busy = book.isPending || cancel.isPending;
   // Another family may have taken the time a moment ago.
   const taken = ["conflict", "notFound"].includes(errorKind(book.error));
+  // Or the family already has a meeting then; the server names which one.
+  const clashWith = ConferenceClash.safeParse(
+    book.error && "data" in book.error ? book.error.data : undefined,
+  ).data?.clashWith;
+  const clash = slots.find((s) => s.id === clashWith);
 
   const rows = students.flatMap((child) => {
     const mine = slots.filter((s) => s.studentIds.includes(child.id));
@@ -106,7 +117,16 @@ function FamilySection({ students, slots }: { students: Person[]; slots: Confere
   return (
     <PageSection title={t("conferences.family.title")}>
       {(book.isError || cancel.isError) && (
-        <ErrorText>{t(taken ? "conferences.family.taken" : "conferences.failed")}</ErrorText>
+        <ErrorText>
+          {clash?.booking
+            ? t("conferences.family.clash", {
+                child: clash.booking.studentName,
+                teacher: clash.teacherName,
+                day: fmt.day(clash),
+                time: fmt.time(clash),
+              })
+            : t(taken ? "conferences.family.taken" : "conferences.failed")}
+        </ErrorText>
       )}
       {!rows.length ? (
         <Empty>

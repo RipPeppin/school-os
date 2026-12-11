@@ -19,6 +19,10 @@ const data = generateDataset();
 // Another family in the demo maths teacher's class.
 const otherChild = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!.studentIds[0]!;
 const otherParent = data.guardianships.find((g) => g.studentId === otherChild)!.guardianId;
+// A teacher of the demo parent's younger child, who isn't the demo maths teacher.
+const siblingTeacher = data.sections.find(
+  (s) => s.studentIds.includes(DEMO.studentK5) && !s.teacherIds.includes(DEMO.teacher),
+)!.teacherIds[0]!;
 const range = { from: "2026-12-07", to: "2026-12-20" };
 
 describe("conferences", () => {
@@ -87,6 +91,47 @@ describe("conferences", () => {
     expect((await as(otherParent).conferences.list()).map((s) => s.id)).not.toContain(
       "conference-1",
     );
+  });
+
+  it("refuses a booking that overlaps one the same family already has, naming the clash", async () => {
+    const as = await school();
+    await as(DEMO.parent).conferences.book({ slotId: "conference-2", studentId: DEMO.student612 });
+    // The sibling's teacher offers a time that overlaps conference-2 (13:15–13:30).
+    const [clashing] = await as(siblingTeacher).conferences.offer({
+      date: "2026-12-11",
+      time: "13:20",
+      minutes: 15,
+      count: 1,
+    });
+    await expect(
+      as(DEMO.parent).conferences.book({ slotId: clashing!.id, studentId: DEMO.studentK5 }),
+    ).rejects.toMatchObject({ code: "CONFLICT", data: { clashWith: "conference-2" } });
+
+    // Once the first booking is cancelled, the time is free for the family again.
+    await as(DEMO.parent).conferences.cancel({ slotId: "conference-2" });
+    const booked = await as(DEMO.parent).conferences.book({
+      slotId: clashing!.id,
+      studentId: DEMO.studentK5,
+    });
+    expect(booked.booking?.studentId).toBe(DEMO.studentK5);
+  });
+
+  it("tells the family which meeting was cancelled when the teacher removes a booked time", async () => {
+    const as = await school();
+    await as(DEMO.parent).conferences.book({ slotId: "conference-2", studentId: DEMO.student612 });
+    const before = await as(otherParent).messaging.threads();
+    await as(DEMO.teacher).conferences.cancel({ slotId: "conference-2" });
+
+    const [notice] = await as(DEMO.parent).messaging.threads();
+    expect(notice?.unread).toBe(true);
+    expect(notice?.studentId).toBe(DEMO.student612);
+    expect(notice?.participantIds).toContain(DEMO.teacher);
+    expect(notice?.messages.at(-1)?.body).toMatch(/cancelled.*11 December 2026 at 13:15/);
+    // Only that family hears about it, and removing an open time sends nothing.
+    expect(await as(otherParent).messaging.threads()).toEqual(before);
+    const count = (await as(DEMO.parent).messaging.threads()).length;
+    await as(DEMO.teacher).conferences.cancel({ slotId: "conference-3" });
+    expect(await as(DEMO.parent).messaging.threads()).toHaveLength(count);
   });
 
   it("lets a teacher offer back-to-back slots without overlaps or past dates", async () => {

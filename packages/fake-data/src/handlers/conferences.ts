@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { type ConferenceSlot, hasRole, type PersonId } from "@school-os/contract";
+import { type ConferenceSlot, hasRole, type PersonId, type Thread } from "@school-os/contract";
 import { addMinutes, type ConferenceSlotRecord } from "../data/conferences.ts";
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
@@ -51,7 +51,7 @@ export function visibleConferenceSlots(
 }
 
 export function conferencesHandlers(h: Helpers) {
-  const { db, os, viewer, childrenOf } = h;
+  const { db, os, viewer, childrenOf, personById } = h;
   const visible = (context: FakeContext, slotId: string) =>
     visibleConferenceSlots(h, context).find((s) => s.id === slotId);
   return {
@@ -92,6 +92,20 @@ export function conferencesHandlers(h: Helpers) {
           s.startsAt.slice(0, 10) >= db.today,
       );
       if (stored.studentId !== undefined || already) throw new ORPCError("CONFLICT");
+      // One family can't be in two meetings at once: siblings, and a child's other home, count too.
+      const family = new Set(
+        db.families
+          .filter((f) => f.studentIds.includes(input.studentId))
+          .flatMap((f) => f.studentIds),
+      );
+      const clash = db.conferenceSlots.find(
+        (s) =>
+          s.studentId !== undefined &&
+          family.has(s.studentId) &&
+          s.startsAt < stored.endsAt &&
+          stored.startsAt < s.endsAt,
+      );
+      if (clash) throw new ORPCError("CONFLICT", { data: { clashWith: clash.id } });
       stored.studentId = input.studentId;
       return visible(context, slot.id)!;
     }),
@@ -100,12 +114,49 @@ export function conferencesHandlers(h: Helpers) {
       const i = db.conferenceSlots.findIndex((s) => s.id === input.slotId);
       const slot = db.conferenceSlots[i];
       if (!slot) throw new ORPCError("NOT_FOUND");
-      if (slot.teacherId === me.id) db.conferenceSlots.splice(i, 1);
-      else if (childrenOf(me.id).some((k) => k.id === slot.studentId)) delete slot.studentId;
+      if (slot.teacherId === me.id) {
+        db.conferenceSlots.splice(i, 1);
+        if (slot.studentId) tellFamily(slot, slot.studentId);
+      } else if (childrenOf(me.id).some((k) => k.id === slot.studentId)) delete slot.studentId;
       else throw new ORPCError("NOT_FOUND");
       return { ok: true };
     }),
   };
+
+  /** A message from the teacher to each of the child's families, through the inbox they already use. */
+  function tellFamily(slot: ConferenceSlotRecord, studentId: PersonId) {
+    const child = personById(studentId);
+    const teacher = personById(slot.teacherId);
+    const day = new Date(`${slot.startsAt}Z`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    const sentAt = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
+    for (const f of db.families.filter(
+      (x) => x.studentIds.includes(studentId) && x.guardianIds.length,
+    )) {
+      const thread: Thread = {
+        id: `thread-${crypto.randomUUID()}`,
+        schoolId: db.school.id,
+        subject: `Conference cancelled: ${child.givenName} with ${teacher.givenName} ${teacher.familyName}`,
+        participantIds: [teacher.id, ...f.guardianIds],
+        studentId,
+        messages: [],
+        readAt: { [teacher.id]: sentAt },
+        starredBy: [],
+        archivedBy: [],
+      };
+      thread.messages.push({
+        id: `${thread.id}-m0`,
+        authorId: teacher.id,
+        body: `I've cancelled ${child.givenName}'s conference on ${day} at ${slot.startsAt.slice(11, 16)}. Book another time on the Conferences page, or reply here.`,
+        sentAt,
+      });
+      db.threads.push(thread);
+    }
+  }
 }
 
 /** A booked slot as the meeting it is on the teacher's and the family's calendar. */

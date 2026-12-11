@@ -25,6 +25,9 @@ export const NewConferenceSlots = z.object({
   count: z.number().int().min(1).max(20),
 });
 
+/** Why a booking was refused: the family's own booking it overlaps (issue 281). */
+export const ConferenceClash = z.object({ clashWith: Id });
+
 export type ConferenceSlot = z.infer<typeof ConferenceSlot>;
 export type NewConferenceSlots = z.infer<typeof NewConferenceSlots>;
 
@@ -52,9 +55,9 @@ export const conferencesProcedures = {
       method: "POST",
       path: "/me/conferences/book",
       summary:
-        "Book an open slot for one of the parent's children with their teacher; one booking per child and teacher",
+        "Book an open slot for one of the parent's children with their teacher; one booking per child and teacher. CONFLICT names the family's booking it overlaps",
     })
-    .errors({ NOT_FOUND: {}, FORBIDDEN: {}, CONFLICT: {} })
+    .errors({ NOT_FOUND: {}, FORBIDDEN: {}, CONFLICT: { data: ConferenceClash.optional() } })
     .input(z.object({ slotId: Id, studentId: PersonId }))
     .output(ConferenceSlot),
   cancel: api
@@ -62,7 +65,7 @@ export const conferencesProcedures = {
       method: "POST",
       path: "/me/conferences/cancel",
       summary:
-        "The teacher removes their slot (and any booking on it); a parent cancels their child's booking",
+        "The teacher removes their slot (and any booking on it, messaging the family); a parent cancels their child's booking",
     })
     .errors({ NOT_FOUND: {} })
     .input(z.object({ slotId: Id }))
