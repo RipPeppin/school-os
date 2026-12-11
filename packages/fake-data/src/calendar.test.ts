@@ -185,6 +185,11 @@ describe("siblings in one class with their own due dates (issue 309)", () => {
         .map((e) => e.startsAt.slice(0, 10))
         .toSorted();
     expect(await days()).toEqual([classDay, "2027-01-14"].toSorted());
+    // Each copy says which child it is for, so the calendar files it under that child only.
+    const forWhom = (await as(parent).calendar.events(range))
+      .filter((e) => e.id.startsWith(`due-${work.id}`))
+      .map((e) => [e.startsAt.slice(0, 10), e.studentIds]);
+    expect(Object.fromEntries(forWhom)).toEqual({ [classDay]: [b], "2027-01-14": [a] });
     expect(await days(a)).toEqual(["2027-01-14"]);
     expect(await days(b)).toEqual([classDay]);
     const ids = (await as(parent).calendar.events(range)).map((e) => e.id);
@@ -208,5 +213,42 @@ describe("siblings in one class with their own due dates (issue 309)", () => {
     const [bDay, ...bMore] = dayOf(bName);
     expect([aMore, bMore]).toEqual([[], []]);
     expect(aDay! > bDay!).toBe(true);
+  });
+});
+
+describe("a teacher whose child is in their class (issue 309)", () => {
+  const range = { from: "2026-11-10", to: "2027-01-17" };
+
+  it("still sees the class's date when the child has their own", async () => {
+    const data = generateDataset();
+    const kids = data.guardianships
+      .filter((g) => g.guardianId === DEMO.teacherParent)
+      .map((g) => g.studentId);
+    const section = data.sections.find(
+      (s) =>
+        s.teacherIds.includes(DEMO.teacherParent) && s.studentIds.some((id) => kids.includes(id)),
+    )!;
+    const kid = kids.find((id) => section.studentIds.includes(id))!;
+    const work = data.lineItems.find(
+      (li) =>
+        li.sectionId === section.id &&
+        li.assignedAt.slice(0, 10) <= data.today &&
+        li.dueAt.slice(0, 10) >= range.from &&
+        li.dueAt.slice(0, 10) <= "2027-01-10" &&
+        data.events.some((e) => e.id === `due-${li.id}`),
+    )!;
+    let viewerId: string = DEMO.principal;
+    const client = createFakeClient({ getViewerId: () => viewerId });
+    await client.assignments.setDueDate({
+      assignmentId: work.id,
+      studentId: kid,
+      dueAt: "2027-01-14T23:59:00",
+    });
+    viewerId = DEMO.teacherParent;
+    const days = (await client.calendar.events(range))
+      .filter((e) => e.id.startsWith(`due-${work.id}`))
+      .map((e) => e.startsAt.slice(0, 10))
+      .toSorted();
+    expect(days).toEqual([work.dueAt.slice(0, 10), "2027-01-14"].toSorted());
   });
 });

@@ -36,6 +36,15 @@ describe("calendar keys", () => {
     expect(calendarKeys(test, parent)).toEqual(["student:kid-a", "student:kid-b"]);
   });
 
+  it("files work on a child's own due date under that child only (issue 309)", () => {
+    const due = event({
+      audience: { scope: "section", sectionId: "s-math" },
+      kind: "due",
+      studentIds: ["kid-b"],
+    });
+    expect(calendarKeys(due, parent)).toEqual(["student:kid-b"]);
+  });
+
   it("falls back to the school calendar when no child matches", () => {
     const other = event({ audience: { scope: "section", sectionId: "s-art" } });
     expect(calendarKeys(other, parent)).toEqual(["school"]);

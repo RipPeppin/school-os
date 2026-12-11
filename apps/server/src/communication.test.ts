@@ -430,10 +430,43 @@ describePostgres("communication on PostgreSQL", () => {
         .map((e) => e.startsAt.slice(0, 10))
         .toSorted();
     expect(await days()).toEqual([classDay, "2027-01-14"].toSorted());
+    // Each copy says which child it is for, so the calendar files it under that child only.
+    const forWhom = (await as(parent).calendar.events(range))
+      .filter((e) => e.id.startsWith(`due-${work.id}`))
+      .map((e) => [e.startsAt.slice(0, 10), e.studentIds]);
+    expect(Object.fromEntries(forWhom)).toEqual({ [classDay]: [b], "2027-01-14": [a] });
     expect(await days(a)).toEqual(["2027-01-14"]);
     expect(await days(b)).toEqual([classDay]);
     const ids = (await as(parent).calendar.events(range)).map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
+
+    // A teacher whose own child is in their class still sees the class's date.
+    const kids = data.guardianships
+      .filter((g) => g.guardianId === DEMO.teacherParent)
+      .map((g) => g.studentId);
+    const own = data.sections.find(
+      (s) =>
+        s.teacherIds.includes(DEMO.teacherParent) && s.studentIds.some((id) => kids.includes(id)),
+    )!;
+    const kid = kids.find((id) => own.studentIds.includes(id))!;
+    const ownWork = data.lineItems.find(
+      (li) =>
+        li.sectionId === own.id &&
+        li.assignedAt.slice(0, 10) <= data.today &&
+        li.dueAt.slice(0, 10) >= range.from &&
+        li.dueAt.slice(0, 10) <= "2027-01-10" &&
+        data.events.some((e) => e.id === `due-${li.id}`),
+    )!;
+    await as(DEMO.principal).assignments.setDueDate({
+      assignmentId: ownWork.id,
+      studentId: kid,
+      dueAt: "2027-01-14T23:59:00",
+    });
+    const teacherDays = (await as(DEMO.teacherParent).calendar.events(range))
+      .filter((e) => e.id.startsWith(`due-${ownWork.id}`))
+      .map((e) => e.startsAt.slice(0, 10))
+      .toSorted();
+    expect(teacherDays).toEqual([ownWork.dueAt.slice(0, 10), "2027-01-14"].toSorted());
 
     // The parent's feed names each child on their own day; feed times are UTC, so compare days.
     const name = (id: string) => data.people.find((p) => p.id === id)!.givenName;

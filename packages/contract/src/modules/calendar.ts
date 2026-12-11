@@ -15,6 +15,11 @@ export const CalendarEvent = SchoolScoped.extend({
   workKind: WorkKind.optional(),
   /** Personal events only: the one person who sees it. */
   ownerId: PersonId.optional(),
+  /**
+   * Work on some of a parent's children's own due date: only these children (issue 309). Absent,
+   * the event is for everyone it reaches.
+   */
+  studentIds: z.array(PersonId).optional(),
 });
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 

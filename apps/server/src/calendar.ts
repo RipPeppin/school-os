@@ -15,6 +15,7 @@ import {
   type SignedIn,
   type Viewing,
   can,
+  factsOf,
   inForceOn,
   mustExist,
   reachOf,
@@ -47,6 +48,7 @@ const lineItemIdOf = (e: { id: string; kind: string }) =>
 async function datedFor(v: Viewing, from: string, to: string, studentId?: PersonId) {
   const { db, viewer: person } = v;
   const reach = await reachOf(v, studentId);
+  const { teaches } = await factsOf(v);
   const studentIds = reach.students.map((s) => s.id);
   // Each child's work sits on their own due date, siblings in one class too (issues 197, 309).
   const dueDates = studentIds.length
@@ -109,14 +111,18 @@ async function datedFor(v: Viewing, from: string, to: string, studentId?: Person
       const ids = studentIds.filter((id) =>
         members.some((m) => m.personId === id && m.sectionId === li.sectionId),
       );
-      return onOwnDueDates(event, li, ids, dueDates);
+      // A teacher whose own child is in the class still sees the class's date.
+      const classToo = !studentId && teaches.has(SectionId.parse(li.sectionId));
+      return onOwnDueDates(event, li, ids, dueDates, classToo);
     })
     .filter(({ event: e }) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
     .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
 }
 
 const eventsFor = async (v: Viewing, from: string, to: string, studentId?: PersonId) =>
-  (await datedFor(v, from, to, studentId)).map((d) => d.event);
+  (await datedFor(v, from, to, studentId)).map(({ event, studentIds }) =>
+    studentIds.length ? { ...event, studentIds } : event,
+  );
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
 async function feedTokenOf(db: SchoolDb, personId: PersonId, sectionId: string, reset: boolean) {
@@ -190,12 +196,14 @@ async function buildFeed(db: SchoolDb, name: string, filename: string, events: F
 async function personalFeed(v: Viewing) {
   const { db, viewer: person, today } = v;
   const { students, sectionIds, forChildren } = await reachOf(v);
+  const { teaches } = await factsOf(v);
   const sections = await sectionsWhere(db, [...sectionIds]);
   const dated = await datedFor(v, addDays(today, -30), addDays(today, 365));
   const events = dated.flatMap(({ event: e, studentIds: only }) => {
     const a = e.audience;
     const section = a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
-    if (!forChildren || !section) return [toFeed(e)];
+    // A class the parent teaches shows as the teacher sees it, unless the date is their child's own.
+    if (!forChildren || !section || (!only.length && teaches.has(section.id))) return [toFeed(e)];
     return students
       .filter((st) => section.studentIds.includes(st.id))
       .filter((st) => !only.length || only.includes(st.id))
