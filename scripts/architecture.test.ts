@@ -9,7 +9,7 @@ const root = resolve(import.meta.dirname, "..");
 
 /** Every import, re-export and dynamic import in a file's source. */
 const specifiers = (source: string) =>
-  [...source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']/g)].flatMap((m) =>
+  [...source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'`]([^"'`]+)["'`]/g)].flatMap((m) =>
     m[1] ? [m[1]] : [],
   );
 
@@ -83,6 +83,7 @@ describe("architecture seams", () => {
       [page, `import { os } from "@orpc/client";`],
       [page, `import { useQuery } from "@tanstack/react-query";`],
       [page, `const { useApi } = await import("@school-os/contract/react");`],
+      [page, "const { useApi } = await import(`@school-os/contract/react`);"],
       ["modules/gradebook/src/manifest.ts", `export { useApi } from "@school-os/contract/react";`],
       [ui, `import { Grades } from "@school-os/module-gradebook";`],
       [ui, `import { app } from "@school-os/web";`],
