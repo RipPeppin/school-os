@@ -69,6 +69,7 @@ import {
   useCalendarEvents,
   useCalendarFeedLink,
   useCalendarFile,
+  useCalendarOtherGrades,
   useCalendarSections,
   useFeedSettings,
   useMe,
@@ -81,6 +82,7 @@ const TINTS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"]
 const VIEW_KEY = "calendar-view";
 const OTHER_TEACHERS_KEY = "calendar-other-teachers";
 const OTHER_TEACHERS_CAL_KEY = "other-teachers";
+type StoredOtherTeachers = number[] | "all";
 
 /** One checkbox in the sidebar: a class, a child (for parents), school events or personal events. */
 type Cal = { key: string; label: string; bg: string; border: string };
@@ -101,18 +103,30 @@ function storeView(v: View) {
   }
 }
 
-function storedOtherTeachers(personId: string) {
+function storedOtherTeachers(personId: string): StoredOtherTeachers {
   try {
-    return localStorage.getItem(`${OTHER_TEACHERS_KEY}:${personId}`) === "true";
+    const stored = localStorage.getItem(`${OTHER_TEACHERS_KEY}:${personId}`);
+    if (stored === "true") return "all";
+    if (!stored) return [];
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return [];
+    return [
+      ...new Set(
+        parsed.filter(
+          (grade): grade is number =>
+            typeof grade === "number" && Number.isInteger(grade) && grade >= 0 && grade <= 12,
+        ),
+      ),
+    ].toSorted((a, b) => a - b);
   } catch {
-    return false;
+    return [];
   }
 }
 
-function storeOtherTeachers(personId: string, enabled: boolean) {
+function storeOtherTeachers(personId: string, grades: number[]) {
   try {
     const key = `${OTHER_TEACHERS_KEY}:${personId}`;
-    if (enabled) localStorage.setItem(key, "true");
+    if (grades.length) localStorage.setItem(key, JSON.stringify(grades));
     else localStorage.removeItem(key);
   } catch {
     // The setting lasts for this visit if storage is blocked.
@@ -150,15 +164,21 @@ export function CalendarPage({
   const fmt = useFormats();
   const me = useMe();
   const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
+  const isTeacher = hasRole(me.person, "teacher");
+  const otherGrades = useCalendarOtherGrades(isTeacher);
   const [otherTeachersChoice, setOtherTeachersChoice] = useState<{
     personId: string;
-    enabled: boolean;
+    grades: number[];
   } | null>(null);
-  const includeOtherSections =
-    hasRole(me.person, "teacher") &&
-    (otherTeachersChoice?.personId === me.person.id
-      ? otherTeachersChoice.enabled
-      : storedOtherTeachers(me.person.id));
+  const storedGrades =
+    otherTeachersChoice?.personId === me.person.id
+      ? otherTeachersChoice.grades
+      : storedOtherTeachers(me.person.id);
+  const otherSectionGrades = isTeacher
+    ? storedGrades === "all"
+      ? (otherGrades.data ?? [])
+      : storedGrades
+    : [];
   const [view, setView] = useState<View>(() => storedView() ?? (staff ? "month" : "agenda"));
   const today = parseLocal(me.today);
   const [cursor, setCursor] = useState(() => (date ? parseLocal(date) : today));
@@ -169,7 +189,7 @@ export function CalendarPage({
   const [adding, setAdding] = useState(false);
 
   const { start, end } = viewRange(view, cursor);
-  const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)), includeOtherSections);
+  const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)), otherSectionGrades);
   const sections = useCalendarSections();
 
   const given = (p: Person) => (i18n.language === "ar" && p.arabicGivenName) || p.givenName;
@@ -194,7 +214,6 @@ export function CalendarPage({
       : (sections.data ?? []).map((s) => ({ key: `section:${s.id}`, label: s.courseName }))
     ).map((c, i) => ({ ...c, bg: tinted(i).bg, border: tinted(i).border })),
     schoolCal,
-    ...(hasRole(me.person, "teacher") ? [otherTeachersCal] : []),
     {
       key: "personal",
       label: t("calendar.calendars.personal"),
@@ -202,7 +221,7 @@ export function CalendarPage({
       border: "border-foreground",
     },
   ];
-  const calByKey = new Map(cals.map((c) => [c.key, c]));
+  const calByKey = new Map([...cals, otherTeachersCal].map((c) => [c.key, c]));
 
   /** The calendars an event belongs to. A class test for two of a parent's children is on both. */
   const keysOf = (e: CalendarEvent): string[] => {
@@ -211,10 +230,14 @@ export function CalendarPage({
     if (a.scope === "section") {
       if (!byChild) {
         const key = `section:${a.sectionId}`;
-        return calByKey.has(key) ? [key] : includeOtherSections ? [otherTeachersCal.key] : [key];
+        return calByKey.has(key)
+          ? [key]
+          : otherSectionGrades.length > 0
+            ? [otherTeachersCal.key]
+            : [key];
       }
       const kids = sections.data?.find((s) => s.id === a.sectionId)?.studentIds ?? [];
-      if (!kids.length && includeOtherSections) return [otherTeachersCal.key];
+      if (!kids.length && otherSectionGrades.length > 0) return [otherTeachersCal.key];
       return kids.length ? kids.map((id) => `student:${id}`) : ["school"];
     }
     if (a.scope === "grade" && byChild) {
@@ -228,7 +251,8 @@ export function CalendarPage({
     const { audience } = e;
     if (audience.scope !== "section") return true;
     return (
-      includeOtherSections || (sections.data?.some((s) => s.id === audience.sectionId) ?? false)
+      (sections.data?.some((s) => s.id === audience.sectionId) ?? false) ||
+      (otherSectionGrades.length > 0 && !events.isPlaceholderData)
     );
   };
   const visible = (events.data ?? []).filter(
@@ -247,17 +271,20 @@ export function CalendarPage({
     view === "month" ? fmt.month.format(cursor) : fmt.range.formatRange(start, addDays(end, -1));
 
   const toggle = (key: string, on: boolean) => {
-    if (key === otherTeachersCal.key) {
-      storeOtherTeachers(me.person.id, on);
-      setOtherTeachersChoice({ personId: me.person.id, enabled: on });
-      return;
-    }
     setHidden((h) => {
       const next = new Set(h);
       if (on) next.delete(key);
       else next.add(key);
       return next;
     });
+  };
+  const toggleOtherTeacherGrade = (grade: number, on: boolean) => {
+    const next = new Set(otherSectionGrades);
+    if (on) next.add(grade);
+    else next.delete(grade);
+    const grades = [...next].toSorted((a, b) => a - b);
+    storeOtherTeachers(me.person.id, grades);
+    setOtherTeachersChoice({ personId: me.person.id, grades });
   };
 
   const viewProps = { today, start, end, onDay, calOf, fmt, onSelect: setSelected };
@@ -354,23 +381,54 @@ export function CalendarPage({
               {t("calendar.calendars.title")}
             </legend>
             {cals.map(({ key, label, bg }) => (
-              <label key={key} className="flex items-center gap-2 text-sm">
+              <div key={key} className="flex items-center gap-2 text-sm">
                 <Checkbox
-                  checked={key === otherTeachersCal.key ? includeOtherSections : !hidden.has(key)}
+                  aria-label={label}
+                  checked={!hidden.has(key)}
                   onCheckedChange={(on) => toggle(key, on)}
                 />
                 <span aria-hidden="true" className={cn("size-3 shrink-0 rounded-full", bg)} />
-                <span className="flex flex-col">
-                  <bdi>{label}</bdi>
-                  {key === otherTeachersCal.key && (
-                    <span className="text-xs text-muted-foreground">
-                      {t("calendar.calendars.otherTeachersHelp")}
-                    </span>
-                  )}
-                </span>
-              </label>
+                <bdi>{label}</bdi>
+              </div>
             ))}
           </fieldset>
+          {isTeacher && (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="font-heading font-semibold">{otherTeachersCal.label}</legend>
+              <p className="text-sm text-muted-foreground">
+                {t("calendar.calendars.otherTeachersHelp")}
+              </p>
+              {otherGrades.isPending ? (
+                <Skeleton
+                  aria-busy="true"
+                  aria-label={t("calendar.calendars.otherTeachersLoading")}
+                  className="h-6"
+                />
+              ) : otherGrades.isError ? (
+                <p role="alert" className="text-sm">
+                  {t("calendar.calendars.otherTeachersFailed")}
+                </p>
+              ) : otherGrades.data.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {t("calendar.calendars.otherTeachersEmpty")}
+                </p>
+              ) : (
+                otherGrades.data.map((grade) => {
+                  const label = t("calendar.calendars.otherTeachersGrade", { grade });
+                  return (
+                    <div key={grade} className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        aria-label={label}
+                        checked={otherSectionGrades.includes(grade)}
+                        onCheckedChange={(on) => toggleOtherTeacherGrade(grade, on)}
+                      />
+                      <span>{label}</span>
+                    </div>
+                  );
+                })
+              )}
+            </fieldset>
+          )}
           <AddToCalendar />
           {hasRole(me.person, "admin") && me.person.permissions.includes("principal") && (
             <FeedSwitches />

@@ -28,11 +28,17 @@ export function calendarHandlers(h: Helpers) {
     from: string,
     to: string,
     studentId?: PersonId,
-    includeOtherSections = false,
+    otherSectionGrades: readonly number[] = [],
   ) => {
     const person = viewer(context);
-    if (includeOtherSections && !hasRole(person, "teacher")) throw new ORPCError("FORBIDDEN");
+    if (otherSectionGrades.length > 0 && !hasRole(person, "teacher"))
+      throw new ORPCError("FORBIDDEN");
     const { students, sectionIds, everything } = reach(context, studentId);
+    const otherSectionIds = new Set(
+      db.sections
+        .filter((s) => otherSectionGrades.includes(s.gradeLevel) && !sectionIds.has(s.id))
+        .map((s) => s.id),
+    );
     // One student's work moves to their own due dates (issue 197).
     // shortcut: a parent looking at all their children at once sees the class's dates.
     const own = students.length === 1 ? students[0]?.id : undefined;
@@ -61,10 +67,11 @@ export function calendarHandlers(h: Helpers) {
         if (e.ownerId !== undefined) return e.ownerId === person.id && !studentId;
         if (e.kind === "project") return isStaff(person) && !studentId;
         return (
-          (includeOtherSections &&
+          (otherSectionGrades.length > 0 &&
             hasRole(person, "teacher") &&
             !studentId &&
-            e.audience.scope === "section") ||
+            e.audience.scope === "section" &&
+            otherSectionIds.has(e.audience.sectionId)) ||
           // The office sees school and grade events, not every class test.
           (everything && e.audience.scope !== "section") ||
           audienceIncludes(e.audience, { students, sectionIds })
@@ -102,8 +109,16 @@ export function calendarHandlers(h: Helpers) {
   };
   return {
     events: os.calendar.events.handler(({ context, input }) =>
-      eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
+      eventsFor(context, input.from, input.to, input.studentId, input.otherSectionGrades),
     ),
+    otherGrades: os.calendar.otherGrades.handler(({ context }) => {
+      const person = viewer(context);
+      if (!hasRole(person, "teacher")) throw new ORPCError("FORBIDDEN");
+      const { sectionIds } = reach(context);
+      return [
+        ...new Set(db.sections.filter((s) => !sectionIds.has(s.id)).map((s) => s.gradeLevel)),
+      ].toSorted((a, b) => a - b);
+    }),
     sections: os.calendar.sections.handler(({ context }) => {
       const { students, sectionIds } = reach(context);
       const sections = db.sections.filter((s) => sectionIds.has(s.id));

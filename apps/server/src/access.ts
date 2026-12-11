@@ -285,23 +285,24 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
 /**
  * Calendar events a person sees (docs/privacy.md): their own personal events, but not when asking
  * about a child; project due dates, staff only (#31); the office school and grade events, not every
- * class test; teachers may opt into section events across grades.
+ * class test; teachers may opt into selected section grades.
  */
 export function seesEvent(
   person: PersonRow,
   e: { ownerId: PersonId | null; kind: string; audience: Audience },
   reach: Reach,
   studentId?: PersonId,
-  includeOtherSections = false,
+  otherSectionIds: ReadonlySet<SectionId> = new Set(),
 ) {
   if (e.ownerId !== null) return e.ownerId === person.id && !studentId;
   if (e.kind === "project")
     return (hasRole(person, "teacher") || hasRole(person, "admin")) && !studentId;
   return (
-    (includeOtherSections &&
+    (otherSectionIds.size > 0 &&
       hasRole(person, "teacher") &&
       !studentId &&
-      e.audience.scope === "section") ||
+      e.audience.scope === "section" &&
+      otherSectionIds.has(e.audience.sectionId)) ||
     (reach.everything && e.audience.scope !== "section") ||
     audienceIncludes(e.audience, reach)
   );

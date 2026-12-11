@@ -29,7 +29,11 @@ export const calendar = {
     title: "Calendars",
     school: "School events",
     otherTeachers: "Other teachers' events",
-    otherTeachersHelp: "Include class events, work and due dates across grades.",
+    otherTeachersHelp: "Choose grades for other teachers' class events, classwork and due dates.",
+    otherTeachersGrade: "Grade {{grade}}",
+    otherTeachersLoading: "Loading available grades",
+    otherTeachersFailed: "Available grades could not load. Refresh the page to try again.",
+    otherTeachersEmpty: "No other grades are available.",
     personal: "Personal",
   },
   detail: {

@@ -22,13 +22,24 @@ export function useCalendarSections() {
 }
 
 /** Events on school dates from `from` to `to` (YYYY-MM-DD, inclusive). Keeps the last range on screen while the next loads. */
-export function useCalendarEvents(from: string, to: string, includeOtherSections = false) {
+export function useCalendarEvents(
+  from: string,
+  to: string,
+  otherSectionGrades: readonly number[] = [],
+) {
   const api = useApi();
-  const input = includeOtherSections ? { from, to, includeOtherSections: true } : { from, to };
+  const input = otherSectionGrades.length
+    ? { from, to, otherSectionGrades: [...otherSectionGrades] }
+    : { from, to };
   return useQuery({
     ...api.calendar.events.queryOptions({ input }),
     placeholderData: keepPreviousData,
   });
+}
+
+export function useCalendarOtherGrades(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.calendar.otherGrades.queryOptions(), enabled });
 }
 
 export function useAddPersonalEvent() {

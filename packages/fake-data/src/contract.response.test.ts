@@ -305,6 +305,7 @@ const cases: Cases = {
   },
   calendar: {
     events: (as) => as(DEMO.teacher).calendar.events({ from: "2026-12-07", to: "2027-01-17" }),
+    otherGrades: (as) => as(DEMO.teacher).calendar.otherGrades(),
     sections: (as) => as(DEMO.parent).calendar.sections(),
     createPersonal: (as) =>
       as(DEMO.teacher).calendar.createPersonal({ title: "Dentist", date: "2026-12-11" }),

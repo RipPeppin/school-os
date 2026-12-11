@@ -57,6 +57,7 @@ export const served = [
   "announcements.update",
   "announcements.delete",
   "calendar.events",
+  "calendar.otherGrades",
   "calendar.sections",
   "calendar.createPersonal",
   "calendar.feed",

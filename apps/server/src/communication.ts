@@ -204,11 +204,19 @@ async function eventsFor(
   from: string,
   to: string,
   studentId?: PersonId,
-  includeOtherSections = false,
+  otherSectionGrades: readonly number[] = [],
 ) {
   const { db, viewer: person } = v;
-  if (includeOtherSections) can.seeOtherCalendarSections(person);
+  if (otherSectionGrades.length > 0) can.seeOtherCalendarSections(person);
   const reach = await reachOf(v, studentId);
+  const otherSectionIds = new Set<SectionId>();
+  if (otherSectionGrades.length > 0 && !studentId) {
+    const sections = await db
+      .select({ id: t.section.id })
+      .from(t.section)
+      .where(inArray(t.section.gradeLevel, [...otherSectionGrades]));
+    for (const section of sections) otherSectionIds.add(section.id);
+  }
   const rows = await db
     .select()
     .from(t.calendarEvent)
@@ -217,9 +225,7 @@ async function eventsFor(
       and(gte(t.calendarEvent.endsAt, from), lt(t.calendarEvent.startsAt, addDays(to, 1))),
     )
     .orderBy(asc(t.calendarEvent.startsAt));
-  return rows
-    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections))
-    .map(toEvent);
+  return rows.filter((e) => seesEvent(person, e, reach, studentId, otherSectionIds)).map(toEvent);
 }
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
@@ -376,8 +382,18 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
 
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
-    eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
+    eventsFor(context, input.from, input.to, input.studentId, input.otherSectionGrades),
   ),
+  otherGrades: os.calendar.otherGrades.handler(async ({ context }) => {
+    can.seeOtherCalendarSections(context.viewer);
+    const { sectionIds } = await reachOf(context);
+    const sections = await context.db
+      .select({ id: t.section.id, gradeLevel: t.section.gradeLevel })
+      .from(t.section);
+    return [
+      ...new Set(sections.filter((s) => !sectionIds.has(s.id)).map((s) => s.gradeLevel)),
+    ].toSorted((a, b) => a - b);
+  }),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
     const sections = await sectionsWhere(context.db, [...sectionIds]);

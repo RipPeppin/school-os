@@ -37,7 +37,12 @@ export const calendar = {
     title: "التقويمات",
     school: "مناسبات المدرسة",
     otherTeachers: "فعاليات المعلمين الآخرين",
-    otherTeachersHelp: "اعرض فعاليات الصفوف والواجبات ومواعيد تسليمها في جميع المراحل.",
+    otherTeachersHelp:
+      "اختر المراحل لعرض فعاليات الصفوف والأعمال الصفية ومواعيد تسليمها من المعلمين الآخرين.",
+    otherTeachersGrade: "الصف {{grade}}",
+    otherTeachersLoading: "جارٍ تحميل المراحل المتاحة",
+    otherTeachersFailed: "تعذّر تحميل المراحل المتاحة. حدّث الصفحة وحاول مرة أخرى.",
+    otherTeachersEmpty: "لا توجد مراحل أخرى متاحة.",
     personal: "شخصي",
   },
   detail: {

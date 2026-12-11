@@ -100,7 +100,7 @@ describePostgres("communication on PostgreSQL", () => {
     }
   });
 
-  it("lets only teachers opt into other section events in the in-app calendar", async () => {
+  it("lets teachers select grades for other section events in the in-app calendar", async () => {
     const teacher = as(DEMO.teacher);
     const taught = new Set(
       data.sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).map((s) => s.id),
@@ -122,14 +122,74 @@ describePostgres("communication on PostgreSQL", () => {
       );
     });
     if (!otherEvent) throw new Error("Expected an event in another teacher's section");
+    const audience = otherEvent.audience;
+    if (audience.scope !== "section") throw new Error("Expected a section event");
+    const otherSection = data.sections.find((s) => s.id === audience.sectionId);
+    if (!otherSection) throw new Error("Expected the event's section");
+    const anotherOtherEvent = data.events.find((event) => {
+      const eventAudience = event.audience;
+      if (eventAudience.scope !== "section" || event.startsAt.slice(0, 10) < range.from)
+        return false;
+      const section = data.sections.find((s) => s.id === eventAudience.sectionId);
+      return (
+        section !== undefined &&
+        !taught.has(section.id) &&
+        section.gradeLevel !== otherSection.gradeLevel &&
+        event.startsAt.slice(0, 10) <= range.to
+      );
+    });
+    if (!anotherOtherEvent) throw new Error("Expected an event in a second other grade");
+    const anotherAudience = anotherOtherEvent.audience;
+    if (anotherAudience.scope !== "section")
+      throw new Error("Expected an event in a second other grade");
+    const anotherOtherSection = data.sections.find((s) => s.id === anotherAudience.sectionId);
+    if (!anotherOtherSection) throw new Error("Expected the second event's section");
 
     expect((await teacher.calendar.events(range)).map((e) => e.id)).not.toContain(otherEvent.id);
+    const availableGrades = await teacher.calendar.otherGrades();
+    expect(availableGrades).toContain(otherSection.gradeLevel);
+    expect(availableGrades).toContain(anotherOtherSection.gradeLevel);
+    expect(availableGrades).toEqual([...availableGrades].toSorted((a, b) => a - b));
+    const selected = await teacher.calendar.events({
+      ...range,
+      otherSectionGrades: [otherSection.gradeLevel],
+    });
+    expect(selected.map((e) => e.id)).toContain(otherEvent.id);
+    const otherSectionEvents = selected.flatMap((event) => {
+      const eventAudience = event.audience;
+      if (eventAudience.scope !== "section" || taught.has(eventAudience.sectionId)) return [];
+      return [data.sections.find((s) => s.id === eventAudience.sectionId)];
+    });
     expect(
-      (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
-    ).toContain(otherEvent.id);
+      otherSectionEvents.every((section) => section?.gradeLevel === otherSection.gradeLevel),
+    ).toBe(true);
+    const selectedTwoGrades = await teacher.calendar.events({
+      ...range,
+      otherSectionGrades: [otherSection.gradeLevel, anotherOtherSection.gradeLevel],
+    });
+    expect(selectedTwoGrades.map((e) => e.id)).toContain(otherEvent.id);
+    expect(selectedTwoGrades.map((e) => e.id)).toContain(anotherOtherEvent.id);
+    const twoGradeSections = selectedTwoGrades.flatMap((event) => {
+      const eventAudience = event.audience;
+      if (eventAudience.scope !== "section" || taught.has(eventAudience.sectionId)) return [];
+      return [data.sections.find((s) => s.id === eventAudience.sectionId)];
+    });
     expect(
-      await code(as(DEMO.parent).calendar.events({ ...range, includeOtherSections: true })),
+      twoGradeSections.every(
+        (section) =>
+          section?.gradeLevel === otherSection.gradeLevel ||
+          section?.gradeLevel === anotherOtherSection.gradeLevel,
+      ),
+    ).toBe(true);
+    expect(
+      await code(
+        as(DEMO.parent).calendar.events({
+          ...range,
+          otherSectionGrades: [otherSection.gradeLevel],
+        }),
+      ),
     ).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.parent).calendar.otherGrades())).toBe("FORBIDDEN");
 
     const feed = await teacher.calendar.feed({ scope: "me" });
     expect(feed.ics).not.toContain(`UID:${otherEvent.id}@`);
