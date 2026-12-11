@@ -66,10 +66,27 @@ export const coreProcedures = {
       method: "GET",
       path: "/admin/permissions",
       summary:
-        "Admin staff with their permission sets, and the log of permission changes and cover grants newest first. Principal only",
+        "Admin staff with their permission sets, teachers and staff with no role yet, and the log of permission changes and cover grants newest first. Principal only",
     })
     .errors({ FORBIDDEN: {} })
-    .output(z.object({ admins: z.array(Person), log: z.array(AuditEntry) })),
+    .output(
+      z.object({
+        admins: z.array(Person),
+        /** Teachers, and staff an import added with no role yet: who can be given or lose the teacher role (issue 284). */
+        staff: z.array(Person),
+        log: z.array(AuditEntry),
+      }),
+    ),
+  setTeacher: api
+    .route({
+      method: "PUT",
+      path: "/admin/permissions/{personId}/teacher",
+      summary:
+        "Give or take the teacher role from a teacher or staff with no role yet. Principal only; logged (issue 284)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ personId: PersonId, teacher: z.boolean() }))
+    .output(Person),
   setPermissions: api
     .route({
       method: "PUT",

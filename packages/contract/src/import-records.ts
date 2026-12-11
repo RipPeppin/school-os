@@ -355,8 +355,13 @@ export function planRecords(
           const teacher = state.people.find(
             (p) => normalizeEmail(p.email) === normalizeEmail(get("teacher_email")),
           );
-          if (!teacher || !hasRole(teacher, "teacher")) {
+          if (!teacher) {
             skip(line, "unknownTeacher", get("teacher_email"));
+            continue;
+          }
+          // Staff an import added have no role until the principal gives them the teacher role (issue 284).
+          if (!hasRole(teacher, "teacher")) {
+            skip(line, "noTeacherRole", get("teacher_email"));
             continue;
           }
           teacherId = teacher.id;

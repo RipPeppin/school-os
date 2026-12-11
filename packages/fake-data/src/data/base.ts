@@ -18,6 +18,8 @@ export const DEMO = {
   principal: PersonId.parse("staff-principal"),
   office: PersonId.parse("staff-office"),
   billing: PersonId.parse("staff-billing"),
+  // Added by a staff import; the principal hasn't given them a role yet (issue 284).
+  newStaff: PersonId.parse("staff-new"),
 };
 
 export const Q2 = {

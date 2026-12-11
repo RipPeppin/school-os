@@ -31,6 +31,12 @@ export const shell = {
     principal: "Principal",
     office: "Office",
     billing: "Billing",
+    none: "No role yet",
+  },
+  noAccess: {
+    title: "No access yet",
+    description:
+      "You're signed in, but you don't have access to anything in school-os yet. Ask your principal to give you access.",
   },
   theme: {
     group: "Colour theme",

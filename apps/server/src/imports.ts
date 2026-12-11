@@ -117,7 +117,8 @@ async function runOps(
           ...person,
           phone: phone ?? null,
           title: title ?? null,
-          roles: ["teacher"],
+          // No role until the principal gives one on the Permissions page (issue 284).
+          roles: [],
           importedAt: imported,
         });
         await ref("person", o.sourceId, id);

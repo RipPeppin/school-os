@@ -27,6 +27,17 @@ export function useSetPermissions() {
   );
 }
 
+/** Gives or takes the teacher role (issue 284). */
+export function useSetTeacher() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setTeacher.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
 /** Every class, for choosing which one needs cover. */
 export function useAllSections(enabled: boolean) {
   const api = useApi();

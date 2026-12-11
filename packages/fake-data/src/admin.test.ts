@@ -99,6 +99,17 @@ describe("staff, classes, enrolment and grades import", () => {
     expect(await office.imports.commitRecords({ kind: "staff", csv: staff })).toMatchObject({
       created: 1,
     });
+    // New staff come with no role, so they can't teach a class until the principal says so (issue 284).
+    expect(
+      (await office.imports.previewRecords({ kind: "sections", csv: sections })).rowsSkipped,
+    ).toEqual([{ line: 2, code: "noTeacherRole", detail: "layla.m@example.org" }]);
+    viewer.id = DEMO.principal;
+    const layla = (await office.core.permissions()).staff.find(
+      (p) => p.email === "layla.m@example.org",
+    );
+    expect(layla?.roles).toEqual([]);
+    await office.core.setTeacher({ personId: layla!.id, teacher: true });
+    viewer.id = DEMO.office;
     expect(await office.imports.commitRecords({ kind: "sections", csv: sections })).toMatchObject({
       created: 1,
     });
@@ -418,6 +429,50 @@ describe("granting permissions (#26)", () => {
     // Takes effect on the next request: the office person now has billing too.
     viewer.id = DEMO.office;
     expect((await client.core.me()).person.permissions).toEqual(["billing", "office"]);
+  });
+});
+
+describe("staff with no role yet (issue 284)", () => {
+  it("see who they are and nothing else", async () => {
+    const client = as(DEMO.newStaff);
+    expect((await client.core.me()).person.roles).toEqual([]);
+    expect(await client.core.setLanguage({ language: "ar" })).toEqual({ ok: true });
+    await expect(client.core.sections({})).rejects.toThrow("Forbidden");
+    await expect(client.core.inbox()).rejects.toThrow("Forbidden");
+    await expect(client.core.teachers()).rejects.toThrow("Forbidden");
+    await expect(client.feedback.send({ page: "/", note: "x" })).rejects.toThrow("Forbidden");
+  });
+
+  it("get the teacher role from the principal only, and each change is logged", async () => {
+    const { viewer, client } = school(DEMO.office);
+    const give = (teacher: boolean) => client.core.setTeacher({ personId: DEMO.newStaff, teacher });
+    await expect(give(true)).rejects.toThrow("Forbidden");
+
+    viewer.id = DEMO.principal;
+    const { staff } = await client.core.permissions();
+    expect(staff.map((p) => p.id)).toContain(DEMO.newStaff);
+    expect(staff.map((p) => p.id)).not.toContain(DEMO.principal);
+    expect((await give(true)).roles).toEqual(["teacher"]);
+    expect((await give(false)).roles).toEqual([]);
+    const log = (await client.core.permissions()).log.slice(0, 2);
+    expect(log).toMatchObject([
+      {
+        action: "permissions.changed",
+        subjectId: DEMO.newStaff,
+        rolesBefore: ["teacher"],
+        rolesAfter: [],
+      },
+      {
+        action: "permissions.changed",
+        subjectId: DEMO.newStaff,
+        rolesBefore: [],
+        rolesAfter: ["teacher"],
+      },
+    ]);
+    // Not for students, parents or office staff.
+    await expect(client.core.setTeacher({ personId: DEMO.parent, teacher: true })).rejects.toThrow(
+      "Not Found",
+    );
   });
 });
 

@@ -14,7 +14,7 @@ describe("messaging shows each person only the threads they are in", () => {
   };
 
   it("lists a person's threads newest first, with everyone in them resolved", async () => {
-    for (const id of Object.values(DEMO)) {
+    for (const id of Object.values(DEMO).filter((p) => p !== DEMO.newStaff)) {
       const threads = (await as(id).messaging.threads()).map((t) => ThreadWithPeople.parse(t));
       for (const t of threads) {
         expect(t.participantIds).toContain(id);

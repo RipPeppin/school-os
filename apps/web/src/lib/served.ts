@@ -16,6 +16,7 @@ export const served = [
   "feedback.list",
   "core.permissions",
   "core.setPermissions",
+  "core.setTeacher",
   "assignments.todo",
   "assignments.toGrade",
   "assignments.list",

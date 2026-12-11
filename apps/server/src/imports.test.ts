@@ -295,6 +295,13 @@ describePostgres("import on PostgreSQL", () => {
     expect(
       await office.imports.commitRecords({ kind: "staff", csv: staff, fileName: "staff.csv" }),
     ).toMatchObject({ created: 1 });
+    // New staff come with no role (issue 284): the principal gives the teacher role before they teach.
+    const head = await as(DEMO.principal);
+    const newcomer = (await head.core.permissions()).staff.find(
+      (p) => p.email === "hiba.k@example.org",
+    );
+    expect(newcomer?.roles).toEqual([]);
+    await head.core.setTeacher({ personId: newcomer!.id, teacher: true });
     const sections = csv2(
       "section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email",
       "ART7,Art 7,Art,7,3,Tue Thu,13:00,13:50,hiba.k@example.org",

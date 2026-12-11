@@ -107,10 +107,7 @@ export const person = pgTable(
   },
   // One person per email address: sign-in finds a person by email, so two rows would make it pick
   // one at random (an imported parent who is also staff, say).
-  (t) => [
-    uniqueIndex("person_email_unique").on(sql`lower(${t.email})`),
-    check("person_has_role", sql`cardinality(${t.roles}) > 0`),
-  ],
+  (t) => [uniqueIndex("person_email_unique").on(sql`lower(${t.email})`)],
 );
 
 export const family = pgTable("family", {

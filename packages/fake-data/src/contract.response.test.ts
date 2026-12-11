@@ -78,6 +78,8 @@ const cases: Cases = {
     permissions: (as) => as(DEMO.principal).core.permissions(),
     setPermissions: (as) =>
       as(DEMO.principal).core.setPermissions({ personId: DEMO.office, permissions: ["office"] }),
+    setTeacher: (as) =>
+      as(DEMO.principal).core.setTeacher({ personId: DEMO.teacher, teacher: true }),
     sections: (as) => as(DEMO.teacher).core.sections({}),
     roster: (as) => as(DEMO.teacher).core.roster({ sectionId: mine.id }),
     grantCover: (as) =>

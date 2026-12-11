@@ -49,8 +49,11 @@ export const Person = SchoolScoped.extend({
   arabicGivenName: z.string().optional(),
   email: z.string().optional(),
   phone: z.string().optional(),
-  /** One account per person: a teacher whose children study here is ["teacher", "parent"] (issue 119). */
-  roles: z.array(Role).min(1),
+  /**
+   * One account per person: a teacher whose children study here is ["teacher", "parent"] (issue 119).
+   * Empty for staff an import added whom the principal hasn't given a role yet: they see no data (issue 284).
+   */
+  roles: z.array(Role),
   /** Students only. 0 is kindergarten. */
   gradeLevel: z.number().int().min(0).max(12).optional(),
   permissions: z.array(AdminPermission).default([]),

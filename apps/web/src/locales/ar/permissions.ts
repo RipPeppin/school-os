@@ -18,4 +18,12 @@ export const permissions = {
   logEmpty: "لا تغييرات بعد.",
   logEntry: "غيّر {{actor}} صلاحيات {{subject}}: {{before}} ← {{after}}",
   noSets: "لا شيء",
+  teachers: "المعلمون",
+  teachersHelp:
+    "الموظفون الذين أضافهم استيراد الموظفين بلا دور ولا يرون شيئًا حتى تجعلهم معلمين. يُسجَّل كل تغيير أدناه.",
+  noRole: "بلا دور بعد: لا يرى شيئًا",
+  giveTeacher: "اجعل {{name}} معلمًا",
+  removeTeacher: "أزل دور المعلم عن {{name}}",
+  logGaveTeacher: "جعل {{actor}} {{subject}} معلمًا",
+  logTookTeacher: "أزال {{actor}} دور المعلم عن {{subject}}",
 };

@@ -68,7 +68,8 @@ export function importsHandlers(h: Helpers) {
             id,
             schoolId: db.school.id,
             ...o.person,
-            roles: ["teacher"],
+            // No role until the principal gives one on the Permissions page (issue 284).
+            roles: [],
             permissions: [],
           });
           imported(id);

@@ -7,14 +7,14 @@ import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useFormat } from "../format.ts";
-import { useMe, usePermissions, useSetPermissions } from "../hooks.ts";
+import { useMe, usePermissions, useSetPermissions, useSetTeacher } from "../hooks.ts";
 
 const SETS: AdminPermission[] = ["principal", "office", "billing"];
 type PermissionEntry = Extract<AuditEntry, { action: "permissions.changed" }>;
 const isPermissionEntry = (e: AuditEntry): e is PermissionEntry =>
   e.action === "permissions.changed";
 
-/** The principal grants or removes Principal, Office and Billing (#26). */
+/** The principal grants or removes Principal, Office and Billing (#26), and the teacher role (issue 284). */
 export function PermissionsPage() {
   const { t } = useTranslation();
   const { personName } = useFormat();
@@ -31,8 +31,10 @@ export function PermissionsPage() {
     );
 
   const admins = data.data?.admins ?? [];
+  // Staff waiting for a role first: they are why the principal opens this section.
+  const staff = (data.data?.staff ?? []).toSorted((a, b) => a.roles.length - b.roles.length);
   const principals = admins.filter((p) => p.permissions.includes("principal"));
-  const names = new Map(admins.map((p) => [p.id, personName(p)]));
+  const names = new Map([...admins, ...staff].map((p) => [p.id, personName(p)]));
 
   return (
     <Page width="narrow">
@@ -51,6 +53,17 @@ export function PermissionsPage() {
           ))}
         </ul>
       </PageSection>
+      {staff.length > 0 && (
+        <PageSection title={t("permissions.teachers")} description={t("permissions.teachersHelp")}>
+          <ul className="flex flex-col divide-y rounded-xl border bg-card">
+            {staff.map((person) => (
+              <li key={person.id}>
+                <TeacherRow person={person} />
+              </li>
+            ))}
+          </ul>
+        </PageSection>
+      )}
       {data.data && (
         <PageSection title={t("permissions.log")}>
           {data.data.log.length === 0 ? (
@@ -151,20 +164,68 @@ function StaffRow({ person, onlyPrincipal }: { person: Person; onlyPrincipal: bo
   );
 }
 
+/** A teacher, or staff with no role yet: the principal gives or takes the teacher role. */
+function TeacherRow({ person }: { person: Person }) {
+  const { t } = useTranslation();
+  const { personName } = useFormat();
+  const save = useSetTeacher();
+  const [saved, setSaved] = useState(false);
+  const name = personName(person);
+  const teacher = hasRole(person, "teacher");
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 p-3">
+      <div>
+        <p className="font-medium">
+          <bdi>{name}</bdi>
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {teacher ? (person.title ?? t("roles.teacher")) : t("permissions.noRole")}
+        </p>
+        <div aria-live="polite" className="text-sm empty:hidden">
+          {saved && <p>{t("permissions.saved", { name })}</p>}
+          {save.isError && <p className="text-destructive">{t("permissions.saveFailed")}</p>}
+        </div>
+      </div>
+      <Button
+        variant="outline"
+        disabled={save.isPending}
+        onClick={() => {
+          setSaved(false);
+          save.mutate(
+            { personId: person.id, teacher: !teacher },
+            { onSuccess: () => setSaved(true) },
+          );
+        }}
+      >
+        {t(teacher ? "permissions.removeTeacher" : "permissions.giveTeacher", { name })}
+      </Button>
+    </div>
+  );
+}
+
 function LogRow({ entry, names }: { entry: PermissionEntry; names: Map<string, string> }) {
   const { t } = useTranslation();
   const { shortDate, time } = useFormat();
   const list = (sets: AdminPermission[]) =>
     sets.length ? sets.map((s) => t(`roles.${s}`)).join(", ") : t("permissions.noSets");
+  const actor = names.get(entry.actorId) ?? entry.actorId;
+  const subject = names.get(entry.subjectId) ?? entry.subjectId;
+  const wasTeacher = entry.rolesBefore?.includes("teacher");
+  const isTeacher = entry.rolesAfter?.includes("teacher");
   return (
     <li className="flex flex-col gap-1 p-3 sm:flex-row sm:justify-between sm:gap-3">
       <span>
-        {t("permissions.logEntry", {
-          actor: names.get(entry.actorId) ?? entry.actorId,
-          subject: names.get(entry.subjectId) ?? entry.subjectId,
-          before: list(entry.before),
-          after: list(entry.after),
-        })}
+        {entry.rolesAfter && wasTeacher !== isTeacher
+          ? t(isTeacher ? "permissions.logGaveTeacher" : "permissions.logTookTeacher", {
+              actor,
+              subject,
+            })
+          : t("permissions.logEntry", {
+              actor,
+              subject,
+              before: list(entry.before),
+              after: list(entry.after),
+            })}
       </span>
       <span className="shrink-0 text-muted-foreground tabular-nums">
         {shortDate(entry.at)} {time(entry.at)}

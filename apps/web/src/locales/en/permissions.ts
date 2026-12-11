@@ -18,4 +18,12 @@ export const permissions = {
   logEmpty: "No changes yet.",
   logEntry: "{{actor}} changed {{subject}}: {{before}} → {{after}}",
   noSets: "nothing",
+  teachers: "Teachers",
+  teachersHelp:
+    "Staff a staff import added have no role and see nothing until you make them a teacher. Each change is recorded below.",
+  noRole: "No role yet: sees nothing",
+  giveTeacher: "Make {{name}} a teacher",
+  removeTeacher: "Remove the teacher role from {{name}}",
+  logGaveTeacher: "{{actor}} made {{subject}} a teacher",
+  logTookTeacher: "{{actor}} removed the teacher role from {{subject}}",
 };

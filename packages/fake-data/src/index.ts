@@ -1,6 +1,6 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
-import { createRouterClient } from "@orpc/server";
-import type { ApiClient } from "@school-os/contract";
+import { createRouterClient, ORPCError } from "@orpc/server";
+import { refusedWithoutRole, type ApiClient } from "@school-os/contract";
 import { DEMO, generateDataset, type Dataset } from "./generate.ts";
 import { createHelpers } from "./handlers/helpers.ts";
 import { coreHandlers } from "./handlers/core.ts";
@@ -33,7 +33,13 @@ export { isUnread } from "./handlers/messaging.ts";
 export function createFakeRouter(db: Dataset = generateDataset()) {
   const h = createHelpers(db);
   // One handler file per module in handlers/<name>.ts. Add a module with one import and one line here (ADR 0009).
-  return h.os.router({
+  // A person with no role yet gets no school data (issue 284), the same gate as the server's.
+  const gate = h.os.middleware(({ context, path, next }) => {
+    const person = db.people.find((p) => p.id === context.viewerId);
+    if (person && refusedWithoutRole(person, path)) throw new ORPCError("FORBIDDEN");
+    return next();
+  });
+  return h.os.use(gate).router({
     core: coreHandlers(h),
     gradebook: gradebookHandlers(h),
     assignments: assignmentsHandlers(h),
