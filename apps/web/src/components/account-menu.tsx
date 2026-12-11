@@ -1,4 +1,5 @@
 import type { Person } from "@school-os/contract";
+import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronsUpDownIcon, LogOutIcon } from "lucide-react";
@@ -29,8 +30,22 @@ export function AccountMenu({ person }: { person: Person }) {
   const viewers = useViewers().data ?? [];
   const setViewerId = useSetViewer();
   const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  // Switching suspends the whole shell, so switch only once the menu has closed: unmounting it
+  // while open left its outside-press guard behind, which swallowed the next click (issue 321).
+  const switchTo = useRef<string | undefined>(undefined);
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(isOpen) => {
+        const id = switchTo.current;
+        if (isOpen || !id) return;
+        switchTo.current = undefined;
+        setViewerId(id);
+        void navigate({ to: "/" });
+      }}
+    >
       <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-lg p-2 text-start text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring">
         <Avatar className="size-8">
           <AvatarFallback>{initials(person)}</AvatarFallback>
@@ -49,8 +64,8 @@ export function AccountMenu({ person }: { person: Person }) {
               <DropdownMenuRadioGroup
                 value={person.id}
                 onValueChange={(id) => {
-                  setViewerId(id);
-                  void navigate({ to: "/" });
+                  switchTo.current = id;
+                  setOpen(false);
                 }}
               >
                 {viewers.map((v) => (

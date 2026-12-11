@@ -171,6 +171,43 @@ describe("classes and grades content", () => {
     ).toEqual({ saved: entries.length });
   });
 
+  it("keeps the daily register in step with a class until the office gives its word (issue 321)", async () => {
+    let viewer: string = DEMO.teacher;
+    const client = createFakeClient({ getViewerId: () => viewer });
+    const today = async () =>
+      (await client.attendance.forStudent({ studentId: DEMO.student612 })).records.filter(
+        (r) => r.date === "2026-12-09",
+      );
+    const section = (await client.core.sections({})).find((s) =>
+      s.studentIds.includes(DEMO.student612),
+    )!;
+    const mark = (status: "absent" | "present") =>
+      client.attendance.take({
+        sectionId: section.id,
+        entries: [{ studentId: DEMO.student612, status }],
+        date: "2026-12-09",
+      });
+    await mark("absent");
+    viewer = DEMO.office;
+    expect(await today()).toMatchObject([{ status: "absent" }]);
+    expect((await client.attendance.absencesToday()).map((a) => a.record.studentId)).toContain(
+      DEMO.student612,
+    );
+    // The office's correction replaces the day's record, and a later class mark leaves it alone.
+    await client.attendance.correct({
+      studentId: DEMO.student612,
+      date: "2026-12-09",
+      sectionId: null,
+      status: "absent",
+      reason: "Dentist",
+    });
+    expect(await today()).toMatchObject([{ status: "absent", reason: "Dentist" }]);
+    viewer = DEMO.teacher;
+    await mark("present");
+    viewer = DEMO.office;
+    expect(await today()).toMatchObject([{ status: "absent", reason: "Dentist" }]);
+  });
+
   it("gives a class's announcements to its teacher", async () => {
     const list = await as(DEMO.teacher).announcements.list({});
     for (const a of list) Announcement.parse(a);
