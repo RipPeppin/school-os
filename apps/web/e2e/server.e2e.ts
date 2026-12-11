@@ -102,13 +102,14 @@ test("a grade is saved and comes back after a reload", async ({ page }) => {
 test("a message is sent and comes back after a reload", async ({ page }) => {
   await signIn(page, TEACHER);
   await page.goto("/inbox?compose=true");
-  await page.getByRole("combobox", { name: "Class" }).click();
+  const compose = page.getByRole("form", { name: "New message" });
+  await compose.getByRole("combobox", { name: "Class" }).click();
   await page.getByRole("option", { name: "Math 7" }).click();
-  await page.getByRole("checkbox", { name: /Abdur-Rahman/ }).check();
+  await compose.getByRole("checkbox", { name: /Abdur-Rahman/ }).check();
   const body = `Real-server check ${Date.now()}: please bring the signed form.`;
-  await page.getByLabel("Subject").fill("Signed form");
-  await page.getByLabel("Message").fill(body);
-  await page.getByRole("button", { name: "Send" }).click();
+  await compose.getByLabel("Subject").fill("Signed form");
+  await compose.getByLabel("Message").fill(body);
+  await compose.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("Sent to 1 family")).toBeVisible();
   await expect(page).toHaveURL(/[?&]c=/);
 
@@ -153,9 +154,7 @@ test("an uploaded attachment downloads back only for people allowed to see it", 
   const other = await personPage(browser, OTHER_STUDENT);
   expect((await other.page.request.get(href ?? "")).status()).toBe(404);
   await other.page.close();
-  const anonymous = await playwright.request.newContext({
-    baseURL: test.info().project.use.baseURL,
-  });
+  const anonymous = await playwright.request.newContext({ baseURL: origin() });
   expect((await anonymous.get(href ?? "")).status()).toBe(401);
   await anonymous.dispose();
 });
