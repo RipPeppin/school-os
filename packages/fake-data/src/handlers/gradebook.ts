@@ -5,6 +5,7 @@ import {
   noRules,
   periodOn,
   type Person as NewPerson,
+  trendWithFinal,
   weightedPercent,
   dueAtFor,
   isScheduled,
@@ -24,6 +25,7 @@ export function gradebookHandlers(h: Helpers) {
     lineItemFor,
     viewer,
     admin,
+    wasStudentOf,
   } = h;
   const byName = (a: NewPerson, b: NewPerson) =>
     a.familyName.localeCompare(b.familyName) ||
@@ -148,7 +150,7 @@ export function gradebookHandlers(h: Helpers) {
     }),
     setFinalGrade: os.gradebook.setFinalGrade.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId, "grade");
-      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      if (!wasStudentOf(section, input.studentId)) throw new ORPCError("NOT_FOUND");
       assertNotOwnChild(context, input.studentId);
       const gradingPeriodId = periodIdOf(input.gradingPeriodId);
       if (!gradingPeriodId) throw new ORPCError("NOT_FOUND");
@@ -181,7 +183,7 @@ export function gradebookHandlers(h: Helpers) {
       const item = db.lineItems.find((li) => li.id === input.lineItemId);
       if (!item) throw new ORPCError("NOT_FOUND");
       const section = sectionFor(context, item.sectionId, "grade");
-      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      if (!wasStudentOf(section, input.studentId)) throw new ORPCError("NOT_FOUND");
       assertNotOwnChild(context, input.studentId);
       const now = `${db.today}T${new Date().toTimeString().slice(0, 8)}`;
       let result = db.results.find(
@@ -235,14 +237,8 @@ export function gradebookHandlers(h: Helpers) {
           );
           return p === null ? [] : [{ date, percent: p }];
         });
-        // An override is the whole line, ending today, so the line never jumps to it (issue 203).
-        const final = finalGradeOf(section.id, input.studentId);
-        if (!final) return { sectionId: section.id, points };
-        const days = [...new Set([...points.map((p) => p.date), db.today])].sort();
-        return {
-          sectionId: section.id,
-          points: days.map((date) => ({ date, percent: final.percent })),
-        };
+        const final = finalGradeOf(section.id, input.studentId)?.percent;
+        return { sectionId: section.id, points: trendWithFinal(points, final, db.today) };
       });
     }),
     glance: os.gradebook.glance.handler(({ context, input }) => {

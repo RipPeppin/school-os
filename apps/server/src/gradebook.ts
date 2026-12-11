@@ -7,6 +7,7 @@ import {
   type GradeInput,
   type GradingRules,
   type GradingSettings,
+  handInStatus,
   type LineItem,
   LineItem as LineItemSchema,
   letterFor,
@@ -16,6 +17,7 @@ import {
   type PersonId,
   type Result,
   type SectionId,
+  trendWithFinal,
   weightedPercent,
   dueAtFor,
 } from "@school-os/contract";
@@ -162,7 +164,7 @@ export async function grade(
   });
 }
 
-/** A student handed work in: graded or excused work keeps its status. Runs in the caller's transaction. */
+/** A student handed work in, with the status handInStatus gives. Runs in the caller's transaction. */
 export async function recordHandIn(
   tx: SchoolDb,
   input: {
@@ -170,11 +172,14 @@ export async function recordHandIn(
     lineItemId: string;
     studentId: PersonId;
     submittedAt: string;
-    late: boolean;
+    /** The student's own due time. */
+    dueAt: string;
   },
 ) {
-  const status = input.late ? ("late" as const) : ("submitted" as const);
   await lockCell(tx, input.lineItemId, input.studentId);
+  // The cell is locked, so the status read here is the one the upsert replaces.
+  const prev = await resultOf(tx, input.lineItemId, input.studentId);
+  const status = handInStatus(prev?.status, input.submittedAt, input.dueAt);
   const [r] = await tx
     .insert(t.result)
     .values({
@@ -191,7 +196,7 @@ export async function recordHandIn(
       target: [t.result.lineItemId, t.result.studentId],
       set: {
         submittedAt: input.submittedAt,
-        status: sql`case when ${t.result.status} in ('graded', 'excused') then ${t.result.status} else ${status} end`,
+        status,
       },
     })
     .returning();
@@ -639,11 +644,8 @@ export const gradebook = {
         );
         return p === null ? [] : [{ date, percent: p }];
       });
-      // An override is the whole line, ending today, so the line never jumps to it (issue 203).
       const final = finals.get(`${sectionId}:${input.studentId}`);
-      if (final === undefined) return { sectionId, points };
-      const days = [...new Set([...points.map((p) => p.date), context.today])].sort();
-      return { sectionId, points: days.map((date) => ({ date, percent: final })) };
+      return { sectionId, points: trendWithFinal(points, final, context.today) };
     });
   }),
 

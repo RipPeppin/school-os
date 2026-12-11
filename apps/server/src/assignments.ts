@@ -11,9 +11,12 @@ import {
   dueAtFor,
   heldResult,
   isScheduled,
+  onTodoList,
   Person,
   type PersonId,
   type Submission,
+  todoState,
+  TURNED_IN,
 } from "@school-os/contract";
 import { and, asc, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { can, inForceOn, ownStudentId, sectionIdsOf, authed } from "./access.ts";
@@ -56,8 +59,6 @@ async function submissionOf(db: SchoolDb, lineItemId: string, studentId: PersonI
     .where(and(eq(t.submission.lineItemId, lineItemId), eq(t.submission.studentId, studentId)));
   return row ? toSubmission(row) : null;
 }
-
-const turnedIn = ["submitted", "graded", "late"] as const;
 
 /** Students' own due dates (issue 197), for dueAtFor. */
 const dueDatesWhere = (db: SchoolDb, where: SQL | undefined) =>
@@ -113,7 +114,7 @@ export const assignments = {
         .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
         .innerJoin(t.sectionMember, and(eq(t.sectionMember.personId, t.result.studentId), enrolled))
         .where(
-          and(eq(t.lineItem.sectionId, input.sectionId), inArray(t.result.status, [...turnedIn])),
+          and(eq(t.lineItem.sectionId, input.sectionId), inArray(t.result.status, [...TURNED_IN])),
         )
         .groupBy(t.result.lineItemId),
     ]);
@@ -207,7 +208,7 @@ export const assignments = {
         lineItemId: row.id,
         studentId: viewing.id,
         submittedAt,
-        late: submittedAt > dueAt,
+        dueAt,
       });
     });
     return {
@@ -291,14 +292,7 @@ export const assignments = {
         const item = { ...row, dueAt: dueAtFor(row, input.studentId, own) };
         const due = item.dueAt.slice(0, 10);
         const result = r && toResult(r);
-        const done = !!result && result.status !== "notSubmitted" && result.status !== "missing";
-        const state = done
-          ? ("done" as const)
-          : due < today
-            ? ("overdue" as const)
-            : due === today
-              ? ("dueToday" as const)
-              : ("upcoming" as const);
+        const state = todoState(result, due, today);
         return {
           item,
           result: !result || view.seesHeld || item.posted ? result : heldResult(result),
@@ -307,9 +301,7 @@ export const assignments = {
         };
       })
       // Overdue work only when marked missing; otherwise what is due in the next two weeks.
-      .filter((x) =>
-        x.state === "overdue" ? x.result?.status === "missing" : x.due >= today && x.due <= horizon,
-      )
+      .filter((x) => onTodoList(x.state, x.result, x.due, today, horizon))
       .sort(
         (a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id),
       );

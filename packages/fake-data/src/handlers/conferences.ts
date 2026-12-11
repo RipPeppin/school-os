@@ -13,7 +13,7 @@ export function visibleConferenceSlots(
   context: FakeContext,
   from = h.db.today,
 ): ConferenceSlot[] {
-  const { db, viewer, childrenOf, personById, teachesSection } = h;
+  const { db, viewer, childrenOf, personById, teachesSection, enrolledToday } = h;
   const me = viewer(context);
   const kids = childrenOf(me.id);
   const name = (id: string) => {
@@ -27,9 +27,7 @@ export function visibleConferenceSlots(
       const taught = own
         ? []
         : kids.filter((k) =>
-            db.sections.some(
-              (sec) => teachesSection(sec, s.teacherId) && sec.studentIds.includes(k.id),
-            ),
+            db.sections.some((sec) => teachesSection(sec, s.teacherId) && enrolledToday(sec, k.id)),
           );
       const ours = s.studentId !== undefined && (own || kids.some((k) => k.id === s.studentId));
       if (!own && (!taught.length || (s.studentId !== undefined && !ours))) return [];

@@ -13,6 +13,7 @@ export function rubricsHandlers(h: Helpers) {
     assignmentOf,
     lineItemFor,
     closedPeriodGuard,
+    wasStudentOf,
   } = h;
   // Rubrics by assignment, and each student's picked levels (issue 195).
   const rubrics = new Map(db.rubrics.map((r) => [r.assignmentId, r]));
@@ -61,7 +62,7 @@ export function rubricsHandlers(h: Helpers) {
     assess: os.rubrics.assess.handler(({ context, input }) => {
       const lineItem = lineItemFor(input.assignmentId);
       const section = sectionFor(context, lineItem.sectionId, "grade");
-      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      if (!wasStudentOf(section, input.studentId)) throw new ORPCError("NOT_FOUND");
       assertNotOwnChild(context, input.studentId);
       const rubric = rubrics.get(lineItem.id);
       if (!rubric) throw new ORPCError("NOT_FOUND");

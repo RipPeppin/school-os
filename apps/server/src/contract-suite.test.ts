@@ -195,4 +195,34 @@ describe.each(targets)("core contract and refusals (%s)", (_, start) => {
     )!;
     expect(await code(teacherParent.core.roster({ sectionId: notTaught.id }))).toBe("FORBIDDEN");
   });
+
+  it("a student whose enrolment ended yesterday can't hand in, but keeps their past work and grades", async () => {
+    const student = as(DEMO.student612);
+    const now = await today();
+    let found: { sectionId: SectionId; assignmentId: string } | undefined;
+    for (const s of await student.core.sections({})) {
+      const { assignments } = await as(DEMO.principal).assignments.list({ sectionId: s.id });
+      const online = assignments.find(
+        ({ assignment: a }) =>
+          a.submission === "online" && a.lineItem.assignedAt.slice(0, 10) <= now,
+      );
+      if (online) {
+        found = { sectionId: s.id, assignmentId: online.assignment.lineItem.id };
+        break;
+      }
+    }
+    if (!found) throw new Error("no online work in the student's classes");
+    const { sectionId, assignmentId } = found;
+    const work = { assignmentId, text: "My answer.", attachments: [] };
+    expect(await code(student.assignments.submit(work))).toBe("ok");
+    await target.endEnrolment(sectionId, DEMO.student612, day(now, -1));
+    // Active class work stops: no hand-in, and the class leaves today's list.
+    expect(await code(student.assignments.submit(work))).toBe("FORBIDDEN");
+    expect((await student.core.sections({})).map((s) => s.id)).not.toContain(sectionId);
+    // Their record stays theirs to read (docs/privacy.md): the work, what they handed in, the grade.
+    const past = await student.assignments.get({ assignmentId });
+    expect(past.submission?.text).toBe("My answer.");
+    const grades = await student.gradebook.studentGrades({ studentId: DEMO.student612 });
+    expect(grades.map((g) => g.section.id)).toContain(sectionId);
+  });
 });

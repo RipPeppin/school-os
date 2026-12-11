@@ -3,7 +3,17 @@ import { PersonId, SectionId } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
 import { GradeInput, ownDueDates } from "./assignments.ts";
-import { countedScore, letterFor, noRules, weightedPercent } from "./grading.ts";
+import {
+  countedScore,
+  handInStatus,
+  letterFor,
+  noRules,
+  onTodoList,
+  todoState,
+  trendWithFinal,
+  TURNED_IN,
+  weightedPercent,
+} from "./grading.ts";
 
 const scale = [
   { label: "A", min: 90 },
@@ -237,5 +247,85 @@ describe("edge cases (issue 312)", () => {
     for (const score of [-1, Number.NaN, Number.POSITIVE_INFINITY])
       expect(GradeInput.safeParse({ ...grade, score }).success).toBe(false);
     expect(GradeInput.safeParse({ ...grade, score: 0 }).success).toBe(true);
+  });
+});
+
+const STATUSES: Result["status"][] = [
+  "notSubmitted",
+  "submitted",
+  "late",
+  "graded",
+  "missing",
+  "excused",
+];
+
+describe("handInStatus (issue 310)", () => {
+  const due = "2026-12-02T23:59:00";
+  it("is submitted on or before the due time and late after it", () => {
+    for (const current of [undefined, "notSubmitted", "submitted", "late", "missing"] as const) {
+      expect([current, handInStatus(current, due, due)]).toEqual([current, "submitted"]);
+      expect([current, handInStatus(current, "2026-12-03T00:00:00", due)]).toEqual([
+        current,
+        "late",
+      ]);
+    }
+  });
+  it("keeps graded and excused work as it is", () => {
+    for (const current of ["graded", "excused"] as const)
+      expect(handInStatus(current, "2026-12-09T08:00:00", due)).toBe(current);
+  });
+});
+
+describe("to-do list (issue 310)", () => {
+  const today = "2026-12-10";
+  const horizon = "2026-12-24";
+  const of = (status: Result["status"]) => ({ status });
+  it("marks work done for every status but not handed in and missing", () => {
+    for (const status of STATUSES)
+      expect([status, todoState(of(status), "2026-12-01", today)]).toEqual([
+        status,
+        status === "notSubmitted" || status === "missing" ? "overdue" : "done",
+      ]);
+  });
+  it("places work with no result by its due day", () => {
+    expect(todoState(null, "2026-12-09", today)).toBe("overdue");
+    expect(todoState(null, today, today)).toBe("dueToday");
+    expect(todoState(null, "2026-12-11", today)).toBe("upcoming");
+  });
+  it("keeps overdue work only when marked missing, and other work due up to the horizon", () => {
+    expect(onTodoList("overdue", of("missing"), "2026-12-01", today, horizon)).toBe(true);
+    expect(onTodoList("overdue", null, "2026-12-01", today, horizon)).toBe(false);
+    expect(onTodoList("overdue", of("notSubmitted"), "2026-12-01", today, horizon)).toBe(false);
+    expect(onTodoList("dueToday", null, today, today, horizon)).toBe(true);
+    expect(onTodoList("upcoming", null, horizon, today, horizon)).toBe(true);
+    expect(onTodoList("upcoming", null, "2026-12-25", today, horizon)).toBe(false);
+    expect(onTodoList("done", of("graded"), "2026-12-12", today, horizon)).toBe(true);
+    expect(onTodoList("done", of("graded"), "2026-12-01", today, horizon)).toBe(false);
+  });
+  it("counts submitted, late and graded work as turned in", () => {
+    expect(STATUSES.filter((s) => (TURNED_IN as readonly string[]).includes(s))).toEqual([
+      "submitted",
+      "late",
+      "graded",
+    ]);
+  });
+});
+
+describe("trendWithFinal (issue 203)", () => {
+  const points = [
+    { date: "2026-12-01", percent: 70 },
+    { date: "2026-12-05", percent: 80 },
+  ];
+  it("keeps the calculated line without a final grade", () => {
+    expect(trendWithFinal(points, undefined, "2026-12-10")).toBe(points);
+  });
+  it("puts the whole line at the final grade, ending today", () => {
+    expect(trendWithFinal(points, 95, "2026-12-10")).toEqual([
+      { date: "2026-12-01", percent: 95 },
+      { date: "2026-12-05", percent: 95 },
+      { date: "2026-12-10", percent: 95 },
+    ]);
+    expect(trendWithFinal([], 0, "2026-12-10")).toEqual([{ date: "2026-12-10", percent: 0 }]);
+    expect(trendWithFinal(points, 60, "2026-12-05")).toHaveLength(2);
   });
 });
