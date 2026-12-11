@@ -110,12 +110,15 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
   await expect(messages).toBeVisible();
   const refused: string[] = [];
   page.on("response", (r) => {
-    if (r.status() === 401) refused.push(r.url());
+    // The URL names the procedure and the body its input, so one key is one query.
+    if (r.status() === 401) refused.push(`${r.url()} ${r.request().postData() ?? ""}`);
   });
 
   // The session ends: from now on the server answers 401.
   await context.clearCookies();
-  await messages.click();
+  // Opening Messages asks the server; a background refetch can get the 401 first and swap the
+  // page for the sign-in screen, taking the link away, so a missed click is fine.
+  await messages.click({ timeout: 5_000 }).catch(() => undefined);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
   expect(refused.length).toBeGreaterThan(0);
@@ -124,7 +127,9 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
   const settled = refused.length;
   await page.waitForTimeout(3_000);
   expect(refused).toHaveLength(settled);
-  expect(settled).toBeLessThan(10);
+  // Signing out resets every query on screen, so each may be refused twice (its call and the
+  // refetch that shows the sign-in screen), but never retried beyond that.
+  expect(refused.filter((key) => refused.filter((k) => k === key).length > 2)).toEqual([]);
 });
 
 test("a server error shows a message in the reader's language, and Try again recovers", async ({
