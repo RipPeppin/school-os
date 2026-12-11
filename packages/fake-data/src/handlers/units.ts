@@ -42,7 +42,9 @@ export function unitsHandlers(h: Helpers) {
       return [{ ...item, title: work.title, dueAt }];
     }
     if (item.kind === "discussion") {
-      const discussion = db.discussions.find((d) => d.id === item.discussionId);
+      // Parents read no discussions, so links to them drop out for parents.
+      const discussion =
+        (staff || studentId) && db.discussions.find((d) => d.id === item.discussionId);
       return discussion ? [{ ...item, title: discussion.title }] : [];
     }
     if (item.kind === "practice") {

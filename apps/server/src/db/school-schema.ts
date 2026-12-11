@@ -4,6 +4,7 @@
 import {
   AdminPermission,
   AttendanceStatus,
+  type Attachment,
   Language,
   Role,
   type ImportRef,
@@ -24,6 +25,7 @@ import {
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -648,6 +650,53 @@ export const rubricPicks = pgTable(
     picks: jsonb().$type<RubricPicks>().notNull(),
   },
   (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
+);
+
+/** A class discussion (issue 196); a graded one is handed in through its assignment. */
+export const discussion = pgTable(
+  "discussion",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .notNull()
+      .references(() => section.id),
+    authorId: text("author_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    title: text().notNull(),
+    prompt: jsonb().$type<RichText>().notNull(),
+    minWords: integer("min_words").notNull(),
+    postFirst: boolean("post_first").notNull(),
+    assignmentId: text("assignment_id").references(() => lineItem.id),
+    /** School-local wall time, as the contract has it. */
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index().on(t.sectionId, t.createdAt)],
+);
+
+/** A reply to a discussion or, one level deep, to another reply in it. */
+export const discussionReply = pgTable(
+  "discussion_reply",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    discussionId: text("discussion_id")
+      .notNull()
+      .references(() => discussion.id),
+    parentId: text("parent_id").references((): AnyPgColumn => discussionReply.id),
+    authorId: text("author_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    body: jsonb().$type<RichText>().notNull(),
+    // shortcut: names, sizes and types only, as the contract has them; no bytes are stored until replies upload files.
+    attachments: jsonb().$type<Attachment[]>().notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index().on(t.discussionId, t.createdAt)],
 );
 
 // Calendar, announcements and messages (issue 131). Times are school-local wall time, as the contract has them.

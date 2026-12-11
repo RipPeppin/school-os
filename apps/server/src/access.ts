@@ -364,6 +364,20 @@ export const can = {
     allow(isOffice(viewer) || (await teachesToday(v, sectionId)));
     return { staff: true, studentId: undefined };
   },
+  /**
+   * A class's discussions (issue 196): students enrolled today join them; its teachers, Principal
+   * and Office read and reply. Parents and cover teachers don't.
+   */
+  discuss: async (v: Viewing, sectionId: SectionId) => {
+    const { db, viewer, today } = v;
+    if (
+      hasRole(viewer, "student") &&
+      (await sectionIdsOf(db, viewer.id, "student", today)).includes(sectionId)
+    )
+      return { student: true };
+    allow(isOffice(viewer) || (await teachesToday(v, sectionId)));
+    return { student: false };
+  },
   /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
   gradeWork: async (v: Viewing, sectionId: SectionId, studentId?: PersonId) => {
     allow(isPrincipal(v.viewer) || (await teachesToday(v, sectionId)));

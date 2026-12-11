@@ -31,7 +31,7 @@ export async function seed({
   const { gradingPeriods, ...school } = data.school;
   await schoolDb(databaseUrl).transaction(async (tx) => {
     await tx.execute(
-      sql`truncate rubric_picks, rubric, unit, syllabus, submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
+      sql`truncate discussion_reply, discussion, rubric_picks, rubric, unit, syllabus, submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
     );
     await tx.insert(t.school).values(school);
     await tx
@@ -81,8 +81,13 @@ export async function seed({
     if (data.coverGrants.length > 0) await tx.insert(t.coverGrant).values(data.coverGrants);
     await tx.insert(t.category).values(data.categories);
     // In batches: PostgreSQL takes at most 65,535 parameters per statement.
-    for (let i = 0; i < data.lineItems.length; i += 2000)
-      await tx.insert(t.lineItem).values(data.lineItems.slice(i, i + 2000));
+    // A graded discussion is handed in by replying to it (issue 196).
+    const discussionWork = new Set(data.discussions.flatMap((d) => d.assignmentId ?? []));
+    const lineItems = data.lineItems.map((li) =>
+      discussionWork.has(li.id) ? { ...li, submission: "discussion" as const } : li,
+    );
+    for (let i = 0; i < lineItems.length; i += 2000)
+      await tx.insert(t.lineItem).values(lineItems.slice(i, i + 2000));
     for (let i = 0; i < data.results.length; i += 4000)
       await tx.insert(t.result).values(data.results.slice(i, i + 4000));
     const submissions = data.submissions.map((s) => ({ ...s, schoolId: data.school.id }));
@@ -99,6 +104,9 @@ export async function seed({
           criteria: r.criteria,
         })),
       );
+    if (data.discussions.length > 0) await tx.insert(t.discussion).values(data.discussions);
+    if (data.discussionReplies.length > 0)
+      await tx.insert(t.discussionReply).values(data.discussionReplies);
     if (data.syllabi.length > 0)
       await tx.insert(t.syllabus).values(
         data.syllabi.map((s) => ({

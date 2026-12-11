@@ -241,6 +241,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "rubrics.save": (c) => c.rubrics.save({ assignmentId: "any", criteria: [] }),
     "rubrics.assess": (c) =>
       c.rubrics.assess({ assignmentId: "any", studentId: DEMO.student612, picks: [] }),
+    "discussions.list": (c) => c.discussions.list({ sectionId: "any" }),
+    "discussions.get": (c) => c.discussions.get({ id: "any" }),
+    "discussions.create": (c) =>
+      c.discussions.create({
+        sectionId: "any",
+        title: "x",
+        prompt: { type: "doc" },
+        minWords: 0,
+        postFirst: false,
+        graded: null,
+      }),
+    "discussions.reply": (c) =>
+      c.discussions.reply({ id: "any", body: { type: "doc" }, attachments: [] }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -500,6 +513,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     thread: string;
     /** A visible unit in notTaught, made by the principal. */
     unit: string;
+    /** A discussion in notTaught, started by the principal. */
+    discussion: string;
   };
   const fixture = async (): Promise<Fixture> => {
     const sections = await sectionsOf();
@@ -531,11 +546,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       hidden: false,
       items: [],
     });
+    const discussion = await principal.discussions.create({
+      sectionId: notTaught.id,
+      title: "Map check",
+      prompt: { type: "doc" },
+      minWords: 0,
+      postFirst: false,
+      graded: null,
+    });
     return {
       notTaught: { id: notTaught.id, student, assignment: item!.id },
       announcement: announcement.id,
       thread: thread!.id,
       unit: unit.id,
+      discussion: discussion.id,
     };
   };
 
@@ -748,6 +772,23 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         studentId: PersonId.parse(f.notTaught.student),
         picks: [],
       }),
+    "discussions.list": (f) => as(DEMO.parent).discussions.list({ sectionId: f.notTaught.id }),
+    "discussions.get": (f) => as(DEMO.teacher).discussions.get({ id: f.discussion }),
+    "discussions.create": (f) =>
+      as(DEMO.teacher).discussions.create({
+        sectionId: f.notTaught.id,
+        title: "x",
+        prompt: { type: "doc" },
+        minWords: 0,
+        postFirst: false,
+        graded: null,
+      }),
+    "discussions.reply": (f) =>
+      as(DEMO.parent).discussions.reply({
+        id: f.discussion,
+        body: { type: "doc", content: [{ type: "text", text: "Hello" }] },
+        attachments: [],
+      }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -848,6 +889,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "rubrics.get": "read",
     "rubrics.save": "not-logged", // Like changing an assignment's points.
     "rubrics.assess": "not-logged", // Picks only fill the grading form; the saved score is grade.changed.
+    "discussions.list": "read",
+    "discussions.get": "read",
+    "discussions.create": "not-logged", // Like creating an assignment.
+    "discussions.reply": "self", // The viewer's own post, and their hand-in of a graded one.
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -907,6 +952,34 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(
       await code(b.rubrics.assess({ assignmentId: aWork, studentId: aStudent, picks: [] })),
     ).toBe("NOT_FOUND");
+    // So do discussions and their replies.
+    const aDiscussion = await a.discussions.create({
+      sectionId: aSection,
+      title: "A",
+      prompt: { type: "doc" },
+      minWords: 0,
+      postFirst: false,
+      graded: null,
+    });
+    const hello = { type: "doc" as const, content: [{ type: "text", text: "Hello" }] };
+    expect(await code(b.discussions.list({ sectionId: aSection }))).toBe("NOT_FOUND");
+    expect(await code(b.discussions.get({ id: aDiscussion.id }))).toBe("NOT_FOUND");
+    expect(
+      await code(b.discussions.reply({ id: aDiscussion.id, body: hello, attachments: [] })),
+    ).toBe("NOT_FOUND");
+    expect(
+      await code(
+        b.discussions.create({
+          sectionId: aSection,
+          title: "B",
+          prompt: { type: "doc" },
+          minWords: 0,
+          postFirst: false,
+          graded: null,
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(await code(a.discussions.list({ sectionId: B_SECTION }))).toBe("NOT_FOUND");
     // A's student doesn't exist in B: B's principal gets nothing back.
     expect(await b.core.sections({ studentId: DEMO.student612 })).toEqual([]);
     // B can't hand cover in its school to A's teacher.

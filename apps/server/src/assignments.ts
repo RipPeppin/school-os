@@ -79,6 +79,43 @@ const dueDatesOf = (db: SchoolDb, lineItemId: string, studentId?: PersonId) =>
     ),
   );
 
+/**
+ * A student hands work in, now or at `submittedAt`: the newest hand-in replaces the one before, and
+ * it is late after their own due date. Runs in the caller's transaction.
+ */
+export async function handIn(
+  tx: SchoolDb,
+  row: LineItemRow,
+  studentId: PersonId,
+  work: Pick<Submission, "text" | "attachments">,
+  submittedAt?: string,
+) {
+  const at = submittedAt ?? (await schoolNow(tx));
+  const dueAt = dueAtFor(row, studentId, await dueDatesOf(tx, row.id, studentId));
+  const submission = {
+    schoolId: row.schoolId,
+    lineItemId: row.id,
+    studentId,
+    ...work,
+    submittedAt: at,
+  };
+  await tx
+    .insert(t.submission)
+    .values(submission)
+    .onConflictDoUpdate({
+      target: [t.submission.lineItemId, t.submission.studentId],
+      set: { ...work, submittedAt: at },
+    });
+  const result = await recordHandIn(tx, {
+    schoolId: row.schoolId,
+    lineItemId: row.id,
+    studentId,
+    submittedAt: at,
+    dueAt,
+  });
+  return { submission: toSubmission(submission), result };
+}
+
 export const assignments = {
   list: os.assignments.list.handler(async ({ context, input }) => {
     const { db } = context;
@@ -178,43 +215,17 @@ export const assignments = {
   }),
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
-    const { db, schoolId } = context;
+    const { db } = context;
     const viewing = context.viewer;
     const row = await lineItemFor(db, input.assignmentId);
     await can.handIn(context, row.sectionId);
     if (isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     if (row.submission !== "online")
       throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
-    const submittedAt = await schoolNow(db);
-    const dueAt = dueAtFor(row, viewing.id, await dueDatesOf(db, row.id, viewing.id));
-    const submission = {
-      schoolId,
-      lineItemId: row.id,
-      studentId: viewing.id,
-      text: input.text,
-      attachments: input.attachments,
-      submittedAt,
-    };
-    const result = await db.transaction(async (tx) => {
-      await tx
-        .insert(t.submission)
-        .values(submission)
-        .onConflictDoUpdate({
-          target: [t.submission.lineItemId, t.submission.studentId],
-          set: { text: input.text, attachments: input.attachments, submittedAt },
-        });
-      return recordHandIn(tx, {
-        schoolId,
-        lineItemId: row.id,
-        studentId: viewing.id,
-        submittedAt,
-        dueAt,
-      });
-    });
-    return {
-      submission: toSubmission(submission),
-      result: row.posted ? result : heldResult(result),
-    };
+    const { submission, result } = await db.transaction((tx) =>
+      handIn(tx, row, viewing.id, { text: input.text, attachments: input.attachments }),
+    );
+    return { submission, result: row.posted ? result : heldResult(result) };
   }),
 
   queue: os.assignments.queue.handler(async ({ context, input }) => {
