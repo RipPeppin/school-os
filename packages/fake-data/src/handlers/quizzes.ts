@@ -10,6 +10,8 @@ import {
   type QuizAnswer,
   type QuizLayout,
   type QuizLogEntry,
+  type QuizLogEvent,
+  QUIZ_LOG_LIMIT,
   overTime,
   quizFor,
   type QuizQuestion,
@@ -32,6 +34,7 @@ export function quizzesHandlers(h: Helpers) {
     assignmentOf,
     lineItemFor,
     resultFor,
+    resultOf,
     dueDates,
     closedPeriodGuard,
   } = h;
@@ -61,6 +64,13 @@ export function quizzesHandlers(h: Helpers) {
   >();
   const attemptsOf = (assignmentId: string, studentId: string) =>
     quizAttempts.get(`${assignmentId}:${studentId}`) ?? [];
+  // The score the quiz last put on each result (issue 307). A different score there was typed
+  // by the teacher in the gradebook, and the quiz leaves it alone.
+  const quizScores = new Map<string, number>();
+  const typedScore = (lineItemId: string, studentId: PersonId) => {
+    const score = resultOf(lineItemId, studentId)?.score ?? null;
+    return score !== null && score !== quizScores.get(`${lineItemId}:${studentId}`) ? score : null;
+  };
   // Started attempts (issue 99). Each keeps the questions it started with, so a teacher's edit
   // mid-attempt can't break the student's shuffled order.
   const openAttempts = new Map<
@@ -71,14 +81,31 @@ export function quizzesHandlers(h: Helpers) {
       timeLimit: number | null;
       startedAt: string;
       startedMs: number;
+      /** The leave-tab log so far (issue 308), and every entry id seen, so a resent one counts once. */
+      log: QuizLogEntry[];
+      logDropped: number;
+      logIds: Set<string>;
     }
   >();
+  const addLog = (
+    open: { log: QuizLogEntry[]; logDropped: number; logIds: Set<string> },
+    events: readonly QuizLogEvent[],
+  ) => {
+    for (const { id, kind, at } of events) {
+      if (open.logIds.has(id)) continue;
+      open.logIds.add(id);
+      if (open.log.length < QUIZ_LOG_LIMIT) open.log.push({ kind, at });
+      else open.logDropped += 1;
+    }
+  };
   const openView = (open: {
     quiz: Quiz;
     layout: QuizLayout;
     timeLimit: number | null;
+    startedAt: string;
     startedMs: number;
   }) => ({
+    startedAt: open.startedAt,
     questions: shownQuestions(open.quiz.questions, open.layout),
     secondsLeft:
       open.timeLimit === null
@@ -97,7 +124,10 @@ export function quizzesHandlers(h: Helpers) {
       throw new ORPCError("FORBIDDEN");
     return viewing;
   };
-  /** Puts the best marked attempt on the result. An excused student stays excused. */
+  /**
+   * Puts the best marked attempt on the result. An excused student stays excused, and a score
+   * the teacher typed stays (issue 307): only the hand-in time moves.
+   */
   const scoreResult = (lineItem: ReturnType<typeof lineItemFor>, studentId: PersonId) => {
     const result = resultFor(lineItem.id, studentId);
     if (result.status === "excused") return;
@@ -106,12 +136,14 @@ export function quizzesHandlers(h: Helpers) {
     const scores = attempts.flatMap((a) => (a.score === null ? [] : [a.score]));
     if (!last) return;
     result.submittedAt = last.submittedAt;
+    if (typedScore(lineItem.id, studentId) !== null) return;
     // Until the teacher marks an essay, a first attempt stays handed in, not graded.
     if (scores.length === 0) {
       result.status = "submitted";
       return;
     }
     result.score = Math.max(...scores);
+    quizScores.set(`${lineItem.id}:${studentId}`, result.score);
     const dueAt = dueAtFor(lineItem, studentId, dueDates());
     result.status = last.late || last.submittedAt > dueAt ? "late" : "graded";
     result.gradedAt = stamp();
@@ -122,6 +154,7 @@ export function quizzesHandlers(h: Helpers) {
     shown: boolean,
     staff: boolean,
   ) => ({
+    questionIds: a.questions.map((q) => q.id),
     answers: a.answers,
     score: shown ? a.score : null,
     right: shown ? a.right : null,
@@ -181,6 +214,7 @@ export function quizzesHandlers(h: Helpers) {
         oneAtATime: quiz?.oneAtATime ?? false,
         needsCode: Boolean(quiz?.accessCode),
         attempts: attemptsOf(lineItem.id, studentId).map((a) => attemptView(a, shown, staff)),
+        typedScore: staff ? typedScore(lineItem.id, studentId) : null,
         open: open ? openView(open) : null,
       };
     }),
@@ -204,6 +238,9 @@ export function quizzesHandlers(h: Helpers) {
         timeLimit: own.timeLimit,
         startedAt: stamp(),
         startedMs: Date.now(),
+        log: [],
+        logDropped: 0,
+        logIds: new Set<string>(),
       };
       openAttempts.set(key, open);
       return openView(open);
@@ -219,6 +256,7 @@ export function quizzesHandlers(h: Helpers) {
       const answers = inQuizOrder(open.quiz.questions, open.layout, input.answers);
       if (!answers)
         throw new ORPCError("BAD_REQUEST", { message: "Answer each question once, in order." });
+      addLog(open, input.log);
       const submittedAt = stamp();
       const attempt = {
         answers,
@@ -226,8 +264,8 @@ export function quizzesHandlers(h: Helpers) {
         startedAt: open.startedAt,
         submittedAt,
         late: overTime(open.timeLimit, (Date.now() - open.startedMs) / 1000),
-        log: input.log,
-        logDropped: input.logDropped,
+        log: open.log,
+        logDropped: open.logDropped + input.logDropped,
         questions: open.quiz.questions,
       };
       openAttempts.delete(key);
@@ -235,21 +273,34 @@ export function quizzesHandlers(h: Helpers) {
       scoreResult(lineItem, viewing.id);
       return attemptView(attempt, assignmentOf(lineItem).posted, false);
     }),
+    log: os.quizzes.log.handler(({ context, input }) => {
+      const lineItem = quizWork(input.assignmentId);
+      const viewing = taker(context, lineItem.sectionId);
+      // Only the signed-in student's own started attempt takes entries; a handed-in one is closed.
+      const open = openAttempts.get(`${lineItem.id}:${viewing.id}`);
+      if (!open) throw new ORPCError("BAD_REQUEST", { message: "Start the quiz first." });
+      addLog(open, input.events);
+      return { ok: true };
+    }),
     mark: os.quizzes.mark.handler(({ context, input }) => {
       const lineItem = quizWork(input.assignmentId);
       sectionFor(context, lineItem.sectionId, "grade");
       const attempt = attemptsOf(lineItem.id, input.studentId)[input.attempt];
       if (!attempt) throw new ORPCError("NOT_FOUND");
+      // Against the questions the attempt was taken with, by ID, whatever the quiz says now.
       const essays = new Map(
-        attempt.points.flatMap((p, i) => (p === null ? [] : [[i, p] as const])),
+        attempt.questions.flatMap((q, i) => {
+          const p = attempt.points[i];
+          return p === null || p === undefined ? [] : [[q.id, p] as const];
+        }),
       );
-      for (const { question, points } of input.points) {
-        const q = attempt.questions[question];
+      for (const { questionId, points } of input.points) {
+        const q = attempt.questions.find((x) => x.id === questionId);
         if (q?.kind !== "essay" || points > q.points)
           throw new ORPCError("BAD_REQUEST", {
             message: "Give points to essays only, up to each one's points.",
           });
-        essays.set(question, points);
+        essays.set(questionId, points);
       }
       Object.assign(attempt, markQuiz(attempt.questions, attempt.answers, essays));
       scoreResult(lineItem, input.studentId);
@@ -258,7 +309,11 @@ export function quizzesHandlers(h: Helpers) {
     stats: os.quizzes.stats.handler(({ context, input }) => {
       const lineItem = quizWork(input.assignmentId);
       const section = sectionFor(context, lineItem.sectionId);
-      const latest = onRegister(section).flatMap((s) => attemptsOf(lineItem.id, s).slice(-1));
+      const latest = onRegister(section).flatMap((s) =>
+        attemptsOf(lineItem.id, s)
+          .slice(-1)
+          .map((a) => ({ ...a, questionIds: a.questions.map((q) => q.id) })),
+      );
       return quizStats(quizzes.get(lineItem.id)?.questions ?? [], latest);
     }),
   };

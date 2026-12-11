@@ -166,6 +166,7 @@ export function AssignmentForm({
                   value={Number.isNaN(draft.pointsPossible) ? "" : String(draft.pointsPossible)}
                   onChange={(e) => set("pointsPossible", e.target.valueAsNumber)}
                   required
+                  aria-invalid={(tried && !(draft.pointsPossible > 0)) || undefined}
                 />
               </Field>
               <Field className="sm:col-span-2">

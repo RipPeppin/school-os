@@ -129,3 +129,84 @@ describe("calendar feeds", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });
+
+describe("siblings in one class with their own due dates (issue 309)", () => {
+  // The personal feed starts 30 days back, so the work is due after this.
+  const range = { from: "2026-11-10", to: "2027-01-17" };
+  /** Two children of one parent in one class, and posted work there due inside the range. */
+  function siblings() {
+    const data = generateDataset();
+    for (const g of data.guardianships) {
+      const kids = data.guardianships
+        .filter((x) => x.guardianId === g.guardianId)
+        .map((x) => x.studentId);
+      for (const section of data.sections) {
+        const [a, b] = kids.filter((k) => section.studentIds.includes(k));
+        const work = data.lineItems.find(
+          (li) =>
+            li.sectionId === section.id &&
+            li.kind !== "test" &&
+            li.assignedAt.slice(0, 10) <= data.today &&
+            li.dueAt.slice(0, 10) >= range.from &&
+            li.dueAt.slice(0, 10) <= "2027-01-10" &&
+            data.events.some((e) => e.id === `due-${li.id}`),
+        );
+        if (a && b && work) {
+          const name = (id: string) => data.people.find((p) => p.id === id)!.givenName;
+          return { parent: g.guardianId, a, b, aName: name(a), bName: name(b), section, work };
+        }
+      }
+    }
+    throw new Error("no siblings share a class with homework due");
+  }
+
+  async function setUp() {
+    const s = siblings();
+    let viewerId: string = s.section.teacherIds[0]!;
+    const client = createFakeClient({ getViewerId: () => viewerId });
+    const as = (id: string) => {
+      viewerId = id;
+      return client;
+    };
+    // The older child gets a later date; the younger keeps the class's.
+    await as(s.section.teacherIds[0]!).assignments.setDueDate({
+      assignmentId: s.work.id,
+      studentId: s.a,
+      dueAt: "2027-01-14T23:59:00",
+    });
+    return { ...s, as, classDay: s.work.dueAt.slice(0, 10) };
+  }
+
+  it("shows each child's work on their own day, together and one at a time", async () => {
+    const { as, parent, a, b, work, classDay } = await setUp();
+    const days = async (studentId?: string) =>
+      (await as(parent).calendar.events({ ...range, studentId }))
+        .filter((e) => e.id.startsWith(`due-${work.id}`))
+        .map((e) => e.startsAt.slice(0, 10))
+        .toSorted();
+    expect(await days()).toEqual([classDay, "2027-01-14"].toSorted());
+    expect(await days(a)).toEqual(["2027-01-14"]);
+    expect(await days(b)).toEqual([classDay]);
+    const ids = (await as(parent).calendar.events(range)).map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("names each child on their own day in the parent's feed", async () => {
+    const { as, parent, aName, bName, work } = await setUp();
+    const { ics } = await as(parent).calendar.feed({ scope: "me" });
+    const events = ics
+      .replaceAll(/\r\n[ \t]/g, "")
+      .split("BEGIN:VEVENT")
+      .slice(1);
+    const dayOf = (name: string) =>
+      events
+        .filter((e) => new RegExp(`UID:due-${work.id}[:-]`).test(e))
+        .filter((e) => e.includes(`SUMMARY:${name}: `))
+        .map((e) => /DTSTART[^:]*:(\d{8})/.exec(e)?.[1]);
+    // Feed times are UTC, so compare days rather than name them: one each, the older child's later.
+    const [aDay, ...aMore] = dayOf(aName);
+    const [bDay, ...bMore] = dayOf(bName);
+    expect([aMore, bMore]).toEqual([[], []]);
+    expect(aDay! > bDay!).toBe(true);
+  });
+});

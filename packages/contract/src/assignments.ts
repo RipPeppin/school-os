@@ -1,15 +1,8 @@
 // Assignments (issue 128): work a teacher sets, students hand in, and the teacher grades. Each
 // assignment is a gradebook line item (ADR 0005); its results are the gradebook's results.
 import * as z from "zod";
-import {
-  LineItem,
-  Person,
-  PersonId,
-  Result,
-  ResultStatus,
-  SectionId,
-  WorkKind,
-} from "./schemas.ts";
+import { type DueDate, LineItem, Result } from "./modules/gradebook.ts";
+import { Person, PersonId, ResultStatus, SectionId, WorkKind } from "./schemas.ts";
 
 const id = z.string().min(1);
 const IsoDateTime = z.string().describe("ISO 8601 date and time");
@@ -77,9 +70,6 @@ export const AssignmentDraft = z.object({
 export const isScheduled = (lineItem: { assignedAt: string }, today: string) =>
   lineItem.assignedAt.slice(0, 10) > today;
 
-/** A different due date for one student (issue 197). Without one, the class's date applies. */
-export const DueDate = z.object({ lineItemId: id, studentId: PersonId.min(1), dueAt: IsoDateTime });
-
 /** Give one student a date (null goes back to the class's); the class's teachers. */
 export const DueDateInput = z.object({
   assignmentId: id,
@@ -118,6 +108,36 @@ export const dueAtFor = (
 ): string =>
   dueDates.find((d) => d.lineItemId === lineItem.id && d.studentId === studentId)?.dueAt ??
   lineItem.dueAt;
+
+/**
+ * A work event on these students' calendar, on each one's own due date (issues 197, 309): one copy
+ * per date, with the students it is for, so siblings in one class each see their own day. The
+ * earliest copy keeps the event's id. With no students (staff), the class's event, for everyone.
+ */
+export const onOwnDueDates = <E extends { id: string; startsAt: string; endsAt: string }>(
+  event: E,
+  lineItem: { id: string; dueAt: string },
+  studentIds: readonly PersonId[],
+  dueDates: readonly DueDate[],
+): { event: E; studentIds: PersonId[] }[] => {
+  if (!studentIds.length) return [{ event, studentIds: [] }];
+  const byDay = new Map<string, PersonId[]>();
+  for (const s of studentIds) {
+    const day = dueAtFor(lineItem, s, dueDates).slice(0, 10);
+    byDay.set(day, [...(byDay.get(day) ?? []), s]);
+  }
+  return [...byDay]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, ids], i) => ({
+      event: {
+        ...event,
+        id: i === 0 ? event.id : `${event.id}:${day}`,
+        startsAt: day + event.startsAt.slice(10),
+        endsAt: day + event.endsAt.slice(10),
+      },
+      studentIds: ids,
+    }));
+};
 
 export const SubmissionDraft = z.object({
   assignmentId: id,
@@ -184,4 +204,3 @@ export type AssignmentDraft = z.infer<typeof AssignmentDraft>;
 export type SubmissionDraft = z.infer<typeof SubmissionDraft>;
 export type GradeInput = z.infer<typeof GradeInput>;
 export type QueueEntry = z.infer<typeof QueueEntry>;
-export type DueDate = z.infer<typeof DueDate>;

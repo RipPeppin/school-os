@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "speed": "playwright test --project desktop --project phone",
-    "layout": "playwright test --project layout"
+    "layout": "playwright test --project layout",
+    "e2e:server": "playwright test --config playwright.server.config.ts"
   },
   "dependencies": {
     "@orpc/client": "^1.17.3",

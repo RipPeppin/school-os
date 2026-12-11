@@ -7,7 +7,7 @@ import {
   QuizAnswer,
   QuizAttempt,
   QuizDraft,
-  QuizLogEntry,
+  QuizLogEvent,
   QUIZ_LOG_LIMIT,
   QuizStats,
 } from "../quizzes.ts";
@@ -54,6 +54,11 @@ export const quizzesProcedures = {
         oneAtATime: z.boolean(),
         needsCode: z.boolean(),
         attempts: z.array(QuizAttempt),
+        /**
+         * A score the class's staff typed in the gradebook over the quiz's own. Marking essays and
+         * new attempts leave it in place. Null when the quiz sets the score, and for anyone else.
+         */
+        typedScore: z.number().nullable(),
         /** The signed-in student's started attempt; null for anyone else. */
         open: OpenQuizAttempt.nullable(),
       }),
@@ -80,12 +85,28 @@ export const quizzesProcedures = {
       z.object({
         assignmentId: id,
         answers: z.array(QuizAnswer).max(100),
-        log: z.array(QuizLogEntry).max(QUIZ_LOG_LIMIT).default([]),
+        /** Entries the `log` call has not stored yet; one already stored is kept once. */
+        log: z.array(QuizLogEvent).max(QUIZ_LOG_LIMIT).default([]),
         /** Entries the page left out of `log` (see `capLog`). */
         logDropped: z.number().int().min(0).default(0),
       }),
     )
     .output(QuizAttempt),
+  log: api
+    .route({
+      method: "POST",
+      path: "/assignments/{assignmentId}/quiz/log",
+      summary:
+        "Add when the signed-in student left the tab or full screen to their started attempt, so a reload can't lose it. An entry sent again is kept once",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        assignmentId: id,
+        events: z.array(QuizLogEvent).min(1).max(QUIZ_LOG_LIMIT),
+      }),
+    )
+    .output(z.object({ ok: z.boolean() })),
   mark: api
     .route({
       method: "POST",
@@ -100,11 +121,11 @@ export const quizzesProcedures = {
         studentId: PersonId,
         /** The attempt's place in the student's list, from 0. */
         attempt: z.number().int().min(0).max(9),
-        /** By question, in the teacher's order. */
+        /** By question ID (the attempt's `questionIds`), so an edited quiz can't shift them. */
         points: z
           .array(
             z.object({
-              question: z.number().int().min(0).max(99),
+              questionId: z.string().min(1).max(64),
               points: z.number().min(0).max(1000),
             }),
           )

@@ -2,7 +2,7 @@
 // A unit holds pages, files and links, and links to the class's assignments and discussions.
 import * as z from "zod";
 import { WorkAttachment } from "./assignments.ts";
-import { QuizQuestion, QuizQuestionForStudent } from "./quizzes.ts";
+import { QuizQuestion, QuizQuestionForStudent, uniqueIds } from "./quizzes.ts";
 import { RichText, SectionId } from "./schemas.ts";
 
 const id = z.string().min(1);
@@ -21,6 +21,8 @@ const DiscussionItem = z.object({ kind: z.literal("discussion"), discussionId: i
  */
 const PracticeItem = z.object({
   kind: z.literal("practice"),
+  /** Its own ID, so moving items in the unit never sends answers to another practice quiz. */
+  id: z.string().trim().min(1).max(64),
   title: z.string().trim().min(1).max(200),
   questions: z
     .array(QuizQuestion)
@@ -32,7 +34,8 @@ const PracticeItem = z.object({
     .refine(
       (qs) => qs.every((q) => q.kind !== "choice" || q.correct.every((i) => i < q.options.length)),
       { message: "A right answer must be one of the options." },
-    ),
+    )
+    .refine(uniqueIds, { message: "Give each question its own ID." }),
 });
 
 /** One thing in a unit, as the teacher saves it. Order is the array order. */
@@ -64,7 +67,12 @@ export const UnitDraft = z.object({
   title: z.string().trim().min(1).max(200),
   /** Hidden units show only to the class's staff, until the teacher is ready. */
   hidden: z.boolean(),
-  items: z.array(UnitItem).max(100),
+  items: z
+    .array(UnitItem)
+    .max(100)
+    .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
+      message: "Give each practice quiz its own ID.",
+    }),
 });
 
 export const Unit = z.object({

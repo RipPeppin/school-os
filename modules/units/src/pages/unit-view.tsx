@@ -49,13 +49,7 @@ export function UnitView({
         <ul className="flex flex-col gap-2">
           {unit.items.map((item, i) => (
             <li key={i}>
-              <Item
-                item={item}
-                unitId={unit.id}
-                index={i}
-                sectionId={unit.sectionId}
-                reader={reader}
-              />
+              <Item item={item} unitId={unit.id} sectionId={unit.sectionId} reader={reader} />
             </li>
           ))}
         </ul>
@@ -67,13 +61,11 @@ export function UnitView({
 function Item({
   item,
   unitId,
-  index,
   sectionId,
   reader,
 }: {
   item: ShownUnitItem;
   unitId: string;
-  index: number;
   sectionId: SectionId;
   reader: Reader;
 }) {
@@ -103,7 +95,14 @@ function Item({
         <div className="mt-3">
           <PracticeQuiz
             questions={item.shown}
-            check={(answers) => practice.mutateAsync({ id: unitId, item: index, answers })}
+            check={(answers) =>
+              practice.mutateAsync({
+                id: unitId,
+                item: item.id,
+                questionIds: item.shown.map((q) => q.id),
+                answers,
+              })
+            }
           />
         </div>
       </details>

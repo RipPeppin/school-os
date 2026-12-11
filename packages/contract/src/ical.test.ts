@@ -7,6 +7,24 @@ describe("toUtc", () => {
     expect(toUtc("2026-12-09T08:00:00", "America/New_York")).toBe("20261209T130000Z");
     expect(toUtc("2026-06-09T08:00:00", "America/New_York")).toBe("20260609T120000Z");
   });
+
+  it("crosses midnight UTC and the daylight-saving changes as RFC 5545 3.3.5 says (issue 312)", () => {
+    const ny = (local: string) => toUtc(local, "America/New_York");
+    // 20:00 in New York is the next day in UTC; a date alone is midnight.
+    expect(ny("2026-12-09T20:00:00")).toBe("20261210T010000Z");
+    expect(ny("2026-12-09")).toBe("20261209T050000Z");
+    // Spring forward: 01:59 is still standard time, 03:00 is daylight time, and 02:30 doesn't
+    // happen, so it uses the offset from before the change.
+    expect(ny("2026-03-08T01:59:00")).toBe("20260308T065900Z");
+    expect(ny("2026-03-08T03:00:00")).toBe("20260308T070000Z");
+    expect(ny("2026-03-08T02:30:00")).toBe("20260308T073000Z");
+    // Fall back: 01:30 happens twice; it's the first, still daylight time.
+    expect(ny("2026-11-01T01:30:00")).toBe("20261101T053000Z");
+    expect(ny("2026-11-01T02:00:00")).toBe("20261101T070000Z");
+    // East of UTC too: Berlin's 02:30 twice in October is the first, in summer time.
+    expect(toUtc("2026-10-25T02:30:00", "Europe/Berlin")).toBe("20261025T003000Z");
+    expect(toUtc("2026-03-29T02:30:00", "Europe/Berlin")).toBe("20260329T013000Z");
+  });
 });
 
 describe("fold", () => {

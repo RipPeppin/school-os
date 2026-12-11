@@ -117,4 +117,24 @@ describe("buildOneRoster", () => {
     expect(students.some((u) => u["agentSourcedIds"] !== "")).toBe(true);
     expect(read(withParents, "users.csv").every((u) => u["email"] === "")).toBe(true);
   });
+  it("defuses text a spreadsheet would run as a formula, and keeps Arabic as it is (issue 312)", () => {
+    const [first, second, third] = school.people.filter((p) => inGrade(7).includes(p.id));
+    const names = {
+      [first!.id]: { givenName: "=CMD|' /C calc'!A0", familyName: "@SUM(1+1)" },
+      [second!.id]: { givenName: "+1+cmd", familyName: "-2+3" },
+      [third!.id]: { givenName: "يُوسُف", familyName: "-5" },
+    };
+    const people = school.people.map((p) => ({ ...p, ...names[p.id] }));
+    const users = read(
+      buildOneRoster({ ...db, people }, { email: false, parents: false }),
+      "users.csv",
+    );
+    const named = (id: string) => users.find((u) => u["sourcedId"] === id)!;
+    expect(named(first!.id)).toMatchObject({
+      givenName: "'=CMD|' /C calc'!A0",
+      familyName: "'@SUM(1+1)",
+    });
+    expect(named(second!.id)).toMatchObject({ givenName: "'+1+cmd", familyName: "'-2+3" });
+    expect(named(third!.id)).toMatchObject({ givenName: "يُوسُف", familyName: "-5" });
+  });
 });

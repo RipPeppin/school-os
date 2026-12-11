@@ -1,7 +1,8 @@
-import { PersonId, SectionId, type Category, type LineItem, type Result } from "./schemas.ts";
+import { LineItem, type Category, type Result } from "./modules/gradebook.ts";
+import { PersonId, SectionId } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
-import { ownDueDates } from "./assignments.ts";
+import { GradeInput, ownDueDates } from "./assignments.ts";
 import { countedScore, letterFor, noRules, weightedPercent } from "./grading.ts";
 
 const scale = [
@@ -178,5 +179,63 @@ describe("letterFor", () => {
     expect(letterFor(89.9, scale)).toBe("B");
     expect(letterFor(12, scale)).toBe("F");
     expect(letterFor(null, scale)).toBeNull();
+  });
+});
+
+describe("edge cases (issue 312)", () => {
+  const rules = { latePercentPerDay: 10, missingPercent: 0 };
+
+  it("counts extra credit above 100%", () => {
+    expect(
+      weightedPercent([cat("hw", 1)], [item("h1", "hw")], [result("h1", 12)], noRules, []),
+    ).toBe(120);
+  });
+
+  it("drops a category whose work is all excused and scales the others up", () => {
+    const items = [item("h1", "hw"), item("t1", "test")];
+    const results = [result("h1", 9, "excused"), result("t1", 7)];
+    expect(weightedPercent([cat("hw", 0.5), cat("test", 0.5)], items, results, noRules, [])).toBe(
+      70,
+    );
+  });
+
+  it("reads weights that don't add up to 1 as shares of their total", () => {
+    const items = [item("h1", "hw"), item("t1", "test")];
+    const results = [result("h1", 10), result("t1", 4)];
+    // 0.2 and 0.3 are 40% and 60%: 0.4*100 + 0.6*40 = 64
+    expect(weightedPercent([cat("hw", 0.2), cat("test", 0.3)], items, results, noRules, [])).toBe(
+      64,
+    );
+    expect(
+      weightedPercent([cat("hw", 0)], [item("h1", "hw")], [result("h1", 10)], noRules, []),
+    ).toBeNull();
+  });
+
+  it("counts late days on the school's wall clock across a daylight-saving change", () => {
+    const tz = process.env["TZ"];
+    process.env["TZ"] = "America/New_York";
+    try {
+      const due = { ...item("h1", "hw"), dueAt: "2026-03-08T00:00:00" };
+      const fallBack = { ...item("h2", "hw"), dueAt: "2026-11-01T00:00:00" };
+      // Spring forward: 24.5 wall hours, so two days late, not one.
+      expect(countedScore(result("h1", 10, "late", "2026-03-09T00:30:00"), due, rules, [])).toBe(8);
+      // Fall back: exactly one wall day is one day late, not two.
+      expect(
+        countedScore(result("h2", 10, "late", "2026-11-02T00:00:00"), fallBack, rules, []),
+      ).toBe(9);
+    } finally {
+      if (tz === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = tz;
+    }
+  });
+
+  it("refuses negative, zero and endless points and scores at the contract", () => {
+    const li = item("h1", "hw");
+    for (const pointsPossible of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(LineItem.safeParse({ ...li, pointsPossible }).success).toBe(false);
+    const grade = { assignmentId: "a", studentId: "st" };
+    for (const score of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(GradeInput.safeParse({ ...grade, score }).success).toBe(false);
+    expect(GradeInput.safeParse({ ...grade, score: 0 }).success).toBe(true);
   });
 });

@@ -78,6 +78,18 @@ function layoutProblems(): string[] {
   return problems;
 }
 
+/** Serious and critical axe-core findings on the current page, as readable lines. */
+async function blockingAxe(page: Page) {
+  // A control that just turned enabled fades in from half opacity; check it once it has settled.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => !(a instanceof CSSTransition)),
+  );
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  return violations
+    .filter((v) => v.impact === "serious" || v.impact === "critical")
+    .map((v) => `${v.impact} ${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(", ")})`);
+}
+
 /** `route` is the screen's path in src/router.tsx, so the coverage test can find what is missing. */
 type Screen = { route: string; viewer: string; path: string | ((page: Page) => Promise<string>) };
 
@@ -231,12 +243,14 @@ for (const [label, screen] of Object.entries(screens)) {
       }
       expect(problems).toEqual([]);
       await expect(page.locator("html")).toHaveAttribute("dir", language === "ar" ? "rtl" : "ltr");
-      // Accessibility at the last width: serious and critical axe-core findings fail the check.
-      const { violations } = await new AxeBuilder({ page }).analyze();
-      const blocking = violations
-        .filter((v) => v.impact === "serious" || v.impact === "critical")
-        .map((v) => `${v.impact} ${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(", ")})`);
-      expect(blocking).toEqual([]);
+      // Accessibility at the last width, light then dark: serious and critical axe-core findings fail.
+      expect(await blockingAxe(page), "light mode").toEqual([]);
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.reload();
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+      await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+      expect(await blockingAxe(page), "dark mode").toEqual([]);
     });
   }
 }

@@ -109,6 +109,20 @@ describe("classes and grades content", () => {
     expect(glance.hardest.length).toBeLessThanOrEqual(3);
   });
 
+  it("counts a teacher's final grade in the class at a glance (issue 309)", async () => {
+    const teacher = as(DEMO.teacher);
+    const [section] = await teacher.core.sections({});
+    const before = await teacher.gradebook.glance({ sectionId: section!.id });
+    // A student doing fine, given a failing final grade: flagged, and counted at the lowest letter.
+    const fine = section!.studentIds.find(
+      (id) => !before.struggling.some((s) => s.student.id === id),
+    )!;
+    await teacher.gradebook.setFinalGrade({ sectionId: section!.id, studentId: fine, percent: 10 });
+    const after = await teacher.gradebook.glance({ sectionId: section!.id });
+    expect(after.struggling.find((s) => s.student.id === fine)?.percent).toBe(10);
+    expect(after.distribution.at(-1)!.count).toBe(before.distribution.at(-1)!.count + 1);
+  });
+
   it("takes attendance for students in the class only", async () => {
     const teacher = as(DEMO.teacher);
     const sections = await teacher.core.sections({});

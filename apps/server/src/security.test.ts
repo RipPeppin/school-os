@@ -4,7 +4,8 @@ import { ORPCError } from "@orpc/client";
 import { Procedure } from "@orpc/server";
 import { AuditEntry, PersonId, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq } from "drizzle-orm";
+import { and, eq, getTableName, is } from "drizzle-orm";
+import { PgTable } from "drizzle-orm/pg-core";
 import * as z from "zod";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,6 +29,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   const B = `school-b-${run}`;
   const B_PRINCIPAL = PersonId.parse("b-principal");
   const B_SECTION = SectionId.parse("b-section");
+  // School A's own records, so the calls below name real ones: refused without a session, and
+  // found nowhere from School B (issue 312).
+  const A = { section: "any", item: "any", thread: "any", announcement: "any" };
   const filesDir = join(tmpdir(), `school-os-files-${run}`);
 
   beforeAll(async () => {
@@ -57,6 +61,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     });
     const { teacherIds: _t, studentIds: _s, ...section } = data.sections[0]!;
     await b.insert(t.section).values({ ...section, id: B_SECTION, schoolId: B });
+    const a = index.schoolDb(dbUrl("a"));
+    A.section = section.id;
+    A.item = (await a.select({ id: t.lineItem.id }).from(t.lineItem).limit(1))[0]!.id;
+    A.thread = (await a.select({ id: t.messageThread.id }).from(t.messageThread).limit(1))[0]!.id;
+    A.announcement = (
+      await a.select({ id: t.announcement.id }).from(t.announcement).limit(1)
+    )[0]!.id;
   }, 120_000);
 
   afterAll(async () => {
@@ -86,10 +97,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
     "core.sections": (c) => c.core.sections({}),
-    "core.roster": (c) => c.core.roster({ sectionId: "any" }),
+    "core.roster": (c) => c.core.roster({ sectionId: A.section }),
     "core.grantCover": (c) =>
       c.core.grantCover({
-        sectionId: "any",
+        sectionId: A.section,
         teacherId: DEMO.teacher,
         startsOn: "2026-12-01",
         endsOn: "2026-12-01",
@@ -107,11 +118,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       }),
     "assignments.todo": (c) => c.assignments.todo({ studentId: DEMO.student612 }),
     "assignments.toGrade": (c) => c.assignments.toGrade(),
-    "assignments.list": (c) => c.assignments.list({ sectionId: "any" }),
-    "assignments.get": (c) => c.assignments.get({ assignmentId: "any" }),
+    "assignments.list": (c) => c.assignments.list({ sectionId: A.section }),
+    "assignments.get": (c) => c.assignments.get({ assignmentId: A.item }),
     "assignments.save": (c) =>
       c.assignments.save({
-        sectionId: "any",
+        sectionId: A.section,
         categoryId: "any",
         title: "x",
         kind: "homework",
@@ -122,18 +133,18 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         attachments: [],
       }),
     "assignments.submit": (c) =>
-      c.assignments.submit({ assignmentId: "any", text: "x", attachments: [] }),
-    "assignments.queue": (c) => c.assignments.queue({ assignmentId: "any" }),
+      c.assignments.submit({ assignmentId: A.item, text: "x", attachments: [] }),
+    "assignments.queue": (c) => c.assignments.queue({ assignmentId: A.item }),
     "assignments.grade": (c) =>
-      c.assignments.grade({ assignmentId: "any", studentId: "any", score: 1 }),
-    "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: "any", posted: true }),
+      c.assignments.grade({ assignmentId: A.item, studentId: DEMO.student612, score: 1 }),
+    "assignments.setPosted": (c) => c.assignments.setPosted({ assignmentId: A.item, posted: true }),
     "assignments.setDueDate": (c) =>
-      c.assignments.setDueDate({ assignmentId: "any", studentId: "any", dueAt: null }),
-    "assignments.copy": (c) => c.assignments.copy({ assignmentId: "any", sectionId: "any" }),
+      c.assignments.setDueDate({ assignmentId: A.item, studentId: DEMO.student612, dueAt: null }),
+    "assignments.copy": (c) => c.assignments.copy({ assignmentId: A.item, sectionId: A.section }),
     "attendance.forStudent": (c) => c.attendance.forStudent({ studentId: DEMO.student612 }),
-    "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: "any" }),
+    "attendance.sectionToday": (c) => c.attendance.sectionToday({ sectionId: A.section }),
     "attendance.take": (c) =>
-      c.attendance.take({ sectionId: "any", entries: [], date: "2026-01-01" }),
+      c.attendance.take({ sectionId: A.section, entries: [], date: "2026-01-01" }),
     "attendance.absencesToday": (c) => c.attendance.absencesToday(),
     "attendance.correct": (c) =>
       c.attendance.correct({
@@ -145,26 +156,27 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       }),
     "attendance.register": (c) => c.attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
     "gradebook.studentGrades": (c) => c.gradebook.studentGrades({ studentId: DEMO.student612 }),
-    "gradebook.section": (c) => c.gradebook.section({ sectionId: "any" }),
+    "gradebook.section": (c) => c.gradebook.section({ sectionId: A.section }),
     "gradebook.setFinalGrade": (c) =>
-      c.gradebook.setFinalGrade({ sectionId: "any", studentId: "any", percent: 1 }),
+      c.gradebook.setFinalGrade({ sectionId: A.section, studentId: DEMO.student612, percent: 1 }),
     "gradebook.setGradingRules": (c) =>
       c.gradebook.setGradingRules({
-        sectionId: "any",
+        sectionId: A.section,
         latePercentPerDay: 10,
         missingPercent: 0,
         dropLowest: {},
       }),
     "gradebook.setResult": (c) =>
-      c.gradebook.setResult({ lineItemId: "any", studentId: "any", score: 1 }),
+      c.gradebook.setResult({ lineItemId: A.item, studentId: DEMO.student612, score: 1 }),
     "gradebook.trend": (c) => c.gradebook.trend({ studentId: DEMO.student612 }),
-    "gradebook.glance": (c) => c.gradebook.glance({ sectionId: "any" }),
+    "gradebook.glance": (c) => c.gradebook.glance({ sectionId: A.section }),
     "announcements.list": (c) => c.announcements.list({}),
     "announcements.reach": (c) => c.announcements.reach({ audience: { scope: "school" } }),
     "announcements.create": (c) =>
       c.announcements.create({ title: "x", body: "y", audience: { scope: "school" } }),
-    "announcements.update": (c) => c.announcements.update({ id: "any", title: "x", body: "y" }),
-    "announcements.delete": (c) => c.announcements.delete({ id: "any" }),
+    "announcements.update": (c) =>
+      c.announcements.update({ id: A.announcement, title: "x", body: "y" }),
+    "announcements.delete": (c) => c.announcements.delete({ id: A.announcement }),
     "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.createPersonal": (c) => c.calendar.createPersonal({ title: "x", date: "2026-12-01" }),
@@ -177,10 +189,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "messaging.threads": (c) => c.messaging.threads(),
     "messaging.recipients": (c) => c.messaging.recipients(),
     "messaging.start": (c) =>
-      c.messaging.start({ sectionId: "any", studentIds: ["any"], subject: "x", body: "y" }),
-    "messaging.send": (c) => c.messaging.send({ threadId: "any", body: "y" }),
-    "messaging.update": (c) => c.messaging.update({ threadId: "any", starred: true }),
-    "messaging.oversee": (c) => c.messaging.oversee({ threadId: "any", reason: "check" }),
+      c.messaging.start({
+        sectionId: A.section,
+        studentIds: [DEMO.student612],
+        subject: "x",
+        body: "y",
+      }),
+    "messaging.send": (c) => c.messaging.send({ threadId: A.thread, body: "y" }),
+    "messaging.update": (c) => c.messaging.update({ threadId: A.thread, starred: true }),
+    "messaging.oversee": (c) => c.messaging.oversee({ threadId: A.thread, reason: "check" }),
     "imports.preview": (c) => c.imports.preview({ csv: "x" }),
     "imports.commit": (c) => c.imports.commit({ csv: "x", decisions: {} }),
     "imports.previewRecords": (c) => c.imports.previewRecords({ kind: "staff", csv: "x" }),
@@ -793,6 +810,44 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       endsOn: "2026-12-01",
     };
     expect(await code(b.core.grantCover(grant))).toBe("BAD_REQUEST");
+  });
+
+  it("School B's Principal, naming School A's records in every procedure, reads and changes none of them (issue 312)", async () => {
+    // Every table but sign-in's and the request log, which sign-ins elsewhere touch.
+    const a = index.schoolDb(dbUrl("a"));
+    const values: unknown[] = Object.values(index.schoolSchema);
+    const tables = values.filter(
+      (v): v is PgTable => is(v, PgTable) && !/^(auth_|idempotent)/.test(getTableName(v)),
+    );
+    const snapshot = async () =>
+      Promise.all(
+        tables.map(async (table) => [
+          getTableName(table),
+          (await a.select().from(table)).map((row) => JSON.stringify(row)).toSorted(),
+        ]),
+      );
+    const before = await snapshot();
+    const ofA = [
+      schoolA,
+      A.section,
+      A.item,
+      A.thread,
+      A.announcement,
+      DEMO.student612,
+      DEMO.teacher,
+    ];
+    const b = as(B_PRINCIPAL, B_HOST);
+    const leaks: string[] = [];
+    for (const [path, call] of Object.entries(unauthenticated)) {
+      if (call === "public") continue;
+      const answer = await call(b).then(
+        (value) => JSON.stringify(value) ?? "",
+        (e: unknown) => (e instanceof ORPCError ? JSON.stringify([e.message, e.data]) : String(e)),
+      );
+      for (const id of ofA) if (answer.includes(id)) leaks.push(`${path} answered with ${id}`);
+    }
+    expect(leaks).toEqual([]);
+    expect(await snapshot()).toEqual(before);
   });
 
   it("parents see only their own children, and a second home sees no custody note", async () => {

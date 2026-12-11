@@ -651,15 +651,19 @@ export const gradebook = {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
     const { scale, periodId } = await scaleAndPeriod(db);
-    const { categories, rules, lineItems, results, dueDates } = forSection(
-      await bookOf(db, [section.id], periodId),
-      section.id,
-    );
+    const [book, finals] = await Promise.all([
+      bookOf(db, [section.id], periodId),
+      finalGradesOf(db, [section.id], periodId),
+    ]);
+    const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
     const perStudent = (await studentsOf(db, section.studentIds)).map((student) => {
       const own = results.filter((r) => r.studentId === student.id);
       return {
         student,
-        percent: weightedPercent(categories, lineItems, own, rules, dueDates),
+        // The teacher's final grade replaces the calculated one here too (issue 309).
+        percent:
+          finals.get(`${section.id}:${student.id}`) ??
+          weightedPercent(categories, lineItems, own, rules, dueDates),
         missing: own.filter((r) => r.status === "missing").length,
       };
     });

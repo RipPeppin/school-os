@@ -31,7 +31,9 @@ export function ChildSwitcher({
             <AvatarFallback>{initials(s)}</AvatarFallback>
           </Avatar>
           <span className="flex flex-col items-start leading-tight">
-            <span className="font-medium">{firstName(s)}</span>
+            <span className="font-medium" dir="auto">
+              {firstName(s)}
+            </span>
             <span className="text-xs text-muted-foreground">{gradeName(s.gradeLevel ?? 0)}</span>
           </span>
         </ToggleGroupItem>

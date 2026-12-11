@@ -87,7 +87,8 @@ const blank = (): Draft => ({
 });
 
 function fromQuestion(q: QuizQuestion): Draft {
-  const d = { ...blank(), kind: q.kind, prompt: q.prompt, points: String(q.points) };
+  // The key is the question's ID, so it survives edits and moves (issue 307).
+  const d = { ...blank(), key: q.id, kind: q.kind, prompt: q.prompt, points: String(q.points) };
   if (q.kind === "choice")
     return { ...d, options: q.options.map((text, i) => ({ text, right: q.correct.includes(i) })) };
   if (q.kind === "trueFalse") return { ...d, trueIsRight: q.correct };
@@ -101,7 +102,7 @@ function fromQuestion(q: QuizQuestion): Draft {
 
 /** The question the draft describes, or null while it isn't finished. */
 function toQuestion(d: Draft): QuizQuestion | null {
-  const base = { prompt: d.prompt, points: Number(d.points) };
+  const base = { id: d.key, prompt: d.prompt, points: Number(d.points) };
   const num = (s: string) => (s.trim() === "" ? Number.NaN : Number(s));
   const parsed = QuizQuestion.safeParse(
     d.kind === "choice"

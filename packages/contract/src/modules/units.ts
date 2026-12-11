@@ -50,8 +50,10 @@ export const unitsProcedures = {
     .input(
       z.object({
         id,
-        /** The practice quiz's place in the unit's items, from 0. */
-        item: z.number().int().min(0).max(99),
+        /** The practice quiz's own ID. */
+        item: z.string().min(1).max(64),
+        /** The IDs of the questions answered, in the order shown; refused if the quiz changed since. */
+        questionIds: z.array(z.string().max(64)).max(50),
         answers: z.array(QuizAnswer).max(50),
       }),
     )
