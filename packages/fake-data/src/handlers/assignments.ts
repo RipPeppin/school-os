@@ -5,9 +5,13 @@ import {
   handsInOnline,
   hasRole,
   heldResult,
+  handInStatus,
   isScheduled,
   type LineItem,
+  onTodoList,
   PersonId,
+  todoState,
+  TURNED_IN,
 } from "@school-os/contract";
 import { addDays } from "../generate.ts";
 import { type Helpers } from "./helpers.ts";
@@ -23,6 +27,7 @@ export function assignmentsHandlers(h: Helpers) {
     teachesSection,
     studentWork,
     onRegister,
+    wasStudentOf,
     sectionFor,
     assertNotOwnChild,
     bookOf,
@@ -59,25 +64,14 @@ export function assignmentsHandlers(h: Helpers) {
             : [];
         })
         .map(({ result, lineItem, section }) => {
-          const due = lineItem.dueAt.slice(0, 10);
-          const turnedIn =
-            !!result && result.status !== "notSubmitted" && result.status !== "missing";
-          const state = turnedIn
-            ? "done"
-            : due < db.today
-              ? "overdue"
-              : due === db.today
-                ? "dueToday"
-                : "upcoming";
+          const state = todoState(result, lineItem.dueAt.slice(0, 10), db.today);
           // Students and parents see held scores only once posted.
           const shown =
             !result || view.seesHeld || assignmentOf(lineItem).posted ? result : heldResult(result);
           return { lineItem, section, result: shown, state } as const;
         })
         .filter((t) =>
-          t.state === "overdue"
-            ? t.result?.status === "missing"
-            : t.lineItem.dueAt.slice(0, 10) >= db.today && t.lineItem.dueAt.slice(0, 10) <= horizon,
+          onTodoList(t.state, t.result, t.lineItem.dueAt.slice(0, 10), db.today, horizon),
         )
         .sort(
           (a, b) =>
@@ -113,7 +107,7 @@ export function assignmentsHandlers(h: Helpers) {
     list: os.assignments.list.handler(({ context, input }) => {
       const section = sectionFor(context, input.sectionId);
       const { categories, lineItems, results } = bookOf(section);
-      const done = new Set(["submitted", "graded", "late"]);
+      const done = new Set<string>(TURNED_IN);
       // Only students on today's register count, so "turned in" never exceeds the class size.
       const register = new Set(onRegister(section));
       return {
@@ -138,7 +132,7 @@ export function assignmentsHandlers(h: Helpers) {
       }
       const assignment = assignmentOf(seenBy(lineItem, studentId));
       const view = studentWork(context, studentId);
-      if (!section.studentIds.includes(studentId)) throw new ORPCError("NOT_FOUND");
+      if (!wasStudentOf(section, studentId)) throw new ORPCError("NOT_FOUND");
       if (!view.sections.includes(section)) throw new ORPCError("FORBIDDEN");
       if (!view.seesHeld && isScheduled(lineItem, db.today)) throw new ORPCError("NOT_FOUND");
       const result = resultOf(lineItem.id, studentId);
@@ -210,9 +204,11 @@ export function assignmentsHandlers(h: Helpers) {
       if (i >= 0) submissions.splice(i, 1);
       submissions.push(submission);
       const result = resultFor(lineItem.id, viewing.id);
-      if (result.status !== "graded" && result.status !== "excused")
-        result.status =
-          submittedAt > dueAtFor(lineItem, viewing.id, dueDates()) ? "late" : "submitted";
+      result.status = handInStatus(
+        result.status,
+        submittedAt,
+        dueAtFor(lineItem, viewing.id, dueDates()),
+      );
       result.submittedAt = submittedAt;
       return { submission, result: assignment.posted ? result : heldResult(result) };
     }),
@@ -233,7 +229,7 @@ export function assignmentsHandlers(h: Helpers) {
     grade: os.assignments.grade.handler(({ context, input }) => {
       const lineItem = lineItemFor(input.assignmentId);
       const section = sectionFor(context, lineItem.sectionId, "grade");
-      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      if (!wasStudentOf(section, input.studentId)) throw new ORPCError("NOT_FOUND");
       assertNotOwnChild(context, input.studentId);
       const result = resultFor(lineItem.id, input.studentId);
       if (result.readOnly)
@@ -247,7 +243,7 @@ export function assignmentsHandlers(h: Helpers) {
     setDueDate: os.assignments.setDueDate.handler(({ context, input }) => {
       const lineItem = lineItemFor(input.assignmentId);
       const section = sectionFor(context, lineItem.sectionId, "grade");
-      if (!section.studentIds.includes(input.studentId)) throw new ORPCError("NOT_FOUND");
+      if (!wasStudentOf(section, input.studentId)) throw new ORPCError("NOT_FOUND");
       assertNotOwnChild(context, input.studentId);
       const own = (d: { lineItemId: string; studentId: string }) =>
         d.lineItemId === lineItem.id && d.studentId === input.studentId;

@@ -142,9 +142,13 @@ export function createHelpers(db: Dataset) {
     db.coverGrants.some(
       (g) => g.sectionId === section.id && g.teacherId === personId && within(g.startsOn, g.endsOn),
     );
+  /** Was the student ever in the class? Past students keep their results, as on the server. */
+  const wasStudentOf = (section: Section, studentId: PersonId) =>
+    section.studentIds.includes(studentId);
+  /** Enrolled in the class today: what active class work (posting, booking, reading class content) needs. */
   const enrolledToday = (section: Section, studentId: PersonId) => {
     const e = db.enrolments.find((x) => x.sectionId === section.id && x.studentId === studentId);
-    return section.studentIds.includes(studentId) && (!e || within(e.startsOn, e.endsOn));
+    return wasStudentOf(section, studentId) && (!e || within(e.startsOn, e.endsOn));
   };
   /** Students enrolled today: the register. Past students stay in `studentIds` for their results. */
   const onRegister = (section: Section) =>
@@ -170,7 +174,7 @@ export function createHelpers(db: Dataset) {
   /** How the viewer sees a student's grades and work (see workView in the contract). */
   const studentWork = (context: FakeContext, studentId: PersonId) => {
     const viewing = viewer(context);
-    const own = db.sections.filter((s) => s.studentIds.includes(studentId));
+    const own = db.sections.filter((s) => wasStudentOf(s, studentId));
     const view = workView(
       factsOf(viewing),
       studentId,
@@ -315,6 +319,8 @@ export function createHelpers(db: Dataset) {
     studentWork,
     within,
     coversSection,
+    wasStudentOf,
+    enrolledToday,
     onRegister,
     classesToday,
     sectionFor,

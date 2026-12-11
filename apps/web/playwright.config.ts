@@ -29,6 +29,15 @@ export default defineConfig({
       testMatch: ["layout.e2e.ts", "accessibility.e2e.ts"],
       fullyParallel: true,
     },
+    // Multi-step journeys across roles (issue 321). Each test is one page session.
+    {
+      name: "journeys",
+      testMatch: "journeys.e2e.ts",
+      fullyParallel: true,
+      // A journey builds the fake school once and switches people many times; give each step room.
+      expect: { timeout: 20_000 },
+      use: { viewport: { width: 1280, height: 800 } },
+    },
   ],
   webServer: {
     // E2E_PREBUILT=1 serves the dist/ that `pnpm build` already made, so CI builds the app once.

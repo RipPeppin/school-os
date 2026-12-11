@@ -1,0 +1,58 @@
+import type { CalendarEvent } from "@school-os/contract";
+import type { View } from "./dates.ts";
+
+/** One checkbox in the sidebar: a class, a child (for parents), school events or personal events. */
+export type Cal = { key: string; label: string; bg: string; border: string };
+
+const VIEW_KEY = "calendar-view";
+
+export function storedView(): View | undefined {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === "month" || v === "week" || v === "agenda" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function storeView(v: View) {
+  try {
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    // Storage can be blocked; the choice lasts for this visit only.
+  }
+}
+
+export const startDay = (e: CalendarEvent) => e.startsAt.slice(0, 10);
+export const endDay = (e: CalendarEvent) => e.endsAt.slice(0, 10);
+
+/** What decides which calendars an event is on: a parent filters by child, everyone else by class. */
+export type CalendarScope = {
+  byChild: boolean;
+  sections: readonly { id: string; studentIds: readonly string[] }[];
+  students: readonly { id: string; gradeLevel?: number | null | undefined }[];
+};
+
+/** The calendars an event belongs to. A class test for two of a parent's children is on both. */
+export function calendarKeys(e: CalendarEvent, scope: CalendarScope): string[] {
+  if (e.ownerId) return ["personal"];
+  const a = e.audience;
+  if (a.scope === "section") {
+    if (!scope.byChild) return [`section:${a.sectionId}`];
+    const kids = scope.sections.find((s) => s.id === a.sectionId)?.studentIds ?? [];
+    return kids.length ? kids.map((id) => `student:${id}`) : ["school"];
+  }
+  if (a.scope === "grade" && scope.byChild) {
+    const kids = scope.students.filter((s) => s.gradeLevel === a.gradeLevel);
+    if (kids.length) return kids.map((s) => `student:${s.id}`);
+  }
+  return ["school"];
+}
+
+/** Events on a school date (YYYY-MM-DD), counting every day a long event spans. */
+export const eventsOn = (events: readonly CalendarEvent[], iso: string) =>
+  events.filter((e) => startDay(e) <= iso && iso <= endDay(e));
+
+/** Whether the agenda lists this event on `iso`: a long event shows once, on its first day in range. */
+export const firstShownOn = (e: CalendarEvent, iso: string, rangeStart: string) =>
+  (startDay(e) < rangeStart ? rangeStart : startDay(e)) === iso;

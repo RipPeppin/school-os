@@ -105,6 +105,57 @@ export function weightedPercent(
   return weightUsed === 0 ? null : Math.round((weighted / weightUsed) * 1000) / 10;
 }
 
+/** Statuses that count as handed in for a class's "turned in" count. */
+export const TURNED_IN = ["submitted", "graded", "late"] as const satisfies Result["status"][];
+
+/**
+ * The status a hand-in leaves: graded or excused work keeps its status, otherwise it is late once
+ * handed in after the student's own due time (issue 128).
+ */
+export function handInStatus(
+  current: Result["status"] | undefined,
+  submittedAt: string,
+  dueAt: string,
+): Result["status"] {
+  if (current === "graded" || current === "excused") return current;
+  return submittedAt > dueAt ? "late" : "submitted";
+}
+
+export type TodoState = "done" | "overdue" | "dueToday" | "upcoming";
+
+/** Where work due on `due` (a day) stands for a student: anything but not handed in or missing is done. */
+export function todoState(
+  result: Pick<Result, "status"> | null,
+  due: string,
+  today: string,
+): TodoState {
+  if (result && result.status !== "notSubmitted" && result.status !== "missing") return "done";
+  return due < today ? "overdue" : due === today ? "dueToday" : "upcoming";
+}
+
+/** The to-do list keeps overdue work only when marked missing; otherwise what is due today to `horizon`. */
+export const onTodoList = (
+  state: TodoState,
+  result: Pick<Result, "status"> | null,
+  due: string,
+  today: string,
+  horizon: string,
+) => (state === "overdue" ? result?.status === "missing" : due >= today && due <= horizon);
+
+/**
+ * A grade trend with the teacher's final grade (issue 203): the final grade replaces the whole line,
+ * ending today, so the line never jumps to it. Without one, the calculated points stand.
+ */
+export function trendWithFinal(
+  points: { date: string; percent: number }[],
+  final: number | undefined,
+  today: string,
+) {
+  if (final === undefined) return points;
+  const days = [...new Set([...points.map((p) => p.date), today])].sort();
+  return days.map((date) => ({ date, percent: final }));
+}
+
 export function letterFor(percent: number | null, scale: School["scoreScale"]) {
   if (percent === null) return null;
   return scale.find((step) => percent >= step.min)?.label ?? scale.at(-1)?.label ?? null;
@@ -163,9 +214,7 @@ export function gradeTrend(
     );
     return p === null ? [] : [{ date, percent: p }];
   });
-  if (final === undefined) return points;
-  const days = [...new Set([...points.map((p) => p.date), today])].sort();
-  return days.map((date) => ({ date, percent: final }));
+  return trendWithFinal(points, final, today);
 }
 
 /** The class glance flags a student below this average, or with this much missing work. */

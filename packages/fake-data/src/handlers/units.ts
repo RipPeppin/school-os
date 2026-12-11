@@ -15,7 +15,7 @@ import {
 import { type FakeContext, type Helpers } from "./helpers.ts";
 
 export function unitsHandlers(h: Helpers) {
-  const { db, os, viewer, childrenOf, teachesSection, sectionFor, dueDates } = h;
+  const { db, os, viewer, childrenOf, teachesSection, sectionFor, enrolledToday, dueDates } = h;
   /** A class whose content this viewer may change: its teacher, or the principal. */
   const teacherSection = (context: FakeContext, sectionId: string) => {
     const viewing = viewer(context);
@@ -57,7 +57,8 @@ export function unitsHandlers(h: Helpers) {
     const section = db.sections.find((s) => s.id === sectionId);
     if (!section) throw new ORPCError("NOT_FOUND");
     const family = [viewing.id, ...childrenOf(viewing.id).map((c) => c.id)];
-    const staff = !family.some((id) => section.studentIds.includes(id));
+    // Only today's students and their parents read as family; a former student's family reads nothing.
+    const staff = !family.some((id) => enrolledToday(section, id));
     if (staff) sectionFor(context, section.id);
     return { section, staff };
   };
@@ -66,7 +67,7 @@ export function unitsHandlers(h: Helpers) {
       // Hidden units are staff-only.
       const { section, staff } = readerSection(context, input.sectionId);
       const viewing = viewer(context);
-      const student = section.studentIds.includes(viewing.id) ? viewing.id : undefined;
+      const student = enrolledToday(section, viewing.id) ? viewing.id : undefined;
       return db.units
         .filter((u) => u.sectionId === section.id && (staff || !u.hidden))
         .map((u) => ({ ...u, items: u.items.flatMap((i) => showUnitItem(i, staff, student)) }));
