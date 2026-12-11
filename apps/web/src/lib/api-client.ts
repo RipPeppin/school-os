@@ -1,6 +1,6 @@
 // The web app's choice of API client (AGENTS.md: apps/web owns it). The only file in apps/web that
 // imports oRPC; .oxlintrc.json allows it here.
-import { createORPCClient, DynamicLink, ORPCError, type ClientLink } from "@orpc/client";
+import { createORPCClient, ORPCError, type ClientLink } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, ProcedurePath } from "@school-os/contract";
 import {
@@ -20,26 +20,17 @@ export const isSignedOut = (error: unknown) =>
  */
 export const CALL_TIMEOUT_MS = 20_000;
 
-const child = (node: unknown, key: string): unknown =>
-  (typeof node === "object" || typeof node === "function") && node !== null
-    ? Reflect.get(node, key)
-    : undefined;
-
-/**
- * A client for the school-os server at `url` (its /rpc endpoint). Procedures named in `served` go to
- * the server; the rest go to `fallback` until their module moves over.
- */
+/** A client for the school-os server at `url` (its /rpc endpoint). */
 export function createServerClient(options: {
   url: string;
-  served: readonly ProcedurePath[];
-  /** Answers procedures not `served`. Without it (production), every call goes to the server. */
-  fallback?: ApiClient | undefined;
   /**
-   * The View as person. Before a call, the client signs in as them with the server's development
-   * picker (`/auth/dev/sign-in`, development servers only) whenever they change. Without it
-   * (production), calls carry the session cookie from the sign-in screen.
+   * The View as person, if any. Before a call, the client signs in as them with the server's
+   * development picker (`/auth/dev/sign-in`, development servers only) whenever they change.
+   * Without one, calls carry the session cookie from the sign-in screen.
    */
-  getViewerId?: (() => string) | undefined;
+  getViewerId?: (() => string | undefined) | undefined;
+  /** The development picker refused the View as person: forget them, so later calls go as before. */
+  onViewerRefused?: (() => void) | undefined;
   /** Where unsent changes wait (localStorage in the browser). */
   storage: Storage;
   /** The server answered 401 to any call: the session ended or was revoked. */
@@ -48,14 +39,17 @@ export function createServerClient(options: {
   onSent?: ((change: QueuedChange) => Promise<unknown>) | undefined;
   /** Defaults to CALL_TIMEOUT_MS. */
   timeoutMs?: number | undefined;
+  /** Defaults to the browser's fetch; the screen tests send to the server in their own process. */
+  fetch?: ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) | undefined;
 }): { client: ApiClient; queue: OfflineQueue } {
   const timeout = () => AbortSignal.timeout(options.timeoutMs ?? CALL_TIMEOUT_MS);
-  const served = new Set<string>(options.served);
+  const send = (input: RequestInfo | URL, init?: RequestInit) =>
+    (options.fetch ?? globalThis.fetch)(input, init);
   const queueable = new Set<string>(QUEUEABLE);
   const rpc = new RPCLink<{ idempotencyKey?: string }>({
     url: options.url,
     fetch: (request, init) =>
-      globalThis.fetch(request, { ...init, signal: AbortSignal.any([request.signal, timeout()]) }),
+      send(request, { ...init, signal: AbortSignal.any([request.signal, timeout()]) }),
     headers: ({ context }) =>
       context.idempotencyKey ? { "idempotency-key": context.idempotencyKey } : {},
   });
@@ -63,7 +57,7 @@ export function createServerClient(options: {
   let signedInAs: Promise<void> | undefined;
   let signedInId: string | undefined;
   const signIn = async (personId: string) => {
-    const res = await fetch(signInUrl, {
+    const res = await send(signInUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ personId }),
@@ -81,6 +75,7 @@ export function createServerClient(options: {
       signedInId = personId;
       signedInAs = signIn(personId).catch((error: unknown) => {
         signedInId = undefined; // The next call tries again.
+        options.onViewerRefused?.();
         throw error;
       });
     }
@@ -105,22 +100,13 @@ export function createServerClient(options: {
         ? queue.call(path.join("."), input)
         : signedInCall(path, input, { ...callOptions, context: {} }),
   };
-  const local: ClientLink<object> = {
-    call: async (path, input, callOptions) => {
-      const procedure = path.reduce<unknown>(child, options.fallback);
-      if (typeof procedure !== "function") throw new Error(`No procedure ${path.join(".")}`);
-      return Reflect.apply(procedure, undefined, [input, callOptions]) as unknown;
-    },
-  };
-  const client: ApiClient = createORPCClient(
-    new DynamicLink((_, path) => (!options.fallback || served.has(path.join(".")) ? http : local)),
-  );
+  const client: ApiClient = createORPCClient(http);
   return { client, queue };
 }
 
 /**
- * Changes that wait in the offline queue when the server can't be reached (ADR 0003). They take
- * effect once a procedure is also `served`. Keep its server handler safe to resend: the server
+ * Changes that wait in the offline queue when the server can't be reached (ADR 0003). Keep its
+ * server handler safe to resend: the server
  * answers a resent Idempotency-Key from its saved result. A queued call resolves to undefined, so
  * add only procedures whose screens don't read the result; other forms keep their text with useDraft.
  */

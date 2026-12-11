@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { signIn } from "./sign-in.ts";
 
 /** The budgets live in docs/usability.md ("Pilot speed bar"), so the doc and the check can't disagree. */
 const budgets = new Map(
@@ -35,10 +36,7 @@ function flow(name: string, viewer: string, walk: (page: Page, act: Act) => Prom
     const budget = budgets.get(name);
     expect(budget, `no row for \`${name}\` in docs/usability.md`).toBeDefined();
     if (!budget) return;
-    await page.addInitScript((id) => {
-      localStorage.setItem("view-as", id);
-      localStorage.setItem("language", "en");
-    }, viewer);
+    await signIn(page, viewer);
     const act = counter();
     const start = Date.now();
     await page.goto("/");
@@ -87,7 +85,10 @@ flow("message-reply", "staff-math", async (page, act) => {
   const text = "Yes, he can retake it on Monday.";
   await act.fill(page.getByRole("textbox", { name: "Reply" }), text);
   await act.click(page.getByRole("button", { name: "Send" }));
-  await expect(page.getByRole("article").getByText(text)).toBeVisible();
+  // The sent reply shows in the thread, and the box empties for the next one.
+  await expect(page.getByRole("textbox", { name: "Reply" })).toHaveValue("");
+  // The run's other width replied in the same thread on the server already.
+  await expect(page.getByRole("article").getByText(text).last()).toBeVisible();
 });
 
 flow("grading", "staff-math", async (page, act) => {
@@ -98,12 +99,15 @@ flow("grading", "staff-math", async (page, act) => {
   await act.click(page.getByRole("link", { name: "Linear equations" }).first());
   const progress = page.getByText(/\d+ of \d+ graded/);
   await expect(progress).toBeVisible();
-  const total = Number(/of (\d+)/.exec((await progress.textContent()) ?? "")?.[1]);
+  const [, graded, total] = (/(\d+) of (\d+)/.exec((await progress.textContent()) ?? "") ?? []).map(
+    Number,
+  );
   expect(total, "the quiz has students to grade").toBe(4);
-  for (let i = 0; i < total; i++) {
+  for (let i = 0; i < 4; i++) {
     await act.fill(page.getByRole("spinbutton", { name: "Score" }), String(14 + i));
     await act.click(page.getByRole("button", { name: "Save and next" }));
-    await expect(progress).toContainText(`${i + 1} of ${total} graded`);
+    // The run's other width may have graded them on the server already; regrading keeps the count.
+    await expect(progress).toContainText(`${Math.max(i + 1, graded ?? 0)} of 4 graded`);
   }
   await expect(page).toHaveURL(/\/assignments\/[^/]+$/);
 });

@@ -1,4 +1,4 @@
-// Staff, sections, enrolment and grades CSV imports (#22), shared by the server and the fake server.
+// Staff, sections, enrolment and grades CSV imports (#22), used by the server.
 // `planRecords` reads a file and says what a run will do; each server only carries out the ops,
 // in one transaction, so both servers import the same way.
 import {

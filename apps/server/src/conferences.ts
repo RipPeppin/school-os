@@ -1,5 +1,5 @@
-// Parent–teacher conferences (issue 205). The behaviour is packages/fake-data/src/handlers/conferences.ts's:
-// a teacher offers and removes their own slots, and a parent books one for their child with a teacher
+// Parent–teacher conferences (issue 205).
+// A teacher offers and removes their own slots, and a parent books one for their child with a teacher
 // who teaches that child, never seeing another family's booking (docs/privacy.md). Offers and bookings
 // hold advisory locks, so requests at the same time can't overlap a teacher's slots, book one slot
 // twice, or put one parent in two meetings at once (issue 281).

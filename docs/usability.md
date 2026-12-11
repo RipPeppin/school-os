@@ -58,7 +58,7 @@ It serves the app on port 4291 (same Chromium install) and runs the screens in p
 
 ## Automated checks that run
 
-- `pnpm check`: format, lint, types, unit tests (fake server rules, menus by role, board moves, calendar dates), translation key parity, colour tokens and contrast, logical left/right classes.
+- `pnpm check`: format, lint, types, unit tests (server access rules, menus by role, board moves, calendar dates), translation key parity, colour tokens and contrast, logical left/right classes.
 - `pnpm check:speed`: the Pilot speed bar above, at desktop and 320 px.
 - `pnpm check:layout`: the layout check above, every route at four widths in English and Arabic, with axe-core serious and critical findings in light and dark mode. It also runs the keyboard checks in `apps/web/e2e/accessibility.e2e.ts`, with no mouse: the skip link is the first Tab stop and moves focus to `<main>`; one `<main>`, a navigation and one `<h1>`; sidebar links and the View as switcher work by keyboard; the phone menu sheet, the View as menu and the gradebook's Grading rules dialog close with Escape and return focus to their button; in the gradebook Enter saves a score and moves down; in fast grading Ctrl+Enter saves and moves to the next student.
 - No screen-reader test has been done (VoiceOver, TalkBack or NVDA).

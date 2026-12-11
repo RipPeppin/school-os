@@ -4,13 +4,19 @@ import { ORPCError } from "@orpc/server";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 let pinned: Date | undefined;
+let offsetMs = 0;
 
 /** The current instant. */
-export const now = () => pinned ?? new Date();
+export const now = () => pinned ?? new Date(Date.now() + offsetMs);
 
 /** Tests only: pins the clock to an instant; undefined goes back to the real time. */
 export function setNow(at: Date | string | undefined) {
   pinned = at === undefined ? undefined : new Date(at);
+}
+
+/** Development only (CLOCK_START): the clock reads `at` now, and runs on from there. */
+export function startClockAt(at: string) {
+  offsetMs = Date.parse(at) - Date.now();
 }
 
 /** The day in a time zone, "2026-12-09". */

@@ -33,7 +33,7 @@ export function useSetLanguage() {
 
 const KEY = "view-as";
 
-/** The fake person chosen with View as, or undefined for the default. */
+/** The fake person chosen with View as, or undefined for the signed-in person. */
 export function storedViewerId(): string | undefined {
   try {
     return localStorage.getItem(KEY) ?? undefined;
@@ -47,6 +47,15 @@ export function storeViewerId(id: string) {
     localStorage.setItem(KEY, id);
   } catch {
     // Not saved; the switch lasts until reload.
+  }
+}
+
+/** Drops the View as person, for a server that won't sign them in. */
+export function forgetViewerId() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Nothing was saved.
   }
 }
 

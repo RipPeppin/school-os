@@ -1,5 +1,5 @@
-// Messages (loop 3 of the pilot, issue 131), served from PostgreSQL. The rules match
-// packages/fake-data (docs/privacy.md).
+// Messages (loop 3 of the pilot, issue 131), served from PostgreSQL. The rules are
+// docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
 import { type PersonId, type ThreadWithPeople } from "@school-os/contract";
 import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from "drizzle-orm";

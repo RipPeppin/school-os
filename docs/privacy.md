@@ -2,7 +2,7 @@
 
 How school-os protects student and family data: who sees what, how long records are kept, photo consent, and what to do after a breach. The decisions are in [ADR 0007](adr/0007-privacy-defaults.md) and issue #24. The legal reasons and sources are in [the privacy research note](research/2026-12-08-privacy-rules.md). This is not legal advice: an attorney must review it before the pilot.
 
-Status: draft. "Enforced now" means the fake server in `packages/fake-data/src/handlers/` already enforces the row and has a test. Everything else is the target for the real server.
+Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/access.ts`) already enforces the row and has a test. Everything else is still to build.
 
 ## Who sees what
 
@@ -37,31 +37,31 @@ Also:
 - A former student keeps only permanent-record fields, seen by the Principal and the Office.
 - The help site and the admin settings both show this table, generated from the same permission definitions.
 
-### Enforced now (fake server)
+### Enforced now
 
 | Rule | Test |
 | --- | --- |
-| A parent sees only their own children; a student only themself | `core.test.ts`: "gives a parent their children and a student themself" |
-| An unknown viewer gets nothing | "refuses an unknown viewer" |
+| A parent sees only their own children; a student only themself | `apps/server/src/contract-suite.test.ts`: "gives a parent their children and a student themself" |
+| An unknown viewer gets nothing | `apps/server/src/contract-suite.test.ts`: "refuses no session and an unknown viewer" |
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |
-| Messages: a conversation holds at most one family | `messaging.test.ts` |
-| Full export (Postgres and fake): private messages and the reasons for opening threads go in only with a written reason, which the audit entry records | `apps/server/src/exports.test.ts`, `packages/fake-data/src/admin.test.ts` |
+| Messages: a conversation holds at most one family | `apps/server/src/communication.test.ts`: "starts one thread per household, so a separate-household guardian is alone with the teacher" |
+| Full export: private messages and the reasons for opening threads go in only with a written reason, which the audit entry records | `apps/server/src/exports.test.ts` |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
-| Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `calendar.test.ts` (calendar) |
-| Conferences: a parent sees their children's teachers' open times and only their own children's bookings, never another family's; a booking shows only on the teacher's and that family's calendar | `conferences.test.ts` |
-| Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `calendar.test.ts` (calendar feeds) |
-| Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists. Students and parents see a score only once the teacher posts it | `classes.test.ts`: "lets a parent see only their own children", "keeps grades and class lists from the billing permission" |
-| A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `classes.test.ts` (classes and grades permissions) |
-| Quiz accommodations: only the class's staff see the list; a student or parent sees only that student's own time limit, attempts and due date, never a classmate's | `quizzes.test.ts`: "gives one student extra time, attempts and a later due date, and tells no one else (issue 201)" |
-| Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `assignments.test.ts`, `apps/server/src/server.test.ts` (assignments) |
-| Assignments: work a teacher schedules for a later day stays hidden from students and parents (their assignment page, to-do list, units and grades) until that day; a copy to another class takes none of the original's students' own due dates | `assignments.test.ts` (scheduled work, copying work), `apps/server/src/server.test.ts` (issue 198) |
-| Gradebook (Postgres): a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)" |
-| Attendance (Postgres): only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
-| Messages, announcements and calendar feeds (Postgres): a thread holds one household; a class announcement reaches only its families; a private feed, and each class feed, works only by its own current secret link and stops when the person leaves the class; the public feed is off until the principal turns it on and names no students; the principal can turn private feeds off school-wide or for a role, which kills those links at once | `apps/server/src/communication.test.ts` |
+| Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `apps/server/src/communication.test.ts`: each person's calendar, pinned in its snapshots |
+| Conferences: a parent sees their children's teachers' open times and only their own children's bookings, never another family's; a booking shows only on the teacher's and that family's calendar | `apps/server/src/contract-suite.test.ts` (conferences), `apps/server/src/communication.test.ts`: "puts a booked conference on both calendars, and a teacher's cancelling messages each guardian (issue 303)" |
+| Calendar feed: a parent's names each child, with no grades; the public feed names no students; a class feed only for people in it | `apps/server/src/communication.test.ts` (feeds) |
+| Grades, work and attendance: a parent sees only their children, a student only themself; Billing sees none, and no class lists. Students and parents see a score only once the teacher posts it | `apps/server/src/security.test.ts`: "parents see only their own children, and a second home sees no custody note", "the gradebook, grades, to-do and to-grade refuse everyone outside the rules (issue 129)" |
+| A teacher opens, grades and takes attendance only in their own classes; the principal grades any class; the office reads but can't change grades | `apps/server/src/security.test.ts`: "the gradebook, grades, to-do and to-grade refuse everyone outside the rules (issue 129)" |
+| Quiz accommodations: only the class's staff see the list; a student or parent sees only that student's own time limit, attempts and due date, never a classmate's | `apps/server/src/server.test.ts`: "starts one attempt at a time and keeps it, with codes, limits, accommodations, the log and marks" |
+| Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `apps/server/src/server.test.ts` (assignments) |
+| Assignments: work a teacher schedules for a later day stays hidden from students and parents (their assignment page, to-do list, units and grades) until that day; a copy to another class takes none of the original's students' own due dates | `apps/server/src/server.test.ts` (issue 198) |
+| Gradebook: a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)" |
+| Attendance: only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
+| Messages, announcements and calendar feeds: a thread holds one household; a class announcement reaches only its families; a private feed, and each class feed, works only by its own current secret link and stops when the person leaves the class; the public feed is off until the principal turns it on and names no students; the principal can turn private feeds off school-wide or for a role, which kills those links at once | `apps/server/src/communication.test.ts` |
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
 
-A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`security.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). A person can also hold no role (#284): staff a staff import adds start with none, see only a "No access yet" page, and the server refuses them every procedure but their own account and language (`security.test.ts`: "staff with no role see who they are and nothing else"). Only the principal gives or takes the teacher role, on the Permissions page, and each change is logged. The server's audit log records permission changes, cover grants and host access (#123), changed grades (#129) and attendance corrections (#130).
+A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`contract-suite.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). A person can also hold no role (#284): staff a staff import adds start with none, see only a "No access yet" page, and the server refuses them every procedure but their own account and language (`security.test.ts`: "staff with no role see who they are and nothing else"). Only the principal gives or takes the teacher role, on the Permissions page, and each change is logged. The server's audit log records permission changes, cover grants and host access (#123), changed grades (#129) and attendance corrections (#130).
 
 Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. Signing out wipes them with every other draft (`apps/web/src/lib/device.ts`).
 

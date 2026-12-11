@@ -1,6 +1,6 @@
 import { hasRole, PersonId, type Family, type Person } from "./schemas.ts";
 
-// The CSV import rules (issue 22), shared by the server and the fake server.
+// The CSV import rules (issue 22), used by the server.
 
 /** A value the algorithm guarantees is there (an index in range, a row it just grouped). */
 function got<T>(value: T | undefined): T {

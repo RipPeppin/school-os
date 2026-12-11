@@ -31,7 +31,7 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFiles, useMe, useSaveAssignment, useScreenAvailable } from "../hooks.ts";
+import { useFiles, useMe, useSaveAssignment } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
 const modes = ["online", "paper", "none", "quiz", "discussion"] as const satisfies SubmissionMode[];
@@ -53,8 +53,6 @@ export function AssignmentForm({
   const { t } = useTranslation();
   const save = useSaveAssignment();
   const { today } = useMe();
-  // Quizzes need their questions screen, which a real school's server may not serve yet.
-  const quizzesOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/questions");
   const files = useFiles();
   const li = editing?.lineItem;
   // The text is kept on the device until saved; the other choices are quick to pick again.
@@ -218,9 +216,7 @@ export function AssignmentForm({
               label={t("work.handIn")}
               value={draft.submission}
               options={modes
-                .filter(
-                  (m) => m === draft.submission || (m === "quiz" ? quizzesOn : m !== "discussion"),
-                )
+                .filter((m) => m === draft.submission || m !== "discussion")
                 .map((m) => ({ value: m, label: t(`work.mode.${m}`) }))}
               onChange={(v) => set("submission", SubmissionMode.parse(v))}
             />

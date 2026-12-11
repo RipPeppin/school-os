@@ -91,10 +91,10 @@ Please don't post real student, parent or staff information anywhere in this rep
 AI agents write and maintain the code, and follow [AGENTS.md](AGENTS.md).
 
 <p align="center">
-  <a href="docs/diagrams/architecture-decisions.html"><img src="docs/images/architecture.png" width="1000" height="600" alt="Architecture: in the browser, screens call data hooks, which call one typed API contract. On a server install, the school-os modules and core answer the contract and keep each school's data in its own PostgreSQL database; the admin command line upgrades it and backups go to disk or S3 storage. In development and tests, a fake school answers the same contract."></a>
+  <a href="docs/diagrams/architecture-decisions.html"><img src="docs/images/architecture.png" width="1000" height="600" alt="Architecture: in the browser, screens call data hooks, which call one typed API contract. On a server install, the school-os modules and core answer the contract and keep each school's data in its own PostgreSQL database; the admin command line upgrades it and backups go to disk or S3 storage. In development and tests, the same server answers it, on PostgreSQL seeded with a generated fake school."></a>
 </p>
 
-- **One fixed seam.** The screens are a React app ([ADR 0001](docs/adr/0001-frontend-stack.md)) that talks only to a typed oRPC contract ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). The server answers it on a real install; generated fake data answers it in development and tests.
+- **One fixed seam.** The screens are a React app ([ADR 0001](docs/adr/0001-frontend-stack.md)) that talks only to a typed oRPC contract ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). The server answers it everywhere: on a real install, and in development and tests on PostgreSQL seeded with a generated fake school.
 - **A TypeScript server.** Hono, oRPC, Drizzle, pg-boss and Better Auth ([ADR 0010](docs/adr/0010-typescript-backend.md)), with one PostgreSQL database per school ([ADR 0004](docs/adr/0004-one-database-per-school.md)).
 - **A small core and modules.** Sign-in, people, roles and the audit log are core; grades, attendance, messages and the rest are modules ([ADR 0005](docs/adr/0005-small-core-everything-else-a-module.md)).
 - **One Docker image.** An admin command line installs, upgrades, backs up and restores it ([ADR 0008](docs/adr/0008-install-and-admin-command-line.md), [deploy guide](docs/deploy.md)).
@@ -103,17 +103,18 @@ AI agents write and maintain the code, and follow [AGENTS.md](AGENTS.md).
 
 ### Run it locally
 
-You need Node.js 24 or later and pnpm 11.
+You need Node.js 24 or later, pnpm 11, and Docker for PostgreSQL.
 
 ```sh
 pnpm install
-pnpm dev      # opens the app on http://localhost:5173, also on your network
+pnpm db:up    # starts the shared PostgreSQL container
+pnpm dev      # seeds the fake school, starts the server, and opens the app on http://localhost:5173
 pnpm check    # format, lint, types and tests: the same checks CI runs
 pnpm build    # production build in apps/web/dist
 pnpm openapi  # writes packages/contract/openapi.json from the contract
 ```
 
-To run the server on PostgreSQL, see [Run it on the server](docs/development.md#run-it-on-the-server).
+To run the server on its own, see [Run it on the server](docs/development.md#run-it-on-the-server).
 
 All names in the app are generated. Never load real student, parent or staff data.
 

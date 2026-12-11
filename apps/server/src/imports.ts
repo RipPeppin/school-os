@@ -1,5 +1,5 @@
 // Students-and-families CSV import (issues 22 and 132) on PostgreSQL. The rules (reading the file, proposing
-// families, the office's decisions, what a re-run updates) are shared with the fake server in
+// families, the office's decisions, what a re-run updates) live in
 // @school-os/contract; this file only stores the result, in one transaction so a failed import adds nobody.
 // The file itself is never stored: the server reads it from the request (docs/privacy.md).
 import { randomUUID } from "node:crypto";
@@ -452,7 +452,7 @@ export const imports = {
         report.guardiansAdded += newGuardians.length;
         guardiansReused += reused.length;
       }
-      // shortcut: the fake server also emits student.enrolled per student; the server has no event bus yet, so add it with webhooks.
+      // shortcut: the old in-browser fake emitted student.enrolled per student; the server has no event bus yet, so add it with webhooks.
       return {
         result: { ...report, rowsSkipped: plan.rowsSkipped },
         audit: {

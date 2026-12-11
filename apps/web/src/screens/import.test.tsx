@@ -1,12 +1,13 @@
-// @vitest-environment happy-dom
+// @vitest-environment happy-dom-server
 import { IMPORT_COLUMNS, IMPORT_OPTIONAL_COLUMNS } from "@school-os/contract";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   buttons,
   choose,
   chooseFile,
   click,
   DEMO,
+  describeServer,
   findButton,
   findText,
   queryText,
@@ -30,7 +31,7 @@ async function upload(header: string, rows = ROWS) {
   await chooseFile(input, new File([csv], "students.csv", { type: "text/csv" }));
 }
 
-describe("importing students and families", () => {
+describeServer("importing students and families", () => {
   it("holds the import until every uncertain family is decided and the plan is checked", async () => {
     await renderApp("/import", DEMO.office);
     await click(await findButton("Try a sample file"));

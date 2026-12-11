@@ -1,9 +1,9 @@
 // Projects (#31), emergency alerts (#23) and webhooks (#34). The alert sender's choice runs anywhere;
-// the rest needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). It matches the fake school and
+// the rest needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). It serves the seeded school and
 // refuses what access.ts forbids. Nothing is texted: tests use the dry-run sender, and webhooks
 // go only to a server on this machine.
 import { ORPCError } from "@orpc/client";
-import { createFakeClient, DEMO } from "@school-os/fake-data";
+import { DEMO } from "@school-os/fake-data";
 import { eq } from "drizzle-orm";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -61,7 +61,6 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
   }, 60_000);
 
   const as = serverAs(() => app);
-  const fake = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
   const code = (p: Promise<unknown>) =>
     p.then(
       () => "ok",
@@ -75,10 +74,19 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
       rows.filter((r) => r[1] === stage).every((r, i) => r[2] === i),
     );
 
-  it("projects: staff see the fake school's board; families are refused", async () => {
-    expect(await board()).toEqual(
-      (await fake(DEMO.principal).projects.list()).projects.map((p) => [p.id, p.stage, p.position]),
-    );
+  it("projects: staff see the seeded board; families are refused", async () => {
+    expect(await board()).toEqual([
+      ["project-winter-concert", "doing", 0],
+      ["project-accreditation", "doing", 1],
+      ["project-open-house-flyers", "doing", 2],
+      ["project-math-night", "doing", 3],
+      ["project-fundraiser", "done", 0],
+      ["project-science-fair", "idea", 0],
+      ["project-quran-judges", "idea", 1],
+      ["project-library-move", "idea", 2],
+      ["project-field-trip", "waiting", 0],
+      ["project-masjid-hall", "waiting", 1],
+    ]);
     const { staff } = await as(DEMO.teacher).projects.list();
     expect(staff.map((p) => p.id)).toContain(DEMO.office);
     expect(staff.map((p) => p.id)).not.toContain(DEMO.parent);
@@ -164,12 +172,8 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
       await code(as(DEMO.office).alerts.send({ template: "custom", message: "x", test: false })),
     ).toBe("FORBIDDEN");
     const audience = await principal.alerts.audience();
-    const fakeAudience = await fake(DEMO.principal).alerts.audience();
-    expect([audience.families, audience.phones, audience.noMobile]).toEqual([
-      fakeAudience.families,
-      fakeAudience.phones,
-      fakeAudience.noMobile,
-    ]);
+    // The seeded school's families, mobile numbers, and those with no mobile.
+    expect([audience.families, audience.phones, audience.noMobile]).toEqual([37, 63, 1]);
     expect(await principal.alerts.latest()).toBeNull();
 
     // A test goes only to the sender, who has no phone in the fake school.

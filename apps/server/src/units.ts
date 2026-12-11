@@ -1,5 +1,5 @@
-// Class units (issue 193), syllabi (issue 202) and practice quizzes (issue 207). The behaviour is
-// packages/fake-data/src/handlers/units.ts's; who may read and change them is access.ts's.
+// Class units (issue 193), syllabi (issue 202) and practice quizzes (issue 207).
+// Who may read and change them is access.ts's.
 import { ORPCError } from "@orpc/server";
 import {
   dueAtFor,

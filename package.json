@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @school-os/web dev",
+    "dev": "node scripts/dev-agent.mjs --port 5173",
     "dev:agent": "node scripts/dev-agent.mjs",
     "build": "pnpm --filter @school-os/web --filter @school-os/help build",
     "typecheck": "tsc --noEmit",

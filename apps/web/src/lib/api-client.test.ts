@@ -28,7 +28,6 @@ describe("server client", () => {
     const onSignedOut = vi.fn<() => void>();
     const { client, queue } = createServerClient({
       url: "http://school.test/rpc",
-      served: [],
       storage: memory(),
       onSignedOut,
     });
@@ -49,12 +48,25 @@ describe("server client", () => {
     );
     const { client, queue } = createServerClient({
       url: "http://school.test/rpc",
-      served: [],
       storage: memory(),
       timeoutMs: 10,
     });
     queue.setOwner("teacher-1");
     expect(await client.core.setLanguage({ language: "ar" })).toBeUndefined();
     expect(queue.pending()).toHaveLength(1);
+  });
+
+  it("fails the call and forgets a View as person the server won't sign in", async () => {
+    // A school without the development picker: /auth/dev/sign-in isn't there.
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 404 })));
+    let viewer: string | undefined = "staff-math";
+    const { client } = createServerClient({
+      url: "http://school.test/rpc",
+      storage: memory(),
+      getViewerId: () => viewer,
+      onViewerRefused: () => (viewer = undefined),
+    });
+    await expect(client.core.me()).rejects.toThrow("Couldn't sign in as staff-math (404).");
+    expect(viewer).toBeUndefined();
   });
 });

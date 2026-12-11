@@ -1,4 +1,4 @@
-// The OneRoster 1.2 CSV export (#35) from PostgreSQL. The file format is shared with the fake server in
+// The OneRoster 1.2 CSV export (#35) from PostgreSQL. The file format lives in
 // @school-os/contract; this file reads the school's records and logs the disclosure (docs/privacy.md).
 import { buildOneRoster, type Family, type PersonId } from "@school-os/contract";
 import { getTableName, ne } from "drizzle-orm";
