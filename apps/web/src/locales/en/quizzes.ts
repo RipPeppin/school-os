@@ -61,6 +61,7 @@ export const quizzes = {
   again: "Try again",
   noneLeft: "No attempts left.",
   attemptHeld: "Attempt {{n}}, {{when}}: handed in. Your score shows once the teacher posts it.",
+  overTime: "Late: handed in after the time limit",
   attemptMarking:
     "Attempt {{n}}, {{when}}: handed in. Your score shows once the teacher marks your written answers.",
   attemptScore_one:

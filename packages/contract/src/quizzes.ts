@@ -184,6 +184,16 @@ export const QuizLogEntry = z.object({
 /** The most leave-tab entries one hand-in carries. */
 export const QUIZ_LOG_LIMIT = 200;
 
+/** Seconds past the time limit a hand-in still counts on time: the page hands in itself at zero. */
+const QUIZ_GRACE_SECONDS = 30;
+
+/**
+ * Was an attempt handed in after its time limit, extra time included? Such a hand-in is kept and
+ * marked late, never refused (issue 282). Separate from a hand-in after the due date.
+ */
+export const overTime = (timeLimit: number | null, seconds: number) =>
+  timeLimit !== null && seconds > timeLimit * 60 + QUIZ_GRACE_SECONDS;
+
 /** Keeps the first entries a hand-in may carry and counts the rest, so a long log never blocks it (issue 99). */
 export const capLog = (log: readonly QuizLogEntry[]) => ({
   log: log.slice(0, QUIZ_LOG_LIMIT),
@@ -209,6 +219,8 @@ export const QuizAttempt = z.object({
   points: z.array(z.number().nullable()).nullable(),
   startedAt: z.string(),
   submittedAt: z.string(),
+  /** Handed in after the time limit, with this student's extra time (`overTime`). */
+  late: z.boolean(),
   /** When the student left the tab or full screen. Null except for the class's staff. */
   log: z.array(QuizLogEntry).nullable(),
   /** Entries left out of `log` past `QUIZ_LOG_LIMIT`; 0 except for the class's staff. */
