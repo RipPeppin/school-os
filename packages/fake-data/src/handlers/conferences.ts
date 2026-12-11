@@ -92,12 +92,9 @@ export function conferencesHandlers(h: Helpers) {
           s.startsAt.slice(0, 10) >= db.today,
       );
       if (stored.studentId !== undefined || already) throw new ORPCError("CONFLICT");
-      // One family can't be in two meetings at once: siblings, and a child's other home, count too.
-      const family = new Set(
-        db.families
-          .filter((f) => f.studentIds.includes(input.studentId))
-          .flatMap((f) => f.studentIds),
-      );
+      // A parent can't be in two meetings at once: any of their children counts. A half-sibling in
+      // the child's other home isn't theirs, so that booking neither blocks nor shows (issue 281).
+      const family = new Set([input.studentId, ...childrenOf(viewer(context).id).map((k) => k.id)]);
       const clash = db.conferenceSlots.find(
         (s) =>
           s.studentId !== undefined &&

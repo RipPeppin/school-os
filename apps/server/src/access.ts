@@ -168,6 +168,7 @@ const teachesToday = async (v: Viewing, sectionId: SectionId) =>
  */
 async function canReadFile(v: Viewing, key: string) {
   const { db, viewer: viewing, today } = v;
+  if (policy.hasNoRole(viewing)) return false;
   const linked = sql`@> ${JSON.stringify([{ key }])}::jsonb`;
   const items = await db
     .select({ sectionId: t.lineItem.sectionId })

@@ -9,6 +9,7 @@ import {
   canChangeAnnouncement,
   canMarkUrgent,
   type FeedEvent,
+  hasNoRole,
   postedAs,
   type PersonId,
   SectionId,
@@ -326,7 +327,7 @@ export async function feedForToken(db: SchoolDb, token: string) {
     .returning();
   if (!row) return undefined;
   const person = (await peopleById(db, [row.personId])).get(row.personId);
-  if (!person || !(await feedsOnFor(db, person))) return undefined;
+  if (!person || hasNoRole(person) || !(await feedsOnFor(db, person))) return undefined;
   // No session here: the feed's token stands in for the signed-in person.
   const viewing = { db, viewer: person, today: await schoolToday(db) };
   if (!row.sectionId) return personalFeed(viewing);

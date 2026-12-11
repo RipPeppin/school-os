@@ -1,7 +1,8 @@
 // Conference booking (issue 205): a teacher offers slots, a parent books one, both see it in the calendar.
+import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vitest";
 import { ConferenceSlot } from "@school-os/contract";
-import { DEMO, createFakeClient, generateDataset } from "./index.ts";
+import { DEMO, createFakeClient, createFakeRouter, generateDataset } from "./index.ts";
 
 /** One school whose signed-in person can change between calls; another family booked the first slot. */
 async function school() {
@@ -114,6 +115,41 @@ describe("conferences", () => {
       studentId: DEMO.studentK5,
     });
     expect(booked.booking?.studentId).toBe(DEMO.studentK5);
+  });
+
+  it("never names or counts a half-sibling's booking the parent isn't a guardian of (issue 281)", async () => {
+    // The demo parent's child has a second home, with a half-sibling who isn't the demo parent's.
+    const db = generateDataset();
+    db.families.push({
+      id: "family-second-home",
+      schoolId: db.school.id,
+      name: "Second home",
+      guardianIds: [otherParent],
+      studentIds: [DEMO.student612, otherChild],
+    });
+    let viewer: string = otherParent;
+    const client = createRouterClient(createFakeRouter(db), {
+      context: () => ({ viewerId: viewer }),
+    });
+    const halfSiblingTeacher = data.sections.find(
+      (s) => s.studentIds.includes(otherChild) && !s.teacherIds.includes(DEMO.teacher),
+    )!.teacherIds[0]!;
+    viewer = halfSiblingTeacher;
+    // Overlaps conference-2 (13:15–13:30).
+    const [theirs] = await client.conferences.offer({
+      date: "2026-12-11",
+      time: "13:20",
+      minutes: 15,
+      count: 1,
+    });
+    viewer = otherParent;
+    await client.conferences.book({ slotId: theirs!.id, studentId: otherChild });
+    viewer = DEMO.parent;
+    const booked = await client.conferences.book({
+      slotId: "conference-2",
+      studentId: DEMO.student612,
+    });
+    expect(booked.booking?.studentId).toBe(DEMO.student612);
   });
 
   it("tells the family which meeting was cancelled when the teacher removes a booked time", async () => {
