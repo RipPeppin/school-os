@@ -114,7 +114,7 @@ export const dueAtFor = (
  * per date, with the students it is for, so siblings in one class each see their own day. With no
  * students (staff), the class's event, for everyone. `classToo` keeps the class's own date as well,
  * for a teacher whose child is in the class. The class-date copy keeps the event's id, or else the
- * earliest copy does.
+ * earliest copy does. Only copies of a split event list their students.
  */
 export const onOwnDueDates = <E extends { id: string; startsAt: string; endsAt: string }>(
   event: E,
@@ -139,7 +139,8 @@ export const onOwnDueDates = <E extends { id: string; startsAt: string; endsAt: 
       startsAt: day + event.startsAt.slice(10),
       endsAt: day + event.endsAt.slice(10),
     },
-    studentIds: ids,
+    // One copy is for everyone it reaches, so only a split names its students.
+    studentIds: days.length > 1 ? ids : [],
   }));
 };
 
