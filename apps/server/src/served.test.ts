@@ -26,7 +26,7 @@ describe("screens hidden in production", () => {
         .map((p) => p.split(".")[0]),
     );
     const menu = await readFile(new URL("../../web/src/menu.ts", import.meta.url), "utf8");
-    const list = /const NOT_ON_SERVER = new Set\(\[([^\]]*)\]\)/.exec(menu)?.[1];
+    const list = /const NOT_ON_SERVER = new Set(?:<string>)?\(\[([^\]]*)\]\)/.exec(menu)?.[1];
     expect(list, "NOT_ON_SERVER in apps/web/src/menu.ts").toBeDefined();
     const hidden = [...(list ?? "").matchAll(/"\/?([^"]+)"/g)].map((m) => m[1]);
     const byName = (a: string | undefined, b: string | undefined) =>

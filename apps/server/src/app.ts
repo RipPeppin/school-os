@@ -25,6 +25,9 @@ import { messaging } from "./messaging.ts";
 import { discussions } from "./discussions.ts";
 import { quizzes } from "./quizzes.ts";
 import { conferences } from "./conferences.ts";
+import { projects } from "./projects.ts";
+import { alerts } from "./alerts.ts";
+import { webhooks } from "./webhooks.ts";
 import { rubrics } from "./rubrics.ts";
 import { units } from "./units.ts";
 import { core, type Context } from "./core.ts";
@@ -66,6 +69,9 @@ export const router = {
   discussions,
   quizzes,
   conferences,
+  projects,
+  alerts,
+  webhooks,
 };
 
 let notifications: Notifications | undefined;

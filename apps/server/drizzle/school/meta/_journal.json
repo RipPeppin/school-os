@@ -239,6 +239,13 @@
       "when": 1796975013580,
       "tag": "0033_conferences",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796976102811,
+      "tag": "0034_projects_alerts_webhooks",
+      "breakpoints": true
     }
   ]
 }

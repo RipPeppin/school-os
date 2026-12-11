@@ -7,6 +7,7 @@ import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { CLASSROOM_SCOPES, PersonId } from "@school-os/contract";
 import { and, eq, sql } from "drizzle-orm";
@@ -26,6 +27,16 @@ import { publicOrigin } from "./origin.ts";
 const secret =
   config.BETTER_AUTH_SECRET ??
   (config.dev ? "development-only-secret-not-for-production-use-0123456789" : undefined);
+
+const authSecret = () => {
+  // main.ts refuses to start without it (productionProblems); this guards any other entry point.
+  if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
+  return secret;
+};
+
+/** Seals a secret the server must read back, such as a webhook's signing key, as Better Auth seals Google tokens. */
+export const sealSecret = (data: string) => symmetricEncrypt({ key: authSecret(), data });
+export const openSecret = (data: string) => symmetricDecrypt({ key: authSecret(), data });
 
 /** Development: email links go here (and to the terminal) instead of being sent. */
 export const devOutbox: { email: string; url: string }[] = [];
@@ -124,8 +135,6 @@ const personWithEmail = async (db: SchoolDb, email: string) =>
 
 /** `rateLimit` defaults to production only, as in Better Auth; tests turn it on to check it. */
 export function createAuth(school: SchoolConnection, { rateLimit = !config.dev } = {}) {
-  // main.ts refuses to start without it (productionProblems); this guards any other entry point.
-  if (!secret) throw new Error("Set BETTER_AUTH_SECRET.");
   const { db } = school;
   const { GOOGLE_CLIENT_ID: googleId, GOOGLE_CLIENT_SECRET: googleSecret } = config;
   // Links and cookies use the school's https address in production (origin.ts).
@@ -133,7 +142,7 @@ export function createAuth(school: SchoolConnection, { rateLimit = !config.dev }
   return betterAuth({
     basePath: "/auth",
     baseURL,
-    secret,
+    secret: authSecret(),
     trustedOrigins:
       listSetting(config.TRUSTED_ORIGINS) ?? (baseURL ? [baseURL] : ["http://localhost:5173"]),
     rateLimit: { enabled: rateLimit },

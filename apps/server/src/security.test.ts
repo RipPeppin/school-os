@@ -281,6 +281,26 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "conferences.book": (c) =>
       c.conferences.book({ slotId: "conference-1", studentId: DEMO.student612 }),
     "conferences.cancel": (c) => c.conferences.cancel({ slotId: "conference-1" }),
+    "projects.list": (c) => c.projects.list(),
+    "projects.delete": (c) => c.projects.delete({ id: "project-library-move" }),
+    "projects.create": (c) => c.projects.create({ title: "x", ownerId: DEMO.teacher }),
+    "projects.update": (c) => c.projects.update({ id: "project-library-move", title: "x" }),
+    "projects.move": (c) => c.projects.move({ id: "project-library-move", stage: "done" }),
+    "projects.comment": (c) => c.projects.comment({ id: "project-library-move", body: "x" }),
+    "alerts.audience": (c) => c.alerts.audience(),
+    "alerts.send": (c) => c.alerts.send({ template: "custom", message: "Test", test: true }),
+    "alerts.latest": (c) => c.alerts.latest(),
+    "webhooks.list": (c) => c.webhooks.list(),
+    "webhooks.create": (c) =>
+      c.webhooks.create({
+        url: "https://example.com/hook",
+        events: ["student.enrolled"],
+        allowPrivate: false,
+      }),
+    "webhooks.setPaused": (c) => c.webhooks.setPaused({ id: "any", paused: true }),
+    "webhooks.delete": (c) => c.webhooks.delete({ id: "any" }),
+    "webhooks.test": (c) => c.webhooks.test({ id: "any" }),
+    "webhooks.resend": (c) => c.webhooks.resend({ deliveryId: "any" }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -876,6 +896,33 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         studentId: PersonId.parse(f.notTaught.student),
       }),
     "conferences.cancel": () => as(DEMO.office).conferences.cancel({ slotId: "conference-1" }),
+    // Projects are staff work; only the owner, helpers and Principal edit one, owner and Principal delete.
+    "projects.list": () => as(DEMO.parent).projects.list(),
+    "projects.delete": () => as(DEMO.teacher).projects.delete({ id: "project-winter-concert" }),
+    "projects.create": () =>
+      as(DEMO.student612).projects.create({ title: "x", ownerId: DEMO.teacher }),
+    "projects.update": () =>
+      as(DEMO.office).projects.update({ id: "project-science-fair", title: "x" }),
+    "projects.move": () =>
+      as(DEMO.office).projects.move({ id: "project-science-fair", stage: "done" }),
+    "projects.comment": () =>
+      as(DEMO.parent).projects.comment({ id: "project-science-fair", body: "x" }),
+    // Alerts and webhooks: Principal only.
+    "alerts.audience": () => as(DEMO.office).alerts.audience(),
+    "alerts.send": () =>
+      as(DEMO.office).alerts.send({ template: "custom", message: "x", test: false }),
+    "alerts.latest": () => as(DEMO.teacher).alerts.latest(),
+    "webhooks.list": () => as(DEMO.office).webhooks.list(),
+    "webhooks.create": () =>
+      as(DEMO.office).webhooks.create({
+        url: "https://example.com/hook",
+        events: ["alert.sent"],
+        allowPrivate: false,
+      }),
+    "webhooks.setPaused": () => as(DEMO.office).webhooks.setPaused({ id: "any", paused: true }),
+    "webhooks.delete": () => as(DEMO.office).webhooks.delete({ id: "any" }),
+    "webhooks.test": () => as(DEMO.office).webhooks.test({ id: "any" }),
+    "webhooks.resend": () => as(DEMO.office).webhooks.resend({ deliveryId: "any" }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -992,6 +1039,21 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "conferences.offer": "self", // The teacher's own slots.
     "conferences.book": "self", // The family's own booking.
     "conferences.cancel": "self", // The teacher's own slot, or the family's own booking.
+    "projects.list": "read",
+    "projects.delete": "project.deleted",
+    "projects.create": "not-logged",
+    "projects.update": "not-logged",
+    "projects.move": "project.moved", // Only a change of stage; a reorder within one isn't logged.
+    "projects.comment": "not-logged",
+    "alerts.audience": "read",
+    "alerts.send": "not-logged", // The alert itself is the record, with its report.
+    "alerts.latest": "read",
+    "webhooks.list": "read",
+    "webhooks.create": "not-logged",
+    "webhooks.setPaused": "not-logged",
+    "webhooks.delete": "not-logged",
+    "webhooks.test": "not-logged", // Logged as a delivery.
+    "webhooks.resend": "not-logged",
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -999,8 +1061,6 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     // Every kind of entry has a writer: a served procedure above, or one outside the router.
     const elsewhere = [
       "host.accessed", // The admin command line, with permissions.changed for grant-principal.
-      "project.moved", // Projects are still fake data only.
-      "project.deleted",
       "role.removed", // core.setTeacher too, when it takes the role.
     ];
     const declared = new Set([...Object.values(audited), ...elsewhere]);
@@ -1689,6 +1749,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.exports.full(),
         subject: schoolA,
+      },
+      "projects.move": {
+        actor: DEMO.principal,
+        call: (c) => c.projects.move({ id: "project-science-fair", stage: "doing", nextStep: "x" }),
+        subject: "project-science-fair",
+      },
+      "projects.delete": {
+        actor: DEMO.principal,
+        call: (c) => c.projects.delete({ id: "project-library-move" }),
+        subject: "project-library-move",
       },
     };
 

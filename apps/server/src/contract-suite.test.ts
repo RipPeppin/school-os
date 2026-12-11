@@ -289,6 +289,31 @@ describe.each(targets)("core contract and refusals (%s)", (_, start) => {
     expect(await ids(teacher)).not.toContain(b!.id);
   });
 
+  it("projects are staff work; alerts and webhooks are the Principal's", async () => {
+    expect(await code(as(DEMO.parent).projects.list())).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.student612).projects.list())).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).projects.list())).toBe("ok");
+    // The science fair is the maths teacher's; the office may comment but not move it.
+    expect(
+      await code(as(DEMO.office).projects.move({ id: "project-science-fair", stage: "done" })),
+    ).toBe("FORBIDDEN");
+    for (const who of [DEMO.office, DEMO.teacher, DEMO.parent]) {
+      expect(await code(as(who).alerts.audience())).toBe("FORBIDDEN");
+      expect(await code(as(who).webhooks.list())).toBe("FORBIDDEN");
+    }
+    const audience = await as(DEMO.principal).alerts.audience();
+    expect([audience.families, audience.phones, audience.noMobile]).toEqual([37, 63, 1]);
+    expect(
+      await code(
+        as(DEMO.principal).webhooks.create({
+          url: "http://192.168.1.10/hook",
+          events: ["alert.sent"],
+          allowPrivate: false,
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
+  });
+
   it("refuses rosters and students' classes outside the viewer's reach", async () => {
     const sections = await sectionsOf();
     const notTaught = sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;

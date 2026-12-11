@@ -27,6 +27,12 @@ import {
   type Audience,
   type CalendarEvent,
   type FeedSettings,
+  type Alert,
+  type AlertTemplate,
+  type Project,
+  type ProjectLabel,
+  type ProjectStage,
+  type WebhookEventType,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import {
@@ -806,6 +812,99 @@ export const conferenceSlot = pgTable(
     index().on(t.teacherId, t.startsAt),
     index().on(t.studentId),
     check("conference_slot_times", sql`${t.startsAt} < ${t.endsAt}`),
+  ],
+);
+
+/**
+ * Staff work such as an event or a trip (#31), never student details. Each stage's positions are
+ * 0..n-1; projects.ts renumbers them under a lock, and the unique key refuses a duplicate.
+ */
+export const project = pgTable(
+  "project",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    title: text().notNull(),
+    description: text(),
+    stage: text().$type<ProjectStage>().notNull(),
+    waitingOn: text("waiting_on"),
+    nextStep: text("next_step"),
+    ownerId: text("owner_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    helperIds: jsonb("helper_ids").$type<PersonId[]>().notNull(),
+    dueOn: text("due_on"),
+    links: jsonb().$type<Project["links"]>().notNull(),
+    comments: jsonb().$type<Project["comments"]>().notNull(),
+    /** School-local wall time, as the contract has it. */
+    changedAt: text("changed_at").notNull(),
+    labels: jsonb().$type<ProjectLabel[]>().notNull(),
+    position: integer().notNull(),
+  },
+  (t) => [
+    unique().on(t.stage, t.position),
+    check("project_stage", sql`${t.stage} in ('idea', 'doing', 'waiting', 'done')`),
+    check("project_position", sql`${t.position} >= 0`),
+  ],
+);
+
+/** An emergency text to every family (#23), with the per-family report of who it reached. */
+export const alert = pgTable(
+  "alert",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    senderId: text("sender_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    template: text().$type<AlertTemplate>().notNull(),
+    message: text().notNull(),
+    /** School-local wall time, as the contract has it. */
+    sentAt: text("sent_at").notNull(),
+    test: boolean().notNull(),
+    segments: integer().notNull(),
+    report: jsonb().$type<Alert["report"]>().notNull(),
+  },
+  (t) => [index().on(t.test, t.sentAt)],
+);
+
+/** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */
+export const webhookEndpoint = pgTable("webhook_endpoint", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  url: text().notNull(),
+  events: jsonb().$type<WebhookEventType[]>().notNull(),
+  paused: boolean().notNull(),
+  allowPrivate: boolean("allow_private").notNull(),
+  sealedSecret: text("sealed_secret").notNull(),
+  secretEnd: text("secret_end").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+/** One attempt to send an event, with the signed headers and the start of the receiver's answer. */
+export const webhookDelivery = pgTable(
+  "webhook_delivery",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    endpointId: text("endpoint_id")
+      .notNull()
+      .references(() => webhookEndpoint.id, { onDelete: "cascade" }),
+    event: text().$type<WebhookEventType>().notNull(),
+    at: text().notNull(),
+    test: boolean().notNull(),
+    status: text().$type<"delivered" | "failed">().notNull(),
+    responseCode: integer("response_code"),
+    headers: jsonb().$type<Record<string, string>>().notNull(),
+    body: text().notNull(),
+    /** The first bytes of the receiver's answer, or why it couldn't be reached; never shown. */
+    response: text().notNull(),
+  },
+  (t) => [
+    index().on(t.at),
+    check("webhook_delivery_status", sql`${t.status} in ('delivered', 'failed')`),
   ],
 );
 

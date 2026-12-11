@@ -320,6 +320,8 @@ export function seesEvent(
   );
 }
 
+const isStaff = (person: PersonRow) => hasRole(person, "teacher") || hasRole(person, "admin");
+
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),
@@ -448,6 +450,22 @@ export const can = {
   cover: (person: PersonRow) => hasRole(person, "teacher"),
   /** Conference slots are a teacher's own times (issue 205). */
   offerConferences: (person: PersonRow) => allow(hasRole(person, "teacher")),
+  /** Projects are staff work: parents and students never reach them (#31). */
+  workOnProjects: (person: PersonRow) => allow(isStaff(person)),
+  /** Who can own a project: staff. */
+  ownProjects: (person: PersonRow) => isStaff(person),
+  /** Editing or moving a project: its owner, its helpers and the Principal. */
+  editProject: (person: PersonRow, project: { ownerId: string; helperIds: string[] }) =>
+    allow(
+      project.ownerId === person.id || project.helperIds.includes(person.id) || isPrincipal(person),
+    ),
+  /** Deleting a project: its owner and the Principal. */
+  deleteProject: (person: PersonRow, project: { ownerId: string }) =>
+    allow(project.ownerId === person.id || isPrincipal(person)),
+  /** Emergency texts to every family (#23): Principal only, as the contract says. */
+  sendAlerts: (person: PersonRow) => allow(isPrincipal(person)),
+  /** Webhooks send the school's events to outside systems (#34): Principal only. */
+  manageWebhooks: (person: PersonRow) => allow(isPrincipal(person)),
   /** The audit log: the Principal reads all of it, other staff their own actions, families none. */
   readAudit: (viewing: Pick<Person, "roles" | "permissions">) =>
     isPrincipal(viewing)
