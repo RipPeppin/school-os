@@ -664,7 +664,7 @@ describePostgres("server on PostgreSQL", () => {
 
       const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
       const db = schoolDb(seedUrl);
-      // The seed has neither a quiz (quizzes reach the server in #302) nor work in the closed
+      // The seed has neither a quiz (quizzes reach the server in issue 302) nor work in the closed
       // Quarter 1, so this assignment plays each in turn and is put back after.
       const item = eq(t.lineItem.id, assignmentId);
       const [was] = await db.select().from(t.lineItem).where(item);
