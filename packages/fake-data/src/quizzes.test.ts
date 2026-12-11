@@ -196,7 +196,7 @@ describe("quizzes", () => {
     const sent = await as(layla).quizzes.submit({
       assignmentId: id,
       answers: right,
-      log,
+      log: log.map((e) => ({ ...e, id: "e1" })),
       logDropped: 4,
     });
     expect(sent).toMatchObject({ log: null, logDropped: 0 });
@@ -204,6 +204,54 @@ describe("quizzes", () => {
     const seen = await as(DEMO.teacher).quizzes.take({ assignmentId: id, studentId: layla });
     expect(seen.attempts[0]).toMatchObject({ log, logDropped: 4, score: 3 });
     expect(seen.open).toBeNull();
+  });
+
+  it("keeps the leave-tab log sent during an attempt through a reload, once per entry (issue 308)", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const at = (minute: number) => `2026-12-10T09:0${minute}:00.000Z`;
+    const first = { id: "a", kind: "leftTab" as const, at: at(1) };
+    const second = { id: "b", kind: "leftFullScreen" as const, at: at(2) };
+    const started = await as(layla).quizzes.start({ assignmentId: id });
+    await as(layla).quizzes.log({ assignmentId: id, events: [first] });
+    // A reload carries on the same attempt; the retry resends `first`, which counts once.
+    const again = await as(layla).quizzes.start({ assignmentId: id });
+    expect(again.startedAt).toBe(started.startedAt);
+    await as(layla).quizzes.log({ assignmentId: id, events: [first, second] });
+    const third = { id: "c", kind: "leftTab" as const, at: at(3) };
+    await as(layla).quizzes.submit({ assignmentId: id, answers: right, log: [second, third] });
+    const seen = await as(DEMO.teacher).quizzes.take({ assignmentId: id, studentId: layla });
+    expect(seen.attempts[0]?.log).toEqual([
+      { kind: "leftTab", at: at(1) },
+      { kind: "leftFullScreen", at: at(2) },
+      { kind: "leftTab", at: at(3) },
+    ]);
+  });
+
+  it("refuses leave-tab entries for a handed-in attempt or anyone but the student taking it (issue 308)", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const events = [{ id: "a", kind: "leftTab" as const, at: "2026-12-10T09:01:00.000Z" }];
+    await expect(as(layla).quizzes.log({ assignmentId: id, events })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    await as(layla).quizzes.start({ assignmentId: id });
+    // A classmate's entries go to their own attempt, which they haven't started.
+    const roster = await as(DEMO.teacher).core.roster({ sectionId: geometry.id });
+    const classmate = roster.find((s) => s.id !== layla)!.id;
+    await expect(as(classmate).quizzes.log({ assignmentId: id, events })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    for (const outsider of [DEMO.teacher, DEMO.student612])
+      await expect(as(outsider).quizzes.log({ assignmentId: id, events })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+    await as(layla).quizzes.submit({ assignmentId: id, answers: right });
+    await expect(as(layla).quizzes.log({ assignmentId: id, events })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    const seen = await as(DEMO.teacher).quizzes.take({ assignmentId: id, studentId: layla });
+    expect(seen.attempts[0]?.log).toEqual([]);
   });
 
   it("gives one student extra time, attempts and a later due date, and tells no one else (issue 201)", async () => {

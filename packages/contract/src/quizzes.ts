@@ -181,6 +181,12 @@ export const QuizLogEntry = z.object({
   at: z.iso.datetime(),
 });
 
+/**
+ * A leave-tab entry as the page sends it, while the attempt is open (issue 308). The page makes
+ * `id`, so an entry sent twice (a retry after a dropped connection) is kept once.
+ */
+export const QuizLogEvent = QuizLogEntry.extend({ id: z.string().min(1).max(64) });
+
 /** The most leave-tab entries one hand-in carries. */
 export const QUIZ_LOG_LIMIT = 200;
 
@@ -195,7 +201,7 @@ export const overTime = (timeLimit: number | null, seconds: number) =>
   timeLimit !== null && seconds > timeLimit * 60 + QUIZ_GRACE_SECONDS;
 
 /** Keeps the first entries a hand-in may carry and counts the rest, so a long log never blocks it (issue 99). */
-export const capLog = (log: readonly QuizLogEntry[]) => ({
+export const capLog = <T>(log: readonly T[]) => ({
   log: log.slice(0, QUIZ_LOG_LIMIT),
   logDropped: Math.max(0, log.length - QUIZ_LOG_LIMIT),
 });
@@ -206,6 +212,8 @@ export const OpenQuizAttempt = z.object({
   questions: z.array(QuizQuestionForStudent),
   /** Null when the quiz has no time limit. */
   secondsLeft: z.number().int().min(0).nullable(),
+  /** Tells this attempt from the student's next one, so the page keeps each one's unsent log apart. */
+  startedAt: z.string(),
 });
 
 export const QuizAttempt = z.object({
@@ -498,6 +506,7 @@ export type Quiz = z.infer<typeof Quiz>;
 export type QuizAttempt = z.infer<typeof QuizAttempt>;
 export type QuizAccommodation = z.infer<typeof QuizAccommodation>;
 export type QuizLogEntry = z.infer<typeof QuizLogEntry>;
+export type QuizLogEvent = z.infer<typeof QuizLogEvent>;
 export type OpenQuizAttempt = z.infer<typeof OpenQuizAttempt>;
 export type QuizQuestionStats = z.infer<typeof QuizQuestionStats>;
 export type QuizStats = z.infer<typeof QuizStats>;

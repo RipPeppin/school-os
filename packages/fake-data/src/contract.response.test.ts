@@ -222,6 +222,13 @@ const cases: Cases = {
     take: (as) => as("student-demo-10").quizzes.take({ assignmentId: quiz.assignmentId }),
     start: (as) => as("student-demo-10").quizzes.start({ assignmentId: quiz.assignmentId }),
     submit: (as) => takeSeededQuiz(as),
+    log: async (as) => {
+      const c = as("student-demo-10");
+      await c.quizzes.start({ assignmentId: quiz.assignmentId });
+      const at = "2026-12-10T09:01:00.000Z";
+      const events = [{ id: "a", kind: "leftTab" as const, at }];
+      return c.quizzes.log({ assignmentId: quiz.assignmentId, events });
+    },
     mark: async (as) => {
       await takeSeededQuiz(as);
       const essay = quiz.questions.findIndex((q) => q.kind === "essay");
