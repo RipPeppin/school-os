@@ -2,7 +2,8 @@ import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
 import { IsoDate, IsoDateTime, SchoolScoped } from "../record.ts";
-import { AuditEntry, Person, PersonId, ProjectStage } from "../schemas.ts";
+import { AuditEntry } from "../audit-entry.ts";
+import { Person, PersonId, ProjectStage } from "../schemas.ts";
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
 export const ProjectLabel = z.enum(["urgent", "event", "admin", "facilities", "fundraising"]);

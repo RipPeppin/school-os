@@ -1,9 +1,9 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api } from "../procedure.ts";
+import { AuditEntry } from "../audit-entry.ts";
 import {
   AdminPermission,
-  AuditEntry,
   CoverGrant,
   Language,
   Notice,

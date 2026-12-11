@@ -16,7 +16,7 @@ describe("contract layout", () => {
     expect(barrel).not.toMatch(/\.route\(|\bz\.|\boc\./);
   });
 
-  // schemas.ts holds only core records and what several modules or the core audit log share (issue 314).
+  // schemas.ts holds only core records and what several modules share (issue 314); the audit log is audit-entry.ts.
   // A new record that one module owns goes in modules/<name>.ts; widen this list only for a shared one.
   const schemas = readFileSync(`${here}/schemas.ts`, "utf8");
 
@@ -27,15 +27,10 @@ describe("contract layout", () => {
     expect(new Set(exported)).toEqual(
       new Set([
         "AdminPermission",
-        "AttendanceStatus",
         "Audience",
-        "AuditEntry",
         "CoverGrant",
         "Enrolment",
         "Family",
-        "FeedSettings",
-        "GradingRules",
-        "GradingSettings",
         "Guardianship",
         "hasRole",
         "isOffice",
@@ -43,12 +38,10 @@ describe("contract layout", () => {
         "Language",
         "limitsCustody",
         "Notice",
-        "PERMISSION_LOG_ACTIONS",
         "Person",
         "PersonId",
         "ProjectStage",
         "PushSubscription",
-        "ResultStatus",
         "RichText",
         "Role",
         "School",
@@ -61,6 +54,6 @@ describe("contract layout", () => {
 
   it("keeps schemas.ts small and free of module imports", () => {
     expect(schemas).not.toMatch(/from "\.\/modules\//);
-    expect(schemas.length).toBeLessThan(16_000);
+    expect(schemas.length).toBeLessThan(10_000);
   });
 });

@@ -1,8 +1,8 @@
 // Assignments (issue 128): work a teacher sets, students hand in, and the teacher grades. Each
 // assignment is a gradebook line item (ADR 0005); its results are the gradebook's results.
 import * as z from "zod";
-import { type DueDate, LineItem, Result } from "./modules/gradebook.ts";
-import { Person, PersonId, ResultStatus, SectionId, WorkKind } from "./schemas.ts";
+import { type DueDate, LineItem, Result, ResultStatus } from "./modules/gradebook.ts";
+import { Person, PersonId, SectionId, WorkKind } from "./schemas.ts";
 
 const id = z.string().min(1);
 const IsoDateTime = z.string().describe("ISO 8601 date and time");
