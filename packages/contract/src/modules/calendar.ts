@@ -1,6 +1,22 @@
 import * as z from "zod";
 import { api, id } from "../procedure.ts";
-import { CalendarEvent, FeedSettings, PersonId, Section, SectionId } from "../schemas.ts";
+import { SchoolScoped } from "../record.ts";
+import { Audience, FeedSettings, PersonId, Section, SectionId, WorkKind } from "../schemas.ts";
+
+export const CalendarEvent = SchoolScoped.extend({
+  title: z.string(),
+  /** School-local wall time, "2026-12-11T13:00:00". */
+  startsAt: z.string(),
+  endsAt: z.string(),
+  allDay: z.boolean(),
+  audience: Audience,
+  kind: z.enum(["event", "holiday", "exam", "due", "trip", "meeting", "project", "personal"]),
+  /** Exam and due events only: the kind of work, for its icon. */
+  workKind: WorkKind.optional(),
+  /** Personal events only: the one person who sees it. */
+  ownerId: PersonId.optional(),
+});
+export type CalendarEvent = z.infer<typeof CalendarEvent>;
 
 const MAX_RANGE_DAYS = 100;
 /** School dates, YYYY-MM-DD, both inclusive. */

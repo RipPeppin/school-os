@@ -10,14 +10,12 @@ import {
   parseCsv,
   type SkippedRow,
 } from "./import.ts";
+import type { Category, LineItem, Result } from "./modules/gradebook.ts";
 import {
-  type Category,
   type Enrolment,
   hasRole,
-  type LineItem,
   type Person,
   type PersonId,
-  type Result,
   type Section,
   type SectionId,
 } from "./schemas.ts";

@@ -10,7 +10,8 @@ import {
 } from "../assignments.ts";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
-import { Category, LineItem, PersonId, Result, Section, SectionId } from "../schemas.ts";
+import { Category, LineItem, Result } from "./gradebook.ts";
+import { PersonId, Section, SectionId } from "../schemas.ts";
 
 /** One piece of a student's work, with where it stands. */
 export const TodoItem = z.object({

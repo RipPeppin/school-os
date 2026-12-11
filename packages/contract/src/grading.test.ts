@@ -1,4 +1,5 @@
-import { LineItem, PersonId, SectionId, type Category, type Result } from "./schemas.ts";
+import { LineItem, type Category, type Result } from "./modules/gradebook.ts";
+import { PersonId, SectionId } from "./schemas.ts";
 import { describe, expect, it } from "vitest";
 
 import { GradeInput, ownDueDates } from "./assignments.ts";

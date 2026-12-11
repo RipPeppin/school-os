@@ -1,0 +1,148 @@
+// The host's changes to a school's people: its first Principal, Principal access for a locked-out
+// person, and locking out or letting back in someone who left. Each change is audited.
+import { randomUUID } from "node:crypto";
+import { PersonId } from "@school-os/contract";
+import { eq, inArray, sql } from "drizzle-orm";
+import { isStaffAdmin } from "../access.ts";
+import { record } from "../audit.ts";
+import { schoolSchema } from "../db/index.ts";
+import { AdminError, connect, HOST, logHostAccess } from "./context.ts";
+
+/**
+ * The first person of a new school: a Principal who signs in with this email (Google or an email
+ * link) and imports everyone else. Running it again with the same email changes nothing.
+ */
+export async function addPrincipal(opts: {
+  school: string;
+  email: string;
+  givenName: string;
+  familyName: string;
+}) {
+  const { db, schoolId } = await connect(opts.school);
+  const email = opts.email.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+$/.test(email))
+    throw new AdminError(
+      "bad_email",
+      `${opts.email} is not an email address.`,
+      "Check the address.",
+    );
+  const [existing] = await db
+    .select({ id: schoolSchema.person.id })
+    .from(schoolSchema.person)
+    .where(eq(sql`lower(${schoolSchema.person.email})`, email));
+  if (existing)
+    return grantPrincipal({ school: opts.school, person: existing.id, reason: "add-principal" });
+  const id = PersonId.parse(`p-${randomUUID()}`);
+  // One transaction, so the Principal never exists without the audit entries that explain them.
+  await db.transaction(async (tx) => {
+    await tx.insert(schoolSchema.person).values({
+      id,
+      schoolId,
+      givenName: opts.givenName,
+      familyName: opts.familyName,
+      email,
+      roles: ["admin"],
+      permissions: ["principal"],
+    });
+    await logHostAccess(tx, schoolId, "add-principal");
+    await record(tx, {
+      schoolId,
+      actorId: HOST,
+      subjectId: id,
+      action: "permissions.changed",
+      before: [],
+      after: ["principal"],
+    });
+  });
+  return {
+    message: `${opts.givenName} ${opts.familyName} (${email}) is a Principal of ${schoolId} and can sign in.`,
+    person: { id },
+  };
+}
+
+export async function grantPrincipal(opts: { school: string; person: string; reason: string }) {
+  const { db, schoolId } = await connect(opts.school);
+  // One transaction, so the change never lands without its audit trail; the row lock stops a
+  // concurrent change from being overwritten.
+  const id = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(schoolSchema.person)
+      .where(eq(schoolSchema.person.id, PersonId.parse(opts.person)))
+      .for("update");
+    if (!row) {
+      throw new AdminError(
+        "unknown_person",
+        `No person ${opts.person} in ${schoolId}.`,
+        "Check the person's ID in the school's people list.",
+      );
+    }
+    const after = row.permissions.includes("principal")
+      ? row.permissions
+      : [...row.permissions, "principal" as const];
+    // Admin permissions count only for people with the admin role (access.ts), so grant both.
+    const roles = isStaffAdmin(row) ? row.roles : [...row.roles, "admin" as const];
+    await tx
+      .update(schoolSchema.person)
+      .set({ permissions: after, roles })
+      .where(eq(schoolSchema.person.id, row.id));
+    await logHostAccess(tx, schoolId, `grant-principal: ${opts.reason}`);
+    await record(tx, {
+      schoolId,
+      actorId: HOST,
+      subjectId: row.id,
+      action: "permissions.changed",
+      before: row.permissions,
+      after,
+      rolesBefore: row.roles,
+      rolesAfter: roles,
+    });
+    return row.id;
+  });
+  return { message: `${opts.person} is now a Principal of ${schoolId}.`, person: { id } };
+}
+
+/**
+ * Locks out a person who left the school, or lets them back in. Their records stay; a disabled
+ * person can't sign in, and their sessions and calendar feed links end now (privacy.md).
+ */
+export async function setPersonDisabled(opts: {
+  school: string;
+  person: string;
+  reason: string;
+  disabled: boolean;
+}) {
+  const { db, schoolId } = await connect(opts.school);
+  const personId = PersonId.parse(opts.person);
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(schoolSchema.person)
+      .set({ disabled: opts.disabled })
+      .where(eq(schoolSchema.person.id, personId))
+      .returning({ id: schoolSchema.person.id });
+    if (!row)
+      throw new AdminError(
+        "unknown_person",
+        `No person ${opts.person} in ${schoolId}.`,
+        "Check the person's ID in the school's people list.",
+      );
+    if (opts.disabled) {
+      const users = tx
+        .select({ id: schoolSchema.authUser.id })
+        .from(schoolSchema.authUser)
+        .where(eq(schoolSchema.authUser.personId, personId));
+      await tx
+        .delete(schoolSchema.authSession)
+        .where(inArray(schoolSchema.authSession.userId, users));
+      await tx
+        .delete(schoolSchema.calendarFeed)
+        .where(eq(schoolSchema.calendarFeed.personId, personId));
+    }
+    const command = opts.disabled ? "disable-person" : "enable-person";
+    await logHostAccess(tx, schoolId, `${command}: ${opts.reason}`);
+  });
+  return {
+    message: `${opts.person} ${opts.disabled ? "is disabled and signed out" : "can sign in again"} in ${schoolId}.`,
+    person: { id: personId, disabled: opts.disabled },
+  };
+}
