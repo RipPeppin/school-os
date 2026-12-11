@@ -92,9 +92,13 @@ const cls: ClassroomClass = {
   ],
 };
 
+/** Who runs the import: the office or a principal may create people; a teacher may not (#284). */
+const office = { createsPeople: true };
+const teacher = { createsPeople: false };
+
 describe("Classroom import plan", () => {
   it("matches students by Google email and waits for a decision on the rest", () => {
-    const plan = planClassroom(cls, section.id, state, []);
+    const plan = planClassroom(cls, section.id, state, [], office);
     expect(plan.unmatchedStudents).toEqual([
       { userId: "u2", name: "Sami Haddad", email: "sami@students.example" },
     ]);
@@ -121,11 +125,48 @@ describe("Classroom import plan", () => {
     ]);
   });
 
+  it("lets a teacher enrol only students the school has, and lists the rest for the office", () => {
+    // A forged "create" is ignored too: only the office or a principal creates people (#284).
+    const plan = planClassroom(
+      cls,
+      section.id,
+      { ...state, enrolments: [] },
+      [
+        { kind: "student", userId: "u2", choice: "create" },
+        { kind: "skipCategory", categoryId: "k2" },
+      ],
+      teacher,
+    );
+    expect(plan.createsPeople).toBe(false);
+    expect(plan.undecided).toBe(0);
+    expect(plan.unmatchedStudents.map((s) => s.userId)).toEqual(["u2"]);
+    expect(plan.ops.filter((o) => o.op === "createStudent")).toEqual([]);
+    expect(plan.ops).toContainEqual({
+      op: "enrol",
+      sectionId: section.id,
+      studentId: student.id,
+      startsOn: "2026-12-10",
+    });
+    expect(plan.changes).toContainEqual({
+      line: 0,
+      record: "student",
+      action: "skip",
+      name: "Sami Haddad",
+      reason: "askOffice",
+    });
+  });
+
   it("creates a student and maps a category when told to", () => {
-    const plan = planClassroom(cls, section.id, state, [
-      { kind: "student", userId: "u2", choice: "create" },
-      { kind: "mapCategory", categoryId: "k2", to: "c-q" },
-    ]);
+    const plan = planClassroom(
+      cls,
+      section.id,
+      state,
+      [
+        { kind: "student", userId: "u2", choice: "create" },
+        { kind: "mapCategory", categoryId: "k2", to: "c-q" },
+      ],
+      office,
+    );
     expect(plan.undecided).toBe(0);
     // Decided rows stay listed, so the teacher can change their mind.
     expect(plan.unmatchedStudents.map((s) => s.userId)).toEqual(["u2"]);
@@ -165,10 +206,16 @@ describe("Classroom import plan", () => {
   });
 
   it("skips a student or category when told to, and a re-run finds what it made", () => {
-    const skip = planClassroom(cls, section.id, state, [
-      { kind: "student", userId: "u2", choice: "skip" },
-      { kind: "skipCategory", categoryId: "k2" },
-    ]);
+    const skip = planClassroom(
+      cls,
+      section.id,
+      state,
+      [
+        { kind: "student", userId: "u2", choice: "skip" },
+        { kind: "skipCategory", categoryId: "k2" },
+      ],
+      office,
+    );
     expect(skip.undecided).toBe(0);
     expect(skip.changes).toContainEqual({
       line: 0,
@@ -211,10 +258,16 @@ describe("Classroom import plan", () => {
         },
       ],
     };
-    const again = planClassroom(cls, section.id, after, [
-      { kind: "student", userId: "u2", choice: "skip" },
-      { kind: "skipCategory", categoryId: "k2" },
-    ]);
+    const again = planClassroom(
+      cls,
+      section.id,
+      after,
+      [
+        { kind: "student", userId: "u2", choice: "skip" },
+        { kind: "skipCategory", categoryId: "k2" },
+      ],
+      office,
+    );
     expect(again.ops).toEqual([]);
     expect(again.changes.map((c) => [c.record, c.action, c.reason])).toContainEqual([
       "result",
@@ -228,10 +281,16 @@ describe("Classroom import plan", () => {
       ...state,
       gradingPeriods: [{ id: "q1", startsOn: "2026-08-15", endsOn: "2026-12-05" }],
     };
-    const plan = planClassroom(cls, section.id, closedState, [
-      { kind: "student", userId: "u2", choice: "skip" },
-      { kind: "skipCategory", categoryId: "k2" },
-    ]);
+    const plan = planClassroom(
+      cls,
+      section.id,
+      closedState,
+      [
+        { kind: "student", userId: "u2", choice: "skip" },
+        { kind: "skipCategory", categoryId: "k2" },
+      ],
+      office,
+    );
     expect(plan.ops).toContainEqual({
       op: "grade",
       lineItemSourceId: "gc1/w1",
@@ -242,10 +301,16 @@ describe("Classroom import plan", () => {
   });
 
   it("enrols a matched student who isn't in the class yet", () => {
-    const plan = planClassroom(cls, section.id, { ...state, enrolments: [] }, [
-      { kind: "student", userId: "u2", choice: "skip" },
-      { kind: "skipCategory", categoryId: "k2" },
-    ]);
+    const plan = planClassroom(
+      cls,
+      section.id,
+      { ...state, enrolments: [] },
+      [
+        { kind: "student", userId: "u2", choice: "skip" },
+        { kind: "skipCategory", categoryId: "k2" },
+      ],
+      office,
+    );
     expect(plan.ops[0]).toEqual({
       op: "enrol",
       sectionId: section.id,

@@ -142,6 +142,7 @@ describe("Google Classroom import", () => {
     if (first.kind !== "ok") throw new Error(first.kind);
     // The made-up new student and the "Classroom projects" category wait for a decision.
     expect(first.preview.unmatchedStudents.map((s) => s.name)).toEqual(["Zayd Rahman"]);
+    expect(first.preview.createsPeople).toBe(false);
     expect(first.preview.unmatchedCategories.map((c) => c.name)).toEqual(["Classroom projects"]);
     await expect(client.imports.commitClassroom(input)).rejects.toThrow("decision");
 
@@ -149,20 +150,32 @@ describe("Google Classroom import", () => {
       { kind: "student", userId: `gu-new-${sectionId}`, choice: "create" },
       { kind: "skipCategory", categoryId: "gk-projects" },
     ];
+    // Only the office or a principal creates people (#284): the teacher's run leaves Zayd for the office.
     const done = await client.imports.commitClassroom({ ...input, decisions });
     if (done.kind !== "ok") throw new Error(done.kind);
+    const after = await client.imports.previewClassroom({ ...input, decisions });
+    if (after.kind !== "ok") throw new Error(after.kind);
+    expect(after.preview.changes.filter((c) => c.action !== "skip")).toEqual([]);
+    expect(after.preview.changes).toContainEqual(
+      expect.objectContaining({ record: "student", name: "Zayd Rahman", reason: "askOffice" }),
+    );
+    viewer.id = DEMO.principal;
+    const added = await client.imports.commitClassroom({ ...input, decisions });
+    if (added.kind !== "ok") throw new Error(added.kind);
+    expect(added.report.created).toBeGreaterThan(1);
     expect(done.report.created).toBeGreaterThan(3);
     expect(done.report.rowsSkipped.map((r) => r.code).sort()).toEqual([
       "categorySkipped",
       "ungraded",
     ]);
 
-    // A re-run finds the student it made and the work it brought in.
+    // A re-run finds the student the principal added and the work brought in.
     const again = await client.imports.previewClassroom({ ...input, decisions });
     if (again.kind !== "ok") throw new Error(again.kind);
     expect(again.preview.undecided).toBe(0);
     expect(again.preview.changes.filter((c) => c.action !== "skip")).toEqual([]);
 
+    viewer.id = DEMO.teacher;
     const other = generateDataset().sections.find((s) => !s.teacherIds.includes(DEMO.teacher))!;
     await expect(
       client.imports.previewClassroom({ courseId: `gc-${other.id}`, sectionId: other.id }),

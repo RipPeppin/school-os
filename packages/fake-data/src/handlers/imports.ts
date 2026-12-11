@@ -10,6 +10,7 @@ import {
   type RecordOp,
   importPlanFor,
   importRefsFor,
+  isOffice,
   type Person,
   PersonId,
   planRecords,
@@ -90,10 +91,7 @@ export function importsHandlers(h: Helpers) {
           if (!person) break;
           Object.assign(person, o.set);
           imported(person.id);
-          if (o.link) {
-            ref("person", o.link.sourceId, person.id);
-            if (o.link.addTeacherRole) person.roles = [...person.roles, "teacher"];
-          }
+          if (o.link) ref("person", o.link.sourceId, person.id);
           break;
         }
         case "createSection": {
@@ -216,7 +214,10 @@ export function importsHandlers(h: Helpers) {
   ) => {
     const section = mayImportClassroom(context, input.sectionId);
     const cls = await classroomFor(context).read(input.courseId);
-    return planClassroom(cls, section.id, state(), input.decisions ?? []);
+    // Only the office or a principal creates people (#284).
+    return planClassroom(cls, section.id, state(), input.decisions ?? [], {
+      createsPeople: isOffice(viewer(context)),
+    });
   };
 
   return {

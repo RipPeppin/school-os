@@ -182,6 +182,7 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
         {plan && (
           <>
             <Decisions plan={plan} decisions={decisions} onDecide={decide} />
+            {!plan.createsPeople && <AskOffice students={plan.unmatchedStudents} />}
             <PlanTable changes={plan.changes} records={RECORDS} />
             {plan.rowsSkipped.length > 0 && (
               <PageSection
@@ -231,6 +232,31 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
   }
 }
 
+/** A teacher's run: students school-os doesn't have yet, for the office to add (#284). */
+function AskOffice({ students }: { students: ClassroomPreview["unmatchedStudents"] }) {
+  const { t } = useTranslation();
+  if (!students.length) return null;
+  return (
+    <PageSection
+      title={t("import.classroom.askOfficeTitle", { count: students.length })}
+      description={t("import.classroom.askOfficeHelp")}
+    >
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {students.map((s) => (
+          <li key={s.userId} className="p-3">
+            <p className="font-medium">
+              <bdi>{s.name}</bdi>
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {s.email ? <bdi>{s.email}</bdi> : t("import.classroom.noEmail")}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </PageSection>
+  );
+}
+
 /** Students and categories school-os doesn't know: each needs a choice before the import. */
 function Decisions({
   plan,
@@ -247,14 +273,16 @@ function Decisions({
     if (!d) return undefined;
     return d.kind === "student" ? d.choice : d.kind === "skipCategory" ? "skip" : d.to;
   };
-  if (!plan.unmatchedStudents.length && !plan.unmatchedCategories.length) return null;
+  // Only the office or a principal chooses to add a student; a teacher sees them in AskOffice.
+  const students = plan.createsPeople ? plan.unmatchedStudents : [];
+  if (!students.length && !plan.unmatchedCategories.length) return null;
   return (
     <PageSection
       title={t("import.classroom.decideTitle")}
       description={t("import.classroom.decideHelp")}
     >
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
-        {plan.unmatchedStudents.map((s) => {
+        {students.map((s) => {
           const key = `student:${s.userId}`;
           return (
             <li key={key} className="flex flex-wrap items-center justify-between gap-3 p-3">

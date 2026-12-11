@@ -136,11 +136,6 @@ async function runOps(
           .where(eq(t.person.id, o.id));
         if (o.link) {
           await ref("person", o.link.sourceId, o.id);
-          if (o.link.addTeacherRole)
-            await tx
-              .update(t.person)
-              .set({ roles: sql`array_append(${t.person.roles}, 'teacher')` })
-              .where(eq(t.person.id, o.id));
         }
         break;
       case "createSection": {
@@ -245,6 +240,7 @@ export const imports = {
       input.sectionId,
       await recordsState(context.db, context.today),
       input.decisions ?? [],
+      { createsPeople: can.createPeople(context.viewer) },
     );
     const { ops: _ops, fileProblem, ...preview } = plan;
     return {
@@ -268,6 +264,7 @@ export const imports = {
         input.sectionId,
         await recordsState(tx, context.today),
         input.decisions ?? [],
+        { createsPeople: can.createPeople(viewer) },
       );
       if (plan.undecided)
         throw new ORPCError("BAD_REQUEST", {
