@@ -1,6 +1,32 @@
 import * as z from "zod";
 import { api, id } from "../procedure.ts";
-import { Person, PersonId, Section, SectionId, Thread } from "../schemas.ts";
+import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
+import { Person, PersonId, Section, SectionId } from "../schemas.ts";
+
+export const Message = z.object({
+  id: Id,
+  authorId: PersonId,
+  body: z.string(),
+  sentAt: IsoDateTime,
+});
+
+export const Thread = SchoolScoped.extend({
+  subject: z.string(),
+  participantIds: z.array(PersonId),
+  /** The student the conversation is about, if any. */
+  studentId: PersonId.optional(),
+  /** The class it is about, if any. */
+  sectionId: SectionId.optional(),
+  messages: z.array(Message),
+  /** Last time each participant opened the thread. "" means they marked it unread. */
+  readAt: z.record(Id, IsoDateTime),
+  /** Each person's own star and archive; nobody else sees them. */
+  starredBy: z.array(Id).default([]),
+  archivedBy: z.array(Id).default([]),
+});
+
+export type Message = z.infer<typeof Message>;
+export type Thread = z.infer<typeof Thread>;
 
 const MessageBody = z.string().trim().min(1).max(5000);
 

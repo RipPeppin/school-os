@@ -1,6 +1,29 @@
 import * as z from "zod";
 import { ByStudent, api, id } from "../procedure.ts";
-import { AnnouncementCard, Audience } from "../schemas.ts";
+import { IsoDateTime, SchoolScoped } from "../record.ts";
+import { Audience, Person, PersonId } from "../schemas.ts";
+
+export const Announcement = SchoolScoped.extend({
+  authorId: PersonId,
+  audience: Audience,
+  title: z.string(),
+  body: z.string(),
+  publishedAt: IsoDateTime,
+  /** Set when the author changed it after posting, so readers know the text moved. */
+  editedAt: IsoDateTime.optional(),
+  urgent: z.boolean(),
+});
+
+/** An announcement as readers see it: who sent it, and which class for a class notice. */
+export const AnnouncementCard = Announcement.extend({
+  author: Person.pick({ givenName: true, familyName: true, arabicName: true }),
+  /** A school or grade notice from the principal or office shows this role instead of a name. */
+  postedAs: z.enum(["principal", "office"]).optional(),
+  courseName: z.string().optional(),
+});
+
+export type Announcement = z.infer<typeof Announcement>;
+export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 
 const AnnouncementInput = z.object({
   title: z.string().trim().min(1).max(120),

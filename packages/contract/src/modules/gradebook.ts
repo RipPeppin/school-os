@@ -1,18 +1,66 @@
 import * as z from "zod";
-import { DueDate } from "../assignments.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
+import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
 import {
-  Category,
   GradingRules,
   GradingSettings,
-  LineItem,
   Person,
   PersonId,
-  Result,
   ResultStatus,
   Section,
   SectionId,
+  WorkKind,
 } from "../schemas.ts";
+
+/** OneRoster 1.2 terms (GLOSSARY.md). */
+export const Category = SchoolScoped.extend({
+  sectionId: SectionId,
+  name: z.string(),
+  /** Share of the grade, 0–1. A section's weights add up to 1. */
+  weight: z.number().min(0).max(1),
+  /** How many of a student's lowest scores in this category don't count (issue 204). */
+  dropLowest: z.number().int().min(0),
+});
+
+export const LineItem = SchoolScoped.extend({
+  sectionId: SectionId,
+  categoryId: Id,
+  gradingPeriodId: Id,
+  /** The topic, without the kind ("Revision", not "Test: Revision"). */
+  title: z.string(),
+  kind: WorkKind,
+  description: z.string().optional(),
+  assignedAt: IsoDateTime,
+  dueAt: IsoDateTime,
+  pointsPossible: z.number().positive(),
+  source: z.enum(["assignments", "quizzes", "hifdh", "import", "lti"]),
+});
+
+export const Result = SchoolScoped.extend({
+  lineItemId: Id,
+  studentId: PersonId,
+  status: ResultStatus,
+  score: z.number().nullable(),
+  submittedAt: IsoDateTime.nullable(),
+  gradedAt: IsoDateTime.nullable(),
+  comment: z.string().optional(),
+  /** Imported into a closed grading period: nobody can change it. */
+  readOnly: z.literal(true).optional(),
+  /** Set when an import brought this score in (#22): where from, and the score it brought, kept after a teacher changes it. */
+  imported: z.object({ source: z.enum(["csv", "classroom"]), score: z.number() }).optional(),
+});
+
+/** A different due date for one student (issue 197). Without one, the class's date applies. */
+export const DueDate = z.object({
+  lineItemId: z.string().min(1),
+  studentId: PersonId.min(1),
+  dueAt: IsoDateTime,
+});
+
+export type Category = z.infer<typeof Category>;
+export type LineItem = z.infer<typeof LineItem>;
+export type Result = z.infer<typeof Result>;
+export type DueDate = z.infer<typeof DueDate>;
 
 /** A student's standing in one class this grading period. */
 export const ClassGrade = z.object({

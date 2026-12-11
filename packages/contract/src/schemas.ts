@@ -170,15 +170,9 @@ export const CoverGrant = SchoolScoped.extend({
   grantedBy: PersonId,
 });
 
-/** OneRoster 1.2 terms (GLOSSARY.md). */
-export const Category = SchoolScoped.extend({
-  sectionId: SectionId,
-  name: z.string(),
-  /** Share of the grade, 0–1. A section's weights add up to 1. */
-  weight: z.number().min(0).max(1),
-  /** How many of a student's lowest scores in this category don't count (issue 204). */
-  dropLowest: z.number().int().min(0),
-});
+// Module-owned records live in modules/<group>.ts (issue 314). What stays below is shared by more
+// than one module, or carried by the core audit log: every module file imports this file, so a
+// schema the audit log needs must live here, or the two files would import each other.
 
 /** A class's late and missing rules (issue 204). Both 0 by default: missing work counts as zero. */
 export const GradingRules = z.object({
@@ -196,20 +190,6 @@ export const GradingSettings = GradingRules.extend({
 /** What kind of work a line item is, so screens can mark tests apart from homework. */
 export const WorkKind = z.enum(["test", "quiz", "homework", "classwork"]);
 
-export const LineItem = SchoolScoped.extend({
-  sectionId: SectionId,
-  categoryId: Id,
-  gradingPeriodId: Id,
-  /** The topic, without the kind ("Revision", not "Test: Revision"). */
-  title: z.string(),
-  kind: WorkKind,
-  description: z.string().optional(),
-  assignedAt: IsoDateTime,
-  dueAt: IsoDateTime,
-  pointsPossible: z.number().positive(),
-  source: z.enum(["assignments", "quizzes", "hifdh", "import", "lti"]),
-});
-
 export const ResultStatus = z.enum([
   "notSubmitted",
   "submitted",
@@ -219,92 +199,14 @@ export const ResultStatus = z.enum([
   "excused",
 ]);
 
-export const Result = SchoolScoped.extend({
-  lineItemId: Id,
-  studentId: PersonId,
-  status: ResultStatus,
-  score: z.number().nullable(),
-  submittedAt: IsoDateTime.nullable(),
-  gradedAt: IsoDateTime.nullable(),
-  comment: z.string().optional(),
-  /** Imported into a closed grading period: nobody can change it. */
-  readOnly: z.literal(true).optional(),
-  /** Set when an import brought this score in (#22): where from, and the score it brought, kept after a teacher changes it. */
-  imported: z.object({ source: z.enum(["csv", "classroom"]), score: z.number() }).optional(),
-});
-
 export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);
 
-export const AttendanceRecord = SchoolScoped.extend({
-  studentId: PersonId,
-  date: IsoDate,
-  /** Null for the daily register the office keeps. */
-  sectionId: SectionId.nullable(),
-  status: AttendanceStatus,
-  /** Set when a parent or the office gave a reason. */
-  reason: z.string().optional(),
-});
-
-export const Message = z.object({
-  id: Id,
-  authorId: PersonId,
-  body: z.string(),
-  sentAt: IsoDateTime,
-});
-
-export const Thread = SchoolScoped.extend({
-  subject: z.string(),
-  participantIds: z.array(PersonId),
-  /** The student the conversation is about, if any. */
-  studentId: PersonId.optional(),
-  /** The class it is about, if any. */
-  sectionId: SectionId.optional(),
-  messages: z.array(Message),
-  /** Last time each participant opened the thread. "" means they marked it unread. */
-  readAt: z.record(Id, IsoDateTime),
-  /** Each person's own star and archive; nobody else sees them. */
-  starredBy: z.array(Id).default([]),
-  archivedBy: z.array(Id).default([]),
-});
-
+/** Who a notice or an event is for: announcements and the calendar share it. */
 export const Audience = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("school") }),
   z.object({ scope: z.literal("grade"), gradeLevel: z.number().int() }),
   z.object({ scope: z.literal("section"), sectionId: SectionId }),
 ]);
-
-export const Announcement = SchoolScoped.extend({
-  authorId: PersonId,
-  audience: Audience,
-  title: z.string(),
-  body: z.string(),
-  publishedAt: IsoDateTime,
-  /** Set when the author changed it after posting, so readers know the text moved. */
-  editedAt: IsoDateTime.optional(),
-  urgent: z.boolean(),
-});
-
-/** An announcement as readers see it: who sent it, and which class for a class notice. */
-export const AnnouncementCard = Announcement.extend({
-  author: Person.pick({ givenName: true, familyName: true, arabicName: true }),
-  /** A school or grade notice from the principal or office shows this role instead of a name. */
-  postedAs: z.enum(["principal", "office"]).optional(),
-  courseName: z.string().optional(),
-});
-
-export const CalendarEvent = SchoolScoped.extend({
-  title: z.string(),
-  /** School-local wall time, "2026-12-11T13:00:00". */
-  startsAt: z.string(),
-  endsAt: z.string(),
-  allDay: z.boolean(),
-  audience: Audience,
-  kind: z.enum(["event", "holiday", "exam", "due", "trip", "meeting", "project", "personal"]),
-  /** Exam and due events only: the kind of work, for its icon. */
-  workKind: WorkKind.optional(),
-  /** Personal events only: the one person who sees it. */
-  ownerId: PersonId.optional(),
-});
 
 export const ProjectStage = z.enum(["idea", "doing", "waiting", "done"]);
 
@@ -465,18 +367,9 @@ export type Guardianship = z.infer<typeof Guardianship>;
 export type Section = z.infer<typeof Section>;
 export type Enrolment = z.infer<typeof Enrolment>;
 export type CoverGrant = z.infer<typeof CoverGrant>;
-export type Category = z.infer<typeof Category>;
 export type GradingRules = z.infer<typeof GradingRules>;
 export type GradingSettings = z.infer<typeof GradingSettings>;
-export type LineItem = z.infer<typeof LineItem>;
 export type WorkKind = z.infer<typeof WorkKind>;
 export type ResultStatus = z.infer<typeof ResultStatus>;
-export type Result = z.infer<typeof Result>;
 export type AttendanceStatus = z.infer<typeof AttendanceStatus>;
-export type AttendanceRecord = z.infer<typeof AttendanceRecord>;
-export type Message = z.infer<typeof Message>;
-export type Thread = z.infer<typeof Thread>;
 export type Audience = z.infer<typeof Audience>;
-export type Announcement = z.infer<typeof Announcement>;
-export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
-export type CalendarEvent = z.infer<typeof CalendarEvent>;
