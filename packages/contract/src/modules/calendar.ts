@@ -5,7 +5,12 @@ import { CalendarEvent, FeedSettings, PersonId, Section, SectionId } from "../sc
 const MAX_RANGE_DAYS = 100;
 /** School dates, YYYY-MM-DD, both inclusive. */
 const CalendarRange = z
-  .object({ from: z.iso.date(), to: z.iso.date(), studentId: PersonId.optional() })
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    studentId: PersonId.optional(),
+    includeOtherSections: z.boolean().optional(),
+  })
   .refine((r) => r.from <= r.to, "from must not be after to")
   .refine(
     (r) => Date.parse(r.to) - Date.parse(r.from) <= MAX_RANGE_DAYS * 86_400_000,
@@ -33,7 +38,7 @@ export const calendarProcedures = {
       method: "GET",
       path: "/me/calendar/events",
       summary:
-        "Events the signed-in person sees on school dates from to to (both inclusive), soonest first. A parent may narrow to one child.",
+        "Events the signed-in person sees on school dates from to to (both inclusive), soonest first. A parent may narrow to one child; teachers may opt into events from other sections.",
     })
     .errors({ FORBIDDEN: {} })
     .input(CalendarRange)

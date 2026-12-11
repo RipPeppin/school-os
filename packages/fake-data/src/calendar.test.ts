@@ -25,6 +25,51 @@ describe("calendar", () => {
     expect(events.map((e) => e.startsAt)).toEqual(events.map((e) => e.startsAt).toSorted());
   });
 
+  it("lets teachers opt in to section events across grades without exposing other people's personal events", async () => {
+    const data = generateDataset();
+    const taught = new Set(
+      data.sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).map((s) => s.id),
+    );
+    const taughtGrades = new Set(
+      data.sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).map((s) => s.gradeLevel),
+    );
+    const otherEvent = data.events.find((e) => {
+      const { audience } = e;
+      if (audience.scope !== "section") return false;
+      const section = data.sections.find((s) => s.id === audience.sectionId);
+      return (
+        section !== undefined &&
+        !taught.has(section.id) &&
+        !taughtGrades.has(section.gradeLevel) &&
+        e.startsAt.slice(0, 10) >= range.from &&
+        e.startsAt.slice(0, 10) <= range.to
+      );
+    });
+    if (!otherEvent) throw new Error("Expected an event in another teacher's section");
+
+    const teacher = as(DEMO.teacher);
+    expect((await teacher.calendar.events(range)).map((e) => e.id)).not.toContain(otherEvent.id);
+    expect(
+      (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
+    ).toContain(otherEvent.id);
+
+    const audience = otherEvent.audience;
+    if (audience.scope !== "section") throw new Error("Expected a section event");
+    const otherSection = data.sections.find((s) => s.id === audience.sectionId);
+    const otherTeacher = otherSection?.teacherIds[0];
+    if (!otherTeacher) throw new Error("Expected the other section to have a teacher");
+    const personal = await as(otherTeacher).calendar.createPersonal({
+      title: "Private event",
+      date: "2026-12-10",
+    });
+    expect(
+      (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
+    ).not.toContain(personal.id);
+    await expect(
+      as(DEMO.parent).calendar.events({ ...range, includeOtherSections: true }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
   it("gives a parent only their children's classes and grade events", async () => {
     const data = generateDataset();
     const kids = [DEMO.studentK5, DEMO.student612, DEMO.studentHigh];

@@ -23,8 +23,15 @@ const FEED_HOST = "school-os.example";
 export function calendarHandlers(h: Helpers) {
   const { db, os, viewer, isStaff, reach, dueDates } = h;
   /** Calendar events this viewer sees on school dates from..to, both inclusive. */
-  const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) => {
+  const eventsFor = (
+    context: FakeContext,
+    from: string,
+    to: string,
+    studentId?: PersonId,
+    includeOtherSections = false,
+  ) => {
     const person = viewer(context);
+    if (includeOtherSections && !hasRole(person, "teacher")) throw new ORPCError("FORBIDDEN");
     const { students, sectionIds, everything } = reach(context, studentId);
     // One student's work moves to their own due dates (issue 197).
     // shortcut: a parent looking at all their children at once sees the class's dates.
@@ -50,16 +57,19 @@ export function calendarHandlers(h: Helpers) {
       .filter((e) => seesScheduled || !scheduled.has(e.id))
       .map(moved)
       .filter((e) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
-      .filter((e) =>
-        e.ownerId !== undefined
-          ? e.ownerId === person.id && !studentId
-          : // Project due dates are staff work (#31).
-            e.kind === "project"
-            ? isStaff(person) && !studentId
-            : // The office sees school and grade events, not every class test.
-              (everything && e.audience.scope !== "section") ||
-              audienceIncludes(e.audience, { students, sectionIds }),
-      )
+      .filter((e) => {
+        if (e.ownerId !== undefined) return e.ownerId === person.id && !studentId;
+        if (e.kind === "project") return isStaff(person) && !studentId;
+        return (
+          (includeOtherSections &&
+            hasRole(person, "teacher") &&
+            !studentId &&
+            e.audience.scope === "section") ||
+          // The office sees school and grade events, not every class test.
+          (everything && e.audience.scope !== "section") ||
+          audienceIncludes(e.audience, { students, sectionIds })
+        );
+      })
       .concat(
         // Booked conferences show for the teacher and the child's family only (issue 205).
         visibleConferenceSlots(h, context, from)
@@ -92,7 +102,7 @@ export function calendarHandlers(h: Helpers) {
   };
   return {
     events: os.calendar.events.handler(({ context, input }) =>
-      eventsFor(context, input.from, input.to, input.studentId),
+      eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
     ),
     sections: os.calendar.sections.handler(({ context }) => {
       const { students, sectionIds } = reach(context);

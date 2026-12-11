@@ -28,6 +28,8 @@ export const calendar = {
   calendars: {
     title: "Calendars",
     school: "School events",
+    otherTeachers: "Other teachers' events",
+    otherTeachersHelp: "Include class events, work and due dates across grades.",
     personal: "Personal",
   },
   detail: {
