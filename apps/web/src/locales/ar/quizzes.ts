@@ -72,6 +72,7 @@ export const quizzes = {
   again: "حاول مرة أخرى",
   noneLeft: "لم تبقَ محاولات.",
   attemptHeld: "المحاولة {{n}}، {{when}}: سُلّمت. تظهر درجتك عندما ينشرها المعلم.",
+  overTime: "متأخرة: سُلّمت بعد انتهاء الوقت المحدد",
   attemptMarking: "المحاولة {{n}}، {{when}}: سُلّمت. تظهر درجتك عندما يصحح المعلم إجاباتك المكتوبة.",
   attemptScore_zero: "المحاولة {{n}}، {{when}}: {{score}} نقطة، {{right}} من {{count}} صحيحة",
   attemptScore_one: "المحاولة {{n}}، {{when}}: {{score}} نقطة، {{right}} من سؤال واحد صحيحة",

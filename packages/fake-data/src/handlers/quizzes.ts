@@ -10,6 +10,7 @@ import {
   type QuizAnswer,
   type QuizLayout,
   type QuizLogEntry,
+  overTime,
   quizFor,
   type QuizQuestion,
   quizPoints,
@@ -50,6 +51,7 @@ export function quizzesHandlers(h: Helpers) {
       points: (number | null)[];
       startedAt: string;
       submittedAt: string;
+      late: boolean;
       log: QuizLogEntry[];
       logDropped: number;
       /** The questions it was taken with, so the teacher marks essays against them. */
@@ -110,7 +112,7 @@ export function quizzesHandlers(h: Helpers) {
     }
     result.score = Math.max(...scores);
     const dueAt = dueAtFor(lineItem, studentId, dueDates());
-    result.status = last.submittedAt > dueAt ? "late" : "graded";
+    result.status = last.late || last.submittedAt > dueAt ? "late" : "graded";
     result.gradedAt = stamp();
   };
   /** An attempt without its stored questions, scores hidden unless `shown`. */
@@ -125,6 +127,7 @@ export function quizzesHandlers(h: Helpers) {
     points: shown ? a.points : null,
     startedAt: a.startedAt,
     submittedAt: a.submittedAt,
+    late: a.late,
     log: staff ? a.log : null,
     logDropped: staff ? a.logDropped : 0,
   });
@@ -213,14 +216,13 @@ export function quizzesHandlers(h: Helpers) {
       const answers = inQuizOrder(open.quiz.questions, open.layout, input.answers);
       if (!answers)
         throw new ORPCError("BAD_REQUEST", { message: "Answer each question once, in order." });
-      // shortcut: a hand-in after the time limit still counts; the teacher sees the start and
-      // hand-in times. The page hands in when time runs out, so only a tampered page goes over.
       const submittedAt = stamp();
       const attempt = {
         answers,
         ...markQuiz(open.quiz.questions, answers),
         startedAt: open.startedAt,
         submittedAt,
+        late: overTime(open.timeLimit, (Date.now() - open.startedMs) / 1000),
         log: input.log,
         logDropped: input.logDropped,
         questions: open.quiz.questions,
