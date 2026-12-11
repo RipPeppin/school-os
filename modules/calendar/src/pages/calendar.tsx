@@ -186,6 +186,9 @@ export function CalendarPage({
   const [picked, setSelected] = useState<CalendarEvent | null>(null);
   const [linkedId, setLinkedId] = useState(eventId);
   const [openDay, setOpenDay] = useState<Date | null>(null);
+  const [openOtherTeacherEvents, setOpenOtherTeacherEvents] = useState<CalendarEvent[] | null>(
+    null,
+  );
   const [adding, setAdding] = useState(false);
 
   const { start, end } = viewRange(view, cursor);
@@ -287,7 +290,17 @@ export function CalendarPage({
     setOtherTeachersChoice({ personId: me.person.id, grades });
   };
 
-  const viewProps = { today, start, end, onDay, calOf, fmt, onSelect: setSelected };
+  const viewProps = {
+    today,
+    start,
+    end,
+    onDay,
+    calOf,
+    fmt,
+    onSelect: setSelected,
+    onOpenOtherTeachers: setOpenOtherTeacherEvents,
+    groupOtherTeachers: isTeacher,
+  };
 
   return (
     <Page>
@@ -451,9 +464,21 @@ export function CalendarPage({
         events={openDay ? onDay(openDay) : []}
         calOf={calOf}
         fmt={fmt}
+        groupOtherTeachers={isTeacher}
         onClose={() => setOpenDay(null)}
         onSelect={(e) => {
           setOpenDay(null);
+          setSelected(e);
+        }}
+        onOpenOtherTeachers={setOpenOtherTeacherEvents}
+      />
+      <OtherTeachersDialog
+        events={openOtherTeacherEvents}
+        calOf={calOf}
+        fmt={fmt}
+        onClose={() => setOpenOtherTeacherEvents(null)}
+        onSelect={(e) => {
+          setOpenOtherTeacherEvents(null);
           setSelected(e);
         }}
       />
@@ -477,7 +502,70 @@ type ViewProps = {
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
   onSelect: (e: CalendarEvent) => void;
+  onOpenOtherTeachers: (events: CalendarEvent[]) => void;
+  groupOtherTeachers: boolean;
 };
+
+type CalendarItem =
+  | { kind: "event"; event: CalendarEvent }
+  | { kind: "otherTeachers"; events: CalendarEvent[] };
+
+function calendarItems(
+  events: CalendarEvent[],
+  calOf: (event: CalendarEvent) => Cal,
+  groupOtherTeachers: boolean,
+): CalendarItem[] {
+  const otherTeachers: CalendarEvent[] = [];
+  const items: CalendarItem[] = [];
+  for (const event of events) {
+    if (groupOtherTeachers && calOf(event).key === OTHER_TEACHERS_CAL_KEY) {
+      otherTeachers.push(event);
+    } else {
+      items.push({ kind: "event", event });
+    }
+  }
+  if (otherTeachers.length) {
+    const firstOther = otherTeachers[0];
+    const firstOtherIndex = firstOther
+      ? items.findIndex(
+          (item) =>
+            item.kind === "event" && events.indexOf(item.event) > events.indexOf(firstOther),
+        )
+      : -1;
+    items.splice(firstOtherIndex < 0 ? items.length : firstOtherIndex, 0, {
+      kind: "otherTeachers",
+      events: otherTeachers,
+    });
+  }
+  return items;
+}
+
+function OtherTeachersButton({
+  events,
+  compact = false,
+  onOpen,
+}: {
+  events: CalendarEvent[];
+  compact?: boolean;
+  onOpen: (events: CalendarEvent[]) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(events)}
+      aria-label={t("calendar.otherTeachersSummary", { count: events.length })}
+      className={cn(
+        "flex w-full items-center gap-1 rounded-sm border-s-4 border-muted-foreground bg-muted px-1 py-0.5 text-start text-xs font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        compact && "truncate",
+      )}
+    >
+      <span className="truncate">
+        {t("calendar.otherTeachersSummary", { count: events.length })}
+      </span>
+    </button>
+  );
+}
 
 function useTimeLabel(fmt: Formats) {
   const { t } = useTranslation();
@@ -507,7 +595,12 @@ function Chip({
   calOf,
   fmt,
   onSelect,
-}: Omit<ViewProps, "today" | "start" | "end" | "onDay"> & { event: CalendarEvent }) {
+}: Omit<
+  ViewProps,
+  "today" | "start" | "end" | "onDay" | "onOpenOtherTeachers" | "groupOtherTeachers"
+> & {
+  event: CalendarEvent;
+}) {
   return (
     <button
       type="button"
@@ -543,6 +636,8 @@ function MonthView({
   calOf,
   fmt,
   onSelect,
+  onOpenOtherTeachers,
+  groupOtherTeachers,
   onOpenDay,
 }: ViewProps & { cursor: Date; onOpenDay: (d: Date) => void }) {
   const { t } = useTranslation();
@@ -562,7 +657,8 @@ function MonthView({
       <ol className="grid grid-cols-7">
         {days(start, end).map((d) => {
           const list = onDay(d);
-          const extra = list.length - MAX_CHIPS;
+          const items = calendarItems(list, calOf, groupOtherTeachers);
+          const extra = items.length - MAX_CHIPS;
           const outside = d.getMonth() !== cursor.getMonth();
           const isToday = sameDay(d, today);
           return (
@@ -593,9 +689,17 @@ function MonthView({
                 ))}
               </div>
               <ul className="flex flex-col gap-0.5 max-sm:hidden">
-                {list.slice(0, MAX_CHIPS).map((e) => (
-                  <li key={e.id}>
-                    <Chip event={e} calOf={calOf} fmt={fmt} onSelect={onSelect} />
+                {items.slice(0, MAX_CHIPS).map((item) => (
+                  <li key={item.kind === "event" ? item.event.id : "other-teachers"}>
+                    {item.kind === "event" ? (
+                      <Chip event={item.event} calOf={calOf} fmt={fmt} onSelect={onSelect} />
+                    ) : (
+                      <OtherTeachersButton
+                        events={item.events}
+                        compact
+                        onOpen={onOpenOtherTeachers}
+                      />
+                    )}
                   </li>
                 ))}
                 {extra > 0 && (
@@ -618,7 +722,17 @@ function MonthView({
   );
 }
 
-function WeekView({ today, start, end, onDay, calOf, fmt, onSelect }: ViewProps) {
+function WeekView({
+  today,
+  start,
+  end,
+  onDay,
+  calOf,
+  fmt,
+  onSelect,
+  onOpenOtherTeachers,
+  groupOtherTeachers,
+}: ViewProps) {
   return (
     <ol className="grid gap-2 sm:grid-cols-7">
       {days(start, end).map((d) => {
@@ -646,9 +760,13 @@ function WeekView({ today, start, end, onDay, calOf, fmt, onSelect }: ViewProps)
               </span>
             </h3>
             <ul className="flex flex-col gap-1">
-              {onDay(d).map((e) => (
-                <li key={e.id}>
-                  <Chip event={e} calOf={calOf} fmt={fmt} onSelect={onSelect} />
+              {calendarItems(onDay(d), calOf, groupOtherTeachers).map((item) => (
+                <li key={item.kind === "event" ? item.event.id : "other-teachers"}>
+                  {item.kind === "event" ? (
+                    <Chip event={item.event} calOf={calOf} fmt={fmt} onSelect={onSelect} />
+                  ) : (
+                    <OtherTeachersButton events={item.events} onOpen={onOpenOtherTeachers} />
+                  )}
                 </li>
               ))}
             </ul>
@@ -660,7 +778,17 @@ function WeekView({ today, start, end, onDay, calOf, fmt, onSelect }: ViewProps)
 }
 
 /** The WIP list: days with something on, each a card of rows. A long event shows once, on its first day in range. */
-function AgendaView({ today, start, end, calOf, fmt, onSelect, onDay }: ViewProps) {
+function AgendaView({
+  today,
+  start,
+  end,
+  calOf,
+  fmt,
+  onSelect,
+  onDay,
+  onOpenOtherTeachers,
+  groupOtherTeachers,
+}: ViewProps) {
   const { t } = useTranslation();
   const first = isoDate(start);
   const groups = days(start, end)
@@ -687,7 +815,14 @@ function AgendaView({ today, start, end, calOf, fmt, onSelect, onDay }: ViewProp
             {sameDay(d, today) ? `${t("calendar.todayPrefix")} · ` : ""}
             {fmt.day.format(d)}
           </h3>
-          <EventList events={list} calOf={calOf} fmt={fmt} onSelect={onSelect} />
+          <EventList
+            events={list}
+            calOf={calOf}
+            fmt={fmt}
+            onSelect={onSelect}
+            groupOtherTeachers={groupOtherTeachers}
+            onOpenOtherTeachers={onOpenOtherTeachers}
+          />
         </li>
       ))}
     </ol>
@@ -699,40 +834,53 @@ function EventList({
   calOf,
   fmt,
   onSelect,
+  groupOtherTeachers = false,
+  onOpenOtherTeachers,
 }: {
   events: CalendarEvent[];
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
   onSelect: (e: CalendarEvent) => void;
+  groupOtherTeachers?: boolean;
+  onOpenOtherTeachers?: (events: CalendarEvent[]) => void;
 }) {
   const { t } = useTranslation();
   const timeLabel = useTimeLabel(fmt);
   return (
-    <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
-      {events.map((e) => (
-        <li key={e.id}>
-          <button
-            type="button"
-            onClick={() => onSelect(e)}
-            className={cn(
-              "flex w-full items-center gap-3 border-s-4 p-3 text-start hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
-              calOf(e).border,
-            )}
-          >
-            <span className="w-16 shrink-0 text-sm text-muted-foreground tabular-nums sm:w-20">
-              {timeLabel(e)}
-            </span>
-            <KindTile event={e} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span dir="auto" className="font-medium">
-                {e.title}
+    <ul className="flex max-h-[70vh] flex-col divide-y overflow-auto rounded-xl border bg-card">
+      {calendarItems(events, calOf, groupOtherTeachers).map((item) => (
+        <li key={item.kind === "event" ? item.event.id : "other-teachers"}>
+          {item.kind === "otherTeachers" ? (
+            <div className="p-2">
+              <OtherTeachersButton
+                events={item.events}
+                onOpen={onOpenOtherTeachers ?? (() => undefined)}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onSelect(item.event)}
+              className={cn(
+                "flex w-full items-center gap-3 border-s-4 p-3 text-start hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                calOf(item.event).border,
+              )}
+            >
+              <span className="w-16 shrink-0 text-sm text-muted-foreground tabular-nums sm:w-20">
+                {timeLabel(item.event)}
               </span>
-              <span className="truncate text-sm text-muted-foreground">
-                <bdi>{calOf(e).label}</bdi>
+              <KindTile event={item.event} />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span dir="auto" className="font-medium">
+                  {item.event.title}
+                </span>
+                <span className="truncate text-sm text-muted-foreground">
+                  <bdi>{calOf(item.event).label}</bdi>
+                </span>
               </span>
-            </span>
-            <Badge variant="secondary">{t(`calendar.kind.${e.kind}`)}</Badge>
-          </button>
+              <Badge variant="secondary">{t(`calendar.kind.${item.event.kind}`)}</Badge>
+            </button>
+          )}
         </li>
       ))}
     </ul>
@@ -815,15 +963,19 @@ function DayDialog({
   events,
   calOf,
   fmt,
+  groupOtherTeachers,
   onClose,
   onSelect,
+  onOpenOtherTeachers,
 }: {
   day: Date | null;
   events: CalendarEvent[];
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
+  groupOtherTeachers: boolean;
   onClose: () => void;
   onSelect: (e: CalendarEvent) => void;
+  onOpenOtherTeachers: (events: CalendarEvent[]) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -835,8 +987,44 @@ function DayDialog({
         {events.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("calendar.nothingOnDay")}</p>
         ) : (
-          <EventList events={events} calOf={calOf} fmt={fmt} onSelect={onSelect} />
+          <EventList
+            events={events}
+            calOf={calOf}
+            fmt={fmt}
+            onSelect={onSelect}
+            groupOtherTeachers={groupOtherTeachers}
+            onOpenOtherTeachers={onOpenOtherTeachers}
+          />
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function OtherTeachersDialog({
+  events,
+  calOf,
+  fmt,
+  onClose,
+  onSelect,
+}: {
+  events: CalendarEvent[] | null;
+  calOf: (e: CalendarEvent) => Cal;
+  fmt: Formats;
+  onClose: () => void;
+  onSelect: (e: CalendarEvent) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={events !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("calendar.calendars.otherTeachers")}</DialogTitle>
+          <DialogDescription>
+            {t("calendar.otherTeachersSummary", { count: events?.length ?? 0 })}
+          </DialogDescription>
+        </DialogHeader>
+        {events && <EventList events={events} calOf={calOf} fmt={fmt} onSelect={onSelect} />}
       </DialogContent>
     </Dialog>
   );
