@@ -36,7 +36,9 @@ function remembered(kind: string): Mapping {
  */
 export function guessMapping(kind: string, fields: TemplateField[], headers: string[]) {
   const last = remembered(kind);
-  const find = (name: string) => headers.find((h) => h.trim().toLowerCase() === name.toLowerCase());
+  // A blank name never matches: a header row ending in a comma has a blank column every field would take.
+  const find = (name: string) =>
+    name ? headers.find((h) => h.trim().toLowerCase() === name.toLowerCase()) : undefined;
   const mapping: Mapping = {};
   for (const f of fields) {
     const column = find(last[f.name] ?? "") ?? find(f.name);
