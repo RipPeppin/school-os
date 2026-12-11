@@ -393,6 +393,8 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("records.exported"),
     format: z.enum(["oneroster", "full"]),
     includes: z.array(z.enum(["email", "parents"])),
+    /** The files a full export gave, one per kind of record. */
+    files: z.array(z.string()).optional(),
   }),
   /** The calendar feed switches changed; the subject is the school. */
   AuditBase.extend({

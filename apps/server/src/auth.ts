@@ -154,6 +154,8 @@ export function createAuth(school: SchoolConnection, { rateLimit = !config.dev }
         verification: t.authVerification,
       },
     }),
+    // Google tokens (a Classroom refresh token among them) are stored encrypted with the auth secret.
+    account: { encryptOAuthTokens: true },
     user: { additionalFields: { personId: { type: "string", required: true, input: false } } },
     socialProviders:
       googleId && googleSecret
@@ -161,8 +163,6 @@ export function createAuth(school: SchoolConnection, { rateLimit = !config.dev }
             google: {
               clientId: googleId,
               clientSecret: googleSecret,
-              // A refresh token, so a Classroom import still reads after the first hour (#22).
-              ...(config.GOOGLE_CLASSROOM_IMPORT === "on" && { accessType: "offline" as const }),
             },
           }
         : {},
@@ -286,7 +286,14 @@ export async function connectClassroom(
 ): Promise<Response> {
   const res = await authFor(school).api.linkSocialAccount({
     headers,
-    body: { provider: "google", scopes: [...CLASSROOM_SCOPES], callbackURL, disableRedirect: true },
+    body: {
+      provider: "google",
+      scopes: [...CLASSROOM_SCOPES],
+      callbackURL,
+      disableRedirect: true,
+      // A refresh token, so the import still reads after the first hour; only this flow asks for it (#22).
+      additionalParams: { access_type: "offline", prompt: "consent" },
+    },
     asResponse: true,
   });
   const body: unknown = await res.json().catch(() => undefined);

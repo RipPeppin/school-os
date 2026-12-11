@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SafePath } from "./endpoints.ts";
 import { PushSubscription } from "./schemas.ts";
 
 describe("push subscriptions", () => {
@@ -23,5 +24,23 @@ describe("push subscriptions", () => {
     "https://wns2-par02p.notify.windows.com/w/?token=abc",
   ])("accepts %s", (endpoint) => {
     expect(PushSubscription.safeParse({ endpoint, keys }).success).toBe(true);
+  });
+});
+
+describe("SafePath", () => {
+  it.each(["/import", "/classes/s1/gradebook?tab=import", "/a/b#c"])("keeps %s", (path) => {
+    expect(SafePath.safeParse(path).success).toBe(true);
+  });
+  it.each([
+    "//evil.com",
+    "/\\evil.com",
+    "\\\\evil.com",
+    "/\t/evil.com",
+    "https://evil.com",
+    "import",
+    "",
+    `/${"a".repeat(500)}`,
+  ])("refuses %j", (path) => {
+    expect(SafePath.safeParse(path).success).toBe(false);
   });
 });

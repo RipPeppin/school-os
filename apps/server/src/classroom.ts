@@ -118,12 +118,10 @@ export function googleClassroom(token: string, fetchFn: typeof fetch = fetch): C
     return items;
   }
 
+  const mine = () => all("courses", "courses", Course, { teacherId: "me", courseStates: "ACTIVE" });
   return {
     async courses() {
-      const courses = await all("courses", "courses", Course, {
-        teacherId: "me",
-        courseStates: "ACTIVE",
-      });
+      const courses = await mine();
       return courses.map((c) => ({
         id: c.id,
         name: c.name,
@@ -131,6 +129,9 @@ export function googleClassroom(token: string, fetchFn: typeof fetch = fetch): C
       }));
     },
     async read(courseId): Promise<ClassroomClass> {
+      // Only a class this person teaches, not any course their Google account can see.
+      if (!(await mine()).some((c) => c.id === courseId))
+        throw new ClassroomError({ kind: "refused" });
       const id = encodeURIComponent(courseId);
       const [course, students, work, submissions, periods] = await Promise.all([
         get(`courses/${id}`).then((v) => parse(Course, v)),

@@ -226,6 +226,7 @@ async function readCourse(c: SignedIn, input: { courseId: string; sectionId: Sec
 
 export const imports = {
   classroomCourses: os.imports.classroomCourses.handler(async ({ context }) => {
+    await can.browseClassroom(context);
     try {
       return { kind: "ok" as const, courses: await (await classroomFor(context)).courses() };
     } catch (e) {

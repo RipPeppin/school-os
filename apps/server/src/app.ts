@@ -30,7 +30,7 @@ import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
 import { and, eq, lt, sql } from "drizzle-orm";
-import { MAX_IMPORT_BYTES, type PersonId } from "@school-os/contract";
+import { MAX_IMPORT_BYTES, type PersonId, SafePath } from "@school-os/contract";
 import {
   controlDb,
   schoolForHost,
@@ -121,7 +121,8 @@ const noStore = createMiddleware(async (c, next) => {
   await next();
   c.header("cache-control", "private, no-store");
 });
-for (const path of ["/rpc/*", "/api/*", "/auth/*", "/files", "/files/*"]) app.use(path, noStore);
+for (const path of ["/rpc/*", "/api/*", "/auth/*", "/classroom/*", "/files", "/files/*"])
+  app.use(path, noStore);
 
 // A page on another origin, a sibling subdomain included, can't make changes with a visitor's
 // cookies (SameSite=Lax lets those through for same-site requests).
@@ -198,6 +199,7 @@ app.use("/files", async (c, next) => {
 });
 app.use("/calendar/*", withSchool);
 app.use("/auth/*", withSchool);
+app.use("/classroom/*", withSchool);
 app.use("/files", withSchool);
 app.use("/files/*", withSchool);
 // Calendar feeds (#36): calendar apps can't sign in, so the secret token in the link is the key.
@@ -226,9 +228,9 @@ app.on(["GET", "POST"], "/auth/*", (c) => authFor(c.var.school).handler(c.req.ra
 
 // Google's consent for the Classroom import (#22), then back to the screen that asked.
 app.get("/classroom/connect", async (c) => {
-  const returnTo = c.req.query("returnTo") ?? "/import";
-  if (!/^\/(?!\/)/.test(returnTo)) return c.body(null, 400);
-  return connectClassroom(c.var.school, c.req.raw.headers, returnTo);
+  const returnTo = SafePath.safeParse(c.req.query("returnTo") ?? "/import");
+  if (!returnTo.success) return c.body(null, 400);
+  return connectClassroom(c.var.school, c.req.raw.headers, returnTo.data);
 });
 
 // Files (issue 123): signed-in people of the school upload and download through one storage adapter.

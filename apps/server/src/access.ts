@@ -358,7 +358,6 @@ export const can = {
   grantCover: (actor: PersonRow) => allow(isOffice(actor)),
   /** Adding students and families from a file: Principal and Office (issue 22). */
   importPeople: (actor: PersonRow) => allow(isOffice(actor)),
-  /** Staff, classes and enrolment: Principal and Office. Grades: Principal only (owner, 2026-12-10). */
   /**
    * Office imports everything but grades; the principal imports grades; a teacher imports their own
    * Classroom class only into a section they teach (owner, 2026-12-10).
@@ -372,6 +371,9 @@ export const can = {
           ? isPrincipal(v.viewer)
           : isOffice(v.viewer),
     ),
+  /** Listing their Classroom classes: the principal, or a teacher with a class here today. */
+  browseClassroom: async (v: Viewing) =>
+    allow(isPrincipal(v.viewer) || (await factsOf(v)).teaches.size > 0),
   /** Staff permissions and their audit log: Principal only. */
   readPermissions: (actor: PersonRow) => allow(isPrincipal(actor)),
   /** Bulk exports that send records outside the school: Principal only (docs/privacy.md). */

@@ -20,6 +20,7 @@ function google(answers: Record<string, Answer>) {
 }
 
 const whole: Record<string, Answer> = {
+  courses: { body: { courses: [{ id: "c1", name: "Math 4" }] } },
   "courses/c1": {
     body: {
       id: "c1",
@@ -110,6 +111,14 @@ describe("Google Classroom adapter", () => {
       grades: [{ courseworkId: "w1", userId: "u1", draft: 9, returned: 8 }],
     });
     expect(asked.some((a) => a.includes("pageToken=2"))).toBe(true);
+  });
+
+  it("reads only a class the person teaches", async () => {
+    const { asked, fetchFn } = google({ ...whole, courses: { body: { courses: [] } } });
+    expect(await problemOf(googleClassroom("t0ken", fetchFn).read("c1"))).toEqual({
+      kind: "refused",
+    });
+    expect(asked).toEqual([expect.stringContaining("teacherId=me")]);
   });
 
   it("lists only the classes the person teaches", async () => {

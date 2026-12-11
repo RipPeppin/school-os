@@ -221,6 +221,10 @@ export function importsHandlers(h: Helpers) {
 
   return {
     classroomCourses: os.imports.classroomCourses.handler(async ({ context }) => {
+      const person = viewer(context);
+      const teaches = db.sections.some((s) => teachesSection(s, person.id));
+      if (!isPrincipal(person) && !(hasRole(person, "teacher") && teaches))
+        throw new ORPCError("FORBIDDEN");
       try {
         return { kind: "ok" as const, courses: await classroomFor(context).courses() };
       } catch (e) {
