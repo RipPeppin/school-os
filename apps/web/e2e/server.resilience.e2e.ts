@@ -119,6 +119,8 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
   expect(refused.length).toBeGreaterThan(0);
+  // Queries already on their way may still come back 401 once; after that, nothing more is sent.
+  await page.waitForTimeout(2_000);
   const settled = refused.length;
   await page.waitForTimeout(3_000);
   expect(refused).toHaveLength(settled);
