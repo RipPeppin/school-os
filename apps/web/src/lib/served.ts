@@ -77,4 +77,7 @@ export const served = [
   "units.practice",
   "units.syllabus",
   "units.saveSyllabus",
+  "rubrics.get",
+  "rubrics.save",
+  "rubrics.assess",
 ] as const satisfies readonly ProcedurePath[];

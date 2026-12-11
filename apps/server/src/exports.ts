@@ -40,6 +40,8 @@ const exported = [
   t.announcement,
   t.unit,
   t.syllabus,
+  t.rubric,
+  t.rubricPicks,
 ];
 const messageTables = [t.messageThread, t.threadParticipant, t.message];
 

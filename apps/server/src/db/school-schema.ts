@@ -11,6 +11,8 @@ import {
   type PersonId,
   type ResultStatus,
   type RichText,
+  type RubricCriterion,
+  type RubricPicks,
   type School,
   type SectionId,
   type SubmissionMode,
@@ -621,6 +623,32 @@ export const syllabus = pgTable("syllabus", {
   schoolId: schoolId(),
   body: jsonb().$type<RichText>().notNull(),
 });
+
+/** An assignment's rubric (issue 195); no row when it has none. */
+export const rubric = pgTable("rubric", {
+  lineItemId: text("line_item_id")
+    .primaryKey()
+    .references(() => lineItem.id),
+  schoolId: schoolId(),
+  criteria: jsonb().$type<RubricCriterion[]>().notNull(),
+});
+
+/** The levels a teacher picked for one student on a rubric; they go with the rubric. */
+export const rubricPicks = pgTable(
+  "rubric_picks",
+  {
+    lineItemId: text("line_item_id")
+      .notNull()
+      .references(() => rubric.lineItemId, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    schoolId: schoolId(),
+    picks: jsonb().$type<RubricPicks>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
+);
 
 // Calendar, announcements and messages (issue 131). Times are school-local wall time, as the contract has them.
 export const calendarEvent = pgTable(

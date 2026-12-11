@@ -22,6 +22,7 @@ import { gradebook } from "./gradebook.ts";
 import { announcements } from "./announcements.ts";
 import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
 import { messaging } from "./messaging.ts";
+import { rubrics } from "./rubrics.ts";
 import { units } from "./units.ts";
 import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
@@ -58,6 +59,7 @@ export const router = {
   exports,
   feedback,
   units,
+  rubrics,
 };
 
 let notifications: Notifications | undefined;

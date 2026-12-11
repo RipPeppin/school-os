@@ -237,6 +237,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       c.units.practice({ id: "any", item: "any", questionIds: [], answers: [] }),
     "units.syllabus": (c) => c.units.syllabus({ sectionId: "any" }),
     "units.saveSyllabus": (c) => c.units.saveSyllabus({ sectionId: "any", body: { type: "doc" } }),
+    "rubrics.get": (c) => c.rubrics.get({ assignmentId: "any" }),
+    "rubrics.save": (c) => c.rubrics.save({ assignmentId: "any", criteria: [] }),
+    "rubrics.assess": (c) =>
+      c.rubrics.assess({ assignmentId: "any", studentId: DEMO.student612, picks: [] }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -731,6 +735,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "units.syllabus": (f) => as(DEMO.parent).units.syllabus({ sectionId: f.notTaught.id }),
     "units.saveSyllabus": (f) =>
       as(DEMO.office).units.saveSyllabus({ sectionId: f.notTaught.id, body: { type: "doc" } }),
+    "rubrics.get": (f) =>
+      as(DEMO.parent).rubrics.get({
+        assignmentId: f.notTaught.assignment,
+        studentId: PersonId.parse(f.notTaught.student),
+      }),
+    "rubrics.save": (f) =>
+      as(DEMO.teacher).rubrics.save({ assignmentId: f.notTaught.assignment, criteria: [] }),
+    "rubrics.assess": (f) =>
+      as(DEMO.office).rubrics.assess({
+        assignmentId: f.notTaught.assignment,
+        studentId: PersonId.parse(f.notTaught.student),
+        picks: [],
+      }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -828,6 +845,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "units.practice": "read", // Practice stores nothing (issue 207).
     "units.syllabus": "read",
     "units.saveSyllabus": "not-logged",
+    "rubrics.get": "read",
+    "rubrics.save": "not-logged", // Like changing an assignment's points.
+    "rubrics.assess": "not-logged", // Picks only fill the grading form; the saved score is grade.changed.
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -878,6 +898,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     ).toBe("NOT_FOUND");
     expect(await code(a.units.list({ sectionId: B_SECTION }))).toBe("NOT_FOUND");
     await a.units.delete({ id: aUnit.id });
+    // So do rubrics and their picks.
+    const aWork = (await a.gradebook.section({ sectionId: aSection })).lineItems[0]!.id;
+    const aStudent = (await a.core.sections({}))[0]!.studentIds[0]!;
+    expect((await a.rubrics.get({ assignmentId: aWork })).picks).toBeNull();
+    expect(await code(b.rubrics.get({ assignmentId: aWork }))).toBe("NOT_FOUND");
+    expect(await code(b.rubrics.save({ assignmentId: aWork, criteria: [] }))).toBe("NOT_FOUND");
+    expect(
+      await code(b.rubrics.assess({ assignmentId: aWork, studentId: aStudent, picks: [] })),
+    ).toBe("NOT_FOUND");
     // A's student doesn't exist in B: B's principal gets nothing back.
     expect(await b.core.sections({ studentId: DEMO.student612 })).toEqual([]);
     // B can't hand cover in its school to A's teacher.

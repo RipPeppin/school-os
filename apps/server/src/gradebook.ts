@@ -261,6 +261,20 @@ async function saveLineItemIn(
   return row;
 }
 
+/** New points for a line item (a rubric's total), unless its grading period is closed. `row` is read in `db`'s transaction. */
+export async function setLineItemPoints(
+  db: SchoolDb,
+  today: string,
+  row: LineItemRow,
+  pointsPossible: number,
+) {
+  const periods = await db.select().from(t.gradingPeriod);
+  const next = { gradingPeriodId: row.gradingPeriodId, pointsPossible };
+  if (lockedByClosedPeriod(periods, today, row, next))
+    throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
+  await db.update(t.lineItem).set({ pointsPossible }).where(eq(t.lineItem.id, row.id));
+}
+
 /** Post or hold a line item's scores. */
 export async function setLineItemPosted(db: SchoolDb, id: string, posted: boolean) {
   const [row] = await db
