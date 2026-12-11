@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { SafePath } from "../endpoints.ts";
 import { apiErrors } from "../errors.ts";
+import { DECISIONS } from "../import.ts";
 import { api } from "../procedure.ts";
 import { SectionId } from "../schemas.ts";
 
@@ -8,7 +9,7 @@ import { SectionId } from "../schemas.ts";
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
 /** Why the preview points a change out: edited in school-os since the last import, or a closed period's grade. */
 const Flag = z.enum(["editedSinceImport", "readOnly"]).optional();
-const Decisions = z.record(z.string(), z.enum(["join", "separate", "skip", "add"]));
+const Decisions = z.record(z.string(), z.enum(DECISIONS));
 const ImportInput = z.object({
   csv: z
     .string()

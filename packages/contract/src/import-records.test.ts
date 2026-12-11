@@ -313,4 +313,87 @@ describe("grades import", () => {
       reason: "editedHere",
     });
   });
+
+  describe("re-running over grades already here", () => {
+    const q1 = { id: "q1", startsOn: "2026-08-12", endsOn: "2026-10-23" };
+    const item = (id: string, gradingPeriodId: string, dueAt: string) => ({
+      id,
+      schoolId: "s",
+      sectionId: section.id,
+      categoryId: "c-hw",
+      gradingPeriodId,
+      title: "Place value",
+      kind: "homework" as const,
+      assignedAt: `${dueAt.slice(0, 10)}T08:00:00`,
+      dueAt,
+      pointsPossible: 10,
+      source: "import" as const,
+    });
+    const scored = (lineItemId: string, extra: object) => ({
+      id: "r",
+      schoolId: "s",
+      lineItemId,
+      studentId: student.id,
+      status: "graded" as const,
+      score: 9,
+      submittedAt: null,
+      gradedAt: null,
+      ...extra,
+    });
+    const closed: RecordsState = {
+      ...empty,
+      gradingPeriods: [q1, ...empty.gradingPeriods],
+      refs: [
+        ...empty.refs,
+        { kind: "lineItem", source: "csv", sourceId: "M4/hw0", recordId: "li-0" },
+      ],
+      lineItems: [item("li-0", "q1", "2026-10-01T23:59:00")],
+      results: [scored("li-0", { readOnly: true, imported: { source: "csv", score: 9 } })],
+    };
+
+    it("leaves a closed period's grade and points possible as they are, and says so", () => {
+      const plan = planRecords(
+        "grades",
+        grades("M4,S-1,hw0,Place value,Homework,20,2026-10-01,5,"),
+        closed,
+      );
+      expect(plan.ops).toEqual([]);
+      expect(plan.rowsSkipped).toEqual([
+        { line: 2, code: "readOnly", detail: "Yusuf النجار · Place value" },
+      ]);
+    });
+
+    it("keeps and flags a grade a teacher typed here by hand", () => {
+      const state: RecordsState = {
+        ...empty,
+        refs: [
+          ...empty.refs,
+          { kind: "lineItem", source: "csv", sourceId: "M4/hw1", recordId: "li-1" },
+        ],
+        lineItems: [item("li-1", "q2", "2026-12-01T23:59:00")],
+        results: [scored("li-1", {})],
+      };
+      const plan = planRecords(
+        "grades",
+        grades("M4,S-1,hw1,Place value,Homework,10,2026-12-01,4,"),
+        state,
+      );
+      expect(plan.ops).toEqual([]);
+      expect(plan.changes.at(-1)).toMatchObject({
+        action: "skip",
+        reason: "editedHere",
+        flag: "editedSinceImport",
+      });
+    });
+
+    it("imports only the current school year's grades", () => {
+      const lastYear = { id: "q4-25", startsOn: "2026-04-01", endsOn: "2026-06-05" };
+      const plan = planRecords("grades", grades("M4,S-1,hw9,Old,Homework,10,2026-05-01,9,"), {
+        ...empty,
+        gradingPeriods: [lastYear, ...empty.gradingPeriods],
+      });
+      expect(plan.ops).toEqual([]);
+      expect(plan.rowsSkipped).toEqual([{ line: 2, code: "outsideYear", detail: "2026-05-01" }]);
+    });
+  });
 });

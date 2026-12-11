@@ -4,7 +4,7 @@ import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { IMPORT_COLUMNS, SectionId, type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 
@@ -213,6 +213,32 @@ describePostgres("import on PostgreSQL", () => {
     });
   });
 
+  it("re-runs without adding a guardian who has no email or phone, and links a same student", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const file = (id: string) =>
+      [`student_id,${IMPORT_COLUMNS.join(",")}`, `${id},Ziyad,Qasim,5,Hamza,Qasim,,`].join("\n");
+    const first = await office.imports.commit({ csv: file("SQ-1"), decisions: {} });
+    expect(first).toMatchObject({ studentsAdded: 1, guardiansAdded: 1 });
+    const again = await office.imports.commit({ csv: file("SQ-1"), decisions: {} });
+    expect(again).toMatchObject({ studentsAdded: 0, guardiansAdded: 0, familiesAdded: 0 });
+
+    // The same child under the school's new number: the office says it's the same student.
+    const preview = await office.imports.preview({ csv: file("SQ-9"), decisions: {} });
+    const dup = preview.uncertain.find((u) => u.kind === "possibleDuplicate");
+    if (!dup) throw new Error("Expected a possible duplicate.");
+    const linked = await office.imports.commit({
+      csv: file("SQ-9"),
+      decisions: { [dup.id]: "same" },
+    });
+    expect(linked).toMatchObject({ studentsAdded: 0, guardiansAdded: 0 });
+    expect((await office.imports.preview({ csv: file("SQ-9"), decisions: {} })).uncertain).toEqual(
+      [],
+    );
+    const people = await schoolDb.select().from(t.person).where(eq(t.person.familyName, "Qasim"));
+    expect(people).toHaveLength(2);
+  });
+
   it("reads a file with its own column names through the mapping", async () => {
     const office = await as(DEMO.office);
     const file =
@@ -335,7 +361,14 @@ describePostgres("import on PostgreSQL", () => {
       .select()
       .from(t.person)
       .where(eq(t.person.email, "bilal.h@example.org"));
+    // A language change is not an edit of anything the import writes.
     await (await as(bilal!.id)).core.setLanguage({ language: "ar" });
+    expect(await flagOf("Head of maths")).toBeUndefined();
+    // No server path edits a person's imported fields yet; one that does sets updated_at, as here.
+    await schoolDb
+      .update(t.person)
+      .set({ updatedAt: sql`now()` })
+      .where(eq(t.person.id, bilal!.id));
     expect(await flagOf("Head of maths")).toBe("editedSinceImport");
 
     await office.imports.commitRecords({ kind: "staff", csv: staff("Head of maths") });
@@ -398,6 +431,30 @@ describePostgres("import on PostgreSQL", () => {
       .from(t.result)
       .where(eq(t.result.lineItemId, item!.id));
     expect(result).toMatchObject({ score: 7, readOnly: true });
+
+    // A re-run with a new score and new points possible leaves the closed period as it was.
+    const changed = grades.replace(",10,2026-10-01,7,", ",20,2026-10-01,3,");
+    const again = await principal.imports.commitRecords({ kind: "grades", csv: changed });
+    expect(again.rowsSkipped).toMatchObject([{ line: 2, code: "readOnly" }]);
+    const [kept] = await schoolDb.select().from(t.result).where(eq(t.result.lineItemId, item!.id));
+    expect(kept).toMatchObject({ score: 7 });
+    const draft = {
+      id: item!.id,
+      sectionId: SectionId.parse(item!.sectionId),
+      categoryId: item!.categoryId,
+      title: item!.title,
+      kind: item!.kind,
+      description: "",
+      dueAt: item!.dueAt,
+      submission: "none" as const,
+      attachments: [],
+      assignedAt: null,
+    };
+    expect(await code(principal.assignments.save({ ...draft, pointsPossible: 20 }))).toBe(
+      "FORBIDDEN",
+    );
+    const [same] = await schoolDb.select().from(t.lineItem).where(eq(t.lineItem.id, item!.id));
+    expect(same).toMatchObject({ pointsPossible: 10 });
   });
 
   it("adds the first of two staff rows sharing an email and leaves out the second", async () => {

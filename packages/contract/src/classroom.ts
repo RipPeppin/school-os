@@ -4,7 +4,8 @@
 // writes `RecordOp`s, the same ones the CSV grades import uses.
 import { normalizeEmail } from "./import.ts";
 import {
-  editedHere,
+  gradeWindow,
+  keptScore,
   type RecordOp,
   type RecordsPlan,
   type RecordsState,
@@ -188,10 +189,13 @@ export function planClassroom(
     const period = cls.gradingPeriods.find((p) => p.id === w.gradingPeriodId);
     const due = w.dueOn ?? period?.endsOn ?? w.createdOn;
     // Only the current school year imports for the pilot (#22).
-    if (!state.gradingPeriods.some((p) => p.startsOn <= due && due <= p.endsOn)) {
+    const window = gradeWindow(state, due);
+    if (window === "outsideYear") {
       skip("outsideYear", w.title);
       continue;
     }
+    // A period that has ended is closed: its grades import read-only (#22).
+    const { closed } = window;
     const sourceId = `${cls.course.id}/${w.id}`;
     const item = {
       sectionId: section.id,
@@ -202,6 +206,8 @@ export function planClassroom(
     };
     const itemId = refOf("lineItem", sourceId);
     const known = state.lineItems.find((li) => li.id === itemId);
+    // A closed period's points possible stay: changing them would change its read-only grades.
+    if (known && closed) item.pointsPossible = known.pointsPossible;
     const differs =
       !known ||
       known.sectionId !== item.sectionId ||
@@ -214,10 +220,6 @@ export function planClassroom(
       change({ record: "lineItem", action: known ? "update" : "create", name: w.title });
     } else change({ record: "lineItem", action: "skip", name: w.title, reason: "unchanged" });
 
-    // A period that has ended is closed: its grades import read-only (#22).
-    const closed = state.gradingPeriods.some(
-      (p) => p.startsOn <= due && due <= p.endsOn && p.endsOn < state.today,
-    );
     for (const g of cls.grades.filter((x) => x.courseworkId === w.id)) {
       const score = g.returned ?? g.draft;
       const studentId = studentIds.get(g.userId);
@@ -227,10 +229,13 @@ export function planClassroom(
       const before = state.results.find(
         (r) => r.lineItemId === itemId && r.studentId === studentId,
       );
-      const kept =
-        before?.score === score ? "unchanged" : editedHere(before) ? "editedHere" : undefined;
+      const kept = keptScore(before, { score }, closed);
+      if (kept?.reason === "readOnly") {
+        skip("readOnly", name);
+        continue;
+      }
       if (kept) {
-        change({ record: "result", action: "skip", name, reason: kept });
+        change({ record: "result", action: "skip", name, ...kept });
         continue;
       }
       plan.ops.push({

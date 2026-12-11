@@ -1,4 +1,4 @@
-import { hasRole, type Family, type Person, type PersonId } from "./schemas.ts";
+import { hasRole, PersonId, type Family, type Person } from "./schemas.ts";
 
 // The CSV import rules (issue 22), shared by the server and the fake server.
 
@@ -85,7 +85,9 @@ export type Uncertain = {
   detail: string;
 };
 
-export type Decision = "join" | "separate" | "skip" | "add";
+/** The office's answers to an uncertain case; "same" links a possible duplicate to the student already here. */
+export const DECISIONS = ["join", "separate", "skip", "add", "same"] as const;
+export type Decision = (typeof DECISIONS)[number];
 
 /** RFC 4180-style CSV: quoted fields, doubled quotes, commas and newlines inside quotes. */
 export function parseCsv(text: string): string[][] {
@@ -333,8 +335,12 @@ export function applyDecisions(
   if (undecided.length) throw new Error(`Undecided: ${undecided.map((u) => u.id).join(", ")}`);
   let result = families.map((f) => ({ ...f, rowLines: [...f.rowLines] }));
   const skipLines = new Set<number>();
+  /** Rows the office said are a student already here, by line: that student's ID. */
+  const sameAs = new Map<number, PersonId>();
   for (const u of uncertain) {
     const d = decisions[u.id];
+    if (u.kind === "possibleDuplicate" && d === "same")
+      u.lines.forEach((l) => sameAs.set(l, PersonId.parse(u.detail)));
     // A shared phone across surnames is either one family or a mistake to fix in the file and re-import.
     if (u.kind !== "sameSurnameNoContact" && d === "skip") u.lines.forEach((l) => skipLines.add(l));
     if (u.kind === "sameSurnameNoContact" && d === "join") {
@@ -354,7 +360,7 @@ export function applyDecisions(
       }
     }
   }
-  return { families: result, skipLines };
+  return { families: result, skipLines, sameAs };
 }
 
 /** The student a source ID was imported as, if they're still here. */
@@ -365,6 +371,44 @@ const refFor = (refs: ImportRef[], sourceId: string | undefined, people: Person[
     : undefined;
   return people.find((p) => p.id === id);
 };
+
+/** Guardians' import refs: the source that keys a guardian by a child, so one with no email or phone is found again. */
+const GUARDIAN_SOURCE = "csv-guardian";
+const guardianKey = (studentId: string, g: { givenName: string; familyName: string }) =>
+  `${studentId}/${g.givenName.trim().toLowerCase()} ${g.familyName.trim().toLowerCase()}`;
+
+/**
+ * The refs a commit stores for one planned family, once its people have IDs (in plan order): each
+ * student's source ID, and each guardian keyed by every child of the family, so a re-run finds them all.
+ */
+export function importRefsFor(
+  fam: ImportPlan["families"][number],
+  studentIds: readonly PersonId[],
+  guardianIds: readonly PersonId[],
+): ImportRef[] {
+  const students = fam.students.flatMap((s, i) => {
+    const id = studentIds[i];
+    return id ? [{ ...s, id }] : [];
+  });
+  return [
+    ...students.flatMap((s) =>
+      s.sourceId
+        ? [{ kind: "person" as const, source: "csv", sourceId: s.sourceId, recordId: s.id }]
+        : [],
+    ),
+    ...fam.guardians.flatMap((g, i) => {
+      const recordId = guardianIds[i];
+      return recordId
+        ? students.map((s) => ({
+            kind: "person" as const,
+            source: GUARDIAN_SOURCE,
+            sourceId: guardianKey(s.id, g),
+            recordId,
+          }))
+        : [];
+    }),
+  ];
+}
 
 export type FamilyLinks = Pick<Family, "id" | "studentIds" | "guardianIds">;
 
@@ -398,6 +442,7 @@ export function planImport(
     /** People edited in school-os since their last import: their updates are flagged. */
     edited?: readonly string[];
   } = {},
+  sameAs: ReadonlyMap<number, PersonId> = new Map(),
 ): ImportPlan {
   const changes: ImportChange[] = [];
   const fullName = (p: { givenName: string; familyName: string }) =>
@@ -423,6 +468,33 @@ export function planImport(
   for (const fam of families) {
     const famRows = rows.filter((r) => fam.rowLines.includes(r.line) && !skipLines.has(r.line));
     if (!famRows.length) continue;
+    // A child listed once per guardian is one child: the same source ID, or else the same name and grade.
+    const students = famRows
+      .map((r) => {
+        const found =
+          refFor(known.refs ?? [], r.student.sourceId, existing)?.id ?? sameAs.get(r.line);
+        return { ...r.student, line: r.line, existingId: found };
+      })
+      .filter(
+        (st, i, all) =>
+          all.findIndex((o) =>
+            o.sourceId && st.sourceId
+              ? o.sourceId === st.sourceId
+              : lower(o.givenName) === lower(st.givenName) &&
+                lower(o.familyName) === lower(st.familyName) &&
+                o.gradeLevel === st.gradeLevel,
+          ) === i,
+      );
+    // A guardian imported before for one of these children, found by the key the commit stored.
+    const byChild = (g: ImportRow["guardian"]) => {
+      const keys = new Set(
+        students.flatMap((s) => (s.existingId ? [guardianKey(s.existingId, g)] : [])),
+      );
+      const id = known.refs?.find(
+        (r) => r.kind === "person" && r.source === GUARDIAN_SOURCE && keys.has(r.sourceId),
+      )?.recordId;
+      return existing.find((p) => p.id === id)?.id;
+    };
     const guardians = famRows
       .filter((r) => {
         const g = r.guardian;
@@ -435,7 +507,11 @@ export function planImport(
         );
         return g.givenName && !same;
       })
-      .map((r) => ({ ...r.guardian, line: r.line, existingId: existingFor(r.guardian) }))
+      .map((r) => ({
+        ...r.guardian,
+        line: r.line,
+        existingId: existingFor(r.guardian) ?? byChild(r.guardian),
+      }))
       .filter(
         (g, i, all) => !g.existingId || all.findIndex((o) => o.existingId === g.existingId) === i,
       )
@@ -445,22 +521,6 @@ export function planImport(
         taken.add(g.email);
         return g;
       });
-    // A child listed once per guardian is one child: the same source ID, or else the same name and grade.
-    const students = famRows
-      .map((r) => {
-        const found = refFor(known.refs ?? [], r.student.sourceId, existing);
-        return { ...r.student, line: r.line, existingId: found?.id };
-      })
-      .filter(
-        (st, i, all) =>
-          all.findIndex((o) =>
-            o.sourceId && st.sourceId
-              ? o.sourceId === st.sourceId
-              : lower(o.givenName) === lower(st.givenName) &&
-                lower(o.familyName) === lower(st.familyName) &&
-                o.gradeLevel === st.gradeLevel,
-          ) === i,
-      );
     const existingFamilyId = known.families?.find((f) =>
       students.some((s) => s.existingId && f.studentIds.includes(s.existingId)),
     )?.id;
@@ -519,8 +579,12 @@ export function importPlanFor(
   const undecided = proposal.uncertain.filter((u) => !decisions[u.id]).length;
   // applyDecisions needs every decision; with any missing, there is nothing to add yet.
   if (undecided) return { families: [], rowsSkipped: [], changes: [], undecided };
-  const { families, skipLines } = applyDecisions(proposal.families, proposal.uncertain, decisions);
-  const plan = planImport(rows, families, skipLines, existing, known);
+  const { families, skipLines, sameAs } = applyDecisions(
+    proposal.families,
+    proposal.uncertain,
+    decisions,
+  );
+  const plan = planImport(rows, families, skipLines, existing, known, sameAs);
   const unreadable = problems
     .filter((p) => p.level === "error")
     .map(({ line, code, detail }) => ({ line, code, ...(detail ? { detail } : {}) }));

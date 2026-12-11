@@ -9,6 +9,7 @@ import {
   planClassroom,
   type RecordOp,
   importPlanFor,
+  importRefsFor,
   type Person,
   PersonId,
   planRecords,
@@ -318,29 +319,25 @@ export function importsHandlers(h: Helpers) {
       };
       for (const fam of plan.families) {
         const newStudents: PersonId[] = [];
-        const studentIds = fam.students.map(
-          ({ existingId, sourceId, givenName, familyName, gradeLevel }) => {
-            const st = { givenName, familyName, gradeLevel };
-            const here = existingId && db.people.find((p) => p.id === existingId);
-            if (here) {
-              if (
-                here.givenName !== givenName ||
-                here.familyName !== familyName ||
-                here.gradeLevel !== gradeLevel
-              ) {
-                Object.assign(here, st);
-                imported(here.id);
-                report.studentsUpdated++;
-              }
-              return here.id;
+        const studentIds = fam.students.map(({ existingId, givenName, familyName, gradeLevel }) => {
+          const st = { givenName, familyName, gradeLevel };
+          const here = existingId && db.people.find((p) => p.id === existingId);
+          if (here) {
+            if (
+              here.givenName !== givenName ||
+              here.familyName !== familyName ||
+              here.gradeLevel !== gradeLevel
+            ) {
+              Object.assign(here, st);
+              imported(here.id);
+              report.studentsUpdated++;
             }
-            const id = add({ ...st, roles: ["student"], permissions: [] });
-            if (sourceId)
-              db.importRefs.push({ kind: "person", source: "csv", sourceId, recordId: id });
-            newStudents.push(id);
-            return id;
-          },
-        );
+            return here.id;
+          }
+          const id = add({ ...st, roles: ["student"], permissions: [] });
+          newStudents.push(id);
+          return id;
+        });
         const guardianIds = fam.guardians.map((g) => {
           const here = g.existingId && db.people.find((p) => p.id === g.existingId);
           if (here) {
@@ -358,6 +355,14 @@ export function importsHandlers(h: Helpers) {
             permissions: [],
           });
         });
+        // Where each person came from, so a re-run finds them again (a known ref stays as it is).
+        for (const ref of importRefsFor(fam, studentIds, guardianIds))
+          if (
+            !db.importRefs.some(
+              (r) => r.kind === ref.kind && r.source === ref.source && r.sourceId === ref.sourceId,
+            )
+          )
+            db.importRefs.push(ref);
         report.studentsAdded += newStudents.length;
         const family = db.families.find((f) => f.id === fam.existingFamilyId);
         if (family) {

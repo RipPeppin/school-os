@@ -1,9 +1,8 @@
 // An interrupted import (closed tab, lost connection) saves nothing, but the office's review choices
 // stay on the device as a draft, so choosing the same file again picks up where they left off (#22).
-import type { Decision } from "@school-os/contract";
+import { DECISIONS, type Decision } from "@school-os/contract";
 
-const DECISIONS: readonly string[] = ["join", "separate", "skip", "add"] satisfies Decision[];
-const isDecision = (v: unknown): v is Decision => typeof v === "string" && DECISIONS.includes(v);
+const isDecision = (v: unknown): v is Decision => DECISIONS.some((d) => d === v);
 
 /** Names one file read with one column mapping, without keeping the file's contents. */
 export async function fingerprint(csv: string, mapping: Record<string, string>) {
