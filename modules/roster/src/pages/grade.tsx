@@ -45,7 +45,6 @@ import {
   useSections,
   useGrade,
   useGradingQueue,
-  useScreenAvailable,
   useSetDueDate,
   useSetPosted,
 } from "../hooks.ts";
@@ -71,8 +70,6 @@ export function GradePage({
   const queue = useGradingQueue(assignmentId);
   const list = useAssignments(sectionId);
   const setPosted = useSetPosted();
-  const quizzesOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/questions");
-  const rubricsOn = useScreenAvailable()("/classes/$sectionId/assignments/$assignmentId/rubric");
   const [index, setIndex] = useState(0);
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -132,7 +129,7 @@ export function GradePage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {assignment.submission === "quiz" && quizzesOn && (
+          {assignment.submission === "quiz" && (
             <Link
               to="/classes/$sectionId/assignments/$assignmentId/questions"
               params={{ sectionId, assignmentId }}
@@ -142,7 +139,7 @@ export function GradePage({
               {t("quizzes.questions")}
             </Link>
           )}
-          {assignment.submission !== "quiz" && rubricsOn && (
+          {assignment.submission !== "quiz" && (
             <Link
               to="/classes/$sectionId/assignments/$assignmentId/rubric"
               params={{ sectionId, assignmentId }}
@@ -234,8 +231,6 @@ export function GradePage({
                 assignmentId={assignmentId}
                 pointsPossible={item.pointsPossible}
                 mode={assignment.submission}
-                rubricsOn={rubricsOn}
-                quizzesOn={quizzesOn}
                 position={`${index + 1} / ${entries.length}`}
                 onPrevious={index > 0 ? () => move(-1) : undefined}
                 onNext={index < entries.length - 1 ? () => move(1) : undefined}
@@ -344,8 +339,6 @@ function GradeForm({
   assignmentId,
   pointsPossible,
   mode,
-  rubricsOn,
-  quizzesOn,
   position,
   onPrevious,
   onNext,
@@ -355,8 +348,6 @@ function GradeForm({
   assignmentId: string;
   pointsPossible: number;
   mode: SubmissionMode;
-  rubricsOn: boolean;
-  quizzesOn: boolean;
   position: string;
   onPrevious: (() => void) | undefined;
   onNext: (() => void) | undefined;
@@ -459,14 +450,14 @@ function GradeForm({
         )}
       </div>
 
-      {quizzesOn && mode === "quiz" && (
+      {mode === "quiz" && (
         <QuizMarking
           assignmentId={assignmentId}
           studentId={student.id}
           onScore={(points) => setScore(String(points))}
         />
       )}
-      {rubricsOn && mode !== "quiz" && (
+      {mode !== "quiz" && (
         <RubricGrading
           assignmentId={assignmentId}
           studentId={student.id}

@@ -1,14 +1,13 @@
-// One contract suite, run against both adapters (ADR 0002, issue 151): the fake school in-process
-// and the server on PostgreSQL over HTTP. Each case is a core rule both must keep; a case that
-// passes on one side only is a gap in the shared access policy (packages/contract/src/access.ts).
-// The server row needs PostgreSQL and skips without it, as describePostgres does.
+// The core contract suite (ADR 0002, issue 151): the server on PostgreSQL over HTTP, seeded with
+// the fake school. Each case is a core rule of the shared access policy
+// (packages/contract/src/access.ts). Needs PostgreSQL and skips without it.
 import { ORPCError } from "@orpc/client";
-import { createRouterClient } from "@orpc/server";
 import { type ApiClient, hasRole, PersonId, type SectionId } from "@school-os/contract";
-import { createFakeRouter, DEMO, generateDataset } from "@school-os/fake-data";
+import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+import { describePostgres } from "./testing.ts";
 
 type As = (viewerId?: string) => ApiClient;
 type Target = {
@@ -18,25 +17,11 @@ type Target = {
   stop: () => Promise<void>;
 };
 
-async function fake(): Promise<Target> {
-  const db = generateDataset();
-  const router = createFakeRouter(db);
-  return {
-    as: (viewerId) => createRouterClient(router, { context: () => ({ viewerId: viewerId ?? "" }) }),
-    endEnrolment: async (sectionId, studentId, endsOn) => {
-      const e = db.enrolments.find((x) => x.sectionId === sectionId && x.studentId === studentId);
-      if (!e) throw new Error(`no enrolment ${sectionId} ${studentId}`);
-      e.endsOn = endsOn;
-    },
-    stop: async () => {},
-  };
-}
-
 async function server(): Promise<Target> {
   // Its own control and school databases per run, so other files' schools don't race it.
   const dbs = suiteDatabases("contract");
   process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
-  // The fake school's fixed day, so "today" matches the fake's.
+  // The fake school's fixed day, so "today" matches its seeded records.
   (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
   const { app } = await import("./app.ts");
   const index = await import("./db/index.ts");
@@ -62,19 +47,16 @@ async function server(): Promise<Target> {
   };
 }
 
-const targets: [string, () => Promise<Target>][] = [["fake", fake]];
-if (process.env["CONTROL_DATABASE_URL"]) targets.push(["server", server]);
-
 const code = (p: Promise<unknown>) =>
   p.then(
     () => "ok",
     (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
   );
 
-describe.each(targets)("core contract and refusals (%s)", (_, start) => {
+describePostgres("core contract and refusals", () => {
   let target: Target;
   beforeAll(async () => {
-    target = await start();
+    target = await server();
   }, 120_000);
   afterAll(() => target?.stop(), 60_000);
   const as: As = (viewerId) => target.as(viewerId);

@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useApi, useScreenAvailable } from "@school-os/contract/react";
+import { useApi } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
 export function useMe() {
@@ -113,6 +113,3 @@ export function useCopyAssignment() {
 
 /** Upload to and link to the school's file storage. */
 export { useFiles } from "@school-os/contract/react";
-
-/** Whether the school's server has the screen at this path yet; hide links to it if not. */
-export { useScreenAvailable };

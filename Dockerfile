@@ -12,11 +12,11 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches patches
 RUN pnpm config set store-dir /pnpm/store && pnpm fetch --network-concurrency 16
-# Then the source (minus tests and dev files, see .dockerignore), and build the web app against the
-# real server (VITE_API=server: no fake data, real sign-in).
+# Then the source (minus tests and dev files, see .dockerignore), and build the web app, which
+# talks to this server (it never carries fake data, issue 305).
 COPY . .
 RUN pnpm install --frozen-lockfile --offline
-RUN VITE_API=server pnpm --filter @school-os/web build
+RUN pnpm --filter @school-os/web build
 # The server's production dependencies only, from the same store (no second download).
 RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules modules/*/node_modules \
   && pnpm install --frozen-lockfile --prod --offline --filter "@school-os/server..."

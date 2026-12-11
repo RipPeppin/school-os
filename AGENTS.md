@@ -1,17 +1,17 @@
 # school-os: working rules
 
-Status: alpha. The server (`apps/server`) serves the core and the pilot modules from PostgreSQL (#139); in development the procedures it does not serve yet still come from fake data in the browser. The pilot starts when the school approves it. The plan is a decision map in this repo's GitHub issues: one issue labelled `wayfinder:map`, with one child issue per decision (labels `wayfinder:research`, `wayfinder:grilling`, `wayfinder:prototype`, `wayfinder:task`).
+Status: alpha. The server (`apps/server`) serves every procedure from PostgreSQL; development, tests and the browser checks run on it too, seeded with the generated fake school (#305). Fake data never reaches the browser. The pilot starts when the school approves it. The plan is a decision map in this repo's GitHub issues: one issue labelled `wayfinder:map`, with one child issue per decision (labels `wayfinder:research`, `wayfinder:grilling`, `wayfinder:prototype`, `wayfinder:task`).
 
 ## Commands
 
 Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the same command and `pnpm build`.
 
-- `pnpm dev`: the app on port 5173, on all interfaces.
-- `pnpm dev:agent`: for a browser check, start the app with this and use the URL it prints once it is ready, adding `?as=<personId>` to pick the fake person; see [Checking a screen in the browser](docs/development.md#checking-a-screen-in-the-browser). `--server` also starts the real server on a free port.
+- `pnpm dev`: seeds this worktree's fake school on the shared PostgreSQL (`pnpm db:up` first), starts the server, and the app on port 5173, on all interfaces.
+- `pnpm dev:agent`: the same on free ports, for a browser check: use the URL it prints once it is ready, adding `?as=<personId>` to pick the fake person; see [Checking a screen in the browser](docs/development.md#checking-a-screen-in-the-browser).
 - `pnpm check:fast`: lint and related tests for this branch's changed files, plus types and the UI checks, in seconds. Use it while editing; it doesn't replace `pnpm check`.
 - `pnpm worktrees [status|prune] [--apply]`: lists worktrees with PR state and prunes merged, clean ones; see [Cleaning up worktrees](docs/branch-workflow.md#cleaning-up-worktrees).
 - `pnpm check`: oxfmt check, oxlint (type-aware), `tsc`, Vitest, then `check:ui` (raw colours, token contrast) and `check:rtl` (no physical left/right classes). `pnpm fix` formats and applies lint fixes.
-- `pnpm db:up`: starts the one shared PostgreSQL container (`school-os-pg`, port 5432) that the server and its tests use. Reuse it; don't create your own. Without it the server suites skip.
+- `pnpm db:up`: starts the one shared PostgreSQL container (`school-os-pg`, port 5432) that the server, `pnpm dev` and the tests use. Reuse it; don't create your own. Without it the server suites and the screen tests skip.
 - `pnpm server`, `pnpm db:migrate`, `pnpm db:seed`: the server and its databases; see [docs/development.md](docs/development.md#run-it-on-the-server).
 - `pnpm school-os <command> [--json]`: the admin command line (install, add-school, migrate, backup, restore, upgrade, revoke-sessions, admin grant-principal); see [docs/admin-cli.md](docs/admin-cli.md).
 - `pnpm check:db`: migration journals in order and no schema change without a migration; CI runs it.
@@ -25,10 +25,10 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - `apps/server`: the Hono + oRPC + Drizzle server, one PostgreSQL database per school found through a control database (ADR 0004). See [Run it on the server](docs/development.md#run-it-on-the-server).
 - `apps/web`: the Vite app. Routes, the shell (sidebar built from module manifests, theme, language, View as, help and feedback), translations (`src/locales/<lang>/<area>.ts`, ADR 0011) and the choice of API client. No feature screens.
 - `packages/contract`: the oRPC + Zod contract (one file per module in `src/modules/<group>.ts`), record types, `ModuleManifest`, and `ApiProvider`/`useApi` (`@school-os/contract/react`).
-- `packages/fake-data`: seeded generated data that implements the contract in-process: `src/handlers/<group>.ts` and `src/data/<group>.ts` per module, tests in `src/<group>.test.ts`. Add a module with its own files plus one line per barrel (ADR 0009).
+- `packages/fake-data`: the deterministic fake school (`generateDataset`, `DEMO`) that `pnpm db:seed` and the tests load into PostgreSQL, with `src/data/<group>.ts` per module. Only apps/server imports it, never the app (issue 305).
 - `packages/ui`: shadcn components on UI SDK ([ADR 0012](docs/adr/0012-ui-sdk-instead-of-base-ui.md)), the app shell and the theme tokens (`src/styles/tokens.css`, the only file with raw colours).
 - `modules/<name>`: one package per module, `@school-os/module-<name>`: `manifest.ts`, `hooks.ts` (the only file that calls the API), `pages/`.
-- Import other packages only through their `exports`. Lint blocks oRPC outside the contract, fake data and server, and API access from module pages.
+- Import other packages only through their `exports`. Lint blocks oRPC outside the contract and server, and API access from module pages.
 - Add components with `pnpm ui:add <name>` (shadcn) or `pnpm ui:add @cnippet/<name>` ([Cnippet](https://ui.cnippet.dev), built for Base UI, so port it to UI SDK). Preview with `--dry-run` first. Run read-only shadcn commands (`info`, `docs`, `search`, `view`) from the UI package too: `pnpm --filter @school-os/ui exec shadcn <command>`; at the repo root they fail with `monorepo_root`. Don't use `npx shadcn`: the local CLI carries a patch (`patches/@shadcn__registry@0.3.1.patch`) that fixes Windows paths with a dot folder such as `.t3`, which made the stock CLI write files to the home folder. Drop the patch once upstream fixes it.
 
 - **Principles**: before you design or build anything people use, read [What we care about](docs/principles.md) and check hard decisions against it.

@@ -1,16 +1,20 @@
-// pnpm dev:agent [--server]: starts the web app for an agent's browser check. Picks a free port, waits until
-// the page answers, prints the URLs, and keeps running until stopped. Vite runs in this process, so stopping
-// it leaves no server behind. With --server it also starts apps/server on its own free port, points the app
-// at it (VITE_API=server), and stops it on exit.
-import { execFileSync, spawn } from "node:child_process";
+// pnpm dev / pnpm dev:agent [--port <n>]: the web app on the school-os server, seeded with the fake school.
+// Seeds this worktree's own databases on the shared PostgreSQL (`pnpm db:up`), starts apps/server on a free
+// port, then the Vite dev server proxied to it: on --port (pnpm dev: 5173), else a free one. Waits until both
+// answer, prints the URLs, and keeps running until stopped. Vite runs in this process and the server is
+// its child, so stopping it, or killing it, leaves nothing behind.
+import { createHash } from "node:crypto";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 await import("./exit-with-parent.mjs");
+const root = fileURLToPath(new URL("../", import.meta.url));
 const web = fileURLToPath(new URL("../apps/web/", import.meta.url));
 const serverDir = fileURLToPath(new URL("../apps/server/", import.meta.url));
-const withServer = process.argv.includes("--server");
+const portArg = process.argv.indexOf("--port");
+const askedPort = portArg > 0 ? Number(process.argv[portArg + 1]) : undefined;
 // Vite is the web app's dependency, not the root's.
 const { createServer } = await import(
   pathToFileURL(createRequire(`${web}package.json`).resolve("vite")).href
@@ -35,7 +39,7 @@ async function waitFor(url, ready) {
       // Not answering yet.
     }
     if (Date.now() > deadline) {
-      console.error(`dev:agent: ${url} did not answer within 60 seconds.`);
+      console.error(`dev: ${url} did not answer within 60 seconds.`);
       process.exit(1);
     }
     await new Promise((r) => setTimeout(r, 250));
@@ -53,44 +57,70 @@ try {
   // Tailscale isn't installed or isn't running.
 }
 
-const port = await freePort();
+const port = askedPort ?? (await freePort());
 const local = `http://localhost:${port}`;
 const tailscale = tailscaleIp ? `http://${tailscaleIp}:${port}` : "";
 
-if (withServer) {
-  const serverPort = await freePort();
-  const serverUrl = `http://localhost:${serverPort}`;
-  // Run node directly, without pnpm or --watch, so killing it leaves no child process behind.
-  const server = spawn(
-    process.execPath,
-    [
-      "--env-file=dev.env",
-      `--import=${new URL("./exit-with-parent.mjs", import.meta.url).href}`,
-      "src/main.ts",
-    ],
-    {
-      cwd: serverDir,
-      env: {
-        ...process.env,
-        PORT: String(serverPort),
-        // Sign-in only accepts requests from these origins; development trusts only port 5173 otherwise.
-        TRUSTED_ORIGINS: [local, tailscale].filter(Boolean).join(","),
-      },
-      stdio: ["ignore", "inherit", "inherit"],
-    },
+// This worktree's school, so seeding never wipes another worktree's or another thread's changes.
+const base = new URL(
+  process.env["CONTROL_DATABASE_URL"] ??
+    "postgres://postgres:postgres@localhost:5432/school_os_control",
+);
+const name = `school_os_dev_${createHash("sha256").update(root).digest("hex").slice(0, 8)}`;
+const database = (db) => Object.assign(new URL(base), { pathname: `/${db}` }).href;
+const env = {
+  ...process.env,
+  CONTROL_DATABASE_URL: database(`${name}_control`),
+  SEED_DATABASE_URL: database(name),
+  SEED_HOSTNAME: "localhost",
+  // The fake school's day, so its seeded records are today's (apps/server/src/clock.ts).
+  CLOCK_START: "2026-12-09T15:00:00Z",
+};
+
+// Seeding migrates both databases, then loads a fresh fake school.
+const seeded = spawnSync(process.execPath, ["--env-file=dev.env", "src/db/seed.ts"], {
+  cwd: serverDir,
+  env,
+  stdio: ["ignore", "inherit", "inherit"],
+});
+if (seeded.status !== 0) {
+  console.error(
+    `dev: couldn't seed the fake school on ${base.host}. Is PostgreSQL up? Run \`pnpm db:up\`.`,
   );
-  server.once("exit", (code) => {
-    console.error(`dev:agent: the server stopped (exit code ${code}).`);
-    process.exit(1);
-  });
-  process.on("exit", () => server.kill());
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(0));
-  // Any answer will do: /health says 503 until the database is up, which the app reports itself.
-  await waitFor(`${serverUrl}/health`, () => true);
-  process.env["SERVER_URL"] = serverUrl;
-  process.env["VITE_API"] = "server";
-  console.log(`dev:agent server: ${serverUrl}/`);
+  process.exit(1);
 }
+
+const serverPort = await freePort();
+const serverUrl = `http://localhost:${serverPort}`;
+// Run node directly, without pnpm or --watch, so killing it leaves no child process behind.
+const server = spawn(
+  process.execPath,
+  [
+    "--env-file=dev.env",
+    `--import=${new URL("./exit-with-parent.mjs", import.meta.url).href}`,
+    "src/main.ts",
+  ],
+  {
+    cwd: serverDir,
+    env: {
+      ...env,
+      PORT: String(serverPort),
+      // Sign-in only accepts requests from these origins.
+      TRUSTED_ORIGINS: [local, tailscale].filter(Boolean).join(","),
+    },
+    stdio: ["ignore", "inherit", "inherit"],
+  },
+);
+server.once("exit", (code) => {
+  console.error(`dev: the server stopped (exit code ${code}).`);
+  process.exit(1);
+});
+process.on("exit", () => server.kill());
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(0));
+// Any answer will do: /health says 503 while the database is down, which the app reports itself.
+await waitFor(`${serverUrl}/health`, () => true);
+process.env["SERVER_URL"] = serverUrl;
+console.log(`dev:agent server: ${serverUrl}/`);
 
 const vite = await createServer({ root: web, server: { host: true, port, strictPort: true } });
 await vite.listen();

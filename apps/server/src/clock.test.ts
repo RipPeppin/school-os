@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { addDays, setNow, todayIn, wallTimeIn } from "./clock.ts";
+import { addDays, now, setNow, startClockAt, todayIn, wallTimeIn } from "./clock.ts";
 
 // Issue 312: the school's day and wall time come from its own zone, not UTC or the server's.
 describe("the school's day and wall time", () => {
@@ -32,5 +32,17 @@ describe("the school's day and wall time", () => {
     expect(addDays("2026-03-08", 1)).toBe("2026-03-09");
     expect(addDays("2026-11-01", -1)).toBe("2026-10-31");
     expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
+  });
+});
+
+describe("a development clock started at the fake school's day (CLOCK_START)", () => {
+  afterEach(() => startClockAt(new Date().toISOString()));
+
+  it("reads that instant, then runs on", async () => {
+    startClockAt("2026-12-09T15:00:00Z");
+    const first = now().getTime();
+    expect(Math.abs(first - Date.parse("2026-12-09T15:00:00Z"))).toBeLessThan(1000);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(now().getTime()).toBeGreaterThan(first);
   });
 });

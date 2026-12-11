@@ -1,5 +1,5 @@
-// Quizzes (issue 194): the builder, attempts, essay marking, accommodations and statistics. The
-// behaviour is packages/fake-data/src/handlers/quizzes.ts's; who may do what is access.ts's. Started
+// Quizzes (issue 194): the builder, attempts, essay marking, accommodations and statistics.
+// Who may do what is access.ts's. Started
 // attempts are rows, so a restart or a second server keeps them. The assignment, its points and
 // scores belong to the gradebook: they change through gradebook.ts, in the attempt's transaction.
 import { ORPCError } from "@orpc/server";

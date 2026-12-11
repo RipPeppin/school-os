@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./sign-in.ts";
 
-// Multi-step journeys across roles on the built app in fake-data mode (issue 321).
-// The fake school lives in the page's memory: a reload or page.goto starts it over. So each
-// journey loads the app once and then moves only inside it: View as through the account menu
-// (no reload, docs/development.md) and in-app navigation through `go`.
+// Multi-step journeys across roles on the built app and the server's seeded school (issue 321).
+// Each journey loads the app once and then moves only inside it, as a person would: View as through
+// the account menu (no reload, docs/development.md) and in-app navigation through `go`.
 
 const teacher = "Sara";
 const student = "Abdur-Rahman"; // grade 7, in the teacher's Math 7
@@ -16,17 +16,8 @@ test.describe.configure({ timeout: 180_000 });
 
 /** Loads the app once as `viewer` in `language`. */
 async function start(page: Page, viewer: string, language: "en" | "ar" = "en") {
-  await page.addInitScript(
-    ([id, lng]) => {
-      // Only the first load picks the viewer; later switches go through the account menu.
-      if (!sessionStorage.getItem("journey-started")) {
-        sessionStorage.setItem("journey-started", "1");
-        localStorage.setItem("view-as", id);
-        localStorage.setItem("language", lng);
-      }
-    },
-    [viewer, language] as const,
-  );
+  // Later switches go through the account menu.
+  await signIn(page, viewer, language);
   await page.goto("/");
   await settled(page);
 }
@@ -37,7 +28,7 @@ async function settled(page: Page) {
   await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
 }
 
-/** Moves to `path` inside the app, keeping the fake school's memory (a page.goto would reset it). */
+/** Moves to `path` inside the app, as a link would, without reloading it. */
 async function go(page: Page, path: string) {
   await page.evaluate((to) => {
     history.pushState(history.state, "", to);
@@ -270,6 +261,7 @@ test("messages: class announcement and a parent message, the parent replies, the
   ).toBeVisible();
   await page.getByRole("textbox", { name: "Reply" }).fill(reply);
   await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("textbox", { name: "Reply" })).toHaveValue("");
   await expect(page.getByRole("article").getByText(reply)).toBeVisible();
 
   // Principal: opens the conversation with a reason and reads it, without replying.

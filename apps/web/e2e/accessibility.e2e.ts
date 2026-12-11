@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { signIn } from "./sign-in.ts";
 
 // Keyboard-only checks: every step here uses keys, never a click (docs/usability.md).
 
@@ -6,10 +7,7 @@ const teacher = "staff-math";
 
 /** Opens `path` as `viewer` in English and waits for the page heading. */
 async function open(page: Page, viewer: string, path = "/") {
-  await page.addInitScript((id) => {
-    localStorage.setItem("view-as", id);
-    localStorage.setItem("language", "en");
-  }, viewer);
+  await signIn(page, viewer);
   await page.goto(path);
   await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
 }

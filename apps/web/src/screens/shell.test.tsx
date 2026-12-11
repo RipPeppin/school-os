@@ -1,9 +1,10 @@
-// @vitest-environment happy-dom
+// @vitest-environment happy-dom-server
 import { firstName } from "@school-os/ui/lib/format";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   click,
   DEMO,
+  describeServer,
   fakeSchool,
   findButton,
   findGroup,
@@ -12,7 +13,7 @@ import {
   waitFor,
 } from "../testing/app.tsx";
 
-describe("the sibling switcher", () => {
+describeServer("the sibling switcher", () => {
   it("switches a parent to another child in one tap, and keeps it in the address", async () => {
     const school = fakeSchool(DEMO.parent);
     const { students } = await school.client.core.me({});
@@ -36,7 +37,7 @@ describe("the sibling switcher", () => {
   });
 });
 
-describe("the language switch", () => {
+describeServer("the language switch", () => {
   it("turns the whole page right to left in Arabic, and remembers it on this device", async () => {
     await renderApp("/", DEMO.teacher);
     const trigger = await findButton("Language: English");
@@ -51,7 +52,7 @@ describe("the language switch", () => {
   });
 });
 
-describe("text people write", () => {
+describeServer("text people write", () => {
   it("sets its own direction, so Arabic reads right to left on an English page", async () => {
     await renderApp("/inbox?c=thread-principal-arabic", DEMO.principal);
     const body = await findText("السلام عليكم");

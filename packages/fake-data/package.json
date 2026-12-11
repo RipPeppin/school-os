@@ -8,11 +8,6 @@
   },
   "dependencies": {
     "@faker-js/faker": "^10.6.0",
-    "@orpc/server": "^1.17.3",
     "@school-os/contract": "workspace:*"
-  },
-  "devDependencies": {
-    "@orpc/client": "^1.17.3",
-    "@orpc/openapi-client": "^1.17.3"
   }
 }

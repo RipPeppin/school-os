@@ -54,12 +54,6 @@ export const shell = {
       "Couldn't load this help page. Check your connection, or reload to get the latest version.",
     reload: "Reload",
   },
-  notYet: {
-    title: "Not available yet",
-    description:
-      "This part of school-os isn't ready on your school's server yet. It's coming in a later update.",
-    home: "Back to Home",
-  },
   signIn: {
     title: "Sign in",
     description: "Use the Google account or email address your school has for you.",

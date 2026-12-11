@@ -1,9 +1,10 @@
-// @vitest-environment happy-dom
+// @vitest-environment happy-dom-server
 import { personName } from "@school-os/ui/lib/format";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   click,
   DEMO,
+  describeServer,
   fakeSchool,
   findButton,
   findField,
@@ -22,7 +23,7 @@ async function teacherClass() {
   return { school, sectionId: section!.id, assignmentId: online.assignment.lineItem.id };
 }
 
-describe("the assignment form", () => {
+describeServer("the assignment form", () => {
   it("marks what's missing, keeps the dialog open, then saves", async () => {
     const { school, sectionId } = await teacherClass();
     await renderApp(`/classes/${sectionId}/assignments`, school);
@@ -54,7 +55,7 @@ describe("the assignment form", () => {
   });
 });
 
-describe("grading one assignment", () => {
+describeServer("grading one assignment", () => {
   it("saves a score, moves to the next student, and still says who was saved", async () => {
     const { school, sectionId, assignmentId } = await teacherClass();
     const { entries } = await school.client.assignments.queue({ assignmentId });

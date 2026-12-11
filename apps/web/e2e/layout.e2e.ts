@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./sign-in.ts";
 
 /** Phone, tablet (the sidebar's md breakpoint), small laptop, desktop. */
 const widths = [375, 768, 1024, 1440];
@@ -10,13 +11,7 @@ type Language = (typeof languages)[number];
 
 /** Opens `path` as `viewer` in `language` and waits for the page heading and its data. */
 async function open(page: Page, viewer: string, path: string, language: Language = "en") {
-  await page.addInitScript(
-    ([id, lng]) => {
-      localStorage.setItem("view-as", id);
-      localStorage.setItem("language", lng);
-    },
-    [viewer, language] as const,
-  );
+  await signIn(page, viewer, language);
   await page.goto(path);
   await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
   await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);

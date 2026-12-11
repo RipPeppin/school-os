@@ -1,9 +1,9 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 131: messages, announcements and the
-// calendar with its iCal feeds (#36), served from PostgreSQL, matching the fake school and refusing
-// what docs/privacy.md forbids.
+// calendar with its iCal feeds (#36), served from PostgreSQL, and refusing what docs/privacy.md
+// forbids. The seeded school's answers are snapshots (see server.test.ts).
 import { ORPCError } from "@orpc/client";
 import type { ApiClient } from "@school-os/contract";
-import { createFakeClient, DEMO } from "@school-os/fake-data";
+import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
@@ -52,7 +52,6 @@ describePostgres("communication on PostgreSQL", () => {
   }, 60_000);
 
   const as = serverAs(() => app, HOST);
-  const fake = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
   const code = (p: Promise<unknown>) =>
     p.then(
       () => "ok",
@@ -61,28 +60,19 @@ describePostgres("communication on PostgreSQL", () => {
   const fetchFeed = (url: string) =>
     app.fetch(new Request(url.replace(/^https?:\/\/[^/]+/, `http://${HOST}`)));
 
-  it("serves the same announcements, calendar and threads as the fake school before any change", async () => {
+  it("serves the seeded announcements, calendar and threads before any change", async () => {
     for (const id of Object.values(DEMO).filter((p) => p !== DEMO.newStaff)) {
-      const [got, want] = [as(id), fake(id)];
-      expect([id, await got.announcements.list({})]).toEqual([
-        id,
-        await want.announcements.list({}),
-      ]);
+      const got = as(id);
+      expect(await got.announcements.list({})).toMatchSnapshot(`announcements as ${id}`);
       const range = { from: "2026-11-01", to: "2027-01-31" };
       // Events at the same time come in no particular order.
       const byTime = <T extends { startsAt: string; id: string }>(es: T[]) =>
         es.toSorted((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
-      expect([id, byTime(await got.calendar.events(range))]).toEqual([
-        id,
-        byTime(await want.calendar.events(range)),
-      ]);
+      expect(byTime(await got.calendar.events(range))).toMatchSnapshot(`events as ${id}`);
       const byId = <T extends { id: string }>(xs: T[]) =>
         xs.toSorted((a, b) => a.id.localeCompare(b.id));
-      expect([id, byId(await got.calendar.sections())]).toEqual([
-        id,
-        byId(await want.calendar.sections()),
-      ]);
-      expect([id, await got.messaging.threads()]).toEqual([id, await want.messaging.threads()]);
+      expect(byId(await got.calendar.sections())).toMatchSnapshot(`calendar sections as ${id}`);
+      expect(await got.messaging.threads()).toMatchSnapshot(`threads as ${id}`);
       // Students with the same family name, and their guardians, come in no particular order.
       const guardiansById = (cs: Awaited<ReturnType<ApiClient["messaging"]["recipients"]>>) =>
         cs
@@ -93,10 +83,17 @@ describePostgres("communication on PostgreSQL", () => {
               .toSorted((a, b) => a.student.id.localeCompare(b.student.id))
               .map((s) => ({ ...s, guardians: byId(s.guardians) })),
           }));
-      expect([id, guardiansById(await got.messaging.recipients())]).toEqual([
-        id,
-        guardiansById(await want.messaging.recipients()),
-      ]);
+      const recipients = guardiansById(await got.messaging.recipients());
+      // In full for the teacher (what a teacher sees of families); as IDs for the rest, since the
+      // office's and the Principal's lists are the whole school.
+      expect(
+        id === DEMO.teacher
+          ? recipients
+          : recipients.map((c) => ({
+              ...c,
+              students: c.students.map((s) => [s.student.id, s.guardians.map((g) => g.id)]),
+            })),
+      ).toMatchSnapshot(`recipients as ${id}`);
     }
   });
 
@@ -135,9 +132,8 @@ describePostgres("communication on PostgreSQL", () => {
       true,
     );
     const classAudience = { audience: { scope: "section" as const, sectionId: mine!.id } };
-    expect(await teacher.announcements.reach(classAudience)).toEqual(
-      await fake(DEMO.teacher).announcements.reach(classAudience),
-    );
+    // The seeded families of the teacher's first class.
+    expect(await teacher.announcements.reach(classAudience)).toEqual({ families: 5 });
     const edited = await teacher.announcements.update({
       id: card.id,
       title: "Field trip Monday",

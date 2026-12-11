@@ -44,6 +44,9 @@ const Env = z.object({
   WEB_ROOT: text,
   SEED_HOSTNAME: text,
   SEED_DATABASE_URL: text,
+  // Development only: start the clock at this instant and let it run, such as the fake school's
+  // 2026-12-09T15:00:00Z, so its seeded records are as fresh as on the day they describe.
+  CLOCK_START: text.pipe(z.iso.datetime({ offset: true }).optional()),
 });
 
 export type Config = z.infer<typeof Env> & { dev: boolean };

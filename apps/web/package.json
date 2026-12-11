@@ -7,15 +7,14 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
-    "speed": "playwright test --project desktop --project phone",
+    "speed": "playwright test --project desktop --project phone --workers 1",
     "layout": "playwright test --project layout",
-    "e2e:server": "playwright test --config playwright.server.config.ts",
+    "e2e:server": "playwright test --project server --workers 1",
     "journeys": "playwright test --project journeys"
   },
   "dependencies": {
     "@orpc/client": "^1.17.3",
     "@school-os/contract": "workspace:*",
-    "@school-os/fake-data": "workspace:*",
     "@school-os/module-admin": "workspace:*",
     "@school-os/module-attendance": "workspace:*",
     "@school-os/module-calendar": "workspace:*",

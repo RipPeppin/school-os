@@ -15,7 +15,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { clock, gradeName } from "@school-os/ui/lib/format";
 
-import { useRoster, useScreenAvailable, useSections } from "../hooks.ts";
+import { useRoster, useSections } from "../hooks.ts";
 
 const TABS = [
   { to: "/classes/$sectionId", key: "home" },
@@ -41,8 +41,6 @@ export function ClassLayout({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const available = useScreenAvailable();
-  const tabs = TABS.filter((tab) => available(tab.to));
   const sections = useSections();
   // The roster is refused to anyone who can't open this class, so it doubles as the access check.
   const roster = useRoster(sectionId);
@@ -102,7 +100,7 @@ export function ClassLayout({
       <nav aria-label={t("classes.sections", { course: section.courseName })}>
         {/* One row that scrolls sideways on phones. */}
         <ul className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
-          {tabs.map((tab) => (
+          {TABS.map((tab) => (
             <li key={tab.key}>
               <Link
                 to={tab.to}

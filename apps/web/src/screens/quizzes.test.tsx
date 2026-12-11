@@ -1,10 +1,11 @@
-// @vitest-environment happy-dom
+// @vitest-environment happy-dom-server
 import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   buttons,
   click,
   DEMO,
+  describeServer,
   fakeSchool,
   findButton,
   findField,
@@ -27,7 +28,7 @@ async function geometryQuiz() {
   return { school, sectionId: geometry.id, assignmentId: `${geometry.id}-quiz-1` };
 }
 
-describe("the quiz builder", () => {
+describeServer("the quiz builder", () => {
   it("adds, reorders and removes questions, and won't save an unfinished one", async () => {
     const { school, sectionId, assignmentId } = await geometryQuiz();
     const before = await school.client.quizzes.get({ assignmentId });
@@ -77,7 +78,7 @@ describe("the quiz builder", () => {
   });
 });
 
-describe("taking a quiz", () => {
+describeServer("taking a quiz", () => {
   it("shows one question at a time, counts down, and hands itself in when time runs out", async () => {
     const { school, assignmentId } = await geometryQuiz();
     const quiz = (await school.client.quizzes.get({ assignmentId }))!;

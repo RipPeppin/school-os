@@ -8,7 +8,7 @@ import {
   type Role,
 } from "./schemas.ts";
 
-// The rules for changing someone's admin permissions (#26), shared by the server and the fake server.
+// The rules for changing someone's admin permissions (#26), used by the server.
 
 type Who = Pick<Person, "id" | "roles" | "permissions">;
 

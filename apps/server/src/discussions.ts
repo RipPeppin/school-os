@@ -1,5 +1,5 @@
-// Class discussions (issue 196). The behaviour is packages/fake-data/src/handlers/discussions.ts's;
-// who may read and join them is access.ts's. A graded discussion's assignment and hand-ins go
+// Class discussions (issue 196).
+// Who may read and join them is access.ts's. A graded discussion's assignment and hand-ins go
 // through the gradebook and assignments, never their tables.
 import { ORPCError } from "@orpc/server";
 import { plainText, wordCount } from "@school-os/contract";
@@ -98,8 +98,8 @@ export const discussions = {
     const { graded } = input;
     return db.transaction(async (tx) => {
       const createdAt = await schoolNow(tx);
-      // A graded discussion is an assignment, handed in by replying; posted from the start, as the
-      // fake school's: the teacher holds scores from the grading view.
+      // A graded discussion is an assignment, handed in by replying; posted from the start: the
+      // teacher holds scores from the grading view.
       const work = graded
         ? await saveLineItem(
             tx,

@@ -1,5 +1,5 @@
 // The calendar with its iCal feeds (#36; loop 3 of the pilot, issue 131), served from PostgreSQL.
-// The rules match packages/fake-data (docs/privacy.md).
+// The rules are docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
 import {
   type CalendarEvent,

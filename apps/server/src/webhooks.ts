@@ -1,5 +1,5 @@
-// Webhooks (#34): the school's events, signed and posted to outside systems. The behaviour is
-// packages/fake-data/src/handlers/webhooks.ts's; Principal only (access.ts). Signatures follow Standard
+// Webhooks (#34): the school's events, signed and posted to outside systems.
+// Principal only (access.ts). Signatures follow Standard
 // Webhooks: HMAC-SHA256 over "id.timestamp.body". The sender refuses the school's own network after
 // DNS resolves the name (so a name can't be pointed there later), follows no redirects, gives up after
 // OUTSIDE_CALL_TIMEOUT_MS and keeps only the start of the answer. The signing secret is sealed, and

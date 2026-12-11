@@ -1,6 +1,6 @@
 // Assignments (issue 128): teachers set work, students hand it in, teachers grade it on one screen.
 // Each assignment is a gradebook line item and its grades are the gradebook's results (ADR 0005).
-// The access rules are access.ts's and match packages/fake-data (docs/privacy.md).
+// The access rules are access.ts's (docs/privacy.md).
 // Line items, results and categories belong to the gradebook (ADR 0005): every write goes through
 // gradebook.ts. shortcut: list, queue, todo and toGrade still read those tables directly and both
 // modules share one schema; move the reads behind gradebook.ts and split schemas when it pays.

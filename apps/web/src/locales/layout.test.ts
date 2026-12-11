@@ -17,7 +17,6 @@ const SHELL = [
   "theme",
   "language",
   "help",
-  "notYet",
   "signIn",
   "appError",
   "screenError",

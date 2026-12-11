@@ -117,9 +117,6 @@ importers:
       '@school-os/contract':
         specifier: workspace:*
         version: link:../../packages/contract
-      '@school-os/fake-data':
-        specifier: workspace:*
-        version: link:../../packages/fake-data
       '@school-os/module-admin':
         specifier: workspace:*
         version: link:../../modules/admin
@@ -647,19 +644,9 @@ importers:
       '@faker-js/faker':
         specifier: ^10.6.0
         version: 10.6.0
-      '@orpc/server':
-        specifier: ^1.17.3
-        version: 1.17.3(@opentelemetry/api@1.10.0)(crossws@0.3.5)(ws@8.23.1)
       '@school-os/contract':
         specifier: workspace:*
         version: link:../contract
-    devDependencies:
-      '@orpc/client':
-        specifier: ^1.17.3
-        version: 1.17.3(@opentelemetry/api@1.10.0)
-      '@orpc/openapi-client':
-        specifier: ^1.17.3
-        version: 1.17.3(@opentelemetry/api@1.10.0)
 
   packages/ui:
     dependencies:

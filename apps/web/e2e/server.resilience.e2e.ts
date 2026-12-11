@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
-// The production-hardening mechanisms (issues 219–223) on the real stack (playwright.server.config.ts):
+// The production-hardening mechanisms (issues 219–223) on the real stack (the `server` project in playwright.config.ts):
 // the offline queue, drafts, session expiry, error states and double-submit safety. The browser's calls
 // go over the network here, so Playwright can cut the connection or answer in the server's place.
 // Runs after server.e2e.ts and changes other records than it does.

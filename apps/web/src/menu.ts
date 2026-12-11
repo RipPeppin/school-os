@@ -13,15 +13,8 @@ import { manifest as quizzes } from "@school-os/module-quizzes";
 import { manifest as rubrics } from "@school-os/module-rubrics";
 import { manifest as core } from "./core/manifest.ts";
 
-/**
- * Modules (by id) and menu entries (by path) the server doesn't serve yet. A real school (a
- * production build with VITE_API=server) doesn't see them; development and the fake-data demo
- * still do. Remove one once its server procedures land.
- */
-const NOT_ON_SERVER = new Set<string>([]);
-const live = import.meta.env.PROD && import.meta.env.VITE_API === "server";
-
-const all: ModuleManifest[] = [
+/** Menu order. A module only shows for the roles its manifest names (ADR 0005). */
+export const manifests: ModuleManifest[] = [
   core,
   home,
   roster,
@@ -37,11 +30,6 @@ const all: ModuleManifest[] = [
   admin,
 ];
 
-/** Menu order. A module only shows for the roles its manifest names (ADR 0005). */
-export const manifests = all
-  .filter((m) => !live || !NOT_ON_SERVER.has(m.id))
-  .map((m) => (live && m.nav ? { ...m, nav: m.nav.filter((n) => !NOT_ON_SERVER.has(n.to)) } : m));
-
 /** "/classes/$sectionId/discussions" covers "/classes/sec-1/discussions" and the pages under it. */
 const covers = (to: string, pathname: string) => {
   const parts = pathname.split("/");
@@ -49,14 +37,6 @@ const covers = (to: string, pathname: string) => {
     ? pathname === "/"
     : to.split("/").every((seg, i) => (seg.startsWith("$") ? !!parts[i] : seg === parts[i]));
 };
-
-const unavailable = [
-  ...all.filter((m) => NOT_ON_SERVER.has(m.id)).flatMap((m) => m.pages.map((p) => p.path)),
-  ...[...NOT_ON_SERVER].filter((x) => x.startsWith("/")),
-];
-/** A screen a real school can't use yet: the shell shows "not available yet" instead. */
-export const screenUnavailable = (pathname: string) =>
-  live && unavailable.some((to) => covers(to, pathname));
 
 /** The help page for the screen at this path (#29): the closest menu entry or module screen. */
 export function helpSlugFor(pathname: string): string {

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { allowPageScripts, app, setNotifications, startDraining } from "./app.ts";
 import { signInLinkFor } from "./auth.ts";
+import { startClockAt } from "./clock.ts";
 import { config, productionProblems } from "./config.ts";
 import {
   closeAll,
@@ -30,6 +31,8 @@ if (problems.length) {
   log.error("school-os can't start in production with these settings", { problems });
   process.exit(1);
 }
+// A real school's clock is the real time, whatever CLOCK_START says.
+if (config.dev && config.CLOCK_START) startClockAt(config.CLOCK_START);
 
 // Last resort: log the error (name, message and stack, never request data) and let Docker restart us.
 process.on("uncaughtException", (error) => {

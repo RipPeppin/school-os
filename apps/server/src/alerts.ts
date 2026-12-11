@@ -1,4 +1,4 @@
-// Emergency texts to every family (#23). The behaviour is packages/fake-data/src/handlers/alerts.ts's;
+// Emergency texts to every family (#23).
 // Principal only (access.ts). Texts go through an SmsSender (notifications.ts): development and tests
 // use one that sends nothing, and production with no provider set up refuses before anything is
 // saved. Which provider a school uses is #23's decision; this file only takes the configured one.

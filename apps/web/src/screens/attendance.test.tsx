@@ -1,9 +1,10 @@
-// @vitest-environment happy-dom
+// @vitest-environment happy-dom-server
 import { act } from "react";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   click,
   DEMO,
+  describeServer,
   fakeSchool,
   findButton,
   findField,
@@ -15,7 +16,7 @@ import {
   waitFor,
 } from "../testing/app.tsx";
 
-describe("taking attendance", () => {
+describeServer("taking attendance", () => {
   it("marks absent, late and excused, counts them on the save button, and saves", async () => {
     const school = fakeSchool(DEMO.teacher);
     // The fake school has taken the first classes' registers already; the last one waits.
@@ -46,7 +47,7 @@ describe("taking attendance", () => {
   });
 });
 
-describe("absences the office and parents see", () => {
+describeServer("absences the office and parents see", () => {
   async function unexplainedAbsence() {
     const school = fakeSchool(DEMO.office);
     const absences = await school.client.attendance.absencesToday({});

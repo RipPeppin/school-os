@@ -1,4 +1,4 @@
-// Staff projects (#31). The behaviour is packages/fake-data/src/handlers/projects.ts's; who may do what
+// Staff projects (#31). Who may do what
 // is access.ts's. Every change that touches positions holds one lock, so two moves at once can't
 // leave a stage with a gap or a duplicate place.
 import { ORPCError } from "@orpc/server";

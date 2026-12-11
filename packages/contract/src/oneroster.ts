@@ -11,7 +11,7 @@ export type RosterSection = {
   studentIds: string[];
 };
 
-// The OneRoster 1.2 CSV export (#35), shared by the server and the fake server.
+// The OneRoster 1.2 CSV export (#35), used by the server.
 
 /** OneRoster 1.2 CSV binding: column order matters and names are case-sensitive. */
 export const ONEROSTER_COLUMNS = {

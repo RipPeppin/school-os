@@ -329,7 +329,9 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const caller = context.viewerId
       ? `${school.schoolId} ${context.viewerId}`
       : clientIp(c.req.raw.headers);
-    if (!rpcCalls(caller)) return tooMany(c);
+    // Off on a development server, like Better Auth's own limit: the parallel browser checks act as
+    // one fake person from many tabs at once. Tests (NODE_ENV=test) still check it.
+    if (config.NODE_ENV !== "development" && !rpcCalls(caller)) return tooMany(c);
     const key = c.req.header("idempotency-key");
     let response: Response;
     if (!key || !context.viewerId || c.req.method !== "POST") {

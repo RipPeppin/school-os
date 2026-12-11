@@ -53,13 +53,24 @@ jobs:
       - run: pnpm --filter @school-os/help typecheck
       - run: pnpm build
 
-  # The browser checks, split in two so they finish sooner. Fake data only, so no database.
+  # The browser checks, split in two so they finish sooner: the production build served by apps/server on
+  # PostgreSQL seeded with the fake school (apps/web/playwright.config.ts).
   e2e:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: school_os_control
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      CONTROL_DATABASE_URL: postgres://postgres:postgres@localhost:5432/school_os_control
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -97,8 +108,8 @@ jobs:
         env:
           E2E_PREBUILT: "1"
 
-  # The browser on the real stack: the production build served by apps/server on PostgreSQL seeded with the
-  # fake school (apps/web/playwright.server.config.ts). Sign-in, saved changes, files, feeds, sign-out.
+  # The `server` browser checks, one at a time (apps/web/playwright.config.ts): sign-in, saved changes,
+  # files, feeds, sign-out.
   e2e-server:
     runs-on: ubuntu-latest
     services:

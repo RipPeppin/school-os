@@ -1,4 +1,4 @@
-// Rubrics (issue 195). The behaviour is packages/fake-data/src/handlers/rubrics.ts's; who may read
+// Rubrics (issue 195). Who may read
 // and change them is access.ts's. A rubric's total becomes its assignment's points through the gradebook.
 // Picks only fill the grading form: the score the teacher then saves is audited as grade.changed.
 import { ORPCError } from "@orpc/server";

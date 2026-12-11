@@ -1,5 +1,5 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
-// The access rules match packages/fake-data (ADR 0007, docs/privacy.md).
+// The access rules are ADR 0007's and docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
 import { type PersonId, type SectionId } from "@school-os/contract";
 import {

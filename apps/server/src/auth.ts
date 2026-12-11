@@ -72,22 +72,33 @@ const devSignIn = ({ db }: SchoolConnection) =>
           const [person] = await db.select().from(t.person).where(eq(t.person.id, personId));
           if (!person) throw new APIError("NOT_FOUND", { message: "No such person." });
           const users = ctx.context.internalAdapter;
-          const [existing] = await db
-            .select({ id: t.authUser.id })
-            .from(t.authUser)
-            .where(eq(t.authUser.personId, personId));
+          const accountOf = async () =>
+            (
+              await db
+                .select({ id: t.authUser.id })
+                .from(t.authUser)
+                .where(eq(t.authUser.personId, personId))
+            )[0];
+          const existing = await accountOf();
           const user = existing
             ? await users.findUserById(existing.id)
-            : await users.createUser(
-                {
-                  name: `${person.givenName} ${person.familyName}`,
-                  // The person's own address, so a later email link finds the same account.
-                  email: person.email ?? `${personId}@dev.invalid`,
-                  emailVerified: true,
-                  personId,
-                },
-                { method: "dev-sign-in" },
-              );
+            : await users
+                .createUser(
+                  {
+                    name: `${person.givenName} ${person.familyName}`,
+                    // The person's own address, so a later email link finds the same account.
+                    email: person.email ?? `${personId}@dev.invalid`,
+                    emailVerified: true,
+                    personId,
+                  },
+                  { method: "dev-sign-in" },
+                )
+                .catch(async (error: unknown) => {
+                  // A first sign-in in another tab made the account meanwhile (parallel browser checks).
+                  const made = await accountOf();
+                  if (!made) throw error;
+                  return users.findUserById(made.id);
+                });
           if (!user) throw new APIError("INTERNAL_SERVER_ERROR");
           const session = await users.createSession(user.id);
           if (!session) throw new APIError("FORBIDDEN", { message: "This person is disabled." });

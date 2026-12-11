@@ -1,9 +1,11 @@
-// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Seeds the fake school, then checks that the
-// server answers each procedure it serves exactly as the fake client does, over HTTP.
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Seeds the fake school, then checks the
+// server's answers over HTTP. The seeded school's read answers are snapshots in __snapshots__,
+// recorded when the server still matched the old in-browser fake school (issue 305); after an
+// intended change, check the diff and re-record them with `vitest -u`.
 import { ORPCError } from "@orpc/client";
 import { hasRole, PersonId } from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
-import { createFakeClient, DEMO } from "@school-os/fake-data";
+import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -44,7 +46,6 @@ describePostgres("server on PostgreSQL", () => {
   const server = serverAs(() => app);
   const { signIn } = server;
   const clientWith = (headers: Record<string, string>) => server(undefined, headers);
-  const fake = (viewerId: string) => createFakeClient({ getViewerId: () => viewerId });
   // Order of classes and of IDs inside a class isn't part of the contract.
   const byId = (sections: Section[]) =>
     sections
@@ -56,32 +57,27 @@ describePostgres("server on PostgreSQL", () => {
       .toSorted((a, b) => a.id.localeCompare(b.id));
 
   it.each(Object.entries(DEMO).filter(([, id]) => id !== DEMO.newStaff))(
-    "me, sections and a roster match the fake school as %s",
+    "me, sections and a roster of the seeded school as %s",
     async (_, id) => {
-      const [got, want] = [server(id), fake(id)];
-      const { today: _today, ...me } = await got.core.me();
-      const { today: _fakeToday, ...fakeMe } = await want.core.me();
-      expect(me).toEqual(fakeMe);
-      const sections = await got.core.sections({});
-      expect(byId(sections)).toEqual(byId(await want.core.sections({})));
-      for (const studentId of fakeMe.students.map((s) => s.id))
-        expect(byId(await got.core.sections({ studentId }))).toEqual(
-          byId(await want.core.sections({ studentId })),
-        );
+      const got = server(id);
+      const { today, ...me } = await got.core.me();
+      expect(today).toBe("2026-12-09");
+      const sections = byId(await got.core.sections({}));
+      const childSections = [];
+      for (const studentId of me.students.map((s) => s.id))
+        childSections.push(byId(await got.core.sections({ studentId })));
       // Students may not read rosters; everyone else here reads their first class's.
-      const first = hasRole(fakeMe.person, "student") ? undefined : sections[0];
-      const rosterOf = (client: ApiClient) => first && client.core.roster({ sectionId: first.id });
-      expect(await rosterOf(got)).toEqual(await rosterOf(want));
+      const first = hasRole(me.person, "student") ? undefined : (await got.core.sections({}))[0];
+      const roster = first && (await got.core.roster({ sectionId: first.id }));
+      expect({ me, sections, childSections, roster }).toMatchSnapshot();
     },
   );
 
-  it("offers the same View as people", async () => {
-    expect(await server(DEMO.teacher).core.viewers()).toEqual(
-      await fake(DEMO.teacher).core.viewers(),
-    );
+  it("offers the seeded View as people", async () => {
+    expect(await server(DEMO.teacher).core.viewers()).toMatchSnapshot();
   });
 
-  // contract-suite.test.ts holds the refusals the fake school and the server share.
+  // contract-suite.test.ts holds the core refusals.
   it("no longer trusts the old development header", async () => {
     await expect(clientWith({ "x-viewer-id": DEMO.principal }).core.me()).rejects.toMatchObject({
       code: "UNAUTHORIZED",
@@ -146,7 +142,7 @@ describePostgres("server on PostgreSQL", () => {
     try {
       await Promise.all(scores.map((score) => teacher.gradebook.setResult({ ...cell, score })));
     } finally {
-      // Later tests compare the seeded school with the fake one, so the copy goes again.
+      // Later tests compare the seeded school with its snapshots, so the copy goes again.
       await db.delete(t.result).where(eq(t.result.lineItemId, lineItemId));
       await db.delete(t.lineItem).where(eq(t.lineItem.id, lineItemId));
     }
@@ -192,7 +188,7 @@ describePostgres("server on PostgreSQL", () => {
       expect(points.length).toBeGreaterThan(1);
       expect(points.every((p) => p.percent === 91)).toBe(true);
     } finally {
-      // Later tests compare the seeded school with the fake one, so the override goes again.
+      // Later tests compare the seeded school with its snapshots, so the override goes again.
       await grader.gradebook.setFinalGrade({ ...input, percent: null });
     }
     const after = await student.gradebook.studentGrades({ studentId: DEMO.student612 });
@@ -244,7 +240,7 @@ describePostgres("server on PostgreSQL", () => {
         book.averages[missing.studentId] ?? 0,
       );
     } finally {
-      // Later tests compare the seeded school with the fake one, so the rules go back.
+      // Later tests compare the seeded school with its snapshots, so the rules go back.
       await teacher.gradebook.setGradingRules({ ...none, dropLowest: zeros });
     }
     const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
@@ -312,15 +308,15 @@ describePostgres("server on PostgreSQL", () => {
     const byKey = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
 
     it.each(Object.entries(DEMO).filter(([, id]) => id !== DEMO.newStaff))(
-      "grades, trend, to-do, gradebook, glance and to-grade match the fake school as %s",
+      "grades, trend, to-do, gradebook, glance and to-grade of the seeded school as %s",
       async (_, id) => {
-        const [got, want] = [server(id), fake(id)];
-        const me = await want.core.me();
-        const [first] = await want.core.sections({});
+        const got = server(id);
+        const me = await got.core.me();
+        const [first] = await got.core.sections({});
         const studentIds = me.students.length
           ? me.students.map((s) => s.id)
           : first && !hasRole(me.person, "student")
-            ? (await want.core.roster({ sectionId: first.id })).slice(0, 3).map((s) => s.id)
+            ? (await got.core.roster({ sectionId: first.id })).slice(0, 3).map((s) => s.id)
             : [];
         const calls: [(c: ApiClient) => Promise<unknown>, boolean][] = studentIds.flatMap(
           (studentId) => [
@@ -340,11 +336,8 @@ describePostgres("server on PostgreSQL", () => {
             [(c) => c.gradebook.glance({ sectionId: first.id }), false],
           );
         const gotAll = await Promise.all(calls.map(([call, u]) => outcome(call(got), u)));
-        const wantAll = await Promise.all(calls.map(([call, u]) => outcome(call(want), u)));
-        expect(gotAll).toEqual(wantAll);
-        expect(await outcome(got.assignments.toGrade())).toEqual(
-          await outcome(want.assignments.toGrade()),
-        );
+        expect({ studentIds, answers: gotAll }).toMatchSnapshot("answers");
+        expect(await outcome(got.assignments.toGrade())).toMatchSnapshot("to grade");
         // Everyone but Billing reads some real grades here, so the comparison isn't of two refusals.
         const graded = JSON.stringify(gotAll).includes('"status":"graded"');
         expect(graded).toBe(id !== DEMO.billing);
@@ -362,18 +355,13 @@ describePostgres("server on PostgreSQL", () => {
     const course = async (name: string) =>
       (await server(DEMO.teacher).core.sections({})).find((s) => s.courseName === name)!;
 
-    it("lists units, practice quizzes and the syllabus as the fake school does", async () => {
+    it("lists the seeded units, practice quizzes and syllabus", async () => {
       const geometry = await course("Geometry");
       for (const who of [DEMO.teacher, DEMO.principal, DEMO.office, student, DEMO.parent]) {
-        const [got, want] = [server(who), fake(who)];
+        const got = server(who);
         const sectionId = geometry.id;
-        expect([who, await got.units.list({ sectionId })]).toEqual([
-          who,
-          await want.units.list({ sectionId }),
-        ]);
-        expect(await got.units.syllabus({ sectionId })).toEqual(
-          await want.units.syllabus({ sectionId }),
-        );
+        expect(await got.units.list({ sectionId })).toMatchSnapshot(`units as ${who}`);
+        expect(await got.units.syllabus({ sectionId })).toMatchSnapshot(`syllabus as ${who}`);
       }
       const [unit] = await server(student).units.list({ sectionId: geometry.id });
       const practice = unit!.items.find((i) => i.kind === "practice");
@@ -387,9 +375,7 @@ describePostgres("server on PostgreSQL", () => {
       ];
       const questionIds = practice.shown.map((q) => q.id);
       const call = { id: unit!.id, item: practice.id, questionIds, answers };
-      expect(await server(student).units.practice(call)).toEqual(
-        await fake(student).units.practice(call),
-      );
+      expect(await server(student).units.practice(call)).toMatchSnapshot("practice marked");
       for (const bad of [{ answers: [] }, { questionIds: questionIds.toReversed() }])
         expect(await code(server(student).units.practice({ ...call, ...bad }))).toBe("BAD_REQUEST");
       expect(await code(server(student).units.practice({ ...call, item: "nope" }))).toBe(
@@ -558,7 +544,7 @@ describePostgres("server on PostgreSQL", () => {
       },
     ];
 
-    it("reads rubrics as the fake school does", async () => {
+    it("reads the seeded rubrics", async () => {
       const assignmentId = await workOf();
       for (const who of [
         DEMO.teacher,
@@ -570,11 +556,9 @@ describePostgres("server on PostgreSQL", () => {
         DEMO.billing,
       ])
         for (const input of [{ assignmentId }, { assignmentId, studentId: layla }])
-          expect([who, input, await outcome(server(who).rubrics.get(input))]).toEqual([
-            who,
-            input,
-            await outcome(fake(who).rubrics.get(input)),
-          ]);
+          expect(await outcome(server(who).rubrics.get(input))).toMatchSnapshot(
+            `${who} reads ${input.studentId ? "Layla's" : "the"} rubric`,
+          );
       expect((await server(layla).rubrics.get({ assignmentId })).rubric?.criteria).toHaveLength(3);
     });
 
@@ -628,7 +612,7 @@ describePostgres("server on PostgreSQL", () => {
           "BAD_REQUEST",
         );
       } finally {
-        // Later tests compare the seeded school with the fake one.
+        // Later tests compare the seeded school with its snapshots.
         await teacher.assignments.setPosted({ assignmentId, posted: true });
         await server(DEMO.principal).rubrics.save(seeded);
         const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
@@ -722,11 +706,11 @@ describePostgres("server on PostgreSQL", () => {
       ).status;
     };
 
-    it("lists a class's seeded work as the fake school does", async () => {
+    it("lists a class's seeded work", async () => {
       const [section] = await server(DEMO.teacher).core.sections({});
-      expect(await server(DEMO.teacher).assignments.list({ sectionId: section!.id })).toEqual(
-        await fake(DEMO.teacher).assignments.list({ sectionId: section!.id }),
-      );
+      expect(
+        await server(DEMO.teacher).assignments.list({ sectionId: section!.id }),
+      ).toMatchSnapshot();
     });
 
     it("gives one student their own due date for the queue, their page and late marking (issue 197)", async () => {
@@ -815,7 +799,7 @@ describePostgres("server on PostgreSQL", () => {
       const after = await server(DEMO.teacher).gradebook.glance({ sectionId });
       expect(after.struggling.find((s) => s.student.id === fine)?.percent).toBe(10);
       expect(after.distribution.at(-1)!.count).toBe(before.distribution.at(-1)!.count + 1);
-      // Later tests compare grades with the fake school, so take it back.
+      // Later tests compare grades with their snapshots, so take it back.
       await server(DEMO.teacher).gradebook.setFinalGrade({ ...final, percent: null });
     });
 
@@ -1100,7 +1084,7 @@ describePostgres("server on PostgreSQL", () => {
       content: [{ type: "paragraph", content: [{ type: "text", text: "word ".repeat(words) }] }],
     });
 
-    it("lists and opens discussions, and units link them, as the fake school does", async () => {
+    it("lists and opens the seeded discussions, and units link them", async () => {
       const [geometry, algebra] = [await course("Geometry"), await course("Algebra I")];
       const viewers = [
         DEMO.teacher,
@@ -1115,13 +1099,13 @@ describePostgres("server on PostgreSQL", () => {
       for (const sectionId of [geometry.id, algebra.id]) {
         const [discussion] = await server(DEMO.teacher).discussions.list({ sectionId });
         for (const who of viewers) {
-          const [got, want] = [server(who), fake(who)];
-          const same = async (call: (c: ApiClient) => Promise<unknown>) =>
-            expect([who, await outcome(call(got))]).toEqual([who, await outcome(call(want))]);
-          await same((c) => c.discussions.list({ sectionId }));
-          await same((c) => c.discussions.get({ id: discussion!.id }));
+          const got = server(who);
+          const same = async (what: string, call: (c: ApiClient) => Promise<unknown>) =>
+            expect(await outcome(call(got))).toMatchSnapshot(`${what} as ${who}`);
+          await same("list", (c) => c.discussions.list({ sectionId }));
+          await same("get", (c) => c.discussions.get({ id: discussion!.id }));
           // A unit's discussion link shows to people who may open the discussion; parents get none.
-          await same((c) => c.units.list({ sectionId }));
+          await same("units", (c) => c.units.list({ sectionId }));
         }
       }
     });
@@ -1229,7 +1213,7 @@ describePostgres("server on PostgreSQL", () => {
     /** The clock `minutes` after the fake school's now. */
     const at = (minutes: number) => new Date(Date.parse(FAKE_SCHOOL_NOW) + minutes * 60_000);
 
-    it("reads quizzes as the fake school does, and never shows families the answers", async () => {
+    it("reads the seeded quizzes, and never shows families the answers", async () => {
       const geometry = await course("Geometry");
       const assignmentId = `${geometry.id}-quiz-1`;
       const viewers = [
@@ -1243,13 +1227,13 @@ describePostgres("server on PostgreSQL", () => {
         (await course("Algebra I")).studentIds[0]!,
       ];
       for (const who of viewers) {
-        const [got, want] = [server(who), fake(who)];
-        const same = async (call: (c: ApiClient) => Promise<unknown>) =>
-          expect([who, await outcome(call(got))]).toEqual([who, await outcome(call(want))]);
-        await same((c) => c.quizzes.get({ assignmentId }));
-        await same((c) => c.quizzes.take({ assignmentId }));
-        await same((c) => c.quizzes.take({ assignmentId, studentId: layla }));
-        await same((c) => c.quizzes.stats({ assignmentId }));
+        const got = server(who);
+        const same = async (what: string, call: (c: ApiClient) => Promise<unknown>) =>
+          expect(await outcome(call(got))).toMatchSnapshot(`${what} as ${who}`);
+        await same("get", (c) => c.quizzes.get({ assignmentId }));
+        await same("take", (c) => c.quizzes.take({ assignmentId }));
+        await same("take Layla's", (c) => c.quizzes.take({ assignmentId, studentId: layla }));
+        await same("stats", (c) => c.quizzes.stats({ assignmentId }));
       }
       for (const who of [layla, DEMO.parent]) {
         const seen = JSON.stringify(
@@ -1477,7 +1461,7 @@ describePostgres("server on PostgreSQL", () => {
     const offer = (teacherId: string, time: string) =>
       server(teacherId).conferences.offer({ date, time, minutes: 15, count: 1 });
 
-    it("lists the same slots as the fake school", async () => {
+    it("lists the seeded slots", async () => {
       // A parent's children come in no particular order.
       const sorted = (slots: Awaited<ReturnType<ApiClient["conferences"]["list"]>>) =>
         slots.map((s) => ({ ...s, studentIds: s.studentIds.toSorted() }));
@@ -1487,8 +1471,7 @@ describePostgres("server on PostgreSQL", () => {
         "guardian-2",
         "staff-science",
       ]) {
-        const want = sorted(await fake(who).conferences.list());
-        expect([who, sorted(await server(who).conferences.list())]).toEqual([who, want]);
+        expect(sorted(await server(who).conferences.list())).toMatchSnapshot(who);
       }
       expect((await server(DEMO.parent).conferences.list()).length).toBeGreaterThan(0);
     });

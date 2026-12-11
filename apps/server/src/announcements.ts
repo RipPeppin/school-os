@@ -1,5 +1,5 @@
-// Announcements (loop 3 of the pilot, issue 131), served from PostgreSQL. The rules match
-// packages/fake-data (docs/privacy.md).
+// Announcements (loop 3 of the pilot, issue 131), served from PostgreSQL. The rules are
+// docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
 import {
   type AnnouncementCard,

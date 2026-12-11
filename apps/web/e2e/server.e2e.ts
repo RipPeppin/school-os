@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// The real stack (playwright.server.config.ts): the production build, apps/server and PostgreSQL seeded
+// The real stack (the `server` project in playwright.config.ts): the production build, apps/server and PostgreSQL seeded
 // with the fake school. Each change is checked after a full reload, so it came back from the database.
 const TEACHER = "staff-math"; // Sara Mansour, teaches Math 7
 const STUDENT = "student-demo-7"; // Abdur-Rahman, in Math 7
