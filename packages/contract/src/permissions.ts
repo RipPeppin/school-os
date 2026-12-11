@@ -74,6 +74,9 @@ const OPEN_WITHOUT_ROLE: ReadonlySet<string> = new Set<ProcedurePath>([
   "core.setLanguage",
 ]);
 
+/** Staff with no role yet: they see no school data, through any route (issue 284). */
+export const hasNoRole = (person: Pick<Person, "roles">) => person.roles.length === 0;
+
 /** Refuses a person with no role every procedure but those above, so they see no school data (issue 284). */
 export const refusedWithoutRole = (person: Pick<Person, "roles">, path: readonly string[]) =>
-  person.roles.length === 0 && !OPEN_WITHOUT_ROLE.has(path.join("."));
+  hasNoRole(person) && !OPEN_WITHOUT_ROLE.has(path.join("."));

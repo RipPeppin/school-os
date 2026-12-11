@@ -297,6 +297,19 @@ describePostgres("communication on PostgreSQL", () => {
     );
   });
 
+  it("revokes a feed link when its owner loses the teacher role (issue 284)", async () => {
+    const principal = as(DEMO.principal);
+    await principal.core.setTeacher({ personId: DEMO.newStaff, teacher: true });
+    const link = await as(DEMO.newStaff).calendar.feedLink();
+    expect((await fetchFeed(link.url)).status).toBe(200);
+    await principal.core.setTeacher({ personId: DEMO.newStaff, teacher: false });
+    expect((await fetchFeed(link.url)).status).toBe(404);
+    // Getting the role back doesn't bring the old link back.
+    await principal.core.setTeacher({ personId: DEMO.newStaff, teacher: true });
+    expect((await fetchFeed(link.url)).status).toBe(404);
+    await principal.core.setTeacher({ personId: DEMO.newStaff, teacher: false });
+  });
+
   it("keeps a personal event to the person who added it", async () => {
     const teacher = as(DEMO.teacher);
     const event = await teacher.calendar.createPersonal({ title: "Dentist", date: "2026-12-11" });

@@ -142,6 +142,14 @@ describePostgres("full export on PostgreSQL", () => {
     expect(files["audit_entry.json"]).not.toContain("secret words");
   });
 
+  it("leaves out an earlier export's reason unless messages are included", async () => {
+    const principal = await as(DEMO.principal);
+    await principal.exports.full({ messagesReason: "Inquiry about a named pupil" });
+    const files = await principal.exports.full();
+    expect(files["audit_entry.json"]).toContain("records.exported");
+    expect(files["audit_entry.json"]).not.toContain("Inquiry about a named pupil");
+  });
+
   it("includes private messages only with a written reason, and logs the reason", async () => {
     const principal = await as(DEMO.principal);
     expect(await code(principal.exports.full({ messagesReason: "  " }))).toBe("BAD_REQUEST");

@@ -5,7 +5,7 @@ import { type Helpers } from "./helpers.ts";
 /**
  * The kinds in the full export, listed so a new kind stays out until someone adds it. Left out as on the
  * server: alerts and webhooks (signing secrets, payloads). Private message threads, and the reasons given for
- * opening them, go in only with a reason for including them, which the audit log records.
+ * opening or exporting them, go in only with a reason for including them, which the audit log records.
  */
 const FULL_EXPORT = [
   "school",
@@ -53,7 +53,10 @@ export function exportsHandlers(h: Helpers) {
       const kinds = reason ? [...FULL_EXPORT, "threads" as const] : FULL_EXPORT;
       const records = (name: (typeof kinds)[number]) =>
         name === "auditLog" && !reason
-          ? db.auditLog.filter((e) => e.action !== "thread.opened")
+          ? db.auditLog
+              .filter((e) => e.action !== "thread.opened")
+              // An earlier export's reason can name a pupil or quote a message too.
+              .map((e) => (e.action === "records.exported" ? { ...e, reason: undefined } : e))
           : db[name];
       const files = Object.fromEntries(
         kinds.map((name) => [`${name}.json`, JSON.stringify(records(name), null, 2)]),

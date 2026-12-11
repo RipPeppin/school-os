@@ -559,6 +559,11 @@ describePostgres("server on PostgreSQL", () => {
       expect(await download(DEMO.billing, work)).toBe(404);
       const classmate = section.studentIds.find((id) => id !== student)!;
       expect(await download(classmate, work)).toBe(404);
+      // A former teacher, left with no role, downloads nothing (issue 284).
+      const principal = server(DEMO.principal);
+      await principal.core.setTeacher({ personId: DEMO.teacher, teacher: false });
+      expect(await download(DEMO.teacher, sheet)).toBe(404);
+      await principal.core.setTeacher({ personId: DEMO.teacher, teacher: true });
 
       const queue = await teacher.assignments.queue({ assignmentId });
       expect(queue.entries.find((e) => e.student.id === student)?.submission?.text).toBe(

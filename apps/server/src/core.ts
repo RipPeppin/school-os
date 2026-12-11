@@ -285,6 +285,9 @@ export const core = {
         .set({ roles: plan.after })
         .where(eq(t.person.id, person.id))
         .returning();
+      // A removed teacher's feed links stop working, and don't come back with the role (issue 284).
+      if (!input.teacher)
+        await tx.delete(t.calendarFeed).where(eq(t.calendarFeed.personId, person.id));
       return {
         result: mustExist(updated),
         audit: {

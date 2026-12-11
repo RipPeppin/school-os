@@ -379,6 +379,14 @@ describe("full export", () => {
     expect(files["auditLog.json"]).not.toContain("thread.opened");
   });
 
+  it("leaves out an earlier export's reason unless messages are included", async () => {
+    const { client } = withDb();
+    await client.exports.full({ messagesReason: "Inquiry about a named pupil" });
+    const files = await client.exports.full();
+    expect(files["auditLog.json"]).toContain("records.exported");
+    expect(files["auditLog.json"]).not.toContain("Inquiry about a named pupil");
+  });
+
   it("includes private messages only with a written reason, and logs the reason", async () => {
     const { db, client } = withDb();
     await expect(client.exports.full({ messagesReason: " " })).rejects.toThrow(
