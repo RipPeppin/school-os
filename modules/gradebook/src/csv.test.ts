@@ -96,4 +96,39 @@ describe("gradesCsv", () => {
       '"b","Test","Bo","5","50",""',
     ]);
   });
+
+  it("defuses formulas in names and titles, keeps Arabic with tashkeel and extra credit (issue 312)", () => {
+    const long = "ت".repeat(500);
+    const csv = gradesCsv(
+      {
+        lineItems: [{ ...item, title: '=HYPERLINK("http://x")' }],
+        students: [
+          { ...person("a", "=CMD|' /C calc'!A0"), familyName: "@SUM(A1)" },
+          { ...person("b", "+1"), familyName: "-2" },
+          { ...person("c", "يُوسُفُ"), familyName: long },
+        ],
+        results: [
+          {
+            ...base,
+            id: "1",
+            lineItemId: "w1",
+            studentId: PersonId.parse("a"),
+            status: "graded",
+            score: 12,
+          },
+        ],
+        averages: { a: 120 },
+        overrides: {},
+        rules: { latePercentPerDay: 0, missingPercent: 0 },
+        dueDates: [],
+      },
+      () => null,
+    );
+    expect(csv.split("\r\n")).toEqual([
+      '"student_id","family_name","given_name","\'=HYPERLINK(""http://x"") (10)","percent","letter"',
+      '"a","\'@SUM(A1)","\'=CMD|\' /C calc\'!A0","12","120",""',
+      '"b","\'-2","\'+1","","",""',
+      `"c","${long}","يُوسُفُ","","",""`,
+    ]);
+  });
 });
