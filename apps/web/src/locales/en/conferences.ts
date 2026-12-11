@@ -16,6 +16,8 @@ export const conferences = {
     cancel: "Cancel booking",
     full: "Every time is taken. Message the teacher to find another.",
     taken: "Someone just booked that time. Pick another.",
+    clash:
+      "That time overlaps {{child}}'s conference with {{teacher}} on {{day}} at {{time}}. Pick another time.",
   },
   offer: {
     title: "Offer times",
