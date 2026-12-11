@@ -1,4 +1,12 @@
-import { hasRole, isPrincipal, type AdminPermission, type Person, type Role } from "./schemas.ts";
+import type { ProcedurePath } from "./index.ts";
+import {
+  hasRole,
+  isOffice,
+  isPrincipal,
+  type AdminPermission,
+  type Person,
+  type Role,
+} from "./schemas.ts";
 
 // The rules for changing someone's admin permissions (#26), shared by the server and the fake server.
 
@@ -57,11 +65,18 @@ export function planTeacherRole(
   return { ok: true, before, after, changed: before.length !== after.length };
 }
 
+/** Only the office or a principal adds people to the school, from an import or by hand (issue 284). */
+export const mayCreatePeople = (actor: Who) => isOffice(actor);
+
 /**
  * What a signed-in person with no role may still call: who they are, their language, and View as's
  * list, which the server serves without a session at all (issue 284).
  */
-const OPEN_WITHOUT_ROLE = new Set(["core.me", "core.setLanguage", "core.viewers"]);
+const OPEN_WITHOUT_ROLE: ReadonlySet<string> = new Set<ProcedurePath>([
+  "core.me",
+  "core.setLanguage",
+  "core.viewers",
+]);
 
 /** Refuses a person with no role every procedure but those above, so they see no school data (issue 284). */
 export const refusedWithoutRole = (person: Pick<Person, "roles">, path: readonly string[]) =>

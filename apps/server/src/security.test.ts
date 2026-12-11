@@ -308,8 +308,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect((await give(principal, false)).roles).toEqual([]);
     const { log } = await principal.core.permissions();
     expect(log.slice(0, 2)).toMatchObject([
-      { action: "permissions.changed", subjectId: DEMO.newStaff, rolesAfter: [] },
-      { action: "permissions.changed", subjectId: DEMO.newStaff, rolesAfter: ["teacher"] },
+      { action: "role.removed", subjectId: DEMO.newStaff, role: "teacher" },
+      { action: "role.granted", subjectId: DEMO.newStaff, role: "teacher" },
     ]);
     expect(await code(principal.core.setTeacher({ personId: DEMO.parent, teacher: true }))).toBe(
       "NOT_FOUND",
@@ -657,7 +657,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.grantCover": "cover.granted",
     "core.permissions": "read",
     "core.setPermissions": "permissions.changed",
-    "core.setTeacher": "permissions.changed",
+    "core.setTeacher": "role.granted",
     "core.teachers": "read",
     "core.inbox": "read",
     "core.savePushSubscription": "self",
@@ -725,6 +725,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "host.accessed", // The admin command line, with permissions.changed for grant-principal.
       "project.moved", // Projects are still fake data only.
       "project.deleted",
+      "role.removed", // core.setTeacher too, when it takes the role.
     ];
     const declared = new Set([...Object.values(audited), ...elsewhere]);
     const kinds = AuditEntry.options.map((o) => o.shape.action.value);

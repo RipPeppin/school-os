@@ -24,6 +24,12 @@ export const permissions = {
   noRole: "بلا دور بعد: لا يرى شيئًا",
   giveTeacher: "اجعل {{name}} معلمًا",
   removeTeacher: "أزل دور المعلم عن {{name}}",
+  madeTeacher: "أصبح {{name}} معلمًا.",
+  removedTeacher: "لم يعد لدى {{name}} دور المعلم.",
+  confirmRemoveTitle: "أتريد إزالة دور المعلم عن {{name}}؟",
+  confirmRemoveBody: "لن يرى {{name}} أي بيانات للمدرسة حتى تجعله معلمًا مرة أخرى.",
+  confirmRemove: "أزل دور المعلم",
+  cancel: "إلغاء",
   logGaveTeacher: "جعل {{actor}} {{subject}} معلمًا",
   logTookTeacher: "أزال {{actor}} دور المعلم عن {{subject}}",
 };
