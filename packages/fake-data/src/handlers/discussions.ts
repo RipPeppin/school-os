@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import {
   dueAtFor,
+  handInStatus,
   hasRole,
   isPrincipal,
   type LineItem,
@@ -18,6 +19,7 @@ export function discussionsHandlers(h: Helpers) {
     personById,
     teachesSection,
     sectionFor,
+    enrolledToday,
     assignmentMeta,
     submissions,
     periodForDue,
@@ -25,12 +27,12 @@ export function discussionsHandlers(h: Helpers) {
     resultFor,
     dueDates,
   } = h;
-  /** A class whose discussions this viewer may read and join: its teachers, the office and principal, and its students. */
+  /** A class whose discussions this viewer may read and join: its teachers, the office and principal, and its students today. */
   const discussionSection = (context: FakeContext, sectionId: string) => {
     const viewing = viewer(context);
     const section = db.sections.find((s) => s.id === sectionId);
     if (!section) throw new ORPCError("NOT_FOUND");
-    if (hasRole(viewing, "student") && section.studentIds.includes(viewing.id)) return section;
+    if (hasRole(viewing, "student") && enrolledToday(section, viewing.id)) return section;
     return sectionFor(context, sectionId);
   };
   const openDiscussion = (context: FakeContext, id: string) => {
@@ -182,9 +184,11 @@ export function discussionsHandlers(h: Helpers) {
           submittedAt,
         });
         const result = resultFor(work.id, viewing.id);
-        if (result.status !== "graded" && result.status !== "excused")
-          result.status =
-            submittedAt > dueAtFor(work, viewing.id, dueDates()) ? "late" : "submitted";
+        result.status = handInStatus(
+          result.status,
+          submittedAt,
+          dueAtFor(work, viewing.id, dueDates()),
+        );
         result.submittedAt = submittedAt;
       }
       return reply;
