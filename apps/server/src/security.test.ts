@@ -579,7 +579,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "imports.commitRecords": () =>
       as(DEMO.office).imports.commitRecords({ kind: "grades", csv: "x" }),
     // The teacher's own Classroom classes and access: theirs alone.
-    "imports.classroomCourses": "self-scoped",
+    "imports.classroomCourses": () => as(DEMO.parent).imports.classroomCourses(),
     "imports.classroomConnect": "self-scoped",
     // A teacher imports their Classroom class only into a section they teach.
     "imports.previewClassroom": (f) =>

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { SafePath } from "../endpoints.ts";
 import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
 import { SectionId } from "../schemas.ts";
@@ -171,8 +172,9 @@ export const importsProcedures = {
       method: "GET",
       path: "/imports/classroom/courses",
       summary:
-        "The Google Classroom classes the signed-in person teaches, or why Classroom can't be read",
+        "The Google Classroom classes the signed-in person teaches, or why Classroom can't be read. The principal or a teacher with a class",
     })
+    .errors({ FORBIDDEN: {} })
     .output(
       z.discriminatedUnion("kind", [
         z.object({
@@ -194,10 +196,7 @@ export const importsProcedures = {
     .errors({ BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(
       z.object({
-        returnTo: z
-          .string()
-          .regex(/^\/(?!\/)/)
-          .max(500),
+        returnTo: SafePath,
       }),
     )
     .output(z.object({ url: z.string() })),

@@ -23,7 +23,7 @@ Status: draft. "Enforced now" means the fake server in `packages/fake-data/src/h
 | Emergency alerts (#23) | Send | No | No | No | Receive | No |
 | Student import (#22) | Yes | Yes | No | No | No | No |
 | OneRoster export to learning tools (#35) | Yes | No | No | No | No | No |
-| Full school data export (#132): every record except sign-in secrets and uploaded files, audit-logged | Yes | No | No | No | No | No |
+| Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, private messages (and the notices that name them) and uploaded files are left out until the owner decides (#270) | Yes | No | No | No | No | No |
 | Projects board (#31) | Everything | See all, add; edit and move own or helped | Same as Office | Same as Office | No | No |
 | Calendar feed (#36) | Own | Own | Own | Own classes | Own children, named | Own |
 | Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |

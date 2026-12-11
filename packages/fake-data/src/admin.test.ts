@@ -24,6 +24,11 @@ describe("student import", () => {
     "Ali,Sample,K,Asma,Sample,,813-555-0199",
   ].join("\n");
 
+  it("lists Classroom classes for the principal and teachers only", async () => {
+    await expect(as(DEMO.parent).imports.classroomCourses()).rejects.toThrow("Forbidden");
+    expect(await as(DEMO.teacher).imports.classroomCourses()).toMatchObject({ kind: "ok" });
+  });
+
   it("is for the office and principal only", async () => {
     await expect(as(DEMO.teacher).imports.preview({ csv })).rejects.toThrow("Forbidden");
     await expect(as(DEMO.billing).imports.preview({ csv })).rejects.toThrow("Forbidden");
@@ -270,6 +275,15 @@ describe("OneRoster export", () => {
     expect(Object.keys(files)).toContain("users.csv");
     // Every class is in the export, one row each after the header.
     expect(files["classes.csv"]?.trim().split("\n").length).toBeGreaterThan(1);
+  });
+});
+
+describe("full export", () => {
+  it("leaves out private messages, alerts and webhook secrets", async () => {
+    const files = Object.keys(await as(DEMO.principal).exports.full());
+    expect(files).toContain("people.json");
+    for (const left of ["threads", "alerts", "webhookEndpoints", "webhookDeliveries"])
+      expect(files).not.toContain(`${left}.json`);
   });
 });
 

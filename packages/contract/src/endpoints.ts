@@ -1,3 +1,4 @@
+import * as z from "zod";
 // Outbound URLs that users give the server (webhooks, push subscriptions). Both adapters of the
 // contract apply the same rule, so it lives here.
 
@@ -64,3 +65,21 @@ export function isPushServiceEndpoint(url: string) {
     pushServiceHosts.some((h) => host === h || host.endsWith(`.${h}`))
   );
 }
+
+const BASE = "http://school.invalid";
+/**
+ * A path on this site to send the browser back to after sign-in or consent: it starts with one "/", has
+ * no backslash (browsers read "/\x" as "//x"), and stays on the same origin once parsed (tabs and
+ * newlines are dropped by the parser, so "/\t/x" would become "//x").
+ */
+export const SafePath = z
+  .string()
+  .max(500)
+  .refine(
+    (p) =>
+      p.startsWith("/") &&
+      !p.startsWith("//") &&
+      !p.includes("\\") &&
+      URL.parse(p, BASE)?.origin === BASE,
+    "Must be a path on this site",
+  );

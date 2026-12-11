@@ -80,7 +80,7 @@ describePostgres("full export on PostgreSQL", () => {
     expect(await code((await as(DEMO.teacher)).exports.full())).toBe("FORBIDDEN");
   });
 
-  it("gives every school record table and no sign-in secrets, and logs the disclosure", async () => {
+  it("gives the school record tables, no sign-in secrets or private messages, and logs what it gave", async () => {
     const files = await (await as(DEMO.principal)).exports.full();
     for (const name of [
       "person",
@@ -90,12 +90,20 @@ describePostgres("full export on PostgreSQL", () => {
       "attendance_mark",
       "line_item",
       "result",
-      "message",
       "audit_entry",
     ])
       expect(Object.keys(files)).toContain(`${name}.json`);
-    for (const secret of ["auth_session", "auth_account", "auth_verification", "push_subscription"])
-      expect(Object.keys(files)).not.toContain(`${secret}.json`);
+    for (const left of [
+      "auth_session",
+      "auth_account",
+      "auth_verification",
+      "push_subscription",
+      "message",
+      "message_thread",
+      "thread_participant",
+      "notice",
+    ])
+      expect(Object.keys(files)).not.toContain(`${left}.json`);
     const people: unknown = JSON.parse(files["person.json"]!);
     expect(Array.isArray(people) && people.length).toBeGreaterThan(0);
 
@@ -106,6 +114,9 @@ describePostgres("full export on PostgreSQL", () => {
       .where(eq(t.auditEntry.action, "records.exported"))
       .orderBy(desc(t.auditEntry.at))
       .limit(1);
-    expect(entry).toMatchObject({ actorId: DEMO.principal, details: { format: "full" } });
+    expect(entry).toMatchObject({
+      actorId: DEMO.principal,
+      details: { format: "full", files: Object.keys(files).toSorted() },
+    });
   });
 });
