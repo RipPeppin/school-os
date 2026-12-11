@@ -122,7 +122,10 @@ describe("conferences", () => {
     const before = await as(otherParent).messaging.threads();
     await as(DEMO.teacher).conferences.cancel({ slotId: "conference-2" });
 
-    const [notice] = await as(DEMO.parent).messaging.threads();
+    // Find it by subject: its stamp is the wall-clock time, so it isn't always the newest thread.
+    const notice = (await as(DEMO.parent).messaging.threads()).find((t) =>
+      t.subject.startsWith("Conference cancelled"),
+    );
     expect(notice?.unread).toBe(true);
     expect(notice?.studentId).toBe(DEMO.student612);
     expect(notice?.participantIds).toContain(DEMO.teacher);
