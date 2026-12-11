@@ -2,7 +2,11 @@ import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api } from "../procedure.ts";
 import { IsoDate, SchoolScoped } from "../record.ts";
-import { AttendanceStatus, Person, PersonId, SectionId } from "../schemas.ts";
+import { Person, PersonId, SectionId } from "../schemas.ts";
+
+export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);
+
+export type AttendanceStatus = z.infer<typeof AttendanceStatus>;
 
 export const AttendanceRecord = SchoolScoped.extend({
   studentId: PersonId,

@@ -52,6 +52,7 @@ export type ProcedurePath<T = Contract, P extends string = ""> = {
 export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
+export * from "./audit-entry.ts";
 export { isPrivateEndpoint, SafePath } from "./endpoints.ts";
 export * from "./import.ts";
 export * from "./import-records.ts";

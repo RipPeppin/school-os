@@ -1,16 +1,33 @@
 import * as z from "zod";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
 import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
-import {
-  GradingRules,
-  GradingSettings,
-  Person,
-  PersonId,
-  ResultStatus,
-  Section,
-  SectionId,
-  WorkKind,
-} from "../schemas.ts";
+import { Person, PersonId, Section, SectionId, WorkKind } from "../schemas.ts";
+
+/** A class's late and missing rules (issue 204). Both 0 by default: missing work counts as zero. */
+export const GradingRules = z.object({
+  /** Percent of the points possible taken off for each day (or part day) work came in late. */
+  latePercentPerDay: z.number().min(0).max(100),
+  /** Percent of the points possible that missing work with no score counts as. */
+  missingPercent: z.number().min(0).max(100),
+});
+
+/** A class's rules plus how many lowest scores each category drops, by category ID. */
+export const GradingSettings = GradingRules.extend({
+  dropLowest: z.record(z.string(), z.number().int().min(0).max(50)),
+});
+
+export const ResultStatus = z.enum([
+  "notSubmitted",
+  "submitted",
+  "graded",
+  "missing",
+  "late",
+  "excused",
+]);
+
+export type GradingRules = z.infer<typeof GradingRules>;
+export type GradingSettings = z.infer<typeof GradingSettings>;
+export type ResultStatus = z.infer<typeof ResultStatus>;
 
 /** OneRoster 1.2 terms (GLOSSARY.md). */
 export const Category = SchoolScoped.extend({

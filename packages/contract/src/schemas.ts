@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Id, IsoDate, IsoDateTime, SchoolScoped } from "./record.ts";
+import { Id, IsoDate, SchoolScoped } from "./record.ts";
 import { isPushServiceEndpoint } from "./endpoints.ts";
 
 /** IDs that are easy to mix up are branded, so a section ID can't go where a person ID belongs. */
@@ -170,36 +170,12 @@ export const CoverGrant = SchoolScoped.extend({
   grantedBy: PersonId,
 });
 
-// Module-owned records live in modules/<group>.ts (issue 314). What stays below is shared by more
-// than one module, or carried by the core audit log: every module file imports this file, so a
-// schema the audit log needs must live here, or the two files would import each other.
-
-/** A class's late and missing rules (issue 204). Both 0 by default: missing work counts as zero. */
-export const GradingRules = z.object({
-  /** Percent of the points possible taken off for each day (or part day) work came in late. */
-  latePercentPerDay: z.number().min(0).max(100),
-  /** Percent of the points possible that missing work with no score counts as. */
-  missingPercent: z.number().min(0).max(100),
-});
-
-/** A class's rules plus how many lowest scores each category drops, by category ID. */
-export const GradingSettings = GradingRules.extend({
-  dropLowest: z.record(z.string(), z.number().int().min(0).max(50)),
-});
+// Module-owned records live in modules/<group>.ts (issue 314), and the audit log in audit-entry.ts.
+// What stays below is shared by more than one module. ProjectStage stays too: modules/projects.ts
+// carries the audit log, so the log can't import it from there without the two importing each other.
 
 /** What kind of work a line item is, so screens can mark tests apart from homework. */
 export const WorkKind = z.enum(["test", "quiz", "homework", "classwork"]);
-
-export const ResultStatus = z.enum([
-  "notSubmitted",
-  "submitted",
-  "graded",
-  "missing",
-  "late",
-  "excused",
-]);
-
-export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);
 
 /** Who a notice or an event is for: announcements and the calendar share it. */
 export const Audience = z.discriminatedUnion("scope", [
@@ -209,133 +185,6 @@ export const Audience = z.discriminatedUnion("scope", [
 ]);
 
 export const ProjectStage = z.enum(["idea", "doing", "waiting", "done"]);
-
-const AuditBase = SchoolScoped.extend({
-  at: IsoDateTime,
-  actorId: PersonId,
-  subjectId: Id,
-});
-
-/** School-wide feed switches (#36): private feeds on or off, off for some roles, and the public feed. */
-export const FeedSettings = z.object({
-  enabled: z.boolean(),
-  offForRoles: z.array(Role),
-  publicFeed: z.boolean(),
-});
-export type FeedSettings = z.infer<typeof FeedSettings>;
-
-/** Who changed what, for changes that must be traceable (ADR 0007, #26, #31). Append-only. */
-export const AuditEntry = z.discriminatedUnion("action", [
-  AuditBase.extend({
-    action: z.literal("permissions.changed"),
-    before: z.array(AdminPermission),
-    after: z.array(AdminPermission),
-    /** Set when the change granted a role too, as a host's grant-principal does. */
-    rolesBefore: z.array(Role).optional(),
-    rolesAfter: z.array(Role).optional(),
-  }),
-  /** The principal gave or took a role, today only the teacher role (issue 284). */
-  AuditBase.extend({ action: z.literal("role.granted"), role: Role }),
-  AuditBase.extend({ action: z.literal("role.removed"), role: Role }),
-  AuditBase.extend({
-    action: z.literal("project.moved"),
-    title: z.string(),
-    from: ProjectStage,
-    to: ProjectStage,
-  }),
-  AuditBase.extend({ action: z.literal("project.deleted"), title: z.string() }),
-  /** `subjectId` is the cover teacher. */
-  AuditBase.extend({
-    action: z.literal("cover.granted"),
-    sectionId: SectionId,
-    startsOn: IsoDate,
-    endsOn: IsoDate,
-  }),
-  AuditBase.extend({
-    action: z.literal("grade.changed"),
-    assignmentId: Id,
-    /** The score before and after; the same when only the status or comment changed. */
-    before: z.number().nullable(),
-    after: z.number().nullable(),
-    /** Present when the status changed (late, missing, excused, graded…). */
-    status: z.object({ before: ResultStatus.nullable(), after: ResultStatus }).optional(),
-    /** Present when the teacher's comment changed. */
-    comment: z.object({ before: z.string().nullable(), after: z.string().nullable() }).optional(),
-  }),
-  /** A teacher's final grade replaced the calculated one; `subjectId` is the student (issue 203). */
-  AuditBase.extend({
-    action: z.literal("grade.overridden"),
-    sectionId: SectionId,
-    gradingPeriodId: Id,
-    before: z.number().nullable(),
-    after: z.number().nullable(),
-  }),
-  /** One student's own due date changed, which moves their late penalty; `subjectId` is the student (issues 197, 152). */
-  AuditBase.extend({
-    action: z.literal("dueDate.changed"),
-    assignmentId: Id,
-    /** Null: the class's date. */
-    before: IsoDateTime.nullable(),
-    after: IsoDateTime.nullable(),
-  }),
-  /** A class's grading settings changed, which can change every grade in it; the subject is the class (issue 204). */
-  AuditBase.extend({
-    action: z.literal("gradingRules.changed"),
-    before: GradingSettings,
-    after: GradingSettings,
-  }),
-  AuditBase.extend({
-    action: z.literal("attendance.changed"),
-    date: z.string(),
-    before: AttendanceStatus.nullable(),
-    after: AttendanceStatus.nullable(),
-    sectionId: SectionId.nullable().optional(),
-    reason: z.string().optional(),
-  }),
-  /** A hosting operator opened this school's data; the subject is the school (ADR 0007). */
-  AuditBase.extend({ action: z.literal("host.accessed"), reason: z.string() }),
-  /** Principal or Office opened a thread they are not in; the subject is the thread. */
-  AuditBase.extend({ action: z.literal("thread.opened"), reason: z.string() }),
-  /** School records left the school in a bulk export; the subject is the school (disclosure log, docs/privacy.md). */
-  AuditBase.extend({
-    action: z.literal("records.exported"),
-    format: z.enum(["oneroster", "full"]),
-    includes: z.array(z.enum(["email", "parents", "messages"])),
-    /** The files a full export gave, one per kind of record. */
-    files: z.array(z.string()).optional(),
-    /** Why a full export included private messages. */
-    reason: z.string().optional(),
-  }),
-  /** The calendar feed switches changed; the subject is the school. */
-  AuditBase.extend({
-    action: z.literal("feeds.changed"),
-    before: FeedSettings,
-    after: FeedSettings,
-  }),
-  /** A students-and-families import; the subject is the school. */
-  AuditBase.extend({
-    action: z.literal("people.imported"),
-    studentsAdded: z.number().int(),
-    guardiansAdded: z.number().int(),
-    guardiansReused: z.number().int(),
-    familiesAdded: z.number().int(),
-    studentsUpdated: z.number().int().optional(),
-    rowsSkipped: z.number().int().optional(),
-    source: z.literal("csv").optional(),
-    fileName: z.string().optional(),
-  }),
-  /** A staff, sections, enrolment or grades import; the subject is the school, or the section for a Classroom import (#22). */
-  AuditBase.extend({
-    action: z.literal("records.imported"),
-    kind: z.enum(["staff", "sections", "enrolment", "grades"]),
-    source: z.enum(["csv", "classroom"]),
-    fileName: z.string().optional(),
-    courseId: z.string().optional(),
-    created: z.number().int(),
-    updated: z.number().int(),
-    rowsSkipped: z.number().int(),
-  }),
-]);
 
 /**
  * Formatted text from the editor: a Tiptap (ProseMirror) JSON document, never HTML.
@@ -350,14 +199,6 @@ export const RichText = z.looseObject({
 export type RichText = z.infer<typeof RichText>;
 export type School = z.infer<typeof School>;
 export type ProjectStage = z.infer<typeof ProjectStage>;
-export type AuditEntry = z.infer<typeof AuditEntry>;
-/** The entries the Permissions page's log shows: who may do what, and who changed it. */
-export const PERMISSION_LOG_ACTIONS = [
-  "permissions.changed",
-  "role.granted",
-  "role.removed",
-  "cover.granted",
-] as const satisfies readonly AuditEntry["action"][];
 export type Role = z.infer<typeof Role>;
 export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;
@@ -367,9 +208,5 @@ export type Guardianship = z.infer<typeof Guardianship>;
 export type Section = z.infer<typeof Section>;
 export type Enrolment = z.infer<typeof Enrolment>;
 export type CoverGrant = z.infer<typeof CoverGrant>;
-export type GradingRules = z.infer<typeof GradingRules>;
-export type GradingSettings = z.infer<typeof GradingSettings>;
 export type WorkKind = z.infer<typeof WorkKind>;
-export type ResultStatus = z.infer<typeof ResultStatus>;
-export type AttendanceStatus = z.infer<typeof AttendanceStatus>;
 export type Audience = z.infer<typeof Audience>;

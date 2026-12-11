@@ -1,7 +1,15 @@
 import * as z from "zod";
 import { api, id } from "../procedure.ts";
 import { SchoolScoped } from "../record.ts";
-import { Audience, FeedSettings, PersonId, Section, SectionId, WorkKind } from "../schemas.ts";
+import { Audience, PersonId, Role, Section, SectionId, WorkKind } from "../schemas.ts";
+
+/** School-wide feed switches (#36): private feeds on or off, off for some roles, and the public feed. */
+export const FeedSettings = z.object({
+  enabled: z.boolean(),
+  offForRoles: z.array(Role),
+  publicFeed: z.boolean(),
+});
+export type FeedSettings = z.infer<typeof FeedSettings>;
 
 export const CalendarEvent = SchoolScoped.extend({
   title: z.string(),
