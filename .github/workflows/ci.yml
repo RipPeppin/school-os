@@ -86,6 +86,11 @@ jobs:
         run: pnpm check:speed
         env:
           E2E_PREBUILT: "1"
+      # Multi-step journeys across every role (issue 321), on the second shard to balance speed.
+      - if: matrix.shard == 2
+        run: pnpm check:journeys
+        env:
+          E2E_PREBUILT: "1"
       # Every route at 375, 768, 1024 and 1440 px in English and Arabic: no sideways scroll, nothing over
       # <main>, no serious or critical axe-core findings (docs/usability.md).
       - run: pnpm check:layout --shard ${{ matrix.shard }}/2
