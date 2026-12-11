@@ -103,10 +103,10 @@ describe("practice quizzes", () => {
   const student = "student-demo-10";
   const practiceOf = async (viewer: string) => {
     const [unit] = await as(viewer).units.list({ sectionId: geometry.id });
-    const item = unit!.items.findIndex((i) => i.kind === "practice");
-    const practice = unit!.items[item];
+    const practice = unit!.items.find((i) => i.kind === "practice");
     if (practice?.kind !== "practice") throw new Error("no practice quiz");
-    return { unit: unit!, item, practice };
+    const questionIds = practice.shown.map((q) => q.id);
+    return { unit: unit!, item: practice.id, questionIds, practice };
   };
 
   it("hides the answers from students and parents, and shows them to the teacher", async () => {
@@ -120,7 +120,7 @@ describe("practice quizzes", () => {
 
   it("marks answers in the shown order, without touching the to-do list or grades", async () => {
     const client = as(student);
-    const { unit, item, practice } = await practiceOf(student);
+    const { unit, item, questionIds, practice } = await practiceOf(student);
     const before = await client.assignments.todo({ studentId: student });
     const matching = practice.shown[2];
     if (matching?.kind !== "matching") throw new Error("expected matching");
@@ -133,6 +133,7 @@ describe("practice quizzes", () => {
     const result = await client.units.practice({
       id: unit.id,
       item,
+      questionIds,
       answers: [
         { kind: "choice", picked: [1] },
         { kind: "trueFalse", value: true },
@@ -144,26 +145,63 @@ describe("practice quizzes", () => {
   });
 
   it("refuses answers that don't fit, and people outside the class", async () => {
-    const { unit, item } = await practiceOf(student);
+    const { unit, item, questionIds } = await practiceOf(student);
     await expect(
-      as(student).units.practice({ id: unit.id, item, answers: [] }),
+      as(student).units.practice({ id: unit.id, item, questionIds, answers: [] }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(
-      as(student).units.practice({ id: unit.id, item: 0, answers: [] }),
+      as(student).units.practice({ id: unit.id, item: "nope", questionIds, answers: [] }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(
-      as(DEMO.student612).units.practice({ id: unit.id, item, answers: [] }),
+      as(DEMO.student612).units.practice({ id: unit.id, item, questionIds, answers: [] }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
+  it("finds the practice quiz by ID after items move, and refuses answers to questions since reordered (issue 307)", async () => {
+    // One fake school for the teacher and the student, so the edit reaches the student.
+    let viewer: string = DEMO.teacher;
+    const client = createFakeClient({ getViewerId: () => viewer });
+    const [unit] = await client.units.list({ sectionId: geometry.id });
+    const saved = unit!.items.find((i) => i.kind === "practice");
+    if (saved?.kind !== "practice") throw new Error("no practice quiz");
+    const item = saved.id;
+    const questionIds = saved.shown.map((q) => q.id);
+    const answers = [
+      { kind: "choice" as const, picked: [1] },
+      { kind: "trueFalse" as const, value: false },
+    ];
+    const [a, b] = saved.questions!;
+    // The teacher moves the practice quiz to the top and drops its matching question.
+    await client.units.save({
+      id: unit!.id,
+      sectionId: unit!.sectionId,
+      title: unit!.title,
+      hidden: unit!.hidden,
+      items: [{ kind: "practice", id: item, title: saved.title, questions: [a!, b!] }],
+    });
+    viewer = student;
+    // Answers fit for the new questions, but were given to the old list: refused, not misplaced.
+    await expect(
+      client.units.practice({ id: unit!.id, item, questionIds, answers }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      await client.units.practice({
+        id: unit!.id,
+        item,
+        questionIds: [a!.id, b!.id],
+        answers,
+      }),
+    ).toEqual({ right: [true, true], score: 2, total: 2 });
+  });
+
   it("refuses an essay in a practice quiz", async () => {
-    const essay = { kind: "essay" as const, prompt: "Explain why.", points: 2 };
+    const essay = { kind: "essay" as const, id: "e", prompt: "Explain why.", points: 2 };
     await expect(
       as(DEMO.teacher).units.save({
         sectionId: geometry.id,
         title: "Review",
         hidden: false,
-        items: [{ kind: "practice", title: "Try it", questions: [essay] }],
+        items: [{ kind: "practice", id: "p", title: "Try it", questions: [essay] }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });

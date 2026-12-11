@@ -54,6 +54,11 @@ export const quizzesProcedures = {
         oneAtATime: z.boolean(),
         needsCode: z.boolean(),
         attempts: z.array(QuizAttempt),
+        /**
+         * A score the class's staff typed in the gradebook over the quiz's own. Marking essays and
+         * new attempts leave it in place. Null when the quiz sets the score, and for anyone else.
+         */
+        typedScore: z.number().nullable(),
         /** The signed-in student's started attempt; null for anyone else. */
         open: OpenQuizAttempt.nullable(),
       }),
@@ -116,11 +121,11 @@ export const quizzesProcedures = {
         studentId: PersonId,
         /** The attempt's place in the student's list, from 0. */
         attempt: z.number().int().min(0).max(9),
-        /** By question, in the teacher's order. */
+        /** By question ID (the attempt's `questionIds`), so an edited quiz can't shift them. */
         points: z
           .array(
             z.object({
-              question: z.number().int().min(0).max(99),
+              questionId: z.string().min(1).max(64),
               points: z.number().min(0).max(1000),
             }),
           )

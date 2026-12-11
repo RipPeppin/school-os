@@ -31,6 +31,7 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
     questions: [
       {
         kind: "choice",
+        id: "q1",
         prompt: "The angles of a triangle add up to how many degrees?",
         points: 1,
         options: ["90", "180", "360"],
@@ -38,6 +39,7 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
       },
       {
         kind: "choice",
+        id: "q2",
         prompt: "Which of these prove two triangles congruent?",
         points: 2,
         options: ["SSS", "SAS", "AAA", "SSA"],
@@ -45,12 +47,14 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
       },
       {
         kind: "trueFalse",
+        id: "q3",
         prompt: "Every equilateral triangle is isosceles.",
         points: 1,
         correct: true,
       },
       {
         kind: "number",
+        id: "q4",
         prompt: "A right triangle has legs 3 and 4. How long is the hypotenuse?",
         points: 1,
         answer: 5,
@@ -58,6 +62,7 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
       },
       {
         kind: "matching",
+        id: "q5",
         prompt: "Match each triangle to its sides.",
         points: 1,
         pairs: [
@@ -68,12 +73,14 @@ export function buildQuiz(sections: Section[], categories: Category[]) {
       },
       {
         kind: "blank",
+        id: "q6",
         prompt: "The longest side of a right triangle is the ___.",
         points: 1,
         blanks: [["hypotenuse"]],
       },
       {
         kind: "essay",
+        id: "q7",
         prompt: "Explain in a few sentences why AAA doesn't prove two triangles congruent.",
         points: 2,
       },

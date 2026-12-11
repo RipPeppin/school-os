@@ -231,12 +231,12 @@ const cases: Cases = {
     },
     mark: async (as) => {
       await takeSeededQuiz(as);
-      const essay = quiz.questions.findIndex((q) => q.kind === "essay");
+      const essay = quiz.questions.find((q) => q.kind === "essay")!.id;
       return as(DEMO.teacher).quizzes.mark({
         assignmentId: quiz.assignmentId,
         studentId: data.people.find((p) => p.id === "student-demo-10")!.id,
         attempt: 0,
-        points: [{ question: essay, points: 1 }],
+        points: [{ questionId: essay, points: 1 }],
       });
     },
     stats: async (as) => {
@@ -275,12 +275,20 @@ const cases: Cases = {
         items: [
           {
             kind: "practice",
+            id: "try-it",
             title: "Try it",
-            questions: [{ kind: "trueFalse", prompt: "2 + 2 = 4", points: 1, correct: true }],
+            questions: [
+              { kind: "trueFalse", id: "q1", prompt: "2 + 2 = 4", points: 1, correct: true },
+            ],
           },
         ],
       });
-      return c.units.practice({ id: u.id, item: 0, answers: [{ kind: "trueFalse", value: true }] });
+      return c.units.practice({
+        id: u.id,
+        item: "try-it",
+        questionIds: ["q1"],
+        answers: [{ kind: "trueFalse", value: true }],
+      });
     },
     syllabus: (as) => as(DEMO.teacher).units.syllabus({ sectionId: mine.id }),
     saveSyllabus: (as) =>

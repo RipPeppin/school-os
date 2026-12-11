@@ -96,6 +96,9 @@ export const quizzes = {
   marksSaved: "Saved. The attempt's score is {{score}}.",
   marksSavedWaiting: "Saved. The score counts once every written answer has points.",
   marksFailed: "The points weren't saved. Try again.",
+  typedScoreKept:
+    "You typed {{score}} in the gradebook. Marking and new attempts don't change it; change it there.",
+  removedQuestion: "A question since removed from the quiz.",
   blank_one: "You left {{count}} question blank. It will count as wrong.",
   blank_other: "You left {{count}} questions blank. They will count as wrong.",
   sendFailed: "Your answers weren't handed in. Check your connection and try again.",

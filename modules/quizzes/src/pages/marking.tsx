@@ -10,7 +10,8 @@ import { useMarkQuiz, useQuiz, useQuizAttempts } from "../hooks.ts";
 
 /**
  * Essay answers in the grading view (issue 199): the teacher gives each one points, and the
- * attempt's score counts once every essay has them. `onScore` gets the best attempt's new score.
+ * attempt's score counts once every essay has them. `onScore` gets the best attempt's new score,
+ * unless the teacher typed their own score in the gradebook, which marking leaves alone (issue 307).
  */
 export function QuizMarking({
   assignmentId,
@@ -25,19 +26,28 @@ export function QuizMarking({
   const quiz = useQuiz(assignmentId);
   const taken = useQuizAttempts(assignmentId, studentId);
   if (quiz.isError || taken.isError) return <ErrorText>{t("quizzes.loadFailed")}</ErrorText>;
-  // shortcut: marks against the quiz's current questions; an edit after the attempt can shift
-  // them, and the server then refuses the marks. Send the attempt's own questions if that bites.
-  const essays = (quiz.data?.questions ?? []).flatMap((q, i) =>
-    q.kind === "essay" ? [{ q, i }] : [],
-  );
+  const questions = quiz.data?.questions ?? [];
   const attempts = taken.data?.attempts ?? [];
-  if (essays.length === 0 || attempts.length === 0) return null;
+  const typed = taken.data?.typedScore ?? null;
+  // Each attempt's essays by question ID, so an edit to the quiz since can't shift them.
+  const essaysOf = (a: QuizAttempt) =>
+    a.questionIds.flatMap((questionId, i) =>
+      a.answers[i]?.kind === "essay"
+        ? [{ questionId, i, q: questions.find((q) => q.id === questionId) }]
+        : [],
+    );
+  if (attempts.every((a) => essaysOf(a).length === 0)) return null;
   const best = (n: number, score: number | null) =>
     Math.max(...attempts.map((a, k) => (k === n ? score : a.score) ?? 0));
 
   return (
     <section className="flex flex-col gap-3" aria-label={t("quizzes.markEssays")}>
       <h4 className="font-medium">{t("quizzes.markEssays")}</h4>
+      {typed !== null && (
+        <p className="text-sm text-muted-foreground">
+          {t("quizzes.typedScoreKept", { score: typed })}
+        </p>
+      )}
       {attempts.map((a, n) => (
         <AttemptEssays
           key={a.submittedAt}
@@ -46,8 +56,8 @@ export function QuizMarking({
           attempt={a}
           n={n}
           numbered={attempts.length > 1}
-          essays={essays}
-          onMarked={(score) => score !== null && onScore(best(n, score))}
+          essays={essaysOf(a)}
+          onMarked={(score) => score !== null && typed === null && onScore(best(n, score))}
         />
       ))}
     </section>
@@ -68,7 +78,8 @@ function AttemptEssays({
   attempt: QuizAttempt;
   n: number;
   numbered: boolean;
-  essays: { q: QuizQuestion; i: number }[];
+  /** `q` is the question as the quiz has it now; undefined once the teacher deleted it. */
+  essays: { questionId: string; i: number; q: QuizQuestion | undefined }[];
   onMarked: (score: number | null) => void;
 }) {
   const { t } = useTranslation();
@@ -77,10 +88,11 @@ function AttemptEssays({
   const [points, setPoints] = useState(() =>
     essays.map(({ i }) => String(attempt.points?.[i] ?? "")),
   );
-  const parsed = essays.flatMap(({ q, i }, k) => {
+  // The server checks each essay's own points; a deleted question has no maximum to show here.
+  const parsed = essays.flatMap(({ questionId, q }, k) => {
     const value = Number(points[k]);
-    return points[k]?.trim() !== "" && value >= 0 && value <= q.points
-      ? [{ question: i, points: value }]
+    return points[k]?.trim() !== "" && value >= 0 && value <= (q?.points ?? Infinity)
+      ? [{ questionId, points: value }]
       : [];
   });
 
@@ -97,17 +109,18 @@ function AttemptEssays({
     e.preventDefault();
     save();
   };
+  if (essays.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border p-3 text-sm">
       {numbered && <p className="font-medium">{t("quizzes.attemptN", { n: n + 1 })}</p>}
-      {essays.map(({ q, i }, k) => {
+      {essays.map(({ questionId, i, q }, k) => {
         const answer = attempt.answers[i];
         const text = answer?.kind === "essay" ? answer.text.trim() : "";
         return (
-          <div key={i} className="flex flex-col gap-2">
+          <div key={questionId} className="flex flex-col gap-2">
             <p className="text-muted-foreground" dir="auto">
-              {q.prompt}
+              {q?.prompt ?? t("quizzes.removedQuestion")}
             </p>
             <p className="whitespace-pre-wrap" dir="auto">
               {text || t("quizzes.noAnswer")}
@@ -120,7 +133,7 @@ function AttemptEssays({
                   type="number"
                   inputMode="decimal"
                   min={0}
-                  max={q.points}
+                  max={q?.points}
                   step="any"
                   className="w-24 tabular-nums"
                   value={points[k] ?? ""}
@@ -129,9 +142,11 @@ function AttemptEssays({
                     setPoints((ps) => ps.map((p, j) => (j === k ? e.target.value : p)))
                   }
                 />
-                <span className="text-muted-foreground">
-                  {t("work.outOf", { points: q.points })}
-                </span>
+                {q && (
+                  <span className="text-muted-foreground">
+                    {t("work.outOf", { points: q.points })}
+                  </span>
+                )}
               </div>
             </Field>
           </div>

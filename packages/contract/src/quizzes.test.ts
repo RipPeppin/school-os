@@ -13,11 +13,24 @@ import {
 } from "./quizzes.ts";
 
 const questions: QuizQuestion[] = [
-  { kind: "choice", prompt: "2 + 2?", points: 1, options: ["3", "4"], correct: [1] },
-  { kind: "choice", prompt: "Primes?", points: 2, options: ["2", "3", "4"], correct: [0, 1] },
-  { kind: "trueFalse", prompt: "A square is a rectangle.", points: 1, correct: true },
-  { kind: "short", prompt: "Capital of Egypt?", points: 1, accepted: ["Cairo", "القاهرة"] },
-  { kind: "number", prompt: "Half of 7.5?", points: 1, answer: 3.75, tolerance: 0.01 },
+  { kind: "choice", id: "q1", prompt: "2 + 2?", points: 1, options: ["3", "4"], correct: [1] },
+  {
+    kind: "choice",
+    id: "q2",
+    prompt: "Primes?",
+    points: 2,
+    options: ["2", "3", "4"],
+    correct: [0, 1],
+  },
+  { kind: "trueFalse", id: "q3", prompt: "A square is a rectangle.", points: 1, correct: true },
+  {
+    kind: "short",
+    id: "q4",
+    prompt: "Capital of Egypt?",
+    points: 1,
+    accepted: ["Cairo", "القاهرة"],
+  },
+  { kind: "number", id: "q5", prompt: "Half of 7.5?", points: 1, answer: 3.75, tolerance: 0.01 },
 ];
 
 describe("markQuiz", () => {
@@ -50,8 +63,22 @@ describe("markQuiz", () => {
     expect(shown[1]).toMatchObject({ kind: "choice", multiple: true });
   });
 
+  it("refuses two questions with one ID (issue 307)", () => {
+    const twice = [questions[0], questions[0]];
+    expect(QuizDraft.safeParse({ assignmentId: "a", questions: twice, attempts: 1 }).success).toBe(
+      false,
+    );
+  });
+
   it("refuses a right answer that isn't one of the options", () => {
-    const bad = { kind: "choice", prompt: "?", points: 1, options: ["a", "b"], correct: [2] };
+    const bad = {
+      kind: "choice",
+      id: "q6",
+      prompt: "?",
+      points: 1,
+      options: ["a", "b"],
+      correct: [2],
+    };
     expect(QuizDraft.safeParse({ assignmentId: "a", questions: [bad], attempts: 1 }).success).toBe(
       false,
     );
@@ -113,6 +140,7 @@ describe("matching, fill in the blank and essay", () => {
   const more: QuizQuestion[] = [
     {
       kind: "matching",
+      id: "q12",
       prompt: "Match the capitals.",
       points: 2,
       pairs: [
@@ -121,8 +149,14 @@ describe("matching, fill in the blank and essay", () => {
         { left: "Oman", right: "Muscat" },
       ],
     },
-    { kind: "blank", prompt: "___ plus ___ is four.", points: 1, blanks: [["two", "2"], ["2"]] },
-    { kind: "essay", prompt: "Why?", points: 3 },
+    {
+      kind: "blank",
+      id: "q7",
+      prompt: "___ plus ___ is four.",
+      points: 1,
+      blanks: [["two", "2"], ["2"]],
+    },
+    { kind: "essay", id: "q8", prompt: "Why?", points: 3 },
   ];
   const first = () => 0;
 
@@ -137,7 +171,7 @@ describe("matching, fill in the blank and essay", () => {
       right: [true, true, null],
       points: [2, 1, null],
     });
-    expect(markQuiz(more, answers, new Map([[2, 1.5]]))).toMatchObject({ score: 4.5 });
+    expect(markQuiz(more, answers, new Map([["q8", 1.5]]))).toMatchObject({ score: 4.5 });
   });
 
   it("needs every pair and every blank", () => {
@@ -169,7 +203,13 @@ describe("matching, fill in the blank and essay", () => {
   });
 
   it("needs as many answer lists as blanks in the prompt", () => {
-    const bad = { kind: "blank", prompt: "One ___ only.", points: 1, blanks: [["a"], ["b"]] };
+    const bad = {
+      kind: "blank",
+      id: "q9",
+      prompt: "One ___ only.",
+      points: 1,
+      blanks: [["a"], ["b"]],
+    };
     expect(QuizDraft.safeParse({ assignmentId: "a", questions: [bad], attempts: 1 }).success).toBe(
       false,
     );
@@ -179,12 +219,13 @@ describe("matching, fill in the blank and essay", () => {
 describe("quizStats", () => {
   const more: QuizQuestion[] = [
     ...questions,
-    { kind: "blank", prompt: "___ + ___ = 4", points: 1, blanks: [["2"], ["2"]] },
-    { kind: "essay", prompt: "Why?", points: 5 },
+    { kind: "blank", id: "q10", prompt: "___ + ___ = 4", points: 1, blanks: [["2"], ["2"]] },
+    { kind: "essay", id: "q11", prompt: "Why?", points: 5 },
   ];
-  const take = (answers: Parameters<typeof markQuiz>[1], essay?: number) => ({
+  const take = (answers: Parameters<typeof markQuiz>[1], essay?: number, taken = more) => ({
+    questionIds: taken.map((q) => q.id),
     answers,
-    ...markQuiz(more, answers, essay === undefined ? new Map() : new Map([[6, essay]])),
+    ...markQuiz(taken, answers, essay === undefined ? new Map() : new Map([["q11", essay]])),
   });
 
   it("counts right answers and the wrong answer given most, per kind", () => {
@@ -214,19 +255,48 @@ describe("quizStats", () => {
     expect(stats).toEqual({
       students: 2,
       questions: [
-        { kind: "auto", right: 1, wrong: { answer: "3", count: 1 } },
-        { kind: "auto", right: 0, wrong: { answer: "4", count: 2 } },
-        { kind: "auto", right: 1, wrong: null },
-        { kind: "auto", right: 0, wrong: { answer: "giza", count: 2 } },
-        { kind: "auto", right: 0, wrong: { answer: "4", count: 1 } },
-        { kind: "auto", right: 1, wrong: { answer: "1 / 3", count: 1 } },
+        { kind: "auto", answered: 2, right: 1, wrong: { answer: "3", count: 1 } },
+        { kind: "auto", answered: 2, right: 0, wrong: { answer: "4", count: 2 } },
+        { kind: "auto", answered: 2, right: 1, wrong: null },
+        { kind: "auto", answered: 2, right: 0, wrong: { answer: "giza", count: 2 } },
+        { kind: "auto", answered: 2, right: 0, wrong: { answer: "4", count: 1 } },
+        { kind: "auto", answered: 2, right: 1, wrong: { answer: "1 / 3", count: 1 } },
         { kind: "essay", marked: 1, unmarked: 1 },
       ],
     });
   });
 
+  it("matches questions by ID after a reorder, a delete, an addition and a change of kind (issue 307)", () => {
+    const [two, primes, square] = questions;
+    const attempt = take(
+      [
+        { kind: "choice", picked: [1] },
+        { kind: "choice", picked: [2] },
+        { kind: "trueFalse", value: true },
+      ],
+      undefined,
+      [two!, primes!, square!],
+    );
+    // Now: primes first, 2 + 2 deleted, the true/false retyped as short, one new question.
+    const now: QuizQuestion[] = [
+      primes!,
+      { kind: "short", id: "q3", prompt: "Name a rectangle.", points: 1, accepted: ["square"] },
+      { kind: "trueFalse", id: "new", prompt: "New?", points: 1, correct: true },
+    ];
+    expect(quizStats(now, [attempt]).questions).toEqual([
+      { kind: "auto", answered: 1, right: 0, wrong: { answer: "4", count: 1 } },
+      { kind: "auto", answered: 0, right: 0, wrong: null },
+      { kind: "auto", answered: 0, right: 0, wrong: null },
+    ]);
+  });
+
   it("is empty before anyone hands in", () => {
-    expect(quizStats(more, []).questions[0]).toEqual({ kind: "auto", right: 0, wrong: null });
+    expect(quizStats(more, []).questions[0]).toEqual({
+      kind: "auto",
+      answered: 0,
+      right: 0,
+      wrong: null,
+    });
   });
 });
 
