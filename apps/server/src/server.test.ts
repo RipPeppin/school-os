@@ -1219,4 +1219,251 @@ describePostgres("server on PostgreSQL", () => {
       await teacher.units.delete({ id: unit.id });
     });
   });
+
+  describe("quizzes (issue 302)", () => {
+    const outcome = (p: Promise<unknown>) =>
+      p.catch((e: unknown) => (e instanceof ORPCError ? e.code : String(e)));
+    const layla = DEMO.studentHigh; // In Geometry; DEMO.parent's child.
+    const course = async (name: string) =>
+      (await server(DEMO.principal).core.sections({})).find((s) => s.courseName === name)!;
+    /** The clock `minutes` after the fake school's now. */
+    const at = (minutes: number) => new Date(Date.parse(FAKE_SCHOOL_NOW) + minutes * 60_000);
+
+    it("reads quizzes as the fake school does, and never shows families the answers", async () => {
+      const geometry = await course("Geometry");
+      const assignmentId = `${geometry.id}-quiz-1`;
+      const viewers = [
+        DEMO.teacher,
+        DEMO.principal,
+        DEMO.office,
+        DEMO.parent,
+        DEMO.billing,
+        layla,
+        geometry.studentIds.find((id) => id !== layla)!,
+        (await course("Algebra I")).studentIds[0]!,
+      ];
+      for (const who of viewers) {
+        const [got, want] = [server(who), fake(who)];
+        const same = async (call: (c: ApiClient) => Promise<unknown>) =>
+          expect([who, await outcome(call(got))]).toEqual([who, await outcome(call(want))]);
+        await same((c) => c.quizzes.get({ assignmentId }));
+        await same((c) => c.quizzes.take({ assignmentId }));
+        await same((c) => c.quizzes.take({ assignmentId, studentId: layla }));
+        await same((c) => c.quizzes.stats({ assignmentId }));
+      }
+      for (const who of [layla, DEMO.parent]) {
+        const seen = JSON.stringify(
+          await server(who).quizzes.take({ assignmentId, studentId: layla }),
+        );
+        expect(seen).not.toContain("prompt");
+        expect(seen).not.toContain("hypotenuse");
+      }
+      // Other work isn't a quiz.
+      const [homework] = (await server(DEMO.teacher).gradebook.section({ sectionId: geometry.id }))
+        .lineItems;
+      expect(await outcome(server(DEMO.teacher).quizzes.get({ assignmentId: homework!.id }))).toBe(
+        "NOT_FOUND",
+      );
+    });
+
+    it("starts one attempt at a time and keeps it, with codes, limits, accommodations, the log and marks", async () => {
+      const { setNow } = await import("./clock.ts");
+      const [geometry, algebra] = [await course("Geometry"), await course("Algebra I")];
+      const other = geometry.studentIds.find((id) => id !== layla)!;
+      const teacher = server(DEMO.teacher);
+      const { categories } = await teacher.gradebook.section({ sectionId: geometry.id });
+      const work = await teacher.assignments.save({
+        sectionId: geometry.id,
+        categoryId: categories[0]!.id,
+        title: "Angles check",
+        kind: "quiz",
+        description: "",
+        dueAt: "2030-01-01T23:59:00",
+        pointsPossible: 1,
+        submission: "quiz",
+        attachments: [],
+      });
+      const assignmentId = work.lineItem.id;
+      await teacher.assignments.setPosted({ assignmentId, posted: true });
+      const draft = {
+        assignmentId,
+        questions: [
+          {
+            kind: "trueFalse" as const,
+            id: "tf",
+            prompt: "A right angle is 90.",
+            points: 2,
+            correct: true,
+          },
+          { kind: "essay" as const, id: "why", prompt: "Why?", points: 3 },
+        ],
+        attempts: 1,
+        timeLimit: 10,
+        accessCode: "Tri",
+        accommodations: [
+          { studentId: layla, extraMinutes: 5, extraAttempts: 1, dueAt: null },
+          // A due date already past, so the other student's hand-in is late.
+          { studentId: other, extraMinutes: 0, extraAttempts: 0, dueAt: "2026-12-01T23:59" },
+        ],
+      };
+      const stranger = algebra.studentIds.find((id) => !geometry.studentIds.includes(id))!;
+      const outsider = { studentId: stranger, extraMinutes: 1, extraAttempts: 0, dueAt: null };
+      expect(await outcome(teacher.quizzes.save({ ...draft, accommodations: [outsider] }))).toBe(
+        "BAD_REQUEST",
+      );
+      for (const who of [DEMO.office, layla, DEMO.parent])
+        expect([who, await outcome(server(who).quizzes.save(draft))]).toEqual([who, "FORBIDDEN"]);
+      await teacher.quizzes.save(draft);
+      expect(
+        (await teacher.assignments.get({ assignmentId })).assignment.lineItem.pointsPossible,
+      ).toBe(5);
+
+      const student = server(layla);
+      // Only Layla's own accommodations reach her.
+      const before = await student.quizzes.take({ assignmentId });
+      expect([before.attemptsAllowed, before.timeLimit, before.needsCode]).toEqual([2, 15, true]);
+      expect(JSON.stringify(before)).not.toContain(other);
+      expect(await outcome(student.quizzes.start({ assignmentId }))).toBe("BAD_REQUEST");
+      expect(await outcome(student.quizzes.start({ assignmentId, accessCode: "nope" }))).toBe(
+        "BAD_REQUEST",
+      );
+      expect(await outcome(student.quizzes.submit({ assignmentId, answers: [] }))).toBe(
+        "BAD_REQUEST",
+      );
+      const answers = [
+        { kind: "trueFalse" as const, value: true },
+        { kind: "essay" as const, text: "Because." },
+      ];
+      try {
+        // Two starts at once make one attempt, which lives in the database.
+        const [a, b] = await Promise.all([
+          student.quizzes.start({ assignmentId, accessCode: " tri " }),
+          student.quizzes.start({ assignmentId, accessCode: "TRI" }),
+        ]);
+        expect(b).toEqual(a);
+        expect(a.secondsLeft).toBe(15 * 60);
+        expect(JSON.stringify(a)).not.toContain("correct");
+        const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+        const rows = await schoolDb(seedUrl)
+          .select()
+          .from(t.quizAttempt)
+          .where(eq(t.quizAttempt.lineItemId, assignmentId));
+        expect(rows).toHaveLength(1);
+        expect((await student.quizzes.take({ assignmentId })).open).toEqual(a);
+        expect(
+          (await server(DEMO.parent).quizzes.take({ assignmentId, studentId: layla })).open,
+        ).toBeNull();
+
+        // The leave-tab log: an entry sent again counts once; only Layla's open attempt takes it.
+        const left = { id: "e1", kind: "leftTab" as const, at: "2026-12-09T15:01:00Z" };
+        await student.quizzes.log({ assignmentId, events: [left] });
+        await student.quizzes.log({ assignmentId, events: [left, { ...left, id: "e2" }] });
+        expect(await outcome(server(other).quizzes.log({ assignmentId, events: [left] }))).toBe(
+          "BAD_REQUEST",
+        );
+        expect(await outcome(teacher.quizzes.log({ assignmentId, events: [left] }))).toBe(
+          "FORBIDDEN",
+        );
+
+        expect(
+          await outcome(student.quizzes.submit({ assignmentId, answers: answers.slice(0, 1) })),
+        ).toBe("BAD_REQUEST");
+        // Inside 10 minutes and Layla's 5 extra.
+        setNow(at(14));
+        const first = await student.quizzes.submit({ assignmentId, answers, log: [left] });
+        expect([first.late, first.score, first.points, first.log]).toEqual([
+          false,
+          null,
+          [2, null],
+          null,
+        ]);
+        expect(
+          (await teacher.assignments.get({ assignmentId, studentId: layla })).result?.status,
+        ).toBe("submitted");
+        // A handed-in attempt takes no more entries.
+        expect(
+          await outcome(student.quizzes.log({ assignmentId, events: [{ ...left, id: "e3" }] })),
+        ).toBe("BAD_REQUEST");
+
+        // Her extra attempt runs out of time: it shows none left, and is kept and marked late.
+        setNow(at(20));
+        await student.quizzes.start({ assignmentId, accessCode: "tri" });
+        setNow(at(36));
+        expect((await student.quizzes.take({ assignmentId })).open?.secondsLeft).toBe(0);
+        const wrong = [{ kind: "trueFalse" as const, value: false }, answers[1]!];
+        const second = await student.quizzes.submit({ assignmentId, answers: wrong });
+        expect([second.late, second.points]).toEqual([true, [0, null]]);
+        expect(await outcome(student.quizzes.start({ assignmentId, accessCode: "tri" }))).toBe(
+          "BAD_REQUEST",
+        );
+        const seen = await teacher.quizzes.take({ assignmentId, studentId: layla });
+        expect(seen.attempts.map((x) => [x.late, x.log?.length])).toEqual([
+          [false, 2],
+          [true, 0],
+        ]);
+        expect(seen.attempts[0]!.questionIds).toEqual(["tf", "why"]);
+      } finally {
+        setNow(FAKE_SCHOOL_NOW);
+      }
+
+      // Essays are marked by question ID, up to their points; the best attempt is the score.
+      const mark = (attempt: number, points: { questionId: string; points: number }[]) =>
+        teacher.quizzes.mark({ assignmentId, studentId: layla, attempt, points });
+      expect(await outcome(mark(0, [{ questionId: "tf", points: 1 }]))).toBe("BAD_REQUEST");
+      expect(await outcome(mark(0, [{ questionId: "why", points: 4 }]))).toBe("BAD_REQUEST");
+      expect(await outcome(mark(5, [{ questionId: "why", points: 1 }]))).toBe("NOT_FOUND");
+      expect(
+        await outcome(
+          server(DEMO.office).quizzes.mark({
+            assignmentId,
+            studentId: layla,
+            attempt: 0,
+            points: [{ questionId: "why", points: 1 }],
+          }),
+        ),
+      ).toBe("FORBIDDEN");
+      expect((await mark(0, [{ questionId: "why", points: 3 }])).score).toBe(5);
+      const result = async () =>
+        (await teacher.assignments.get({ assignmentId, studentId: layla })).result;
+      // Her last attempt was over time, so the score counts late.
+      expect([(await result())?.score, (await result())?.status]).toEqual([5, "late"]);
+
+      // A score the teacher typed stays through later marks, and only staff are told.
+      await teacher.assignments.grade({ assignmentId, studentId: layla, score: 4 });
+      await mark(1, [{ questionId: "why", points: 3 }]);
+      expect((await result())?.score).toBe(4);
+      expect((await teacher.quizzes.take({ assignmentId, studentId: layla })).typedScore).toBe(4);
+      expect((await student.quizzes.take({ assignmentId })).typedScore).toBeNull();
+
+      // The other student's own due date has passed: on time for the clock, late for the date.
+      const theirs = server(other);
+      expect((await theirs.quizzes.take({ assignmentId })).dueAt).toBe("2026-12-01T23:59");
+      await theirs.quizzes.start({ assignmentId, accessCode: "tri" });
+      const handedIn = await theirs.quizzes.submit({ assignmentId, answers });
+      expect(handedIn.late).toBe(false);
+      await teacher.quizzes.mark({
+        assignmentId,
+        studentId: other,
+        attempt: 0,
+        points: [{ questionId: "why", points: 1 }],
+      });
+      expect(
+        (await teacher.assignments.get({ assignmentId, studentId: other })).result?.status,
+      ).toBe("late");
+
+      // Statistics from each student's latest attempt, for the class's staff only.
+      expect(await teacher.quizzes.stats({ assignmentId })).toEqual({
+        students: 2,
+        questions: [
+          { kind: "auto", answered: 2, right: 1, wrong: null },
+          { kind: "essay", marked: 2, unmarked: 0 },
+        ],
+      });
+      for (const who of [layla, DEMO.parent])
+        expect([who, await outcome(server(who).quizzes.stats({ assignmentId }))]).toEqual([
+          who,
+          "FORBIDDEN",
+        ]);
+    });
+  });
 });

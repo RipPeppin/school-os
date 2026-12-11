@@ -10,6 +10,11 @@ import {
   type ImportRef,
   type LineItem,
   type PersonId,
+  type QuizAccommodation,
+  type QuizAnswer,
+  type QuizLayout,
+  type QuizLogEntry,
+  type QuizQuestion,
   type ResultStatus,
   type RichText,
   type RubricCriterion,
@@ -648,6 +653,84 @@ export const rubricPicks = pgTable(
       .references(() => person.id),
     schoolId: schoolId(),
     picks: jsonb().$type<RubricPicks>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
+);
+
+/** A quiz's questions and settings (issue 194); its assignment is a line item handed in as "quiz". */
+export const quiz = pgTable("quiz", {
+  lineItemId: text("line_item_id")
+    .primaryKey()
+    .references(() => lineItem.id),
+  schoolId: schoolId(),
+  questions: jsonb().$type<QuizQuestion[]>().notNull(),
+  attempts: integer().notNull(),
+  timeLimit: integer("time_limit"),
+  shuffle: boolean().notNull(),
+  oneAtATime: boolean("one_at_a_time").notNull(),
+  accessCode: text("access_code"),
+  accommodations: jsonb().$type<QuizAccommodation[]>().notNull(),
+});
+
+/**
+ * One student's attempt at a quiz: started (open) until `submittedAt` is set. It keeps the questions
+ * and order it started with, so a teacher's edit mid-attempt can't shift its answers or marks.
+ */
+export const quizAttempt = pgTable(
+  "quiz_attempt",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    lineItemId: text("line_item_id")
+      .notNull()
+      .references(() => quiz.lineItemId),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    /** Its place in the student's list, from 0. Unique, so two starts at once make one attempt. */
+    place: integer().notNull(),
+    questions: jsonb().$type<QuizQuestion[]>().notNull(),
+    layout: jsonb().$type<QuizLayout>().notNull(),
+    /** Minutes, with this student's extra time; null for no limit. */
+    timeLimit: integer("time_limit"),
+    /** School-local wall time, as the contract has it. */
+    startedAt: text("started_at").notNull(),
+    /** The instant it started, which the time limit counts from. */
+    started: timestamp({ withTimezone: true, mode: "date" }).notNull(),
+    /** Null while open. */
+    submittedAt: text("submitted_at"),
+    /** In the teacher's question order; empty while open. */
+    answers: jsonb().$type<QuizAnswer[]>().notNull(),
+    score: doublePrecision(),
+    right: jsonb().$type<(boolean | null)[]>().notNull(),
+    points: jsonb().$type<(number | null)[]>().notNull(),
+    /** Handed in after the time limit (issue 282). */
+    late: boolean().notNull(),
+    /** When the student left the tab (issue 308), and every entry ID seen, so a resent one counts once. */
+    log: jsonb().$type<QuizLogEntry[]>().notNull(),
+    logDropped: integer("log_dropped").notNull(),
+    logIds: jsonb("log_ids").$type<string[]>().notNull(),
+  },
+  (t) => [unique().on(t.lineItemId, t.studentId, t.place)],
+);
+
+/**
+ * The score a quiz last put on a student's result (issue 307). A different score there was typed in
+ * the gradebook, and the quiz leaves it alone.
+ */
+export const quizScore = pgTable(
+  "quiz_score",
+  {
+    lineItemId: text("line_item_id")
+      .notNull()
+      .references(() => quiz.lineItemId),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    schoolId: schoolId(),
+    score: doublePrecision().notNull(),
   },
   (t) => [primaryKey({ columns: [t.lineItemId, t.studentId] })],
 );

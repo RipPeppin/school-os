@@ -205,6 +205,65 @@ export async function recordHandIn(
   return toResult(r);
 }
 
+/**
+ * A quiz's best marked attempt on one result (issues 194, 307), in the caller's transaction. Excused
+ * stays excused. A score other than `placed` (the one the quiz put there last) was typed in the
+ * gradebook, and stays, as a closed period's does: only the hand-in time moves. Without a score yet
+ * the result is handed in. Null when excused; `placed` is the quiz's score on the result after.
+ */
+export async function recordQuizScore(
+  tx: SchoolDb,
+  input: {
+    schoolId: string;
+    lineItemId: string;
+    studentId: PersonId;
+    submittedAt: string;
+    score: number | null;
+    late: boolean;
+    placed: number | null;
+  },
+) {
+  await lockCell(tx, input.lineItemId, input.studentId);
+  const [prev] = await tx
+    .select()
+    .from(t.result)
+    .where(and(eq(t.result.lineItemId, input.lineItemId), eq(t.result.studentId, input.studentId)))
+    .for("update");
+  if (prev?.status === "excused") return null;
+  const kept =
+    prev !== undefined && (prev.readOnly || (prev.score !== null && prev.score !== input.placed));
+  const { submittedAt } = input;
+  const set = kept
+    ? { submittedAt }
+    : input.score === null
+      ? { submittedAt, status: "submitted" as const }
+      : {
+          submittedAt,
+          score: input.score,
+          status: input.late ? ("late" as const) : ("graded" as const),
+          gradedAt: await schoolNow(tx),
+        };
+  const [r] = await tx
+    .insert(t.result)
+    .values({
+      id: `${input.lineItemId}-${input.studentId}`,
+      schoolId: input.schoolId,
+      lineItemId: input.lineItemId,
+      studentId: input.studentId,
+      status: "submitted",
+      score: null,
+      gradedAt: null,
+      ...set,
+    })
+    .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set })
+    .returning();
+  return {
+    before: prev ? toResult(prev) : null,
+    after: toResult(mustExist(r)),
+    placed: kept || input.score === null ? input.placed : input.score,
+  };
+}
+
 type NewLineItem = typeof t.lineItem.$inferInsert;
 type Created = "assignedAt" | "source" | "posted";
 
@@ -343,7 +402,8 @@ async function bookOf(
             ),
           ),
         // Students' own due dates (issue 197), which the late penalty counts from (issue 265).
-        // shortcut: the server doesn't serve quizzes yet, so there are no accommodation dates to add.
+        // shortcut: a quiz accommodation's due date (ownDueDates) isn't added here, nor in assignments'
+        // to-do or the calendar; read it through quizzes.ts once those reads leave this module.
         db
           .select({
             lineItemId: t.dueDate.lineItemId,

@@ -70,7 +70,7 @@ const dueDatesWhere = (db: SchoolDb, where: SQL | undefined) =>
     })
     .from(t.dueDate)
     .where(where);
-const dueDatesOf = (db: SchoolDb, lineItemId: string, studentId?: PersonId) =>
+export const dueDatesOf = (db: SchoolDb, lineItemId: string, studentId?: PersonId) =>
   dueDatesWhere(
     db,
     and(
