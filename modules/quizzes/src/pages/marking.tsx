@@ -57,7 +57,13 @@ export function QuizMarking({
           n={n}
           numbered={attempts.length > 1}
           essays={essaysOf(a)}
-          onMarked={(score) => score !== null && typed === null && onScore(best(n, score))}
+          // Asks again first: the teacher may have typed a score since this page loaded.
+          onMarked={(score) => {
+            if (score === null) return;
+            void taken.refetch().then((fresh) => {
+              if (fresh.data?.typedScore === null) onScore(best(n, score));
+            });
+          }}
         />
       ))}
     </section>

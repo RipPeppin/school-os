@@ -69,7 +69,10 @@ export function useGradingQueue(assignmentId: string) {
   });
 }
 
-/** Saving or grading work changes the class's lists, the gradebook and what students see. */
+/**
+ * Saving or grading work changes the class's lists, the gradebook and what students see, and a
+ * typed score changes what the quiz's marking shows (issue 307).
+ */
 function useRefreshWork() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -77,6 +80,7 @@ function useRefreshWork() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: api.assignments.key() }),
       queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+      queryClient.invalidateQueries({ queryKey: api.quizzes.key() }),
     ]);
 }
 
