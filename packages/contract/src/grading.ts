@@ -106,3 +106,117 @@ export function letterFor(percent: number | null, scale: School["scoreScale"]) {
   if (percent === null) return null;
   return scale.find((step) => percent >= step.min)?.label ?? scale.at(-1)?.label ?? null;
 }
+
+/** One class's grading inputs: what weightedPercent needs besides a student's results. */
+interface SectionBook {
+  categories: Category[];
+  lineItems: LineItem[];
+  rules: GradingRules;
+  dueDates: readonly DueDate[];
+}
+
+/** A student's three most recently graded results with their line items, newest first. */
+export function recentGrades(results: Result[], lineItems: LineItem[]) {
+  return results
+    .filter((r) => r.gradedAt)
+    .sort(
+      (a, b) =>
+        (b.gradedAt ?? "").localeCompare(a.gradedAt ?? "") ||
+        a.lineItemId.localeCompare(b.lineItemId),
+    )
+    .slice(0, 3)
+    .flatMap((result) => {
+      const lineItem = lineItems.find((li) => li.id === result.lineItemId);
+      return lineItem ? [{ result, lineItem }] : [];
+    });
+}
+
+/**
+ * A student's average in one class on each day it changed, from the results they may see. A teacher's
+ * final grade is the whole line instead, ending `today`, so the line never jumps to it (issue 203).
+ */
+export function gradeTrend(
+  book: SectionBook,
+  own: Result[],
+  final: number | undefined,
+  today: string,
+): { date: string; percent: number }[] {
+  const { categories, lineItems, rules, dueDates } = book;
+  // Missing work counts from its due date; graded work from when it was graded.
+  const dateOf = (r: Result) => {
+    const li = lineItems.find((x) => x.id === r.lineItemId);
+    return r.status === "missing"
+      ? li && dueAtFor(li, r.studentId, dueDates).slice(0, 10)
+      : r.gradedAt?.slice(0, 10);
+  };
+  const dates = [...new Set(own.map(dateOf).filter((d): d is string => Boolean(d)))].sort();
+  const points = dates.flatMap((date) => {
+    const p = weightedPercent(
+      categories,
+      lineItems,
+      own.filter((r) => (dateOf(r) ?? "9999") <= date),
+      rules,
+      dueDates,
+    );
+    return p === null ? [] : [{ date, percent: p }];
+  });
+  if (final === undefined) return points;
+  const days = [...new Set([...points.map((p) => p.date), today])].sort();
+  return days.map((date) => ({ date, percent: final }));
+}
+
+/** The class glance flags a student below this average, or with this much missing work. */
+const STRUGGLING = { belowPercent: 75, missingAtLeast: 2 };
+
+/**
+ * A class at a glance: the grade spread, who is falling behind, the three hardest pieces of work and
+ * the work most often missing. `finalOf` gives a teacher's final grade, which replaces the calculated
+ * one (issue 309).
+ */
+export function classGlance<S extends { id: string }>(
+  book: SectionBook & { results: Result[] },
+  students: S[],
+  scale: School["scoreScale"],
+  finalOf: (studentId: string) => number | undefined,
+) {
+  const { categories, lineItems, results, rules, dueDates } = book;
+  const perStudent = students.map((student) => {
+    const own = results.filter((r) => r.studentId === student.id);
+    return {
+      student,
+      percent: finalOf(student.id) ?? weightedPercent(categories, lineItems, own, rules, dueDates),
+      missing: own.filter((r) => r.status === "missing").length,
+    };
+  });
+  const distribution = scale.map(({ label }) => ({
+    letter: label,
+    count: perStudent.filter((s) => letterFor(s.percent, scale) === label).length,
+  }));
+  const struggling = perStudent
+    .filter(
+      (s) =>
+        (s.percent !== null && s.percent < STRUGGLING.belowPercent) ||
+        s.missing >= STRUGGLING.missingAtLeast,
+    )
+    .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100));
+  const hardest = lineItems
+    .flatMap((lineItem) => {
+      const scored = results.filter((r) => r.lineItemId === lineItem.id && r.score !== null);
+      if (scored.length === 0) return [];
+      const total = scored.reduce((n, r) => n + (r.score ?? 0), 0);
+      return [
+        { lineItem, averagePercent: (total / scored.length / lineItem.pointsPossible) * 100 },
+      ];
+    })
+    .sort((a, b) => a.averagePercent - b.averagePercent)
+    .slice(0, 3)
+    .map((x) => ({ ...x, averagePercent: Math.round(x.averagePercent) }));
+  const missingByItem = lineItems
+    .map((lineItem) => ({
+      lineItem,
+      missing: results.filter((r) => r.lineItemId === lineItem.id && r.status === "missing").length,
+    }))
+    .filter((x) => x.missing > 0)
+    .sort((a, b) => b.missing - a.missing);
+  return { distribution, struggling, hardest, missingByItem };
+}

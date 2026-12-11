@@ -19,13 +19,9 @@ import { exports } from "./exports.ts";
 import { feedback } from "./feedback.ts";
 import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
-import {
-  announcements,
-  calendar,
-  feedForToken,
-  messaging,
-  publicFeedIfOn,
-} from "./communication.ts";
+import { announcements } from "./announcements.ts";
+import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
+import { messaging } from "./messaging.ts";
 import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 

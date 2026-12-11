@@ -67,13 +67,16 @@ export * from "./units.ts";
 export * from "./quizzes.ts";
 export * from "./rubrics.ts";
 export {
+  classGlance,
   countedScore,
   counts,
   daysLate,
+  gradeTrend,
   letterFor,
   lockedByClosedPeriod,
   noRules,
   periodOn,
+  recentGrades,
   weightedPercent,
 } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";
