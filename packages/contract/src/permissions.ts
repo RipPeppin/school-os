@@ -1,4 +1,12 @@
-import { hasRole, isPrincipal, type AdminPermission, type Person } from "./schemas.ts";
+import type { ProcedurePath } from "./index.ts";
+import {
+  hasRole,
+  isOffice,
+  isPrincipal,
+  type AdminPermission,
+  type Person,
+  type Role,
+} from "./schemas.ts";
 
 // The rules for changing someone's admin permissions (#26), shared by the server and the fake server.
 
@@ -33,3 +41,39 @@ export function planPermissionChange(
     return { ok: false, code: "BAD_REQUEST", message: "The school needs at least one principal." };
   return { ok: true, before, after, changed: before.join() !== after.join() };
 }
+
+/** Who the principal can give or take the teacher role from: teachers, and staff an import added with no role yet (issue 284). */
+export const mayHoldTeacherRole = (person: Pick<Person, "roles">) =>
+  person.roles.length === 0 || hasRole(person, "teacher");
+
+export type TeacherRoleChange =
+  | { ok: true; before: Role[]; after: Role[]; changed: boolean }
+  | { ok: false; code: "FORBIDDEN" | "NOT_FOUND" };
+
+/** Gives or takes the teacher role. Principal only; the caller logs the change (issue 284). */
+export function planTeacherRole(
+  actor: Who,
+  person: Who | undefined,
+  teacher: boolean,
+): TeacherRoleChange {
+  if (!isPrincipal(actor)) return { ok: false, code: "FORBIDDEN" };
+  if (!person || !mayHoldTeacherRole(person)) return { ok: false, code: "NOT_FOUND" };
+  const before = [...person.roles];
+  const after = teacher
+    ? [...new Set([...before, "teacher" as const])]
+    : before.filter((r) => r !== "teacher");
+  return { ok: true, before, after, changed: before.length !== after.length };
+}
+
+/** Only the office or a principal adds people to the school, from an import or by hand (issue 284). */
+export const mayCreatePeople = (actor: Who) => isOffice(actor);
+
+/** What a signed-in person with no role may still call: who they are, and their language (issue 284). */
+const OPEN_WITHOUT_ROLE: ReadonlySet<string> = new Set<ProcedurePath>([
+  "core.me",
+  "core.setLanguage",
+]);
+
+/** Refuses a person with no role every procedure but those above, so they see no school data (issue 284). */
+export const refusedWithoutRole = (person: Pick<Person, "roles">, path: readonly string[]) =>
+  person.roles.length === 0 && !OPEN_WITHOUT_ROLE.has(path.join("."));

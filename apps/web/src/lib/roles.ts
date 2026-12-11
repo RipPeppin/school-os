@@ -4,6 +4,7 @@ import i18n from "./i18n.ts";
 
 /** "Parent", "Student · Grade 7", "Math teacher", "Principal", "4th grade teacher · Parent". */
 export function roleLabel(person: Person) {
+  if (!person.roles.length) return i18n.t("roles.none");
   if (hasRole(person, "student"))
     return `${i18n.t("roles.student")} · ${gradeName(person.gradeLevel ?? 0)}`;
   const staff = hasRole(person, "admin")

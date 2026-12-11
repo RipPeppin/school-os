@@ -12,6 +12,7 @@ export const importStrings = {
     check: "Check what will happen",
     decideTitle: "Decide before you import",
     decideHelp: "These students and categories aren't in this class in school-os yet.",
+    decideCategoriesHelp: "These categories aren't in this class in school-os yet.",
     notInSchool: "not in school-os",
     noEmail: "no email",
     /** Two facts side by side, such as a class and its Classroom section. */
@@ -197,6 +198,8 @@ export const importStrings = {
     badDays: "“{{detail}}” isn't a list of days, such as Mon Wed Fri.",
     badTime: "The times “{{detail}}” need to look like 08:00 and 08:50, the end after the start.",
     unknownTeacher: "No teacher in school-os has the email {{detail}}. Import staff first.",
+    noTeacherRole:
+      "{{detail}} isn't a teacher in school-os yet. The principal gives the teacher role on the Staff permissions page.",
     unknownSection: "No class has the ID “{{detail}}”. Import classes first.",
     unknownStudent: "No student has the ID “{{detail}}”. Import students first.",
     noCategory:

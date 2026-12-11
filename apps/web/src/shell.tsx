@@ -21,6 +21,7 @@ import { AccountMenu } from "./components/account-menu.tsx";
 import { FeedbackButton } from "./components/feedback-button.tsx";
 import { HelpButton } from "./components/help-button.tsx";
 import { LanguageSwitch } from "./components/language-switch.tsx";
+import { NoAccess } from "./components/no-access.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
 import { Button } from "@school-os/ui/components/button";
@@ -46,14 +47,12 @@ export function Shell() {
 }
 
 function Frame() {
-  const { t, i18n } = useTranslation();
+  const { i18n } = useTranslation();
   const me = useMe();
   // Before any screen below reads a draft (useDraft reads on its first render).
   setDraftOwner(me.person.id);
   // In an effect: it updates the unsent banner, which can't change while this renders.
   useEffect(() => setQueueOwner(me.person.id), [me.person.id]);
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const unread = useUnreadCount().data?.count ?? 0;
 
   useEffect(() => {
     applyTheme(document.documentElement, { accentHue: me.school.accentHue });
@@ -66,6 +65,14 @@ function Frame() {
     if (language !== i18n.language) void i18n.changeLanguage(language);
   }, [language, i18n]);
 
+  // No role yet (issue 284): one plain page, and no calls the server would refuse.
+  return me.person.roles.length ? <Menu me={me} /> : <NoAccess person={me.person} />;
+}
+
+function Menu({ me }: { me: ReturnType<typeof useMe> }) {
+  const { t, i18n } = useTranslation();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const unread = useUnreadCount().data?.count ?? 0;
   const items = navFor(manifests, me.person).map((item) => {
     const count = item.badge === "unread-messages" ? unread : 0;
     return {

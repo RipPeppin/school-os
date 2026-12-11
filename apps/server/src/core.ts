@@ -6,10 +6,12 @@ import {
   limitsCustody,
   Person,
   planPermissionChange,
+  planTeacherRole,
   type School,
   type Section,
+  PERMISSION_LOG_ACTIONS,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import {
   type Context,
   can,
@@ -218,8 +220,13 @@ export const core = {
       .from(t.person)
       .where(sql`'admin' = any(${t.person.roles})`)
       .orderBy(asc(t.person.familyName));
-    const log = await audit.read(db, actor, ["permissions.changed", "cover.granted"]);
-    return { admins: admins.map(toPerson), log };
+    const staff = await db
+      .select()
+      .from(t.person)
+      .where(or(sql`cardinality(${t.person.roles}) = 0`, sql`'teacher' = any(${t.person.roles})`))
+      .orderBy(asc(t.person.familyName), asc(t.person.givenName));
+    const log = await audit.read(db, actor, PERMISSION_LOG_ACTIONS);
+    return { admins: admins.map(toPerson), staff: staff.map(toPerson), log };
   }),
 
   setPermissions: os.core.setPermissions.handler(async ({ context, input }) => {
@@ -256,6 +263,39 @@ export const core = {
       };
     });
     // shortcut: the person isn't told by email yet (#26); add a notice when notifications cover it.
+    return toPerson(row);
+  }),
+
+  /** Gives or takes the teacher role. Principal only; logged (issue 284). */
+  setTeacher: os.core.setTeacher.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const actor = context.viewer;
+    can.setPermissions(actor);
+    const row = await audit.change(db, async (tx) => {
+      const [person] = await tx
+        .select()
+        .from(t.person)
+        .where(eq(t.person.id, input.personId))
+        .for("update");
+      const plan = planTeacherRole(actor, person, input.teacher);
+      if (!plan.ok || !person) throw new ORPCError(plan.ok ? "NOT_FOUND" : plan.code);
+      if (!plan.changed) return { result: person, audit: null };
+      const [updated] = await tx
+        .update(t.person)
+        .set({ roles: plan.after })
+        .where(eq(t.person.id, person.id))
+        .returning();
+      return {
+        result: mustExist(updated),
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          subjectId: person.id,
+          action: input.teacher ? "role.granted" : "role.removed",
+          role: "teacher",
+        },
+      };
+    });
     return toPerson(row);
   }),
 

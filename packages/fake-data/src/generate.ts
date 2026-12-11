@@ -475,6 +475,17 @@ export function generateDataset(seed = 20261209): Dataset {
     permissions: [],
   };
   people.push(newStudent);
+  // Staff a staff import added last week, with no role until the principal gives one (issue 284).
+  people.push({
+    id: DEMO.newStaff,
+    schoolId: SCHOOL_ID,
+    givenName: "Yusuf",
+    familyName: "Nasser",
+    email: "yusuf.nasser@cedarhill.example",
+    roles: [],
+    permissions: [],
+    title: "Teaching assistant",
+  });
   families.push({
     id: "family-new",
     schoolId: SCHOOL_ID,

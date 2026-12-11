@@ -48,11 +48,13 @@ export type SignedIn = Context & Viewing;
 export const open = implement(contract).$context<Context>();
 
 /** Turns the session's person into `context.viewer` and reads the school's day once (issue 149). */
-export const signedIn = open.middleware(async ({ context, next }) => {
+export const signedIn = open.middleware(async ({ context, next, path }) => {
   const { db, viewerId } = context;
   if (!viewerId) throw new ORPCError("UNAUTHORIZED");
   const [row] = await db.select().from(t.person).where(eq(t.person.id, viewerId));
   if (!row) throw new ORPCError("UNAUTHORIZED");
+  // Staff with no role yet see no school data until the principal gives them one (issue 284).
+  if (policy.refusedWithoutRole(row, path)) throw new ORPCError("FORBIDDEN");
   return next({ context: { viewer: row, today: await schoolToday(db) } });
 });
 
@@ -359,7 +361,7 @@ export const can = {
   /** Adding students and families from a file: Principal and Office (issue 22). */
   importPeople: (actor: PersonRow) => allow(isOffice(actor)),
   /** Whether an import may create people, not just match them: Principal and Office (issue 284). */
-  createPeople: (actor: PersonRow) => isOffice(actor),
+  createPeople: (actor: PersonRow) => policy.mayCreatePeople(actor),
   /**
    * Office imports everything but grades; the principal imports grades; a teacher imports their own
    * Classroom class only into a section they teach (owner, 2026-12-10).

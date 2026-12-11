@@ -35,6 +35,12 @@ export const shell = {
     principal: "المدير",
     office: "المكتب",
     billing: "الحسابات",
+    none: "بلا دور بعد",
+  },
+  noAccess: {
+    title: "لا صلاحية بعد",
+    description:
+      "سجّلت الدخول، لكن ليس لك وصول إلى أي شيء في school-os بعد. اطلب من المدير أن يمنحك الصلاحية.",
   },
   theme: {
     group: "مظهر الألوان",

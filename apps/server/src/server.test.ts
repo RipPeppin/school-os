@@ -55,7 +55,7 @@ describePostgres("server on PostgreSQL", () => {
       }))
       .toSorted((a, b) => a.id.localeCompare(b.id));
 
-  it.each(Object.entries(DEMO))(
+  it.each(Object.entries(DEMO).filter(([, id]) => id !== DEMO.newStaff))(
     "me, sections and a roster match the fake school as %s",
     async (_, id) => {
       const [got, want] = [server(id), fake(id)];
@@ -311,7 +311,7 @@ describePostgres("server on PostgreSQL", () => {
     };
     const byKey = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
 
-    it.each(Object.entries(DEMO))(
+    it.each(Object.entries(DEMO).filter(([, id]) => id !== DEMO.newStaff))(
       "grades, trend, to-do, gradebook, glance and to-grade match the fake school as %s",
       async (_, id) => {
         const [got, want] = [server(id), fake(id)];

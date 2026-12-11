@@ -61,7 +61,7 @@ Also:
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
 
-A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`security.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). The server's audit log records permission changes, cover grants and host access (#123), changed grades (#129) and attendance corrections (#130).
+A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`security.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). A person can also hold no role (#284): staff a staff import adds start with none, see only a "No access yet" page, and the server refuses them every procedure but their own account and language (`security.test.ts`: "staff with no role see who they are and nothing else"). Only the principal gives or takes the teacher role, on the Permissions page, and each change is logged. The server's audit log records permission changes, cover grants and host access (#123), changed grades (#129) and attendance corrections (#130).
 
 Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. Signing out wipes them with every other draft (`apps/web/src/lib/device.ts`).
 

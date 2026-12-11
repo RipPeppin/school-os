@@ -42,6 +42,13 @@ export const contract = {
 
 export type Contract = typeof contract;
 export type ApiClient = ContractRouterClient<Contract>;
+
+/** Every procedure's dotted path, such as "core.roster", so a typo or a rename in a list fails `tsc`. */
+export type ProcedurePath<T = Contract, P extends string = ""> = {
+  [K in keyof T & string]: T[K] extends { "~orpc": unknown }
+    ? `${P}${K}`
+    : ProcedurePath<T[K], `${P}${K}.`>;
+}[keyof T & string];
 export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";

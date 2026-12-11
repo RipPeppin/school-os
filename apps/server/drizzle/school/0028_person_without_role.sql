@@ -1,0 +1,1 @@
+ALTER TABLE "person" DROP CONSTRAINT "person_has_role";

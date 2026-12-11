@@ -62,7 +62,7 @@ describePostgres("communication on PostgreSQL", () => {
     app.fetch(new Request(url.replace(/^https?:\/\/[^/]+/, `http://${HOST}`)));
 
   it("serves the same announcements, calendar and threads as the fake school before any change", async () => {
-    for (const id of Object.values(DEMO)) {
+    for (const id of Object.values(DEMO).filter((p) => p !== DEMO.newStaff)) {
       const [got, want] = [as(id), fake(id)];
       expect([id, await got.announcements.list({})]).toEqual([
         id,

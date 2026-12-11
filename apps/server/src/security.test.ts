@@ -97,6 +97,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.permissions": (c) => c.core.permissions(),
     "core.setPermissions": (c) =>
       c.core.setPermissions({ personId: DEMO.office, permissions: ["office"] }),
+    "core.setTeacher": (c) => c.core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
     "core.teachers": (c) => c.core.teachers(),
     "core.inbox": (c) => c.core.inbox(),
     "core.savePushSubscription": (c) =>
@@ -285,6 +286,36 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     ).toBe("NOT_FOUND");
   });
 
+  it("staff with no role see who they are and nothing else (issue 284)", async () => {
+    const newStaff = as(DEMO.newStaff);
+    expect((await newStaff.core.me()).person.roles).toEqual([]);
+    expect(await newStaff.core.setLanguage({ language: "en" })).toEqual({ ok: true });
+    // Structural: the one sign-in middleware refuses them every other procedure.
+    for (const [path, call] of Object.entries(unauthenticated)) {
+      if (call === "public" || path === "core.me" || path === "core.setLanguage") continue;
+      expect([path, await code(call(newStaff))]).toEqual([path, "FORBIDDEN"]);
+    }
+  });
+
+  it("only a Principal gives or takes the teacher role, and it's logged (issue 284)", async () => {
+    const principal = as(DEMO.principal);
+    const give = (c: ApiClient, teacher: boolean) =>
+      c.core.setTeacher({ personId: DEMO.newStaff, teacher });
+    expect(await code(give(as(DEMO.office), true))).toBe("FORBIDDEN");
+    expect((await principal.core.permissions()).staff.map((p) => p.id)).toContain(DEMO.newStaff);
+    expect((await give(principal, true)).roles).toEqual(["teacher"]);
+    expect(await code(as(DEMO.newStaff).core.sections({}))).toBe("ok");
+    expect((await give(principal, false)).roles).toEqual([]);
+    const { log } = await principal.core.permissions();
+    expect(log.slice(0, 2)).toMatchObject([
+      { action: "role.removed", subjectId: DEMO.newStaff, role: "teacher" },
+      { action: "role.granted", subjectId: DEMO.newStaff, role: "teacher" },
+    ]);
+    expect(await code(principal.core.setTeacher({ personId: DEMO.parent, teacher: true }))).toBe(
+      "NOT_FOUND",
+    );
+  });
+
   it("anyone signed in sends feedback; only a Principal reads it, without the page's query string", async () => {
     const note = `Hard to find the roster ${run}`;
     await as(DEMO.parent).feedback.send({ page: "/messages?search=Haddad", note });
@@ -433,6 +464,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.permissions": () => as(DEMO.teacher).core.permissions(),
     "core.setPermissions": () =>
       as(DEMO.office).core.setPermissions({ personId: DEMO.office, permissions: ["principal"] }),
+    "core.setTeacher": () =>
+      as(DEMO.office).core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
     "core.teachers": () => as(DEMO.teacher).core.teachers(),
     "core.inbox": "self-scoped",
     "core.savePushSubscription": "self-scoped",
@@ -624,6 +657,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.grantCover": "cover.granted",
     "core.permissions": "read",
     "core.setPermissions": "permissions.changed",
+    "core.setTeacher": "role.granted",
     "core.teachers": "read",
     "core.inbox": "read",
     "core.savePushSubscription": "self",
@@ -691,6 +725,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "host.accessed", // The admin command line, with permissions.changed for grant-principal.
       "project.moved", // Projects are still fake data only.
       "project.deleted",
+      "role.removed", // core.setTeacher too, when it takes the role.
     ];
     const declared = new Set([...Object.values(audited), ...elsewhere]);
     const kinds = AuditEntry.options.map((o) => o.shape.action.value);

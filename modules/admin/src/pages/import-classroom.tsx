@@ -279,7 +279,9 @@ function Decisions({
   return (
     <PageSection
       title={t("import.classroom.decideTitle")}
-      description={t("import.classroom.decideHelp")}
+      description={t(
+        students.length ? "import.classroom.decideHelp" : "import.classroom.decideCategoriesHelp",
+      )}
     >
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
         {students.map((s) => {

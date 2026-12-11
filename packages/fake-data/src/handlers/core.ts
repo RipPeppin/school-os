@@ -1,5 +1,13 @@
 import { ORPCError } from "@orpc/server";
-import { hasRole, isOffice, limitsCustody, planPermissionChange } from "@school-os/contract";
+import {
+  hasRole,
+  isOffice,
+  limitsCustody,
+  mayHoldTeacherRole,
+  planPermissionChange,
+  planTeacherRole,
+  PERMISSION_LOG_ACTIONS,
+} from "@school-os/contract";
 import { DEMO } from "../generate.ts";
 import { type Helpers } from "./helpers.ts";
 
@@ -43,8 +51,9 @@ export function coreHandlers(h: Helpers) {
       admin.principalOnly(viewer(context));
       return {
         admins: db.people.filter((p) => hasRole(p, "admin")),
+        staff: db.people.filter(mayHoldTeacherRole),
         log: db.auditLog
-          .filter((e) => e.action === "permissions.changed" || e.action === "cover.granted")
+          .filter((e) => PERMISSION_LOG_ACTIONS.some((a) => a === e.action))
           .reverse(),
       };
     }),
@@ -66,6 +75,24 @@ export function coreHandlers(h: Helpers) {
       });
       // shortcut: nobody is told by email yet, here or on the server (#26).
       person.permissions = plan.after;
+      return person;
+    }),
+    setTeacher: os.core.setTeacher.handler(({ context, input }) => {
+      const actor = viewer(context);
+      const person = db.people.find((p) => p.id === input.personId);
+      const plan = planTeacherRole(actor, person, input.teacher);
+      if (!plan.ok || !person) throw new ORPCError(plan.ok ? "NOT_FOUND" : plan.code);
+      if (!plan.changed) return person;
+      db.auditLog.push({
+        id: `audit-${db.auditLog.length + 1}`,
+        schoolId: db.school.id,
+        at: admin.stamp(),
+        actorId: actor.id,
+        action: input.teacher ? "role.granted" : "role.removed",
+        subjectId: person.id,
+        role: "teacher",
+      });
+      person.roles = plan.after;
       return person;
     }),
     sections: os.core.sections.handler(({ context, input }) => {

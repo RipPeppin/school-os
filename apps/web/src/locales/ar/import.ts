@@ -12,6 +12,7 @@ export const importStrings = {
     check: "تحقّق مما سيحدث",
     decideTitle: "قرّر قبل الاستيراد",
     decideHelp: "هؤلاء الطلاب وهذه الفئات ليست في هذا الفصل في school-os بعد.",
+    decideCategoriesHelp: "هذه الفئات ليست في هذا الفصل في school-os بعد.",
     notInSchool: "ليس في school-os",
     noEmail: "بلا بريد",
     pair: "{{first}} · {{second}}",
@@ -223,6 +224,8 @@ export const importStrings = {
     badDays: "«{{detail}}» ليست قائمة أيام، مثل Mon Wed Fri.",
     badTime: "الأوقات «{{detail}}» يجب أن تكون مثل 08:00 و08:50، والنهاية بعد البداية.",
     unknownTeacher: "لا يوجد معلم في school-os بالبريد {{detail}}. استورد الموظفين أولًا.",
+    noTeacherRole:
+      "{{detail}} ليس معلمًا في school-os بعد. يمنح المدير دور المعلم من صفحة صلاحيات الموظفين.",
     unknownSection: "لا يوجد فصل بالرقم «{{detail}}». استورد الفصول أولًا.",
     unknownStudent: "لا يوجد طالب بالرقم «{{detail}}». استورد الطلاب أولًا.",
     noCategory: "ليس في هذا الفصل فئة «{{detail}}». أضفها في دفتر الدرجات، ثم استورد مرة أخرى.",

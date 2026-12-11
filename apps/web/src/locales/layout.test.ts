@@ -13,6 +13,7 @@ const SHELL = [
   "common",
   "nav",
   "roles",
+  "noAccess",
   "theme",
   "language",
   "help",
