@@ -405,6 +405,42 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     }
   });
 
+  // Every Hono route outside /rpc and /api (issue 318): the request that must answer 401 without a
+  // session, or why the route is public. A route added to app.ts without an entry here fails the test.
+  const routes: Record<string, { request: string } | { public: string }> = {
+    "GET /health": { public: "Docker's health check, before any school is known" },
+    "GET /sign-in-methods": { public: "the sign-in screen asks before anyone signs in" },
+    "GET /calendar/public.ics": { public: "the school's public feed, only while it is on" },
+    "GET /calendar/feed/:file": {
+      public: "calendar apps can't sign in: the link's token is the key",
+    },
+    "GET /auth/*": { public: "sign-in itself (Better Auth checks its own sessions)" },
+    "POST /auth/*": { public: "sign-in itself (Better Auth checks its own sessions)" },
+    "GET /classroom/connect": { request: "/classroom/connect?returnTo=/import" },
+    "POST /files": { request: "/files" },
+    "GET /files/:key": { request: "/files/x" },
+  };
+
+  it("refuses every route outside /rpc and /api without a session, unless it is listed public", async () => {
+    // app.use middleware is method ALL; /rpc and /api are covered procedure by procedure above.
+    const onApp = new Set(
+      app.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`),
+    );
+    expect([...onApp].toSorted()).toEqual(Object.keys(routes).toSorted());
+    for (const [route, entry] of Object.entries(routes)) {
+      if ("public" in entry) continue;
+      const [method = "GET"] = route.split(" ");
+      const res = await app.fetch(
+        new Request(`http://${A_HOST}${entry.request}`, {
+          method,
+          headers: { "sec-fetch-site": "same-origin", "content-type": "text/plain" },
+          ...(method === "POST" && { body: "hello" }),
+        }),
+      );
+      expect([route, res.status]).toEqual([route, 401]);
+    }
+  });
+
   /** Records the forbidden cases below act on, made once. */
   type Fixture = {
     /**
