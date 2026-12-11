@@ -19,6 +19,7 @@ import { exports } from "./exports.ts";
 import { feedback } from "./feedback.ts";
 import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
+import { units } from "./units.ts";
 import {
   announcements,
   calendar,
@@ -60,6 +61,7 @@ export const router = {
   imports,
   exports,
   feedback,
+  units,
 };
 
 let notifications: Notifications | undefined;

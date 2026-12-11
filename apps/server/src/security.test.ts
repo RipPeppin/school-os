@@ -212,6 +212,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "exports.full": (c) => c.exports.full(),
     "feedback.send": (c) => c.feedback.send({ page: "/", note: "x" }),
     "feedback.list": (c) => c.feedback.list(),
+    "units.list": (c) => c.units.list({ sectionId: "any" }),
+    "units.save": (c) => c.units.save({ sectionId: "any", title: "x", hidden: false, items: [] }),
+    "units.move": (c) => c.units.move({ id: "any", direction: "up" }),
+    "units.delete": (c) => c.units.delete({ id: "any" }),
+    "units.practice": (c) =>
+      c.units.practice({ id: "any", item: "any", questionIds: [], answers: [] }),
+    "units.syllabus": (c) => c.units.syllabus({ sectionId: "any" }),
+    "units.saveSyllabus": (c) => c.units.saveSyllabus({ sectionId: "any", body: { type: "doc" } }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -433,6 +441,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     announcement: string;
     /** A thread DEMO.teacher started with a class's families; the office isn't in it. */
     thread: string;
+    /** A visible unit in notTaught, made by the principal. */
+    unit: string;
   };
   const fixture = async (): Promise<Fixture> => {
     const sections = await sectionsOf();
@@ -458,10 +468,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       subject: "Map check",
       body: "x",
     });
+    const unit = await principal.units.save({
+      sectionId: notTaught.id,
+      title: "Map check",
+      hidden: false,
+      items: [],
+    });
     return {
       notTaught: { id: notTaught.id, student, assignment: item!.id },
       announcement: announcement.id,
       thread: thread!.id,
+      unit: unit.id,
     };
   };
 
@@ -646,6 +663,21 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "exports.full": () => as(DEMO.office).exports.full(),
     "feedback.send": "self-scoped",
     "feedback.list": () => as(DEMO.teacher).feedback.list(),
+    "units.list": (f) => as(DEMO.parent).units.list({ sectionId: f.notTaught.id }),
+    "units.save": (f) =>
+      as(DEMO.teacher).units.save({
+        sectionId: f.notTaught.id,
+        title: "x",
+        hidden: false,
+        items: [],
+      }),
+    "units.move": (f) => as(DEMO.teacher).units.move({ id: f.unit, direction: "up" }),
+    "units.delete": (f) => as(DEMO.office).units.delete({ id: f.unit }),
+    "units.practice": (f) =>
+      as(DEMO.parent).units.practice({ id: f.unit, item: "any", questionIds: [], answers: [] }),
+    "units.syllabus": (f) => as(DEMO.parent).units.syllabus({ sectionId: f.notTaught.id }),
+    "units.saveSyllabus": (f) =>
+      as(DEMO.office).units.saveSyllabus({ sectionId: f.notTaught.id, body: { type: "doc" } }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -733,6 +765,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "exports.full": "records.exported",
     "feedback.send": "self",
     "feedback.list": "read",
+    "units.list": "read",
+    "units.save": "not-logged", // Like creating an assignment.
+    "units.move": "not-logged",
+    "units.delete": "not-logged",
+    "units.practice": "read", // Practice stores nothing (issue 207).
+    "units.syllabus": "read",
+    "units.saveSyllabus": "not-logged",
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -764,6 +803,25 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     const aSection = (await a.core.sections({}))[0]!.id;
     expect(await code(b.core.roster({ sectionId: aSection }))).toBe("NOT_FOUND");
     expect(await code(a.core.roster({ sectionId: B_SECTION }))).toBe("NOT_FOUND");
+    // Units and syllabi stay in their school too.
+    expect(await code(b.units.list({ sectionId: aSection }))).toBe("NOT_FOUND");
+    expect(await code(b.units.syllabus({ sectionId: aSection }))).toBe("NOT_FOUND");
+    const page = { kind: "page" as const, title: "x", body: { type: "doc" as const } };
+    const aUnit = await a.units.save({
+      sectionId: aSection,
+      title: "A",
+      hidden: false,
+      items: [page],
+    });
+    expect(await code(b.units.delete({ id: aUnit.id }))).toBe("NOT_FOUND");
+    expect(
+      await code(b.units.practice({ id: aUnit.id, item: "any", questionIds: [], answers: [] })),
+    ).toBe("NOT_FOUND");
+    expect(
+      await code(b.units.save({ sectionId: aSection, title: "B", hidden: false, items: [] })),
+    ).toBe("NOT_FOUND");
+    expect(await code(a.units.list({ sectionId: B_SECTION }))).toBe("NOT_FOUND");
+    await a.units.delete({ id: aUnit.id });
     // A's student doesn't exist in B: B's principal gets nothing back.
     expect(await b.core.sections({ studentId: DEMO.student612 })).toEqual([]);
     // B can't hand cover in its school to A's teacher.

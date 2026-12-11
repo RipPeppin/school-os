@@ -1,5 +1,6 @@
 // `pnpm db:seed`: loads the generated fake school into its own database and registers it in the
 // control database for the host "localhost". Fake data only; it wipes that school's database first.
+import { SectionId } from "@school-os/contract";
 import { DEMO, generateDataset } from "@school-os/fake-data";
 import { sql } from "drizzle-orm";
 import { config } from "../config.ts";
@@ -30,7 +31,7 @@ export async function seed({
   const { gradingPeriods, ...school } = data.school;
   await schoolDb(databaseUrl).transaction(async (tx) => {
     await tx.execute(
-      sql`truncate submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
+      sql`truncate unit, syllabus, submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, person, grading_period, school cascade`,
     );
     await tx.insert(t.school).values(school);
     await tx
@@ -87,6 +88,17 @@ export async function seed({
     const submissions = data.submissions.map((s) => ({ ...s, schoolId: data.school.id }));
     for (let i = 0; i < submissions.length; i += 4000)
       await tx.insert(t.submission).values(submissions.slice(i, i + 4000));
+    // Positions from the fake school's order, which is each class's order.
+    if (data.units.length > 0)
+      await tx.insert(t.unit).values(data.units.map((u, position) => ({ ...u, position })));
+    if (data.syllabi.length > 0)
+      await tx.insert(t.syllabus).values(
+        data.syllabi.map((s) => ({
+          ...s,
+          sectionId: SectionId.parse(s.sectionId),
+          schoolId: data.school.id,
+        })),
+      );
     // shortcut: school-wide events start public, as in the fake school, until admins mark events public (#36).
     await tx.insert(t.calendarEvent).values(
       data.events.map((e) => ({

@@ -20,7 +20,6 @@ import { manifest as core } from "./core/manifest.ts";
  */
 const NOT_ON_SERVER = new Set([
   "discussions",
-  "units",
   "quizzes",
   "rubrics",
   "projects",
