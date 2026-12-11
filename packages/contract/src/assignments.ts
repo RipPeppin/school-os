@@ -111,32 +111,36 @@ export const dueAtFor = (
 
 /**
  * A work event on these students' calendar, on each one's own due date (issues 197, 309): one copy
- * per date, with the students it is for, so siblings in one class each see their own day. The
- * earliest copy keeps the event's id. With no students (staff), the class's event, for everyone.
+ * per date, with the students it is for, so siblings in one class each see their own day. With no
+ * students (staff), the class's event, for everyone. `classToo` keeps the class's own date as well,
+ * for a teacher whose child is in the class. The class-date copy keeps the event's id, or else the
+ * earliest copy does.
  */
 export const onOwnDueDates = <E extends { id: string; startsAt: string; endsAt: string }>(
   event: E,
   lineItem: { id: string; dueAt: string },
   studentIds: readonly PersonId[],
   dueDates: readonly DueDate[],
+  classToo = false,
 ): { event: E; studentIds: PersonId[] }[] => {
   if (!studentIds.length) return [{ event, studentIds: [] }];
-  const byDay = new Map<string, PersonId[]>();
+  const classDay = lineItem.dueAt.slice(0, 10);
+  const byDay = new Map<string, PersonId[]>(classToo ? [[classDay, []]] : []);
   for (const s of studentIds) {
     const day = dueAtFor(lineItem, s, dueDates).slice(0, 10);
     byDay.set(day, [...(byDay.get(day) ?? []), s]);
   }
-  return [...byDay]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, ids], i) => ({
-      event: {
-        ...event,
-        id: i === 0 ? event.id : `${event.id}:${day}`,
-        startsAt: day + event.startsAt.slice(10),
-        endsAt: day + event.endsAt.slice(10),
-      },
-      studentIds: ids,
-    }));
+  const days = [...byDay].sort(([a], [b]) => a.localeCompare(b));
+  const keep = byDay.has(classDay) ? classDay : days[0]?.[0];
+  return days.map(([day, ids]) => ({
+    event: {
+      ...event,
+      id: day === keep ? event.id : `${event.id}:${day}`,
+      startsAt: day + event.startsAt.slice(10),
+      endsAt: day + event.endsAt.slice(10),
+    },
+    studentIds: ids,
+  }));
 };
 
 export const SubmissionDraft = z.object({

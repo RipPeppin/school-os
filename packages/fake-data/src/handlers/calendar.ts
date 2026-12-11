@@ -21,7 +21,7 @@ import { type FakeContext, type Helpers } from "./helpers.ts";
 const FEED_HOST = "school-os.example";
 
 export function calendarHandlers(h: Helpers) {
-  const { db, os, viewer, isStaff, reach, dueDates } = h;
+  const { db, os, viewer, isStaff, reach, dueDates, teachesSection } = h;
   /**
    * Calendar events this viewer sees on school dates from..to, both inclusive, each with the
    * children it is for when that is only some of them (see onOwnDueDates).
@@ -34,9 +34,11 @@ export function calendarHandlers(h: Helpers) {
     const moved = (e: CalendarEvent): { event: CalendarEvent; studentIds: PersonId[] }[] => {
       const li = work.get(e.id);
       if (!li) return [{ event: e, studentIds: [] }];
-      const inClass = db.sections.find((s) => s.id === li.sectionId)?.studentIds ?? [];
-      const ids = students.filter((s) => inClass.includes(s.id)).map((s) => s.id);
-      return onOwnDueDates(e, li, ids, dueDates());
+      const section = db.sections.find((s) => s.id === li.sectionId);
+      const ids = students.filter((s) => section?.studentIds.includes(s.id)).map((s) => s.id);
+      // A teacher whose own child is in the class still sees the class's date.
+      const classToo = !studentId && !!section && teachesSection(section, person.id);
+      return onOwnDueDates(e, li, ids, dueDates(), classToo);
     };
     // Work scheduled for a later day stays off students' and parents' calendars (issue 198).
     const scheduled = new Set(
@@ -67,7 +69,9 @@ export function calendarHandlers(h: Helpers) {
       .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
   };
   const eventsFor = (context: FakeContext, from: string, to: string, studentId?: PersonId) =>
-    datedFor(context, from, to, studentId).map((d) => d.event);
+    datedFor(context, from, to, studentId).map(({ event, studentIds }) =>
+      studentIds.length ? { ...event, studentIds } : event,
+    );
   // shortcut: a made-up host and no feed served at the link yet (#36).
   const feedTokens = new Map<string, string>();
   let feedSettings: FeedSettings = { enabled: true, offForRoles: [], publicFeed: false };
@@ -179,7 +183,9 @@ export function calendarHandlers(h: Helpers) {
         const a = e.audience;
         const section =
           a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
-        if (!hasRole(person, "parent") || !section) return [toFeed(e)];
+        // A class the parent teaches shows as the teacher sees it, unless the date is their child's own.
+        const plain = !only.length && !!section && teachesSection(section, person.id);
+        if (!hasRole(person, "parent") || !section || plain) return [toFeed(e)];
         return students
           .filter((st) => section.studentIds.includes(st.id))
           .filter((st) => !only.length || only.includes(st.id))

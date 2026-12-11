@@ -39,7 +39,10 @@ export function calendarKeys(e: CalendarEvent, scope: CalendarScope): string[] {
   const a = e.audience;
   if (a.scope === "section") {
     if (!scope.byChild) return [`section:${a.sectionId}`];
-    const kids = scope.sections.find((s) => s.id === a.sectionId)?.studentIds ?? [];
+    // Work on a child's own due date belongs to that child only (issue 309).
+    const kids = e.studentIds?.length
+      ? e.studentIds
+      : (scope.sections.find((s) => s.id === a.sectionId)?.studentIds ?? []);
     return kids.length ? kids.map((id) => `student:${id}`) : ["school"];
   }
   if (a.scope === "grade" && scope.byChild) {
