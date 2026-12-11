@@ -1,4 +1,4 @@
-// The production-hardening mechanisms (#219–#223) in a real browser against the real server
+// The production-hardening mechanisms (issues 219–223) in a real browser against the real server
 // (playwright.resilience.config.ts): the offline queue, drafts, session expiry, error states and
 // double-submit safety. `pnpm check:resilience`.
 import { expect, test, type Page, type Request } from "@playwright/test";
@@ -97,7 +97,8 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
   context,
 }) => {
   await page.goto(`/?as=${teacher}`);
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Messages" })).toBeVisible();
+  const messages = page.getByRole("link", { name: /^Messages/ }).first();
+  await expect(messages).toBeVisible();
   const refused: string[] = [];
   page.on("response", (r) => {
     if (r.status() === 401) refused.push(r.url());
@@ -105,7 +106,7 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
 
   // The server ends the session: from now on it answers 401.
   await context.clearCookies();
-  await page.getByRole("navigation").getByRole("link", { name: "Messages" }).click();
+  await messages.click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
   expect(refused.length).toBeGreaterThan(0);
@@ -161,10 +162,12 @@ test("a double-clicked Send sends the message once", async ({ page }) => {
   await page.getByPlaceholder("Write a reply").fill(body);
   await page.getByRole("button", { name: "Send" }).dblclick();
   await expect(page.getByPlaceholder("Write a reply")).toHaveValue("");
-  await expect(page.getByText(body)).toHaveCount(1);
+  // The open conversation, not the inbox list, which previews the latest message too.
+  const conversation = page.getByRole("article");
+  await expect(conversation.getByText(body)).toHaveCount(1);
   expect(sends).toHaveLength(1);
 
   // And the server saved it once.
   await page.reload();
-  await expect(page.getByText(body)).toHaveCount(1);
+  await expect(conversation.getByText(body)).toHaveCount(1);
 });
