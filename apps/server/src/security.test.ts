@@ -1559,6 +1559,33 @@ describePostgres("forbidden calls on PostgreSQL", () => {
           c.gradebook.setResult({ lineItemId: assignmentId, studentId: student, score: 0.25 }),
         subject: student,
       },
+      "quizzes.mark": {
+        actor: DEMO.teacher,
+        // A one-essay quiz of its own, which the student takes before the teacher marks it.
+        call: async (c) => {
+          const quiz = await c.assignments.save({
+            sectionId,
+            categoryId: item!.categoryId,
+            title: `Audit quiz ${run}`,
+            kind: "quiz",
+            description: "",
+            dueAt: "2099-01-01T23:59:00",
+            pointsPossible: 1,
+            submission: "quiz",
+            attachments: [],
+          });
+          const quizId = quiz.lineItem.id;
+          await c.quizzes.save(quizDraft(quizId));
+          const taker = fresh(student);
+          await taker.quizzes.start({ assignmentId: quizId });
+          await taker.quizzes.submit({
+            assignmentId: quizId,
+            answers: [{ kind: "essay", text: "x" }],
+          });
+          return c.quizzes.mark(essayMark(quizId, student));
+        },
+        subject: student,
+      },
       "calendar.setFeedSettings": {
         actor: DEMO.principal,
         call: (c) =>
