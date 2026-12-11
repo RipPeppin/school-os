@@ -1,0 +1,211 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+
+// The real stack (playwright.server.config.ts): the production build, apps/server and PostgreSQL seeded
+// with the fake school. Each change is checked after a full reload, so it came back from the database.
+const TEACHER = "staff-math"; // Sara Mansour, teaches Math 7
+const STUDENT = "student-demo-7"; // Abdur-Rahman, in Math 7
+const OTHER_STUDENT = "student-demo-k5"; // not in Math 7
+const SECTION = "section-36"; // Math 7
+const ASSIGNMENT = `${SECTION}-item-1`;
+const STUDENT_NAME = "Abdur-Rahman Haddad-Al-Rashidi";
+
+// A signed-out page asks the server who is signed in and gets 401; the browser logs that response.
+const SIGNED_OUT_401 = /Failed to load resource: the server responded with a status of 401/;
+
+const origin = () => new URL(test.info().project.use.baseURL ?? "").origin;
+
+/** Collects console errors and uncaught page errors; the test fails if any is left unexpected. */
+function watch(page: Page, allowed: RegExp[] = []) {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && !allowed.some((a) => a.test(message.text())))
+      problems.push(`console: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+  return problems;
+}
+
+/** Signs in through the development picker, as View as does; the cookie lands in the page's context. */
+async function signIn(page: Page, personId: string) {
+  const res = await page.request.post("/auth/dev/sign-in", {
+    data: { personId },
+    headers: { origin: origin() },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+}
+
+/** A fresh browser context signed in as someone, with its problems watched. */
+async function personPage(browser: Browser, personId: string) {
+  const page = await browser.newPage();
+  const problems = watch(page);
+  await signIn(page, personId);
+  return { page, problems };
+}
+
+let problems: string[] = [];
+let allowed: RegExp[] = [];
+test.beforeEach(({ page }) => {
+  allowed = [];
+  problems = watch(page, allowed);
+});
+test.afterEach(() => {
+  expect(problems).toEqual([]);
+});
+
+test("dev sign-in sets a session that survives a full reload", async ({ page, context }) => {
+  await signIn(page, TEACHER);
+  await page.goto("/");
+  const account = page.getByRole("button", { name: /Sara Mansour/ });
+  await expect(account).toBeVisible();
+  await page.reload();
+  await expect(account).toBeVisible();
+  expect((await context.cookies()).some((c) => c.httpOnly && c.value)).toBe(true);
+});
+
+test("attendance is saved and comes back after a reload", async ({ page }) => {
+  await signIn(page, TEACHER);
+  await page.goto(`/classes/${SECTION}/attendance`);
+  await expect(page.getByRole("heading", { name: "Today's attendance" })).toBeVisible();
+  const row = page.getByRole("group", { name: STUDENT_NAME });
+  // Whatever an earlier save left, pick a mark that changes it.
+  const absent = row.getByRole("button", { name: "Absent" });
+  const mark = (await absent.getAttribute("aria-pressed")) === "true" ? "Late" : "Absent";
+  await row.getByRole("button", { name: mark }).click();
+  await page.getByRole("button", { name: /^Save/ }).click();
+  await expect(page.getByText("Attendance saved")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText(/Already taken today/)).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: STUDENT_NAME }).getByRole("button", { name: mark }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a grade is saved and comes back after a reload", async ({ page }) => {
+  await signIn(page, TEACHER);
+  const open = async () => {
+    await page.goto(`/classes/${SECTION}/assignments/${ASSIGNMENT}`);
+    await page.getByRole("button", { name: "Haddad-Al-Rashidi, Abdur-Rahman" }).click();
+    return page.getByRole("form", { name: STUDENT_NAME }).getByLabel("Score");
+  };
+  const score = await open();
+  const value = (await score.inputValue()) === "7" ? "8" : "7";
+  await score.fill(value);
+  const saved = page.waitForResponse((r) => r.url().includes("/rpc/assignments/grade"));
+  await page.getByRole("button", { name: "Save and next" }).click();
+  expect((await saved).ok()).toBe(true);
+
+  await page.reload();
+  await expect(await open()).toHaveValue(value);
+});
+
+test("a message is sent and comes back after a reload", async ({ page }) => {
+  await signIn(page, TEACHER);
+  await page.goto("/inbox?compose=true");
+  await page.getByRole("combobox", { name: "Class" }).click();
+  await page.getByRole("option", { name: "Math 7" }).click();
+  await page.getByRole("checkbox", { name: /Abdur-Rahman/ }).check();
+  const body = `Real-server check ${Date.now()}: please bring the signed form.`;
+  await page.getByLabel("Subject").fill("Signed form");
+  await page.getByLabel("Message").fill(body);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Sent to 1 family")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]c=/);
+
+  await page.reload();
+  await expect(page.getByText(body)).toBeVisible();
+});
+
+test("an uploaded attachment downloads back only for people allowed to see it", async ({
+  page,
+  browser,
+  playwright,
+}) => {
+  const content = `Fraction answers ${Date.now()}\n1/2 + 1/4 = 3/4\n`;
+  await signIn(page, STUDENT);
+  await page.goto(`/work/${ASSIGNMENT}`);
+  await page.locator("input[type=file]").setInputFiles({
+    name: "answers.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(content),
+  });
+  await expect(page.getByRole("button", { name: "Remove answers.txt" })).toBeVisible();
+  await page.getByRole("button", { name: /^Turn in/ }).click();
+  await expect(page.getByText("Turned in")).toBeVisible();
+
+  // The teacher finds the file on the grading screen and downloads the same bytes.
+  const teacher = await personPage(browser, TEACHER);
+  await teacher.page.goto(`/classes/${SECTION}/assignments/${ASSIGNMENT}`);
+  await teacher.page.getByRole("button", { name: "Haddad-Al-Rashidi, Abdur-Rahman" }).click();
+  const href = await teacher.page
+    .getByRole("link", { name: "answers.txt" })
+    .last()
+    .getAttribute("href");
+  expect(href).toMatch(/^\/files\//);
+  const download = await teacher.page.request.get(href ?? "");
+  expect(download.status()).toBe(200);
+  expect(download.headers()["content-disposition"]).toBe("attachment");
+  expect(await download.text()).toBe(content);
+  expect(teacher.problems).toEqual([]);
+  await teacher.page.close();
+
+  // A student outside the class gets the same answer as for a missing file; nobody signed in gets 401.
+  const other = await personPage(browser, OTHER_STUDENT);
+  expect((await other.page.request.get(href ?? "")).status()).toBe(404);
+  await other.page.close();
+  const anonymous = await playwright.request.newContext({
+    baseURL: test.info().project.use.baseURL,
+  });
+  expect((await anonymous.get(href ?? "")).status()).toBe(401);
+  await anonymous.dispose();
+});
+
+test("a calendar feed link serves a valid iCalendar file", async ({ page, playwright }) => {
+  await signIn(page, TEACHER);
+  await page.goto("/calendar");
+  await page.getByRole("button", { name: "Get feed link" }).click();
+  const link = page.getByRole("textbox", { name: "Feed link" });
+  await expect(link).toHaveValue(/\/calendar\/feed\/[^/]+\.ics$/);
+  const url = await link.inputValue();
+
+  // A calendar app fetches it without the cookie: the token in the link is the key.
+  const app = await playwright.request.newContext();
+  const res = await app.get(url);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("text/calendar");
+  const ics = (await res.text()).replace(/\r\n[ \t]/g, ""); // unfold long lines
+  const lines = ics.split("\r\n");
+  expect(lines[0]).toBe("BEGIN:VCALENDAR");
+  expect(lines).toContain("VERSION:2.0");
+  expect(lines.filter(Boolean).at(-1)).toBe("END:VCALENDAR");
+  const events = ics.split("BEGIN:VEVENT").slice(1);
+  expect(events.length).toBeGreaterThan(0);
+  for (const event of events) {
+    expect(event).toMatch(/\r\nUID:.+/);
+    expect(event).toMatch(/\r\nDTSTART[;:].+/);
+    expect(event).toMatch(/\r\nSUMMARY:.+/);
+    expect(event).toContain("END:VEVENT");
+  }
+  // A made-up token is refused.
+  expect((await app.get(url.replace(/[^/]+\.ics$/, "not-a-token.ics"))).status()).toBe(404);
+  await app.dispose();
+});
+
+test("signing out clears the session and refuses later API calls", async ({ page }) => {
+  // After sign-out the app asks who is signed in and is told 401: expected here.
+  allowed.push(SIGNED_OUT_401);
+  await signIn(page, TEACHER);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Sara Mansour/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+  const me = await page.request.post("/rpc/core/me", {
+    data: { json: {} },
+    headers: { origin: origin() },
+  });
+  expect(me.status()).toBe(401);
+  expect((await page.request.get(`/files/anything`)).status()).toBe(401);
+});
