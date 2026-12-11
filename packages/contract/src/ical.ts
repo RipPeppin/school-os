@@ -45,7 +45,15 @@ export function toUtc(local: string, timeZone: string) {
       ) - at
     );
   };
-  const utc = guess - offset(guess - offset(guess));
+  // The zone's offsets a day either side; a wall time fits an offset if it reads back the same.
+  // RFC 5545 3.3.5: a time that happens twice is the first one, and a time skipped by a
+  // daylight-saving change uses the offset from before the change.
+  const DAY = 86_400_000;
+  const before = offset(guess - DAY);
+  const fits = [before, offset(guess + DAY)]
+    .filter((o) => offset(guess - o) === o)
+    .map((o) => guess - o);
+  const utc = fits.length ? Math.min(...fits) : guess - before;
   return new Date(utc)
     .toISOString()
     .replace(/[-:]/g, "")

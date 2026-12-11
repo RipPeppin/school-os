@@ -630,7 +630,7 @@ export function PracticeQuiz({
       <p className="text-sm text-muted-foreground">{t("quizzes.practiceNote")}</p>
       <ol className="flex flex-col gap-4">
         {questions.map((q, i) => (
-          <li key={i} className="flex flex-col gap-1">
+          <li key={q.id} className="flex flex-col gap-1">
             <Question question={q} n={i + 1} answer={answers[i]} onChange={(a) => set(i, a)} />
             {result && (
               <Badge variant={result.right[i] ? "success" : "destructive"} className="self-start">

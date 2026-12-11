@@ -1,7 +1,7 @@
 // Quizzes (issues 194, 99): building, taking and marking, who sees answers and scores, and the
 // cheating deterrents.
 import { describe, expect, it, vi } from "vitest";
-import { countedScore } from "@school-os/contract";
+import { countedScore, type QuizAnswer } from "@school-os/contract";
 import { DEMO, createFakeClient, generateDataset } from "./index.ts";
 
 const data = generateDataset();
@@ -12,12 +12,19 @@ const layla = data.people.find((p) => p.id === "student-demo-10")!.id;
 const questions = [
   {
     kind: "choice" as const,
+    id: "angles",
     prompt: "Angles in a triangle?",
     points: 2,
     options: ["90", "180"],
     correct: [1],
   },
-  { kind: "trueFalse" as const, prompt: "SSA proves congruence.", points: 1, correct: false },
+  {
+    kind: "trueFalse" as const,
+    id: "ssa",
+    prompt: "SSA proves congruence.",
+    points: 1,
+    correct: false,
+  },
 ];
 const right = [
   { kind: "choice" as const, picked: [1] },
@@ -58,7 +65,7 @@ async function quizIn(
 }
 
 /** Layla starts an attempt and hands in these answers. */
-async function attempt(as: ReturnType<typeof school>["as"], id: string, answers: typeof right) {
+async function attempt(as: ReturnType<typeof school>["as"], id: string, answers: QuizAnswer[]) {
   await as(layla).quizzes.start({ assignmentId: id });
   return as(layla).quizzes.submit({ assignmentId: id, answers });
 }
@@ -385,7 +392,10 @@ describe("essay questions (issue 199)", () => {
   it("holds the score until the teacher marks the essay, then counts it", async () => {
     const { as } = school();
     const id = await quizIn(as);
-    const withEssay = [...questions, { kind: "essay" as const, prompt: "Explain SSA.", points: 4 }];
+    const withEssay = [
+      ...questions,
+      { kind: "essay" as const, id: "explain", prompt: "Explain SSA.", points: 4 },
+    ];
     await as(DEMO.teacher).quizzes.save({ assignmentId: id, questions: withEssay, attempts: 2 });
     await as(DEMO.teacher).assignments.setPosted({ assignmentId: id, posted: true });
     await as(layla).quizzes.start({ assignmentId: id });
@@ -409,15 +419,15 @@ describe("essay questions (issue 199)", () => {
       )?.result;
     expect(await queued()).toMatchObject({ score: null, status: "submitted" });
 
-    const mark = (points: number, question = 2) =>
+    const mark = (points: number, questionId = "explain") =>
       as(DEMO.teacher).quizzes.mark({
         assignmentId: id,
         studentId: layla,
         attempt: 0,
-        points: [{ question, points }],
+        points: [{ questionId, points }],
       });
     await expect(mark(5)).rejects.toMatchObject({ code: "BAD_REQUEST" }); // over its points
-    await expect(mark(1, 0)).rejects.toMatchObject({ code: "BAD_REQUEST" }); // not an essay
+    await expect(mark(1, "angles")).rejects.toMatchObject({ code: "BAD_REQUEST" }); // not an essay
     await expect(
       as(layla).quizzes.mark({ assignmentId: id, studentId: layla, attempt: 0, points: [] }),
     ).rejects.toBeDefined();
@@ -425,6 +435,89 @@ describe("essay questions (issue 199)", () => {
     expect(await mark(3)).toMatchObject({ score: 6, points: [2, 1, 3] });
     expect(await queued()).toMatchObject({ score: 6, status: "graded" });
     expect((await as(layla).quizzes.take({ assignmentId: id })).attempts[0]?.score).toBe(6);
+  });
+
+  it("marks the essay by its ID after the teacher reorders and deletes questions mid-attempt (issue 307)", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const essayQ = { kind: "essay" as const, id: "explain", prompt: "Explain SSA.", points: 4 };
+    await as(DEMO.teacher).quizzes.save({
+      assignmentId: id,
+      questions: [...questions, essayQ],
+      attempts: 2,
+    });
+    await as(layla).quizzes.start({ assignmentId: id });
+    // The teacher moves the essay first and deletes the true/false question while Layla works.
+    await as(DEMO.teacher).quizzes.save({
+      assignmentId: id,
+      questions: [essayQ, questions[0]!],
+      attempts: 2,
+    });
+    await as(layla).quizzes.submit({
+      assignmentId: id,
+      answers: [...right, { kind: "essay", text: "Two triangles can fit." }],
+    });
+    const marked = await as(DEMO.teacher).quizzes.mark({
+      assignmentId: id,
+      studentId: layla,
+      attempt: 0,
+      points: [{ questionId: "explain", points: 3 }],
+    });
+    expect(marked).toMatchObject({
+      questionIds: ["angles", "ssa", "explain"],
+      score: 6,
+      points: [2, 1, 3],
+    });
+
+    const stats = await as(DEMO.teacher).quizzes.stats({ assignmentId: id });
+    // In the quiz's new order; the deleted question drops out instead of shifting the rest.
+    expect(stats.questions).toEqual([
+      { kind: "essay", marked: 1, unmarked: 0 },
+      { kind: "auto", answered: 1, right: 1, wrong: null },
+    ]);
+  });
+});
+
+describe("a score the teacher typed (issue 307)", () => {
+  it("stays when the student hands in again or an essay is marked, and is shown to staff", async () => {
+    const { as } = school();
+    const id = await quizIn(as);
+    const essayQ = { kind: "essay" as const, id: "explain", prompt: "Explain SSA.", points: 4 };
+    await as(DEMO.teacher).quizzes.save({
+      assignmentId: id,
+      questions: [...questions, essayQ],
+      attempts: 2,
+    });
+    const essay = { kind: "essay" as const, text: "Because." };
+    await attempt(as, id, [...right, essay]);
+    const mark = (attemptN: number) =>
+      as(DEMO.teacher).quizzes.mark({
+        assignmentId: id,
+        studentId: layla,
+        attempt: attemptN,
+        points: [{ questionId: "explain", points: 4 }],
+      });
+    await mark(0);
+    const result = async () =>
+      (await as(DEMO.teacher).gradebook.section({ sectionId: geometry.id })).results.find(
+        (r) => r.lineItemId === id && r.studentId === layla,
+      );
+    expect(await result()).toMatchObject({ score: 7 });
+    const view = () => as(DEMO.teacher).quizzes.take({ assignmentId: id, studentId: layla });
+    expect((await view()).typedScore).toBeNull();
+
+    await as(DEMO.teacher).gradebook.setResult({ lineItemId: id, studentId: layla, score: 5 });
+    await attempt(as, id, [...wrong, essay]);
+    expect(await result()).toMatchObject({ score: 5 });
+    await mark(1);
+    expect(await result()).toMatchObject({ score: 5 });
+    expect((await view()).typedScore).toBe(5);
+    expect((await as(layla).quizzes.take({ assignmentId: id })).typedScore).toBeNull();
+
+    // Clearing the typed score hands the result back to the quiz.
+    await as(DEMO.teacher).gradebook.setResult({ lineItemId: id, studentId: layla, score: null });
+    await mark(1);
+    expect(await result()).toMatchObject({ score: 7 });
   });
 });
 
@@ -440,8 +533,8 @@ describe("quiz statistics (issue 200)", () => {
     expect(await as(DEMO.teacher).quizzes.stats({ assignmentId: id })).toEqual({
       students: 1,
       questions: [
-        { kind: "auto", right: 1, wrong: null },
-        { kind: "auto", right: 1, wrong: null },
+        { kind: "auto", answered: 1, right: 1, wrong: null },
+        { kind: "auto", answered: 1, right: 1, wrong: null },
       ],
     });
     await expect(as(layla).quizzes.stats({ assignmentId: id })).rejects.toMatchObject({

@@ -21,14 +21,14 @@ export function QuizStatistics({ assignmentId, quiz }: { assignmentId: string; q
       {students > 0 && (
         <ol className="flex flex-col gap-3">
           {questions.map((s, i) => (
-            <li key={i} className="flex flex-col gap-0.5">
+            <li key={quiz.questions[i]?.id ?? i} className="flex flex-col gap-0.5">
               <span className="font-medium">
                 {t("quizzes.question", { n: i + 1 })}: <bdi>{quiz.questions[i]?.prompt}</bdi>
               </span>
               <span className="text-sm text-muted-foreground">
                 {s.kind === "essay"
                   ? t("quizzes.statsEssay", { marked: s.marked, unmarked: s.unmarked })
-                  : t("quizzes.statsRight", { right: s.right, of: students })}
+                  : t("quizzes.statsRight", { right: s.right, of: s.answered })}
               </span>
               {s.kind === "auto" && s.wrong && (
                 <span className="text-sm text-muted-foreground">

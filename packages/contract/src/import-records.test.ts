@@ -234,6 +234,48 @@ describe("grades import", () => {
     expect(plan.rowsSkipped).toEqual([{ line: 3, code: "noCategory", detail: "Quizzes" }]);
   });
 
+  it("skips points and scores that aren't finite, positive numbers (issue 312)", () => {
+    const plan = planRecords(
+      "grades",
+      grades(
+        "M4,S-1,hw1,A,Homework,Infinity,2026-12-01,8,",
+        "M4,S-1,hw2,B,Homework,0,2026-12-01,8,",
+        "M4,S-1,hw3,C,Homework,-5,2026-12-01,8,",
+        "M4,S-1,hw4,D,Homework,1e999,2026-12-01,8,",
+        "M4,S-1,hw5,E,Homework,10,2026-12-01,Infinity,",
+        "M4,S-1,hw6,F,Homework,10,2026-12-01,-1,",
+        "M4,S-1,hw7,G,Homework,10,2026-12-01,NaN,",
+      ),
+      empty,
+    );
+    expect(plan.rowsSkipped.map((s) => s.code)).toEqual([
+      "badPoints",
+      "badPoints",
+      "badPoints",
+      "badPoints",
+      "badScore",
+      "badScore",
+      "badScore",
+    ]);
+    expect(plan.ops.filter((o) => o.op === "grade")).toEqual([]);
+  });
+
+  it("reads a spreadsheet's file: BOM, CRLF, quoted commas and quotes, Arabic with tashkeel", () => {
+    const text =
+      "﻿" +
+      grades('"M4","S-1",hw1,"Fractions, ""part 1""",Homework,10,2026-12-01,8,"أَحْسَنْتَ"').replace(
+        /\n/g,
+        "\r\n",
+      ) +
+      "\r\n";
+    const plan = planRecords("grades", text, empty);
+    expect(plan.rowsSkipped).toEqual([]);
+    expect(plan.ops).toMatchObject([
+      { op: "saveLineItem", item: { title: 'Fractions, "part 1"' } },
+      { op: "grade", score: 8, comment: "أَحْسَنْتَ" },
+    ]);
+  });
+
   it("imports a grade in a grading period that has ended as read-only", () => {
     const plan = planRecords("grades", grades("M4,S-1,hw0,Place value,Homework,10,2026-10-01,9,"), {
       ...empty,

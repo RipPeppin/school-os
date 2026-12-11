@@ -99,6 +99,7 @@
       "files": [
         "apps/server/src/**/*.test.ts",
         "apps/server/src/admin.ts",
+        "apps/server/src/admin/**",
         "apps/server/src/db/migrate.ts",
         "apps/server/src/db/seed.ts"
       ],

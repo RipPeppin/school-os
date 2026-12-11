@@ -143,7 +143,13 @@ type Row<F extends File> = Partial<
   Record<(typeof ONEROSTER_COLUMNS)[F][number], string | undefined>
 >;
 
-const cell = (v = "") => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+// Text a spreadsheet would run as a formula gets a leading ' (CSV injection, issue 312). A plain
+// number such as a "+1 813…" phone or "-5" isn't a formula, so it stays as it is for importers.
+const formula = (v: string) => /^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s().-]+$/.test(v);
+const cell = (raw = "") => {
+  const v = formula(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+};
 function csv<F extends File>(file: F, rows: Row<F>[]) {
   const cols = ONEROSTER_COLUMNS[file];
   return (

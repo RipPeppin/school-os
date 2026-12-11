@@ -1,7 +1,19 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api } from "../procedure.ts";
-import { AttendanceRecord, AttendanceStatus, Person, PersonId, SectionId } from "../schemas.ts";
+import { IsoDate, SchoolScoped } from "../record.ts";
+import { AttendanceStatus, Person, PersonId, SectionId } from "../schemas.ts";
+
+export const AttendanceRecord = SchoolScoped.extend({
+  studentId: PersonId,
+  date: IsoDate,
+  /** Null for the daily register the office keeps. */
+  sectionId: SectionId.nullable(),
+  status: AttendanceStatus,
+  /** Set when a parent or the office gave a reason. */
+  reason: z.string().optional(),
+});
+export type AttendanceRecord = z.infer<typeof AttendanceRecord>;
 
 /**
  * How far back a teacher's register may land (today and this many days before): a change queued

@@ -10,14 +10,12 @@ import {
   parseCsv,
   type SkippedRow,
 } from "./import.ts";
+import type { Category, LineItem, Result } from "./modules/gradebook.ts";
 import {
-  type Category,
   type Enrolment,
   hasRole,
-  type LineItem,
   type Person,
   type PersonId,
-  type Result,
   type Section,
   type SectionId,
 } from "./schemas.ts";
@@ -470,7 +468,8 @@ export function planRecords(
           continue;
         }
         const pointsPossible = Number(get("points_possible"));
-        if (!(pointsPossible > 0)) {
+        // "Infinity" parses as a number, and JSON would send it back as null.
+        if (!(Number.isFinite(pointsPossible) && pointsPossible > 0)) {
           skip(line, "badPoints", get("points_possible"));
           continue;
         }
@@ -486,7 +485,7 @@ export function planRecords(
           continue;
         }
         const score = get("score") === "" ? undefined : Number(get("score"));
-        if (score !== undefined && !(score >= 0)) {
+        if (score !== undefined && !(Number.isFinite(score) && score >= 0)) {
           skip(line, "badScore", get("score"));
           continue;
         }

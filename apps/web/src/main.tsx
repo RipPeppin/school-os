@@ -35,6 +35,10 @@ const queryClient = new QueryClient({
   defaultOptions: {
     // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
     queries: { staleTime: 30_000, retry: retryQuery },
+    // Run changes even when the browser says it is offline: a queueable change then waits in the
+    // offline queue and the screen says so, and any other change fails with a message. By default
+    // TanStack Query pauses them, leaving the button busy and the change only in memory.
+    mutations: { networkMode: "always" },
   },
 });
 const fake = fakeData?.createFakeClient({ getViewerId: storedViewerId, englishOnly });

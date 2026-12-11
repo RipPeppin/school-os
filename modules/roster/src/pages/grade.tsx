@@ -76,6 +76,8 @@ export function GradePage({
   const [index, setIndex] = useState(0);
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
+  // Here, not in the form: Save and next replaces the form with the next student's.
+  const [savedFor, setSavedFor] = useState<string>();
   const me = useMe();
   // Copies go only to the teacher's own other classes.
   const otherClasses = (useSections().data ?? []).filter(
@@ -237,7 +239,11 @@ export function GradePage({
                 position={`${index + 1} / ${entries.length}`}
                 onPrevious={index > 0 ? () => move(-1) : undefined}
                 onNext={index < entries.length - 1 ? () => move(1) : undefined}
+                onSaved={setSavedFor}
               />
+              <p className="text-sm" aria-live="polite">
+                {savedFor && t("work.savedFor", { name: savedFor })}
+              </p>
               <DueDateForm
                 key={`due-${current.student.id}`}
                 entry={current}
@@ -343,6 +349,7 @@ function GradeForm({
   position,
   onPrevious,
   onNext,
+  onSaved,
 }: {
   entry: QueueEntry;
   assignmentId: string;
@@ -353,6 +360,8 @@ function GradeForm({
   position: string;
   onPrevious: (() => void) | undefined;
   onNext: (() => void) | undefined;
+  /** Who was just saved, or undefined while a save is under way. */
+  onSaved: (name: string | undefined) => void;
 }) {
   const { t } = useTranslation();
   const grade = useGrade();
@@ -368,7 +377,6 @@ function GradeForm({
   const initialMark = marks.find((m) => m === result?.status) ?? "auto";
   const [mark, setMark] = useState<(typeof marks)[number] | "auto">(initialMark);
   const name = personName(student);
-  const [saved, setSaved] = useState(false);
 
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
   useEffect(() => scoreInput.current?.focus(), []);
@@ -387,7 +395,7 @@ function GradeForm({
     e.preventDefault();
     const value = score.trim() === "" ? null : Number(score);
     if (value !== null && !(value >= 0)) return;
-    setSaved(false);
+    onSaved(undefined);
     grade.mutate(
       {
         assignmentId,
@@ -401,7 +409,7 @@ function GradeForm({
         // confirms instead, also when re-grading or saving the last student (no count change).
         onSuccess: () => {
           forgetComment();
-          setSaved(true);
+          onSaved(name);
           onNext?.();
         },
       },
@@ -550,9 +558,6 @@ function GradeForm({
           {t("work.saveNext")}
         </Button>
       </div>
-      <p className="text-sm" aria-live="polite">
-        {saved && t("work.savedFor", { name })}
-      </p>
       <p className="text-xs text-muted-foreground">{t("work.shortcuts")}</p>
     </form>
   );
