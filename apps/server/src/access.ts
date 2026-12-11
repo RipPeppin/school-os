@@ -282,19 +282,25 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
 /**
  * Calendar events a person sees (docs/privacy.md): their own personal events, but not when asking
  * about a child; project due dates, staff only (#31); the office school and grade events, not every
- * class test; everyone else what reaches their classes and children.
+ * class test; teachers may opt into section events across grades.
  */
 export function seesEvent(
   person: PersonRow,
   e: { ownerId: PersonId | null; kind: string; audience: Audience },
   reach: Reach,
   studentId?: PersonId,
+  includeOtherSections = false,
 ) {
   if (e.ownerId !== null) return e.ownerId === person.id && !studentId;
   if (e.kind === "project")
     return (hasRole(person, "teacher") || hasRole(person, "admin")) && !studentId;
   return (
-    (reach.everything && e.audience.scope !== "section") || audienceIncludes(e.audience, reach)
+    (includeOtherSections &&
+      hasRole(person, "teacher") &&
+      !studentId &&
+      e.audience.scope === "section") ||
+    (reach.everything && e.audience.scope !== "section") ||
+    audienceIncludes(e.audience, reach)
   );
 }
 
@@ -322,6 +328,8 @@ export const can = {
     allow(isPrincipal(v.viewer) || (await teachesToday(v, sectionId)));
     if (studentId) allow(!(await isOwnChild(v, studentId)));
   },
+  /** Showing section events from other grades in the teacher's calendar. */
+  seeOtherCalendarSections: (viewing: PersonRow) => allow(hasRole(viewing, "teacher")),
   /** Handing in work online: students from grade 6 enrolled in the class today (issue 128). */
   handIn: async ({ db, viewer: viewing, today }: Viewing, sectionId: SectionId) =>
     allow(

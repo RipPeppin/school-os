@@ -79,6 +79,8 @@ import {
 const MAX_CHIPS = 3;
 const TINTS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
 const VIEW_KEY = "calendar-view";
+const OTHER_TEACHERS_KEY = "calendar-other-teachers";
+const OTHER_TEACHERS_CAL_KEY = "other-teachers";
 
 /** One checkbox in the sidebar: a class, a child (for parents), school events or personal events. */
 type Cal = { key: string; label: string; bg: string; border: string };
@@ -96,6 +98,24 @@ function storeView(v: View) {
     localStorage.setItem(VIEW_KEY, v);
   } catch {
     // Storage can be blocked; the choice lasts for this visit only.
+  }
+}
+
+function storedOtherTeachers(personId: string) {
+  try {
+    return localStorage.getItem(`${OTHER_TEACHERS_KEY}:${personId}`) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function storeOtherTeachers(personId: string, enabled: boolean) {
+  try {
+    const key = `${OTHER_TEACHERS_KEY}:${personId}`;
+    if (enabled) localStorage.setItem(key, "true");
+    else localStorage.removeItem(key);
+  } catch {
+    // The setting lasts for this visit if storage is blocked.
   }
 }
 
@@ -130,6 +150,15 @@ export function CalendarPage({
   const fmt = useFormats();
   const me = useMe();
   const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
+  const [otherTeachersChoice, setOtherTeachersChoice] = useState<{
+    personId: string;
+    enabled: boolean;
+  } | null>(null);
+  const includeOtherSections =
+    hasRole(me.person, "teacher") &&
+    (otherTeachersChoice?.personId === me.person.id
+      ? otherTeachersChoice.enabled
+      : storedOtherTeachers(me.person.id));
   const [view, setView] = useState<View>(() => storedView() ?? (staff ? "month" : "agenda"));
   const today = parseLocal(me.today);
   const [cursor, setCursor] = useState(() => (date ? parseLocal(date) : today));
@@ -140,7 +169,7 @@ export function CalendarPage({
   const [adding, setAdding] = useState(false);
 
   const { start, end } = viewRange(view, cursor);
-  const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)));
+  const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)), includeOtherSections);
   const sections = useCalendarSections();
 
   const given = (p: Person) => (i18n.language === "ar" && p.arabicGivenName) || p.givenName;
@@ -153,12 +182,19 @@ export function CalendarPage({
     bg: "bg-muted-foreground",
     border: "border-muted-foreground",
   };
+  const otherTeachersCal: Cal = {
+    key: OTHER_TEACHERS_CAL_KEY,
+    label: t("calendar.calendars.otherTeachers"),
+    bg: "bg-muted-foreground",
+    border: "border-muted-foreground",
+  };
   const cals: Cal[] = [
     ...(byChild
       ? me.students.map((s) => ({ key: `student:${s.id}`, label: given(s) }))
       : (sections.data ?? []).map((s) => ({ key: `section:${s.id}`, label: s.courseName }))
     ).map((c, i) => ({ ...c, bg: tinted(i).bg, border: tinted(i).border })),
     schoolCal,
+    ...(hasRole(me.person, "teacher") ? [otherTeachersCal] : []),
     {
       key: "personal",
       label: t("calendar.calendars.personal"),
@@ -173,8 +209,12 @@ export function CalendarPage({
     if (e.ownerId) return ["personal"];
     const a = e.audience;
     if (a.scope === "section") {
-      if (!byChild) return [`section:${a.sectionId}`];
+      if (!byChild) {
+        const key = `section:${a.sectionId}`;
+        return calByKey.has(key) ? [key] : includeOtherSections ? [otherTeachersCal.key] : [key];
+      }
       const kids = sections.data?.find((s) => s.id === a.sectionId)?.studentIds ?? [];
+      if (!kids.length && includeOtherSections) return [otherTeachersCal.key];
       return kids.length ? kids.map((id) => `student:${id}`) : ["school"];
     }
     if (a.scope === "grade" && byChild) {
@@ -183,9 +223,21 @@ export function CalendarPage({
     }
     return ["school"];
   };
-  const selected = picked ?? events.data?.find((e) => e.id === linkedId) ?? null;
   const calOf = (e: CalendarEvent) => calByKey.get(keysOf(e)[0] ?? "school") ?? schoolCal;
-  const visible = (events.data ?? []).filter((e) => keysOf(e).some((k) => !hidden.has(k)));
+  const hasSectionAccess = (e: CalendarEvent) => {
+    const { audience } = e;
+    if (audience.scope !== "section") return true;
+    return (
+      includeOtherSections || (sections.data?.some((s) => s.id === audience.sectionId) ?? false)
+    );
+  };
+  const visible = (events.data ?? []).filter(
+    (e) => hasSectionAccess(e) && keysOf(e).some((k) => !hidden.has(k)),
+  );
+  const selected =
+    (picked && visible.some((e) => e.id === picked.id) ? picked : null) ??
+    visible.find((e) => e.id === linkedId) ??
+    null;
   const onDay = (d: Date) => {
     const iso = isoDate(d);
     return visible.filter((e) => startDay(e) <= iso && iso <= endDay(e));
@@ -194,13 +246,19 @@ export function CalendarPage({
   const title =
     view === "month" ? fmt.month.format(cursor) : fmt.range.formatRange(start, addDays(end, -1));
 
-  const toggle = (key: string, on: boolean) =>
+  const toggle = (key: string, on: boolean) => {
+    if (key === otherTeachersCal.key) {
+      storeOtherTeachers(me.person.id, on);
+      setOtherTeachersChoice({ personId: me.person.id, enabled: on });
+      return;
+    }
     setHidden((h) => {
       const next = new Set(h);
       if (on) next.delete(key);
       else next.add(key);
       return next;
     });
+  };
 
   const viewProps = { today, start, end, onDay, calOf, fmt, onSelect: setSelected };
 
@@ -297,9 +355,19 @@ export function CalendarPage({
             </legend>
             {cals.map(({ key, label, bg }) => (
               <label key={key} className="flex items-center gap-2 text-sm">
-                <Checkbox checked={!hidden.has(key)} onCheckedChange={(on) => toggle(key, on)} />
+                <Checkbox
+                  checked={key === otherTeachersCal.key ? includeOtherSections : !hidden.has(key)}
+                  onCheckedChange={(on) => toggle(key, on)}
+                />
                 <span aria-hidden="true" className={cn("size-3 shrink-0 rounded-full", bg)} />
-                <bdi>{label}</bdi>
+                <span className="flex flex-col">
+                  <bdi>{label}</bdi>
+                  {key === otherTeachersCal.key && (
+                    <span className="text-xs text-muted-foreground">
+                      {t("calendar.calendars.otherTeachersHelp")}
+                    </span>
+                  )}
+                </span>
               </label>
             ))}
           </fieldset>
@@ -654,27 +722,28 @@ function EventDialog({
                 <span aria-hidden="true" className={cn("size-3 rounded-full", calOf(event).bg)} />
                 <bdi>{calOf(event).label}</bdi>
               </dd>
-              {event.audience.scope === "section" && (
-                <>
-                  <dt className="text-muted-foreground">{t("calendar.detail.class")}</dt>
-                  <dd>
-                    {/* Staff open the class; families see it on their Grades page. */}
-                    {staff ? (
-                      <Link
-                        to="/classes/$sectionId"
-                        params={{ sectionId: event.audience.sectionId }}
-                        className="font-medium underline underline-offset-4"
-                      >
-                        {t("calendar.detail.openClass")}
-                      </Link>
-                    ) : (
-                      <Link to="/grades" className="font-medium underline underline-offset-4">
-                        {t("calendar.detail.seeGrades")}
-                      </Link>
-                    )}
-                  </dd>
-                </>
-              )}
+              {event.audience.scope === "section" &&
+                calOf(event).key !== OTHER_TEACHERS_CAL_KEY && (
+                  <>
+                    <dt className="text-muted-foreground">{t("calendar.detail.class")}</dt>
+                    <dd>
+                      {/* Staff open the class; families see it on their Grades page. */}
+                      {staff ? (
+                        <Link
+                          to="/classes/$sectionId"
+                          params={{ sectionId: event.audience.sectionId }}
+                          className="font-medium underline underline-offset-4"
+                        >
+                          {t("calendar.detail.openClass")}
+                        </Link>
+                      ) : (
+                        <Link to="/grades" className="font-medium underline underline-offset-4">
+                          {t("calendar.detail.seeGrades")}
+                        </Link>
+                      )}
+                    </dd>
+                  </>
+                )}
             </dl>
           </>
         )}

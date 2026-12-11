@@ -198,8 +198,15 @@ const toEvent = ({ public: _public, workKind, ownerId, ...e }: EventRow): Calend
   ...(ownerId && { ownerId }),
 });
 
-async function eventsFor(v: Viewing, from: string, to: string, studentId?: PersonId) {
+async function eventsFor(
+  v: Viewing,
+  from: string,
+  to: string,
+  studentId?: PersonId,
+  includeOtherSections = false,
+) {
   const { db, viewer: person } = v;
+  if (includeOtherSections) can.seeOtherCalendarSections(person);
   const reach = await reachOf(v, studentId);
   const rows = await db
     .select()
@@ -209,7 +216,9 @@ async function eventsFor(v: Viewing, from: string, to: string, studentId?: Perso
       and(gte(t.calendarEvent.endsAt, from), lt(t.calendarEvent.startsAt, addDays(to, 1))),
     )
     .orderBy(asc(t.calendarEvent.startsAt));
-  return rows.filter((e) => seesEvent(person, e, reach, studentId)).map(toEvent);
+  return rows
+    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections))
+    .map(toEvent);
 }
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
@@ -366,7 +375,7 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
 
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
-    eventsFor(context, input.from, input.to, input.studentId),
+    eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
   ),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
@@ -582,7 +591,7 @@ async function familiesOf(db: SchoolDb, studentIds: PersonId[]) {
     .select({ id: t.familyMember.familyId })
     .from(t.familyMember)
     .where(and(eq(t.familyMember.kind, "student"), inArray(t.familyMember.personId, studentIds)));
-  const ids = [...new Set(families.map((f) => f.id))].toSorted();
+  const ids = [...new Set(families.map((f) => f.id))].toSorted((a, b) => a.localeCompare(b));
   if (ids.length === 0) return [];
   const members = await db
     .select()
