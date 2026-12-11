@@ -312,6 +312,43 @@ describe("re-running an import", () => {
     expect(proposeFamilies(readRows(file).rows, [yusuf, huda], refs).uncertain).toEqual([]);
   });
 
+  it("re-runs a file with no student IDs without asking again or adding anyone twice", () => {
+    const maryam: Person = { ...yusuf, id: PersonId.parse("p-maryam"), givenName: "Maryam" };
+    const file = csv(
+      "Yusuf,Najjar,3,Huda,Najjar,huda@example.org,813-555-0101",
+      "Maryam,Najjar,3,Huda,Najjar,huda@example.org,813-555-0101",
+    );
+    const first = importPlanFor(file, [], {});
+    expect(first.undecided).toBe(0);
+    // What the first commit stores for its new people.
+    const refs = importRefsFor(first.families[0]!, [yusuf.id, maryam.id], [huda.id]);
+    const people = [yusuf, maryam, { ...huda, phone: "813-555-0101" }];
+    const families = [{ id: "f-1", studentIds: [yusuf.id, maryam.id], guardianIds: [huda.id] }];
+
+    const { uncertain } = proposeFamilies(readRows(file).rows, people, refs, families);
+    expect(uncertain).toEqual([]);
+    const again = importPlanFor(file, people, {}, { refs, families });
+    expect(again.families[0]!.existingFamilyId).toBe("f-1");
+    expect(again.changes.filter((c) => c.action === "create")).toEqual([]);
+  });
+
+  it("remembers a same student with no student ID, so the next run matches them without asking", () => {
+    const file = csv("Yusuf,Najjar,3,Huda,Najjar,huda@example.org,");
+    const families = [{ id: "f-1", studentIds: [yusuf.id], guardianIds: [huda.id] }];
+    const { uncertain } = proposeFamilies(readRows(file).rows, [yusuf, huda], [], families);
+    expect(uncertain.map((u) => u.kind)).toEqual(["possibleDuplicate"]);
+    const plan = importPlanFor(file, [yusuf, huda], { [uncertain[0]!.id]: "same" }, { families });
+    const refs = importRefsFor(plan.families[0]!, [yusuf.id], [huda.id]);
+
+    expect(proposeFamilies(readRows(file).rows, [yusuf, huda], refs, families).uncertain).toEqual(
+      [],
+    );
+    const again = importPlanFor(file, [yusuf, huda], {}, { refs, families });
+    expect(again.families[0]!.students).toEqual([
+      expect.objectContaining({ existingId: yusuf.id }),
+    ]);
+  });
+
   it("asks before giving a guardian here other children than the ones they already have", () => {
     const file = withId("S-2,Maryam,Haddad,1,Huda,Najjar,huda@example.org,");
     const { uncertain } = proposeFamilies(
