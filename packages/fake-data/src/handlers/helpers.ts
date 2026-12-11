@@ -9,6 +9,7 @@ import {
   isOffice,
   isOwnChild,
   isPrincipal,
+  lockedByClosedPeriod,
   noRules,
   ownDueDates,
   periodOn,
@@ -253,6 +254,14 @@ export function createHelpers(db: Dataset) {
     if (!item) throw new ORPCError("NOT_FOUND");
     return item;
   };
+  /** Refuses a change that would move a closed period's line item or change its points. */
+  const closedPeriodGuard = (
+    lineItem: LineItem,
+    next: Pick<LineItem, "gradingPeriodId" | "pointsPossible">,
+  ) => {
+    if (lockedByClosedPeriod(db.school.gradingPeriods, db.today, lineItem, next))
+      throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
+  };
   const resultOf = (lineItemId: string, studentId: PersonId) =>
     db.results.find((r) => r.lineItemId === lineItemId && r.studentId === studentId) ?? null;
   const resultFor = (lineItemId: string, studentId: PersonId) => {
@@ -318,6 +327,7 @@ export function createHelpers(db: Dataset) {
     assignmentOf,
     seenBy,
     lineItemFor,
+    closedPeriodGuard,
     resultOf,
     resultFor,
     reach,

@@ -33,6 +33,7 @@ export function quizzesHandlers(h: Helpers) {
     lineItemFor,
     resultFor,
     dueDates,
+    closedPeriodGuard,
   } = h;
   // Quizzes by assignment, and each student's attempts with their marks (issue 194).
   // db.quizzes is the one store, so students' own due dates see accommodations (ownDueDates).
@@ -151,9 +152,11 @@ export function quizzesHandlers(h: Helpers) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Accommodations are only for students in this class.",
         });
+      const pointsPossible = quizPoints(input.questions);
+      closedPeriodGuard(lineItem, { gradingPeriodId: lineItem.gradingPeriodId, pointsPossible });
       const quiz = { ...input, assignmentId: lineItem.id };
       quizzes.set(lineItem.id, quiz);
-      lineItem.pointsPossible = quizPoints(input.questions);
+      lineItem.pointsPossible = pointsPossible;
       return quiz;
     }),
     take: os.quizzes.take.handler(({ context, input }) => {

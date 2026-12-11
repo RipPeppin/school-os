@@ -68,10 +68,14 @@ export function planTeacherRole(
 /** Only the office or a principal adds people to the school, from an import or by hand (issue 284). */
 export const mayCreatePeople = (actor: Who) => isOffice(actor);
 
-/** What a signed-in person with no role may still call: who they are, and their language (issue 284). */
+/**
+ * What a signed-in person with no role may still call: who they are, their language, and View as's
+ * list, which the server serves without a session at all (issue 284).
+ */
 const OPEN_WITHOUT_ROLE: ReadonlySet<string> = new Set<ProcedurePath>([
   "core.me",
   "core.setLanguage",
+  "core.viewers",
 ]);
 
 /** Staff with no role yet: they see no school data, through any route (issue 284). */

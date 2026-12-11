@@ -3,8 +3,17 @@ import { hasRole, picksFit, type RubricPicks, rubricPoints } from "@school-os/co
 import { type Helpers } from "./helpers.ts";
 
 export function rubricsHandlers(h: Helpers) {
-  const { db, os, viewer, studentWork, sectionFor, assertNotOwnChild, assignmentOf, lineItemFor } =
-    h;
+  const {
+    db,
+    os,
+    viewer,
+    studentWork,
+    sectionFor,
+    assertNotOwnChild,
+    assignmentOf,
+    lineItemFor,
+    closedPeriodGuard,
+  } = h;
   // Rubrics by assignment, and each student's picked levels (issue 195).
   const rubrics = new Map(db.rubrics.map((r) => [r.assignmentId, r]));
   const rubricPicks = new Map<string, RubricPicks>();
@@ -36,6 +45,10 @@ export function rubricsHandlers(h: Helpers) {
       const total = rubricPoints(input.criteria);
       if (!(total > 0))
         throw new ORPCError("BAD_REQUEST", { message: "Give at least one level some points." });
+      closedPeriodGuard(lineItem, {
+        gradingPeriodId: lineItem.gradingPeriodId,
+        pointsPossible: total,
+      });
       const rubric = { assignmentId: lineItem.id, criteria: input.criteria };
       rubrics.set(lineItem.id, rubric);
       lineItem.pointsPossible = total;

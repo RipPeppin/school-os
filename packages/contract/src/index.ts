@@ -71,6 +71,7 @@ export {
   counts,
   daysLate,
   letterFor,
+  lockedByClosedPeriod,
   noRules,
   periodOn,
   weightedPercent,

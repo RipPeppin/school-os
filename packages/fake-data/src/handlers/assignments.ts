@@ -32,6 +32,7 @@ export function assignmentsHandlers(h: Helpers) {
     assignmentOf,
     seenBy,
     lineItemFor,
+    closedPeriodGuard,
     resultOf,
     resultFor,
     dueDates,
@@ -159,16 +160,7 @@ export function assignmentsHandlers(h: Helpers) {
       if (id) {
         lineItem = lineItemFor(id);
         if (lineItem.sectionId !== section.id) throw new ORPCError("NOT_FOUND");
-        // A closed period's grades are read-only, so its points possible, which scale them, are too (#22).
-        // Its line items stay in it, so a due date moved to an open period can't unlock the points.
-        const closed = (periodId: string) =>
-          db.school.gradingPeriods.some((p) => p.id === periodId && p.endsOn < db.today);
-        if (
-          (closed(lineItem.gradingPeriodId) && gradingPeriodId !== lineItem.gradingPeriodId) ||
-          (input.pointsPossible !== lineItem.pointsPossible &&
-            (closed(lineItem.gradingPeriodId) || closed(gradingPeriodId)))
-        )
-          throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
+        closedPeriodGuard(lineItem, { gradingPeriodId, pointsPossible: input.pointsPossible });
         // Null shows it now: a date already past stays, a later one becomes now.
         const assignedAt =
           scheduled ?? (isScheduled(lineItem, db.today) ? stamp() : lineItem.assignedAt);

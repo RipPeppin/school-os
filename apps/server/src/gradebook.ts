@@ -10,6 +10,7 @@ import {
   type LineItem,
   LineItem as LineItemSchema,
   letterFor,
+  lockedByClosedPeriod,
   noRules,
   periodOn,
   type PersonId,
@@ -238,15 +239,9 @@ async function saveLineItemIn(
   if (id) {
     const existing = await lineItemFor(db, id);
     if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
-    // A closed period's grades are read-only, so its points possible, which scale them, are too (#22).
-    // Its line items stay in it, so a due date moved to an open period can't unlock the points.
     const today = todayIn((await school(db)).timeZone);
-    const closed = (p: { endsOn: string } | undefined) => !!p && p.endsOn < today;
-    const was = periods.find((p) => p.id === existing.gradingPeriodId);
-    if (
-      (closed(was) && period.id !== existing.gradingPeriodId) ||
-      (input.pointsPossible !== existing.pointsPossible && (closed(was) || closed(period)))
-    )
+    const next = { gradingPeriodId: period.id, pointsPossible: input.pointsPossible };
+    if (lockedByClosedPeriod(periods, today, existing, next))
       throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
     const [row] = await db.update(t.lineItem).set(values).where(eq(t.lineItem.id, id)).returning();
     if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR");
