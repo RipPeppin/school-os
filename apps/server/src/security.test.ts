@@ -2,7 +2,13 @@
 // the server over HTTP, with two schools in their own databases (docs/privacy.md, ADR 0004, ADR 0007).
 import { ORPCError } from "@orpc/client";
 import { Procedure } from "@orpc/server";
-import { AuditEntry, PersonId, SectionId, type ApiClient } from "@school-os/contract";
+import {
+  AuditEntry,
+  IMPORT_COLUMNS,
+  PersonId,
+  SectionId,
+  type ApiClient,
+} from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, getTableName, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
@@ -10,6 +16,7 @@ import * as z from "zod";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
@@ -89,6 +96,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
     );
   const sectionsOf = async () => as(DEMO.principal).core.sections({});
+  /** The ids of every audit entry in school A. */
+  const auditIds = async () =>
+    new Set(
+      (
+        await index
+          .schoolDb(dbUrl("a"))
+          .select({ id: index.schoolSchema.auditEntry.id })
+          .from(index.schoolSchema.auditEntry)
+      ).map((e) => e.id),
+    );
 
   // One call per served procedure. A procedure added to the router without an entry here fails the
   // first test: write its forbidden cases below too.
@@ -719,6 +736,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
     expect(servedProcedures().toSorted()).toEqual(Object.keys(authorization).toSorted());
     const f = await fixture();
+    const before = await auditIds();
     const allowed: string[] = [];
     for (const [path, call] of Object.entries(authorization)) {
       if (typeof call === "string") continue;
@@ -727,6 +745,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       if (answer !== "FORBIDDEN" && answer !== "NOT_FOUND") allowed.push(`${path}: ${answer}`);
     }
     expect(allowed).toEqual([]);
+    // A refused call leaves no entry: no change happened, and a refused read discloses nothing.
+    expect([...(await auditIds())].filter((id) => !before.has(id))).toEqual([]);
   });
 
   // What each served procedure leaves in the audit log: the entry it writes with audit.change, "read"
@@ -1264,5 +1284,185 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     const send = () => code(fresh(DEMO.billing).feedback.send({ page: "/", note: `Loop ${run}` }));
     for (let i = 0; i < FEEDBACK_NOTES_PER_HOUR; i++) expect(await send()).toBe("ok");
     expect(await send()).toBe("TOO_MANY_REQUESTS");
+  });
+
+  type Writer = {
+    actor: PersonId;
+    call: (c: ApiClient) => Promise<unknown>;
+    /** The record the entry is about. */
+    subject: string;
+  };
+
+  // Issue 311: running a procedure the audited map gives an entry writes that entry in PostgreSQL,
+  // for this school, by the caller, about the right record. A procedure given an entry above with no
+  // call here fails the test: add one that changes something. Last in the file, so its changes reach
+  // no other test, and on fresh sign-ins.
+  it("every procedure with an audit entry writes it, about the right record", async () => {
+    const sections = await fresh(DEMO.principal).core.sections({});
+    const taught = sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+    const covered = sections.find((s) => !s.teacherIds.includes(DEMO.homeroomTeacher))!;
+    const sectionId = taught.id;
+    const student = taught.studentIds[0]!;
+    const [item] = (await fresh(DEMO.teacher).gradebook.section({ sectionId })).lineItems;
+    const assignmentId = item!.id;
+    const [thread] = await fresh(DEMO.teacher).messaging.start({
+      sectionId,
+      studentIds: [student],
+      subject: "Audit check",
+      body: "x",
+    });
+    const { today } = await fresh(DEMO.office).core.me();
+    const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+    const { publicFeed } = await fresh(DEMO.principal).calendar.feedSettings();
+    const csv = (...rows: string[]) => rows.join("\n");
+
+    const writers: Record<string, Writer> = {
+      "core.grantCover": {
+        actor: DEMO.office,
+        call: (c) => c.core.grantCover(cover(covered.id, "2026-12-03")),
+        subject: DEMO.homeroomTeacher,
+      },
+      "core.setPermissions": {
+        actor: DEMO.principal,
+        call: (c) =>
+          c.core.setPermissions({ personId: DEMO.office, permissions: ["office", "billing"] }),
+        subject: DEMO.office,
+      },
+      "core.setTeacher": {
+        actor: DEMO.principal,
+        call: (c) => c.core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
+        subject: DEMO.newStaff,
+      },
+      "assignments.grade": {
+        actor: DEMO.teacher,
+        call: (c) => c.assignments.grade({ assignmentId, studentId: student, score: 0.5 }),
+        subject: student,
+      },
+      "assignments.setDueDate": {
+        actor: DEMO.teacher,
+        call: (c) =>
+          c.assignments.setDueDate({
+            assignmentId,
+            studentId: student,
+            dueAt: "2099-03-01T23:59:00",
+          }),
+        subject: student,
+      },
+      "attendance.correct": {
+        actor: DEMO.office,
+        call: async (c) => {
+          // Two different marks, so one of them is a change whatever the day held.
+          const day = { studentId: student, date: yesterday, sectionId: null, reason: "Audit" };
+          await c.attendance.correct({ ...day, status: "excused" });
+          await c.attendance.correct({ ...day, status: "absent" });
+        },
+        subject: student,
+      },
+      "gradebook.setFinalGrade": {
+        actor: DEMO.teacher,
+        call: (c) => c.gradebook.setFinalGrade({ sectionId, studentId: student, percent: 77 }),
+        subject: student,
+      },
+      "gradebook.setGradingRules": {
+        actor: DEMO.teacher,
+        call: (c) =>
+          c.gradebook.setGradingRules({
+            sectionId,
+            latePercentPerDay: 7,
+            missingPercent: 0,
+            dropLowest: {},
+          }),
+        subject: sectionId,
+      },
+      "gradebook.setResult": {
+        actor: DEMO.teacher,
+        call: (c) =>
+          c.gradebook.setResult({ lineItemId: assignmentId, studentId: student, score: 0.25 }),
+        subject: student,
+      },
+      "calendar.setFeedSettings": {
+        actor: DEMO.principal,
+        call: (c) =>
+          c.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: !publicFeed }),
+        subject: schoolA,
+      },
+      "messaging.oversee": {
+        actor: DEMO.office,
+        call: (c) => c.messaging.oversee({ threadId: thread!.id, reason: "Audit check" }),
+        subject: thread!.id,
+      },
+      "imports.commit": {
+        actor: DEMO.office,
+        call: (c) =>
+          c.imports.commit({
+            csv: csv(
+              IMPORT_COLUMNS.join(","),
+              `Audit,Pupil${run},4,Audit,Parent,audit.${run}@example.org,`,
+            ),
+            decisions: {},
+          }),
+        subject: schoolA,
+      },
+      "imports.commitRecords": {
+        actor: DEMO.office,
+        call: (c) =>
+          c.imports.commitRecords({
+            kind: "staff",
+            csv: csv(
+              "staff_id,given_name,family_name,email,phone,title",
+              `AUD-${run},Audit,Staff,audit.staff.${run}@example.org,,`,
+            ),
+          }),
+        subject: schoolA,
+      },
+      "imports.commitClassroom": {
+        actor: DEMO.teacher,
+        call: (c) =>
+          c.imports.commitClassroom({
+            courseId: `gc-${sectionId}`,
+            sectionId,
+            decisions: [
+              { kind: "student", userId: `gu-new-${sectionId}`, choice: "create" },
+              { kind: "skipCategory", categoryId: "gk-projects" },
+            ],
+          }),
+        subject: sectionId,
+      },
+      "exports.oneRoster": {
+        actor: DEMO.principal,
+        call: (c) => c.exports.oneRoster({ email: false, parents: false }),
+        subject: schoolA,
+      },
+      "exports.full": {
+        actor: DEMO.principal,
+        call: (c) => c.exports.full(),
+        subject: schoolA,
+      },
+    };
+
+    const entries = Object.entries(audited).filter(
+      (e): e is [string, AuditEntry["action"]] =>
+        e[1] !== "read" && e[1] !== "self" && e[1] !== "not-logged",
+    );
+    expect(Object.keys(writers).toSorted()).toEqual(entries.map(([path]) => path).toSorted());
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("a"));
+    const wrong: string[] = [];
+    for (const [path, action] of entries) {
+      const { actor, call, subject } = writers[path]!;
+      const before = await auditIds();
+      const answer = await code(call(fresh(actor)));
+      const written = (await db.select().from(t.auditEntry).where(eq(t.auditEntry.action, action)))
+        .filter((e) => !before.has(e.id))
+        .map((e) => ({ schoolId: e.schoolId, actorId: e.actorId, subjectId: e.subjectId }));
+      const want = { schoolId: schoolA, actorId: actor, subjectId: subject };
+      if (
+        answer !== "ok" ||
+        written.length === 0 ||
+        !written.every((e) => isDeepStrictEqual(e, want))
+      )
+        wrong.push(`${path} (${answer}): ${JSON.stringify(written)}`);
+    }
+    expect(wrong).toEqual([]);
   });
 });
