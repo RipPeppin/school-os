@@ -48,10 +48,12 @@ export function buildUnits(sections: Section[], lineItems: LineItem[]): Unit[] {
       { kind: "assignment", assignmentId: nextWork(geometry).id },
       {
         kind: "practice",
+        id: "practice-congruence",
         title: "Practice: congruence shortcuts",
         questions: [
           {
             kind: "choice",
+            id: "pq-1",
             prompt:
               "Two sides and the angle between them match. Which shortcut proves the triangles congruent?",
             points: 1,
@@ -60,12 +62,14 @@ export function buildUnits(sections: Section[], lineItems: LineItem[]): Unit[] {
           },
           {
             kind: "trueFalse",
+            id: "pq-2",
             prompt: "SSA always proves two triangles congruent.",
             points: 1,
             correct: false,
           },
           {
             kind: "matching",
+            id: "pq-3",
             prompt: "Match each shortcut to what it needs.",
             points: 1,
             pairs: [

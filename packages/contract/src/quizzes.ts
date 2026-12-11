@@ -7,6 +7,14 @@ const prompt = z.string().trim().min(1).max(2000);
 const points = z.number().positive().max(1000);
 const item = z.string().trim().min(1).max(500);
 const accepted = z.string().trim().min(1).max(200);
+/**
+ * A question's own ID, kept through edits and reorders: answers, essay marks and statistics
+ * follow it, never the question's place in the list (issue 307).
+ */
+const id = z.string().trim().min(1).max(64);
+/** No two things in the list share an ID. */
+export const uniqueIds = (list: readonly { id: string }[]) =>
+  new Set(list.map((x) => x.id)).size === list.length;
 
 /** Three or more underscores mark a blank in a fill-in-the-blank prompt. */
 const BLANK = /_{3,}/g;
@@ -18,15 +26,17 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
   /** One right option shows as radio buttons; several as checkboxes, all needed for the points. */
   z.object({
     kind: z.literal("choice"),
+    id,
     prompt,
     points,
     options: z.array(z.string().trim().min(1).max(500)).min(2).max(10),
     correct: z.array(z.number().int().min(0)).min(1),
   }),
-  z.object({ kind: z.literal("trueFalse"), prompt, points, correct: z.boolean() }),
+  z.object({ kind: z.literal("trueFalse"), id, prompt, points, correct: z.boolean() }),
   /** Right when it matches an accepted answer, ignoring case and extra spaces. */
   z.object({
     kind: z.literal("short"),
+    id,
     prompt,
     points,
     accepted: z.array(accepted).min(1).max(10),
@@ -34,6 +44,7 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
   /** Right within `tolerance` either side of `answer`. */
   z.object({
     kind: z.literal("number"),
+    id,
     prompt,
     points,
     answer: z.number(),
@@ -42,6 +53,7 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
   /** Each item on the left has one partner on the right; every pair right for the points. */
   z.object({
     kind: z.literal("matching"),
+    id,
     prompt,
     points,
     pairs: z
@@ -53,6 +65,7 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("blank"),
+      id,
       prompt,
       points,
       blanks: z.array(z.array(accepted).min(1).max(10)).min(1).max(10),
@@ -61,31 +74,38 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
       message: "Each blank in the prompt needs its answers.",
     }),
   /** The teacher marks it in the grading view; the attempt's score waits until then. */
-  z.object({ kind: z.literal("essay"), prompt, points }),
+  z.object({ kind: z.literal("essay"), id, prompt, points }),
 ]);
 
 /** A question as students see it: no right answers. */
 export const QuizQuestionForStudent = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("choice"),
+    id: z.string(),
     prompt: z.string(),
     points: z.number(),
     options: z.array(z.string()),
     multiple: z.boolean(),
   }),
-  z.object({ kind: z.literal("trueFalse"), prompt: z.string(), points: z.number() }),
-  z.object({ kind: z.literal("short"), prompt: z.string(), points: z.number() }),
-  z.object({ kind: z.literal("number"), prompt: z.string(), points: z.number() }),
+  z.object({
+    kind: z.literal("trueFalse"),
+    id: z.string(),
+    prompt: z.string(),
+    points: z.number(),
+  }),
+  z.object({ kind: z.literal("short"), id: z.string(), prompt: z.string(), points: z.number() }),
+  z.object({ kind: z.literal("number"), id: z.string(), prompt: z.string(), points: z.number() }),
   /** `rights` in the attempt's own order, always shuffled so the order gives nothing away. */
   z.object({
     kind: z.literal("matching"),
+    id: z.string(),
     prompt: z.string(),
     points: z.number(),
     lefts: z.array(z.string()),
     rights: z.array(z.string()),
   }),
-  z.object({ kind: z.literal("blank"), prompt: z.string(), points: z.number() }),
-  z.object({ kind: z.literal("essay"), prompt: z.string(), points: z.number() }),
+  z.object({ kind: z.literal("blank"), id: z.string(), prompt: z.string(), points: z.number() }),
+  z.object({ kind: z.literal("essay"), id: z.string(), prompt: z.string(), points: z.number() }),
 ]);
 
 /** One answer per question, in question order. Unanswered: an empty pick, null or "". */
@@ -149,6 +169,7 @@ export const QuizDraft = z
       q.questions.every((x) => x.kind !== "choice" || x.correct.every((i) => i < x.options.length)),
     { message: "A right answer must be one of the options." },
   )
+  .refine((q) => uniqueIds(q.questions), { message: "Give each question its own ID." })
   .refine(
     (q) => new Set(q.accommodations.map((a) => a.studentId)).size === q.accommodations.length,
     { message: "Give each student one set of accommodations." },
@@ -217,6 +238,11 @@ export const OpenQuizAttempt = z.object({
 });
 
 export const QuizAttempt = z.object({
+  /**
+   * The question each entry of `answers`, `right` and `points` belongs to, as the quiz stood when
+   * the attempt started. Match questions by these IDs, never by place: the quiz may have changed.
+   */
+  questionIds: z.array(z.string()),
   /** In the teacher's question order, whatever order the attempt showed. */
   answers: z.array(QuizAnswer),
   /** Null while the teacher holds the assignment's grades, or until they mark every essay. */
@@ -280,17 +306,17 @@ export const scoreOf = (earned: (number | null)[]) =>
   earned.some((p) => p === null) ? null : earned.reduce<number>((sum, p) => sum + (p ?? 0), 0);
 
 /**
- * Marks a set of answers. Essays take the points the teacher gave them (`essayPoints`, by
- * question index) and stay unmarked until then, which holds back the score.
+ * Marks a set of answers, one per question in the same order. Essays take the points the teacher
+ * gave them (`essayPoints`, by question ID) and stay unmarked until then, which holds back the score.
  */
 export function markQuiz(
   questions: QuizQuestion[],
   answers: QuizAnswer[],
-  essayPoints: ReadonlyMap<number, number> = new Map(),
+  essayPoints: ReadonlyMap<string, number> = new Map(),
 ) {
   const right = questions.map((q, i) => (q.kind === "essay" ? null : isRight(q, answers[i])));
   const earned = questions.map((q, i) =>
-    q.kind === "essay" ? (essayPoints.get(i) ?? null) : right[i] ? q.points : 0,
+    q.kind === "essay" ? (essayPoints.get(q.id) ?? null) : right[i] ? q.points : 0,
   );
   return { score: scoreOf(earned), right, points: earned };
 }
@@ -303,6 +329,8 @@ export function markQuiz(
 export const QuizQuestionStats = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("auto"),
+    /** Students whose latest attempt had this question; fewer when it was added later. */
+    answered: z.number().int(),
     right: z.number().int(),
     wrong: z.object({ answer: z.string(), count: z.number().int() }).nullable(),
   }),
@@ -342,32 +370,46 @@ function wrongAnswers(q: QuizQuestion, a: QuizAnswer | undefined): string[] {
 }
 
 /**
- * Statistics from each student's latest attempt, its answers in the quiz's question order.
- * shortcut: counts by question position, so a quiz edited after hand-ins mixes old and new
- * questions; compare against each attempt's own questions if teachers edit live quizzes.
+ * Statistics from each student's latest attempt, matched to the quiz's current questions by ID.
+ * An attempt counts for a question only when it had that question with an answer of the same
+ * kind, so a reorder changes nothing and a question added, deleted or retyped later never mixes
+ * with another's answers.
  */
 export function quizStats(
   questions: QuizQuestion[],
-  attempts: { answers: QuizAnswer[]; right: (boolean | null)[]; points: (number | null)[] }[],
+  attempts: {
+    questionIds: string[];
+    answers: QuizAnswer[];
+    right: (boolean | null)[];
+    points: (number | null)[];
+  }[],
 ): QuizStats {
   return {
     students: attempts.length,
-    questions: questions.map((q, i): QuizQuestionStats => {
+    questions: questions.map((q): QuizQuestionStats => {
+      const taken = attempts.flatMap((a) => {
+        const i = a.questionIds.indexOf(q.id);
+        const answer = a.answers[i];
+        return i >= 0 && answer?.kind === q.kind
+          ? [{ answer, right: a.right[i] ?? null, points: a.points[i] ?? null }]
+          : [];
+      });
       if (q.kind === "essay") {
-        const marked = attempts.filter((a) => (a.points[i] ?? null) !== null).length;
-        return { kind: "essay", marked, unmarked: attempts.length - marked };
+        const marked = taken.filter((a) => a.points !== null).length;
+        return { kind: "essay", marked, unmarked: taken.length - marked };
       }
       const counts = new Map<string, number>();
-      for (const a of attempts)
-        if (!a.right[i])
-          for (const w of wrongAnswers(q, a.answers[i])) counts.set(w, (counts.get(w) ?? 0) + 1);
+      for (const a of taken)
+        if (!a.right)
+          for (const w of wrongAnswers(q, a.answer)) counts.set(w, (counts.get(w) ?? 0) + 1);
       const [answer, count] = [...counts].reduce<[string, number] | [null, 0]>(
         (most, entry) => (entry[1] > most[1] ? entry : most),
         [null, 0],
       );
       return {
         kind: "auto",
-        right: attempts.filter((a) => a.right[i]).length,
+        answered: taken.length,
+        right: taken.filter((a) => a.right).length,
         wrong: answer === null ? null : { answer, count },
       };
     }),
@@ -377,7 +419,7 @@ export function quizStats(
 /** The questions without their answers. */
 export const forStudent = (questions: QuizQuestion[]): QuizQuestionForStudent[] =>
   questions.map((q): QuizQuestionForStudent => {
-    const base = { prompt: q.prompt, points: q.points };
+    const base = { id: q.id, prompt: q.prompt, points: q.points };
     if (q.kind === "choice")
       return { ...base, kind: q.kind, options: q.options, multiple: q.correct.length > 1 };
     if (q.kind === "matching")

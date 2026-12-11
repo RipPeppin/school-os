@@ -177,7 +177,7 @@ const saved = (item: ShownUnitItem): UnitItem =>
     : item.kind === "discussion"
       ? { kind: "discussion", discussionId: item.discussionId }
       : item.kind === "practice"
-        ? { kind: "practice", title: item.title, questions: item.questions ?? [] }
+        ? { kind: "practice", id: item.id, title: item.title, questions: item.questions ?? [] }
         : item;
 
 function UnitEditor({
@@ -369,7 +369,9 @@ function UnitEditor({
                     {t("units.addPage")}
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onClick={() => add({ kind: "practice", title: "", questions: [] })}
+                    onClick={() =>
+                      add({ kind: "practice", id: crypto.randomUUID(), title: "", questions: [] })
+                    }
                   >
                     <ListChecksIcon aria-hidden />
                     {t("units.addPractice")}
