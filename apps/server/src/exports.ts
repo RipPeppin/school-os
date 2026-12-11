@@ -1,7 +1,7 @@
 // The OneRoster 1.2 CSV export (#35) from PostgreSQL. The file format is shared with the fake server in
 // @school-os/contract; this file reads the school's records and logs the disclosure (docs/privacy.md).
 import { buildOneRoster, type Family, type PersonId } from "@school-os/contract";
-import { getTableName } from "drizzle-orm";
+import { getTableName, ne } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolRecord, sectionsWhere, toPerson } from "./core.ts";
@@ -12,7 +12,8 @@ const os = authed;
 /**
  * The tables in the full export, listed one by one so a new table stays out until someone adds it here.
  * Left out: sign-in sessions, keys and tokens (they would let someone act as a person), replay caches,
- * and private messages with the notices that name them (docs/privacy.md, Messages; the owner decides, issue 270).
+ * and notices. Private messages, and the audit entries that give a reason for opening one (a reason can quote a
+ * message), go in only when the principal gives a reason, which the audit log records (docs/privacy.md, Messages; issue 283).
  */
 const exported = [
   t.school,
@@ -38,32 +39,36 @@ const exported = [
   t.calendarEvent,
   t.announcement,
 ];
-const exportedFiles = exported.map((table) => `${getTableName(table)}.json`).toSorted();
+const messageTables = [t.messageThread, t.threadParticipant, t.message];
 
 export const exports = {
   // shortcut: uploaded files (attachments, hand-ins) stay in storage; add them to this download once exports run as a background job.
-  full: os.exports.full.handler(async ({ context }) => {
+  full: os.exports.full.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const actor = context.viewer;
     can.exportRecords(actor);
+    const reason = input?.messagesReason;
     return audit.change(db, async (tx) => {
       const tables = await Promise.all(
-        exported.map(
-          async (table) => [getTableName(table), await tx.select().from(table)] as const,
-        ),
+        [...exported, ...(reason ? messageTables : [])].map(async (table) => {
+          const rows =
+            table === t.auditEntry && !reason
+              ? await tx.select().from(t.auditEntry).where(ne(t.auditEntry.action, "thread.opened"))
+              : await tx.select().from(table);
+          return [`${getTableName(table)}.json`, JSON.stringify(rows, null, 2)] as const;
+        }),
       );
       return {
-        result: Object.fromEntries(
-          tables.map(([name, rows]) => [`${name}.json`, JSON.stringify(rows, null, 2)]),
-        ),
+        result: Object.fromEntries(tables),
         audit: {
           schoolId,
           actorId: actor.id,
           subjectId: schoolId,
           action: "records.exported",
           format: "full",
-          includes: ["email", "parents"],
-          files: exportedFiles,
+          includes: ["email", "parents", ...(reason ? (["messages"] as const) : [])],
+          ...(reason && { reason }),
+          files: tables.map(([name]) => name).toSorted(),
         },
       };
     });

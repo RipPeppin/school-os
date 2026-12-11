@@ -4,7 +4,8 @@ import { type Helpers } from "./helpers.ts";
 
 /**
  * The kinds in the full export, listed so a new kind stays out until someone adds it. Left out as on the
- * server: private message threads, alerts that name them, and webhooks (signing secrets, payloads).
+ * server: alerts and webhooks (signing secrets, payloads). Private message threads, and the reasons given for
+ * opening them, go in only with a reason for including them, which the audit log records.
  */
 const FULL_EXPORT = [
   "school",
@@ -45,11 +46,31 @@ export function exportsHandlers(h: Helpers) {
       // The real module also writes this to the disclosure log (ADR 0007) and pushes by SFTP (#35).
       return buildOneRoster(db, input);
     }),
-    full: os.exports.full.handler(({ context }) => {
-      admin.principalOnly(viewer(context));
-      return Object.fromEntries(
-        FULL_EXPORT.map((name) => [`${name}.json`, JSON.stringify(db[name], null, 2)]),
+    full: os.exports.full.handler(({ context, input }) => {
+      const me = viewer(context);
+      admin.principalOnly(me);
+      const reason = input?.messagesReason;
+      const kinds = reason ? [...FULL_EXPORT, "threads" as const] : FULL_EXPORT;
+      const records = (name: (typeof kinds)[number]) =>
+        name === "auditLog" && !reason
+          ? db.auditLog.filter((e) => e.action !== "thread.opened")
+          : db[name];
+      const files = Object.fromEntries(
+        kinds.map((name) => [`${name}.json`, JSON.stringify(records(name), null, 2)]),
       );
+      db.auditLog.push({
+        id: `audit-${db.auditLog.length + 1}`,
+        schoolId: db.school.id,
+        at: admin.stamp(),
+        actorId: me.id,
+        subjectId: db.school.id,
+        action: "records.exported",
+        format: "full",
+        includes: ["email", "parents", ...(reason ? (["messages"] as const) : [])],
+        ...(reason && { reason }),
+        files: Object.keys(files).toSorted(),
+      });
+      return files;
     }),
   };
 }

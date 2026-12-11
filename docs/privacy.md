@@ -23,7 +23,7 @@ Status: draft. "Enforced now" means the fake server in `packages/fake-data/src/h
 | Emergency alerts (#23) | Send | No | No | No | Receive | No |
 | Student import (#22) | Yes | Yes | No | No | No | No |
 | OneRoster export to learning tools (#35) | Yes | No | No | No | No | No |
-| Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, private messages (and the notices that name them) and uploaded files are left out until the owner decides (#270) | Yes | No | No | No | No | No |
+| Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, notices and uploaded files are left out. Private messages, and the audit entries that give a reason for opening a thread, go in only when the principal writes a reason; the audit entry records it and that messages were included (#283) | Yes | No | No | No | No | No |
 | Projects board (#31) | Everything | See all, add; edit and move own or helped | Same as Office | Same as Office | No | No |
 | Calendar feed (#36) | Own | Own | Own | Own classes | Own children, named | Own |
 | Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |
@@ -45,6 +45,7 @@ Also:
 | An unknown viewer gets nothing | "refuses an unknown viewer" |
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |
 | Messages: a conversation holds at most one family | `messaging.test.ts` |
+| Full export (Postgres and fake): private messages and the reasons for opening threads go in only with a written reason, which the audit entry records | `apps/server/src/exports.test.ts`, `packages/fake-data/src/admin.test.ts` |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
 | Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `calendar.test.ts` (calendar) |
 | Conferences: a parent sees their children's teachers' open times and only their own children's bookings, never another family's; a booking shows only on the teacher's and that family's calendar | `conferences.test.ts` |

@@ -119,4 +119,46 @@ describePostgres("full export on PostgreSQL", () => {
       details: { format: "full", files: Object.keys(files).toSorted() },
     });
   });
+
+  const t = () => index.schoolSchema;
+  const openOneThread = async (reason: string) => {
+    const [thread] = await schoolDb.select().from(t().messageThread).limit(1);
+    await (await as(DEMO.principal)).messaging.oversee({ threadId: thread!.id, reason });
+  };
+  const lastExport = async () =>
+    (
+      await schoolDb
+        .select()
+        .from(t().auditEntry)
+        .where(eq(t().auditEntry.action, "records.exported"))
+        .orderBy(desc(t().auditEntry.at))
+        .limit(1)
+    )[0];
+
+  it("leaves out the reasons for opening threads unless messages are included", async () => {
+    await openOneThread("Quoting the message: secret words");
+    const files = await (await as(DEMO.principal)).exports.full();
+    expect(files["audit_entry.json"]).not.toContain("thread.opened");
+    expect(files["audit_entry.json"]).not.toContain("secret words");
+  });
+
+  it("includes private messages only with a written reason, and logs the reason", async () => {
+    const principal = await as(DEMO.principal);
+    expect(await code(principal.exports.full({ messagesReason: "  " }))).toBe("BAD_REQUEST");
+    await openOneThread("A safeguarding check");
+    const files = await principal.exports.full({ messagesReason: "Court order 42" });
+    for (const name of ["message", "message_thread", "thread_participant"])
+      expect(Object.keys(files)).toContain(`${name}.json`);
+    expect(Object.keys(files)).not.toContain("notice.json");
+    expect(files["audit_entry.json"]).toContain("A safeguarding check");
+    expect(await lastExport()).toMatchObject({
+      actorId: DEMO.principal,
+      details: {
+        format: "full",
+        includes: ["email", "parents", "messages"],
+        reason: "Court order 42",
+        files: Object.keys(files).toSorted(),
+      },
+    });
+  });
 });
