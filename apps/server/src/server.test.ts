@@ -1506,7 +1506,12 @@ describePostgres("server on PostgreSQL", () => {
           }),
         ),
       ]);
-      expect(results.toSorted((a, b) => a.localeCompare(b))).toEqual(["CONFLICT", "ok"]);
+      // The loser is refused either way: CONFLICT if it read the slot open, or NOT_FOUND if it
+      // read it booked, since another family's booking is hidden from it (as in the fake school).
+      expect(results.filter((r) => r === "ok")).toHaveLength(1);
+      expect(results.filter((r) => r !== "ok")).toEqual([
+        expect.stringMatching(/^(CONFLICT|NOT_FOUND)$/),
+      ]);
     });
 
     it("never overlaps a teacher's slots, or one family's bookings, under requests at the same moment", async () => {
