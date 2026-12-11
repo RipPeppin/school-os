@@ -337,9 +337,9 @@ export function proposeFamilies(
     if (!theirs.size) continue;
     // Their own child: found as the rest of the import finds students, or by name and grade among theirs.
     const theirChild = (r: ImportRow) => {
-      const id = knownStudent(refs, r.student, existing)?.id;
-      return id
-        ? theirs.has(id)
+      const childId = knownStudent(refs, r.student, existing)?.id;
+      return childId
+        ? theirs.has(childId)
         : existing.some((p) => theirs.has(p.id) && sameStudent(p, r.student));
     };
     if (mine.some(theirChild)) continue;
