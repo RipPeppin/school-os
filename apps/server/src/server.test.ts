@@ -510,14 +510,21 @@ describePostgres("server on PostgreSQL", () => {
       );
       const db = schoolDb(seedUrl);
       const [was] = await db.select().from(t.sectionMember).where(ended);
-      await db.update(t.sectionMember).set({ endsOn: "2020-01-01" }).where(ended);
+      // Both dates move, since the table checks that an enrolment starts on or before it ends.
+      await db
+        .update(t.sectionMember)
+        .set({ startsOn: "2020-01-01", endsOn: "2020-01-01" })
+        .where(ended);
       try {
         expect(await code(server(student).units.list({ sectionId: geometry.id }))).toBe(
           "FORBIDDEN",
         );
         expect(await download(student)).toBe(404);
       } finally {
-        await db.update(t.sectionMember).set({ endsOn: was!.endsOn }).where(ended);
+        await db
+          .update(t.sectionMember)
+          .set({ startsOn: was!.startsOn, endsOn: was!.endsOn })
+          .where(ended);
         await teacher.units.delete({ id: unit.id });
       }
     });
