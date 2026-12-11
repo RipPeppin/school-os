@@ -9,7 +9,7 @@ import { Toaster, toast } from "@school-os/ui/components/toast";
 import { RootErrorBoundary } from "./components/app-error.tsx";
 import { storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { retryQuery } from "@school-os/contract";
-import { createServerClient } from "./lib/api-client.ts";
+import { createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { pendingChanges, sessionEnded, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
 import { served } from "./lib/served.ts";
@@ -90,7 +90,12 @@ window.addEventListener("vite:preloadError", () => {
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");
 
-createRoot(root).render(
+createRoot(root, {
+  // React logs every error a boundary catches. Signed out is how the sign-in screen opens, not a fault.
+  onCaughtError: (error) => {
+    if (!isSignedOut(error)) reportError(error);
+  },
+}).render(
   <StrictMode>
     <I18nextProvider i18n={i18n}>
       <RootErrorBoundary>
