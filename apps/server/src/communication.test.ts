@@ -485,4 +485,46 @@ describePostgres("communication on PostgreSQL", () => {
     expect([aMore, bMore]).toEqual([[], []]);
     expect(aDay! > bDay!).toBe(true);
   });
+
+  it("puts a booked conference on both calendars, and a teacher's cancelling messages each guardian (issue 303)", async () => {
+    const [teacher, parent, otherGuardian] = [as(DEMO.teacher), as(DEMO.parent), as("guardian-1")];
+    const slotId = "conference-1"; // Seeded open, 2026-12-11 13:00.
+    const day = { from: "2026-12-11", to: "2026-12-11" };
+    const meeting = async (c: ApiClient) =>
+      (await c.calendar.events(day)).filter((e) => e.id === `event-${slotId}`).map((e) => e.title);
+    await parent.conferences.book({ slotId, studentId: DEMO.student612 });
+    const child = data.people.find((p) => p.id === DEMO.student612)!;
+    const title = `Conference: ${child.givenName} ${child.familyName} with `;
+    expect((await meeting(parent))[0]).toContain(title);
+    expect((await meeting(teacher))[0]).toContain(title);
+    // Another family never sees it, nor does the office.
+    expect(await meeting(as("guardian-2"))).toEqual([]);
+    expect(await meeting(as(DEMO.office))).toEqual([]);
+
+    // In the guardian's language, English or Arabic.
+    const cancelled = /Conference cancelled: |أُلغي لقاء /;
+    const told = async (c: ApiClient) => ({
+      threads: (await c.messaging.threads())
+        .filter((th) => cancelled.test(th.subject))
+        .map((th) => ({
+          studentId: th.studentId,
+          people: th.participants.map((p) => p.id).toSorted(),
+        })),
+      notices: (await c.core.inbox()).filter((n) => cancelled.test(n.title)).length,
+    });
+    expect(await told(parent)).toEqual({ threads: [], notices: 0 });
+    expect(await told(otherGuardian)).toEqual({ threads: [], notices: 0 });
+    await teacher.conferences.cancel({ slotId });
+    // One conversation from the teacher, and one notice, for each of the child's guardians.
+    for (const [guardian, client] of [
+      [DEMO.parent, parent],
+      ["guardian-1", otherGuardian],
+    ] as const)
+      expect(await told(client)).toEqual({
+        threads: [{ studentId: DEMO.student612, people: [DEMO.teacher, guardian].toSorted() }],
+        notices: 1,
+      });
+    expect(await meeting(parent)).toEqual([]);
+    expect(await code(parent.conferences.cancel({ slotId }))).toBe("NOT_FOUND");
+  });
 });

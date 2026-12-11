@@ -782,6 +782,33 @@ export const discussionReply = pgTable(
   (t) => [index().on(t.discussionId, t.createdAt)],
 );
 
+/**
+ * One parent–teacher conference time a teacher offers (issue 205), booked once `studentId` is set.
+ * Times are school-local wall time, as the contract has them. Offers and bookings take advisory locks
+ * (conferences.ts), so overlapping slots and double bookings can't slip in side by side.
+ */
+export const conferenceSlot = pgTable(
+  "conference_slot",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    teacherId: text("teacher_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    startsAt: text("starts_at").notNull(),
+    endsAt: text("ends_at").notNull(),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .references(() => person.id),
+  },
+  (t) => [
+    index().on(t.teacherId, t.startsAt),
+    index().on(t.studentId),
+    check("conference_slot_times", sql`${t.startsAt} < ${t.endsAt}`),
+  ],
+);
+
 // Calendar, announcements and messages (issue 131). Times are school-local wall time, as the contract has them.
 export const calendarEvent = pgTable(
   "calendar_event",

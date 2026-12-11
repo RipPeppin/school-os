@@ -446,6 +446,8 @@ export const can = {
   setPermissions: (actor: PersonRow) => allow(isPrincipal(actor)),
   /** Substitute cover goes only to teachers, so only teachers have covered classes. */
   cover: (person: PersonRow) => hasRole(person, "teacher"),
+  /** Conference slots are a teacher's own times (issue 205). */
+  offerConferences: (person: PersonRow) => allow(hasRole(person, "teacher")),
   /** The audit log: the Principal reads all of it, other staff their own actions, families none. */
   readAudit: (viewing: Pick<Person, "roles" | "permissions">) =>
     isPrincipal(viewing)

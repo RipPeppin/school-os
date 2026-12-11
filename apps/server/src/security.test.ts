@@ -275,6 +275,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "quizzes.log": (c) => c.quizzes.log({ assignmentId: "any", events: [leftTab] }),
     "quizzes.mark": (c) => c.quizzes.mark(essayMark("any", DEMO.student612)),
     "quizzes.stats": (c) => c.quizzes.stats({ assignmentId: "any" }),
+    "conferences.list": (c) => c.conferences.list(),
+    "conferences.offer": (c) =>
+      c.conferences.offer({ date: "2030-01-01", time: "09:00", minutes: 15, count: 1 }),
+    "conferences.book": (c) =>
+      c.conferences.book({ slotId: "conference-1", studentId: DEMO.student612 }),
+    "conferences.cancel": (c) => c.conferences.cancel({ slotId: "conference-1" }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -855,6 +861,21 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "quizzes.mark": (f) =>
       as(DEMO.office).quizzes.mark(essayMark(f.quiz, PersonId.parse(f.notTaught.student))),
     "quizzes.stats": (f) => as(DEMO.parent).quizzes.stats({ assignmentId: f.quiz }),
+    // A parent sees and books only their own children's teachers' slots, and only for them.
+    "conferences.list": "self-scoped",
+    "conferences.offer": () =>
+      as(DEMO.parent).conferences.offer({
+        date: "2030-01-01",
+        time: "09:00",
+        minutes: 15,
+        count: 1,
+      }),
+    "conferences.book": (f) =>
+      as(DEMO.parent).conferences.book({
+        slotId: "conference-1",
+        studentId: PersonId.parse(f.notTaught.student),
+      }),
+    "conferences.cancel": () => as(DEMO.office).conferences.cancel({ slotId: "conference-1" }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -967,6 +988,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "quizzes.log": "self",
     "quizzes.mark": "grade.changed",
     "quizzes.stats": "read",
+    "conferences.list": "read",
+    "conferences.offer": "self", // The teacher's own slots.
+    "conferences.book": "self", // The family's own booking.
+    "conferences.cancel": "self", // The teacher's own slot, or the family's own booking.
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -1071,6 +1096,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         }),
       ),
     ).toBe("NOT_FOUND");
+    // So do conference slots and their bookings.
+    expect((await as(DEMO.teacher).conferences.list()).map((s) => s.id)).toContain("conference-1");
+    expect(await b.conferences.list()).toEqual([]);
+    expect(
+      await code(b.conferences.book({ slotId: "conference-1", studentId: DEMO.student612 })),
+    ).toBe("NOT_FOUND");
+    expect(await code(b.conferences.cancel({ slotId: "conference-1" }))).toBe("NOT_FOUND");
     // A's student doesn't exist in B: B's principal gets nothing back.
     expect(await b.core.sections({ studentId: DEMO.student612 })).toEqual([]);
     // B can't hand cover in its school to A's teacher.
