@@ -45,7 +45,7 @@ export type ApiClient = ContractRouterClient<Contract>;
 export type { ModuleManifest, ModuleNavItem } from "./module.ts";
 export { navFor } from "./module.ts";
 export * from "./schemas.ts";
-export { isPrivateEndpoint } from "./endpoints.ts";
+export { isPrivateEndpoint, SafePath } from "./endpoints.ts";
 export * from "./import.ts";
 export * from "./import-records.ts";
 export * from "./classroom.ts";
