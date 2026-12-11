@@ -162,11 +162,21 @@ function AttemptLine({ attempt, n }: { attempt: QuizAttempt; n: number }) {
       : attempt.points?.includes(null)
         ? t("quizzes.attemptMarking", { n, when })
         : t("quizzes.attemptHeld", { n, when });
-  if (!attempt.log) return <>{line}</>;
+  const shown = (
+    <>
+      {line}
+      {attempt.late && (
+        <Badge variant="warning" className="ms-2">
+          {t("quizzes.overTime")}
+        </Badge>
+      )}
+    </>
+  );
+  if (!attempt.log) return shown;
   const times = (kind: QuizLogEntry["kind"]) => attempt.log?.filter((e) => e.kind === kind) ?? [];
   return (
     <>
-      {line}
+      {shown}
       <span className="block text-muted-foreground">
         {t("quizzes.attemptLog", {
           start: time(attempt.startedAt),
