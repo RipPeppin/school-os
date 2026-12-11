@@ -1,15 +1,8 @@
 // Assignments (issue 128): work a teacher sets, students hand in, and the teacher grades. Each
 // assignment is a gradebook line item (ADR 0005); its results are the gradebook's results.
 import * as z from "zod";
-import {
-  LineItem,
-  Person,
-  PersonId,
-  Result,
-  ResultStatus,
-  SectionId,
-  WorkKind,
-} from "./schemas.ts";
+import { type DueDate, LineItem, Result } from "./modules/gradebook.ts";
+import { Person, PersonId, ResultStatus, SectionId, WorkKind } from "./schemas.ts";
 
 const id = z.string().min(1);
 const IsoDateTime = z.string().describe("ISO 8601 date and time");
@@ -76,9 +69,6 @@ export const AssignmentDraft = z.object({
  */
 export const isScheduled = (lineItem: { assignedAt: string }, today: string) =>
   lineItem.assignedAt.slice(0, 10) > today;
-
-/** A different due date for one student (issue 197). Without one, the class's date applies. */
-export const DueDate = z.object({ lineItemId: id, studentId: PersonId.min(1), dueAt: IsoDateTime });
 
 /** Give one student a date (null goes back to the class's); the class's teachers. */
 export const DueDateInput = z.object({
@@ -184,4 +174,3 @@ export type AssignmentDraft = z.infer<typeof AssignmentDraft>;
 export type SubmissionDraft = z.infer<typeof SubmissionDraft>;
 export type GradeInput = z.infer<typeof GradeInput>;
 export type QueueEntry = z.infer<typeof QueueEntry>;
-export type DueDate = z.infer<typeof DueDate>;

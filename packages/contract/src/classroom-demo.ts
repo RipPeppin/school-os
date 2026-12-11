@@ -9,7 +9,8 @@ import {
   type ClassroomProblem,
   type ClassroomSource,
 } from "./classroom.ts";
-import { type Category, isPrincipal, type Person, type Section } from "./schemas.ts";
+import type { Category } from "./modules/gradebook.ts";
+import { isPrincipal, type Person, type Section } from "./schemas.ts";
 
 const addDays = (date: string, days: number) =>
   new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);

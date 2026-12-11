@@ -1,5 +1,6 @@
-import { dueAtFor, type DueDate } from "./assignments.ts";
-import type { Category, GradingRules, LineItem, Result, School } from "./schemas.ts";
+import { dueAtFor } from "./assignments.ts";
+import type { Category, DueDate, LineItem, Result } from "./modules/gradebook.ts";
+import type { GradingRules, School } from "./schemas.ts";
 
 // The school's grading rules, shared by the server and the fake school so both grade alike (issue 129).
 

@@ -1,4 +1,5 @@
-import type { Announcement, Audience, Person, Section } from "./schemas.ts";
+import type { Announcement } from "./modules/announcements.ts";
+import type { Audience, Person, Section } from "./schemas.ts";
 import { isOffice, isPrincipal } from "./schemas.ts";
 
 type Poster = Pick<Person, "id" | "roles" | "permissions">;
