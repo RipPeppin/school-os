@@ -216,7 +216,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "units.save": (c) => c.units.save({ sectionId: "any", title: "x", hidden: false, items: [] }),
     "units.move": (c) => c.units.move({ id: "any", direction: "up" }),
     "units.delete": (c) => c.units.delete({ id: "any" }),
-    "units.practice": (c) => c.units.practice({ id: "any", item: 0, answers: [] }),
+    "units.practice": (c) =>
+      c.units.practice({ id: "any", item: "any", questionIds: [], answers: [] }),
     "units.syllabus": (c) => c.units.syllabus({ sectionId: "any" }),
     "units.saveSyllabus": (c) => c.units.saveSyllabus({ sectionId: "any", body: { type: "doc" } }),
   };
@@ -672,7 +673,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       }),
     "units.move": (f) => as(DEMO.teacher).units.move({ id: f.unit, direction: "up" }),
     "units.delete": (f) => as(DEMO.office).units.delete({ id: f.unit }),
-    "units.practice": (f) => as(DEMO.parent).units.practice({ id: f.unit, item: 0, answers: [] }),
+    "units.practice": (f) =>
+      as(DEMO.parent).units.practice({ id: f.unit, item: "any", questionIds: [], answers: [] }),
     "units.syllabus": (f) => as(DEMO.parent).units.syllabus({ sectionId: f.notTaught.id }),
     "units.saveSyllabus": (f) =>
       as(DEMO.office).units.saveSyllabus({ sectionId: f.notTaught.id, body: { type: "doc" } }),
@@ -812,7 +814,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       items: [page],
     });
     expect(await code(b.units.delete({ id: aUnit.id }))).toBe("NOT_FOUND");
-    expect(await code(b.units.practice({ id: aUnit.id, item: 0, answers: [] }))).toBe("NOT_FOUND");
+    expect(
+      await code(b.units.practice({ id: aUnit.id, item: "any", questionIds: [], answers: [] })),
+    ).toBe("NOT_FOUND");
     expect(
       await code(b.units.save({ sectionId: aSection, title: "B", hidden: false, items: [] })),
     ).toBe("NOT_FOUND");

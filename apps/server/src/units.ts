@@ -186,10 +186,20 @@ export const units = {
     const [unit] = await context.db.select().from(t.unit).where(eq(t.unit.id, input.id));
     if (!unit) throw new ORPCError("NOT_FOUND");
     const { staff } = await can.readClass(context, unit.sectionId);
-    const item = unit.items[input.item];
+    const item = unit.items.find((i) => i.kind === "practice" && i.id === input.item);
     if ((unit.hidden && !staff) || item?.kind !== "practice") throw new ORPCError("NOT_FOUND");
     const { questions } = item;
-    const answers = inQuizOrder(questions, practiceLayout(questions), input.answers);
+    const layout = practiceLayout(questions);
+    // Answers to questions the teacher has since moved or changed would be marked against others.
+    const shownIds = layout.order.map((i) => questions[i]?.id);
+    if (
+      input.questionIds.length !== shownIds.length ||
+      input.questionIds.some((id, k) => id !== shownIds[k])
+    )
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This practice quiz has changed. Reload it to see the new questions.",
+      });
+    const answers = inQuizOrder(questions, layout, input.answers);
     if (!answers)
       throw new ORPCError("BAD_REQUEST", { message: "Answer each question shown, once." });
     // Practice stores nothing: no attempt, no result, so it never reaches the gradebook (issue 207).

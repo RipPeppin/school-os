@@ -138,7 +138,14 @@ describe.each(targets)("core contract and refusals (%s)", (_, start) => {
       "FORBIDDEN",
     );
     expect(
-      await code(as("student-demo-10").units.practice({ id: hidden.id, item: 0, answers: [] })),
+      await code(
+        as("student-demo-10").units.practice({
+          id: hidden.id,
+          item: "any",
+          questionIds: [],
+          answers: [],
+        }),
+      ),
     ).toBe("NOT_FOUND");
     expect(await code(as(DEMO.teacher).units.list({ sectionId: "no-such-class" }))).toBe(
       "NOT_FOUND",

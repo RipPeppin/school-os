@@ -376,7 +376,8 @@ describePostgres("server on PostgreSQL", () => {
         );
       }
       const [unit] = await server(student).units.list({ sectionId: geometry.id });
-      const item = unit!.items.findIndex((i) => i.kind === "practice");
+      const practice = unit!.items.find((i) => i.kind === "practice");
+      if (practice?.kind !== "practice") throw new Error("no practice quiz");
       // Students never get the answer key.
       expect(JSON.stringify(unit)).not.toContain("correct");
       const answers = [
@@ -384,14 +385,16 @@ describePostgres("server on PostgreSQL", () => {
         { kind: "trueFalse" as const, value: true },
         { kind: "matching" as const, picked: [0, 1, 2] },
       ];
-      const call = { id: unit!.id, item, answers };
+      const questionIds = practice.shown.map((q) => q.id);
+      const call = { id: unit!.id, item: practice.id, questionIds, answers };
       expect(await server(student).units.practice(call)).toEqual(
         await fake(student).units.practice(call),
       );
-      expect(await code(server(student).units.practice({ ...call, answers: [] }))).toBe(
-        "BAD_REQUEST",
+      for (const bad of [{ answers: [] }, { questionIds: questionIds.toReversed() }])
+        expect(await code(server(student).units.practice({ ...call, ...bad }))).toBe("BAD_REQUEST");
+      expect(await code(server(student).units.practice({ ...call, item: "nope" }))).toBe(
+        "NOT_FOUND",
       );
-      expect(await code(server(student).units.practice({ ...call, item: 0 }))).toBe("NOT_FOUND");
       expect(await code(server(DEMO.student612).units.practice(call))).toBe("FORBIDDEN");
     });
 
