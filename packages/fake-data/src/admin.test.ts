@@ -253,22 +253,27 @@ describe("import safety (#22)", () => {
       csv: grades.replace(",10,2026-10-01,7,", ",20,2026-10-01,3,"),
     });
     expect(again.rowsSkipped).toMatchObject([{ line: 2, code: "readOnly" }]);
-    await expect(
+    const save = (dueAt: string, pointsPossible: number, id: string | null = item.id) =>
       principal.assignments.save({
-        id: item.id,
+        ...(id ? { id } : {}),
         sectionId: item.sectionId,
         categoryId: item.categoryId,
         title: item.title,
         kind: item.kind,
         description: "",
-        dueAt: item.dueAt,
-        pointsPossible: 20,
+        dueAt,
+        pointsPossible,
         submission: "none",
         attachments: [],
         assignedAt: null,
-      }),
-    ).rejects.toThrow("closed");
-    expect(item.pointsPossible).toBe(10);
+      });
+    await expect(save(item.dueAt, 20)).rejects.toThrow("closed");
+    // Moving the due date into an open period first can't unlock them.
+    await expect(save("2026-11-02T08:00:00", 10)).rejects.toThrow("closed");
+    expect(item).toMatchObject({ pointsPossible: 10, gradingPeriodId: "q1" });
+    // Nor can an open period's line item change its points on its way into a closed one.
+    const open = await save("2026-11-02T08:00:00", 10, null);
+    await expect(save("2026-10-01T08:00:00", 20, open.lineItem.id)).rejects.toThrow("closed");
     expect(db.results.find((r) => r.lineItemId === item.id)?.score).toBe(7);
   });
 });

@@ -124,10 +124,39 @@ describePostgres("import on PostgreSQL", () => {
       .where(eq(t.guardianship.guardianId, huda!.id));
     expect(links).toHaveLength(2);
 
-    // The same file again: every row now matches someone already here, so nothing is added silently.
+    // The same file again, with no student IDs: each row finds the student it added, so it asks nothing
+    // and adds nobody twice.
     const again = await office.imports.preview({ csv });
-    expect(again.uncertain.some((u) => u.kind === "possibleDuplicate")).toBe(true);
-    expect(await code(office.imports.commit({ csv, decisions: {} }))).toBe("BAD_REQUEST");
+    expect(again.uncertain).toEqual([]);
+    expect(await office.imports.commit({ csv, decisions: {} })).toMatchObject({
+      studentsAdded: 0,
+      guardiansAdded: 0,
+      familiesAdded: 0,
+    });
+    const najjar = await schoolDb.select().from(t.person).where(eq(t.person.familyName, "النجار"));
+    expect(najjar).toHaveLength(3);
+  });
+
+  it("remembers a same student with no student ID, so a re-run doesn't ask again", async () => {
+    const t = index.schoolSchema;
+    const [student] = await schoolDb
+      .select()
+      .from(t.person)
+      .where(eq(t.person.id, DEMO.studentHigh));
+    const file = [
+      IMPORT_COLUMNS.join(","),
+      `${student!.givenName},${student!.familyName},${student!.gradeLevel},Noor,${student!.familyName},noor.same@example.org,`,
+    ].join("\n");
+    const office = await as(DEMO.office);
+    const preview = await office.imports.preview({ csv: file });
+    const dup = preview.uncertain.find((u) => u.kind === "possibleDuplicate");
+    if (!dup) throw new Error("Expected a possible duplicate.");
+    const decisions = Object.fromEntries(preview.uncertain.map((u) => [u.id, "separate" as const]));
+    await office.imports.commit({ csv: file, decisions: { ...decisions, [dup.id]: "same" } });
+    expect((await office.imports.preview({ csv: file })).uncertain).toEqual([]);
+    expect(await office.imports.commit({ csv: file, decisions: {} })).toMatchObject({
+      studentsAdded: 0,
+    });
   });
 
   it("reuses a guardian already in school-os, lists a child once, and audits the import", async () => {
@@ -458,8 +487,21 @@ describePostgres("import on PostgreSQL", () => {
     expect(await code(principal.assignments.save({ ...draft, pointsPossible: 20 }))).toBe(
       "FORBIDDEN",
     );
+    // Moving the due date into an open period first can't unlock them.
+    const open = "2026-11-02T08:00:00";
+    expect(
+      await code(principal.assignments.save({ ...draft, dueAt: open, pointsPossible: 10 })),
+    ).toBe("FORBIDDEN");
     const [same] = await schoolDb.select().from(t.lineItem).where(eq(t.lineItem.id, item!.id));
-    expect(same).toMatchObject({ pointsPossible: 10 });
+    expect(same).toMatchObject({ pointsPossible: 10, gradingPeriodId: item!.gradingPeriodId });
+    // Nor can an open period's line item change its points on its way into a closed one.
+    const { id: _closed, ...fresh } = draft;
+    const added = await principal.assignments.save({ ...fresh, dueAt: open, pointsPossible: 10 });
+    expect(
+      await code(
+        principal.assignments.save({ ...fresh, id: added.lineItem.id, pointsPossible: 20 }),
+      ),
+    ).toBe("FORBIDDEN");
   });
 
   it("adds the first of two staff rows sharing an email and leaves out the second", async () => {
@@ -489,7 +531,8 @@ describePostgres("import on PostgreSQL", () => {
       code(office.imports.commit({ csv: file, decisions: {} })),
       code(office.imports.commit({ csv: file, decisions: {} })),
     ]);
-    expect(results.toSorted((a, b) => a.localeCompare(b))).toEqual(["BAD_REQUEST", "ok"]);
+    // The second waits for the first, then finds everyone already here.
+    expect(results).toEqual(["ok", "ok"]);
     expect(
       await schoolDb.select().from(t.person).where(eq(t.person.email, "lina.q@example.org")),
     ).toHaveLength(1);
