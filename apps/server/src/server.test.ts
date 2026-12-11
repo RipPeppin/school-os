@@ -664,23 +664,36 @@ describePostgres("server on PostgreSQL", () => {
 
       const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
       const db = schoolDb(seedUrl);
-      const items = await db.select().from(t.lineItem);
-      const quiz = items.find((li) => li.submission === "quiz")!;
-      expect(
-        await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId: quiz.id })),
-      ).toBe("BAD_REQUEST");
-      // Quarter 1 ended on 2026-10-23: its points stay.
-      const closed = items.find(
-        (li) => li.submission !== "quiz" && li.dueAt < "2026-10-01" && li.pointsPossible !== 10,
-      )!;
-      expect(
-        await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId: closed.id })),
-      ).toBe("FORBIDDEN");
-      const [after] = await db.select().from(t.lineItem).where(eq(t.lineItem.id, closed.id));
-      expect(after!.pointsPossible).toBe(closed.pointsPossible);
-      expect(
-        (await server(DEMO.principal).rubrics.get({ assignmentId: closed.id })).rubric,
-      ).toBeNull();
+      // The seed has neither a quiz (quizzes reach the server in #302) nor work in the closed
+      // Quarter 1, so this assignment plays each in turn and is put back after.
+      const item = eq(t.lineItem.id, assignmentId);
+      const [was] = await db.select().from(t.lineItem).where(item);
+      const before = (await server(DEMO.principal).rubrics.get({ assignmentId })).rubric;
+      try {
+        await db.update(t.lineItem).set({ submission: "quiz" }).where(item);
+        expect(await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId }))).toBe(
+          "BAD_REQUEST",
+        );
+        await db.update(t.lineItem).set({ submission: was!.submission }).where(item);
+
+        // Quarter 1 ended on 2026-10-23: its points stay, and so does the rubric.
+        await db.update(t.lineItem).set({ gradingPeriodId: "q1", pointsPossible: 50 }).where(item);
+        expect(await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId }))).toBe(
+          "FORBIDDEN",
+        );
+        const [after] = await db.select().from(t.lineItem).where(item);
+        expect(after!.pointsPossible).toBe(50);
+        expect((await server(DEMO.principal).rubrics.get({ assignmentId })).rubric).toEqual(before);
+      } finally {
+        await db
+          .update(t.lineItem)
+          .set({
+            submission: was!.submission,
+            gradingPeriodId: was!.gradingPeriodId,
+            pointsPossible: was!.pointsPossible,
+          })
+          .where(item);
+      }
     });
   });
 
