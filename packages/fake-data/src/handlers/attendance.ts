@@ -20,6 +20,12 @@ export function attendanceHandlers(h: Helpers) {
     sectionFor,
     assertNotOwnChild,
   } = h;
+  // Who set each daily row, as the server's fromSectionId: a class ID, or null for the office.
+  // shortcut: a seeded daily row without a reason counts as not set yet, since the server seeds no
+  // marks; drop this once the fake school seeds marks the way the server stores them.
+  const setBy = new Map<string, string | null>();
+  const daily = (studentId: string, date: string) =>
+    db.attendance.find((a) => a.studentId === studentId && a.date === date && a.sectionId === null);
   return {
     forStudent: os.attendance.forStudent.handler(({ context, input }) => {
       assertCanSeeStudent(context, input.studentId);
@@ -73,6 +79,29 @@ export function attendanceHandlers(h: Helpers) {
           sectionId: section.id,
           status: entry.status,
         });
+        // The first class to mark a student sets the daily register and keeps it in step; another
+        // class's mark and the office's word stand (as the server, issue 130).
+        const row = daily(entry.studentId, day);
+        if (!row) {
+          const dayId = `att-${entry.studentId}-day-${day}`;
+          setBy.set(dayId, section.id);
+          db.attendance.push({
+            id: dayId,
+            schoolId: db.school.id,
+            studentId: entry.studentId,
+            date: day,
+            sectionId: null,
+            status: entry.status,
+          });
+        } else if (
+          setBy.get(row.id) === section.id ||
+          (!setBy.has(row.id) && row.reason === undefined)
+        ) {
+          setBy.set(row.id, section.id);
+          db.attendance = db.attendance.map((a) =>
+            a.id === row.id ? { ...a, status: entry.status } : a,
+          );
+        }
       }
       return { saved: input.entries.length };
     }),
@@ -93,8 +122,18 @@ export function attendanceHandlers(h: Helpers) {
       if (!isOffice(viewer(context))) throw new ORPCError("FORBIDDEN");
       if (input.date > db.today) throw new ORPCError("BAD_REQUEST");
       assertNotOwnChild(context, input.studentId);
+      // The record already there keeps its ID, so a correction replaces it rather than adding one.
+      const existing =
+        input.sectionId === null
+          ? daily(input.studentId, input.date)
+          : db.attendance.find(
+              (a) =>
+                a.studentId === input.studentId &&
+                a.date === input.date &&
+                a.sectionId === input.sectionId,
+            );
       const record = {
-        id: `att-${input.studentId}-${input.sectionId ?? "day"}-${input.date}`,
+        id: existing?.id ?? `att-${input.studentId}-${input.sectionId ?? "day"}-${input.date}`,
         schoolId: db.school.id,
         studentId: input.studentId,
         date: input.date,
@@ -103,6 +142,7 @@ export function attendanceHandlers(h: Helpers) {
         reason: input.reason,
       };
       db.attendance = [...db.attendance.filter((a) => a.id !== record.id), record];
+      if (input.sectionId === null) setBy.set(record.id, null);
       return record;
     }),
     register: os.attendance.register.handler(({ context, input }) => {
