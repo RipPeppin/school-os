@@ -114,7 +114,8 @@ test("a message is sent and comes back after a reload", async ({ page }) => {
   await expect(page).toHaveURL(/[?&]c=/);
 
   await page.reload();
-  await expect(page.getByText(body)).toBeVisible();
+  // Both the thread list's preview and the open conversation show it.
+  await expect(page.getByText(body).first()).toBeVisible();
 });
 
 test("an uploaded attachment downloads back only for people allowed to see it", async ({

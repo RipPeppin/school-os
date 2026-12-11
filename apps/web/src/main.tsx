@@ -93,7 +93,7 @@ if (!root) throw new Error("index.html is missing #root");
 createRoot(root, {
   // React logs every error a boundary catches. Signed out is how the sign-in screen opens, not a fault.
   onCaughtError: (error) => {
-    if (!isSignedOut(error)) console.error(error);
+    if (!isSignedOut(error)) reportError(error);
   },
 }).render(
   <StrictMode>
