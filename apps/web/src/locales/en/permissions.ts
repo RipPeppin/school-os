@@ -24,6 +24,12 @@ export const permissions = {
   noRole: "No role yet: sees nothing",
   giveTeacher: "Make {{name}} a teacher",
   removeTeacher: "Remove the teacher role from {{name}}",
+  madeTeacher: "{{name}} is now a teacher.",
+  removedTeacher: "{{name}} no longer has the teacher role.",
+  confirmRemoveTitle: "Remove the teacher role from {{name}}?",
+  confirmRemoveBody: "{{name}} will see no school data until you make them a teacher again.",
+  confirmRemove: "Remove the teacher role",
+  cancel: "Cancel",
   logGaveTeacher: "{{actor}} made {{subject}} a teacher",
   logTookTeacher: "{{actor}} removed the teacher role from {{subject}}",
 };

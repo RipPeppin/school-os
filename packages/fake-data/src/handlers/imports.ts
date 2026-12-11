@@ -10,7 +10,7 @@ import {
   type RecordOp,
   importPlanFor,
   importRefsFor,
-  isOffice,
+  mayCreatePeople,
   type Person,
   PersonId,
   planRecords,
@@ -215,9 +215,8 @@ export function importsHandlers(h: Helpers) {
   ) => {
     const section = mayImportClassroom(context, input.sectionId);
     const cls = await classroomFor(context).read(input.courseId);
-    // Only the office or a principal creates people (issue 284).
     return planClassroom(cls, section.id, state(), input.decisions ?? [], {
-      createsPeople: isOffice(viewer(context)),
+      createsPeople: mayCreatePeople(viewer(context)),
     });
   };
 

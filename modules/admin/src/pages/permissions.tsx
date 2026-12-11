@@ -3,6 +3,15 @@ import { errorKind, hasRole } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import type { AdminPermission, AuditEntry, Person } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@school-os/ui/components/dialog";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 
@@ -10,9 +19,12 @@ import { useFormat } from "../format.ts";
 import { useMe, usePermissions, useSetPermissions, useSetTeacher } from "../hooks.ts";
 
 const SETS: AdminPermission[] = ["principal", "office", "billing"];
-type PermissionEntry = Extract<AuditEntry, { action: "permissions.changed" }>;
+type PermissionEntry = Extract<
+  AuditEntry,
+  { action: "permissions.changed" | "role.granted" | "role.removed" }
+>;
 const isPermissionEntry = (e: AuditEntry): e is PermissionEntry =>
-  e.action === "permissions.changed";
+  e.action === "permissions.changed" || e.action === "role.granted" || e.action === "role.removed";
 
 /** The principal grants or removes Principal, Office and Billing (#26), and the teacher role (issue 284). */
 export function PermissionsPage() {
@@ -164,17 +176,33 @@ function StaffRow({ person, onlyPrincipal }: { person: Person; onlyPrincipal: bo
   );
 }
 
-/** A teacher, or staff with no role yet: the principal gives or takes the teacher role. */
+/**
+ * A teacher, or staff with no role yet: the principal gives or takes the teacher role. Taking it
+ * hides every class at once, so it asks first.
+ */
 function TeacherRow({ person }: { person: Person }) {
   const { t } = useTranslation();
   const { personName } = useFormat();
   const save = useSetTeacher();
-  const [saved, setSaved] = useState(false);
+  const [done, setDone] = useState<"made" | "removed" | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const name = personName(person);
   const teacher = hasRole(person, "teacher");
+  const change = (to: boolean) => {
+    setDone(null);
+    save.mutate(
+      { personId: person.id, teacher: to },
+      {
+        onSuccess: () => {
+          setConfirming(false);
+          setDone(to ? "made" : "removed");
+        },
+      },
+    );
+  };
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 p-3">
-      <div>
+      <div className="min-w-0">
         <p className="font-medium">
           <bdi>{name}</bdi>
         </p>
@@ -182,23 +210,43 @@ function TeacherRow({ person }: { person: Person }) {
           {teacher ? (person.title ?? t("roles.teacher")) : t("permissions.noRole")}
         </p>
         <div aria-live="polite" className="text-sm empty:hidden">
-          {saved && <p>{t("permissions.saved", { name })}</p>}
-          {save.isError && <p className="text-destructive">{t("permissions.saveFailed")}</p>}
+          {done && (
+            <p>
+              {t(done === "made" ? "permissions.madeTeacher" : "permissions.removedTeacher", {
+                name,
+              })}
+            </p>
+          )}
+          {save.isError && !confirming && (
+            <p className="text-destructive">{t("permissions.saveFailed")}</p>
+          )}
         </div>
       </div>
       <Button
         variant="outline"
+        className="h-auto max-w-full py-1.5 whitespace-normal"
         disabled={save.isPending}
-        onClick={() => {
-          setSaved(false);
-          save.mutate(
-            { personId: person.id, teacher: !teacher },
-            { onSuccess: () => setSaved(true) },
-          );
-        }}
+        onClick={() => (teacher ? setConfirming(true) : change(true))}
       >
         {t(teacher ? "permissions.removeTeacher" : "permissions.giveTeacher", { name })}
       </Button>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("permissions.confirmRemoveTitle", { name })}</DialogTitle>
+            <DialogDescription>{t("permissions.confirmRemoveBody", { name })}</DialogDescription>
+          </DialogHeader>
+          {save.isError && <ErrorText>{t("permissions.saveFailed")}</ErrorText>}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              {t("permissions.cancel")}
+            </Button>
+            <Button variant="destructive" disabled={save.isPending} onClick={() => change(false)}>
+              {t("permissions.confirmRemove")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -210,22 +258,26 @@ function LogRow({ entry, names }: { entry: PermissionEntry; names: Map<string, s
     sets.length ? sets.map((s) => t(`roles.${s}`)).join(", ") : t("permissions.noSets");
   const actor = names.get(entry.actorId) ?? entry.actorId;
   const subject = names.get(entry.subjectId) ?? entry.subjectId;
-  const wasTeacher = entry.rolesBefore?.includes("teacher");
-  const isTeacher = entry.rolesAfter?.includes("teacher");
   return (
     <li className="flex flex-col gap-1 p-3 sm:flex-row sm:justify-between sm:gap-3">
       <span>
-        {entry.rolesAfter && wasTeacher !== isTeacher
-          ? t(isTeacher ? "permissions.logGaveTeacher" : "permissions.logTookTeacher", {
-              actor,
-              subject,
-            })
-          : t("permissions.logEntry", {
+        {entry.action === "permissions.changed"
+          ? t("permissions.logEntry", {
               actor,
               subject,
               before: list(entry.before),
               after: list(entry.after),
-            })}
+            })
+          : // shortcut: the teacher role is the only one granted here; name the role when others are (issue 285).
+            t(
+              entry.action === "role.granted"
+                ? "permissions.logGaveTeacher"
+                : "permissions.logTookTeacher",
+              {
+                actor,
+                subject,
+              },
+            )}
       </span>
       <span className="shrink-0 text-muted-foreground tabular-nums">
         {shortDate(entry.at)} {time(entry.at)}

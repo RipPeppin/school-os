@@ -464,18 +464,8 @@ describe("staff with no role yet (issue 284)", () => {
     expect((await give(false)).roles).toEqual([]);
     const log = (await client.core.permissions()).log.slice(0, 2);
     expect(log).toMatchObject([
-      {
-        action: "permissions.changed",
-        subjectId: DEMO.newStaff,
-        rolesBefore: ["teacher"],
-        rolesAfter: [],
-      },
-      {
-        action: "permissions.changed",
-        subjectId: DEMO.newStaff,
-        rolesBefore: [],
-        rolesAfter: ["teacher"],
-      },
+      { action: "role.removed", subjectId: DEMO.newStaff, role: "teacher" },
+      { action: "role.granted", subjectId: DEMO.newStaff, role: "teacher" },
     ]);
     // Not for students, parents or office staff.
     await expect(client.core.setTeacher({ personId: DEMO.parent, teacher: true })).rejects.toThrow(

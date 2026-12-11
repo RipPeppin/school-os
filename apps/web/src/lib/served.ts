@@ -1,6 +1,6 @@
 // The procedures the school-os server answers. In development the rest still come from fake data
 // (issue 108); apps/server/src/served.test.ts keeps this list equal to the server router.
-import type { ProcedurePath } from "./api-client.ts";
+import type { ProcedurePath } from "@school-os/contract";
 
 export const served = [
   "core.me",
