@@ -35,6 +35,7 @@ Also:
 
 - Students under 13 have no student-to-student messages. A school can't turn this on for them.
 - A former student keeps only permanent-record fields, seen by the Principal and the Office.
+- A teacher may opt in on the in-app calendar to section events across grades, including class work and due dates. Personal events remain visible only to their owner; the calendar feed remains limited to the teacher's own classes.
 - The help site and the admin settings both show this table, generated from the same permission definitions.
 
 ### Enforced now

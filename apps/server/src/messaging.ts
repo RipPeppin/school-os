@@ -156,7 +156,7 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
     .select({ id: t.familyMember.familyId })
     .from(t.familyMember)
     .where(and(eq(t.familyMember.kind, "student"), inArray(t.familyMember.personId, studentIds)));
-  const ids = [...new Set(families.map((f) => f.id))].toSorted();
+  const ids = [...new Set(families.map((f) => f.id))].toSorted((a, b) => a.localeCompare(b));
   if (ids.length === 0) return [];
   const members = await db
     .select()

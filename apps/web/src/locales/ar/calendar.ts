@@ -36,6 +36,8 @@ export const calendar = {
   calendars: {
     title: "التقويمات",
     school: "مناسبات المدرسة",
+    otherTeachers: "فعاليات المعلمين الآخرين",
+    otherTeachersHelp: "اعرض فعاليات الصفوف والواجبات ومواعيد تسليمها في جميع المراحل.",
     personal: "شخصي",
   },
   detail: {

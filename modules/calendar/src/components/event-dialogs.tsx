@@ -17,7 +17,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { cn } from "@school-os/ui/lib/utils";
-import { endDay, startDay, type Cal } from "../calendar-model.ts";
+import { endDay, OTHER_TEACHERS_CAL_KEY, startDay, type Cal } from "../calendar-model.ts";
 import { isoDate, parseLocal } from "../dates.ts";
 import { useTimeLabel, type Formats } from "../formats.ts";
 import { useAddPersonalEvent } from "../hooks.ts";
@@ -65,27 +65,29 @@ export function EventDialog({
                 <span aria-hidden="true" className={cn("size-3 rounded-full", calOf(event).bg)} />
                 <bdi>{calOf(event).label}</bdi>
               </dd>
-              {event.audience.scope === "section" && (
-                <>
-                  <dt className="text-muted-foreground">{t("calendar.detail.class")}</dt>
-                  <dd>
-                    {/* Staff open the class; families see it on their Grades page. */}
-                    {staff ? (
-                      <Link
-                        to="/classes/$sectionId"
-                        params={{ sectionId: event.audience.sectionId }}
-                        className="font-medium underline underline-offset-4"
-                      >
-                        {t("calendar.detail.openClass")}
-                      </Link>
-                    ) : (
-                      <Link to="/grades" className="font-medium underline underline-offset-4">
-                        {t("calendar.detail.seeGrades")}
-                      </Link>
-                    )}
-                  </dd>
-                </>
-              )}
+              {/* Another teacher's class: no link, since the teacher can't open it. */}
+              {event.audience.scope === "section" &&
+                calOf(event).key !== OTHER_TEACHERS_CAL_KEY && (
+                  <>
+                    <dt className="text-muted-foreground">{t("calendar.detail.class")}</dt>
+                    <dd>
+                      {/* Staff open the class; families see it on their Grades page. */}
+                      {staff ? (
+                        <Link
+                          to="/classes/$sectionId"
+                          params={{ sectionId: event.audience.sectionId }}
+                          className="font-medium underline underline-offset-4"
+                        >
+                          {t("calendar.detail.openClass")}
+                        </Link>
+                      ) : (
+                        <Link to="/grades" className="font-medium underline underline-offset-4">
+                          {t("calendar.detail.seeGrades")}
+                        </Link>
+                      )}
+                    </dd>
+                  </>
+                )}
             </dl>
           </>
         )}

@@ -12,7 +12,16 @@ import { Skeleton } from "@school-os/ui/components/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { tint } from "@school-os/ui/lib/tint";
 import { cn } from "@school-os/ui/lib/utils";
-import { calendarKeys, eventsOn, storedView, storeView, type Cal } from "../calendar-model.ts";
+import {
+  calendarKeys,
+  eventsOn,
+  OTHER_TEACHERS_CAL_KEY,
+  storedOtherTeachers,
+  storedView,
+  storeOtherTeachers,
+  storeView,
+  type Cal,
+} from "../calendar-model.ts";
 import { AddToCalendar } from "../components/add-to-calendar.tsx";
 import { AgendaView, MonthView, WeekView } from "../components/calendar-views.tsx";
 import { AddEventDialog, DayDialog, EventDialog } from "../components/event-dialogs.tsx";
@@ -33,6 +42,16 @@ export function CalendarPage({
   const fmt = useFormats();
   const me = useMe();
   const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
+  const teacher = hasRole(me.person, "teacher");
+  const [otherTeachersChoice, setOtherTeachersChoice] = useState<{
+    personId: string;
+    enabled: boolean;
+  } | null>(null);
+  const includeOtherSections =
+    teacher &&
+    (otherTeachersChoice?.personId === me.person.id
+      ? otherTeachersChoice.enabled
+      : storedOtherTeachers(me.person.id));
   const [view, setView] = useState<View>(() => storedView() ?? (staff ? "month" : "agenda"));
   const today = parseLocal(me.today);
   const [cursor, setCursor] = useState(() => (date ? parseLocal(date) : today));
@@ -43,7 +62,7 @@ export function CalendarPage({
   const [adding, setAdding] = useState(false);
 
   const { start, end } = viewRange(view, cursor);
-  const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)));
+  const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)), includeOtherSections);
   const sections = useCalendarSections();
 
   const given = (p: Person) => (i18n.language === "ar" && p.arabicGivenName) || p.givenName;
@@ -62,6 +81,16 @@ export function CalendarPage({
       : (sections.data ?? []).map((s) => ({ key: `section:${s.id}`, label: s.courseName }))
     ).map((c, i) => ({ ...c, bg: tinted(i).bg, border: tinted(i).border })),
     schoolCal,
+    ...(teacher
+      ? [
+          {
+            key: OTHER_TEACHERS_CAL_KEY,
+            label: t("calendar.calendars.otherTeachers"),
+            bg: "bg-muted-foreground",
+            border: "border-muted-foreground",
+          },
+        ]
+      : []),
     {
       key: "personal",
       label: t("calendar.calendars.personal"),
@@ -70,26 +99,45 @@ export function CalendarPage({
     },
   ];
   const calByKey = new Map(cals.map((c) => [c.key, c]));
-  const scope = { byChild, sections: sections.data ?? [], students: me.students };
+  const scope = {
+    byChild,
+    sections: sections.data ?? [],
+    students: me.students,
+    includeOtherSections,
+  };
 
-  const selected = picked ?? events.data?.find((e) => e.id === linkedId) ?? null;
   const calOf = (e: CalendarEvent) =>
     calByKey.get(calendarKeys(e, scope)[0] ?? "school") ?? schoolCal;
-  const visible = (events.data ?? []).filter((e) =>
-    calendarKeys(e, scope).some((k) => !hidden.has(k)),
+  // After the teacher opts out, other classes' events still held from the last load stay hidden.
+  const ownSection = ({ audience: a }: CalendarEvent) =>
+    a.scope !== "section" ||
+    includeOtherSections ||
+    (sections.data?.some((s) => s.id === a.sectionId) ?? false);
+  const visible = (events.data ?? []).filter(
+    (e) => ownSection(e) && calendarKeys(e, scope).some((k) => !hidden.has(k)),
   );
+  const selected =
+    (picked && visible.some((e) => e.id === picked.id) ? picked : null) ??
+    visible.find((e) => e.id === linkedId) ??
+    null;
   const onDay = (d: Date) => eventsOn(visible, isoDate(d));
 
   const title =
     view === "month" ? fmt.month.format(cursor) : fmt.range.formatRange(start, addDays(end, -1));
 
-  const toggle = (key: string, on: boolean) =>
+  const toggle = (key: string, on: boolean) => {
+    if (key === OTHER_TEACHERS_CAL_KEY) {
+      storeOtherTeachers(me.person.id, on);
+      setOtherTeachersChoice({ personId: me.person.id, enabled: on });
+      return;
+    }
     setHidden((h) => {
       const next = new Set(h);
       if (on) next.delete(key);
       else next.add(key);
       return next;
     });
+  };
 
   const viewProps = { today, start, end, onDay, calOf, fmt, onSelect: setSelected };
 
@@ -186,9 +234,19 @@ export function CalendarPage({
             </legend>
             {cals.map(({ key, label, bg }) => (
               <label key={key} className="flex items-center gap-2 text-sm">
-                <Checkbox checked={!hidden.has(key)} onCheckedChange={(on) => toggle(key, on)} />
+                <Checkbox
+                  checked={key === OTHER_TEACHERS_CAL_KEY ? includeOtherSections : !hidden.has(key)}
+                  onCheckedChange={(on) => toggle(key, on)}
+                />
                 <span aria-hidden="true" className={cn("size-3 shrink-0 rounded-full", bg)} />
-                <bdi>{label}</bdi>
+                <span className="flex flex-col">
+                  <bdi>{label}</bdi>
+                  {key === OTHER_TEACHERS_CAL_KEY && (
+                    <span className="text-xs text-muted-foreground">
+                      {t("calendar.calendars.otherTeachersHelp")}
+                    </span>
+                  )}
+                </span>
               </label>
             ))}
           </fieldset>
