@@ -24,6 +24,7 @@ import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
 import { messaging } from "./messaging.ts";
 import { discussions } from "./discussions.ts";
 import { quizzes } from "./quizzes.ts";
+import { conferences } from "./conferences.ts";
 import { rubrics } from "./rubrics.ts";
 import { units } from "./units.ts";
 import { core, type Context } from "./core.ts";
@@ -64,6 +65,7 @@ export const router = {
   rubrics,
   discussions,
   quizzes,
+  conferences,
 };
 
 let notifications: Notifications | undefined;

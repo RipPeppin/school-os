@@ -4,7 +4,7 @@
 // The server row needs PostgreSQL and skips without it, as describePostgres does.
 import { ORPCError } from "@orpc/client";
 import { createRouterClient } from "@orpc/server";
-import { type ApiClient, hasRole, type PersonId, type SectionId } from "@school-os/contract";
+import { type ApiClient, hasRole, PersonId, type SectionId } from "@school-os/contract";
 import { createFakeRouter, DEMO, generateDataset } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -217,6 +217,76 @@ describe.each(targets)("core contract and refusals (%s)", (_, start) => {
     expect(await code(as(DEMO.teacher).discussions.get({ id: "no-such-discussion" }))).toBe(
       "NOT_FOUND",
     );
+  });
+
+  // Before the enrolment case below, which can end one of these children's maths class.
+  it("conferences: teachers offer their own slots; a family books its own taught child once and sees no other family's booking", async () => {
+    const date = day(await today(), 14);
+    const teacher = as(DEMO.teacher);
+    const parent = as(DEMO.parent);
+    const otherFamily = as("guardian-2"); // Their student-3 is in DEMO.teacher's Math 8.
+    const student3 = PersonId.parse("student-3");
+    const ids = async (c: ApiClient) => (await c.conferences.list()).map((x) => x.id);
+    const run = { date, time: "09:00", minutes: 15, count: 2 };
+    expect(await code(parent.conferences.offer(run))).toBe("FORBIDDEN");
+    expect(await code(teacher.conferences.offer({ ...run, date: day(date, -15) }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(await code(teacher.conferences.offer({ ...run, time: "23:50" }))).toBe("BAD_REQUEST");
+    const [a, b] = await teacher.conferences.offer(run);
+    expect([a!.startsAt, a!.endsAt, b!.endsAt]).toEqual([
+      `${date}T09:00:00`,
+      `${date}T09:15:00`,
+      `${date}T09:30:00`,
+    ]);
+    // A teacher's slots never overlap.
+    expect(await code(teacher.conferences.offer({ ...run, time: "09:20", count: 1 }))).toBe(
+      "CONFLICT",
+    );
+    // A parent books only for their own child, and only with a teacher who teaches them.
+    const slot = (await parent.conferences.list()).find((x) => x.id === a!.id);
+    expect(slot?.studentIds.toSorted()).toEqual([DEMO.student612, DEMO.studentHigh].toSorted());
+    expect(await code(parent.conferences.book({ slotId: a!.id, studentId: DEMO.studentK5 }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await code(parent.conferences.book({ slotId: a!.id, studentId: student3 }))).toBe(
+      "FORBIDDEN",
+    );
+    const booked = await parent.conferences.book({ slotId: a!.id, studentId: DEMO.student612 });
+    expect(booked.booking?.studentId).toBe(DEMO.student612);
+    // One booking per child and teacher.
+    expect(await code(parent.conferences.book({ slotId: b!.id, studentId: DEMO.student612 }))).toBe(
+      "CONFLICT",
+    );
+    // Another family sees the open slot, not the booked one, and can't book or cancel it.
+    expect(await ids(otherFamily)).toContain(b!.id);
+    expect(await ids(otherFamily)).not.toContain(a!.id);
+    expect(await code(otherFamily.conferences.book({ slotId: a!.id, studentId: student3 }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await code(otherFamily.conferences.cancel({ slotId: a!.id }))).toBe("NOT_FOUND");
+    expect(await code(as(DEMO.office).conferences.cancel({ slotId: a!.id }))).toBe("NOT_FOUND");
+    // A parent can't be in two meetings at once, even with another of their children's teachers.
+    const [science] = await as("staff-science").conferences.offer({
+      date,
+      time: "09:05",
+      minutes: 10,
+      count: 1,
+    });
+    const clash = await parent.conferences
+      .book({ slotId: science!.id, studentId: DEMO.studentHigh })
+      .catch((e: unknown) => e);
+    expect(clash instanceof ORPCError && [clash.code, clash.data]).toEqual([
+      "CONFLICT",
+      { clashWith: a!.id },
+    ]);
+    // The parent cancels their booking, and the slot is open to others again.
+    await parent.conferences.cancel({ slotId: a!.id });
+    expect(await ids(otherFamily)).toContain(a!.id);
+    expect(await code(parent.conferences.cancel({ slotId: a!.id }))).toBe("NOT_FOUND");
+    // The teacher removes their own slot.
+    await teacher.conferences.cancel({ slotId: b!.id });
+    expect(await ids(teacher)).not.toContain(b!.id);
   });
 
   it("refuses rosters and students' classes outside the viewer's reach", async () => {

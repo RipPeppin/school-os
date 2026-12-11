@@ -1466,4 +1466,70 @@ describePostgres("server on PostgreSQL", () => {
         ]);
     });
   });
+
+  describe("conferences (issue 303)", () => {
+    const outcome = (p: Promise<unknown>) =>
+      p.then(
+        () => "ok",
+        (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+      );
+    const date = "2026-12-16";
+    const offer = (teacherId: string, time: string) =>
+      server(teacherId).conferences.offer({ date, time, minutes: 15, count: 1 });
+
+    it("lists the same slots as the fake school", async () => {
+      // A parent's children come in no particular order.
+      const sorted = (slots: Awaited<ReturnType<ApiClient["conferences"]["list"]>>) =>
+        slots.map((s) => ({ ...s, studentIds: s.studentIds.toSorted() }));
+      for (const who of [
+        ...Object.values(DEMO).filter((id) => id !== DEMO.newStaff),
+        "guardian-1",
+        "guardian-2",
+        "staff-science",
+      ]) {
+        const want = sorted(await fake(who).conferences.list());
+        expect([who, sorted(await server(who).conferences.list())]).toEqual([who, want]);
+      }
+      expect((await server(DEMO.parent).conferences.list()).length).toBeGreaterThan(0);
+    });
+
+    it("lets only one of two families book a slot at the same moment", async () => {
+      const [slot] = await offer(DEMO.teacher, "10:00");
+      const results = await Promise.all([
+        outcome(
+          server(DEMO.parent).conferences.book({ slotId: slot!.id, studentId: DEMO.student612 }),
+        ),
+        outcome(
+          server("guardian-2").conferences.book({
+            slotId: slot!.id,
+            studentId: PersonId.parse("student-3"),
+          }),
+        ),
+      ]);
+      expect(results.toSorted((a, b) => a.localeCompare(b))).toEqual(["CONFLICT", "ok"]);
+    });
+
+    it("never overlaps a teacher's slots, or one family's bookings, under requests at the same moment", async () => {
+      const runs = await Promise.all(
+        ["11:00", "11:10"].map((time) => outcome(offer(DEMO.teacher, time))),
+      );
+      expect(runs.toSorted((a, b) => a.localeCompare(b))).toEqual(["CONFLICT", "ok"]);
+      // Both of the family's guardians book at once, one child each, with two teachers at the same
+      // time (children the case above may have booked with DEMO.teacher already).
+      const [maths] = await offer(DEMO.teacher, "12:00");
+      const [science] = await offer("staff-science", "12:05");
+      const bookings = await Promise.all([
+        outcome(
+          server(DEMO.parent).conferences.book({ slotId: maths!.id, studentId: DEMO.studentHigh }),
+        ),
+        outcome(
+          server("guardian-1").conferences.book({
+            slotId: science!.id,
+            studentId: DEMO.student612,
+          }),
+        ),
+      ]);
+      expect(bookings.toSorted((a, b) => a.localeCompare(b))).toEqual(["CONFLICT", "ok"]);
+    });
+  });
 });

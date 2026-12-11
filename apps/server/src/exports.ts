@@ -47,6 +47,7 @@ const exported = [
   t.quiz,
   t.quizAttempt,
   t.quizScore,
+  t.conferenceSlot,
 ];
 const messageTables = [t.messageThread, t.threadParticipant, t.message];
 

@@ -103,7 +103,7 @@ async function ownThread(db: SchoolDb, threadId: string, personId: PersonId) {
   if (!row) throw new ORPCError("NOT_FOUND");
 }
 
-type Writer = Pick<SchoolDb, "insert" | "update" | "select">;
+export type Writer = Pick<SchoolDb, "insert" | "update" | "select">;
 
 /**
  * A message id that sorts after earlier ones in its thread (the time in milliseconds, never repeated
@@ -119,7 +119,7 @@ function messageId(threadId: string) {
  * Adds a message inside the caller's transaction; it brings the thread back to everyone's inbox.
  * Returns the notice to send once the transaction commits.
  */
-async function addMessage(
+export async function addMessage(
   tx: Writer,
   threadId: string,
   author: PersonRow,
@@ -150,7 +150,7 @@ async function addMessage(
 }
 
 /** Families of a student, each with its guardians: one family is one household. */
-async function familiesOf(db: SchoolDb, studentIds: PersonId[]) {
+export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: PersonId[]) {
   if (studentIds.length === 0) return [];
   const families = await db
     .select({ id: t.familyMember.familyId })

@@ -92,4 +92,8 @@ export const served = [
   "quizzes.log",
   "quizzes.mark",
   "quizzes.stats",
+  "conferences.list",
+  "conferences.offer",
+  "conferences.book",
+  "conferences.cancel",
 ] as const satisfies readonly ProcedurePath[];
