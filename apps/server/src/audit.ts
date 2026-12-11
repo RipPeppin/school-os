@@ -66,7 +66,9 @@ export async function read(
     .orderBy(desc(auditEntry.at), desc(auditEntry.id))
     // shortcut: older entries can't be read here; add paging or a date range when a screen needs them.
     .limit(AUDIT_LIMIT);
-  return rows.map(({ details, at, ...row }) =>
-    AuditEntry.parse({ ...details, ...row, at: new Date(at).toISOString() }),
-  );
+  return rows.map(toEntry);
 }
+
+/** A stored row as the contract's entry. */
+export const toEntry = ({ details, at, ...row }: typeof auditEntry.$inferSelect) =>
+  AuditEntry.parse({ ...details, ...row, at: new Date(at).toISOString() });
