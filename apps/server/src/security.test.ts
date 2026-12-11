@@ -507,6 +507,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       app.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`),
     );
     expect([...onApp].toSorted()).toEqual(Object.keys(routes).toSorted());
+    // Any other method-ALL path (app.all, or a handler mounted with app.use) serves something,
+    // so it needs a row in the list above, not a pass here.
+    const middleware = new Set([
+      "/*",
+      "/rpc/*",
+      "/api/*",
+      "/auth/*",
+      "/calendar/*",
+      "/classroom/*",
+      "/files",
+      "/files/*",
+    ]);
+    const unlisted = app.routes.filter((r) => r.method === "ALL" && !middleware.has(r.path));
+    expect(unlisted.map((r) => r.path)).toEqual([]);
     for (const [route, entry] of Object.entries(routes)) {
       if ("public" in entry) continue;
       const [method = "GET"] = route.split(" ");
