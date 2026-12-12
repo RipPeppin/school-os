@@ -76,6 +76,8 @@ function layoutProblems(): string[] {
 /** Serious and critical axe-core findings on the current page, as readable lines. */
 async function blockingAxe(page: Page) {
   // A control that just turned enabled fades in from half opacity; check it once it has settled.
+  // Late data can still enable one, so loading finishes first.
+  await page.waitForLoadState("networkidle");
   await page.waitForFunction(() =>
     document.getAnimations().every((a) => !(a instanceof CSSTransition)),
   );

@@ -59,7 +59,9 @@ flow("attendance", "staff-math", async (page, act) => {
   await act.click(page.getByRole("link", { name: "Take attendance" }).first());
   await act.click(page.getByRole("button", { name: "Absent" }).first());
   await act.click(page.getByRole("button", { name: "Save: 1 not present" }));
-  await expect(page.getByText("Attendance saved")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Attendance saved"),
+  ).toBeVisible();
 });
 
 flow("parent-week", "guardian-demo-1", async (page, act) => {
