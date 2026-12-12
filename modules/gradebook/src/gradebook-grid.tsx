@@ -401,7 +401,7 @@ function StudentPreview({
       <HoverCardContent align="start" side="right" className="w-72 p-0 font-normal">
         <div className="flex items-baseline justify-between gap-3 border-b p-3">
           <span className="truncate font-medium">{personName(student)}</span>
-          <span className="shrink-0 font-heading text-lg font-semibold tabular-nums">
+          <span className="shrink-0 text-lg font-semibold tabular-nums">
             {average === null ? "–" : percent(average)}
           </span>
         </div>

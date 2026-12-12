@@ -51,12 +51,12 @@ Use the outlined Rubik Bold wordmark in the [horizontal master](svg/horizontal-s
 | Body copy, dates, scores and descriptions | Geist | 400 |
 | Arabic text | Noto Sans Arabic | Match the role at natural spacing |
 
-These are the approved design targets for the interface. Keep numbers aligned in grade tables with tabular figures. In the interface studies, page titles use 27 px (24 px on phones) and section headings use 18 px. Keep the type hierarchy consistent in light and dark themes.
+The interface follows this table ([design system](../docs/design-system.md#type)). Keep numbers aligned in grade tables with tabular figures. In the interface studies, page titles use 27 px (24 px on phones) and section headings use 18 px. Keep the type hierarchy consistent in light and dark themes.
 - Give a linked logo the destination name, such as “school-os home”. When adjacent text already names the product, use empty alternative text for the decorative flower.
 
 ## App and browser icons
 
-The [icon folder](icons/) contains ready-to-use artwork. Installing these files in a school deployment is a separate choice.
+The [icon folder](icons/) contains ready-to-use artwork. The app serves copies of the browser and home-screen icons from `apps/web/public`.
 
 - Browsers can use the [SVG symbol](svg/symbol-sunlit.svg) or [multi-size ICO](icons/favicon.ico) at 16, 32 and 48 px. Transparent square PNGs range from 16 to 512 px.
 - Use `icon-192.png` and `icon-512.png` for ordinary web app icons. The matching `maskable-` files have an opaque white background with space for cropping.

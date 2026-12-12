@@ -65,7 +65,7 @@ export function ClassLayout({
   if (!section || roster.isError) {
     return (
       <section aria-labelledby="class-missing" className="flex flex-col gap-2">
-        <h1 id="class-missing" className="font-heading text-2xl font-semibold">
+        <h1 id="class-missing" className="font-heading text-2xl font-bold">
           {t("classes.notFound.title")}
         </h1>
         <p role="alert">{t("classes.notFound.detail")}</p>

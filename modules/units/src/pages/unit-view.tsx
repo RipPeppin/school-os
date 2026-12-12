@@ -40,7 +40,7 @@ export function UnitView({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-xl border p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={headingId} dir="auto" className="flex-1 font-heading text-lg font-semibold">
+        <h3 id={headingId} dir="auto" className="flex-1 font-heading text-lg font-bold">
           {unit.title}
         </h3>
         {unit.hidden && <Badge variant="outline">{t("units.hiddenBadge")}</Badge>}

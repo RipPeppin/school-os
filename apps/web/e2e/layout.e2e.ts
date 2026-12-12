@@ -258,3 +258,44 @@ for (const [label, screen] of Object.entries(screens)) {
     });
   }
 }
+
+for (const language of languages) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`sign-in shows the product's identity in ${language}, ${theme}`, async ({ page }) => {
+      await page.addInitScript(
+        ([lng, pref]) => {
+          localStorage.setItem("language", lng);
+          localStorage.setItem("theme", pref);
+        },
+        [language, theme] as const,
+      );
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto("/");
+      await expect(page.getByRole("img", { name: "school-os" })).toBeVisible();
+      await expect(page.locator("main")).toHaveAttribute("dir", language === "ar" ? "rtl" : "ltr");
+      expect(await page.evaluate(layoutProblems)).toEqual([]);
+      expect(await blockingAxe(page)).toEqual([]);
+    });
+  }
+}
+
+test("the school's accent replaces the product's, which keeps the tab and app icons", async ({
+  page,
+}) => {
+  const primary = () =>
+    page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--primary"));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const before = await primary();
+  await open(page, "staff-math", "/");
+  expect(await primary()).not.toBe(before);
+
+  const manifest = await (await page.request.get("/manifest.webmanifest")).json();
+  const links = await page
+    .locator('link[rel$="icon"]')
+    .evaluateAll((all) => all.map((l) => l.getAttribute("href")));
+  for (const path of [...links, ...manifest.icons.map((icon: { src: string }) => icon.src)]) {
+    const icon = await page.request.get(String(path));
+    expect(icon.headers()["content-type"], String(path)).toMatch(/^image\//);
+  }
+});

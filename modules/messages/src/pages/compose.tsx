@@ -80,7 +80,7 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
     >
       <div className="flex flex-col gap-2">
         <BackLink />
-        <h2 id="compose-title" className="font-heading text-lg font-semibold">
+        <h2 id="compose-title" className="font-heading text-lg font-bold">
           {t("messages.newMessage")}
         </h2>
       </div>

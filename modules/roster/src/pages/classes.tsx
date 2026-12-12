@@ -95,7 +95,7 @@ export function ClassesPage() {
               >
                 <h2
                   id={`classes-${g.key}`}
-                  className="font-heading text-sm font-semibold text-muted-foreground"
+                  className="font-heading text-sm font-bold text-muted-foreground"
                 >
                   {g.title}
                 </h2>

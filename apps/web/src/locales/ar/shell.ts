@@ -3,6 +3,7 @@ export const shell = {
   common: {
     skipToContent: "انتقل إلى المحتوى",
     menu: "القائمة",
+    loading: "جارٍ التحميل…",
     kindergarten: "الروضة",
     grade: "الصف {{level}}",
   },

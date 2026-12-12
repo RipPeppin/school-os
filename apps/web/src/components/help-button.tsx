@@ -123,7 +123,7 @@ function Text({ text }: { text: Inline }) {
 function HelpBlock({ block }: { block: Block }) {
   if (block.type === "heading")
     return (
-      <h3 className="font-heading font-semibold">
+      <h3 className="font-heading font-bold">
         <Text text={block.text} />
       </h3>
     );

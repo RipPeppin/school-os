@@ -180,10 +180,7 @@ function Lane({
       aria-labelledby={`stage-${stage}`}
       className="flex flex-col gap-3 rounded-2xl bg-muted p-2"
     >
-      <h2
-        id={`stage-${stage}`}
-        className="flex items-start gap-2 px-1 pt-1 font-heading font-semibold"
-      >
+      <h2 id={`stage-${stage}`} className="flex items-start gap-2 px-1 pt-1 font-heading font-bold">
         <Icon aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
         {t(`projects.stage.${stage}`)}
         <span className="text-sm font-normal text-muted-foreground tabular-nums">

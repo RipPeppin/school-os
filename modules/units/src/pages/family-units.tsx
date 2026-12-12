@@ -101,7 +101,7 @@ function ClassUnits({ section, childId }: { section: Section; childId: string | 
   return (
     <PageSection title={section.courseName}>
       <section aria-labelledby={syllabusId} className="flex flex-col gap-2">
-        <h3 id={syllabusId} className="font-heading text-lg font-semibold">
+        <h3 id={syllabusId} className="font-heading text-lg font-bold">
           {t("units.syllabus.title")}
         </h3>
         <SyllabusView sectionId={section.id} />

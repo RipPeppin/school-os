@@ -25,7 +25,7 @@ export function GradeList({
             search={{ student: studentId, class: g.section.id }}
             className="flex items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-secondary font-heading text-lg font-semibold text-secondary-foreground">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-secondary text-lg font-semibold text-secondary-foreground">
               {g.letter ?? "–"}
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
