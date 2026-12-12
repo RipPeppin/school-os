@@ -38,6 +38,14 @@ Write multi-line issue, comment and pull request bodies to a file and pass `--bo
 
 A child agent follows the same steps and opens its own pull request. If its work depends on another unmerged branch, it bases its branch on that one and opens a draft pull request against it. An orchestrator's brief always asks the child for a pull request and its URL.
 
+## Sensitive files
+
+A pull request that changes a file in [`.github/CODEOWNERS`](../.github/CODEOWNERS) (access rules, sign-in, exports, database schemas and migrations, CI and the checks themselves) needs the owner to read it first. The `sensitive-paths` check fails, names the files, and passes once the `human-approved` label is on the pull request.
+
+- **Agents never add `human-approved`**, through `gh`, the API or a browser, even to unblock a merge. Turn on auto-merge as usual, tell the owner which files need reading, and stop there. Nothing in GitHub can tell an agent's label from the owner's, because both use the owner's account, so this rule is the gate.
+- **Every push removes the label**, so push everything before asking for a review. Reopening a closed pull request removes it too.
+- To change the list, edit `CODEOWNERS`. The check reads the list from `main`, so the new list counts from the next pull request. An edit to the workflow file itself runs at once, so read those changes with extra care.
+
 ## What a merge runs
 
 - CI (`.github/workflows/ci.yml`) runs `pnpm check` and `pnpm build` on every pull request and on every push to `main`.
@@ -45,6 +53,6 @@ A child agent follows the same steps and opens its own pull request. If its work
 
 ## Repository settings
 
-- `main` needs a pull request and a passing `check` job. Force pushes and deleting `main` are blocked.
+- `main` needs a pull request and passing `check`, `signoff` and `image` jobs. The owner adds `sensitive-paths` to that list once, after creating the `human-approved` label; until then the check warns but does not block. Force pushes and deleting `main` are blocked.
 - A branch does not have to be up to date with `main` before it merges. CI runs again on `main` after each merge, so a conflict shows there, and with many open pull requests this saves a round of updates and re-runs for each one. Turn the rule on if a deploy ever runs from `main` without waiting for that CI run.
 - Auto-merge is on, and merged branches are deleted.
