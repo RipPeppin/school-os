@@ -38,7 +38,20 @@ Use [the palette](palette.json) for artwork. Keep body text in ink on paper or w
 
 - Keep the darkest petal upright. Preserve the five identical paths, spaced 72° apart around (48, 48) on a 96-unit square. Avoid shadows, gradients, outlines and recolouring. Only the decorative petals in media backgrounds may bleed off an edge.
 - Leave a quarter of the flower width clear on every side. For the wordmark alone, leave half the letter height. Allow at least 120 px for the horizontal logo, 96 px for stacked or wordmark, and 16 px for the symbol. Use 24 px or larger where space permits.
-- Use Geist Bold for headings and Geist Regular for English body copy. The lettering uses Geist 700 with tracking of −0.048 em. Use Noto Sans Arabic for Arabic at natural spacing. Keep the artwork upright and the Latin name in its original order in right-to-left layouts.
+
+### Typography
+
+Use the outlined Rubik Bold wordmark in the [horizontal master](svg/horizontal-sunlit.svg). Its lettering uses −0.03 em tracking. Keep the artwork upright and the Latin name in its original order in right-to-left layouts.
+
+| Role | Typeface | Weight |
+| --- | --- | --- |
+| Wordmark, page titles and section headings | Rubik | 700 |
+| Buttons, student names and key values | Geist | 600 |
+| Navigation and labels | Geist | 500 |
+| Body copy, dates, scores and descriptions | Geist | 400 |
+| Arabic text | Noto Sans Arabic | Match the role at natural spacing |
+
+These are the approved design targets for the interface. Keep numbers aligned in grade tables with tabular figures. In the interface studies, page titles use 27 px (24 px on phones) and section headings use 18 px. Keep the type hierarchy consistent in light and dark themes.
 - Give a linked logo the destination name, such as “school-os home”. When adjacent text already names the product, use empty alternative text for the decorative flower.
 
 ## App and browser icons
