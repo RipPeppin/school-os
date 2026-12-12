@@ -25,13 +25,11 @@ It must also have enough features for advanced users. Simple users should never 
 
 ## Fast, responsive and light
 
-Everything should feel snappy. Pages open fast, buttons respond right away, and the app stays light.
+Pages should open quickly and buttons should respond right away, even on inexpensive Chromebooks and phones. Schools should be able to run school-os on modest servers and slow internet connections.
 
-It should work well on:
+Download only what people need. Reuse information their device already has when it is safe and up to date.
 
-- Chromebooks
-- Phones
-- Modern computers
+Measure performance throughout development. Test what happens when a whole class opens an assignment at once and when the whole school signs in at the start of the day. Schools should not have to buy faster computers or upgrade their internet connection for everyday tasks.
 
 ## Modern design
 
