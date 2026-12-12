@@ -20,7 +20,10 @@ const link =
  * (assignments open the student's own work; `studentId` is the parent's child, unset for the
  * student, who also gets discussion links).
  */
-export type Reader = { kind: "staff" } | { kind: "family"; studentId: string | undefined };
+/** `opensWork`: assignments and discussions link to their pages, which show students' work. */
+export type Reader =
+  | { kind: "staff"; opensWork: boolean }
+  | { kind: "family"; studentId: string | undefined };
 
 /** One unit's title and items, in order, read-only. */
 export function UnitView({
@@ -113,7 +116,9 @@ function Item({
     return (
       <div className={row}>
         <ClipboardListIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        {reader.kind === "staff" ? (
+        {reader.kind === "staff" && !reader.opensWork ? (
+          <span dir="auto">{item.title}</span>
+        ) : reader.kind === "staff" ? (
           <Link
             to="/classes/$sectionId/assignments/$assignmentId"
             params={{ sectionId, assignmentId: item.assignmentId }}
@@ -141,7 +146,9 @@ function Item({
   return (
     <div className={row}>
       <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      {reader.kind === "staff" ? (
+      {reader.kind === "staff" && !reader.opensWork ? (
+        <span dir="auto">{item.title}</span>
+      ) : reader.kind === "staff" ? (
         <Link
           to="/classes/$sectionId/discussions"
           params={{ sectionId }}

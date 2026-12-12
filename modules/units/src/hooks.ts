@@ -9,13 +9,13 @@ export function useMe() {
   return useSuspenseQuery(api.core.me.queryOptions()).data;
 }
 
-/** May the viewer change this class's units and syllabus? */
-export function useMayEdit(sectionId: string) {
+/** May the viewer do this in this class? */
+export function useMayInClass(sectionId: string, ability: "changeGrades" | "viewWork") {
   const api = useApi();
   const { person } = useMe();
   const sections = useQuery(api.core.sections.queryOptions({ input: {} }));
   const section = sections.data?.find((s) => s.id === sectionId);
-  return !!section && mayInClass(person, section, "changeGrades");
+  return !!section && mayInClass(person, section, ability);
 }
 
 /** One student's classes, for the family's Units page. */

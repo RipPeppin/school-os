@@ -114,21 +114,17 @@ export const withoutAbility = (abilities: readonly Ability[], gone: Ability) =>
 
 /**
  * May this person do this in this class, as its teacher, through a staff role, or (for attendance)
- * while covering it? Screens use it to show only what works; the server decides in access.ts. A
- * teacher who can open a class that is neither theirs nor covered by a role is its substitute.
+ * while covering it? Screens use it to show only what works; the server decides in access.ts.
  */
 export function mayInClass(
   person: Staff & Pick<Person, "id">,
-  section: Pick<Section, "id" | "teacherIds">,
+  section: Pick<Section, "id" | "teacherIds" | "covering">,
   ability: (typeof CLASS_ABILITIES)[number],
 ) {
   if (holds(person, ability, section.id)) return true;
   if (!person.roles.includes("teacher")) return false;
   if (section.teacherIds.includes(person.id)) return true;
-  return (
-    !holds(person, "viewStudents", section.id) &&
-    (ability === "takeAttendance" || ability === "viewStudents")
-  );
+  return !!section.covering && (ability === "takeAttendance" || ability === "viewStudents");
 }
 
 /** Does this ability count only for the whole school? */

@@ -5,13 +5,14 @@ import {
   hasFullAccess,
   holds,
   holdsForGrade,
+  mayInClass,
   sectionsHeld,
   roleAllows,
   starterAccess,
   withNeeded,
   withoutAbility,
 } from "./abilities.ts";
-import { type Access, SectionId } from "./schemas.ts";
+import { type Access, PersonId, SectionId } from "./schemas.ts";
 
 const [math, art] = [SectionId.parse("math"), SectionId.parse("art")];
 const admin = (...access: Access[]) => ({ roles: ["admin" as const], access });
@@ -76,6 +77,26 @@ describe("holds", () => {
     expect(holdsForGrade(person, "sendAnnouncements", 7)).toBe(false);
     // An always school-wide ability gives nothing through a limited role.
     expect(holds(person, "exportRecords")).toBe(false);
+  });
+
+  it("lets a substitute take attendance whatever role they also hold (issue 383)", () => {
+    const lists: Access = {
+      ...coordinator,
+      abilities: ["viewStudents"],
+      sectionIds: null,
+      gradeLevels: [],
+    };
+    for (const access of [[], [lists]]) {
+      const person = {
+        id: PersonId.parse("sub"),
+        roles: ["teacher" as const, "admin" as const],
+        access,
+      };
+      const covered = { id: math, teacherIds: [], covering: true as const };
+      expect(mayInClass(person, covered, "takeAttendance")).toBe(true);
+      expect(mayInClass(person, covered, "viewWork")).toBe(false);
+      expect(mayInClass(person, { id: art, teacherIds: [] }, "takeAttendance")).toBe(false);
+    }
   });
 });
 

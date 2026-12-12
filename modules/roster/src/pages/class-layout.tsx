@@ -19,7 +19,7 @@ import { useMe, useRoster, useSections } from "../hooks.ts";
 
 const TABS = [
   { to: "/classes/$sectionId", key: "home", needs: "viewWork" },
-  { to: "/classes/$sectionId/announcements", key: "announcements", needs: "viewStudents" },
+  { to: "/classes/$sectionId/announcements", key: "announcements", needs: "viewAssignments" },
   { to: "/classes/$sectionId/syllabus", key: "syllabus", needs: "viewAssignments" },
   { to: "/classes/$sectionId/units", key: "units", needs: "viewAssignments" },
   { to: "/classes/$sectionId/assignments", key: "assignments", needs: "viewAssignments" },

@@ -140,15 +140,19 @@ export const core = {
       await can.seeStudent(context, studentId);
       return sectionsWhere(db, await sectionIdsOf(db, studentId, "student"));
     }
-    // Billing sees no class lists (docs/privacy.md); a limited role shows the classes it covers.
-    if (can.seeAllSections(viewing)) return sectionsWhere(db);
     const today = context.today;
     const covered = can.cover(viewing) ? await coveredSectionIds(db, viewing.id, today) : [];
-    return sectionsWhere(db, [
-      ...(await sectionIdsOf(db, viewing.id, undefined, today)),
-      ...covered,
-      ...can.limitedSections(viewing),
-    ]);
+    // Billing sees no class lists (docs/privacy.md); a limited role shows the classes it covers.
+    const ids = can.seeAllSections(viewing)
+      ? undefined
+      : [
+          ...(await sectionIdsOf(db, viewing.id, undefined, today)),
+          ...covered,
+          ...can.limitedSections(viewing),
+        ];
+    return (await sectionsWhere(db, ids)).map((s) =>
+      covered.includes(s.id) ? { ...s, covering: true as const } : s,
+    );
   }),
 
   roster: os.core.roster.handler(async ({ context, input }) => {

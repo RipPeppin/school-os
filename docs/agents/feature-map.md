@@ -37,19 +37,19 @@ Every route of the web app: who may open it, who may not, and what each of them 
 
 ## Inside a class
 
-All of these are for the class's own teacher, the office and the principal. Everyone else, including the class's students and parents and other teachers, sees "Class not found" and the server refuses `core.roster`.
+All of these are for the class's own teacher, the office and the principal. `staff-assistant` has the Teaching assistant role for Math 7 (`section-36`) only: there, the pages that show grades or students' work say "Your role doesn't include this part of the class.", `/classes/section-36` opens People, and every other class is "Class not found". Everyone else, including the class's students and parents and other teachers, sees "Class not found" and the server refuses `core.roster`.
 
 | Route | Screen | Allowed | Blocked | Check |
 | --- | --- | --- | --- | --- |
-| `/classes/$sectionId` | At a glance | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `staff-billing`, `guardian-demo-1`, `student-demo-10` | Heading is the class name; who is falling behind and the grade spread |
-| `/classes/$sectionId/announcements` | Announcements | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "New announcement" |
-| `/classes/$sectionId/syllabus` | Syllabus | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "Edit syllabus" |
-| `/classes/$sectionId/units` | Units | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "New unit"; hidden units show only here, never on `/units` |
-| `/classes/$sectionId/assignments` | Assignments | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "New assignment"; each row says how many turned it in |
-| `/classes/$sectionId/assignments/$assignmentId` | Grading one assignment | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | Each student's work and score |
-| `/classes/$sectionId/assignments/$assignmentId/questions` | Quiz questions | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | Use `section-49-quiz-1`. The questions with their answers, which students must never reach |
-| `/classes/$sectionId/assignments/$assignmentId/rubric` | Rubric | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | The assignment's criteria and levels |
-| `/classes/$sectionId/discussions` | Class discussions | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "New discussion"; students use `/discussions` |
-| `/classes/$sectionId/grades` | Gradebook | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | Scores for each student and assignment |
-| `/classes/$sectionId/attendance` | Attendance | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | The day's register for the class |
-| `/classes/$sectionId/people` | People | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | The class's students and teachers |
+| `/classes/$sectionId` | At a glance | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `staff-billing`, `guardian-demo-1`, `student-demo-10`, `staff-assistant` | Heading is the class name; who is falling behind and the grade spread |
+| `/classes/$sectionId/announcements` | Announcements | `staff-math`, `staff-principal`, `staff-office`, `staff-assistant` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "New announcement" |
+| `/classes/$sectionId/syllabus` | Syllabus | `staff-math`, `staff-principal`, `staff-office`, `staff-assistant` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "Edit syllabus" for the teacher and the principal only |
+| `/classes/$sectionId/units` | Units | `staff-math`, `staff-principal`, `staff-office`, `staff-assistant` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "New unit" for the teacher and the principal only; hidden units show only here, never on `/units` |
+| `/classes/$sectionId/assignments` | Assignments | `staff-math`, `staff-principal`, `staff-office`, `staff-assistant` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | "New assignment" for the teacher and the principal only; each row says how many turned it in |
+| `/classes/$sectionId/assignments/$assignmentId` | Grading one assignment | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10`, `staff-assistant` | Each student's work and score |
+| `/classes/$sectionId/assignments/$assignmentId/questions` | Quiz questions | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10`, `staff-assistant` | Use `section-49-quiz-1`. The questions with their answers, which students must never reach |
+| `/classes/$sectionId/assignments/$assignmentId/rubric` | Rubric | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10`, `staff-assistant` | The assignment's criteria and levels |
+| `/classes/$sectionId/discussions` | Class discussions | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10`, `staff-assistant` | "New discussion"; students use `/discussions` |
+| `/classes/$sectionId/grades` | Gradebook | `staff-math`, `staff-principal`, `staff-office` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10`, `staff-assistant` | Scores for each student and assignment |
+| `/classes/$sectionId/attendance` | Attendance | `staff-math`, `staff-principal`, `staff-office`, `staff-assistant` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | The day's register for the class |
+| `/classes/$sectionId/people` | People | `staff-math`, `staff-principal`, `staff-office`, `staff-assistant` | `staff-homeroom-2`, `guardian-demo-1`, `student-demo-10` | The class's students and teachers |

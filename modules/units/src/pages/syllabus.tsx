@@ -16,14 +16,14 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { RichTextEditor, RichTextView } from "@school-os/ui/components/rich-text-editor";
 
-import { useSaveSyllabus, useSyllabus, useMayEdit } from "../hooks.ts";
+import { useSaveSyllabus, useSyllabus, useMayInClass } from "../hooks.ts";
 import { useEditorLabels } from "./class-units.tsx";
 
 /** The class's Syllabus tab (Canvas Syllabus): the teacher writes it; students and parents read it. */
 export function ClassSyllabusPage({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const syllabus = useSyllabus(sectionId);
-  const edits = useMayEdit(sectionId);
+  const edits = useMayInClass(sectionId, "changeGrades");
   const [editing, setEditing] = useState(false);
   return (
     <PageSection
@@ -48,7 +48,10 @@ export function ClassSyllabusPage({ sectionId }: { sectionId: SectionId }) {
           onClose={() => setEditing(false)}
         />
       ) : (
-        <Syllabus query={syllabus} empty={t("units.syllabus.noneTeacher")} />
+        <Syllabus
+          query={syllabus}
+          empty={t(edits ? "units.syllabus.noneTeacher" : "units.syllabus.noneFamily")}
+        />
       )}
     </PageSection>
   );

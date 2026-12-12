@@ -1,7 +1,5 @@
 import {
   errorKind,
-  hasRole,
-  holds,
   mayInClass,
   type ClassColor,
   type Section,
@@ -63,11 +61,7 @@ export function ClassesPage() {
       marker={!isToday ? undefined : s === current ? "now" : s === next ? "next" : undefined}
       taken={isToday ? takenById.get(s.id) : undefined}
       takeNow={s === nextToTake}
-      cover={
-        hasRole(me.person, "teacher") &&
-        !s.teacherIds.includes(me.person.id) &&
-        !holds(me.person, "viewStudents", s.id)
-      }
+      cover={!!s.covering}
       grades={mayInClass(me.person, s, "viewWork")}
       register={mayInClass(me.person, s, "takeAttendance")}
     />

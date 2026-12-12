@@ -386,6 +386,7 @@ function GradeForm({
   useEffect(() => scoreInput.current?.focus(), []);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
+    if (readOnly) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
@@ -393,10 +394,11 @@ function GradeForm({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [readOnly]);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     const value = score.trim() === "" ? null : Number(score);
     if (value !== null && !(value >= 0)) return;
     onSaved(undefined);
@@ -566,7 +568,7 @@ function GradeForm({
           </Button>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">{t("work.shortcuts")}</p>
+      {!readOnly && <p className="text-xs text-muted-foreground">{t("work.shortcuts")}</p>}
     </form>
   );
 }

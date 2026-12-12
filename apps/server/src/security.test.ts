@@ -1874,6 +1874,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(sub.core.roster({ sectionId: notTaught.id }))).toBe("ok");
     expect(await codes(classReads(sub, notTaught.id))).toEqual(refused(2));
     expect(await code(sub.gradebook.setResult(score(otherItem!.id, stranger)))).toBe("FORBIDDEN");
+    // The class list says which classes they cover, also with a role that shows every class (issue 383).
+    const covering = async () =>
+      (await sub.core.sections({})).filter((s) => s.covering).map((s) => s.id);
+    expect(await covering()).toEqual([notTaught.id]);
+    const lists = await principal.core.saveRole({ name: "Lists", abilities: ["viewStudents"] });
+    const held = { roleId: lists.id, personId: DEMO.homeroomTeacher };
+    await principal.core.giveRole({ ...held, scope: { kind: "school" } });
+    expect((await sub.core.sections({})).length).toBeGreaterThan(1);
+    expect(await covering()).toEqual([notTaught.id]);
+    await principal.core.takeRole(held);
+    await principal.core.deleteRole({ roleId: lists.id });
 
     // Unknown classes, work and students are not found, and nothing crosses to another school.
     expect(await code(principal.gradebook.section({ sectionId: "no-such-class" }))).toBe(

@@ -53,7 +53,7 @@ import {
   useMoveUnit,
   useSaveUnit,
   useUnits,
-  useMayEdit,
+  useMayInClass,
 } from "../hooks.ts";
 import { UnitView } from "./unit-view.tsx";
 
@@ -83,7 +83,8 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const units = useUnits(sectionId);
   const move = useMoveUnit();
-  const edits = useMayEdit(sectionId);
+  const edits = useMayInClass(sectionId, "changeGrades");
+  const opensWork = useMayInClass(sectionId, "viewWork");
   // "new", a unit id being edited, or nothing.
   const [editing, setEditing] = useState<string | null>(null);
   const close = () => setEditing(null);
@@ -118,7 +119,9 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
                   <BookOpenIcon />
                 </EmptyMedia>
                 <EmptyTitle>{t("units.none")}</EmptyTitle>
-                <EmptyDescription>{t("units.noneTeacher")}</EmptyDescription>
+                <EmptyDescription>
+                  {t(edits ? "units.noneTeacher" : "units.noneFamily")}
+                </EmptyDescription>
               </EmptyHeader>
             </Empty>
           )
@@ -130,7 +133,7 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
               <UnitView
                 key={unit.id}
                 unit={unit}
-                reader={{ kind: "staff" }}
+                reader={{ kind: "staff", opensWork }}
                 actions={
                   edits && (
                     <div className="flex items-center gap-1">
