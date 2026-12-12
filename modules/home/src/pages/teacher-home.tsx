@@ -1,4 +1,4 @@
-import { errorKind, type Section } from "@school-os/contract";
+import { errorKind, mayInClass, type Section } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -45,7 +45,8 @@ export function TeacherHome() {
     .sort((a, b) => a.startsAt - b.startsAt);
   const attendance = useSectionsAttendance(today.map((s) => s.id));
   // Only the first class still waiting for attendance gets the loud status.
-  const nextToTake = today.find((_, i) => attendance[i]?.data?.taken === false);
+  const mayTake = (s: Section) => mayInClass(me.person, s, "takeAttendance");
+  const nextToTake = today.find((s, i) => attendance[i]?.data?.taken === false && mayTake(s));
   const unread = (threads.data ?? []).filter((th) => th.unread && !th.archived);
 
   return (
@@ -65,6 +66,7 @@ export function TeacherHome() {
                     section={s}
                     taken={attendance[i]?.data?.taken}
                     isNext={s.id === nextToTake?.id}
+                    mayTake={mayTake(s)}
                   />
                 ))}
               </ul>
@@ -166,10 +168,12 @@ function TodayClass({
   section,
   taken,
   isNext,
+  mayTake,
 }: {
   section: Section;
   taken?: boolean | undefined;
   isNext: boolean;
+  mayTake: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -195,13 +199,15 @@ function TodayClass({
           {t("home.teacher.attendanceTaken")}
         </span>
       ) : (
-        <Button
-          size="sm"
-          variant={isNext ? "default" : "outline"}
-          render={<Link to="/classes/$sectionId/attendance" params={{ sectionId: section.id }} />}
-        >
-          {t("home.teacher.takeAttendance")}
-        </Button>
+        mayTake && (
+          <Button
+            size="sm"
+            variant={isNext ? "default" : "outline"}
+            render={<Link to="/classes/$sectionId/attendance" params={{ sectionId: section.id }} />}
+          >
+            {t("home.teacher.takeAttendance")}
+          </Button>
+        )
       )}
     </li>
   );

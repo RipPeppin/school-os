@@ -127,6 +127,8 @@ export const Section = SchoolScoped.extend({
   endsAt: z.number().int(),
   /** Days the class meets, 1 = Monday … 5 = Friday. */
   days: z.array(z.number().int().min(1).max(7)),
+  /** The person asking is this class's substitute today; only `core.sections` says so. */
+  covering: z.literal(true).optional(),
 });
 
 /**

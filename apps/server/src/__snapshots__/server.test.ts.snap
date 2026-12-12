@@ -591,6 +591,8 @@ exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots
 ]
 `;
 
+exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-assistant 1`] = `[]`;
+
 exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-billing 1`] = `[]`;
 
 exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-homeroom-2 1`] = `[]`;
@@ -3603,6 +3605,69 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
 `;
 
 exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the seeded discussions, and units link them > units as student-demo-10 2`] = `"FORBIDDEN"`;
+
+exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as assistant > answers 1`] = `
+{
+  "answers": [
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+  ],
+  "studentIds": [
+    "student-31",
+    "student-32",
+    "student-50",
+  ],
+}
+`;
+
+exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as assistant > to grade 1`] = `
+{
+  "value": [],
+}
+`;
 
 exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as billing > answers 1`] = `
 {
@@ -54969,6 +55034,210 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
 }
 `;
 
+exports[`server on PostgreSQL > me, sections and a roster of the seeded school as assistant 1`] = `
+{
+  "childSections": [],
+  "me": {
+    "person": {
+      "access": [
+        {
+          "abilities": [
+            "viewStudents",
+            "takeAttendance",
+            "viewAssignments",
+          ],
+          "full": false,
+          "gradeLevels": [],
+          "roleId": "role-assistant",
+          "roleName": "Teaching assistant",
+          "sectionIds": [
+            "section-36",
+          ],
+        },
+      ],
+      "email": "huda.karim@cedarhill.example",
+      "familyName": "Karim",
+      "givenName": "Huda",
+      "id": "staff-assistant",
+      "roles": [
+        "admin",
+      ],
+      "schoolId": "school-cedar-hill",
+      "title": "Teaching assistant",
+    },
+    "school": {
+      "accentHue": 165,
+      "billingTool": {
+        "name": "FACTS",
+        "url": "https://www.factsmgt.com/",
+      },
+      "defaultLanguage": "en",
+      "gradingPeriods": [
+        {
+          "endsOn": "2026-10-23",
+          "id": "q1",
+          "name": "Quarter 1",
+          "startsOn": "2026-08-12",
+        },
+        {
+          "endsOn": "2027-01-15",
+          "id": "q2",
+          "name": "Quarter 2",
+          "startsOn": "2026-10-26",
+        },
+      ],
+      "id": "school-cedar-hill",
+      "languages": [
+        "en",
+        "ar",
+      ],
+      "name": "Cedar Hill Academy",
+      "scoreScale": [
+        {
+          "label": "A",
+          "min": 90,
+        },
+        {
+          "label": "B",
+          "min": 80,
+        },
+        {
+          "label": "C",
+          "min": 70,
+        },
+        {
+          "label": "D",
+          "min": 60,
+        },
+        {
+          "label": "F",
+          "min": 0,
+        },
+      ],
+      "shortName": "Cedar Hill",
+      "timeZone": "America/New_York",
+    },
+    "students": [],
+  },
+  "roster": [
+    {
+      "access": [],
+      "arabicGivenName": "إسماعيل",
+      "arabicName": "إسماعيل ديالو",
+      "email": "ismail.diallo@students.cedarhill.example",
+      "familyName": "Diallo",
+      "givenName": "Ismail",
+      "gradeLevel": 7,
+      "id": "student-31",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "إدريس",
+      "arabicName": "إدريس ديالو",
+      "email": "idris.diallo@students.cedarhill.example",
+      "familyName": "Diallo",
+      "givenName": "Idris",
+      "gradeLevel": 7,
+      "id": "student-32",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "حمزة",
+      "arabicName": "حمزة فاضل",
+      "email": "hamza.fadel@students.cedarhill.example",
+      "familyName": "Fadel",
+      "givenName": "Hamza",
+      "gradeLevel": 7,
+      "id": "student-50",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "عبد الرحمن",
+      "arabicName": "عبد الرحمن حداد الراشدي",
+      "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Abdur-Rahman",
+      "gradeLevel": 7,
+      "id": "student-demo-7",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "صوفيا",
+      "arabicName": "صوفيا جابر",
+      "email": "sofia.jaber@students.cedarhill.example",
+      "familyName": "Jaber",
+      "givenName": "Sofia",
+      "gradeLevel": 7,
+      "id": "student-35",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "عناية",
+      "arabicName": "عناية وحيد",
+      "email": "inaya.wahid@students.cedarhill.example",
+      "familyName": "Wahid",
+      "givenName": "Inaya",
+      "gradeLevel": 7,
+      "id": "student-new",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+  ],
+  "sections": [
+    {
+      "courseName": "Math 7",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ],
+      "endsAt": 585,
+      "gradeLevel": 7,
+      "id": "section-36",
+      "room": "Room 201",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 535,
+      "studentIds": [
+        "student-31",
+        "student-32",
+        "student-35",
+        "student-50",
+        "student-demo-7",
+        "student-new",
+      ],
+      "subject": "math",
+      "teacherIds": [
+        "staff-math",
+      ],
+    },
+  ],
+}
+`;
+
 exports[`server on PostgreSQL > me, sections and a roster of the seeded school as billing 1`] = `
 {
   "childSections": [],
@@ -55246,6 +55515,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
           "abilities": [
             "viewStudents",
             "takeAttendance",
+            "viewAssignments",
             "viewWork",
             "sendAnnouncements",
             "startConversations",
@@ -57689,6 +57959,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
           "abilities": [
             "viewStudents",
             "takeAttendance",
+            "viewAssignments",
             "viewWork",
             "changeGrades",
             "sendAnnouncements",
@@ -62115,6 +62386,7 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
         "abilities": [
           "viewStudents",
           "takeAttendance",
+          "viewAssignments",
           "viewWork",
           "changeGrades",
           "sendAnnouncements",
@@ -62158,6 +62430,7 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
         "abilities": [
           "viewStudents",
           "takeAttendance",
+          "viewAssignments",
           "viewWork",
           "sendAnnouncements",
           "startConversations",
@@ -62214,6 +62487,33 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "givenName": "Yusuf",
     "id": "staff-new",
     "roles": [],
+    "schoolId": "school-cedar-hill",
+    "title": "Teaching assistant",
+  },
+  {
+    "access": [
+      {
+        "abilities": [
+          "viewStudents",
+          "takeAttendance",
+          "viewAssignments",
+        ],
+        "full": false,
+        "gradeLevels": [],
+        "roleId": "role-assistant",
+        "roleName": "Teaching assistant",
+        "sectionIds": [
+          "section-36",
+        ],
+      },
+    ],
+    "email": "huda.karim@cedarhill.example",
+    "familyName": "Karim",
+    "givenName": "Huda",
+    "id": "staff-assistant",
+    "roles": [
+      "admin",
+    ],
     "schoolId": "school-cedar-hill",
     "title": "Teaching assistant",
   },

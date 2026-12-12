@@ -5,13 +5,14 @@ import {
   hasFullAccess,
   holds,
   holdsForGrade,
+  mayInClass,
   sectionsHeld,
   roleAllows,
   starterAccess,
   withNeeded,
   withoutAbility,
 } from "./abilities.ts";
-import { type Access, SectionId } from "./schemas.ts";
+import { type Access, PersonId, SectionId } from "./schemas.ts";
 
 const [math, art] = [SectionId.parse("math"), SectionId.parse("art")];
 const admin = (...access: Access[]) => ({ roles: ["admin" as const], access });
@@ -30,6 +31,7 @@ describe("starter roles", () => {
     expect(starterAccess("office").abilities).toEqual([
       "viewStudents",
       "takeAttendance",
+      "viewAssignments",
       "viewWork",
       "sendAnnouncements",
       "startConversations",
@@ -40,6 +42,11 @@ describe("starter roles", () => {
       "managePeople",
     ]);
     expect(starterAccess("billing").abilities).toEqual(["readNotices"]);
+    expect(starterAccess("assistant").abilities).toEqual([
+      "viewStudents",
+      "takeAttendance",
+      "viewAssignments",
+    ]);
   });
 
   it("warn about what only a Principal has in the privacy table", () => {
@@ -71,11 +78,36 @@ describe("holds", () => {
     // An always school-wide ability gives nothing through a limited role.
     expect(holds(person, "exportRecords")).toBe(false);
   });
+
+  it("lets a substitute take attendance whatever role they also hold (issue 383)", () => {
+    const lists: Access = {
+      ...coordinator,
+      abilities: ["viewStudents"],
+      sectionIds: null,
+      gradeLevels: [],
+    };
+    for (const access of [[], [lists]]) {
+      const person = {
+        id: PersonId.parse("sub"),
+        roles: ["teacher" as const, "admin" as const],
+        access,
+      };
+      const covered = { id: math, teacherIds: [], covering: true as const };
+      expect(mayInClass(person, covered, "takeAttendance")).toBe(true);
+      expect(mayInClass(person, covered, "viewWork")).toBe(false);
+      expect(mayInClass(person, { id: art, teacherIds: [] }, "takeAttendance")).toBe(false);
+    }
+  });
 });
 
 describe("role editing helpers (issue 381)", () => {
   it("adds what an ability needs, and drops what can't work without one", () => {
-    expect(withNeeded(["changeGrades"])).toEqual(["viewStudents", "viewWork", "changeGrades"]);
+    expect(withNeeded(["changeGrades"])).toEqual([
+      "viewStudents",
+      "viewAssignments",
+      "viewWork",
+      "changeGrades",
+    ]);
     expect(withoutAbility(withNeeded(["changeGrades", "readNotices"]), "viewStudents")).toEqual([
       "readNotices",
     ]);

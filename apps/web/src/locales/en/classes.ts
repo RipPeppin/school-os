@@ -146,4 +146,5 @@ export const classes = {
     missingWork: "Missing",
     latePenalty: "Late: {{score}} before the penalty",
   },
+  notInRole: "Your role doesn't include this part of the class.",
 };

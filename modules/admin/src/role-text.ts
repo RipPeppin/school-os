@@ -16,7 +16,7 @@ export type RoleSection = Pick<Section, "id" | "courseName" | "gradeLevel" | "ro
 export const ABILITY_AREAS = {
   students: ["viewStudents", "managePeople", "grantCover"],
   attendance: ["takeAttendance", "keepRegister"],
-  work: ["viewWork", "changeGrades", "importGrades"],
+  work: ["viewAssignments", "viewWork", "changeGrades", "importGrades"],
   messages: [
     "startConversations",
     "overseeMessages",

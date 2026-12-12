@@ -45,6 +45,7 @@ Also:
 | A parent sees only their own children; a student only themself | `apps/server/src/contract-suite.test.ts`: "gives a parent their children and a student themself" |
 | An unknown viewer gets nothing | `apps/server/src/contract-suite.test.ts`: "refuses no session and an unknown viewer" |
 | A staff role limited to grades or classes reaches only those; an ability for the whole school (`SCHOOL_ABILITIES`) does nothing through a limited role | `apps/server/src/security.test.ts`, `packages/contract/src/abilities.test.ts` |
+| A teaching assistant (the ready-made role) sees the class list, attendance and assignments of their own classes, and no grades, students' work or family messages | `apps/server/src/security.test.ts`, `apps/web/e2e/server.e2e.ts` |
 | Being in a staff group gives its roles and leaving ends them on the next request; full access never comes from a group, and a role that manages roles only from one filled by hand | `apps/server/src/security.test.ts`: the groups tests (issue 382) |
 | A role past the table above needs a confirmation and is logged; someone who only manages roles can't change their own access or give full access; someone always keeps full access | `apps/server/src/security.test.ts` |
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |

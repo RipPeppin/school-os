@@ -1,4 +1,4 @@
-import { isScheduled, type SectionId } from "@school-os/contract";
+import { isScheduled, type SectionId, mayInClass } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -10,14 +10,17 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { shortDate } from "@school-os/ui/lib/format";
 
-import { useAssignments, useMe } from "../hooks.ts";
+import { useAssignments, useMe, useSections } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
 
 /** The class's Assignments tab: newest due date first, with how many students turned each in. */
 export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const work = useAssignments(sectionId);
-  const { today } = useMe();
+  const { today, person } = useMe();
+  const section = useSections().data?.find((s) => s.id === sectionId);
+  const edits = !!section && mayInClass(person, section, "changeGrades");
+  const opens = !!section && mayInClass(person, section, "viewWork");
   const [creating, setCreating] = useState(false);
   if (work.isError)
     return (
@@ -32,12 +35,14 @@ export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
   const { assignments, categories, students } = work.data;
   return (
     <PageSection title={t("classes.tabs.assignments")} className="max-w-3xl">
-      <div className="flex justify-end">
-        <Button onClick={() => setCreating(true)}>
-          <PlusIcon data-icon="inline-start" />
-          {t("work.new")}
-        </Button>
-      </div>
+      {edits && (
+        <div className="flex justify-end">
+          <Button onClick={() => setCreating(true)}>
+            <PlusIcon data-icon="inline-start" />
+            {t("work.new")}
+          </Button>
+        </div>
+      )}
       {creating && (
         <AssignmentForm
           sectionId={sectionId}
@@ -54,15 +59,21 @@ export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
             <li key={item.id} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
               <WorkKindIcon kind={item.kind} />
               <span className="flex min-w-0 flex-1 flex-col">
-                {/* The whole row opens the grading screen. */}
-                <Link
-                  to="/classes/$sectionId/assignments/$assignmentId"
-                  params={{ sectionId, assignmentId: item.id }}
-                  className="font-medium after:absolute after:inset-0 hover:underline"
-                  dir="auto"
-                >
-                  {item.title}
-                </Link>
+                {/* The whole row opens the grading screen, for who may see students' work. */}
+                {opens ? (
+                  <Link
+                    to="/classes/$sectionId/assignments/$assignmentId"
+                    params={{ sectionId, assignmentId: item.id }}
+                    className="font-medium after:absolute after:inset-0 hover:underline"
+                    dir="auto"
+                  >
+                    {item.title}
+                  </Link>
+                ) : (
+                  <span className="font-medium" dir="auto">
+                    {item.title}
+                  </span>
+                )}
                 <span className="text-sm text-muted-foreground">
                   {t(`work.kind.${item.kind}`)} ·{" "}
                   {t("classes.assignments.due", { date: shortDate(item.dueAt) })} ·{" "}

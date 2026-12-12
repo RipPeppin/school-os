@@ -488,12 +488,15 @@ export const can = {
     if (!view) throw new ORPCError("FORBIDDEN");
     return view;
   },
+  /** What work a class has, with counts and no student's work: its teachers and roles that allow it. */
+  readAssignments: async (v: Viewing, sectionId: SectionId) =>
+    allow(holds(v.viewer, "viewAssignments", sectionId) || (await teachesToday(v, sectionId))),
   /** A class's work and results: its teachers, Principal and Office. Cover teachers don't (issue 121). */
   readWork: async (v: Viewing, sectionId: SectionId) =>
     allow(holds(v.viewer, "viewWork", sectionId) || (await teachesToday(v, sectionId))),
   /**
    * A class's units and syllabus (issues 193, 202): a student enrolled today and their parents read
-   * them as family; otherwise its teachers, Principal and Office as staff (readWork).
+   * them as family; otherwise staff who may read its assignments.
    */
   readClass: async (v: Viewing, sectionId: SectionId) => {
     const { db, viewer, today } = v;
@@ -513,7 +516,7 @@ export const can = {
     // A student reads their own due dates; a parent the class's.
     if (enrolled)
       return { staff: false, studentId: enrolled.id === viewer.id ? viewer.id : undefined };
-    allow(holds(viewer, "viewWork", sectionId) || (await teachesToday(v, sectionId)));
+    await can.readAssignments(v, sectionId);
     return { staff: true, studentId: undefined };
   },
   /**

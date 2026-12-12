@@ -10,20 +10,35 @@ import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import {
   addDays,
+  clock,
   firstName,
   gradeName,
   greetingKey,
   longDate,
   personName,
 } from "@school-os/ui/lib/format";
-import { canAnnounce, errorKind, holds } from "@school-os/contract";
+import {
+  canAnnounce,
+  errorKind,
+  holds,
+  mayInClass,
+  sectionsHeld,
+  STARTER_ROLES,
+} from "@school-os/contract";
 import { ExportRegister, ReasonForm } from "@school-os/module-attendance";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { useAbsencesToday, useAnnouncements, useEvents, useLatestAlert, useMe } from "../hooks.ts";
+import {
+  useAbsencesToday,
+  useAnnouncements,
+  useEvents,
+  useLatestAlert,
+  useMe,
+  useSections,
+} from "../hooks.ts";
 
 /**
  * The office starts the day with absences: unexplained ones first, each with the
@@ -32,7 +47,11 @@ import { useAbsencesToday, useAnnouncements, useEvents, useLatestAlert, useMe } 
 export function OfficeHome() {
   const { t } = useTranslation();
   const me = useMe();
-  const billingOnly = !holds(me.person, "viewStudents");
+  const billing = me.person.access.some((a) => a.roleId === STARTER_ROLES.billing.id);
+  const billingOnly = billing && !holds(me.person, "viewStudents");
+  const keepsRegister = holds(me.person, "keepRegister");
+  // A role for only some classes works in those classes (issue 383).
+  const inClasses = sectionsHeld(me.person, "viewStudents").length > 0;
   const sendsAlerts = holds(me.person, "sendAlerts");
   const latestAlert = useLatestAlert(sendsAlerts);
   const latest = latestAlert.data;
@@ -70,18 +89,63 @@ export function OfficeHome() {
           </Link>
         </div>
       )}
-      {billingOnly ? (
-        <>
-          <BillingNotice tool={me.school.billingTool} />
-          <SchoolNews className="lg:grid-cols-2" />
-        </>
+      {billingOnly && <BillingNotice tool={me.school.billingTool} />}
+      {!keepsRegister && !inClasses ? (
+        <SchoolNews className="lg:grid-cols-2" />
       ) : (
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Absences />
+          {keepsRegister ? <Absences /> : <MyClasses />}
           <SchoolNews />
         </div>
       )}
     </Page>
+  );
+}
+
+/** The classes a limited role covers, each with the first thing its holder can do there. */
+function MyClasses() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const sections = useSections();
+  return (
+    <PageSection title={t("nav.classes")}>
+      {!sections.data ? (
+        sections.isError ? (
+          <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />
+        ) : (
+          <ListSkeleton rows={2} />
+        )
+      ) : (
+        <ul className="flex flex-col divide-y rounded-xl border bg-card">
+          {sections.data.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center gap-3 p-3">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <Link
+                  to="/classes/$sectionId"
+                  params={{ sectionId: s.id }}
+                  className="font-medium hover:underline"
+                >
+                  {s.courseName}
+                </Link>
+                <span className="text-sm text-muted-foreground">
+                  {gradeName(s.gradeLevel)} · {s.room} · {clock(s.startsAt)}
+                </span>
+              </span>
+              {mayInClass(me.person, s, "takeAttendance") && (
+                <Link
+                  to="/classes/$sectionId/attendance"
+                  params={{ sectionId: s.id }}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  {t("classes.takeAttendance")}
+                  <span className="sr-only">: {s.courseName}</span>
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </PageSection>
   );
 }
 

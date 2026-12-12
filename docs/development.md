@@ -75,6 +75,7 @@ Every browser check runs on the real stack (`apps/web/playwright.config.ts`): it
 | Khadija Abdullah-Rahman | `staff-principal`  | Principal                                                                    |
 | Dina Kamal              | `staff-office`     | Office                                                                       |
 | Samir Latif             | `staff-billing`    | Billing: no messages                                                         |
+| Huda Karim              | `staff-assistant`  | Teaching assistant in Math 7 only: no grades, no messages                    |
 
 To open the app as someone without the menu, add `?as=<id>` to the address, for example `http://localhost:5173/?as=staff-principal`. It does what choosing them in View as does, and the choice stays after you remove it. It works only in development; a real school's build ignores it.
 

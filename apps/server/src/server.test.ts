@@ -346,9 +346,9 @@ describePostgres("server on PostgreSQL", () => {
         const gotAll = await Promise.all(calls.map(([call, u]) => outcome(call(got), u)));
         expect({ studentIds, answers: gotAll }).toMatchSnapshot("answers");
         expect(await outcome(got.assignments.toGrade())).toMatchSnapshot("to grade");
-        // Everyone but Billing reads some real grades here, so the comparison isn't of two refusals.
+        // Everyone but Billing and the assistant reads some real grades here, so the comparison isn't of two refusals.
         const graded = JSON.stringify(gotAll).includes('"status":"graded"');
-        expect(graded).toBe(id !== DEMO.billing);
+        expect(graded).toBe(id !== DEMO.billing && id !== DEMO.assistant);
       },
     );
   });

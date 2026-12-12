@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { Access, AdminPermission, Person, SectionId } from "./schemas.ts";
+import type { Access, AdminPermission, Person, Section, SectionId } from "./schemas.ts";
 
 /**
  * What a staff role can allow in some grades or classes, or the whole school (issue 285). What
@@ -9,7 +9,9 @@ export const CLASS_ABILITIES = [
   /** Class lists, registers and a student's classes. */
   "viewStudents",
   "takeAttendance",
-  /** Assignments, grades, units and discussions, with held scores. */
+  /** What a class is doing: its assignments, units and syllabus, without anyone's work or grades. */
+  "viewAssignments",
+  /** Students' work, grades and discussions, with held scores. */
   "viewWork",
   /** Set and grade work. */
   "changeGrades",
@@ -48,6 +50,8 @@ export const SCHOOL_ABILITIES = [
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);
 export type Ability = z.infer<typeof Ability>;
 
+export type StarterKey = AdminPermission | "assistant";
+
 /** The roles every school starts with. A school can rename or copy them; only Principal's abilities are fixed. */
 export const STARTER_ROLES = {
   principal: { id: "role-principal", name: "Principal", full: true, abilities: [] },
@@ -58,6 +62,7 @@ export const STARTER_ROLES = {
     abilities: [
       "viewStudents",
       "takeAttendance",
+      "viewAssignments",
       "viewWork",
       "sendAnnouncements",
       "startConversations",
@@ -69,15 +74,23 @@ export const STARTER_ROLES = {
     ],
   },
   billing: { id: "role-billing", name: "Billing", full: false, abilities: ["readNotices"] },
+  assistant: {
+    id: "role-assistant",
+    name: "Teaching assistant",
+    full: false,
+    // No grades and no family messages until the school ticks them (issue 383).
+    abilities: ["viewStudents", "takeAttendance", "viewAssignments"],
+  },
 } as const satisfies Record<
-  AdminPermission,
+  StarterKey,
   { id: string; name: string; full: boolean; abilities: Ability[] }
 >;
 
 /** What an ability can't work without: changing grades in a class means seeing its work and students. */
 const NEEDS: Partial<Record<Ability, Ability>> = {
   takeAttendance: "viewStudents",
-  viewWork: "viewStudents",
+  viewAssignments: "viewStudents",
+  viewWork: "viewAssignments",
   changeGrades: "viewWork",
   startConversations: "viewStudents",
   keepRegister: "viewStudents",
@@ -99,6 +112,21 @@ export function withNeeded(abilities: readonly Ability[]): Ability[] {
 export const withoutAbility = (abilities: readonly Ability[], gone: Ability) =>
   abilities.filter((a) => !withNeeded([a]).includes(gone));
 
+/**
+ * May this person do this in this class, as its teacher, through a staff role, or (for attendance)
+ * while covering it? Screens use it to show only what works; the server decides in access.ts.
+ */
+export function mayInClass(
+  person: Staff & Pick<Person, "id">,
+  section: Pick<Section, "id" | "teacherIds" | "covering">,
+  ability: (typeof CLASS_ABILITIES)[number],
+) {
+  if (holds(person, ability, section.id)) return true;
+  if (!person.roles.includes("teacher")) return false;
+  if (section.teacherIds.includes(person.id)) return true;
+  return !!section.covering && (ability === "takeAttendance" || ability === "viewStudents");
+}
+
 /** Does this ability count only for the whole school? */
 export const isSchoolAbility = (ability: Ability) => SCHOOL_ABILITIES.some((a) => a === ability);
 
@@ -112,7 +140,7 @@ export const roleAllows = (
   );
 
 /** A starter role held for the whole school. */
-export const starterAccess = (key: AdminPermission): Access => {
+export const starterAccess = (key: StarterKey): Access => {
   const { id, name, full, abilities } = STARTER_ROLES[key];
   return {
     roleId: id,
@@ -126,7 +154,7 @@ export const starterAccess = (key: AdminPermission): Access => {
 
 /** Which starter role this is, while it still has its first name: screens translate that name. */
 export const starterKey = (role: { id: string; name: string }) =>
-  (["principal", "office", "billing"] as const).find(
+  (["principal", "office", "billing", "assistant"] as const).find(
     (key) => STARTER_ROLES[key].id === role.id && STARTER_ROLES[key].name === role.name,
   );
 

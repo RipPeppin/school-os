@@ -36,6 +36,7 @@ export const shell = {
     principal: "المدير",
     office: "المكتب",
     billing: "الحسابات",
+    assistant: "مساعد معلم",
     none: "بلا دور بعد",
   },
   noAccess: {

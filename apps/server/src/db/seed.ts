@@ -45,7 +45,9 @@ export async function seed({
         p.access.map((a) => ({
           roleId: a.roleId,
           personId: p.id,
-          scope: { kind: "school" as const },
+          scope: a.sectionIds
+            ? { kind: "classes" as const, sectionIds: a.sectionIds }
+            : { kind: "school" as const },
         })),
       ),
     );

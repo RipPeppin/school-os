@@ -226,10 +226,10 @@ test("the principal makes a role, gives it for one class, and that person sees o
   await editor.getByLabel("Role name").fill("Class helper");
   // Changing grades needs the work and the class list, so those tick themselves.
   await editor.getByLabel("Set work and change grades").check();
-  await expect(editor.getByLabel("See assignments and grades")).toBeChecked();
+  await expect(editor.getByLabel("See students' work and grades")).toBeChecked();
   await expect(editor.getByLabel("See class lists and student records")).toBeChecked();
   await expect(editor.getByText("This goes past the usual privacy limits")).toBeVisible();
-  await editor.getByLabel("See assignments and grades").uncheck();
+  await editor.getByLabel("See students' work and grades").uncheck();
   await expect(editor.getByLabel("Set work and change grades")).not.toBeChecked();
   await expect(editor.getByText("This goes past the usual privacy limits")).toHaveCount(0);
   await editor.getByLabel("Take attendance").check();
@@ -302,4 +302,46 @@ test("a role given to all teachers shows why each has it, and goes with the grou
   await page.getByRole("button", { name: "Edit Notice readers" }).click();
   await page.getByRole("button", { name: "Delete group" }).click();
   await expect(page.getByText("What Sara Mansour can do")).toHaveCount(0);
+});
+
+test("a teaching assistant takes attendance in their class and gets no grades or other classes (issue 383)", async ({
+  page,
+}) => {
+  await signIn(page, "staff-assistant");
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Math 7", exact: true })).toBeVisible();
+  await expect(main.getByText("Billing stays in your current tool for now")).toHaveCount(0);
+  const nav = page.locator('[data-sidebar="sidebar"], [data-slot="sidebar"]').first();
+  await expect(nav.getByRole("link", { name: "Classes" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Messages" })).toHaveCount(0);
+
+  // Without grades, the class opens on its people.
+  await main.getByRole("link", { name: "Math 7", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/classes/${SECTION}/people`));
+  const tabs = main.getByRole("navigation", { name: /Math 7/ });
+  await expect(tabs.getByRole("link", { name: "Attendance" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Gradebook" })).toHaveCount(0);
+
+  await tabs.getByRole("link", { name: "Attendance" }).click();
+  const row = page.getByRole("group", { name: STUDENT_NAME });
+  const absent = row.getByRole("button", { name: "Absent" });
+  const mark = (await absent.getAttribute("aria-pressed")) === "true" ? "Late" : "Absent";
+  await row.getByRole("button", { name: mark }).click();
+  await page.getByRole("button", { name: /^Save/ }).click();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Attendance saved"),
+  ).toBeVisible();
+
+  await page.goto(`/classes/${SECTION}/assignments`);
+  await expect(main.getByText(/turned in/i).first()).toBeVisible();
+  await expect(main.getByRole("button")).toHaveCount(0);
+  for (const path of ["grades", "assignments/" + ASSIGNMENT]) {
+    await page.goto(`/classes/${SECTION}/${path}`);
+    await expect(main.getByText("Your role doesn't include this part of the class.")).toBeVisible();
+  }
+  // Opening another class asks for its roster, which the server refuses.
+  allowed.push(/Failed to load resource: the server responded with a status of 403/);
+  await page.goto("/classes/section-37/attendance");
+  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
 });

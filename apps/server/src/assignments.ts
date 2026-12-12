@@ -120,7 +120,7 @@ export const assignments = {
   list: os.assignments.list.handler(async ({ context, input }) => {
     const { db } = context;
     await sectionOf(db, input.sectionId);
-    await can.readWork(context, input.sectionId);
+    await can.readAssignments(context, input.sectionId);
     const today = context.today;
     const enrolled = and(
       eq(t.sectionMember.sectionId, input.sectionId),
