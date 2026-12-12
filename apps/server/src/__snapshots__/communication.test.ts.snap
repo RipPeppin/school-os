@@ -73,6 +73,62 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
 ]
 `;
 
+exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > announcements as staff-assistant 1`] = `
+[
+  {
+    "audience": {
+      "scope": "school",
+    },
+    "author": {
+      "familyName": "Abdullah-Rahman",
+      "givenName": "Khadija",
+    },
+    "authorId": "staff-principal",
+    "body": "Sign up for a 15-minute slot with each teacher. Conferences run 1–6 pm on Friday, December 11.",
+    "id": "ann-conferences",
+    "postedAs": "principal",
+    "publishedAt": "2026-12-07T10:00:00",
+    "schoolId": "school-cedar-hill",
+    "title": "Parent–teacher conferences this Friday",
+    "urgent": false,
+  },
+  {
+    "audience": {
+      "scope": "school",
+    },
+    "author": {
+      "familyName": "Abdullah-Rahman",
+      "givenName": "Khadija",
+    },
+    "authorId": "staff-principal",
+    "body": "School closes at noon on Friday, December 18. Classes start again on Monday, January 4.",
+    "id": "ann-winter-break",
+    "postedAs": "principal",
+    "publishedAt": "2026-12-02T09:00:00",
+    "schoolId": "school-cedar-hill",
+    "title": "Winter break: December 21 to January 1",
+    "urgent": false,
+  },
+  {
+    "audience": {
+      "scope": "school",
+    },
+    "author": {
+      "familyName": "Abdullah-Rahman",
+      "givenName": "Khadija",
+    },
+    "authorId": "staff-principal",
+    "body": "School closed at 12:30 pm on November 18 because of the storm warning. All students went home safely.",
+    "id": "ann-storm",
+    "postedAs": "principal",
+    "publishedAt": "2026-11-18T10:15:00",
+    "schoolId": "school-cedar-hill",
+    "title": "Early dismissal: storm warning",
+    "urgent": true,
+  },
+]
+`;
+
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > announcements as staff-billing 1`] = `
 [
   {
@@ -862,6 +918,17 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "studentIds": [
       "student-demo-10",
     ],
+  },
+]
+`;
+
+exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > calendar sections as staff-assistant 1`] = `
+[
+  {
+    "courseName": "Math 7",
+    "gradeLevel": 7,
+    "id": "section-36",
+    "studentIds": [],
   },
 ]
 `;
@@ -4376,6 +4443,285 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-21T00:00:00",
     "title": "Winter break",
+  },
+]
+`;
+
+exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > events as staff-assistant 1`] = `
+[
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-11-05T23:59:00",
+    "id": "due-section-36-item-2",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-05T00:00:00",
+    "title": "Math 7 homework: Linear equations",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-11-09T23:59:00",
+    "id": "due-section-36-item-3",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T00:00:00",
+    "title": "Math 7 quiz: Graphing",
+    "workKind": "quiz",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-11-13T23:59:00",
+    "id": "due-section-36-item-4",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-13T00:00:00",
+    "title": "Math 7 homework: Word problems",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-11-23T23:59:00",
+    "id": "due-section-36-item-5",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T00:00:00",
+    "title": "Math 7 homework: Exponents",
+    "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-12-01T10:00:00",
+    "id": "event-section-36-item-6",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-01T09:00:00",
+    "title": "Math 7 test",
+    "workKind": "test",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-12-03T23:59:00",
+    "id": "due-section-36-item-7",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-03T00:00:00",
+    "title": "Math 7 homework: Fractions",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-07T23:59:00",
+    "id": "due-project-open-house-flyers",
+    "kind": "project",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T00:00:00",
+    "title": "Print open house flyers",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-12-08T23:59:00",
+    "id": "due-section-36-item-8",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-08T00:00:00",
+    "title": "Math 7 homework: Ratios",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-12-11T23:59:00",
+    "id": "due-section-36-item-10",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-11T00:00:00",
+    "title": "Math 7 homework: Graphing",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-12-11T23:59:00",
+    "id": "due-section-36-item-9",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-11T00:00:00",
+    "title": "Math 7 quiz: Linear equations",
+    "workKind": "quiz",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-11T18:00:00",
+    "id": "event-conferences",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-11T13:00:00",
+    "title": "Parent–teacher conferences",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-12T13:00:00",
+    "id": "event-quran",
+    "kind": "event",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-12T10:00:00",
+    "title": "Qur'an recitation competition",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-14T23:59:00",
+    "id": "due-project-masjid-hall",
+    "kind": "project",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-14T00:00:00",
+    "title": "Reserve the masjid hall",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-17T12:00:00",
+    "id": "event-science-fair",
+    "kind": "event",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-17T09:00:00",
+    "title": "Science fair",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-18T23:59:00",
+    "id": "due-project-winter-concert",
+    "kind": "project",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T00:00:00",
+    "title": "Winter concert",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-12-18T23:59:00",
+    "id": "due-section-36-item-11",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T00:00:00",
+    "title": "Math 7 homework: Word problems",
+    "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-36",
+    },
+    "endsAt": "2026-12-18T10:00:00",
+    "id": "event-section-36-item-12",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T09:00:00",
+    "title": "Math 7 test",
+    "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-18T12:00:00",
+    "id": "event-noon",
+    "kind": "event",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T12:00:00",
+    "title": "Noon dismissal",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-01T23:59:00",
+    "id": "event-break",
+    "kind": "holiday",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-21T00:00:00",
+    "title": "Winter break",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-23T23:59:00",
+    "id": "due-project-math-night",
+    "kind": "project",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-23T00:00:00",
+    "title": "Family math night",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-08T23:59:00",
+    "id": "due-project-field-trip",
+    "kind": "project",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-08T00:00:00",
+    "title": "Grade 7 museum trip",
   },
 ]
 `;
@@ -13499,6 +13845,8 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
 
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > recipients as guardian-demo-1 1`] = `[]`;
 
+exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > recipients as staff-assistant 1`] = `[]`;
+
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > recipients as staff-billing 1`] = `[]`;
 
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > recipients as staff-homeroom-2 1`] = `
@@ -20627,6 +20975,8 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
   },
 ]
 `;
+
+exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > threads as staff-assistant 1`] = `[]`;
 
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > threads as staff-billing 1`] = `[]`;
 

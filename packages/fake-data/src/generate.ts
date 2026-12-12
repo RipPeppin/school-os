@@ -470,6 +470,17 @@ export function generateDataset(seed = 20261209): Dataset {
     access: [],
   };
   people.push(newStudent);
+  const assistant: Person = {
+    id: DEMO.assistant,
+    schoolId: SCHOOL_ID,
+    givenName: "Huda",
+    familyName: "Karim",
+    email: "huda.karim@cedarhill.example",
+    roles: ["admin"],
+    access: [],
+    title: "Teaching assistant",
+  };
+  people.push(assistant);
   // Staff a staff import added last week, with no role until the principal gives one (issue 284).
   people.push({
     id: DEMO.newStaff,
@@ -513,6 +524,13 @@ export function generateDataset(seed = 20261209): Dataset {
       days: k5Special ? [1, 3, 5] : [1, 2, 3, 4, 5],
     };
   });
+
+  assistant.access = [
+    {
+      ...starterAccess("assistant"),
+      sectionIds: sections.filter((s) => s.courseName === "Math 7").map((s) => s.id),
+    },
+  ];
 
   // Some students do better than others; a few miss more work.
   const skill = new Map<string, number>();

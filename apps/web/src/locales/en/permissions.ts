@@ -96,7 +96,8 @@ export const permissions = {
   ability: {
     viewStudents: "See class lists and student records",
     takeAttendance: "Take attendance",
-    viewWork: "See assignments and grades",
+    viewAssignments: "See assignments, units and the syllabus",
+    viewWork: "See students' work and grades",
     changeGrades: "Set work and change grades",
     sendAnnouncements: "Send announcements",
     startConversations: "Start conversations with families",

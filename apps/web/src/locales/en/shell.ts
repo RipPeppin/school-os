@@ -32,6 +32,7 @@ export const shell = {
     principal: "Principal",
     office: "Office",
     billing: "Billing",
+    assistant: "Teaching assistant",
     none: "No role yet",
   },
   noAccess: {

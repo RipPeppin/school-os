@@ -4,11 +4,12 @@ title: "How do I change what a staff member can do?"
 
 The principal can do this, and anyone with a role that manages roles. Open **Staff permissions** in the menu.
 
-A **role** is a list of things someone can do. A school starts with three:
+A **role** is a list of things someone can do. A school starts with four:
 
 - **Principal**: everything, including roles, emergency alerts and exports.
 - **Office**: students, attendance and messages. Sees grades but can't change them.
 - **Billing**: sees every announcement and calendar event. Never sees grades.
+- **Teaching assistant**: class lists, attendance and assignments. No grades and no family messages. Give it for the classes they help in.
 
 Teachers always have their own classes, and parents their own children. They need a role only for something extra.
 

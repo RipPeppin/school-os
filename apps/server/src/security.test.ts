@@ -423,7 +423,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     const other = sections.find((s) => s.gradeLevel !== mine.gradeLevel)!;
     const { today } = await principal.core.me();
     const role = await principal.core.saveRole({
-      name: "Teaching assistant",
+      name: "Class helper",
       abilities: ["viewStudents", "takeAttendance"],
     });
     const held = { roleId: role.id, personId: DEMO.newStaff };
@@ -466,6 +466,77 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect((await helper.core.me()).person.roles).toEqual([]);
     expect(await code(helper.core.roster({ sectionId: other.id }))).toBe("FORBIDDEN");
     await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("a teaching assistant works in their own class only, without grades or messages (issue 383)", async () => {
+    const assistant = as(DEMO.assistant);
+    const [mine, ...more] = await assistant.core.sections({});
+    expect(more).toEqual([]);
+    const other = (await sectionsOf()).find((s) => s.id !== mine!.id)!;
+    const sectionId = mine!.id;
+    const [student] = await assistant.core.roster({ sectionId });
+    const { today } = await assistant.core.me();
+    const take = (id: SectionId, studentId: PersonId) =>
+      code(
+        assistant.attendance.take({
+          sectionId: id,
+          date: today,
+          entries: [{ studentId, status: "present" }],
+        }),
+      );
+    const list = await assistant.assignments.list({ sectionId });
+    const assignmentId = list.assignments[0]!.assignment.lineItem.id;
+    expect(await take(sectionId, student!.id)).toBe("ok");
+    expect(await code(assistant.units.list({ sectionId }))).toBe("ok");
+    const refused = await Promise.all(
+      [
+        assistant.gradebook.section({ sectionId }),
+        assistant.gradebook.studentGrades({ studentId: student!.id }),
+        assistant.assignments.queue({ assignmentId }),
+        assistant.assignments.setPosted({ assignmentId, posted: true }),
+        assistant.core.roster({ sectionId: other.id }),
+        assistant.assignments.list({ sectionId: other.id }),
+        assistant.attendance.absencesToday(),
+      ].map((call) => code(call)),
+    );
+    expect(new Set(refused)).toEqual(new Set(["FORBIDDEN"]));
+    expect(await take(other.id, other.studentIds[0]!)).toBe("FORBIDDEN");
+    expect(await assistant.messaging.recipients()).toEqual([]);
+  });
+
+  it("each teacher of a class with several has full teacher access (issue 383)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const second = as(DEMO.homeroomTeacher);
+    const [section] = await as(DEMO.teacher).core.sections({});
+    const sectionId = section!.id;
+    expect(await code(second.gradebook.section({ sectionId }))).toBe("FORBIDDEN");
+    const [first] = await db
+      .select()
+      .from(t.sectionMember)
+      .where(
+        and(eq(t.sectionMember.sectionId, sectionId), eq(t.sectionMember.personId, DEMO.teacher)),
+      );
+    const row = { ...first!, personId: DEMO.homeroomTeacher };
+    await db.insert(t.sectionMember).values(row);
+    const { assignments } = await second.assignments.list({ sectionId });
+    const { lineItem, posted } = assignments[0]!.assignment;
+    for (const c of [as(DEMO.teacher), second]) {
+      expect(await code(c.core.roster({ sectionId }))).toBe("ok");
+      expect(await code(c.gradebook.section({ sectionId }))).toBe("ok");
+      expect(
+        await code(c.assignments.setPosted({ assignmentId: lineItem.id, posted: posted ?? true })),
+      ).toBe("ok");
+    }
+    expect((await second.messaging.recipients()).length).toBeGreaterThan(0);
+    await db
+      .delete(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, sectionId),
+          eq(t.sectionMember.personId, DEMO.homeroomTeacher),
+        ),
+      );
   });
 
   it("being in a group gives its roles, and leaving ends them on the next request (issue 382)", async () => {
@@ -618,17 +689,24 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   it("the staff roles migration gives everyone the access they had (issue 380)", async () => {
     const db = index.schoolDb(dbUrl("a"));
     const t = index.schoolSchema;
-    const sqlFile = await readFile(
-      new URL("../drizzle/school/0035_staff_roles.sql", import.meta.url),
-      "utf8",
-    );
-    const inserts = sqlFile.split("--> statement-breakpoint").filter((s) => /^INSERT/m.test(s));
-    expect(inserts).toHaveLength(2);
+    const read = async (name: string) =>
+      (await readFile(new URL(`../drizzle/school/${name}.sql`, import.meta.url), "utf8")).split(
+        "--> statement-breakpoint",
+      );
+    const inserts = [
+      ...(await read("0035_staff_roles")).filter((s) => /^INSERT/m.test(s)),
+      // Splits off seeing assignments and adds the assistant role (issue 383).
+      ...(await read("0039_assistant_role")),
+    ];
+    expect(inserts).toHaveLength(4);
     const state = async (tx: Pick<typeof db, "select">) => ({
-      roles: (await tx.select().from(t.staffRole)).toSorted((a, b) => a.id.localeCompare(b.id)),
-      grants: (await tx.select().from(t.roleGrant)).toSorted((a, b) =>
-        a.personId.localeCompare(b.personId),
-      ),
+      roles: (await tx.select().from(t.staffRole))
+        .map((r) => ({ ...r, abilities: r.abilities.toSorted() }))
+        .toSorted((a, b) => a.id.localeCompare(b.id)),
+      // The assistant's role is newer than the permission sets.
+      grants: (await tx.select().from(t.roleGrant))
+        .filter((g) => g.personId !== DEMO.assistant)
+        .toSorted((a, b) => a.personId.localeCompare(b.personId)),
     });
     const undo = new Error("undo");
     await expect(

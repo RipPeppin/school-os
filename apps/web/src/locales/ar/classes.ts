@@ -169,4 +169,5 @@ export const classes = {
     missingWork: "ناقص",
     latePenalty: "متأخر: {{score}} قبل الخصم",
   },
+  notInRole: "دورك لا يشمل هذا الجزء من الصف.",
 };

@@ -101,7 +101,8 @@ export const permissions = {
   ability: {
     viewStudents: "رؤية قوائم الصفوف وسجلات الطلاب",
     takeAttendance: "تسجيل الحضور",
-    viewWork: "رؤية الواجبات والدرجات",
+    viewAssignments: "رؤية الواجبات والوحدات والمنهج",
+    viewWork: "رؤية أعمال الطلاب ودرجاتهم",
     changeGrades: "إنشاء الواجبات وتغيير الدرجات",
     sendAnnouncements: "إرسال الإعلانات",
     startConversations: "بدء محادثات مع العائلات",

@@ -274,6 +274,13 @@
       "when": 1797096853838,
       "tag": "0038_staff_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797097283527,
+      "tag": "0039_assistant_role",
+      "breakpoints": true
     }
   ]
 }

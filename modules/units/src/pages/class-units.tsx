@@ -53,6 +53,7 @@ import {
   useMoveUnit,
   useSaveUnit,
   useUnits,
+  useMayEdit,
 } from "../hooks.ts";
 import { UnitView } from "./unit-view.tsx";
 
@@ -82,6 +83,7 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const units = useUnits(sectionId);
   const move = useMoveUnit();
+  const edits = useMayEdit(sectionId);
   // "new", a unit id being edited, or nothing.
   const [editing, setEditing] = useState<string | null>(null);
   const close = () => setEditing(null);
@@ -90,9 +92,10 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
   return (
     <PageSection
       title={t("classes.tabs.units")}
-      description={t("units.howTo")}
+      description={edits && t("units.howTo")}
       className="max-w-3xl"
       actions={
+        edits &&
         editing === null && (
           <Button onClick={() => setEditing("new")}>
             <PlusIcon aria-hidden />
@@ -129,29 +132,31 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
                 unit={unit}
                 reader={{ kind: "staff" }}
                 actions={
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("units.moveUp", { title: unit.title })}
-                      disabled={i === 0 || move.isPending}
-                      onClick={() => move.mutate({ id: unit.id, direction: "up" })}
-                    >
-                      <ArrowUpIcon aria-hidden />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("units.moveDown", { title: unit.title })}
-                      disabled={i === list.length - 1 || move.isPending}
-                      onClick={() => move.mutate({ id: unit.id, direction: "down" })}
-                    >
-                      <ArrowDownIcon aria-hidden />
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setEditing(unit.id)}>
-                      {t("units.edit")}
-                    </Button>
-                  </div>
+                  edits && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("units.moveUp", { title: unit.title })}
+                        disabled={i === 0 || move.isPending}
+                        onClick={() => move.mutate({ id: unit.id, direction: "up" })}
+                      >
+                        <ArrowUpIcon aria-hidden />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("units.moveDown", { title: unit.title })}
+                        disabled={i === list.length - 1 || move.isPending}
+                        onClick={() => move.mutate({ id: unit.id, direction: "down" })}
+                      >
+                        <ArrowDownIcon aria-hidden />
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setEditing(unit.id)}>
+                        {t("units.edit")}
+                      </Button>
+                    </div>
+                  )
                 }
               />
             ),

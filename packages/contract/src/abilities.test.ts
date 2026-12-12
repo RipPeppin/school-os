@@ -30,6 +30,7 @@ describe("starter roles", () => {
     expect(starterAccess("office").abilities).toEqual([
       "viewStudents",
       "takeAttendance",
+      "viewAssignments",
       "viewWork",
       "sendAnnouncements",
       "startConversations",
@@ -40,6 +41,11 @@ describe("starter roles", () => {
       "managePeople",
     ]);
     expect(starterAccess("billing").abilities).toEqual(["readNotices"]);
+    expect(starterAccess("assistant").abilities).toEqual([
+      "viewStudents",
+      "takeAttendance",
+      "viewAssignments",
+    ]);
   });
 
   it("warn about what only a Principal has in the privacy table", () => {
@@ -75,7 +81,12 @@ describe("holds", () => {
 
 describe("role editing helpers (issue 381)", () => {
   it("adds what an ability needs, and drops what can't work without one", () => {
-    expect(withNeeded(["changeGrades"])).toEqual(["viewStudents", "viewWork", "changeGrades"]);
+    expect(withNeeded(["changeGrades"])).toEqual([
+      "viewStudents",
+      "viewAssignments",
+      "viewWork",
+      "changeGrades",
+    ]);
     expect(withoutAbility(withNeeded(["changeGrades", "readNotices"]), "viewStudents")).toEqual([
       "readNotices",
     ]);

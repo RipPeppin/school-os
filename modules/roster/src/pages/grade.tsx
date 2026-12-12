@@ -3,6 +3,7 @@ import {
   type QueueEntry,
   type SectionId,
   type SubmissionMode,
+  mayInClass,
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import {
@@ -77,7 +78,11 @@ export function GradePage({
   const [savedFor, setSavedFor] = useState<string>();
   const me = useMe();
   // Copies go only to the teacher's own other classes.
-  const otherClasses = (useSections().data ?? []).filter(
+  const sections = useSections().data ?? [];
+  const section = sections.find((s) => s.id === sectionId);
+  // Someone who may only read the class's work sees the same screen with nothing to press.
+  const edits = !!section && mayInClass(me.person, section, "changeGrades");
+  const otherClasses = sections.filter(
     (s) => s.id !== sectionId && s.teacherIds.includes(me.person.id),
   );
 
@@ -149,14 +154,15 @@ export function GradePage({
               {t("rubrics.title")}
             </Link>
           )}
-          {list.data && (
+          {edits && list.data && (
             <Button variant="outline" onClick={() => setEditing(true)}>
               <PencilIcon data-icon="inline-start" />
               {t("work.edit")}
             </Button>
           )}
           {/* Quizzes and discussions carry questions and replies a copy can't take along. */}
-          {otherClasses.length > 0 &&
+          {edits &&
+            otherClasses.length > 0 &&
             assignment.submission !== "quiz" &&
             assignment.submission !== "discussion" && (
               <Button variant="outline" onClick={() => setCopying(true)}>
@@ -164,13 +170,15 @@ export function GradePage({
                 {t("work.copy")}
               </Button>
             )}
-          <Button
-            variant={assignment.posted ? "outline" : "default"}
-            disabled={setPosted.isPending}
-            onClick={() => setPosted.mutate({ assignmentId, posted: !assignment.posted })}
-          >
-            {assignment.posted ? t("work.hold") : t("work.post")}
-          </Button>
+          {edits && (
+            <Button
+              variant={assignment.posted ? "outline" : "default"}
+              disabled={setPosted.isPending}
+              onClick={() => setPosted.mutate({ assignmentId, posted: !assignment.posted })}
+            >
+              {assignment.posted ? t("work.hold") : t("work.post")}
+            </Button>
+          )}
         </div>
       </div>
       <p className="text-sm" aria-live="polite">
@@ -235,16 +243,19 @@ export function GradePage({
                 onPrevious={index > 0 ? () => move(-1) : undefined}
                 onNext={index < entries.length - 1 ? () => move(1) : undefined}
                 onSaved={setSavedFor}
+                readOnly={!edits}
               />
               <p className="text-sm" aria-live="polite">
                 {savedFor && t("work.savedFor", { name: savedFor })}
               </p>
-              <DueDateForm
-                key={`due-${current.student.id}`}
-                entry={current}
-                assignmentId={assignmentId}
-                classDueAt={item.dueAt}
-              />
+              {edits && (
+                <DueDateForm
+                  key={`due-${current.student.id}`}
+                  entry={current}
+                  assignmentId={assignmentId}
+                  classDueAt={item.dueAt}
+                />
+              )}
             </div>
           )}
         </div>
@@ -343,6 +354,7 @@ function GradeForm({
   onPrevious,
   onNext,
   onSaved,
+  readOnly,
 }: {
   entry: QueueEntry;
   assignmentId: string;
@@ -353,6 +365,7 @@ function GradeForm({
   onNext: (() => void) | undefined;
   /** Who was just saved, or undefined while a save is under way. */
   onSaved: (name: string | undefined) => void;
+  readOnly: boolean;
 }) {
   const { t } = useTranslation();
   const grade = useGrade();
@@ -457,7 +470,7 @@ function GradeForm({
           onScore={(points) => setScore(String(points))}
         />
       )}
-      {mode !== "quiz" && (
+      {!readOnly && mode !== "quiz" && (
         <RubricGrading
           assignmentId={assignmentId}
           studentId={student.id}
@@ -465,62 +478,64 @@ function GradeForm({
         />
       )}
 
-      <FieldGroup>
-        <div className="grid gap-4 sm:grid-cols-2">
+      <fieldset disabled={readOnly} className="contents">
+        <FieldGroup>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor={ids.score}>{t("work.score")}</FieldLabel>
+              <div className="flex items-center gap-2">
+                <Input
+                  ref={scoreInput}
+                  id={ids.score}
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="any"
+                  value={score}
+                  onChange={(e) => setScore(e.target.value)}
+                  className="w-24 text-lg tabular-nums"
+                />
+                <span className="text-sm text-muted-foreground">
+                  {t("work.outOf", { points: pointsPossible })}
+                </span>
+              </div>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={ids.mark}>{t("work.markAs")}</FieldLabel>
+              <Select
+                items={[
+                  { value: "auto", label: t("work.fromScore") },
+                  ...marks.map((m) => ({ value: m, label: t(`work.status.${m}`) })),
+                ]}
+                value={mark}
+                onValueChange={(v) => setMark(marks.find((m) => m === v) ?? "auto")}
+              >
+                <SelectTrigger id={ids.mark} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">{t("work.fromScore")}</SelectItem>
+                  {marks.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {t(`work.status.${m}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
           <Field>
-            <FieldLabel htmlFor={ids.score}>{t("work.score")}</FieldLabel>
-            <div className="flex items-center gap-2">
-              <Input
-                ref={scoreInput}
-                id={ids.score}
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="any"
-                value={score}
-                onChange={(e) => setScore(e.target.value)}
-                className="w-24 text-lg tabular-nums"
-              />
-              <span className="text-sm text-muted-foreground">
-                {t("work.outOf", { points: pointsPossible })}
-              </span>
-            </div>
+            <FieldLabel htmlFor={ids.comment}>{t("work.comment")}</FieldLabel>
+            <Textarea
+              id={ids.comment}
+              dir="auto"
+              rows={3}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
           </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.mark}>{t("work.markAs")}</FieldLabel>
-            <Select
-              items={[
-                { value: "auto", label: t("work.fromScore") },
-                ...marks.map((m) => ({ value: m, label: t(`work.status.${m}`) })),
-              ]}
-              value={mark}
-              onValueChange={(v) => setMark(marks.find((m) => m === v) ?? "auto")}
-            >
-              <SelectTrigger id={ids.mark} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="auto">{t("work.fromScore")}</SelectItem>
-                {marks.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {t(`work.status.${m}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
-        <Field>
-          <FieldLabel htmlFor={ids.comment}>{t("work.comment")}</FieldLabel>
-          <Textarea
-            id={ids.comment}
-            dir="auto"
-            rows={3}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
-        </Field>
-      </FieldGroup>
+        </FieldGroup>
+      </fieldset>
       {grade.isError && <ErrorText>{t("work.notGraded")}</ErrorText>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-2">
@@ -545,9 +560,11 @@ function GradeForm({
             <ChevronRightIcon className="rtl:rotate-180" />
           </Button>
         </div>
-        <Button type="submit" disabled={grade.isPending}>
-          {t("work.saveNext")}
-        </Button>
+        {!readOnly && (
+          <Button type="submit" disabled={grade.isPending}>
+            {t("work.saveNext")}
+          </Button>
+        )}
       </div>
       <p className="text-xs text-muted-foreground">{t("work.shortcuts")}</p>
     </form>

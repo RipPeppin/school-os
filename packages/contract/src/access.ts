@@ -103,7 +103,7 @@ export const reachOf = <S>(
   students,
   sectionIds: new Set([
     ...v.teaches,
-    ...sectionsHeld(v.person, "viewWork"),
+    ...sectionsHeld(v.person, "viewAssignments"),
     ...studentClassesToday,
   ]),
   everything: holds(v.person, "readNotices") && !asked,
