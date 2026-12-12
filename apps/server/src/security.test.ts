@@ -583,6 +583,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     const t = index.schoolSchema;
     const principal = as(DEMO.principal);
     const school = { kind: "school" as const };
+    const taught = new Set((await as(DEMO.teacher).core.sections({})).map((s) => s.gradeLevel));
+    const next = (await sectionsOf()).find((s) => !taught.has(s.gradeLevel))!;
     const role = await principal.core.saveRole({ name: "Desk", abilities: ["keepRegister"] });
     const roles = [{ roleId: role.id, scope: school }];
     const team = await principal.core.saveGroup({
@@ -606,13 +608,25 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     await principal.core.saveGroup({ ...team, members: { kind: "teachers" } });
     const managing = { ...role, abilities: ["manageRoles" as const], confirmed: true };
     expect(await code(principal.core.saveRole(managing))).toBe("BAD_REQUEST");
-    await principal.core.deleteGroup({ groupId: team.id });
+    const desk = await principal.core.saveRole({ name: "Grade desk", abilities: ["keepRegister"] });
 
     // A role manager who will teach a grade can't prepare a role for its teachers.
+    await principal.core.saveGroup({
+      ...team,
+      members: { kind: "gradeTeachers", gradeLevels: [next.gradeLevel] },
+      roles: [{ roleId: desk.id, scope: school }],
+    });
     await principal.core.saveRole(managing);
     await principal.core.giveRole({ roleId: role.id, personId: DEMO.teacher, scope: school });
-    const taught = new Set((await as(DEMO.teacher).core.sections({})).map((s) => s.gradeLevel));
-    const next = (await sectionsOf()).find((s) => !taught.has(s.gradeLevel))!;
+    // Nor raise a role such a group already gives.
+    const raise = () =>
+      code(
+        as(DEMO.teacher).core.saveRole({
+          ...desk,
+          abilities: ["keepRegister", "exportRecords"],
+          confirmed: true,
+        }),
+      );
     const prepare = () =>
       code(
         as(DEMO.teacher).core.saveGroup({
@@ -629,15 +643,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       .insert(t.sectionMember)
       .values({ ...member!, sectionId: next.id, startsOn: "2099-01-01", endsOn: null });
     expect(await prepare()).toBe("FORBIDDEN");
+    expect(await raise()).toBe("FORBIDDEN");
     await db
       .delete(t.sectionMember)
       .where(
         and(eq(t.sectionMember.sectionId, next.id), eq(t.sectionMember.personId, DEMO.teacher)),
       );
     expect(await prepare()).toBe("ok");
+    expect(await raise()).toBe("ok");
 
     const left = (await principal.core.permissions()).groups.find((g) => g.name === "Next year");
     await principal.core.deleteGroup({ groupId: left!.id });
+    await principal.core.deleteGroup({ groupId: team.id });
+    await principal.core.deleteRole({ roleId: desk.id });
     await principal.core.takeRole({ roleId: role.id, personId: DEMO.teacher });
     await principal.core.deleteRole({ roleId: role.id });
   });

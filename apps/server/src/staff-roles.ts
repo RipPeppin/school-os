@@ -48,11 +48,14 @@ export const addStarterRoles = (db: Pick<SchoolDb, "insert">, schoolId: string) 
 
 const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
 
-/** Locks the roles, then reads them and the actor as they stand now. */
+/**
+ * Locks the roles, then reads them and the actor. The actor's roles include those a class that
+ * hasn't started will bring, so nobody can raise a role just before they get it.
+ */
 async function locked(tx: SchoolDb, context: SignedIn) {
   const roles = await tx.select(STAFF_ROLE).from(t.staffRole).for("update");
   const [row] = await tx.select().from(t.person).where(eq(t.person.id, context.viewer.id));
-  const [actor] = await withAccess(tx, [mustExist(row)]);
+  const [actor] = await withAccess(tx, [mustExist(row)], { soon: true });
   const roleOf = (id: string) => {
     const role = roles.find((r) => r.id === id);
     if (!role) throw new ORPCError("NOT_FOUND");

@@ -122,11 +122,12 @@ export async function membersOf(
 /**
  * Adds each person's staff roles, their own and their groups', with grades turned into the classes
  * they hold now (issues 380 and 382). A role through a group makes someone admin staff while they
- * are in it, so it is worked out here and never stored.
+ * are in it, so it is worked out here and never stored. `soon` is as in `membersOf`.
  */
 export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   db: Pick<SchoolDb, "select">,
   people: P[],
+  options: { soon?: boolean } = {},
 ): Promise<(P & { access: Access[] })[]> {
   if (people.length === 0) return [];
   const roles = await db
@@ -143,7 +144,7 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
       ),
     );
   const groups = await db.select().from(t.staffGroup);
-  const members = await membersOf(db, groups, people);
+  const members = await membersOf(db, groups, people, options);
   const grants = [
     ...own,
     ...groups.flatMap((g) =>
