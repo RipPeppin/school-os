@@ -18,8 +18,9 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { useFormat } from "../format.ts";
 import { useMe, usePermissions, useSetTeacher } from "../hooks.ts";
 import { useRoleText } from "../role-text.ts";
+import { GroupsSection } from "./groups.tsx";
 import { RolesSection } from "./role-editor.tsx";
-import { GiveRoleButton, StaffCard, type School } from "./staff-access.tsx";
+import { AccessDetails, GiveRoleButton, StaffCard, type School } from "./staff-access.tsx";
 
 type PermissionEntry = Exclude<
   Extract<AuditEntry, { action: (typeof PERMISSION_LOG_ACTIONS)[number] }>,
@@ -47,7 +48,7 @@ export function PermissionsPage() {
   const admins = data.data?.admins ?? [];
   // Staff waiting for a role first: they are why the principal opens this section.
   const staff = (data.data?.staff ?? []).toSorted((a, b) => a.roles.length - b.roles.length);
-  const school = data.data ?? { roles: [], grants: [], sections: [] };
+  const school = data.data ?? { roles: [], grants: [], groups: [], sections: [] };
   const names = new Map([...admins, ...staff].map((p) => [p.id, personName(p)]));
 
   return (
@@ -64,7 +65,15 @@ export function PermissionsPage() {
           ))}
         </ul>
       </PageSection>
-      {data.data && <RolesSection roles={school.roles} grants={school.grants} />}
+      {data.data && (
+        <>
+          <RolesSection school={school} />
+          <GroupsSection
+            school={school}
+            people={[...admins, ...staff.filter((p) => !hasRole(p, "admin"))]}
+          />
+        </>
+      )}
       {staff.length > 0 && (
         <PageSection title={t("permissions.teachers")} description={t("permissions.teachersHelp")}>
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
@@ -126,6 +135,7 @@ function TeacherRow({ person, school }: { person: Person; school: School }) {
         <p className="text-sm text-muted-foreground">
           {teacher ? (person.title ?? t("roles.teacher")) : t("permissions.noRole")}
         </p>
+        {!hasRole(person, "admin") && <AccessDetails person={person} school={school} />}
         <div aria-live="polite" className="text-sm empty:hidden">
           {done && (
             <p>
@@ -220,6 +230,10 @@ function LogRow({
               abilities: abilities(entry.beyondPrivacy),
             })
           : t("permissions.logSavedRole", { actor, role: entry.after.name });
+      case "staffGroup.saved":
+        return t("permissions.logSavedGroup", { actor, group: entry.after.name });
+      case "staffGroup.deleted":
+        return t("permissions.logDeletedGroup", { actor, group: entry.before.name });
       case "staffRole.deleted":
         return t("permissions.logDeletedRole", { actor, role: entry.roleName });
       default:

@@ -20,6 +20,7 @@ import {
   studentsOf,
   authed,
   open,
+  membersOf,
   withAccess,
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -251,9 +252,21 @@ export const core = {
       })
       .from(t.section)
       .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
+    const groupRows = await db
+      .select({
+        id: t.staffGroup.id,
+        name: t.staffGroup.name,
+        members: t.staffGroup.members,
+        roles: t.staffGroup.roles,
+      })
+      .from(t.staffGroup)
+      .orderBy(asc(t.staffGroup.name));
+    const members = await membersOf(db, groupRows, [...admins, ...staff]);
+    const groups = groupRows.map((g) => ({ ...g, memberIds: [...(members.get(g.id) ?? [])] }));
     return {
       roles,
       grants,
+      groups,
       sections,
       admins: admins.map(toPerson),
       staff: staff.map(toPerson),

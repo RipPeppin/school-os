@@ -21,6 +21,7 @@ const exported = [
   t.person,
   t.staffRole,
   t.roleGrant,
+  t.staffGroup,
   t.family,
   t.familyMember,
   t.guardianship,

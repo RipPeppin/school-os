@@ -5,6 +5,10 @@
 import { ORPCError } from "@orpc/server";
 import {
   beyondPrivacyTable,
+  groupMayHave,
+  mayManageGroup,
+  type RoleScope,
+  type StaffGroup,
   withNeeded,
   mayChangeAccessOf,
   mayManageRole,
@@ -12,7 +16,15 @@ import {
   STARTER_ROLES,
 } from "@school-os/contract";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { authed, can, isStaffAdmin, mustExist, type SignedIn, withAccess } from "./access.ts";
+import {
+  authed,
+  can,
+  isStaffAdmin,
+  membersOf,
+  mustExist,
+  type SignedIn,
+  withAccess,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -48,6 +60,36 @@ async function locked(tx: SchoolDb, context: SignedIn) {
     return role;
   };
   return { roles, actor: mustExist(actor), roleOf };
+}
+
+/** Refuses limits that name a class the school doesn't have. */
+async function checkClasses(tx: SchoolDb, scopes: RoleScope[]) {
+  const ids = new Set(scopes.flatMap((s) => (s.kind === "classes" ? s.sectionIds : [])));
+  if (ids.size === 0) return;
+  const found = await tx
+    .select({ id: t.section.id })
+    .from(t.section)
+    .where(inArray(t.section.id, [...ids]));
+  if (found.length !== ids.size) throw refuse("No such class.");
+}
+
+const GROUP = {
+  id: t.staffGroup.id,
+  name: t.staffGroup.name,
+  members: t.staffGroup.members,
+  roles: t.staffGroup.roles,
+};
+
+/** Refuses someone who only manages roles a group they are in, or one with a role they can't give. */
+async function checkGroup(
+  tx: SchoolDb,
+  { roles, actor }: Awaited<ReturnType<typeof locked>>,
+  group: StaffGroup,
+) {
+  const given = roles.filter((r) => group.roles.some((g) => g.roleId === r.id));
+  const members = (await membersOf(tx, [group], [actor])).get(group.id) ?? new Set();
+  if (!mayManageGroup(actor, given, members)) throw new ORPCError("FORBIDDEN");
+  return given;
 }
 
 const grantOf = (roleId: string, personId: PersonId) =>
@@ -115,7 +157,9 @@ export const staffRoles = {
         .from(t.roleGrant)
         .where(eq(t.roleGrant.roleId, role.id))
         .limit(1);
-      if (held) throw refuse("People still have this role. Take it from them first.");
+      const groups = await tx.select().from(t.staffGroup);
+      if (held || groups.some((g) => g.roles.some((r) => r.roleId === role.id)))
+        throw refuse("People or groups still have this role. Take it from them first.");
       await tx.delete(t.staffRole).where(eq(t.staffRole.id, role.id));
       return {
         result: { ok: true },
@@ -125,6 +169,87 @@ export const staffRoles = {
           subjectId: role.id,
           action: "staffRole.deleted",
           roleName: role.name,
+        },
+      };
+    });
+  }),
+
+  saveGroup: os.core.saveGroup.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    can.setPermissions(context.viewer);
+    return audit.change(db, async (tx) => {
+      const lock = await locked(tx, context);
+      const groups = await tx.select(GROUP).from(t.staffGroup);
+      const before = groups.find((g) => g.id === input.id);
+      if (input.id !== undefined && !before) throw new ORPCError("NOT_FOUND");
+      if (before) await checkGroup(tx, lock, before);
+      const group = { ...input, id: before?.id ?? `group-${crypto.randomUUID()}` };
+      const given = await checkGroup(tx, lock, group);
+      if (new Set(group.roles.map((r) => r.roleId)).size !== group.roles.length)
+        throw refuse("A group can have each role once.");
+      if (given.length !== group.roles.length) throw new ORPCError("NOT_FOUND");
+      if (!given.every((r) => groupMayHave(group.members, r)))
+        throw refuse("This kind of group can't have that role.");
+      if (
+        groups.some((g) => g.id !== group.id && g.name.toLowerCase() === group.name.toLowerCase())
+      )
+        throw refuse("Another group has that name.");
+      await checkClasses(
+        tx,
+        group.roles.map((r) => r.scope),
+      );
+      if (group.members.kind === "people") {
+        const ids = [...new Set(group.members.personIds)];
+        const people = ids.length
+          ? await tx
+              .select({ id: t.person.id, roles: t.person.roles })
+              .from(t.person)
+              .where(inArray(t.person.id, ids))
+          : [];
+        // Students never hold staff roles, so they are not found here.
+        if (people.filter((p) => !p.roles.includes("student")).length !== ids.length)
+          throw new ORPCError("NOT_FOUND");
+        group.members = { kind: "people", personIds: ids };
+      }
+      const { id, ...values } = group;
+      await tx
+        .insert(t.staffGroup)
+        .values({ ...group, schoolId })
+        .onConflictDoUpdate({ target: t.staffGroup.id, set: values });
+      return {
+        result: group,
+        audit: {
+          schoolId,
+          actorId: lock.actor.id,
+          subjectId: id,
+          action: "staffGroup.saved",
+          before: before ?? null,
+          after: group,
+        },
+      };
+    });
+  }),
+
+  deleteGroup: os.core.deleteGroup.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    can.setPermissions(context.viewer);
+    return audit.change(db, async (tx) => {
+      const lock = await locked(tx, context);
+      const [before] = await tx
+        .select(GROUP)
+        .from(t.staffGroup)
+        .where(eq(t.staffGroup.id, input.groupId));
+      if (!before) throw new ORPCError("NOT_FOUND");
+      await checkGroup(tx, lock, before);
+      await tx.delete(t.staffGroup).where(eq(t.staffGroup.id, before.id));
+      return {
+        result: { ok: true },
+        audit: {
+          schoolId,
+          actorId: lock.actor.id,
+          subjectId: before.id,
+          action: "staffGroup.deleted",
+          before,
         },
       };
     });
@@ -147,13 +272,7 @@ export const staffRoles = {
       if (!person || person.roles.includes("student")) throw new ORPCError("NOT_FOUND");
       if (role.full && scope.kind !== "school")
         throw refuse("This role always covers the whole school.");
-      if (scope.kind === "classes") {
-        const found = await tx
-          .select({ id: t.section.id })
-          .from(t.section)
-          .where(inArray(t.section.id, scope.sectionIds));
-        if (found.length !== new Set(scope.sectionIds).size) throw refuse("No such class.");
-      }
+      await checkClasses(tx, [scope]);
       const [before] = await tx.select().from(t.roleGrant).where(grantOf(role.id, personId));
       const grant = { roleId: role.id, personId, scope };
       await tx

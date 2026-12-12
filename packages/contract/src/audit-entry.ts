@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { Id, IsoDate, IsoDateTime, SchoolScoped } from "./record.ts";
 import { Ability } from "./abilities.ts";
-import { RoleScope } from "./staff-roles.ts";
+import { RoleScope, StaffGroup } from "./staff-roles.ts";
 import { AttendanceStatus } from "./modules/attendance.ts";
 import { FeedSettings } from "./modules/calendar.ts";
 import { GradingSettings, ResultStatus } from "./modules/gradebook.ts";
@@ -37,6 +37,13 @@ export const AuditEntry = z.discriminatedUnion("action", [
     beyondPrivacy: z.array(Ability),
   }),
   AuditBase.extend({ action: z.literal("staffRole.deleted"), roleName: z.string() }),
+  /** A staff group was made or changed: its people, or the roles they get (issue 382). */
+  AuditBase.extend({
+    action: z.literal("staffGroup.saved"),
+    before: StaffGroup.nullable(),
+    after: StaffGroup,
+  }),
+  AuditBase.extend({ action: z.literal("staffGroup.deleted"), before: StaffGroup }),
   /** Someone got or lost a staff role, or its limits changed; the subject is the person. */
   GrantAudit.extend({
     action: z.literal("staffRole.given"),
@@ -155,6 +162,8 @@ export const PERMISSION_LOG_ACTIONS = [
   "staffRole.deleted",
   "staffRole.given",
   "staffRole.taken",
+  "staffGroup.saved",
+  "staffGroup.deleted",
   "role.granted",
   "role.removed",
   "cover.granted",

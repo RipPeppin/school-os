@@ -56,29 +56,87 @@ export const signedIn = open.middleware(async ({ context, next, path }) => {
   if (!viewerId) throw new ORPCError("UNAUTHORIZED");
   const [row] = await db.select().from(t.person).where(eq(t.person.id, viewerId));
   if (!row) throw new ORPCError("UNAUTHORIZED");
+  const viewer = mustExist((await withAccess(db, [row]))[0]);
   // Staff with no role yet see no school data until the principal gives them one (issue 284).
-  if (policy.refusedWithoutRole(row, path)) throw new ORPCError("FORBIDDEN");
-  const [viewer] = await withAccess(db, [row]);
-  return next({ context: { viewer: mustExist(viewer), today: await schoolToday(db) } });
+  if (policy.refusedWithoutRole(viewer, path)) throw new ORPCError("FORBIDDEN");
+  return next({ context: { viewer, today: await schoolToday(db) } });
 });
 
 /** The implementer every signed-in procedure is built on. */
 export const authed = open.use(signedIn);
 
-/** Adds each person's staff roles, with grades turned into the classes they hold now (issue 380). */
-export async function withAccess<P extends { id: PersonId }>(
+/** Which of these people are in each group today (issue 382). Students are never in one. */
+export async function membersOf(
+  db: Pick<SchoolDb, "select">,
+  groups: Pick<policy.StaffGroup, "id" | "members">[],
+  people: Pick<Person, "id" | "roles">[],
+): Promise<Map<string, Set<PersonId>>> {
+  const staff = people.filter((p) => !hasRole(p, "student"));
+  const teachers = staff.filter((p) => hasRole(p, "teacher")).map((p) => p.id);
+  const byGrade = groups.some((g) => g.members.kind === "gradeTeachers") && teachers.length > 0;
+  const teaching = byGrade
+    ? await db
+        .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
+        .from(t.sectionMember)
+        .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
+        .where(
+          and(
+            eq(t.sectionMember.kind, "teacher"),
+            inArray(t.sectionMember.personId, teachers),
+            memberOn(await schoolToday(db)),
+          ),
+        )
+    : [];
+  const ids = (members: policy.GroupMembers): PersonId[] => {
+    switch (members.kind) {
+      case "people":
+        return staff.filter((p) => members.personIds.includes(p.id)).map((p) => p.id);
+      case "teachers":
+        return teachers;
+      case "gradeTeachers":
+        return teaching
+          .filter((m) => members.gradeLevels.includes(m.gradeLevel))
+          .map((m) => m.personId);
+      default:
+        return members satisfies never;
+    }
+  };
+  return new Map(groups.map((g) => [g.id, new Set(ids(g.members))]));
+}
+
+/**
+ * Adds each person's staff roles, their own and their groups', with grades turned into the classes
+ * they hold now (issues 380 and 382). A role through a group makes someone admin staff while they
+ * are in it, so it is worked out here and never stored.
+ */
+export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   db: Pick<SchoolDb, "select">,
   people: P[],
 ): Promise<(P & { access: Access[] })[]> {
-  const ids = people.map((p) => p.id);
-  const grants = ids.length
-    ? await db
-        .select({ personId: t.roleGrant.personId, scope: t.roleGrant.scope, role: t.staffRole })
-        .from(t.roleGrant)
-        .innerJoin(t.staffRole, eq(t.staffRole.id, t.roleGrant.roleId))
-        .where(inArray(t.roleGrant.personId, ids))
-        .orderBy(desc(t.staffRole.full), asc(t.staffRole.name))
-    : [];
+  if (people.length === 0) return [];
+  const roles = await db
+    .select()
+    .from(t.staffRole)
+    .orderBy(desc(t.staffRole.full), asc(t.staffRole.name));
+  const own = await db
+    .select()
+    .from(t.roleGrant)
+    .where(
+      inArray(
+        t.roleGrant.personId,
+        people.map((p) => p.id),
+      ),
+    );
+  const groups = await db.select().from(t.staffGroup);
+  const members = await membersOf(db, groups, people);
+  const grants = [
+    ...own,
+    ...groups.flatMap((g) =>
+      [...(members.get(g.id) ?? [])].flatMap((personId) =>
+        g.roles.map((r) => ({ ...r, personId })),
+      ),
+    ),
+  ];
   const levels = grants.flatMap((g) => (g.scope.kind === "grades" ? g.scope.gradeLevels : []));
   const sections = levels.length
     ? await db
@@ -86,7 +144,7 @@ export async function withAccess<P extends { id: PersonId }>(
         .from(t.section)
         .where(inArray(t.section.gradeLevel, levels))
     : [];
-  const limits = (scope: policy.RoleScope): Pick<policy.Access, "sectionIds" | "gradeLevels"> => {
+  const limits = (scope: policy.RoleScope): Pick<Access, "sectionIds" | "gradeLevels"> => {
     switch (scope.kind) {
       case "school":
         return { sectionIds: null, gradeLevels: [] };
@@ -103,18 +161,25 @@ export async function withAccess<P extends { id: PersonId }>(
         return scope satisfies never;
     }
   };
-  return people.map((p) => ({
-    ...p,
-    access: grants
-      .filter((g) => g.personId === p.id)
-      .map(({ role, scope }) => ({
-        roleId: role.id,
-        roleName: role.name,
-        full: role.full,
-        abilities: role.full ? [...Ability.options] : role.abilities,
-        ...limits(scope),
-      })),
-  }));
+  return people.map((p) => {
+    const access = roles.flatMap((role) =>
+      grants
+        .filter((g) => g.personId === p.id && g.roleId === role.id)
+        .map((g) => ({
+          roleId: role.id,
+          roleName: role.name,
+          full: role.full,
+          abilities: role.full ? [...Ability.options] : role.abilities,
+          ...limits(g.scope),
+        })),
+    );
+    const grouped = groups.some((g) => g.roles.length > 0 && members.get(g.id)?.has(p.id));
+    return {
+      ...p,
+      roles: grouped && !hasRole(p, "admin") ? [...p.roles, "admin" as const] : p.roles,
+      access,
+    };
+  });
 }
 
 /** A parent's children through their guardianships, youngest first. */

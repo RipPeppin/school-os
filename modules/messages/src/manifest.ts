@@ -15,7 +15,9 @@ export const manifest = {
       icon: MessageSquareIcon,
       helpSlug: "messages",
       // Billing staff handle money only (#26).
-      visible: (p) => !hasRole(p, "admin") || holds(p, "startConversations"),
+      // A teacher or parent with a staff role as well keeps their own conversations.
+      visible: (p) =>
+        hasRole(p, "teacher") || hasRole(p, "parent") || holds(p, "startConversations"),
       badge: "unread-messages",
     },
   ],

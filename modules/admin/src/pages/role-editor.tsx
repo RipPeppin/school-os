@@ -7,7 +7,6 @@ import {
   withNeeded,
   withoutAbility,
   type Ability,
-  type RoleGrant,
   type StaffRole,
 } from "@school-os/contract";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
@@ -36,17 +35,25 @@ import { useTranslation } from "react-i18next";
 
 import { useDeleteRole, useMe, useSaveRole } from "../hooks.ts";
 import { ABILITY_AREAS, AREAS, useRoleText } from "../role-text.ts";
+import type { School } from "./staff-access.tsx";
 
 /** What the editor opens with: a new role, a copy, or a role to change. */
 type Draft = { id?: string; name: string; abilities: Ability[]; full: boolean };
 
 /** The school's roles: make, copy, rename and change them (issue 381). */
-export function RolesSection({ roles, grants }: { roles: StaffRole[]; grants: RoleGrant[] }) {
+export function RolesSection({ school }: { school: School }) {
   const { t } = useTranslation();
   const { roleName, abilities } = useRoleText();
   const me = useMe();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const holders = (id: string) => grants.filter((g) => g.roleId === id).length;
+  const { roles, grants, groups } = school;
+  const holders = (id: string) =>
+    new Set([
+      ...grants.filter((g) => g.roleId === id).map((g) => g.personId),
+      ...groups.filter((g) => g.roles.some((r) => r.roleId === id)).flatMap((g) => g.memberIds),
+    ]).size;
+  const inUse = (id: string) =>
+    holders(id) > 0 || groups.some((g) => g.roles.some((r) => r.roleId === id));
   return (
     <PageSection title={t("permissions.roles")} description={t("permissions.rolesHelp")}>
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
@@ -113,6 +120,7 @@ export function RolesSection({ roles, grants }: { roles: StaffRole[]; grants: Ro
           draft={draft}
           roles={roles}
           holders={draft.id ? holders(draft.id) : 0}
+          inUse={!!draft.id && inUse(draft.id)}
           onClose={() => setDraft(null)}
         />
       )}
@@ -124,11 +132,14 @@ function RoleDialog({
   draft,
   roles,
   holders,
+  inUse,
   onClose,
 }: {
   draft: Draft;
   roles: StaffRole[];
   holders: number;
+  /** Held by a person or a group, even one with nobody in it. */
+  inUse: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -262,11 +273,11 @@ function RoleDialog({
             )}
           </div>
           {(save.isError || remove.isError) && <ErrorText>{t("permissions.saveFailed")}</ErrorText>}
-          {before && !before.full && holders > 0 && (
+          {before && !before.full && inUse && (
             <FieldDescription>{t("permissions.deleteHeld")}</FieldDescription>
           )}
           <DialogFooter>
-            {before && !before.full && holders === 0 && (
+            {before && !before.full && !inUse && (
               <Button
                 type="button"
                 variant="destructive"

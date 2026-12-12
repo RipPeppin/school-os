@@ -264,3 +264,38 @@ test("the principal makes a role, gives it for one class, and that person sees o
   await page.getByRole("button", { name: "Delete role" }).click();
   await expect(page.getByRole("button", { name: "Edit Class helper" })).toHaveCount(0);
 });
+
+test("a role given to all teachers shows why each has it, and goes with the group (issue 382)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, "staff-principal");
+  await page.goto("/permissions");
+  await page.getByRole("button", { name: "New group" }).click();
+  const dialog = page.getByRole("dialog", { name: "New group" });
+  await dialog.getByLabel("Group name").fill("Notice readers");
+  await dialog.getByLabel("All teachers").check();
+  await dialog.getByRole("checkbox", { name: "Billing" }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.reload();
+  await page.getByText("What Sara Mansour can do").click();
+  await expect(
+    page
+      .getByRole("group")
+      .filter({ hasText: "What Sara Mansour can do" })
+      .getByText("Billing: the whole school (from the group Notice readers)"),
+  ).toBeVisible();
+
+  // The teacher keeps their own home and messages next to the extra role.
+  const teacher = await personPage(browser, TEACHER);
+  await teacher.page.goto("/");
+  await expect(teacher.page.getByRole("link", { name: "Messages" }).first()).toBeVisible();
+  expect(teacher.problems).toEqual([]);
+  await teacher.page.close();
+
+  await page.getByRole("button", { name: "Edit Notice readers" }).click();
+  await page.getByRole("button", { name: "Delete group" }).click();
+  await expect(page.getByText("What Sara Mansour can do")).toHaveCount(0);
+});
