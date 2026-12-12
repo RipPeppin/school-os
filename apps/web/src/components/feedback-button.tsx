@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FeedbackCategory, Language } from "@school-os/contract";
+import { errorRefOf, FeedbackCategory, Language } from "@school-os/contract";
 import { useRouterState } from "@tanstack/react-router";
 import { MessageSquareHeartIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -87,6 +87,7 @@ export function FeedbackButton() {
         if (!next) {
           setCategory(undefined);
           setErrorRef(undefined);
+          if (sending.isError) sending.reset();
         }
       }}
     >
@@ -140,7 +141,7 @@ export function FeedbackButton() {
             {sending.isError ? (
               <>
                 <ErrorText>{t("feedback.failed")}</ErrorText>
-                <CopyErrorDetails errorRef={errorRef} />
+                <CopyErrorDetails errorRef={errorRef ?? errorRefOf(sending.error)} />
               </>
             ) : null}
             <Button type="submit" disabled={sending.isPending}>
