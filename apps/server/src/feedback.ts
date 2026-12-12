@@ -37,26 +37,51 @@ export async function feedbackList(db: SchoolDb) {
   }));
 }
 
+type Named = Record<"id" | "givenName" | "familyName", string> &
+  Record<"arabicName" | "arabicGivenName" | "email", string | null>;
+
+/** One spelling for the ways people type the same text: no vowel marks or stretching, Western digits. */
+const plain = (text: string) =>
+  text
+    .normalize("NFC")
+    .replaceAll(/\p{M}|\u0640/gu, "")
+    .replaceAll(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
+    .replaceAll(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+
+/** Cuts every name, ID and email of these people from a text, and any email address or phone number. */
+export function personalDataCutter(people: Named[]) {
+  const known = people
+    .flatMap((p) => [p.id, p.givenName, p.familyName, p.arabicName, p.arabicGivenName, p.email])
+    .flatMap((text) => (text ? [text, ...text.split(/\s+/)] : []))
+    // Without "the", so a name is found as الرشيدي and as للرشيدي.
+    .map((text) => plain(text).replace(/^ال(?=..)/, ""))
+    .filter((text) => text.length > 1)
+    // The longest first, so "Haddad-Al-Rashidi" goes before "Haddad".
+    .toSorted((a, b) => b.length - a.length)
+    .map((text) =>
+      text
+        .replaceAll(/[\\^$.*+?()[\]{}|]/g, "\\$&")
+        // Letters people swap when typing fast: احمد for أحمد, فاطمه for فاطمة.
+        .replaceAll(/[اأإآٱ]/g, "[اأإآٱ]")
+        .replaceAll(/[هة]/g, "[هة]")
+        .replaceAll(/[يى]/g, "[يى]"),
+    );
+  // Arabic writes "and", "to", "by" and "the" joined to the word after them: ولمريم is "and to Maryam".
+  const joined = "[وف]?(?:[بك]?ال|لل|[بلك])?";
+  const personal = new RegExp(
+    `[^\\s@]+@[^\\s@]+|\\+?\\d[\\d\\s().-]{6,}\\d|(?<![\\p{L}\\p{N}])${joined}(?:${[...new Set(known)].join("|")})(?![\\p{L}\\p{N}])`,
+    "giu",
+  );
+  return (text: string) => plain(text).replace(personal, "[removed]");
+}
+
 /**
  * The notes without who sent them, for handing a bug report to an agent. People name people in
  * their notes, so every name, email address and ID of the school's people is cut from the text too.
  */
 export async function anonymizedFeedback(db: SchoolDb) {
   const notes = await feedbackList(db);
-  const people = await db.select().from(t.person);
-  const known = people
-    .flatMap((p) => [p.id, p.givenName, p.familyName, p.arabicName, p.arabicGivenName, p.email])
-    .flatMap((text) => (text ? [text, ...text.split(/\s+/)] : []))
-    .filter((text) => text.length > 1)
-    // The longest first, so "Haddad-Al-Rashidi" goes before "Haddad".
-    .toSorted((a, b) => b.length - a.length)
-    .map((text) => text.replaceAll(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
-  // Emails and phone numbers of people the school doesn't have on record go too.
-  const personal = new RegExp(
-    `[^\\s@]+@[^\\s@]+|\\+?\\d[\\d\\s().-]{6,}\\d|(?<![\\p{L}\\p{N}])(?:${[...new Set(known)].join("|")})(?![\\p{L}\\p{N}])`,
-    "giu",
-  );
-  const cut = (text: string) => text.replace(personal, "[removed]");
+  const cut = personalDataCutter(await db.select().from(t.person));
   return notes.map((n) => ({
     at: n.at,
     page: cut(n.page),
