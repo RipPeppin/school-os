@@ -187,7 +187,9 @@ test("attendance loop: teacher marks absent, office gives the reason, the parent
     .getByRole("button", { name: "Absent" })
     .click();
   await page.getByRole("button", { name: /^Save: \d+ not present$/ }).click();
-  await expect(page.getByText("Attendance saved")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Attendance saved"),
+  ).toBeVisible();
 
   // Parent: told the child was absent, on that child's home.
   await viewAs(page, parent);
@@ -228,7 +230,9 @@ test("messages: class announcement and a parent message, the parent replies, the
   await form.getByLabel("Title").fill(announcement);
   await form.getByLabel("Message").fill("Please bring a calculator.");
   await form.getByRole("button", { name: "Post" }).click();
-  await expect(page.getByText("Posted", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Posted", { exact: true }),
+  ).toBeVisible();
 
   await go(page, "/inbox");
   await page
@@ -246,7 +250,9 @@ test("messages: class announcement and a parent message, the parent replies, the
   await compose.getByLabel("Subject").fill(subject);
   await compose.getByLabel("Message").fill("He missed two questions on the homework.");
   await compose.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByText("Sent to 1 family")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Sent to 1 family"),
+  ).toBeVisible();
   await expect(page).toHaveURL(/[?&]c=/);
   const threadPath = `/inbox${new URL(page.url()).search}`;
 

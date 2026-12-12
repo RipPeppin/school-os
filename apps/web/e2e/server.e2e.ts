@@ -72,7 +72,9 @@ test("attendance is saved and comes back after a reload", async ({ page }) => {
   const mark = (await absent.getAttribute("aria-pressed")) === "true" ? "Late" : "Absent";
   await row.getByRole("button", { name: mark }).click();
   await page.getByRole("button", { name: /^Save/ }).click();
-  await expect(page.getByText("Attendance saved")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Attendance saved"),
+  ).toBeVisible();
 
   await page.reload();
   await expect(page.getByText(/Already taken today/)).toBeVisible();
@@ -110,7 +112,9 @@ test("a message is sent and comes back after a reload", async ({ page }) => {
   await compose.getByLabel("Subject").fill("Signed form");
   await compose.getByLabel("Message").fill(body);
   await compose.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByText("Sent to 1 family")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Sent to 1 family"),
+  ).toBeVisible();
   await expect(page).toHaveURL(/[?&]c=/);
 
   await page.reload();
