@@ -3,8 +3,8 @@
 // leave a stage with a gap or a duplicate place.
 import { ORPCError } from "@orpc/server";
 import { applyMove, type PersonId, Project, type ProjectStage } from "@school-os/contract";
-import { arrayOverlaps, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { authed, can, mustExist, present } from "./access.ts";
+import { arrayOverlaps, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { authed, can, mustExist, namedInGroups, present, withAccess } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolNow } from "./clock.ts";
 import { toPerson } from "./core.ts";
@@ -45,7 +45,10 @@ async function place(tx: SchoolDb, before: Row[], after: Placed[]) {
 }
 
 async function staffMember(db: SchoolDb, id: PersonId) {
-  const [person] = await db.select().from(t.person).where(eq(t.person.id, id));
+  const [person] = await withAccess(
+    db,
+    await db.select().from(t.person).where(eq(t.person.id, id)),
+  );
   if (!person || !can.ownProjects(person))
     throw new ORPCError("BAD_REQUEST", { message: "The owner must be staff." });
   return person;
@@ -61,10 +64,17 @@ export const projects = {
     const { db } = context;
     can.workOnProjects(context.viewer);
     const rows = await db.select().from(p).orderBy(asc(p.stage), asc(p.position));
-    const staff = await db
+    const groups = await db.select({ members: t.staffGroup.members }).from(t.staffGroup);
+    const people = await db
       .select()
       .from(t.person)
-      .where(arrayOverlaps(t.person.roles, ["teacher", "admin"]));
+      .where(
+        or(
+          arrayOverlaps(t.person.roles, ["teacher", "admin"]),
+          inArray(t.person.id, namedInGroups(groups)),
+        ),
+      );
+    const staff = (await withAccess(db, people)).filter(can.ownProjects);
     // Staff all read the board's moves and deletions, as they read the projects themselves.
     const log = await db
       .select()

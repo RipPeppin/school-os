@@ -21,6 +21,7 @@ import {
   authed,
   open,
   membersOf,
+  namedInGroups,
   withAccess,
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -232,10 +233,28 @@ export const core = {
       .from(t.person)
       .where(sql`'admin' = any(${t.person.roles})`)
       .orderBy(asc(t.person.familyName));
+    const groupRows = await db
+      .select({
+        id: t.staffGroup.id,
+        name: t.staffGroup.name,
+        members: t.staffGroup.members,
+        roles: t.staffGroup.roles,
+      })
+      .from(t.staffGroup)
+      .orderBy(asc(t.staffGroup.name));
     const staff = await db
       .select()
       .from(t.person)
-      .where(or(sql`cardinality(${t.person.roles}) = 0`, sql`'teacher' = any(${t.person.roles})`))
+      .where(
+        or(
+          sql`cardinality(${t.person.roles}) = 0`,
+          sql`'teacher' = any(${t.person.roles})`,
+          and(
+            inArray(t.person.id, namedInGroups(groupRows)),
+            sql`not ('admin' = any(${t.person.roles}))`,
+          ),
+        ),
+      )
       .orderBy(asc(t.person.familyName), asc(t.person.givenName));
     const log = await audit.readPermissionLog(db);
     const roles = await db
@@ -252,15 +271,6 @@ export const core = {
       })
       .from(t.section)
       .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
-    const groupRows = await db
-      .select({
-        id: t.staffGroup.id,
-        name: t.staffGroup.name,
-        members: t.staffGroup.members,
-        roles: t.staffGroup.roles,
-      })
-      .from(t.staffGroup)
-      .orderBy(asc(t.staffGroup.name));
     const members = await membersOf(db, groupRows, [...admins, ...staff]);
     const groups = groupRows.map((g) => ({ ...g, memberIds: [...(members.get(g.id) ?? [])] }));
     return {

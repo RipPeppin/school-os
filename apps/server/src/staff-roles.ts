@@ -87,7 +87,8 @@ async function checkGroup(
   group: StaffGroup,
 ) {
   const given = roles.filter((r) => group.roles.some((g) => g.roleId === r.id));
-  const members = (await membersOf(tx, [group], [actor])).get(group.id) ?? new Set();
+  const members =
+    (await membersOf(tx, [group], [actor], { soon: true })).get(group.id) ?? new Set();
   if (!mayManageGroup(actor, given, members)) throw new ORPCError("FORBIDDEN");
   return given;
 }
@@ -114,6 +115,13 @@ export const staffRoles = {
         throw refuse("This role always allows everything. Only its name can change.");
       if (roles.some((r) => r.id !== role.id && r.name.toLowerCase() === role.name.toLowerCase()))
         throw refuse("Another role has that name.");
+      const groups = await tx.select(GROUP).from(t.staffGroup);
+      if (
+        groups.some(
+          (g) => g.roles.some((r) => r.roleId === role.id) && !groupMayHave(g.members, role),
+        )
+      )
+        throw refuse("A group that fills itself has this role, so it can't manage roles.");
       // Only what this change adds needs a yes; abilities confirmed earlier don't ask again.
       const beyondPrivacy = beyondPrivacyTable(abilities);
       const added = beyondPrivacy.filter((a) => !before?.abilities.includes(a));
