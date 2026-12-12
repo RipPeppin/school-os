@@ -649,6 +649,88 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(helper.core.permissions())).toBe("FORBIDDEN");
   });
 
+  it("a group never hides who has access, nor gives what it may not (issue 382)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const principal = as(DEMO.principal);
+    const school = { kind: "school" as const };
+    const taught = new Set((await as(DEMO.teacher).core.sections({})).map((s) => s.gradeLevel));
+    const next = (await sectionsOf()).find((s) => !taught.has(s.gradeLevel))!;
+    const role = await principal.core.saveRole({ name: "Desk", abilities: ["keepRegister"] });
+    const roles = [{ roleId: role.id, scope: school }];
+    const team = await principal.core.saveGroup({
+      name: "Desk team",
+      members: { kind: "people", personIds: [DEMO.parent, DEMO.newStaff] },
+      roles,
+    });
+
+    // A parent with no staff role of their own still shows as staff through the group.
+    const shown = await principal.core.permissions();
+    expect(shown.staff.map((p) => p.id)).toContain(DEMO.parent);
+    expect(shown.groups.find((g) => g.id === team.id)?.memberIds).toContain(DEMO.parent);
+
+    // Staff through a group alone can own a project.
+    const helper = as(DEMO.newStaff);
+    expect((await helper.projects.list()).staff.map((p) => p.id)).toContain(DEMO.newStaff);
+    const project = await helper.projects.create({ title: "Desk rota", ownerId: DEMO.newStaff });
+    await principal.projects.delete({ id: project.id });
+
+    // A role held by a group that fills itself can't start managing roles.
+    await principal.core.saveGroup({ ...team, members: { kind: "teachers" } });
+    const managing = { ...role, abilities: ["manageRoles" as const], confirmed: true };
+    expect(await code(principal.core.saveRole(managing))).toBe("BAD_REQUEST");
+    const desk = await principal.core.saveRole({ name: "Grade desk", abilities: ["keepRegister"] });
+
+    // A role manager who will teach a grade can't prepare a role for its teachers.
+    await principal.core.saveGroup({
+      ...team,
+      members: { kind: "gradeTeachers", gradeLevels: [next.gradeLevel] },
+      roles: [{ roleId: desk.id, scope: school }],
+    });
+    await principal.core.saveRole(managing);
+    await principal.core.giveRole({ roleId: role.id, personId: DEMO.teacher, scope: school });
+    // Nor raise a role such a group already gives.
+    const raise = () =>
+      code(
+        as(DEMO.teacher).core.saveRole({
+          ...desk,
+          abilities: ["keepRegister", "exportRecords"],
+          confirmed: true,
+        }),
+      );
+    const prepare = () =>
+      code(
+        as(DEMO.teacher).core.saveGroup({
+          name: "Next year",
+          members: { kind: "gradeTeachers", gradeLevels: [next.gradeLevel] },
+          roles: [],
+        }),
+      );
+    const [member] = await db
+      .select()
+      .from(t.sectionMember)
+      .where(and(eq(t.sectionMember.personId, DEMO.teacher), eq(t.sectionMember.kind, "teacher")));
+    await db
+      .insert(t.sectionMember)
+      .values({ ...member!, sectionId: next.id, startsOn: "2099-01-01", endsOn: null });
+    expect(await prepare()).toBe("FORBIDDEN");
+    expect(await raise()).toBe("FORBIDDEN");
+    await db
+      .delete(t.sectionMember)
+      .where(
+        and(eq(t.sectionMember.sectionId, next.id), eq(t.sectionMember.personId, DEMO.teacher)),
+      );
+    expect(await prepare()).toBe("ok");
+    expect(await raise()).toBe("ok");
+
+    const left = (await principal.core.permissions()).groups.find((g) => g.name === "Next year");
+    await principal.core.deleteGroup({ groupId: left!.id });
+    await principal.core.deleteGroup({ groupId: team.id });
+    await principal.core.deleteRole({ roleId: desk.id });
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.teacher });
+    await principal.core.deleteRole({ roleId: role.id });
+  });
+
   it("someone who only manages roles can't raise their own access or make a principal (issue 285)", async () => {
     const principal = as(DEMO.principal);
     const helper = as(DEMO.newStaff);

@@ -48,11 +48,14 @@ export const addStarterRoles = (db: Pick<SchoolDb, "insert">, schoolId: string) 
 
 const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
 
-/** Locks the roles, then reads them and the actor as they stand now. */
+/**
+ * Locks the roles, then reads them and the actor. The actor's roles include those a class that
+ * hasn't started will bring, so nobody can raise a role just before they get it.
+ */
 async function locked(tx: SchoolDb, context: SignedIn) {
   const roles = await tx.select(STAFF_ROLE).from(t.staffRole).for("update");
   const [row] = await tx.select().from(t.person).where(eq(t.person.id, context.viewer.id));
-  const [actor] = await withAccess(tx, [mustExist(row)]);
+  const [actor] = await withAccess(tx, [mustExist(row)], { soon: true });
   const roleOf = (id: string) => {
     const role = roles.find((r) => r.id === id);
     if (!role) throw new ORPCError("NOT_FOUND");
@@ -87,7 +90,8 @@ async function checkGroup(
   group: StaffGroup,
 ) {
   const given = roles.filter((r) => group.roles.some((g) => g.roleId === r.id));
-  const members = (await membersOf(tx, [group], [actor])).get(group.id) ?? new Set();
+  const members =
+    (await membersOf(tx, [group], [actor], { soon: true })).get(group.id) ?? new Set();
   if (!mayManageGroup(actor, given, members)) throw new ORPCError("FORBIDDEN");
   return given;
 }
@@ -114,6 +118,13 @@ export const staffRoles = {
         throw refuse("This role always allows everything. Only its name can change.");
       if (roles.some((r) => r.id !== role.id && r.name.toLowerCase() === role.name.toLowerCase()))
         throw refuse("Another role has that name.");
+      const groups = await tx.select(GROUP).from(t.staffGroup);
+      if (
+        groups.some(
+          (g) => g.roles.some((r) => r.roleId === role.id) && !groupMayHave(g.members, role),
+        )
+      )
+        throw refuse("A group that fills itself has this role, so it can't manage roles.");
       // Only what this change adds needs a yes; abilities confirmed earlier don't ask again.
       const beyondPrivacy = beyondPrivacyTable(abilities);
       const added = beyondPrivacy.filter((a) => !before?.abilities.includes(a));

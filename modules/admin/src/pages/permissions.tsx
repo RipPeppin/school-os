@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { errorKind, hasRole, holds, PERMISSION_LOG_ACTIONS } from "@school-os/contract";
+import {
+  errorKind,
+  hasRole,
+  holds,
+  mayHoldTeacherRole,
+  PERMISSION_LOG_ACTIONS,
+} from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import type { AdminPermission, AuditEntry, Person } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
@@ -49,6 +55,7 @@ export function PermissionsPage() {
   // Staff waiting for a role first: they are why the principal opens this section.
   const staff = (data.data?.staff ?? []).toSorted((a, b) => a.roles.length - b.roles.length);
   const school = data.data ?? { roles: [], grants: [], groups: [], sections: [] };
+  const teachers = staff.filter(mayHoldTeacherRole);
   const names = new Map([...admins, ...staff].map((p) => [p.id, personName(p)]));
 
   return (
@@ -58,7 +65,7 @@ export function PermissionsPage() {
         {data.isPending && <p className="text-muted-foreground">{t("permissions.loading")}</p>}
         {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
         <ul className="flex flex-col gap-3">
-          {[...admins, ...staff.filter((p) => p.roles.length === 0)].map((person) => (
+          {[...admins, ...staff.filter((p) => !hasRole(p, "teacher"))].map((person) => (
             <li key={person.id}>
               <StaffCard person={person} school={school} />
             </li>
@@ -74,10 +81,10 @@ export function PermissionsPage() {
           />
         </>
       )}
-      {staff.length > 0 && (
+      {teachers.length > 0 && (
         <PageSection title={t("permissions.teachers")} description={t("permissions.teachersHelp")}>
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
-            {staff.map((person) => (
+            {teachers.map((person) => (
               <li key={person.id}>
                 <TeacherRow person={person} school={school} />
               </li>

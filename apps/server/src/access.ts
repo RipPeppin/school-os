@@ -68,27 +68,39 @@ export const signedIn = open.middleware(async ({ context, next, path }) => {
 /** The implementer every signed-in procedure is built on. */
 export const authed = open.use(signedIn);
 
-/** Which of these people are in each group today (issue 382). Students are never in one. */
+/** Everyone named in a group filled by hand: staff through it even with no staff role of their own. */
+export const namedInGroups = (groups: Pick<policy.StaffGroup, "members">[]): PersonId[] =>
+  groups.flatMap((g) => (g.members.kind === "people" ? g.members.personIds : []));
+
+/**
+ * Which of these people are in each group today (issue 382). Students are never in one.
+ * `soon` also counts teachers whose class hasn't started yet.
+ */
 export async function membersOf(
   db: Pick<SchoolDb, "select">,
   groups: Pick<policy.StaffGroup, "id" | "members">[],
   people: Pick<Person, "id" | "roles">[],
+  { soon = false } = {},
 ): Promise<Map<string, Set<PersonId>>> {
   const staff = people.filter((p) => !hasRole(p, "student"));
   const teachers = staff.filter((p) => hasRole(p, "teacher")).map((p) => p.id);
   const byGrade = groups.some((g) => g.members.kind === "gradeTeachers") && teachers.length > 0;
   const teaching = byGrade
-    ? await db
-        .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
-        .from(t.sectionMember)
-        .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
-        .where(
-          and(
-            eq(t.sectionMember.kind, "teacher"),
-            inArray(t.sectionMember.personId, teachers),
-            memberOn(await schoolToday(db)),
+    ? await schoolToday(db).then((today) =>
+        db
+          .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
+          .from(t.sectionMember)
+          .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
+          .where(
+            and(
+              eq(t.sectionMember.kind, "teacher"),
+              inArray(t.sectionMember.personId, teachers),
+              soon
+                ? or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today))
+                : memberOn(today),
+            ),
           ),
-        )
+      )
     : [];
   const ids = (members: policy.GroupMembers): PersonId[] => {
     switch (members.kind) {
@@ -110,11 +122,12 @@ export async function membersOf(
 /**
  * Adds each person's staff roles, their own and their groups', with grades turned into the classes
  * they hold now (issues 380 and 382). A role through a group makes someone admin staff while they
- * are in it, so it is worked out here and never stored.
+ * are in it, so it is worked out here and never stored. `soon` is as in `membersOf`.
  */
 export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   db: Pick<SchoolDb, "select">,
   people: P[],
+  options: { soon?: boolean } = {},
 ): Promise<(P & { access: Access[] })[]> {
   if (people.length === 0) return [];
   const roles = await db
@@ -131,7 +144,7 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
       ),
     );
   const groups = await db.select().from(t.staffGroup);
-  const members = await membersOf(db, groups, people);
+  const members = await membersOf(db, groups, people, options);
   const grants = [
     ...own,
     ...groups.flatMap((g) =>
