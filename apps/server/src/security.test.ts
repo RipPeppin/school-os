@@ -10,7 +10,7 @@ import {
   type ApiClient,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, getTableName, is, sql } from "drizzle-orm";
+import { and, eq, getTableName, inArray, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import * as z from "zod";
 import { readFile, rm } from "node:fs/promises";
@@ -727,6 +727,52 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     await principal.core.deleteGroup({ groupId: left!.id });
     await principal.core.deleteGroup({ groupId: team.id });
     await principal.core.deleteRole({ roleId: desk.id });
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.teacher });
+    await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("someone who manages roles can't import themselves as a class's teacher (issue 407)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const principal = as(DEMO.principal);
+    const teacher = as(DEMO.teacher);
+    const [me] = await db.select().from(t.person).where(eq(t.person.id, DEMO.teacher));
+    const classes = (id: string, grade: number, email = me!.email) => ({
+      kind: "sections" as const,
+      csv: `section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email\n${id},Art ${grade},Art,${grade},3,Tue Thu,13:00,13:50,${email}`,
+    });
+    const role = await principal.core.saveRole({
+      name: "Records and roles",
+      abilities: ["manageRoles", "managePeople"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({
+      roleId: role.id,
+      personId: DEMO.teacher,
+      scope: { kind: "school" },
+    });
+    const [other] = await db.select().from(t.person).where(eq(t.person.id, DEMO.homeroomTeacher));
+    const load = (c: ApiClient, file: ReturnType<typeof classes>) =>
+      code(c.imports.commitRecords(file));
+
+    expect(await load(teacher, classes("X1", 8))).toBe("FORBIDDEN");
+    // Refused whole: the class isn't there either.
+    expect((await sectionsOf()).some((s) => s.courseName === "Art 8")).toBe(false);
+    expect(await load(teacher, classes("X1", 8, other!.email))).toBe("ok");
+    expect(await load(teacher, classes("X1", 8))).toBe("FORBIDDEN");
+    // Full access gives them the class; they still can't move it to another grade.
+    expect(await load(principal, classes("X1", 8))).toBe("ok");
+    expect(await load(teacher, classes("X1", 8))).toBe("ok");
+    expect(await load(teacher, classes("X1", 5))).toBe("FORBIDDEN");
+
+    // Without role management, importing their own class works as before.
+    await principal.core.saveRole({ ...role, abilities: ["managePeople"], confirmed: true });
+    expect(await load(teacher, classes("X2", 8))).toBe("ok");
+
+    const made = (await sectionsOf()).filter((s) => s.courseName === "Art 8").map((s) => s.id);
+    await db.delete(t.importRef).where(inArray(t.importRef.recordId, made));
+    await db.delete(t.sectionMember).where(inArray(t.sectionMember.sectionId, made));
+    await db.delete(t.section).where(inArray(t.section.id, made));
     await principal.core.takeRole({ roleId: role.id, personId: DEMO.teacher });
     await principal.core.deleteRole({ roleId: role.id });
   });
