@@ -13,6 +13,7 @@ import {
   findText,
   queryText,
   renderApp,
+  type,
   waitFor,
 } from "../testing/app.tsx";
 
@@ -54,6 +55,23 @@ describeServer("reporting a problem (issue 377)", () => {
     await act(async () => offerReport(error, undefined));
     await click(await findButton("Report this"));
     expect(await findText(new RegExp(`the error code ${ref}`))).toBeTruthy();
+  });
+
+  it("keeps a note that failed to send, with the code to copy, and forgets the failure on close", async () => {
+    await renderApp("/no-such-page", DEMO.parent);
+    await click(await findButton("Report this"));
+    const note = document.querySelector("textarea")!;
+    await type(note, "\u0000");
+    await click(await findButton("Send feedback"));
+    expect(await findText(/^ERR-\w{6} · .+ · school-os dev$/)).toBeTruthy();
+
+    // Not the close button of an earlier test's toast.
+    await click(await findButton("Close", document.querySelector("form")!.parentElement!));
+    await waitFor(() => !queryText("Your note wasn't sent"), "the sheet to close");
+    await click(await findButton("Report this"));
+    await findText("Something broke");
+    expect(queryText("Your note wasn't sent")).toBe(false);
+    expect(document.querySelector("textarea")!.value).toBe("\u0000");
   });
 
   it("lets the principal resolve a note and open it again", async () => {
