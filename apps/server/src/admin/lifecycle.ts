@@ -67,7 +67,7 @@ export async function addSchool(opts: {
         id: opts.id,
         name: opts.name,
         shortName: opts.name,
-        accentHue: 250,
+        accentHue: 47, // Sunlit Apricot, the same default as --brand-hue in tokens.css
         timeZone: "UTC",
         // The school changes these in its settings.
         scoreScale: [

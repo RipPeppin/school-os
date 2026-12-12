@@ -265,7 +265,7 @@ function UnitEditor({
       <CardContent>
         <form onSubmit={submit} noValidate aria-labelledby={titleId}>
           <FieldGroup>
-            <h3 id={titleId} className="font-heading text-lg font-semibold">
+            <h3 id={titleId} className="font-heading text-lg font-bold">
               {unit ? t("units.editTitle") : t("units.new")}
             </h3>
             <Field data-invalid={tried && titleMissing}>

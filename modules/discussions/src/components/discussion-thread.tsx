@@ -55,7 +55,7 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
     <div className="flex max-w-3xl flex-col gap-6">
       {back}
       <article className="flex flex-col gap-3 rounded-xl border bg-card p-5">
-        <h2 dir="auto" className="font-heading text-xl font-semibold">
+        <h2 dir="auto" className="font-heading text-xl font-bold">
           {discussion.title}
         </h2>
         <p className="text-sm text-muted-foreground">

@@ -51,7 +51,7 @@ export function QuestionEditor({
       <CardContent>
         <FieldGroup>
           <div className="flex items-center gap-2">
-            <h3 className="flex-1 font-heading font-semibold">
+            <h3 className="flex-1 font-heading font-bold">
               {t("quizzes.question", { n: number })}
             </h3>
             {controls}

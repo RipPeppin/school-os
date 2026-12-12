@@ -96,7 +96,7 @@ function ClassDetails({
                   aria-current={active ? "true" : undefined}
                   className="flex items-center gap-3 rounded-xl border bg-card p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:border-primary aria-[current]:ring-1 aria-[current]:ring-primary"
                 >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary font-heading font-semibold text-secondary-foreground">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary font-semibold text-secondary-foreground">
                     {g.letter ?? "–"}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -125,7 +125,7 @@ function ClassDetails({
             description={current.teacherNames.join(", ")}
           >
             <div className="flex items-baseline gap-3">
-              <span className="font-heading text-5xl font-semibold">{current.letter ?? "–"}</span>
+              <span className="text-5xl font-semibold">{current.letter ?? "–"}</span>
               <span className="text-xl text-muted-foreground">
                 {current.percent === null ? t("classes.grades.noneYet") : percent(current.percent)}
               </span>
@@ -186,7 +186,7 @@ function ClassDetails({
                           )}
                         </span>
                       </span>
-                      <span className="font-heading font-semibold tabular-nums">
+                      <span className="font-semibold tabular-nums">
                         {counted}/{lineItem.pointsPossible}
                       </span>
                     </li>

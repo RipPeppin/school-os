@@ -61085,6 +61085,348 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 }
 `;
 
+exports[`server on PostgreSQL > me, sections and a roster of the seeded school as studentK5 2`] = `
+{
+  "childSections": [
+    [
+      {
+        "courseName": "Reading & Writing 2",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+        ],
+        "endsAt": 530,
+        "gradeLevel": 2,
+        "id": "section-10",
+        "room": "Room 103",
+        "schoolId": "school-cedar-hill",
+        "startsAt": 480,
+        "studentIds": [
+          "student-17",
+          "student-25",
+          "student-40",
+          "student-demo-k5",
+        ],
+        "subject": "english",
+        "teacherIds": [
+          "staff-homeroom-2",
+        ],
+      },
+      {
+        "courseName": "Math 2",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+        ],
+        "endsAt": 585,
+        "gradeLevel": 2,
+        "id": "section-11",
+        "room": "Room 103",
+        "schoolId": "school-cedar-hill",
+        "startsAt": 535,
+        "studentIds": [
+          "student-17",
+          "student-25",
+          "student-40",
+          "student-demo-k5",
+        ],
+        "subject": "math",
+        "teacherIds": [
+          "staff-homeroom-2",
+        ],
+      },
+      {
+        "courseName": "Islamic Studies 2",
+        "days": [
+          1,
+          3,
+          5,
+        ],
+        "endsAt": 640,
+        "gradeLevel": 2,
+        "id": "section-12",
+        "room": "Room 103",
+        "schoolId": "school-cedar-hill",
+        "startsAt": 590,
+        "studentIds": [
+          "student-17",
+          "student-25",
+          "student-40",
+          "student-demo-k5",
+        ],
+        "subject": "islamic",
+        "teacherIds": [
+          "staff-islamic",
+        ],
+      },
+      {
+        "courseName": "Arabic 2",
+        "days": [
+          1,
+          3,
+          5,
+        ],
+        "endsAt": 640,
+        "gradeLevel": 2,
+        "id": "section-13",
+        "room": "Room 103",
+        "schoolId": "school-cedar-hill",
+        "startsAt": 590,
+        "studentIds": [
+          "student-17",
+          "student-25",
+          "student-40",
+          "student-demo-k5",
+        ],
+        "subject": "arabic",
+        "teacherIds": [
+          "staff-arabic",
+        ],
+      },
+      {
+        "courseName": "Qur'an 2",
+        "days": [
+          1,
+          3,
+          5,
+        ],
+        "endsAt": 640,
+        "gradeLevel": 2,
+        "id": "section-14",
+        "room": "Room 103",
+        "schoolId": "school-cedar-hill",
+        "startsAt": 590,
+        "studentIds": [
+          "student-17",
+          "student-25",
+          "student-40",
+          "student-demo-k5",
+        ],
+        "subject": "quran",
+        "teacherIds": [
+          "staff-quran",
+        ],
+      },
+    ],
+  ],
+  "me": {
+    "person": {
+      "access": [],
+      "arabicGivenName": "مريم",
+      "arabicName": "مريم حداد الراشدي",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Maryam",
+      "gradeLevel": 2,
+      "id": "student-demo-k5",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    "school": {
+      "accentHue": 165,
+      "billingTool": {
+        "name": "FACTS",
+        "url": "https://www.factsmgt.com/",
+      },
+      "defaultLanguage": "en",
+      "gradingPeriods": [
+        {
+          "endsOn": "2026-10-23",
+          "id": "q1",
+          "name": "Quarter 1",
+          "startsOn": "2026-08-12",
+        },
+        {
+          "endsOn": "2027-01-15",
+          "id": "q2",
+          "name": "Quarter 2",
+          "startsOn": "2026-10-26",
+        },
+      ],
+      "id": "school-cedar-hill",
+      "languages": [
+        "en",
+        "ar",
+      ],
+      "name": "Cedar Hill Academy",
+      "scoreScale": [
+        {
+          "label": "A",
+          "min": 90,
+        },
+        {
+          "label": "B",
+          "min": 80,
+        },
+        {
+          "label": "C",
+          "min": 70,
+        },
+        {
+          "label": "D",
+          "min": 60,
+        },
+        {
+          "label": "F",
+          "min": 0,
+        },
+      ],
+      "shortName": "Cedar Hill",
+      "timeZone": "America/New_York",
+    },
+    "students": [
+      {
+        "access": [],
+        "arabicGivenName": "مريم",
+        "arabicName": "مريم حداد الراشدي",
+        "familyName": "Haddad-Al-Rashidi",
+        "givenName": "Maryam",
+        "gradeLevel": 2,
+        "id": "student-demo-k5",
+        "roles": [
+          "student",
+        ],
+        "schoolId": "school-cedar-hill",
+      },
+    ],
+  },
+  "roster": undefined,
+  "sections": [
+    {
+      "courseName": "Reading & Writing 2",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ],
+      "endsAt": 530,
+      "gradeLevel": 2,
+      "id": "section-10",
+      "room": "Room 103",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 480,
+      "studentIds": [
+        "student-17",
+        "student-25",
+        "student-40",
+        "student-demo-k5",
+      ],
+      "subject": "english",
+      "teacherIds": [
+        "staff-homeroom-2",
+      ],
+    },
+    {
+      "courseName": "Math 2",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ],
+      "endsAt": 585,
+      "gradeLevel": 2,
+      "id": "section-11",
+      "room": "Room 103",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 535,
+      "studentIds": [
+        "student-17",
+        "student-25",
+        "student-40",
+        "student-demo-k5",
+      ],
+      "subject": "math",
+      "teacherIds": [
+        "staff-homeroom-2",
+      ],
+    },
+    {
+      "courseName": "Islamic Studies 2",
+      "days": [
+        1,
+        3,
+        5,
+      ],
+      "endsAt": 640,
+      "gradeLevel": 2,
+      "id": "section-12",
+      "room": "Room 103",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 590,
+      "studentIds": [
+        "student-17",
+        "student-25",
+        "student-40",
+        "student-demo-k5",
+      ],
+      "subject": "islamic",
+      "teacherIds": [
+        "staff-islamic",
+      ],
+    },
+    {
+      "courseName": "Arabic 2",
+      "days": [
+        1,
+        3,
+        5,
+      ],
+      "endsAt": 640,
+      "gradeLevel": 2,
+      "id": "section-13",
+      "room": "Room 103",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 590,
+      "studentIds": [
+        "student-17",
+        "student-25",
+        "student-40",
+        "student-demo-k5",
+      ],
+      "subject": "arabic",
+      "teacherIds": [
+        "staff-arabic",
+      ],
+    },
+    {
+      "courseName": "Qur'an 2",
+      "days": [
+        1,
+        3,
+        5,
+      ],
+      "endsAt": 640,
+      "gradeLevel": 2,
+      "id": "section-14",
+      "room": "Room 103",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 590,
+      "studentIds": [
+        "student-17",
+        "student-25",
+        "student-40",
+        "student-demo-k5",
+      ],
+      "subject": "quran",
+      "teacherIds": [
+        "staff-quran",
+      ],
+    },
+  ],
+}
+`;
+
 exports[`server on PostgreSQL > me, sections and a roster of the seeded school as teacher 1`] = `
 {
   "childSections": [],

@@ -80,7 +80,7 @@ export function Conversation({
           <ArrowLeftIcon aria-hidden="true" className="size-5 rtl:rotate-180" />
         </Link>
         <div className="flex min-w-0 flex-1 flex-col">
-          <h2 id="thread-title" dir="auto" className="truncate font-heading font-semibold">
+          <h2 id="thread-title" dir="auto" className="truncate font-heading font-bold">
             {thread.subject}
           </h2>
           <p className="truncate text-sm text-muted-foreground">

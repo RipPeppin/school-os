@@ -49,7 +49,9 @@ export function PageHeader({
       className={cn("flex flex-wrap items-end justify-between gap-4", className)}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight text-balance">{title}</h1>
+        <h1 className="font-heading text-2xl font-bold sm:text-[1.6875rem] text-balance">
+          {title}
+        </h1>
         {description && <p className="max-w-prose text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -80,7 +82,7 @@ export function PageSection({
     >
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 id={id} className="font-heading text-lg font-semibold">
+          <h2 id={id} className="font-heading text-lg font-bold">
             {title}
           </h2>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}

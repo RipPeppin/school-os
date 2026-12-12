@@ -104,7 +104,7 @@ function DialogTitle({
 }: React.ComponentProps<typeof DialogPrimitive.DialogTitle>) {
   return (
     <DialogPrimitive.DialogTitle
-      className={cn("text-base leading-none font-medium", className)}
+      className={cn("font-heading text-base leading-none font-bold", className)}
       {...props}
     />
   );

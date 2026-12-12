@@ -76,7 +76,7 @@ export function ScreenError({ error, reset }: { error: unknown; reset: () => voi
   if (isSignedOut(error)) throw error;
   const chunk = isChunkLoadError(error);
   return (
-    <Empty role="alert">
+    <Empty role="alert" petals={false}>
       <EmptyHeader>
         <EmptyTitle>
           <h1>{t(chunk ? "newVersion.title" : "screenError.title")}</h1>

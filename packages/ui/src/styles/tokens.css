@@ -22,7 +22,7 @@
    * The app sets --brand-hue on <html> from school.accentHue at runtime.
    * Check a hue first: BRAND_HUE=165 pnpm check:ui
    */
-  --brand-hue: 245;
+  --brand-hue: 47; /* Meadow's Sunlit Apricot (brand/palette.json), until a school sets its own */
   --brand-400: oklch(0.7 0.13 var(--brand-hue));
   --brand-600: oklch(0.48 0.14 var(--brand-hue));
   --red-400: oklch(0.7 0.19 22);
@@ -154,7 +154,7 @@
 /* Expose semantic tokens as utilities (bg-background, text-success-foreground, ...). */
 @theme inline {
   --font-sans: "Geist Variable", "Noto Sans Arabic Variable", sans-serif;
-  --font-heading: var(--font-sans);
+  --font-heading: "Rubik", var(--font-sans);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

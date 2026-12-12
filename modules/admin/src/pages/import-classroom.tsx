@@ -111,7 +111,7 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
     if (done)
       return (
         <div className="flex flex-col gap-4 rounded-xl border bg-card p-6">
-          <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
+          <h2 className="flex items-center gap-2 font-heading text-lg font-bold">
             <statusIcon.success className="size-5 text-success" aria-hidden />
             {t("import.doneTitle")}
           </h2>

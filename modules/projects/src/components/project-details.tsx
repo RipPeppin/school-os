@@ -123,7 +123,7 @@ export function Details({
           </ul>
         )}
         <section aria-labelledby="comments" className="flex flex-col gap-3">
-          <h3 id="comments" className="font-heading font-semibold">
+          <h3 id="comments" className="font-heading font-bold">
             {t("projects.comments")}
           </h3>
           {p.comments.length === 0 && (
@@ -172,7 +172,7 @@ export function Details({
         </section>
         {log.length > 0 && (
           <section aria-labelledby="project-history" className="flex flex-col gap-2">
-            <h3 id="project-history" className="font-heading font-semibold">
+            <h3 id="project-history" className="font-heading font-bold">
               {t("projects.history")}
             </h3>
             <ChangeLog log={log} staff={staff} />
