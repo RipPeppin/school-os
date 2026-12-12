@@ -217,6 +217,8 @@ export const importStrings = {
   noGuardian: "No parent listed",
   matchedBy: "joined by {{contact}}",
   noMessages: "Importing sends no messages. Families are invited later, when you choose.",
+  ownClass:
+    "Nothing was added. You manage roles, so you can't make yourself a class's teacher or change the grade of a class you teach. Ask someone else to import this file.",
   failed: "The import didn't finish. Nothing was added. Please try again.",
   importing: "Importing…",
   check: "Check what will happen",
