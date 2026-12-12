@@ -16,10 +16,13 @@ import { useMarkQuiz, useQuiz, useQuizAttempts } from "../hooks.ts";
 export function QuizMarking({
   assignmentId,
   studentId,
+  readOnly,
   onScore,
 }: {
   assignmentId: string;
   studentId: string;
+  /** For staff who see the work but don't grade it. */
+  readOnly: boolean;
   onScore: (score: number) => void;
 }) {
   const { t } = useTranslation();
@@ -57,6 +60,7 @@ export function QuizMarking({
           n={n}
           numbered={attempts.length > 1}
           essays={essaysOf(a)}
+          readOnly={readOnly}
           // Asks again first: the teacher may have typed a score since this page loaded.
           onMarked={(score) => {
             if (score === null) return;
@@ -77,6 +81,7 @@ function AttemptEssays({
   n,
   numbered,
   essays,
+  readOnly,
   onMarked,
 }: {
   assignmentId: string;
@@ -86,6 +91,7 @@ function AttemptEssays({
   numbered: boolean;
   /** `q` is the question as the quiz has it now; undefined once the teacher deleted it. */
   essays: { questionId: string; i: number; q: QuizQuestion | undefined }[];
+  readOnly: boolean;
   onMarked: (score: number | null) => void;
 }) {
   const { t } = useTranslation();
@@ -142,6 +148,7 @@ function AttemptEssays({
                   max={q?.points}
                   step="any"
                   className="w-24 tabular-nums"
+                  disabled={readOnly}
                   value={points[k] ?? ""}
                   onKeyDown={onEnter}
                   onChange={(e) =>
@@ -158,24 +165,26 @@ function AttemptEssays({
           </div>
         );
       })}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={mark.isPending || parsed.length === 0}
-          onClick={save}
-        >
-          {t("quizzes.saveMarks")}
-        </Button>
-        <span aria-live="polite">
-          {mark.isError
-            ? t("quizzes.marksFailed")
-            : mark.isSuccess &&
-              (mark.data.score === null
-                ? t("quizzes.marksSavedWaiting")
-                : t("quizzes.marksSaved", { score: mark.data.score }))}
-        </span>
-      </div>
+      {!readOnly && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={mark.isPending || parsed.length === 0}
+            onClick={save}
+          >
+            {t("quizzes.saveMarks")}
+          </Button>
+          <span aria-live="polite">
+            {mark.isError
+              ? t("quizzes.marksFailed")
+              : mark.isSuccess &&
+                (mark.data.score === null
+                  ? t("quizzes.marksSavedWaiting")
+                  : t("quizzes.marksSaved", { score: mark.data.score }))}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

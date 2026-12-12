@@ -469,6 +469,7 @@ function GradeForm({
         <QuizMarking
           assignmentId={assignmentId}
           studentId={student.id}
+          readOnly={readOnly}
           onScore={(points) => setScore(String(points))}
         />
       )}

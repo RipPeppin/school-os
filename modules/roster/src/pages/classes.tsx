@@ -43,7 +43,9 @@ export function ClassesPage() {
   const other = all.filter((s) => !s.days.includes(weekday));
   const attendance = useSectionsAttendance(today.map((s) => s.id));
   const takenById = new Map(today.map((s, i) => [s.id, attendance[i]?.data?.taken]));
-  const nextToTake = today.find((s) => takenById.get(s.id) === false);
+  const nextToTake = today.find(
+    (s) => takenById.get(s.id) === false && mayInClass(me.person, s, "takeAttendance"),
+  );
   // Now and Next come from the wall clock, in minutes after midnight like Section.startsAt.
   // Read once on opening: a teacher reloads between periods, so a live clock isn't worth a timer.
   const [minutes] = useState(() => {
