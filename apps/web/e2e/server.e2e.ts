@@ -329,7 +329,9 @@ test("a teaching assistant takes attendance in their class and gets no grades or
   const mark = (await absent.getAttribute("aria-pressed")) === "true" ? "Late" : "Absent";
   await row.getByRole("button", { name: mark }).click();
   await page.getByRole("button", { name: /^Save/ }).click();
-  await expect(page.getByText("Attendance saved")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Attendance saved"),
+  ).toBeVisible();
 
   await page.goto(`/classes/${SECTION}/assignments`);
   await expect(main.getByText(/turned in/i).first()).toBeVisible();
