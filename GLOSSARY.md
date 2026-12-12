@@ -14,5 +14,6 @@ Domain terms used in school-os. Gradebook terms follow OneRoster 1.2 ([ADR 0005]
 | Ability | The name a permission has in the code and in a staff role, such as `takeAttendance` or `managePeople` (`packages/contract/src/abilities.ts`). |
 | Staff role | A named list of abilities a school gives to admins. Principal, Office and Billing are the starting ones; schools add, rename and copy their own. One person can hold several, and they add up ([#285](https://github.com/Today20092/school-os/issues/285)). |
 | Role scope | How far a staff role reaches for one person: the whole school, some grades or some classes. |
+| Staff group | Staff who get the same staff roles together: a list kept by hand, all teachers, or the teachers of some grades ([#382](https://github.com/Today20092/school-os/issues/382)). Membership is worked out on each request, so leaving ends the access. |
 | Full access | The one staff role that can do everything, including what is added later. It can be renamed, never reduced or deleted, and someone always holds it. |
 | Emergency alert | An urgent message to families by text, push and email that ignores quiet hours and personal settings ([#23](https://github.com/Today20092/school-os/issues/23)). |

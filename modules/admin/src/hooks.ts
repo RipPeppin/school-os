@@ -48,6 +48,27 @@ export function useDeleteRole() {
   );
 }
 
+/** Makes a staff group, or changes who is in one and the roles they get. */
+export function useSaveGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.saveGroup.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
+export function useDeleteGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.deleteGroup.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
 export function useTakeRole() {
   const api = useApi();
   const queryClient = useQueryClient();

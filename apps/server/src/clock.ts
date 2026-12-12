@@ -34,14 +34,15 @@ export const addDays = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /** The school this database belongs to. */
-export async function school(db: SchoolDb) {
+export async function school(db: Pick<SchoolDb, "select">) {
   const [row] = await db.select().from(t.school);
   if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
   return row;
 }
 
 /** The day the school is on, in its own time zone. */
-export const schoolToday = async (db: SchoolDb) => todayIn((await school(db)).timeZone);
+export const schoolToday = async (db: Pick<SchoolDb, "select">) =>
+  todayIn((await school(db)).timeZone);
 
 /** The school's wall-clock time now. */
 export const schoolNow = async (db: SchoolDb) => wallTimeIn((await school(db)).timeZone);

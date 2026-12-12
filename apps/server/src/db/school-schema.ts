@@ -4,7 +4,9 @@
 import {
   type Ability,
   AdminPermission,
+  type GroupMembers,
   type RoleScope,
+  type StaffGroup,
   AttendanceStatus,
   type Attachment,
   Language,
@@ -249,6 +251,22 @@ export const roleGrant = pgTable(
     scope: jsonb().$type<RoleScope>().notNull(),
   },
   (t) => [primaryKey({ columns: [t.personId, t.roleId] })],
+);
+
+/**
+ * Staff who get the same roles together (issue 382). A school has a handful, read whole on each
+ * request, so members and roles stay in the row; deleting a role checks here first.
+ */
+export const staffGroup = pgTable(
+  "staff_group",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    members: jsonb().$type<GroupMembers>().notNull(),
+    roles: jsonb().$type<StaffGroup["roles"]>().notNull(),
+  },
+  (t) => [uniqueIndex("staff_group_name_unique").on(sql`lower(${t.name})`)],
 );
 
 export const coverGrant = pgTable(

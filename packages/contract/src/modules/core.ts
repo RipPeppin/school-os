@@ -2,7 +2,7 @@ import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api } from "../procedure.ts";
 import { AuditEntry } from "../audit-entry.ts";
-import { RoleGrant, RoleScope, StaffRole } from "../staff-roles.ts";
+import { RoleGrant, RoleScope, StaffGroup, StaffRole } from "../staff-roles.ts";
 import { Ability } from "../abilities.ts";
 import {
   CoverGrant,
@@ -74,6 +74,8 @@ export const coreProcedures = {
       z.object({
         roles: z.array(StaffRole),
         grants: z.array(RoleGrant),
+        /** Staff groups, with who is in each today. */
+        groups: z.array(StaffGroup.extend({ memberIds: z.array(PersonId) })),
         /** Every class, to limit a role to some of them. */
         sections: z.array(
           Section.pick({ id: true, courseName: true, gradeLevel: true, room: true }),
@@ -120,6 +122,26 @@ export const coreProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(z.object({ roleId: z.string() }))
+    .output(z.object({ ok: z.boolean() })),
+  saveGroup: api
+    .route({
+      method: "POST",
+      path: "/admin/groups",
+      summary:
+        "Make a staff group, or change one by its id: who is in it and the roles they get. Needs manageRoles; logged (issue 382)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(StaffGroup.partial({ id: true }))
+    .output(StaffGroup),
+  deleteGroup: api
+    .route({
+      method: "DELETE",
+      path: "/admin/groups/{groupId}",
+      summary:
+        "Delete a staff group; its people lose the roles they had through it. Needs manageRoles; logged (issue 382)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ groupId: z.string() }))
     .output(z.object({ ok: z.boolean() })),
   giveRole: api
     .route({
