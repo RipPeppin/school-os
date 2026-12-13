@@ -38,7 +38,7 @@ const CalendarRange = z
     from: z.iso.date(),
     to: z.iso.date(),
     studentId: PersonId.optional(),
-    includeOtherSections: z.boolean().optional(),
+    otherSectionGrades: z.array(z.number().int().min(0).max(12)).max(13).optional(),
   })
   .refine((r) => r.from <= r.to, "from must not be after to")
   .refine(
@@ -67,11 +67,19 @@ export const calendarProcedures = {
       method: "GET",
       path: "/me/calendar/events",
       summary:
-        "Events the signed-in person sees on school dates from to to (both inclusive), soonest first. A parent may narrow to one child; teachers may opt into events from other sections.",
+        "Events the signed-in person sees on school dates from to to (both inclusive), soonest first. A parent may narrow to one child; teachers may opt into events from selected grades.",
     })
     .errors({ FORBIDDEN: {} })
     .input(CalendarRange)
     .output(z.array(CalendarEvent)),
+  otherGradeLevels: api
+    .route({
+      method: "GET",
+      path: "/me/calendar/other-grade-levels",
+      summary: "Grade levels with calendar events from sections outside the teacher's own classes",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(z.array(z.number().int().min(0).max(12))),
   sections: api
     .route({
       method: "GET",

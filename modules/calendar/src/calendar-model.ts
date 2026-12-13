@@ -27,19 +27,28 @@ const OTHER_TEACHERS_KEY = "calendar-other-teachers";
 /** The sidebar calendar for other teachers' class events, which a teacher may opt into. */
 export const OTHER_TEACHERS_CAL_KEY = "other-teachers";
 
-export function storedOtherTeachers(personId: string) {
+export function storedOtherTeacherGrades(personId: string): number[] | "all" | undefined {
   try {
-    return localStorage.getItem(`${OTHER_TEACHERS_KEY}:${personId}`) === "true";
+    const raw = localStorage.getItem(`${OTHER_TEACHERS_KEY}:${personId}`);
+    if (raw === null) return undefined;
+    if (raw === "true") return "all";
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return [
+      ...new Set(
+        parsed.filter(
+          (v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 12,
+        ),
+      ),
+    ].sort((a, b) => a - b);
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-export function storeOtherTeachers(personId: string, enabled: boolean) {
+export function storeOtherTeacherGrades(personId: string, grades: readonly number[]) {
   try {
-    const key = `${OTHER_TEACHERS_KEY}:${personId}`;
-    if (enabled) localStorage.setItem(key, "true");
-    else localStorage.removeItem(key);
+    localStorage.setItem(`${OTHER_TEACHERS_KEY}:${personId}`, JSON.stringify(grades));
   } catch {
     // The setting lasts for this visit if storage is blocked.
   }
@@ -53,8 +62,8 @@ export type CalendarScope = {
   byChild: boolean;
   sections: readonly { id: string; studentIds: readonly string[] }[];
   students: readonly { id: string; gradeLevel?: number | null | undefined }[];
-  /** A teacher who opted into other teachers' class events. */
-  includeOtherSections?: boolean;
+  /** Grade filters selected for other teachers' class events. */
+  otherSectionGrades?: readonly number[];
 };
 
 /** The calendars an event belongs to. A class test for two of a parent's children is on both. */
@@ -63,7 +72,7 @@ export function calendarKeys(e: CalendarEvent, scope: CalendarScope): string[] {
   const a = e.audience;
   if (a.scope === "section") {
     // Another teacher's class, shown because the teacher opted in.
-    if (scope.includeOtherSections && !scope.sections.some((s) => s.id === a.sectionId))
+    if (scope.otherSectionGrades?.length && !scope.sections.some((s) => s.id === a.sectionId))
       return [OTHER_TEACHERS_CAL_KEY];
     if (!scope.byChild) return [`section:${a.sectionId}`];
     // Work on a child's own due date belongs to that child only (issue 309).

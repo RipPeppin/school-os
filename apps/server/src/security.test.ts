@@ -213,6 +213,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       c.announcements.update({ id: A.announcement, title: "x", body: "y" }),
     "announcements.delete": (c) => c.announcements.delete({ id: A.announcement }),
     "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
+    "calendar.otherGradeLevels": (c) => c.calendar.otherGradeLevels(),
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.createPersonal": (c) => c.calendar.createPersonal({ title: "x", date: "2026-12-01" }),
     "calendar.feed": (c) => c.calendar.feed({ scope: "me" }),
@@ -946,6 +947,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       as(DEMO.teacher).announcements.update({ id: f.announcement, title: "x", body: "y" }),
     "announcements.delete": (f) => as(DEMO.teacher).announcements.delete({ id: f.announcement }),
     "calendar.events": "self-scoped",
+    "calendar.otherGradeLevels": () => as(DEMO.parent).calendar.otherGradeLevels(),
     "calendar.sections": "self-scoped",
     "calendar.createPersonal": "self-scoped",
     "calendar.feed": (f) =>
@@ -1169,6 +1171,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.update": "not-logged",
     "announcements.delete": "not-logged",
     "calendar.events": "read",
+    "calendar.otherGradeLevels": "read",
     "calendar.sections": "read",
     "calendar.createPersonal": "self",
     "calendar.feed": "read",
