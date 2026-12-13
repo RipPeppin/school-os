@@ -119,13 +119,44 @@ describePostgres("communication on PostgreSQL", () => {
       );
     });
     if (!otherEvent) throw new Error("Expected an event in another teacher's section");
+    const selectedGrade = data.sections.find(
+      (s) =>
+        s.id === (otherEvent.audience.scope === "section" ? otherEvent.audience.sectionId : ""),
+    )?.gradeLevel;
+    if (selectedGrade === undefined) throw new Error("Expected the other event's grade");
 
+    const grades = await teacher.calendar.otherGradeLevels();
+    expect(grades).toContain(selectedGrade);
+    const selectedEvents = await teacher.calendar.events({
+      ...range,
+      otherSectionGrades: [selectedGrade],
+    });
+    expect(selectedEvents.map((e) => e.id)).toContain(otherEvent.id);
     expect((await teacher.calendar.events(range)).map((e) => e.id)).not.toContain(otherEvent.id);
+    const anotherGradeEvent = data.events.find((e) => {
+      if (e.audience.scope !== "section") return false;
+      const sectionId = e.audience.sectionId;
+      const section = data.sections.find((s) => s.id === sectionId);
+      return (
+        section !== undefined &&
+        !taught.has(section.id) &&
+        section.gradeLevel !== selectedGrade &&
+        e.startsAt.slice(0, 10) >= range.from &&
+        e.startsAt.slice(0, 10) <= range.to
+      );
+    });
+    if (!anotherGradeEvent) throw new Error("Expected an event in a second other grade");
+    expect(selectedEvents.map((e) => e.id)).not.toContain(anotherGradeEvent.id);
     expect(
-      (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
-    ).toContain(otherEvent.id);
+      selectedEvents.some(
+        (e) => e.audience.scope !== "section" || taught.has(e.audience.sectionId),
+      ),
+    ).toBe(true);
+    expect(await code(as(DEMO.parent).calendar.otherGradeLevels())).toBe("FORBIDDEN");
     expect(
-      await code(as(DEMO.parent).calendar.events({ ...range, includeOtherSections: true })),
+      await code(
+        as(DEMO.parent).calendar.events({ ...range, otherSectionGrades: [selectedGrade] }),
+      ),
     ).toBe("FORBIDDEN");
 
     const feed = await teacher.calendar.feed({ scope: "me" });

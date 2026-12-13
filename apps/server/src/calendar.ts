@@ -52,11 +52,25 @@ async function datedFor(
   from: string,
   to: string,
   studentId?: PersonId,
-  includeOtherSections = false,
+  otherSectionGrades: readonly number[] = [],
 ) {
   const { db, viewer: person } = v;
-  if (includeOtherSections) can.seeOtherCalendarSections(person);
+  if (otherSectionGrades.length) can.seeOtherCalendarSections(person);
   const reach = await reachOf(v, studentId);
+  const otherSections = otherSectionGrades.length
+    ? await db.select({ id: t.section.id, gradeLevel: t.section.gradeLevel }).from(t.section)
+    : [];
+  const allowedOtherIds = new Set(
+    otherSections
+      .filter((s) => otherSectionGrades.includes(s.gradeLevel) && !reach.sectionIds.has(s.id))
+      .map((s) => s.id),
+  );
+  if (otherSectionGrades.length) {
+    const available = new Set(
+      otherSections.filter((s) => !reach.sectionIds.has(s.id)).map((s) => s.gradeLevel),
+    );
+    if (otherSectionGrades.some((grade) => !available.has(grade))) throw new ORPCError("FORBIDDEN");
+  }
   const { teaches } = await factsOf(v);
   const studentIds = reach.students.map((s) => s.id);
   // Each child's work sits on their own due date, siblings in one class too (issues 197, 309).
@@ -112,7 +126,11 @@ async function datedFor(
         )
     : [];
   return rows
-    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections))
+    .filter((e) => seesEvent(person, e, reach, studentId, allowedOtherIds.size > 0))
+    .filter((e) => {
+      if (e.audience.scope !== "section" || reach.sectionIds.has(e.audience.sectionId)) return true;
+      return allowedOtherIds.has(e.audience.sectionId);
+    })
     .flatMap((row): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const event = toEvent(row);
       const li = items.find((x) => x.id === lineItemIdOf(row));
@@ -134,9 +152,9 @@ const eventsFor = async (
   from: string,
   to: string,
   studentId?: PersonId,
-  includeOtherSections = false,
+  otherSectionGrades: readonly number[] = [],
 ) =>
-  (await datedFor(v, from, to, studentId, includeOtherSections)).map(({ event, studentIds }) =>
+  (await datedFor(v, from, to, studentId, otherSectionGrades)).map(({ event, studentIds }) =>
     studentIds ? { ...event, studentIds } : event,
   );
 
@@ -299,8 +317,18 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
 
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
-    eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
+    eventsFor(context, input.from, input.to, input.studentId, input.otherSectionGrades),
   ),
+  otherGradeLevels: os.calendar.otherGradeLevels.handler(async ({ context }) => {
+    can.seeOtherCalendarSections(context.viewer);
+    const { sectionIds } = await reachOf(context);
+    const sections = await context.db
+      .select({ id: t.section.id, gradeLevel: t.section.gradeLevel })
+      .from(t.section);
+    return [
+      ...new Set(sections.filter((s) => !sectionIds.has(s.id)).map((s) => s.gradeLevel)),
+    ].sort((a, b) => a - b);
+  }),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
     const sections = await sectionsWhere(context.db, [...sectionIds]);

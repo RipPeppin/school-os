@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CalendarEvent } from "@school-os/contract";
-import { calendarKeys, eventsOn, firstShownOn, type CalendarScope } from "./calendar-model.ts";
+import {
+  calendarKeys,
+  eventsOn,
+  firstShownOn,
+  storedOtherTeacherGrades,
+  storeOtherTeacherGrades,
+  type CalendarScope,
+} from "./calendar-model.ts";
 
 const event = (over: Record<string, unknown>) =>
   CalendarEvent.parse({
@@ -75,5 +82,36 @@ describe("events by day", () => {
     expect(firstShownOn(long, "2026-12-07", "2026-12-01")).toBe(true);
     expect(firstShownOn(long, "2026-12-08", "2026-12-01")).toBe(false);
     expect(firstShownOn(long, "2026-12-08", "2026-12-08")).toBe(true);
+  });
+});
+
+describe("other teacher grade preferences", () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+
+  afterEach(() => {
+    values.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("stores selected grades separately for each teacher", () => {
+    vi.stubGlobal("localStorage", storage);
+    storeOtherTeacherGrades("teacher-a", [6, 4, 6]);
+    storeOtherTeacherGrades("teacher-b", [8]);
+
+    expect(storedOtherTeacherGrades("teacher-a")).toEqual([4, 6]);
+    expect(storedOtherTeacherGrades("teacher-b")).toEqual([8]);
+  });
+
+  it("keeps the previous all-grades choice readable and ignores invalid stored data", () => {
+    vi.stubGlobal("localStorage", storage);
+    values.set("calendar-other-teachers:teacher-a", "true");
+    values.set("calendar-other-teachers:teacher-b", "{bad json");
+
+    expect(storedOtherTeacherGrades("teacher-a")).toBe("all");
+    expect(storedOtherTeacherGrades("teacher-b")).toBeUndefined();
   });
 });
