@@ -1,9 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import { quizPoints, type QuizQuestion, type Quiz, type SectionId } from "@school-os/contract";
+import {
+  mayInClass,
+  quizPoints,
+  type QuizQuestion,
+  type Quiz,
+  type SectionId,
+} from "@school-os/contract";
 import { ArrowLeftIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
+import { Card, CardContent } from "@school-os/ui/components/card";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import {
@@ -19,7 +26,7 @@ import { PageSection } from "@school-os/ui/components/page";
 import { toast } from "@school-os/ui/components/toast";
 
 import { QuestionList } from "../components/question-list.tsx";
-import { useQuiz, useSaveQuiz } from "../hooks.ts";
+import { useMe, useQuiz, useSaveQuiz, useSections } from "../hooks.ts";
 import { Accommodations, fromDraft, toDraft } from "./accommodations.tsx";
 import { QuizStatistics } from "./statistics.tsx";
 
@@ -33,6 +40,11 @@ export function QuizBuilderPage({
 }) {
   const { t } = useTranslation();
   const quiz = useQuiz(assignmentId);
+  const me = useMe();
+  const section = useSections().data?.find((item) => item.id === sectionId);
+  const canEdit = Boolean(
+    me.data && section && mayInClass(me.data.person, section, "changeGrades"),
+  );
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Link
@@ -49,12 +61,109 @@ export function QuizBuilderPage({
         <ListSkeleton rows={4} />
       ) : (
         <>
-          <Builder sectionId={sectionId} assignmentId={assignmentId} quiz={quiz.data} />
+          {canEdit ? (
+            <Builder sectionId={sectionId} assignmentId={assignmentId} quiz={quiz.data} />
+          ) : (
+            <ReadOnlyQuiz quiz={quiz.data} />
+          )}
           {quiz.data && <QuizStatistics assignmentId={assignmentId} quiz={quiz.data} />}
         </>
       )}
     </div>
   );
+}
+
+function ReadOnlyQuiz({ quiz }: { quiz: Quiz | null }) {
+  const { t } = useTranslation();
+  if (!quiz) return null;
+  return (
+    <PageSection
+      title={t("quizzes.builderTitle")}
+      description={t("quizzes.total", { count: quizPoints(quiz.questions) })}
+    >
+      <ol className="flex flex-col gap-4">
+        {quiz.questions.map((question, index) => (
+          <li key={question.id}>
+            <Card>
+              <CardContent>
+                <h3 className="font-medium">
+                  {t("quizzes.question", { n: index + 1 })} · {t(`quizzes.kind.${question.kind}`)} ·{" "}
+                  {t("quizzes.pointsShort", { count: question.points })}
+                </h3>
+                <p dir="auto" className="mt-2 whitespace-pre-wrap">
+                  {question.prompt}
+                </p>
+                <ReadOnlyAnswer question={question} />
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+      </ol>
+    </PageSection>
+  );
+}
+
+function ReadOnlyAnswer({ question }: { question: QuizQuestion }) {
+  const { t } = useTranslation();
+  switch (question.kind) {
+    case "choice":
+      return (
+        <ul className="mt-3 flex flex-col gap-1">
+          {question.options.map((option, index) => (
+            <li key={`${option}-${index}`} dir="auto">
+              {option}{" "}
+              {question.correct.includes(index) && (
+                <span className="text-sm text-muted-foreground">
+                  ({t("quizzes.practiceRight")})
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      );
+    case "trueFalse":
+      return (
+        <p className="mt-2">
+          {t("quizzes.rightAnswer")}: {t(question.correct ? "quizzes.true" : "quizzes.false")}
+        </p>
+      );
+    case "short":
+      return (
+        <p className="mt-2 whitespace-pre-wrap">
+          {t("quizzes.accepted")}: {question.accepted.join(", ")}
+        </p>
+      );
+    case "number":
+      return (
+        <p className="mt-2">
+          {t("quizzes.rightAnswer")}: {question.answer} · {t("quizzes.tolerance")}:{" "}
+          {question.tolerance}
+        </p>
+      );
+    case "matching":
+      return (
+        <ul className="mt-3 flex flex-col gap-1">
+          {question.pairs.map((pair, index) => (
+            <li key={`${pair.left}-${index}`} dir="auto">
+              {pair.left} → {pair.right}
+            </li>
+          ))}
+        </ul>
+      );
+    case "blank":
+      return (
+        <ol className="mt-3 flex flex-col gap-1">
+          {question.blanks.map((answers, index) => (
+            <li key={index}>
+              {t("quizzes.blankN", { n: index + 1 })}: {answers.join(", ")}
+            </li>
+          ))}
+        </ol>
+      );
+    case "essay":
+      return <p className="mt-2 text-sm text-muted-foreground">{t("quizzes.essayHelp")}</p>;
+  }
+  return null;
 }
 
 function Builder({

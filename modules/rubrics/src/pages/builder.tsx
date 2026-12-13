@@ -1,5 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { RubricCriterion, rubricPoints, type Rubric, type SectionId } from "@school-os/contract";
+import {
+  mayInClass,
+  RubricCriterion,
+  rubricPoints,
+  type Rubric,
+  type SectionId,
+} from "@school-os/contract";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +18,7 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { toast } from "@school-os/ui/components/toast";
 
-import { useRubric, useSaveRubric } from "../hooks.ts";
+import { useMe, useRubric, useSaveRubric, useSections } from "../hooks.ts";
 
 /** Typed text, parsed on save, so a half-typed number doesn't jump around. */
 type LevelDraft = { key: string; title: string; points: string };
@@ -52,6 +58,11 @@ export function RubricBuilderPage({
 }) {
   const { t } = useTranslation();
   const rubric = useRubric(assignmentId);
+  const me = useMe();
+  const section = useSections().data?.find((item) => item.id === sectionId);
+  const canEdit = Boolean(
+    me.data && section && mayInClass(me.data.person, section, "changeGrades"),
+  );
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Link
@@ -67,9 +78,49 @@ export function RubricBuilderPage({
       ) : rubric.isPending ? (
         <ListSkeleton rows={4} />
       ) : (
-        <Builder assignmentId={assignmentId} rubric={rubric.data.rubric} />
+        <>
+          {canEdit ? (
+            <Builder assignmentId={assignmentId} rubric={rubric.data.rubric} />
+          ) : (
+            <ReadOnlyRubric rubric={rubric.data.rubric} />
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+function ReadOnlyRubric({ rubric }: { rubric: Rubric | null }) {
+  const { t } = useTranslation();
+  if (!rubric) return null;
+  const total = rubricPoints(rubric.criteria);
+  return (
+    <PageSection
+      title={t("rubrics.builderTitle")}
+      description={t("rubrics.total", { count: total })}
+    >
+      <ol className="flex flex-col gap-4">
+        {rubric.criteria.map((criterion, index) => (
+          <li key={`${criterion.title}-${index}`}>
+            <Card>
+              <CardContent>
+                <h3 className="font-medium" dir="auto">
+                  {t("rubrics.criterion", { n: index + 1 })}: {criterion.title}
+                </h3>
+                <ul className="mt-3 flex flex-col gap-1">
+                  {criterion.levels.map((item, levelIndex) => (
+                    <li key={`${item.title}-${levelIndex}`} className="flex justify-between gap-3">
+                      <span>{item.title}</span>
+                      <span>{t("rubrics.points", { count: item.points })}</span>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+      </ol>
+    </PageSection>
   );
 }
 

@@ -11,6 +11,17 @@ export function useQuiz(assignmentId: string) {
   return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
 }
 
+/** Classes the viewer may see, including their teachers for permission-aware page controls. */
+export function useSections() {
+  const api = useApi();
+  return useQuery(api.core.sections.queryOptions({ input: {} }));
+}
+
+export function useMe() {
+  const api = useApi();
+  return useQuery(api.core.me.queryOptions());
+}
+
 /** Per question, how the class did, from each student's latest attempt (issue 200). */
 export function useQuizStats(assignmentId: string) {
   const api = useApi();

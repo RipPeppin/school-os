@@ -13,6 +13,17 @@ export function useRubric(assignmentId: string, studentId?: string) {
   );
 }
 
+/** Classes the viewer may see, including their teachers for permission-aware page controls. */
+export function useSections() {
+  const api = useApi();
+  return useQuery(api.core.sections.queryOptions({ input: {} }));
+}
+
+export function useMe() {
+  const api = useApi();
+  return useQuery(api.core.me.queryOptions());
+}
+
 /** A rubric changes the assignment's points, which show in the grading view and gradebook. */
 export function useSaveRubric() {
   const api = useApi();

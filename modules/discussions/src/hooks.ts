@@ -7,6 +7,12 @@ export function useMe() {
   return useQuery(api.core.me.queryOptions());
 }
 
+/** Classes the viewer may see, including each class's teachers for permission-aware actions. */
+export function useSections() {
+  const api = useApi();
+  return useQuery(api.core.sections.queryOptions({ input: {} }));
+}
+
 /** A class's discussions, newest first. */
 export function useDiscussions(sectionId: string) {
   const api = useApi();
