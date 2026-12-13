@@ -39,7 +39,6 @@ export const calendar = {
     school: "مناسبات المدرسة",
     otherTeachers: "فعاليات المعلمين الآخرين",
     otherTeachersHelp: "اختر المراحل الدراسية لعرض فعاليات صفوفها وواجباتها ومواعيد تسليمها.",
-    otherTeachersGrades: "مراحل المعلمين الآخرين",
     otherTeachersLoadFailed: "تعذر تحميل المراحل. حدّث الصفحة وحاول مرة أخرى.",
     noOtherTeacherGrades: "لا توجد مراحل دراسية أخرى لعرضها.",
     grade: "الصف {{grade}}",
