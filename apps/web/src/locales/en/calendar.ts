@@ -31,7 +31,6 @@ export const calendar = {
     school: "School events",
     otherTeachers: "Other teachers' events",
     otherTeachersHelp: "Choose the grades whose class events, work and due dates you want to see.",
-    otherTeachersGrades: "Other teacher grades",
     otherTeachersLoadFailed: "Grade choices could not load. Refresh the page to try again.",
     noOtherTeacherGrades: "There are no other grade levels to show.",
     grade: "Grade {{grade}}",

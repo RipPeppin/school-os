@@ -278,25 +278,10 @@ export function CalendarPage({
               ))}
           </fieldset>
           {teacher && (
-            <fieldset className="flex flex-col gap-2">
+            <fieldset className="flex flex-col gap-1">
               <legend className="mb-2 font-heading font-semibold">
-                {t("calendar.calendars.otherTeachersGrades")}
+                {t("calendar.calendars.otherTeachers")}
               </legend>
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <Checkbox
-                  checked={includeOtherSections}
-                  indeterminate={
-                    includeOtherSections &&
-                    selectedOtherGrades.length < (otherGradeLevels.data?.length ?? 0)
-                  }
-                  onCheckedChange={(on) => setOtherGrades(on ? (otherGradeLevels.data ?? []) : [])}
-                />
-                <span
-                  aria-hidden="true"
-                  className="size-3 shrink-0 rounded-full bg-muted-foreground"
-                />
-                <span className="font-medium">{t("calendar.calendars.otherTeachers")}</span>
-              </label>
               <p className="text-sm text-muted-foreground">
                 {t("calendar.calendars.otherTeachersHelp")}
               </p>
