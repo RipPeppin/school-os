@@ -122,11 +122,25 @@ describeServer("taking a quiz", () => {
 // Office staff see a class's work but don't change it (issue 401).
 describeServer("class pages for staff who don't change grades", () => {
   it("shows quiz questions with their answers and no editing", async () => {
-    const { sectionId, assignmentId } = await geometryQuiz();
+    const { school, sectionId, assignmentId } = await geometryQuiz();
     const office = fakeSchool(DEMO.office);
-    const quiz = await office.client.quizzes.get({ assignmentId });
+    const [student] = await school.client.core.roster({ sectionId });
+    const before = (await school.client.quizzes.get({ assignmentId }))!;
+    await school.client.quizzes.save({
+      ...before,
+      accommodations: [
+        {
+          studentId: student!.id,
+          extraMinutes: 17,
+          extraAttempts: 1,
+          dueAt: "2026-12-18T15:00:00",
+        },
+      ],
+    });
     await renderApp(`/classes/${sectionId}/assignments/${assignmentId}/questions`, office);
-    await findText(quiz!.questions[0]!.prompt);
+    await findText(before.questions[0]!.prompt);
+    await findText("Extra minutes: 17");
+    await findText("Own due date: ");
     expect(buttons("Save questions")).toHaveLength(0);
     expect(buttons("Add a question")).toHaveLength(0);
   });

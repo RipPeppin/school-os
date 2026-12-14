@@ -21,7 +21,7 @@ import { toast } from "@school-os/ui/components/toast";
 
 import { QuestionList } from "../components/question-list.tsx";
 import { useMayEdit, useQuiz, useSaveQuiz } from "../hooks.ts";
-import { Accommodations, fromDraft, toDraft } from "./accommodations.tsx";
+import { Accommodations, fromDraft, ReadOnlyAccommodations, toDraft } from "./accommodations.tsx";
 import { QuizStatistics } from "./statistics.tsx";
 
 /** The teacher writes a quiz's questions (issue 194). */
@@ -54,7 +54,7 @@ export function QuizBuilderPage({
           {canEdit ? (
             <Builder sectionId={sectionId} assignmentId={assignmentId} quiz={quiz.data} />
           ) : (
-            <ReadOnlyQuiz quiz={quiz.data} />
+            <ReadOnlyQuiz sectionId={sectionId} quiz={quiz.data} />
           )}
           {quiz.data && <QuizStatistics assignmentId={assignmentId} quiz={quiz.data} />}
         </>
@@ -63,7 +63,7 @@ export function QuizBuilderPage({
   );
 }
 
-function ReadOnlyQuiz({ quiz }: { quiz: Quiz | null }) {
+function ReadOnlyQuiz({ sectionId, quiz }: { sectionId: SectionId; quiz: Quiz | null }) {
   const { t } = useTranslation();
   if (!quiz)
     return (
@@ -94,6 +94,26 @@ function ReadOnlyQuiz({ quiz }: { quiz: Quiz | null }) {
           </li>
         ))}
       </ol>
+      <ul className="flex flex-col gap-1">
+        <li>
+          {t("quizzes.attempts")}: {quiz.attempts}
+        </li>
+        {quiz.timeLimit !== null && (
+          <li>
+            {t("quizzes.timeLimit")}: {quiz.timeLimit}
+          </li>
+        )}
+        {quiz.accessCode && (
+          <li>
+            {t("quizzes.accessCode")}: <bdi>{quiz.accessCode}</bdi>
+          </li>
+        )}
+        {quiz.shuffle && <li>{t("quizzes.shuffle")}</li>}
+        {quiz.oneAtATime && <li>{t("quizzes.oneAtATime")}</li>}
+      </ul>
+      {quiz.accommodations.length > 0 && (
+        <ReadOnlyAccommodations sectionId={sectionId} accommodations={quiz.accommodations} />
+      )}
     </PageSection>
   );
 }
@@ -140,7 +160,7 @@ function ReadOnlyAnswer({ question }: { question: QuizQuestion }) {
         <ul className="mt-3 flex flex-col gap-1">
           {question.pairs.map((pair, index) => (
             <li key={`${pair.left}-${index}`} dir="auto">
-              {pair.left} → {pair.right}
+              {pair.left} = {pair.right}
             </li>
           ))}
         </ul>
@@ -156,7 +176,7 @@ function ReadOnlyAnswer({ question }: { question: QuizQuestion }) {
         </ol>
       );
     case "essay":
-      return <p className="mt-2 text-sm text-muted-foreground">{t("quizzes.essayHelp")}</p>;
+      return null;
   }
   return null;
 }
