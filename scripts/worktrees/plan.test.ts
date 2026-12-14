@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   branchVerdicts,
+  isEmptied,
   latestPrs,
   worktreeVerdict,
   type PullRequest,
@@ -69,5 +70,20 @@ describe("worktree pruning", () => {
       ["feat/x", "remove"],
       ["feat/y", "keep"],
     ]);
+  });
+});
+
+describe("an emptied worktree", () => {
+  it("has every tracked file deleted and nothing else", () => {
+    expect(isEmptied([" D a.ts", " D b.ts"], 2)).toBe(true);
+  });
+  it.each([
+    ["a file left", [" D a.ts"], 2],
+    ["a new file", [" D a.ts", " D b.ts", "?? c.ts"], 2],
+    ["an edit", [" D a.ts", " M b.ts"], 2],
+    ["staged deletions", ["D  a.ts", "D  b.ts"], 2],
+    ["no changes", [], 0],
+  ])("is not one with %s", (_, changes, tracked) => {
+    expect(isEmptied(changes, tracked)).toBe(false);
   });
 });
