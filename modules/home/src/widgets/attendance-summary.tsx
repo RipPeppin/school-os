@@ -10,7 +10,7 @@ export function AttendanceSummary({ summary }: { summary: Record<AttendanceStatu
       {items.map((status) => (
         <div key={status} className="flex flex-col items-center gap-0.5 p-3">
           <dt className="text-xs text-muted-foreground">{t(`attendance.status.${status}`)}</dt>
-          <dd className="font-heading text-xl font-semibold tabular-nums">{summary[status]}</dd>
+          <dd className="text-xl font-semibold tabular-nums">{summary[status]}</dd>
         </div>
       ))}
     </dl>

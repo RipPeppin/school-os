@@ -2,8 +2,9 @@ import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api } from "../procedure.ts";
 import { AuditEntry } from "../audit-entry.ts";
+import { RoleGrant, RoleScope, StaffGroup, StaffRole } from "../staff-roles.ts";
+import { Ability } from "../abilities.ts";
 import {
-  AdminPermission,
   CoverGrant,
   Language,
   Notice,
@@ -66,11 +67,20 @@ export const coreProcedures = {
       method: "GET",
       path: "/admin/permissions",
       summary:
-        "Admin staff with their permission sets, teachers and staff with no role yet, and the log of permission changes and cover grants newest first. Principal only",
+        "Staff roles, who holds each, teachers and staff with no role yet, and the log of permission changes and cover grants newest first. Needs manageRoles",
     })
     .errors({ FORBIDDEN: {} })
     .output(
       z.object({
+        roles: z.array(StaffRole),
+        grants: z.array(RoleGrant),
+        /** Staff groups, with who is in each today. */
+        groups: z.array(StaffGroup.extend({ memberIds: z.array(PersonId) })),
+        /** Every class, to limit a role to some of them. */
+        sections: z.array(
+          Section.pick({ id: true, courseName: true, gradeLevel: true, room: true }),
+        ),
+        /** Everyone with the admin role: the people who hold staff roles. */
         admins: z.array(Person),
         /** Teachers, and staff an import added with no role yet: who can be given or lose the teacher role (issue 284). */
         staff: z.array(Person),
@@ -87,16 +97,72 @@ export const coreProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ personId: PersonId, teacher: z.boolean() }))
     .output(Person),
-  setPermissions: api
+  saveRole: api
     .route({
-      method: "PUT",
-      path: "/admin/permissions/{personId}",
+      method: "POST",
+      path: "/admin/roles",
       summary:
-        "Grant or remove admin permission sets. Principal only; logged; the last principal can't be removed (#26)",
+        "Make a staff role, or change one by its id. Abilities past the privacy table need `confirmed`. Needs manageRoles; logged (issue 380)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(z.object({ personId: PersonId, permissions: z.array(AdminPermission) }))
-    .output(Person),
+    .input(
+      z.object({
+        id: z.string().optional(),
+        name: StaffRole.shape.name,
+        abilities: z.array(Ability),
+        confirmed: z.boolean().default(false),
+      }),
+    )
+    .output(StaffRole),
+  deleteRole: api
+    .route({
+      method: "DELETE",
+      path: "/admin/roles/{roleId}",
+      summary: "Delete a staff role nobody holds. Needs manageRoles; logged (issue 380)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ roleId: z.string() }))
+    .output(z.object({ ok: z.boolean() })),
+  saveGroup: api
+    .route({
+      method: "POST",
+      path: "/admin/groups",
+      summary:
+        "Make a staff group, or change one by its id: who is in it and the roles they get. Needs manageRoles; logged (issue 382)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(StaffGroup.partial({ id: true }))
+    .output(StaffGroup),
+  deleteGroup: api
+    .route({
+      method: "DELETE",
+      path: "/admin/groups/{groupId}",
+      summary:
+        "Delete a staff group; its people lose the roles they had through it. Needs manageRoles; logged (issue 382)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ groupId: z.string() }))
+    .output(z.object({ ok: z.boolean() })),
+  giveRole: api
+    .route({
+      method: "PUT",
+      path: "/admin/roles/{roleId}/people/{personId}",
+      summary:
+        "Give someone a staff role for the school, some grades or some classes, or change those limits. Needs manageRoles; logged (issue 380)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ roleId: z.string(), personId: PersonId, scope: RoleScope }))
+    .output(RoleGrant),
+  takeRole: api
+    .route({
+      method: "DELETE",
+      path: "/admin/roles/{roleId}/people/{personId}",
+      summary:
+        "Take a staff role from someone. The last person with full access keeps it. Needs manageRoles; logged (issue 380)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ roleId: z.string(), personId: PersonId }))
+    .output(z.object({ ok: z.boolean() })),
   sections: api
     .route({
       method: "GET",

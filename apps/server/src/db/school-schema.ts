@@ -2,7 +2,11 @@
 // its school ID, so an export or audit never loses track of the school.
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
 import {
+  type Ability,
   AdminPermission,
+  type GroupMembers,
+  type RoleScope,
+  type StaffGroup,
   AttendanceStatus,
   type Attachment,
   Language,
@@ -112,7 +116,8 @@ export const person = pgTable(
     phone: text(),
     roles: role().array().notNull(),
     gradeLevel: integer("grade_level"),
-    permissions: adminPermission().array().notNull().default([]),
+    // shortcut: unused since staff_role (issue 380) and kept so the migration deletes nothing; drop it in a later release.
+    legacyPermissions: adminPermission("permissions").array().notNull().default([]),
     title: text(),
     language: language(),
     // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
@@ -213,6 +218,57 @@ export const sectionMember = pgTable(
 );
 
 /** A substitute's access to one section's roster and register, both dates inclusive (issue 121). */
+/** The roles a school gives its staff (issue 380). Every school starts with STARTER_ROLES. */
+export const staffRole = pgTable(
+  "staff_role",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    abilities: text().array().$type<Ability[]>().notNull().default([]),
+    /** Allows everything, so its abilities aren't listed. */
+    full: boolean().notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex("staff_role_name_unique").on(sql`lower(${t.name})`),
+    uniqueIndex("staff_role_one_full")
+      .on(t.full)
+      .where(sql`${t.full}`),
+  ],
+);
+
+/** Who holds which staff role, and where it counts. */
+export const roleGrant = pgTable(
+  "role_grant",
+  {
+    roleId: text("role_id")
+      .notNull()
+      .references(() => staffRole.id),
+    personId: text("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    scope: jsonb().$type<RoleScope>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.roleId] })],
+);
+
+/**
+ * Staff who get the same roles together (issue 382). A school has a handful, read whole on each
+ * request, so members and roles stay in the row; deleting a role checks here first.
+ */
+export const staffGroup = pgTable(
+  "staff_group",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    members: jsonb().$type<GroupMembers>().notNull(),
+    roles: jsonb().$type<StaffGroup["roles"]>().notNull(),
+  },
+  (t) => [uniqueIndex("staff_group_name_unique").on(sql`lower(${t.name})`)],
+);
+
 export const coverGrant = pgTable(
   "cover_grant",
   {
@@ -309,8 +365,41 @@ export const feedback = pgTable(
     personId: personId(),
     page: text().notNull(),
     note: text().notNull(),
+    category: text({ enum: ["broken", "confusing", "expected_other", "idea"] })
+      .notNull()
+      .default("idea"),
+    status: text({ enum: ["open", "resolved"] })
+      .notNull()
+      .default("open"),
+    // The incident the person was shown, if any.
+    errorRef: text("error_ref"),
+    appVersion: text("app_version"),
+    language: language(),
+    viewport: text({ enum: ["phone", "tablet", "desktop"] }),
   },
   (t) => [index().on(t.at)],
+);
+
+/**
+ * Unexpected errors, for the host to find by the code a person was shown (issue 375). Never a
+ * person, an error message or a query value: names, codes and stack frames only (docs/privacy.md).
+ */
+export const incident = pgTable(
+  "incident",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    ref: text().notNull(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    source: text({ enum: ["server", "client"] }).notNull(),
+    procedure: text(),
+    route: text().notNull(),
+    errorName: text("error_name").notNull(),
+    errorCode: text("error_code"),
+    frames: jsonb().$type<string[]>().notNull().default([]),
+    appVersion: text("app_version").notNull(),
+  },
+  (t) => [index().on(t.at), index().on(t.ref)],
 );
 
 /** One notice to one person: their in-app inbox (issue 124). */

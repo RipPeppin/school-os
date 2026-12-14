@@ -13,24 +13,23 @@ The software is not the point. What happens in the real world is the point. Nobo
 - If you are taking a quiz, taking it is easy.
 - If you are grading, grading is easy.
 - If you need to talk with parents, you can talk with parents.
+- If you run the school, you get the report you need without hunting for it.
 
 Every screen, every technology choice and every web interface we pick exists to help with that goal.
 
 ## Easy for anyone, deep enough for experts
 
-The interface must be extremely intuitive. Anybody should be able to use it, whatever their age: young students, parents, grandparents, and people who are not comfortable with technology.
+The interface must be extremely intuitive. Anybody should be able to use it, whatever their age: young students, parents, grandparents, teachers, administrators, and people who are not comfortable with technology.
 
 It must also have enough features for advanced users. Simple users should never be slowed down by the features advanced users need.
 
 ## Fast, responsive and light
 
-Everything should feel snappy. Pages open fast, buttons respond right away, and the app stays light.
+Pages should open quickly and buttons should respond right away, even on inexpensive Chromebooks and phones. Schools should be able to run school-os on modest servers and slow internet connections.
 
-It should work well on:
+Download only what people need. Reuse information their device already has when it is safe and up to date.
 
-- Chromebooks
-- Phones
-- Modern computers
+Measure performance throughout development. Test what happens when a whole class opens an assignment at once and when the whole school signs in at the start of the day. Schools should not have to buy faster computers or upgrade their internet connection for everyday tasks.
 
 ## Modern design
 

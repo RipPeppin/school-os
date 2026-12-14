@@ -591,6 +591,8 @@ exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots
 ]
 `;
 
+exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-assistant 1`] = `[]`;
+
 exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-billing 1`] = `[]`;
 
 exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-homeroom-2 1`] = `[]`;
@@ -3603,6 +3605,69 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
 `;
 
 exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the seeded discussions, and units link them > units as student-demo-10 2`] = `"FORBIDDEN"`;
+
+exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as assistant > answers 1`] = `
+{
+  "answers": [
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+  ],
+  "studentIds": [
+    "student-31",
+    "student-32",
+    "student-50",
+  ],
+}
+`;
+
+exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as assistant > to grade 1`] = `
+{
+  "value": [],
+}
+`;
 
 exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as billing > answers 1`] = `
 {
@@ -6954,52 +7019,52 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "مريم",
             "arabicName": "مريم حداد الراشدي",
             "familyName": "Haddad-Al-Rashidi",
             "givenName": "Maryam",
             "gradeLevel": 2,
             "id": "student-demo-k5",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إبراهيم",
             "arabicName": "إبراهيم خان",
             "familyName": "Khan",
             "givenName": "Ibrahim",
             "gradeLevel": 2,
             "id": "student-25",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "مريام",
             "arabicName": "مريام سليمان",
             "familyName": "Suleiman",
             "givenName": "Mariam",
             "gradeLevel": 2,
             "id": "student-17",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عائشة",
             "arabicName": "عائشة وحيد",
             "familyName": "Wahid",
             "givenName": "Aisha",
             "gradeLevel": 2,
             "id": "student-40",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -7078,52 +7143,52 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "مريم",
             "arabicName": "مريم حداد الراشدي",
             "familyName": "Haddad-Al-Rashidi",
             "givenName": "Maryam",
             "gradeLevel": 2,
             "id": "student-demo-k5",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إبراهيم",
             "arabicName": "إبراهيم خان",
             "familyName": "Khan",
             "givenName": "Ibrahim",
             "gradeLevel": 2,
             "id": "student-25",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "مريام",
             "arabicName": "مريام سليمان",
             "familyName": "Suleiman",
             "givenName": "Mariam",
             "gradeLevel": 2,
             "id": "student-17",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عائشة",
             "arabicName": "عائشة وحيد",
             "familyName": "Wahid",
             "givenName": "Aisha",
             "gradeLevel": 2,
             "id": "student-40",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -16160,6 +16225,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "إدريس",
             "arabicName": "إدريس ديالو",
             "email": "idris.diallo@students.cedarhill.example",
@@ -16167,13 +16233,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Idris",
             "gradeLevel": 7,
             "id": "student-32",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إسماعيل",
             "arabicName": "إسماعيل ديالو",
             "email": "ismail.diallo@students.cedarhill.example",
@@ -16181,13 +16247,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ismail",
             "gradeLevel": 7,
             "id": "student-31",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "حمزة",
             "arabicName": "حمزة فاضل",
             "email": "hamza.fadel@students.cedarhill.example",
@@ -16195,13 +16261,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Hamza",
             "gradeLevel": 7,
             "id": "student-50",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عبد الرحمن",
             "arabicName": "عبد الرحمن حداد الراشدي",
             "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -16209,13 +16275,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Abdur-Rahman",
             "gradeLevel": 7,
             "id": "student-demo-7",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "صوفيا",
             "arabicName": "صوفيا جابر",
             "email": "sofia.jaber@students.cedarhill.example",
@@ -16223,13 +16289,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sofia",
             "gradeLevel": 7,
             "id": "student-35",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عناية",
             "arabicName": "عناية وحيد",
             "email": "inaya.wahid@students.cedarhill.example",
@@ -16237,7 +16303,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Inaya",
             "gradeLevel": 7,
             "id": "student-new",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -16320,6 +16385,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "إدريس",
             "arabicName": "إدريس ديالو",
             "email": "idris.diallo@students.cedarhill.example",
@@ -16327,13 +16393,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Idris",
             "gradeLevel": 7,
             "id": "student-32",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إسماعيل",
             "arabicName": "إسماعيل ديالو",
             "email": "ismail.diallo@students.cedarhill.example",
@@ -16341,13 +16407,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ismail",
             "gradeLevel": 7,
             "id": "student-31",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "حمزة",
             "arabicName": "حمزة فاضل",
             "email": "hamza.fadel@students.cedarhill.example",
@@ -16355,13 +16421,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Hamza",
             "gradeLevel": 7,
             "id": "student-50",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عبد الرحمن",
             "arabicName": "عبد الرحمن حداد الراشدي",
             "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -16369,13 +16435,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Abdur-Rahman",
             "gradeLevel": 7,
             "id": "student-demo-7",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "صوفيا",
             "arabicName": "صوفيا جابر",
             "email": "sofia.jaber@students.cedarhill.example",
@@ -16383,13 +16449,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sofia",
             "gradeLevel": 7,
             "id": "student-35",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عناية",
             "arabicName": "عناية وحيد",
             "email": "inaya.wahid@students.cedarhill.example",
@@ -16397,7 +16463,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Inaya",
             "gradeLevel": 7,
             "id": "student-new",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -16547,6 +16612,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 1,
             "percent": 67.3,
             "student": {
+              "access": [],
               "arabicGivenName": "صوفيا",
               "arabicName": "صوفيا جابر",
               "email": "sofia.jaber@students.cedarhill.example",
@@ -16554,7 +16620,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Sofia",
               "gradeLevel": 7,
               "id": "student-35",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -16565,6 +16630,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 0,
             "percent": 73.4,
             "student": {
+              "access": [],
               "arabicGivenName": "حمزة",
               "arabicName": "حمزة فاضل",
               "email": "hamza.fadel@students.cedarhill.example",
@@ -16572,7 +16638,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Hamza",
               "gradeLevel": 7,
               "id": "student-50",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -33019,6 +33084,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "إدريس",
             "arabicName": "إدريس ديالو",
             "email": "idris.diallo@students.cedarhill.example",
@@ -33026,13 +33092,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Idris",
             "gradeLevel": 7,
             "id": "student-32",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إسماعيل",
             "arabicName": "إسماعيل ديالو",
             "email": "ismail.diallo@students.cedarhill.example",
@@ -33040,13 +33106,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ismail",
             "gradeLevel": 7,
             "id": "student-31",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "حمزة",
             "arabicName": "حمزة فاضل",
             "email": "hamza.fadel@students.cedarhill.example",
@@ -33054,13 +33120,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Hamza",
             "gradeLevel": 7,
             "id": "student-50",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عبد الرحمن",
             "arabicName": "عبد الرحمن حداد الراشدي",
             "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -33068,13 +33134,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Abdur-Rahman",
             "gradeLevel": 7,
             "id": "student-demo-7",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "صوفيا",
             "arabicName": "صوفيا جابر",
             "email": "sofia.jaber@students.cedarhill.example",
@@ -33082,13 +33148,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sofia",
             "gradeLevel": 7,
             "id": "student-35",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عناية",
             "arabicName": "عناية وحيد",
             "email": "inaya.wahid@students.cedarhill.example",
@@ -33096,7 +33162,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Inaya",
             "gradeLevel": 7,
             "id": "student-new",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -33179,6 +33244,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "إدريس",
             "arabicName": "إدريس ديالو",
             "email": "idris.diallo@students.cedarhill.example",
@@ -33186,13 +33252,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Idris",
             "gradeLevel": 7,
             "id": "student-32",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إسماعيل",
             "arabicName": "إسماعيل ديالو",
             "email": "ismail.diallo@students.cedarhill.example",
@@ -33200,13 +33266,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ismail",
             "gradeLevel": 7,
             "id": "student-31",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "حمزة",
             "arabicName": "حمزة فاضل",
             "email": "hamza.fadel@students.cedarhill.example",
@@ -33214,13 +33280,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Hamza",
             "gradeLevel": 7,
             "id": "student-50",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عبد الرحمن",
             "arabicName": "عبد الرحمن حداد الراشدي",
             "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -33228,13 +33294,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Abdur-Rahman",
             "gradeLevel": 7,
             "id": "student-demo-7",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "صوفيا",
             "arabicName": "صوفيا جابر",
             "email": "sofia.jaber@students.cedarhill.example",
@@ -33242,13 +33308,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sofia",
             "gradeLevel": 7,
             "id": "student-35",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عناية",
             "arabicName": "عناية وحيد",
             "email": "inaya.wahid@students.cedarhill.example",
@@ -33256,7 +33322,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Inaya",
             "gradeLevel": 7,
             "id": "student-new",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -33406,6 +33471,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 1,
             "percent": 67.3,
             "student": {
+              "access": [],
               "arabicGivenName": "صوفيا",
               "arabicName": "صوفيا جابر",
               "email": "sofia.jaber@students.cedarhill.example",
@@ -33413,7 +33479,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Sofia",
               "gradeLevel": 7,
               "id": "student-35",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -33424,6 +33489,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 0,
             "percent": 73.4,
             "student": {
+              "access": [],
               "arabicGivenName": "حمزة",
               "arabicName": "حمزة فاضل",
               "email": "hamza.fadel@students.cedarhill.example",
@@ -33431,7 +33497,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Hamza",
               "gradeLevel": 7,
               "id": "student-50",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -43242,6 +43307,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "مريام",
             "arabicName": "مريام بركات",
             "email": "mariam.barakat@students.cedarhill.example",
@@ -43249,13 +43315,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Mariam",
             "gradeLevel": 6,
             "id": "student-54",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "زينب",
             "arabicName": "زينب فاروق",
             "email": "zainab.farouk@students.cedarhill.example",
@@ -43263,13 +43329,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Zainab",
             "gradeLevel": 6,
             "id": "student-28",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إبراهيم",
             "arabicName": "إبراهيم حسن",
             "email": "ibrahim.hassan@students.cedarhill.example",
@@ -43277,13 +43343,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ibrahim",
             "gradeLevel": 6,
             "id": "student-41",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "دانيال",
             "arabicName": "دانيال إبراهيموفيتش",
             "email": "daniel.ibrahimovic@students.cedarhill.example",
@@ -43291,13 +43357,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Daniel",
             "gradeLevel": 6,
             "id": "student-27",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عمر",
             "arabicName": "عمر سالم",
             "email": "omar.salem@students.cedarhill.example",
@@ -43305,7 +43371,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Omar",
             "gradeLevel": 6,
             "id": "student-7",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -43386,6 +43451,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "مريام",
             "arabicName": "مريام بركات",
             "email": "mariam.barakat@students.cedarhill.example",
@@ -43393,13 +43459,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Mariam",
             "gradeLevel": 6,
             "id": "student-54",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "زينب",
             "arabicName": "زينب فاروق",
             "email": "zainab.farouk@students.cedarhill.example",
@@ -43407,13 +43473,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Zainab",
             "gradeLevel": 6,
             "id": "student-28",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إبراهيم",
             "arabicName": "إبراهيم حسن",
             "email": "ibrahim.hassan@students.cedarhill.example",
@@ -43421,13 +43487,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ibrahim",
             "gradeLevel": 6,
             "id": "student-41",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "دانيال",
             "arabicName": "دانيال إبراهيموفيتش",
             "email": "daniel.ibrahimovic@students.cedarhill.example",
@@ -43435,13 +43501,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Daniel",
             "gradeLevel": 6,
             "id": "student-27",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "عمر",
             "arabicName": "عمر سالم",
             "email": "omar.salem@students.cedarhill.example",
@@ -43449,7 +43515,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Omar",
             "gradeLevel": 6,
             "id": "student-7",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -43615,6 +43680,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 2,
             "percent": 46.9,
             "student": {
+              "access": [],
               "arabicGivenName": "إبراهيم",
               "arabicName": "إبراهيم حسن",
               "email": "ibrahim.hassan@students.cedarhill.example",
@@ -43622,7 +43688,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Ibrahim",
               "gradeLevel": 6,
               "id": "student-41",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -43633,6 +43698,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 1,
             "percent": 48.5,
             "student": {
+              "access": [],
               "arabicGivenName": "دانيال",
               "arabicName": "دانيال إبراهيموفيتش",
               "email": "daniel.ibrahimovic@students.cedarhill.example",
@@ -43640,7 +43706,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Daniel",
               "gradeLevel": 6,
               "id": "student-27",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -43651,6 +43716,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 0,
             "percent": 71.2,
             "student": {
+              "access": [],
               "arabicGivenName": "عمر",
               "arabicName": "عمر سالم",
               "email": "omar.salem@students.cedarhill.example",
@@ -43658,7 +43724,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Omar",
               "gradeLevel": 6,
               "id": "student-7",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -43669,6 +43734,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 0,
             "percent": 73.5,
             "student": {
+              "access": [],
               "arabicGivenName": "مريام",
               "arabicName": "مريام بركات",
               "email": "mariam.barakat@students.cedarhill.example",
@@ -43676,7 +43742,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Mariam",
               "gradeLevel": 6,
               "id": "student-54",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -54552,6 +54617,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "زينب",
             "arabicName": "زينب أحمد",
             "email": "zainab.ahmed@students.cedarhill.example",
@@ -54559,13 +54625,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Zainab",
             "gradeLevel": 4,
             "id": "student-21",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "فاطمة",
             "arabicName": "فاطمة بكر",
             "email": "fatima.bakr@students.cedarhill.example",
@@ -54573,13 +54639,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Fatima",
             "gradeLevel": 4,
             "id": "student-22",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "سارة",
             "arabicName": "سارة بكر",
             "email": "sara.bakr@students.cedarhill.example",
@@ -54587,13 +54653,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sara",
             "gradeLevel": 4,
             "id": "student-23",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إسماعيل",
             "arabicName": "إسماعيل شريف",
             "email": "ismail.sharif@students.cedarhill.example",
@@ -54601,13 +54667,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ismail",
             "gradeLevel": 4,
             "id": "student-42",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "صوفيا",
             "arabicName": "صوفيا زمان",
             "email": "sofia.zaman@students.cedarhill.example",
@@ -54615,7 +54681,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sofia",
             "gradeLevel": 4,
             "id": "student-2",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -54696,6 +54761,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
         },
         "students": [
           {
+            "access": [],
             "arabicGivenName": "زينب",
             "arabicName": "زينب أحمد",
             "email": "zainab.ahmed@students.cedarhill.example",
@@ -54703,13 +54769,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Zainab",
             "gradeLevel": 4,
             "id": "student-21",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "فاطمة",
             "arabicName": "فاطمة بكر",
             "email": "fatima.bakr@students.cedarhill.example",
@@ -54717,13 +54783,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Fatima",
             "gradeLevel": 4,
             "id": "student-22",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "سارة",
             "arabicName": "سارة بكر",
             "email": "sara.bakr@students.cedarhill.example",
@@ -54731,13 +54797,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sara",
             "gradeLevel": 4,
             "id": "student-23",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "إسماعيل",
             "arabicName": "إسماعيل شريف",
             "email": "ismail.sharif@students.cedarhill.example",
@@ -54745,13 +54811,13 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Ismail",
             "gradeLevel": 4,
             "id": "student-42",
-            "permissions": [],
             "roles": [
               "student",
             ],
             "schoolId": "school-cedar-hill",
           },
           {
+            "access": [],
             "arabicGivenName": "صوفيا",
             "arabicName": "صوفيا زمان",
             "email": "sofia.zaman@students.cedarhill.example",
@@ -54759,7 +54825,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "givenName": "Sofia",
             "gradeLevel": 4,
             "id": "student-2",
-            "permissions": [],
             "roles": [
               "student",
             ],
@@ -54892,6 +54957,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "missing": 0,
             "percent": 69.5,
             "student": {
+              "access": [],
               "arabicGivenName": "فاطمة",
               "arabicName": "فاطمة بكر",
               "email": "fatima.bakr@students.cedarhill.example",
@@ -54899,7 +54965,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
               "givenName": "Fatima",
               "gradeLevel": 4,
               "id": "student-22",
-              "permissions": [],
               "roles": [
                 "student",
               ],
@@ -54969,18 +55034,231 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
 }
 `;
 
+exports[`server on PostgreSQL > me, sections and a roster of the seeded school as assistant 1`] = `
+{
+  "childSections": [],
+  "me": {
+    "person": {
+      "access": [
+        {
+          "abilities": [
+            "viewStudents",
+            "takeAttendance",
+            "viewAssignments",
+          ],
+          "full": false,
+          "gradeLevels": [],
+          "roleId": "role-assistant",
+          "roleName": "Teaching assistant",
+          "sectionIds": [
+            "section-36",
+          ],
+        },
+      ],
+      "email": "huda.karim@cedarhill.example",
+      "familyName": "Karim",
+      "givenName": "Huda",
+      "id": "staff-assistant",
+      "roles": [
+        "admin",
+      ],
+      "schoolId": "school-cedar-hill",
+      "title": "Teaching assistant",
+    },
+    "school": {
+      "accentHue": 165,
+      "billingTool": {
+        "name": "FACTS",
+        "url": "https://www.factsmgt.com/",
+      },
+      "defaultLanguage": "en",
+      "gradingPeriods": [
+        {
+          "endsOn": "2026-10-23",
+          "id": "q1",
+          "name": "Quarter 1",
+          "startsOn": "2026-08-12",
+        },
+        {
+          "endsOn": "2027-01-15",
+          "id": "q2",
+          "name": "Quarter 2",
+          "startsOn": "2026-10-26",
+        },
+      ],
+      "id": "school-cedar-hill",
+      "languages": [
+        "en",
+        "ar",
+      ],
+      "name": "Cedar Hill Academy",
+      "scoreScale": [
+        {
+          "label": "A",
+          "min": 90,
+        },
+        {
+          "label": "B",
+          "min": 80,
+        },
+        {
+          "label": "C",
+          "min": 70,
+        },
+        {
+          "label": "D",
+          "min": 60,
+        },
+        {
+          "label": "F",
+          "min": 0,
+        },
+      ],
+      "shortName": "Cedar Hill",
+      "timeZone": "America/New_York",
+    },
+    "students": [],
+  },
+  "roster": [
+    {
+      "access": [],
+      "arabicGivenName": "إسماعيل",
+      "arabicName": "إسماعيل ديالو",
+      "email": "ismail.diallo@students.cedarhill.example",
+      "familyName": "Diallo",
+      "givenName": "Ismail",
+      "gradeLevel": 7,
+      "id": "student-31",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "إدريس",
+      "arabicName": "إدريس ديالو",
+      "email": "idris.diallo@students.cedarhill.example",
+      "familyName": "Diallo",
+      "givenName": "Idris",
+      "gradeLevel": 7,
+      "id": "student-32",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "حمزة",
+      "arabicName": "حمزة فاضل",
+      "email": "hamza.fadel@students.cedarhill.example",
+      "familyName": "Fadel",
+      "givenName": "Hamza",
+      "gradeLevel": 7,
+      "id": "student-50",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "عبد الرحمن",
+      "arabicName": "عبد الرحمن حداد الراشدي",
+      "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Abdur-Rahman",
+      "gradeLevel": 7,
+      "id": "student-demo-7",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "صوفيا",
+      "arabicName": "صوفيا جابر",
+      "email": "sofia.jaber@students.cedarhill.example",
+      "familyName": "Jaber",
+      "givenName": "Sofia",
+      "gradeLevel": 7,
+      "id": "student-35",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "عناية",
+      "arabicName": "عناية وحيد",
+      "email": "inaya.wahid@students.cedarhill.example",
+      "familyName": "Wahid",
+      "givenName": "Inaya",
+      "gradeLevel": 7,
+      "id": "student-new",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+  ],
+  "sections": [
+    {
+      "courseName": "Math 7",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ],
+      "endsAt": 585,
+      "gradeLevel": 7,
+      "id": "section-36",
+      "room": "Room 201",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 535,
+      "studentIds": [
+        "student-31",
+        "student-32",
+        "student-35",
+        "student-50",
+        "student-demo-7",
+        "student-new",
+      ],
+      "subject": "math",
+      "teacherIds": [
+        "staff-math",
+      ],
+    },
+  ],
+}
+`;
+
 exports[`server on PostgreSQL > me, sections and a roster of the seeded school as billing 1`] = `
 {
   "childSections": [],
   "me": {
     "person": {
+      "access": [
+        {
+          "abilities": [
+            "readNotices",
+          ],
+          "full": false,
+          "gradeLevels": [],
+          "roleId": "role-billing",
+          "roleName": "Billing",
+          "sectionIds": null,
+        },
+      ],
       "email": "samir.latif@cedarhill.example",
       "familyName": "Latif",
       "givenName": "Samir",
       "id": "staff-billing",
-      "permissions": [
-        "billing",
-      ],
       "roles": [
         "admin",
       ],
@@ -55051,11 +55329,11 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   "childSections": [],
   "me": {
     "person": {
+      "access": [],
       "email": "leila.barakat@cedarhill.example",
       "familyName": "Barakat",
       "givenName": "Leila",
       "id": "staff-homeroom-2",
-      "permissions": [],
       "roles": [
         "teacher",
       ],
@@ -55118,52 +55396,52 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   },
   "roster": [
     {
+      "access": [],
       "arabicGivenName": "مريم",
       "arabicName": "مريم حداد الراشدي",
       "familyName": "Haddad-Al-Rashidi",
       "givenName": "Maryam",
       "gradeLevel": 2,
       "id": "student-demo-k5",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "إبراهيم",
       "arabicName": "إبراهيم خان",
       "familyName": "Khan",
       "givenName": "Ibrahim",
       "gradeLevel": 2,
       "id": "student-25",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "مريام",
       "arabicName": "مريام سليمان",
       "familyName": "Suleiman",
       "givenName": "Mariam",
       "gradeLevel": 2,
       "id": "student-17",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "عائشة",
       "arabicName": "عائشة وحيد",
       "familyName": "Wahid",
       "givenName": "Aisha",
       "gradeLevel": 2,
       "id": "student-40",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -55232,13 +55510,32 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   "childSections": [],
   "me": {
     "person": {
+      "access": [
+        {
+          "abilities": [
+            "viewStudents",
+            "takeAttendance",
+            "viewAssignments",
+            "viewWork",
+            "sendAnnouncements",
+            "startConversations",
+            "readNotices",
+            "keepRegister",
+            "overseeMessages",
+            "grantCover",
+            "managePeople",
+          ],
+          "full": false,
+          "gradeLevels": [],
+          "roleId": "role-office",
+          "roleName": "Office",
+          "sectionIds": null,
+        },
+      ],
       "email": "dina.kamal@cedarhill.example",
       "familyName": "Kamal",
       "givenName": "Dina",
       "id": "staff-office",
-      "permissions": [
-        "office",
-      ],
       "roles": [
         "admin",
       ],
@@ -55301,6 +55598,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   },
   "roster": [
     {
+      "access": [],
       "arabicGivenName": "إسماعيل",
       "arabicName": "إسماعيل ديالو",
       "email": "ismail.diallo@students.cedarhill.example",
@@ -55308,13 +55606,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Ismail",
       "gradeLevel": 7,
       "id": "student-31",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "إدريس",
       "arabicName": "إدريس ديالو",
       "email": "idris.diallo@students.cedarhill.example",
@@ -55322,13 +55620,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Idris",
       "gradeLevel": 7,
       "id": "student-32",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "حمزة",
       "arabicName": "حمزة فاضل",
       "email": "hamza.fadel@students.cedarhill.example",
@@ -55336,13 +55634,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Hamza",
       "gradeLevel": 7,
       "id": "student-50",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "عبد الرحمن",
       "arabicName": "عبد الرحمن حداد الراشدي",
       "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -55350,13 +55648,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Abdur-Rahman",
       "gradeLevel": 7,
       "id": "student-demo-7",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "صوفيا",
       "arabicName": "صوفيا جابر",
       "email": "sofia.jaber@students.cedarhill.example",
@@ -55364,13 +55662,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Sofia",
       "gradeLevel": 7,
       "id": "student-35",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "عناية",
       "arabicName": "عناية وحيد",
       "email": "inaya.wahid@students.cedarhill.example",
@@ -55378,7 +55676,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Inaya",
       "gradeLevel": 7,
       "id": "student-new",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -57540,11 +57837,11 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   ],
   "me": {
     "person": {
+      "access": [],
       "email": "nadia.haddad-al-rashidi@example.com",
       "familyName": "Haddad-Al-Rashidi",
       "givenName": "Nadia",
       "id": "guardian-demo-1",
-      "permissions": [],
       "phone": "(813) 555-0100",
       "roles": [
         "parent",
@@ -57605,19 +57902,20 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     },
     "students": [
       {
+        "access": [],
         "arabicGivenName": "مريم",
         "arabicName": "مريم حداد الراشدي",
         "familyName": "Haddad-Al-Rashidi",
         "givenName": "Maryam",
         "gradeLevel": 2,
         "id": "student-demo-k5",
-        "permissions": [],
         "roles": [
           "student",
         ],
         "schoolId": "school-cedar-hill",
       },
       {
+        "access": [],
         "arabicGivenName": "عبد الرحمن",
         "arabicName": "عبد الرحمن حداد الراشدي",
         "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -57625,13 +57923,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "givenName": "Abdur-Rahman",
         "gradeLevel": 7,
         "id": "student-demo-7",
-        "permissions": [],
         "roles": [
           "student",
         ],
         "schoolId": "school-cedar-hill",
       },
       {
+        "access": [],
         "arabicGivenName": "ليلى",
         "arabicName": "ليلى حداد الراشدي",
         "email": "layla.haddad-al-rashidi@students.cedarhill.example",
@@ -57639,7 +57937,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "givenName": "Layla",
         "gradeLevel": 10,
         "id": "student-demo-10",
-        "permissions": [],
         "roles": [
           "student",
         ],
@@ -57657,13 +57954,43 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   "childSections": [],
   "me": {
     "person": {
+      "access": [
+        {
+          "abilities": [
+            "viewStudents",
+            "takeAttendance",
+            "viewAssignments",
+            "viewWork",
+            "changeGrades",
+            "sendAnnouncements",
+            "startConversations",
+            "readNotices",
+            "keepRegister",
+            "changeAnnouncements",
+            "overseeMessages",
+            "grantCover",
+            "managePeople",
+            "importGrades",
+            "manageProjects",
+            "manageCalendarFeeds",
+            "manageWebhooks",
+            "manageRoles",
+            "exportRecords",
+            "readAudit",
+            "readFeedback",
+            "sendAlerts",
+          ],
+          "full": true,
+          "gradeLevels": [],
+          "roleId": "role-principal",
+          "roleName": "Principal",
+          "sectionIds": null,
+        },
+      ],
       "email": "khadija.abdullah-rahman@cedarhill.example",
       "familyName": "Abdullah-Rahman",
       "givenName": "Khadija",
       "id": "staff-principal",
-      "permissions": [
-        "principal",
-      ],
       "roles": [
         "admin",
       ],
@@ -57726,6 +58053,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   },
   "roster": [
     {
+      "access": [],
       "arabicGivenName": "إسماعيل",
       "arabicName": "إسماعيل ديالو",
       "email": "ismail.diallo@students.cedarhill.example",
@@ -57733,13 +58061,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Ismail",
       "gradeLevel": 7,
       "id": "student-31",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "إدريس",
       "arabicName": "إدريس ديالو",
       "email": "idris.diallo@students.cedarhill.example",
@@ -57747,13 +58075,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Idris",
       "gradeLevel": 7,
       "id": "student-32",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "حمزة",
       "arabicName": "حمزة فاضل",
       "email": "hamza.fadel@students.cedarhill.example",
@@ -57761,13 +58089,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Hamza",
       "gradeLevel": 7,
       "id": "student-50",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "عبد الرحمن",
       "arabicName": "عبد الرحمن حداد الراشدي",
       "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -57775,13 +58103,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Abdur-Rahman",
       "gradeLevel": 7,
       "id": "student-demo-7",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "صوفيا",
       "arabicName": "صوفيا جابر",
       "email": "sofia.jaber@students.cedarhill.example",
@@ -57789,13 +58117,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Sofia",
       "gradeLevel": 7,
       "id": "student-35",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "عناية",
       "arabicName": "عناية وحيد",
       "email": "inaya.wahid@students.cedarhill.example",
@@ -57803,7 +58131,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Inaya",
       "gradeLevel": 7,
       "id": "student-new",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -59610,6 +59937,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   ],
   "me": {
     "person": {
+      "access": [],
       "arabicGivenName": "عبد الرحمن",
       "arabicName": "عبد الرحمن حداد الراشدي",
       "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -59617,7 +59945,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Abdur-Rahman",
       "gradeLevel": 7,
       "id": "student-demo-7",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -59677,6 +60004,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     },
     "students": [
       {
+        "access": [],
         "arabicGivenName": "عبد الرحمن",
         "arabicName": "عبد الرحمن حداد الراشدي",
         "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -59684,7 +60012,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "givenName": "Abdur-Rahman",
         "gradeLevel": 7,
         "id": "student-demo-7",
-        "permissions": [],
         "roles": [
           "student",
         ],
@@ -60101,6 +60428,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   ],
   "me": {
     "person": {
+      "access": [],
       "arabicGivenName": "ليلى",
       "arabicName": "ليلى حداد الراشدي",
       "email": "layla.haddad-al-rashidi@students.cedarhill.example",
@@ -60108,7 +60436,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Layla",
       "gradeLevel": 10,
       "id": "student-demo-10",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -60168,6 +60495,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     },
     "students": [
       {
+        "access": [],
         "arabicGivenName": "ليلى",
         "arabicName": "ليلى حداد الراشدي",
         "email": "layla.haddad-al-rashidi@students.cedarhill.example",
@@ -60175,7 +60503,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "givenName": "Layla",
         "gradeLevel": 10,
         "id": "student-demo-10",
-        "permissions": [],
         "roles": [
           "student",
         ],
@@ -60548,13 +60875,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   ],
   "me": {
     "person": {
+      "access": [],
       "arabicGivenName": "مريم",
       "arabicName": "مريم حداد الراشدي",
       "familyName": "Haddad-Al-Rashidi",
       "givenName": "Maryam",
       "gradeLevel": 2,
       "id": "student-demo-k5",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -60614,13 +60941,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     },
     "students": [
       {
+        "access": [],
         "arabicGivenName": "مريم",
         "arabicName": "مريم حداد الراشدي",
         "familyName": "Haddad-Al-Rashidi",
         "givenName": "Maryam",
         "gradeLevel": 2,
         "id": "student-demo-k5",
-        "permissions": [],
         "roles": [
           "student",
         ],
@@ -60763,11 +61090,11 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   "childSections": [],
   "me": {
     "person": {
+      "access": [],
       "email": "sara.mansour@cedarhill.example",
       "familyName": "Mansour",
       "givenName": "Sara",
       "id": "staff-math",
-      "permissions": [],
       "roles": [
         "teacher",
       ],
@@ -60830,6 +61157,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   },
   "roster": [
     {
+      "access": [],
       "arabicGivenName": "زينب",
       "arabicName": "زينب فاروق",
       "email": "zainab.farouk@students.cedarhill.example",
@@ -60837,13 +61165,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Zainab",
       "gradeLevel": 6,
       "id": "student-28",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "إبراهيم",
       "arabicName": "إبراهيم حسن",
       "email": "ibrahim.hassan@students.cedarhill.example",
@@ -60851,13 +61179,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Ibrahim",
       "gradeLevel": 6,
       "id": "student-41",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "دانيال",
       "arabicName": "دانيال إبراهيموفيتش",
       "email": "daniel.ibrahimovic@students.cedarhill.example",
@@ -60865,13 +61193,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Daniel",
       "gradeLevel": 6,
       "id": "student-27",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "عمر",
       "arabicName": "عمر سالم",
       "email": "omar.salem@students.cedarhill.example",
@@ -60879,7 +61207,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Omar",
       "gradeLevel": 6,
       "id": "student-7",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -61708,11 +62035,11 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   ],
   "me": {
     "person": {
+      "access": [],
       "email": "daniel.toure@cedarhill.example",
       "familyName": "Toure",
       "givenName": "Daniel",
       "id": "staff-homeroom-4",
-      "permissions": [],
       "roles": [
         "teacher",
         "parent",
@@ -61774,19 +62101,20 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     },
     "students": [
       {
+        "access": [],
         "arabicGivenName": "ليلى",
         "arabicName": "ليلى زمان",
         "familyName": "Zaman",
         "givenName": "Layla",
         "gradeLevel": 0,
         "id": "student-1",
-        "permissions": [],
         "roles": [
           "student",
         ],
         "schoolId": "school-cedar-hill",
       },
       {
+        "access": [],
         "arabicGivenName": "صوفيا",
         "arabicName": "صوفيا زمان",
         "email": "sofia.zaman@students.cedarhill.example",
@@ -61794,13 +62122,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "givenName": "Sofia",
         "gradeLevel": 4,
         "id": "student-2",
-        "permissions": [],
         "roles": [
           "student",
         ],
         "schoolId": "school-cedar-hill",
       },
       {
+        "access": [],
         "arabicGivenName": "هدى",
         "arabicName": "هدى زمان",
         "email": "huda.zaman@students.cedarhill.example",
@@ -61808,13 +62136,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "givenName": "Huda",
         "gradeLevel": 8,
         "id": "student-3",
-        "permissions": [],
         "roles": [
           "student",
         ],
         "schoolId": "school-cedar-hill",
       },
       {
+        "access": [],
         "arabicGivenName": "آمنة",
         "arabicName": "آمنة زمان",
         "email": "amina.zaman@students.cedarhill.example",
@@ -61822,7 +62150,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "givenName": "Amina",
         "gradeLevel": 11,
         "id": "student-4",
-        "permissions": [],
         "roles": [
           "student",
         ],
@@ -61832,6 +62159,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
   },
   "roster": [
     {
+      "access": [],
       "arabicGivenName": "زينب",
       "arabicName": "زينب أحمد",
       "email": "zainab.ahmed@students.cedarhill.example",
@@ -61839,13 +62167,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Zainab",
       "gradeLevel": 4,
       "id": "student-21",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "فاطمة",
       "arabicName": "فاطمة بكر",
       "email": "fatima.bakr@students.cedarhill.example",
@@ -61853,13 +62181,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Fatima",
       "gradeLevel": 4,
       "id": "student-22",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "سارة",
       "arabicName": "سارة بكر",
       "email": "sara.bakr@students.cedarhill.example",
@@ -61867,13 +62195,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Sara",
       "gradeLevel": 4,
       "id": "student-23",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "إسماعيل",
       "arabicName": "إسماعيل شريف",
       "email": "ismail.sharif@students.cedarhill.example",
@@ -61881,13 +62209,13 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Ismail",
       "gradeLevel": 4,
       "id": "student-42",
-      "permissions": [],
       "roles": [
         "student",
       ],
       "schoolId": "school-cedar-hill",
     },
     {
+      "access": [],
       "arabicGivenName": "صوفيا",
       "arabicName": "صوفيا زمان",
       "email": "sofia.zaman@students.cedarhill.example",
@@ -61895,7 +62223,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "givenName": "Sofia",
       "gradeLevel": 4,
       "id": "student-2",
-      "permissions": [],
       "roles": [
         "student",
       ],
@@ -61964,11 +62291,11 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
 [
   {
+    "access": [],
     "email": "nadia.haddad-al-rashidi@example.com",
     "familyName": "Haddad-Al-Rashidi",
     "givenName": "Nadia",
     "id": "guardian-demo-1",
-    "permissions": [],
     "phone": "(813) 555-0100",
     "roles": [
       "parent",
@@ -61976,19 +62303,20 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "schoolId": "school-cedar-hill",
   },
   {
+    "access": [],
     "arabicGivenName": "مريم",
     "arabicName": "مريم حداد الراشدي",
     "familyName": "Haddad-Al-Rashidi",
     "givenName": "Maryam",
     "gradeLevel": 2,
     "id": "student-demo-k5",
-    "permissions": [],
     "roles": [
       "student",
     ],
     "schoolId": "school-cedar-hill",
   },
   {
+    "access": [],
     "arabicGivenName": "عبد الرحمن",
     "arabicName": "عبد الرحمن حداد الراشدي",
     "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
@@ -61996,13 +62324,13 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "givenName": "Abdur-Rahman",
     "gradeLevel": 7,
     "id": "student-demo-7",
-    "permissions": [],
     "roles": [
       "student",
     ],
     "schoolId": "school-cedar-hill",
   },
   {
+    "access": [],
     "arabicGivenName": "ليلى",
     "arabicName": "ليلى حداد الراشدي",
     "email": "layla.haddad-al-rashidi@students.cedarhill.example",
@@ -62010,18 +62338,17 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "givenName": "Layla",
     "gradeLevel": 10,
     "id": "student-demo-10",
-    "permissions": [],
     "roles": [
       "student",
     ],
     "schoolId": "school-cedar-hill",
   },
   {
+    "access": [],
     "email": "sara.mansour@cedarhill.example",
     "familyName": "Mansour",
     "givenName": "Sara",
     "id": "staff-math",
-    "permissions": [],
     "roles": [
       "teacher",
     ],
@@ -62029,11 +62356,11 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "title": "Math teacher",
   },
   {
+    "access": [],
     "email": "leila.barakat@cedarhill.example",
     "familyName": "Barakat",
     "givenName": "Leila",
     "id": "staff-homeroom-2",
-    "permissions": [],
     "roles": [
       "teacher",
     ],
@@ -62041,11 +62368,11 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "title": "2nd grade teacher",
   },
   {
+    "access": [],
     "email": "daniel.toure@cedarhill.example",
     "familyName": "Toure",
     "givenName": "Daniel",
     "id": "staff-homeroom-4",
-    "permissions": [],
     "roles": [
       "teacher",
       "parent",
@@ -62054,13 +62381,43 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "title": "4th grade teacher",
   },
   {
+    "access": [
+      {
+        "abilities": [
+          "viewStudents",
+          "takeAttendance",
+          "viewAssignments",
+          "viewWork",
+          "changeGrades",
+          "sendAnnouncements",
+          "startConversations",
+          "readNotices",
+          "keepRegister",
+          "changeAnnouncements",
+          "overseeMessages",
+          "grantCover",
+          "managePeople",
+          "importGrades",
+          "manageProjects",
+          "manageCalendarFeeds",
+          "manageWebhooks",
+          "manageRoles",
+          "exportRecords",
+          "readAudit",
+          "readFeedback",
+          "sendAlerts",
+        ],
+        "full": true,
+        "gradeLevels": [],
+        "roleId": "role-principal",
+        "roleName": "Principal",
+        "sectionIds": null,
+      },
+    ],
     "email": "khadija.abdullah-rahman@cedarhill.example",
     "familyName": "Abdullah-Rahman",
     "givenName": "Khadija",
     "id": "staff-principal",
-    "permissions": [
-      "principal",
-    ],
     "roles": [
       "admin",
     ],
@@ -62068,13 +62425,32 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "title": "Principal",
   },
   {
+    "access": [
+      {
+        "abilities": [
+          "viewStudents",
+          "takeAttendance",
+          "viewAssignments",
+          "viewWork",
+          "sendAnnouncements",
+          "startConversations",
+          "readNotices",
+          "keepRegister",
+          "overseeMessages",
+          "grantCover",
+          "managePeople",
+        ],
+        "full": false,
+        "gradeLevels": [],
+        "roleId": "role-office",
+        "roleName": "Office",
+        "sectionIds": null,
+      },
+    ],
     "email": "dina.kamal@cedarhill.example",
     "familyName": "Kamal",
     "givenName": "Dina",
     "id": "staff-office",
-    "permissions": [
-      "office",
-    ],
     "roles": [
       "admin",
     ],
@@ -62082,13 +62458,22 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "title": "Office manager",
   },
   {
+    "access": [
+      {
+        "abilities": [
+          "readNotices",
+        ],
+        "full": false,
+        "gradeLevels": [],
+        "roleId": "role-billing",
+        "roleName": "Billing",
+        "sectionIds": null,
+      },
+    ],
     "email": "samir.latif@cedarhill.example",
     "familyName": "Latif",
     "givenName": "Samir",
     "id": "staff-billing",
-    "permissions": [
-      "billing",
-    ],
     "roles": [
       "admin",
     ],
@@ -62096,12 +62481,39 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "title": "Bookkeeper",
   },
   {
+    "access": [],
     "email": "yusuf.nasser@cedarhill.example",
     "familyName": "Nasser",
     "givenName": "Yusuf",
     "id": "staff-new",
-    "permissions": [],
     "roles": [],
+    "schoolId": "school-cedar-hill",
+    "title": "Teaching assistant",
+  },
+  {
+    "access": [
+      {
+        "abilities": [
+          "viewStudents",
+          "takeAttendance",
+          "viewAssignments",
+        ],
+        "full": false,
+        "gradeLevels": [],
+        "roleId": "role-assistant",
+        "roleName": "Teaching assistant",
+        "sectionIds": [
+          "section-36",
+        ],
+      },
+    ],
+    "email": "huda.karim@cedarhill.example",
+    "familyName": "Karim",
+    "givenName": "Huda",
+    "id": "staff-assistant",
+    "roles": [
+      "admin",
+    ],
     "schoolId": "school-cedar-hill",
     "title": "Teaching assistant",
   },

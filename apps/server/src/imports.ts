@@ -16,10 +16,12 @@ import {
   proposeFamilies,
   readRows,
   type RecordKind,
+  hasFullAccess,
+  holds,
   SectionId,
 } from "@school-os/contract";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { authed, can, sectionOf, type SignedIn } from "./access.ts";
+import { authed, can, sectionOf, type SignedIn, type Viewer } from "./access.ts";
 import { classroomFor } from "./classroom.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -87,6 +89,34 @@ const planFile = async (
   today: string,
   input: { kind: RecordKind; csv: string; mapping?: Record<string, string> | undefined },
 ) => planRecords(input.kind, input.csv, await recordsState(db, today), input.mapping);
+
+/** The classes this person teaches, now or later, with their grades. */
+const teaching = async (tx: SchoolDb, id: PersonId) =>
+  (
+    await tx
+      .select({ id: t.section.id, gradeLevel: t.section.gradeLevel })
+      .from(t.sectionMember)
+      .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
+      .where(and(eq(t.sectionMember.personId, id), eq(t.sectionMember.kind, "teacher")))
+  ).map((s) => `${s.gradeLevel} ${s.id}`);
+
+/**
+ * `runOps`, refused whole when someone who only manages roles would give themselves a class or a
+ * grade: teaching brings access, its groups' roles included, and nobody raises their own (issue 407).
+ */
+async function runImport(
+  tx: SchoolDb,
+  schoolId: string,
+  actor: Viewer,
+  ops: RecordOp[],
+  source: "csv" | "classroom",
+) {
+  const checked = holds(actor, "manageRoles") && !hasFullAccess(actor);
+  const before = checked ? await teaching(tx, actor.id) : [];
+  await runOps(tx, { schoolId, actorId: actor.id }, ops, source);
+  if (checked && (await teaching(tx, actor.id)).some((s) => !before.includes(s)))
+    throw new ORPCError("FORBIDDEN");
+}
 
 /** Carries out a planned run inside the caller's transaction. Classroom and CSV imports write the same way. */
 async function runOps(
@@ -271,7 +301,7 @@ export const imports = {
         throw new ORPCError("BAD_REQUEST", {
           message: `${plan.undecided} students or categories still need a decision.`,
         });
-      await runOps(tx, { schoolId, actorId: viewer.id }, plan.ops, "classroom");
+      await runImport(tx, schoolId, viewer, plan.ops, "classroom");
       const report = {
         created: plan.changes.filter((c) => c.action === "create").length,
         updated: plan.changes.filter((c) => c.action === "update").length,
@@ -308,7 +338,7 @@ export const imports = {
       const { ops, changes, rowsSkipped, fileProblem } = await planFile(tx, context.today, input);
       if (fileProblem)
         throw new ORPCError("BAD_REQUEST", { message: "This file can't be imported." });
-      await runOps(tx, { schoolId, actorId: actor.id }, ops, "csv");
+      await runImport(tx, schoolId, actor, ops, "csv");
       const report = {
         created: changes.filter((c) => c.action === "create").length,
         updated: changes.filter((c) => c.action === "update").length,

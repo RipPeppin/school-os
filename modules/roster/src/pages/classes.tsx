@@ -1,6 +1,6 @@
 import {
   errorKind,
-  hasRole,
+  mayInClass,
   type ClassColor,
   type Section,
   type SectionId,
@@ -43,7 +43,9 @@ export function ClassesPage() {
   const other = all.filter((s) => !s.days.includes(weekday));
   const attendance = useSectionsAttendance(today.map((s) => s.id));
   const takenById = new Map(today.map((s, i) => [s.id, attendance[i]?.data?.taken]));
-  const nextToTake = today.find((s) => takenById.get(s.id) === false);
+  const nextToTake = today.find(
+    (s) => takenById.get(s.id) === false && mayInClass(me.person, s, "takeAttendance"),
+  );
   // Now and Next come from the wall clock, in minutes after midnight like Section.startsAt.
   // Read once on opening: a teacher reloads between periods, so a live clock isn't worth a timer.
   const [minutes] = useState(() => {
@@ -61,7 +63,9 @@ export function ClassesPage() {
       marker={!isToday ? undefined : s === current ? "now" : s === next ? "next" : undefined}
       taken={isToday ? takenById.get(s.id) : undefined}
       takeNow={s === nextToTake}
-      cover={hasRole(me.person, "teacher") && !s.teacherIds.includes(me.person.id)}
+      cover={!!s.covering}
+      grades={mayInClass(me.person, s, "viewWork")}
+      register={mayInClass(me.person, s, "takeAttendance")}
     />
   );
 
@@ -91,7 +95,7 @@ export function ClassesPage() {
               >
                 <h2
                   id={`classes-${g.key}`}
-                  className="font-heading text-sm font-semibold text-muted-foreground"
+                  className="font-heading text-sm font-bold text-muted-foreground"
                 >
                   {g.title}
                 </h2>
@@ -116,6 +120,8 @@ function ClassRow({
   taken,
   takeNow,
   cover,
+  grades,
+  register,
 }: {
   section: Section;
   colour: ClassColor;
@@ -125,6 +131,8 @@ function ClassRow({
   takeNow: boolean;
   /** Covering for another teacher: roster and register only, no grades (issue 121). */
   cover: boolean;
+  grades: boolean;
+  register: boolean;
 }) {
   const { t } = useTranslation();
   const params = { sectionId: s.id };
@@ -151,7 +159,7 @@ function ClassRow({
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex min-w-0 items-center gap-2">
-          {cover ? (
+          {!grades ? (
             <Link to="/classes/$sectionId" params={params} className={nameLink}>
               {s.courseName}
             </Link>
@@ -181,7 +189,7 @@ function ClassRow({
       </div>
       {/* `relative` lifts the actions above the row's stretched link so they stay clickable. */}
       <div className="relative flex shrink-0 items-center gap-1">
-        {takeNow ? (
+        {register && takeNow ? (
           <Button size="sm" render={<Link to="/classes/$sectionId/attendance" params={params} />}>
             <classToolIcon.attendance data-icon="inline-start" aria-hidden="true" />
             {/* On a phone the icon alone keeps the class name readable; the label stays for screen readers. */}
@@ -195,7 +203,7 @@ function ClassRow({
             </span>
           )
         )}
-        {!cover && (
+        {grades && (
           <ToolLink
             to="/classes/$sectionId/grades"
             sectionId={s.id}
@@ -203,7 +211,7 @@ function ClassRow({
             icon={classToolIcon.grades}
           />
         )}
-        {!takeNow && (
+        {register && !takeNow && (
           <ToolLink
             to="/classes/$sectionId/attendance"
             sectionId={s.id}

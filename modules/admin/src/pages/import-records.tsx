@@ -73,7 +73,7 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
   if (commit.data && file)
     return (
       <div className="flex flex-col gap-4 rounded-xl border bg-card p-6" aria-live="polite">
-        <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
+        <h2 className="flex items-center gap-2 font-heading text-lg font-bold">
           <statusIcon.success className="size-5 text-success" aria-hidden />
           {t("import.doneTitle")}
         </h2>
@@ -153,7 +153,15 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
         )}
         <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
           <p className="text-sm text-muted-foreground">{t("import.noMessagesRecords")}</p>
-          {commit.isError && <ErrorText>{t("import.failed")}</ErrorText>}
+          {commit.isError && (
+            <ErrorText>
+              {t(
+                errorKind(commit.error) === "forbidden" && kind === "sections"
+                  ? "import.ownClass"
+                  : "import.failed",
+              )}
+            </ErrorText>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <Button
               onClick={() =>

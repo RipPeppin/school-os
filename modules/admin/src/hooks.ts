@@ -17,11 +17,63 @@ export function usePermissions(enabled: boolean) {
 }
 
 /** Refreshes core too, so a change to the viewer's own permissions updates the menu. */
-export function useSetPermissions() {
+export function useGiveRole() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
-    api.core.setPermissions.mutationOptions({
+    api.core.giveRole.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
+/** Creates a role, or changes one for everyone who holds it. */
+export function useSaveRole() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.saveRole.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
+export function useDeleteRole() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.deleteRole.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
+/** Makes a staff group, or changes who is in one and the roles they get. */
+export function useSaveGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.saveGroup.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
+export function useDeleteGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.deleteGroup.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+    }),
+  );
+}
+
+export function useTakeRole() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.takeRole.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
     }),
   );
@@ -183,4 +235,19 @@ export function useFullExport() {
 export function useOneRosterExport() {
   const api = useApi();
   return useMutation(api.exports.oneRoster.mutationOptions());
+}
+
+export function useFeedback(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.feedback.list.queryOptions(), enabled });
+}
+
+export function useSetFeedbackStatus() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.feedback.setStatus.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.feedback.key() }),
+    }),
+  );
 }

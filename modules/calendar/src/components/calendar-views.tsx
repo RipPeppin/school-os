@@ -316,7 +316,7 @@ export function AgendaView({
     <ol className="flex flex-col gap-6">
       {groups.map(({ d, list }) => (
         <li key={d.toDateString()} className="flex flex-col gap-2">
-          <h3 className="font-heading font-semibold">
+          <h3 className="font-heading font-bold">
             {sameDay(d, today) ? `${t("calendar.todayPrefix")} · ` : ""}
             {fmt.day.format(d)}
           </h3>

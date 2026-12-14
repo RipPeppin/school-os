@@ -665,6 +665,9 @@ importers:
       '@fontsource-variable/noto-sans-arabic':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/rubik':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@tanstack/react-table':
         specifier: ^9.3.1
         version: 9.3.1(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1802,6 +1805,9 @@ packages:
 
   '@fontsource-variable/noto-sans-arabic@5.3.1':
     resolution: {integrity: sha512-fNsU9VEq01HZzVZnRr0KBE2RGEFDgTKorjHloJnssqFPxon1edQ5K0IcRyijbe+eFJ351BnzraW4k/VdQmf8fg==}
+
+  '@fontsource/rubik@5.3.1':
+    resolution: {integrity: sha512-QU6umDA1tqXYF9ryLhGa7VzA2BIV6fsALfEICmj4B89N+x4cT9utW07gm1JE0raPl3FqPfbnrXoLUGEKNaiksA==}
 
   '@hono/node-server@2.1.11':
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
@@ -6755,6 +6761,8 @@ snapshots:
   '@fontsource-variable/geist@5.3.1': {}
 
   '@fontsource-variable/noto-sans-arabic@5.3.1': {}
+
+  '@fontsource/rubik@5.3.1': {}
 
   '@hono/node-server@2.1.11(hono@5.0.0)':
     dependencies:

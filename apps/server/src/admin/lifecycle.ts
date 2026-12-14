@@ -2,6 +2,7 @@
 // end every session, prune unlinked files and read its feedback notes.
 import { readFile } from "node:fs/promises";
 import { eq, inArray, sql } from "drizzle-orm";
+import { addStarterRoles } from "../staff-roles.ts";
 import { linkedFileKeys } from "../access.ts";
 import {
   closeSchoolDb,
@@ -20,7 +21,8 @@ import {
   readJournal,
   SCHOOL_MIGRATIONS,
 } from "../db/migrate.ts";
-import { feedbackList } from "../feedback.ts";
+import { anonymizedFeedback, feedbackList } from "../feedback.ts";
+import { incidentList } from "../incidents.ts";
 import { jobCounts } from "../jobs.ts";
 import { setupSchool, SetupProblems } from "../setup.ts";
 import { createStorage } from "../storage.ts";
@@ -65,7 +67,7 @@ export async function addSchool(opts: {
         id: opts.id,
         name: opts.name,
         shortName: opts.name,
-        accentHue: 250,
+        accentHue: 47, // Sunlit Apricot, the same default as --brand-hue in tokens.css
         timeZone: "UTC",
         // The school changes these in its settings.
         scoreScale: [
@@ -76,6 +78,7 @@ export async function addSchool(opts: {
           { label: "F", min: 0 },
         ],
       });
+    await addStarterRoles(schoolDb(opts.databaseUrl), opts.id);
     await controlDb
       .insert(controlSchema.school)
       .values({ id: opts.id, hostname, databaseUrl: opts.databaseUrl });
@@ -261,15 +264,61 @@ export async function setup(opts: { school: string; file: string }) {
 }
 
 /** The feedback-button notes for host triage (issue 132). Reading them is host access, so it is logged. */
-export async function listFeedback(opts: { school: string }) {
+export async function listFeedback(opts: { school: string; anonymized: boolean }) {
   const { db, schoolId } = await connect(opts.school);
-  const notes = await feedbackList(db);
+  const notes = opts.anonymized ? await anonymizedFeedback(db) : await feedbackList(db);
   await logHostAccess(db, schoolId, "feedback");
   return {
     message: notes.length
-      ? notes.map((n) => `${n.at}  ${n.personName}  ${n.page}\n  ${n.note}`).join("\n")
+      ? notes
+          .map((n) =>
+            [
+              n.at,
+              ...("personName" in n ? [n.personName] : []),
+              n.page,
+              n.category,
+              n.status,
+              ...(n.errorRef ? [n.errorRef] : []),
+            ]
+              .join("  ")
+              .concat(`\n  ${n.note}`),
+          )
+          .join("\n")
       : `No feedback for ${schoolId} yet.`,
     notes,
+  };
+}
+
+/** Unexpected errors for host triage (issue 375), newest first. Reading them is host access, so it is logged. */
+export async function listIncidents(opts: {
+  school: string;
+  ref: string | undefined;
+  limit: string | undefined;
+}) {
+  const limit = Number(opts.limit ?? 50);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
+    throw new AdminError(
+      "bad_limit",
+      `--limit must be a whole number from 1 to 1000, not ${opts.limit}.`,
+      "Leave --limit out to list the newest 50.",
+    );
+  const { db, schoolId } = await connect(opts.school);
+  const incidents = await incidentList(db, { ref: opts.ref, limit });
+  await logHostAccess(db, schoolId, "incidents");
+  return {
+    message: incidents.length
+      ? incidents
+          .map((i) =>
+            [
+              `${i.at}  ${i.ref}  ${i.source}  ${i.procedure ?? i.route}  ${i.errorName}${i.errorCode ? ` (${i.errorCode})` : ""}`,
+              ...i.frames.map((frame) => `  ${frame}`),
+            ].join("\n"),
+          )
+          .join("\n")
+      : opts.ref
+        ? `No incident ${opts.ref} at ${schoolId}.`
+        : `No incidents for ${schoolId}.`,
+    incidents,
   };
 }
 

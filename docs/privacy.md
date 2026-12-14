@@ -6,7 +6,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 
 ## Who sees what
 
-"Own" means the person's own record, or their own child's. "Class" means students in sections the teacher teaches this term, including co-teachers. Every cell is a permission. A school can narrow any cell. Widening a cell past this table shows a warning in settings and writes an audit log entry.
+"Own" means the person's own record, or their own child's. "Class" means students in sections the teacher teaches this term, including co-teachers. Every cell is a permission. A school can narrow any cell. Widening a cell past this table shows a warning in settings and writes an audit log entry. The Principal, Office and Billing columns are the starting staff roles; a school can add its own ([#285](https://github.com/Today20092/school-os/issues/285)). A teacher's own classes and a parent's own children never depend on a staff role.
 
 | Data | Principal | Office | Billing | Teacher | Parent | Student |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -44,6 +44,11 @@ Also:
 | --- | --- |
 | A parent sees only their own children; a student only themself | `apps/server/src/contract-suite.test.ts`: "gives a parent their children and a student themself" |
 | An unknown viewer gets nothing | `apps/server/src/contract-suite.test.ts`: "refuses no session and an unknown viewer" |
+| A staff role limited to grades or classes reaches only those; an ability for the whole school (`SCHOOL_ABILITIES`) does nothing through a limited role | `apps/server/src/security.test.ts`, `packages/contract/src/abilities.test.ts` |
+| A teaching assistant (the ready-made role) sees the class list, attendance and assignments of their own classes, and no grades, students' work or family messages | `apps/server/src/security.test.ts`, `apps/web/e2e/server.e2e.ts` |
+| Being in a staff group gives its roles and leaving ends them on the next request; full access never comes from a group, and a role that manages roles only from one filled by hand | `apps/server/src/security.test.ts`: the groups tests (issue 382) |
+| Someone who manages roles can't import themselves as a class's teacher, or move a class they teach to another grade; full access can | `apps/server/src/security.test.ts`: the import test (issue 407) |
+| A role past the table above needs a confirmation and is logged; someone who only manages roles can't change their own access or give full access; someone always keeps full access | `apps/server/src/security.test.ts` |
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |
 | Messages: a conversation holds at most one family | `apps/server/src/communication.test.ts`: "starts one thread per household, so a separate-household guardian is alone with the teacher" |
 | Full export: private messages and the reasons for opening threads go in only with a written reason, which the audit entry records | `apps/server/src/exports.test.ts` |
@@ -87,6 +92,8 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Breach records | 5 years |
 | Accounts of people who left | Disabled at once; personal data deleted after 1 year, except permanent-record fields |
 | Saved answers to resent changes (`idempotent_request`: who sent which change, and the reply) | 30 days; the server deletes older ones whenever a change comes in |
+| Unexpected errors (`incident`: code, time, route with IDs masked, error name, stack frames; never a person, an error message or a query value) | 90 days; the server deletes older ones whenever a new one is saved |
+| Feedback notes (who sent it, the note, the page without its query, and the error code, version, language and screen size) | 90 days; the server deletes older ones whenever a new one is saved |
 | Uploaded import files (CSV) | At most 30 days after the import (owner, 2026-12-10); a school can shorten it. Today the server keeps none: it reads the CSV from the request and keeps only the imported records, where each came from (`import_ref`: source and source ID), and the audit entry (who, when, source, file name, counts) |
 
 How deletion works:

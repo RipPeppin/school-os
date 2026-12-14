@@ -246,6 +246,41 @@
       "when": 1796976102811,
       "tag": "0034_projects_alerts_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797093268264,
+      "tag": "0035_staff_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797095687892,
+      "tag": "0036_incidents",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797095857137,
+      "tag": "0037_feedback_triage",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797096853838,
+      "tag": "0038_staff_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797097283527,
+      "tag": "0039_assistant_role",
+      "breakpoints": true
     }
   ]
 }

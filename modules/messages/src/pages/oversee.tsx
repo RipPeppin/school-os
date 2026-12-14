@@ -32,7 +32,7 @@ export function Oversee({ threadId }: { threadId: string }) {
       }}
     >
       <BackLink />
-      <h2 className="font-heading font-semibold">{t("messages.oversee.title")}</h2>
+      <h2 className="font-heading font-bold">{t("messages.oversee.title")}</h2>
       <p className="text-sm text-muted-foreground">{t("messages.oversee.explain")}</p>
       <Field data-invalid={(tried && short) || undefined}>
         <FieldLabel htmlFor={id}>{t("messages.oversee.reason")}</FieldLabel>

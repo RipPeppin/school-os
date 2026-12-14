@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 496" width="1200" height="496" role="img" aria-labelledby="title desc">
+  <title id="title">How school-os handles a request</title>
+  <desc id="desc">Screens use data hooks to call the typed API. The server runs core services and modules and reads the school's PostgreSQL database. Development uses the same path with generated records.</desc>
+  <style>
+    text { font: 23px Geist, "Segoe UI", Arial, sans-serif; fill: #534842 }
+    .title { font: bold 31px Rubik, "Segoe UI", Arial, sans-serif; fill: #242329 }
+    .label { font-weight: bold; fill: #93370F }
+    .paper { fill: #FFF8EE }
+    .panel { fill: #fff; stroke: #DDCFC1; stroke-width: 2 }
+    .rule { stroke: #DDCFC1; stroke-width: 2 }
+    .arrow { fill: none; stroke: #A03D13; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #201F23 }
+      .panel { fill: #28262B; stroke: #524B49 }
+      .rule { stroke: #524B49 }
+      text { fill: #D1C7C3 }
+      .title { fill: #FFF8EE }
+      .label { fill: #FFAD56 }
+      .arrow { stroke: #FFAD56 }
+    }
+  </style>
+  <rect class="paper" width="1200" height="496" rx="24"/>
+  <g class="panel">
+    <rect x="40" y="44" width="304" height="228" rx="18"/>
+    <rect x="448" y="44" width="304" height="228" rx="18"/>
+    <rect x="856" y="44" width="304" height="228" rx="18"/>
+  </g>
+  <path class="arrow" d="M364 158h64m-14-14 14 14-14 14M772 158h64m-14-14 14 14-14 14"/>
+  <g text-anchor="middle">
+    <text class="title" x="192" y="108">Browser</text>
+    <text x="192" y="164">React screens</text>
+    <text x="192" y="201">Module data hooks</text>
+    <text class="title" x="600" y="108">Server</text>
+    <text class="label" x="600" y="164">Typed oRPC API</text>
+    <text x="600" y="201">Core and modules</text>
+    <text class="title" x="1008" y="108">PostgreSQL</text>
+    <text x="1008" y="164">One database</text>
+    <text x="1008" y="201">per school</text>
+  </g>
+  <text class="label" x="56" y="344">Development</text>
+  <text x="320" y="344">The same server and database setup with a generated school.</text>
+  <path class="rule" d="M56 384H1144"/>
+  <text class="label" x="56" y="437">Administration</text>
+  <text x="320" y="437">The CLI manages upgrades and backups to disk or S3.</text>
+</svg>

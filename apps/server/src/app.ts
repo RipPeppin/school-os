@@ -9,9 +9,10 @@ import { clientIp, crossOrigin, inlineScriptHashes, rateLimit } from "./request-
 import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
 import { authFor, connectClassroom, googleToken, signedInPerson } from "./auth.ts";
-import { logServerErrors } from "./server-errors.ts";
+import { incidents, saveIncident } from "./incidents.ts";
+import { logServerErrors, type ServerFault } from "./server-errors.ts";
 import { config } from "./config.ts";
-import { can } from "./access.ts";
+import { can, withAccess } from "./access.ts";
 import { schoolToday } from "./clock.ts";
 import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
@@ -64,6 +65,7 @@ export const router = {
   imports,
   exports,
   feedback,
+  incidents,
   units,
   rubrics,
   discussions,
@@ -283,10 +285,10 @@ app.get("/files/:key", async (c) => {
   const personId = await signedInPerson(school, c.req.raw.headers);
   if (!personId) return c.json({ message: "Sign in first." }, 401);
   // Unlinked or not yours: the same answer as a missing file, so keys can't be probed.
-  const [person] = await school.db
-    .select()
-    .from(schoolSchema.person)
-    .where(eq(schoolSchema.person.id, personId));
+  const [person] = await withAccess(
+    school.db,
+    await school.db.select().from(schoolSchema.person).where(eq(schoolSchema.person.id, personId)),
+  );
   if (
     !person ||
     !(await can.readFile(
@@ -318,12 +320,15 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const stored: string[] = [];
     let storedInTransaction = false;
     let tellHost = false;
+    // Saved after the request, outside its transaction: a failed change rolls back, its incident stays.
+    const faults: ServerFault[] = [];
     const context: Context = {
       ...school,
       viewerId: await signedInPerson(school, c.req.raw.headers),
       origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && (async (notice) => void notices.push(notice)),
       tellHost: alert && (async () => void (tellHost = true)),
+      recordFault: (fault) => faults.push(fault),
       googleToken: () => googleToken(school, c.req.raw.headers),
     };
     const caller = context.viewerId
@@ -361,6 +366,19 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
           return run.response;
         },
       );
+    }
+    for (const fault of faults) {
+      try {
+        await saveIncident(school.db, {
+          ...fault,
+          schoolId: school.schoolId,
+          source: "server",
+          route: new URL(c.req.url).pathname,
+        });
+      } catch (error) {
+        // The log line already has the code, so a database that is down loses only the row.
+        log.error("saving an incident failed", { ref: fault.ref, error: errorKind(error) });
+      }
     }
     if (!response.ok) return response;
     // A queue that is down must not fail a change that committed: the sweep queues them later.

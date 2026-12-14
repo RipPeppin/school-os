@@ -6,7 +6,7 @@ import { useUnreadCount } from "@school-os/module-messages";
 import { CloudOffIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { AppShell } from "@school-os/ui/components/app-shell";
-import { Spinner } from "@school-os/ui/components/spinner";
+import { MeadowLoader, MeadowLogo } from "@school-os/ui/components/meadow";
 import { setDraftOwner } from "@school-os/ui/lib/drafts";
 import { applyTheme } from "@school-os/ui/lib/theme";
 import { ThemeToggle } from "@school-os/ui/components/theme-toggle";
@@ -102,6 +102,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
             }}
           />
           <AccountMenu person={me.person} />
+          <MeadowLogo className="m-2 group-data-[collapsible=icon]:hidden" />
         </div>
       }
       skipLinkLabel={t("common.skipToContent")}
@@ -200,9 +201,10 @@ async function copyRefusal(r: RefusedChange) {
 }
 
 function FullPageSpinner() {
+  const { t } = useTranslation();
   return (
     <div className="flex min-h-[50svh] items-center justify-center">
-      <Spinner />
+      <MeadowLoader label={t("common.loading")} />
     </div>
   );
 }

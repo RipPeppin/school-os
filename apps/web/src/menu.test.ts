@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { navFor, PersonId, type ModuleNavItem, type Person } from "@school-os/contract";
+import {
+  type AdminPermission,
+  navFor,
+  PersonId,
+  starterAccess,
+  type ModuleNavItem,
+  type Person,
+} from "@school-os/contract";
 import { helpSlugFor, manifests } from "./menu.ts";
 
 // #26 "done means": each role and each admin permission set sees only its own menu.
 const person = (
   role: Person["roles"][number] | Person["roles"],
-  permissions: Person["permissions"] = [],
+  permissions: AdminPermission[] = [],
 ): Person => ({
   id: PersonId.parse("p"),
   schoolId: "s",
   givenName: "A",
   familyName: "B",
   roles: typeof role === "string" ? [role] : role,
-  permissions,
+  access: permissions.map(starterAccess),
 });
 const menu = (p: Person) => navFor(manifests, p).map((i) => i.labelKey.slice(4));
 
@@ -45,6 +52,7 @@ describe("menus by role (#26)", () => {
       "permissions",
       "cover",
       "webhooks",
+      "feedback",
     ]);
     expect(menu(person("admin", ["office"]))).toEqual([
       "home",

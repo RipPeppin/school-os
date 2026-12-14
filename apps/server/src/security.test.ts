@@ -10,10 +10,10 @@ import {
   type ApiClient,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, getTableName, is } from "drizzle-orm";
+import { and, eq, getTableName, inArray, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import * as z from "zod";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -64,8 +64,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       givenName: "Bea",
       familyName: "Test",
       roles: ["admin"],
-      permissions: ["principal"],
     });
+    await b
+      .insert(t.roleGrant)
+      .values({ roleId: "role-principal", personId: B_PRINCIPAL, scope: { kind: "school" } });
     const { teacherIds: _t, studentIds: _s, ...section } = data.sections[0]!;
     await b.insert(t.section).values({ ...section, id: B_SECTION, schoolId: B });
     const a = index.schoolDb(dbUrl("a"));
@@ -136,8 +138,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         endsOn: "2026-12-01",
       }),
     "core.permissions": (c) => c.core.permissions(),
-    "core.setPermissions": (c) =>
-      c.core.setPermissions({ personId: DEMO.office, permissions: ["office"] }),
+    "core.saveRole": (c) => c.core.saveRole({ name: "Anyone", abilities: ["viewStudents"] }),
+    "core.saveGroup": (c) =>
+      c.core.saveGroup({ name: "Anyone", members: { kind: "teachers" }, roles: [] }),
+    "core.deleteGroup": (c) => c.core.deleteGroup({ groupId: "group-none" }),
+    "core.deleteRole": (c) => c.core.deleteRole({ roleId: "role-billing" }),
+    "core.giveRole": (c) =>
+      c.core.giveRole({ roleId: "role-office", personId: DEMO.office, scope: { kind: "school" } }),
+    "core.takeRole": (c) => c.core.takeRole({ roleId: "role-office", personId: DEMO.office }),
     "core.setTeacher": (c) => c.core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
     "core.teachers": (c) => c.core.teachers(),
     "core.inbox": (c) => c.core.inbox(),
@@ -242,6 +250,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "exports.full": (c) => c.exports.full(),
     "feedback.send": (c) => c.feedback.send({ page: "/", note: "x" }),
     "feedback.list": (c) => c.feedback.list(),
+    "feedback.setStatus": (c) => c.feedback.setStatus({ id: "x", status: "resolved" }),
+    "incidents.reportClient": (c) =>
+      c.incidents.reportClient({
+        ref: "ERR-000000",
+        route: "/",
+        errorName: "Error",
+        appVersion: "1",
+      }),
     "units.list": (c) => c.units.list({ sectionId: "any" }),
     "units.save": (c) => c.units.save({ sectionId: "any", title: "x", hidden: false, items: [] }),
     "units.move": (c) => c.units.move({ id: "any", direction: "up" }),
@@ -364,32 +380,504 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(office.core.permissions())).toBe("FORBIDDEN");
   });
 
-  it("only a Principal changes permissions; it's logged and the last Principal stays", async () => {
+  it("only a Principal gives and takes roles; it's logged and the last Principal stays", async () => {
     const principal = as(DEMO.principal);
-    const set = (c: ApiClient, permissions: ("principal" | "office" | "billing")[]) =>
-      c.core.setPermissions({ personId: DEMO.office, permissions });
-    expect(await code(set(as(DEMO.office), ["office", "principal"]))).toBe("FORBIDDEN");
-    expect(await code(set(as(DEMO.teacher), ["office"]))).toBe("FORBIDDEN");
-    const updated = await set(principal, ["office", "billing", "office"]);
-    expect(updated.permissions).toEqual(["billing", "office"]);
-    const { log } = await principal.core.permissions();
+    const billing = { roleId: "role-billing", personId: DEMO.office };
+    const school = { kind: "school" as const };
+    expect(await code(as(DEMO.office).core.giveRole({ ...billing, scope: school }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await code(as(DEMO.teacher).core.giveRole({ ...billing, scope: school }))).toBe(
+      "FORBIDDEN",
+    );
+    await principal.core.giveRole({ ...billing, scope: school });
+    const { log, grants } = await principal.core.permissions();
     expect(
-      log.some(
-        (e) =>
-          e.action === "permissions.changed" &&
-          e.subjectId === DEMO.office &&
-          e.actorId === DEMO.principal,
-      ),
-    ).toBe(true);
-    await set(principal, ["office"]);
+      grants
+        .filter((g) => g.personId === DEMO.office)
+        .map((g) => g.roleId)
+        .sort(),
+    ).toEqual(["role-billing", "role-office"]);
+    expect(log[0]).toMatchObject({
+      action: "staffRole.given",
+      subjectId: DEMO.office,
+      actorId: DEMO.principal,
+      roleName: "Billing",
+      before: null,
+    });
+    await principal.core.takeRole(billing);
+    expect(
+      await code(principal.core.takeRole({ roleId: "role-principal", personId: DEMO.principal })),
+    ).toBe("BAD_REQUEST");
+    const [student] = (await sectionsOf())[0]!.studentIds;
+    expect(
+      await code(principal.core.giveRole({ ...billing, personId: student!, scope: school })),
+    ).toBe("NOT_FOUND");
+  });
+
+  it("a role counts only in its classes or grades, and taking it ends access at once (issue 380)", async () => {
+    const principal = as(DEMO.principal);
+    const helper = as(DEMO.newStaff);
+    const sections = await sectionsOf();
+    const mine = sections[0]!;
+    const other = sections.find((s) => s.gradeLevel !== mine.gradeLevel)!;
+    const { today } = await principal.core.me();
+    const role = await principal.core.saveRole({
+      name: "Class helper",
+      abilities: ["viewStudents", "takeAttendance"],
+    });
+    const held = { roleId: role.id, personId: DEMO.newStaff };
+    await principal.core.giveRole({
+      ...held,
+      scope: { kind: "classes", sectionIds: [mine.id] },
+    });
+    expect((await helper.core.sections({})).map((s) => s.id)).toEqual([mine.id]);
+    const roster = await helper.core.roster({ sectionId: mine.id });
+    const marks = (sectionId: SectionId, studentId: PersonId) => ({
+      sectionId,
+      date: today,
+      entries: [{ studentId, status: "present" as const }],
+    });
+    expect(await code(helper.attendance.take(marks(mine.id, roster[0]!.id)))).toBe("ok");
+    expect(await code(helper.core.roster({ sectionId: other.id }))).toBe("FORBIDDEN");
+    expect(await code(helper.attendance.take(marks(other.id, other.studentIds[0]!)))).toBe(
+      "FORBIDDEN",
+    );
+    // What the role leaves out stays out, in their own class too.
+    expect(await code(helper.gradebook.section({ sectionId: mine.id }))).toBe("FORBIDDEN");
+    expect(await code(helper.gradebook.studentGrades({ studentId: roster[0]!.id }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await helper.messaging.recipients()).toEqual([]);
+    expect(await code(helper.attendance.absencesToday())).toBe("FORBIDDEN");
+
+    await principal.core.giveRole({
+      ...held,
+      scope: { kind: "grades", gradeLevels: [other.gradeLevel] },
+    });
+    expect(new Set((await helper.core.sections({})).map((s) => s.gradeLevel))).toEqual(
+      new Set([other.gradeLevel]),
+    );
+    expect(await code(helper.core.roster({ sectionId: other.id }))).toBe("ok");
+    expect(await code(helper.core.roster({ sectionId: mine.id }))).toBe("FORBIDDEN");
+
+    expect(await code(principal.core.deleteRole({ roleId: role.id }))).toBe("BAD_REQUEST");
+    await principal.core.takeRole(held);
+    expect((await helper.core.me()).person.roles).toEqual([]);
+    expect(await code(helper.core.roster({ sectionId: other.id }))).toBe("FORBIDDEN");
+    await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("a teaching assistant works in their own class only, without grades or messages (issue 383)", async () => {
+    const assistant = as(DEMO.assistant);
+    const [mine, ...more] = await assistant.core.sections({});
+    expect(more).toEqual([]);
+    const other = (await sectionsOf()).find((s) => s.id !== mine!.id)!;
+    const sectionId = mine!.id;
+    const [student] = await assistant.core.roster({ sectionId });
+    const { today } = await assistant.core.me();
+    const take = (id: SectionId, studentId: PersonId) =>
+      code(
+        assistant.attendance.take({
+          sectionId: id,
+          date: today,
+          entries: [{ studentId, status: "present" }],
+        }),
+      );
+    const list = await assistant.assignments.list({ sectionId });
+    const assignmentId = list.assignments[0]!.assignment.lineItem.id;
+    expect(await take(sectionId, student!.id)).toBe("ok");
+    expect(await code(assistant.units.list({ sectionId }))).toBe("ok");
+    const refused = await Promise.all(
+      [
+        assistant.gradebook.section({ sectionId }),
+        assistant.gradebook.studentGrades({ studentId: student!.id }),
+        assistant.assignments.queue({ assignmentId }),
+        assistant.assignments.setPosted({ assignmentId, posted: true }),
+        assistant.core.roster({ sectionId: other.id }),
+        assistant.assignments.list({ sectionId: other.id }),
+        assistant.attendance.absencesToday(),
+      ].map((call) => code(call)),
+    );
+    expect(new Set(refused)).toEqual(new Set(["FORBIDDEN"]));
+    expect(await take(other.id, other.studentIds[0]!)).toBe("FORBIDDEN");
+    expect(await assistant.messaging.recipients()).toEqual([]);
+  });
+
+  it("each teacher of a class with several has full teacher access (issue 383)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const second = as(DEMO.homeroomTeacher);
+    const [section] = await as(DEMO.teacher).core.sections({});
+    const sectionId = section!.id;
+    expect(await code(second.gradebook.section({ sectionId }))).toBe("FORBIDDEN");
+    const [first] = await db
+      .select()
+      .from(t.sectionMember)
+      .where(
+        and(eq(t.sectionMember.sectionId, sectionId), eq(t.sectionMember.personId, DEMO.teacher)),
+      );
+    const row = { ...first!, personId: DEMO.homeroomTeacher };
+    await db.insert(t.sectionMember).values(row);
+    const { assignments } = await second.assignments.list({ sectionId });
+    const { lineItem, posted } = assignments[0]!.assignment;
+    for (const c of [as(DEMO.teacher), second]) {
+      expect(await code(c.core.roster({ sectionId }))).toBe("ok");
+      expect(await code(c.gradebook.section({ sectionId }))).toBe("ok");
+      expect(
+        await code(c.assignments.setPosted({ assignmentId: lineItem.id, posted: posted ?? true })),
+      ).toBe("ok");
+    }
+    expect((await second.messaging.recipients()).length).toBeGreaterThan(0);
+    await db
+      .delete(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, sectionId),
+          eq(t.sectionMember.personId, DEMO.homeroomTeacher),
+        ),
+      );
+  });
+
+  it("being in a group gives its roles, and leaving ends them on the next request (issue 382)", async () => {
+    const principal = as(DEMO.principal);
+    const helper = as(DEMO.newStaff);
+    const school = { kind: "school" as const };
+    const role = await principal.core.saveRole({ name: "Front desk", abilities: ["keepRegister"] });
+    const roles = [{ roleId: role.id, scope: school }];
+    const late = () => code(helper.attendance.absencesToday());
+    expect(await late()).toBe("FORBIDDEN");
+
+    // Filled by hand.
+    const team = await principal.core.saveGroup({
+      name: "Desk team",
+      members: { kind: "people", personIds: [DEMO.newStaff] },
+      roles,
+    });
+    expect(await late()).toBe("ok");
+    expect(await code(principal.core.deleteRole({ roleId: role.id }))).toBe("BAD_REQUEST");
+    await principal.core.saveGroup({ ...team, members: { kind: "people", personIds: [] } });
+    expect(await late()).toBe("FORBIDDEN");
+    expect((await helper.core.me()).person.roles).toEqual([]);
+
+    // All teachers: someone made a teacher gets it with no other step.
+    await principal.core.saveGroup({ ...team, members: { kind: "teachers" } });
+    expect(await late()).toBe("FORBIDDEN");
+    await principal.core.setTeacher({ personId: DEMO.newStaff, teacher: true });
+    expect(await late()).toBe("ok");
+    const listed = (await principal.core.permissions()).groups.find((g) => g.id === team.id);
+    expect(listed?.memberIds).toContain(DEMO.newStaff);
+    expect(listed?.memberIds).not.toContain(DEMO.office);
+
+    // Teachers of a grade: only those who teach in it.
+    const grade = async (gradeLevel: number) =>
+      principal.core.saveGroup({
+        ...team,
+        members: { kind: "gradeTeachers", gradeLevels: [gradeLevel] },
+      });
+    const [taught] = await as(DEMO.teacher).core.sections({});
+    const teacher = () => code(as(DEMO.teacher).attendance.absencesToday());
+    await grade(taught!.gradeLevel);
+    expect(await teacher()).toBe("ok");
+    expect(await late()).toBe("FORBIDDEN");
+    await grade(0);
+    expect(await teacher()).toBe("FORBIDDEN");
+
+    await principal.core.setTeacher({ personId: DEMO.newStaff, teacher: false });
+    await principal.core.deleteGroup({ groupId: team.id });
+    await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("groups keep the limits on full access and on people who only manage roles (issue 382)", async () => {
+    const principal = as(DEMO.principal);
+    const helper = as(DEMO.newStaff);
+    const scope = { kind: "school" as const };
+    const people = (...personIds: PersonId[]) => ({ kind: "people" as const, personIds });
+    const full = [{ roleId: "role-principal", scope }];
+    const office = [{ roleId: "role-office", scope }];
+    const save = (c: ApiClient, input: Parameters<ApiClient["core"]["saveGroup"]>[0]) =>
+      code(c.core.saveGroup(input));
+    // Nobody gets full access through a group.
+    expect(await save(principal, { name: "Heads", members: people(), roles: full })).toBe(
+      "BAD_REQUEST",
+    );
+    const [student] = (await sectionsOf())[0]!.studentIds;
+    expect(await save(principal, { name: "Kids", members: people(student!), roles: [] })).toBe(
+      "NOT_FOUND",
+    );
+    const manager = await principal.core.saveRole({
+      name: "Role manager",
+      abilities: ["manageRoles"],
+      confirmed: true,
+    });
+    const managing = [{ roleId: manager.id, scope }];
+    // Records fill this group, so whoever imports classes could join it.
+    expect(
+      await save(principal, { name: "T", members: { kind: "teachers" }, roles: managing }),
+    ).toBe("BAD_REQUEST");
+    const managers = await principal.core.saveGroup({
+      name: "Managers",
+      members: people(DEMO.newStaff),
+      roles: managing,
+    });
+    const other = await principal.core.saveGroup({
+      name: "Others",
+      members: people(DEMO.teacher),
+      roles: [],
+    });
+
+    // The helper manages roles through their group, and can give a group a role they may give.
+    expect(await save(helper, { ...other, roles: office })).toBe("ok");
+    // Not to a group they are in, join one, or hand out managing roles or everything.
+    expect(await save(helper, { ...managers, roles: office })).toBe("FORBIDDEN");
+    expect(await save(helper, { ...other, members: people(DEMO.newStaff), roles: office })).toBe(
+      "FORBIDDEN",
+    );
+    expect(await save(helper, { ...other, roles: managing })).toBe("FORBIDDEN");
+    expect(await save(helper, { ...other, roles: full })).toBe("FORBIDDEN");
+    expect(await code(helper.core.deleteGroup({ groupId: managers.id }))).toBe("FORBIDDEN");
+    // Nor change the role their group gives them.
     expect(
       await code(
-        principal.core.setPermissions({ personId: DEMO.principal, permissions: ["office"] }),
+        helper.core.saveRole({ ...manager, abilities: ["changeGrades"], confirmed: true }),
       ),
-    ).toBe("BAD_REQUEST");
+    ).toBe("FORBIDDEN");
+
+    await principal.core.deleteGroup({ groupId: managers.id });
+    await principal.core.deleteGroup({ groupId: other.id });
+    await principal.core.deleteRole({ roleId: manager.id });
+    expect(await code(helper.core.permissions())).toBe("FORBIDDEN");
+  });
+
+  it("a group never hides who has access, nor gives what it may not (issue 382)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const principal = as(DEMO.principal);
+    const school = { kind: "school" as const };
+    const taught = new Set((await as(DEMO.teacher).core.sections({})).map((s) => s.gradeLevel));
+    const next = (await sectionsOf()).find((s) => !taught.has(s.gradeLevel))!;
+    const role = await principal.core.saveRole({ name: "Desk", abilities: ["keepRegister"] });
+    const roles = [{ roleId: role.id, scope: school }];
+    const team = await principal.core.saveGroup({
+      name: "Desk team",
+      members: { kind: "people", personIds: [DEMO.parent, DEMO.newStaff] },
+      roles,
+    });
+
+    // A parent with no staff role of their own still shows as staff through the group.
+    const shown = await principal.core.permissions();
+    expect(shown.staff.map((p) => p.id)).toContain(DEMO.parent);
+    expect(shown.groups.find((g) => g.id === team.id)?.memberIds).toContain(DEMO.parent);
+
+    // Staff through a group alone can own a project.
+    const helper = as(DEMO.newStaff);
+    expect((await helper.projects.list()).staff.map((p) => p.id)).toContain(DEMO.newStaff);
+    const project = await helper.projects.create({ title: "Desk rota", ownerId: DEMO.newStaff });
+    await principal.projects.delete({ id: project.id });
+
+    // A role held by a group that fills itself can't start managing roles.
+    await principal.core.saveGroup({ ...team, members: { kind: "teachers" } });
+    const managing = { ...role, abilities: ["manageRoles" as const], confirmed: true };
+    expect(await code(principal.core.saveRole(managing))).toBe("BAD_REQUEST");
+    const desk = await principal.core.saveRole({ name: "Grade desk", abilities: ["keepRegister"] });
+
+    // A role manager who will teach a grade can't prepare a role for its teachers.
+    await principal.core.saveGroup({
+      ...team,
+      members: { kind: "gradeTeachers", gradeLevels: [next.gradeLevel] },
+      roles: [{ roleId: desk.id, scope: school }],
+    });
+    await principal.core.saveRole(managing);
+    await principal.core.giveRole({ roleId: role.id, personId: DEMO.teacher, scope: school });
+    // Nor raise a role such a group already gives.
+    const raise = () =>
+      code(
+        as(DEMO.teacher).core.saveRole({
+          ...desk,
+          abilities: ["keepRegister", "exportRecords"],
+          confirmed: true,
+        }),
+      );
+    const prepare = () =>
+      code(
+        as(DEMO.teacher).core.saveGroup({
+          name: "Next year",
+          members: { kind: "gradeTeachers", gradeLevels: [next.gradeLevel] },
+          roles: [],
+        }),
+      );
+    const [member] = await db
+      .select()
+      .from(t.sectionMember)
+      .where(and(eq(t.sectionMember.personId, DEMO.teacher), eq(t.sectionMember.kind, "teacher")));
+    await db
+      .insert(t.sectionMember)
+      .values({ ...member!, sectionId: next.id, startsOn: "2099-01-01", endsOn: null });
+    expect(await prepare()).toBe("FORBIDDEN");
+    expect(await raise()).toBe("FORBIDDEN");
+    await db
+      .delete(t.sectionMember)
+      .where(
+        and(eq(t.sectionMember.sectionId, next.id), eq(t.sectionMember.personId, DEMO.teacher)),
+      );
+    expect(await prepare()).toBe("ok");
+    expect(await raise()).toBe("ok");
+
+    const left = (await principal.core.permissions()).groups.find((g) => g.name === "Next year");
+    await principal.core.deleteGroup({ groupId: left!.id });
+    await principal.core.deleteGroup({ groupId: team.id });
+    await principal.core.deleteRole({ roleId: desk.id });
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.teacher });
+    await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("someone who manages roles can't import themselves as a class's teacher (issue 407)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const principal = as(DEMO.principal);
+    const teacher = as(DEMO.teacher);
+    const [me] = await db.select().from(t.person).where(eq(t.person.id, DEMO.teacher));
+    const classes = (id: string, grade: number, email = me!.email) => ({
+      kind: "sections" as const,
+      csv: `section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email\n${id},Art ${grade},Art,${grade},3,Tue Thu,13:00,13:50,${email}`,
+    });
+    const role = await principal.core.saveRole({
+      name: "Records and roles",
+      abilities: ["manageRoles", "managePeople"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({
+      roleId: role.id,
+      personId: DEMO.teacher,
+      scope: { kind: "school" },
+    });
+    const [other] = await db.select().from(t.person).where(eq(t.person.id, DEMO.homeroomTeacher));
+    const load = (c: ApiClient, file: ReturnType<typeof classes>) =>
+      code(c.imports.commitRecords(file));
+
+    expect(await load(teacher, classes("X1", 8))).toBe("FORBIDDEN");
+    // Refused whole: the class isn't there either.
+    expect((await sectionsOf()).some((s) => s.courseName === "Art 8")).toBe(false);
+    expect(await load(teacher, classes("X1", 8, other!.email))).toBe("ok");
+    expect(await load(teacher, classes("X1", 8))).toBe("FORBIDDEN");
+    // Full access gives them the class; they still can't move it to another grade.
+    expect(await load(principal, classes("X1", 8))).toBe("ok");
+    expect(await load(teacher, classes("X1", 8))).toBe("ok");
+    expect(await load(teacher, classes("X1", 5))).toBe("FORBIDDEN");
+
+    // Without role management, importing their own class works as before.
+    await principal.core.saveRole({ ...role, abilities: ["managePeople"], confirmed: true });
+    expect(await load(teacher, classes("X2", 8))).toBe("ok");
+
+    const made = (await sectionsOf()).filter((s) => s.courseName === "Art 8").map((s) => s.id);
+    await db.delete(t.importRef).where(inArray(t.importRef.recordId, made));
+    await db.delete(t.sectionMember).where(inArray(t.sectionMember.sectionId, made));
+    await db.delete(t.section).where(inArray(t.section.id, made));
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.teacher });
+    await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("someone who only manages roles can't raise their own access or make a principal (issue 285)", async () => {
+    const principal = as(DEMO.principal);
+    const helper = as(DEMO.newStaff);
+    const school = { kind: "school" as const };
+    const itRole = { name: "IT", abilities: ["manageRoles" as const] };
+    // Past the privacy table: asks first, then records what was confirmed.
+    expect(await code(principal.core.saveRole(itRole))).toBe("BAD_REQUEST");
+    const role = await principal.core.saveRole({ ...itRole, confirmed: true });
+    expect((await principal.core.permissions()).log[0]).toMatchObject({
+      action: "staffRole.saved",
+      beyondPrivacy: ["manageRoles"],
+    });
+    await principal.core.giveRole({ roleId: role.id, personId: DEMO.newStaff, scope: school });
+    const give = (roleId: string, personId: PersonId) =>
+      code(helper.core.giveRole({ roleId, personId, scope: school }));
+    expect(await give("role-billing", DEMO.teacher)).toBe("ok");
     expect(
-      await code(principal.core.setPermissions({ personId: DEMO.parent, permissions: ["office"] })),
-    ).toBe("NOT_FOUND");
+      await code(helper.core.takeRole({ roleId: "role-billing", personId: DEMO.teacher })),
+    ).toBe("ok");
+    expect(await give("role-billing", DEMO.newStaff)).toBe("FORBIDDEN");
+    expect(await give("role-principal", DEMO.teacher)).toBe("FORBIDDEN");
+    expect(await give(role.id, DEMO.teacher)).toBe("FORBIDDEN");
+    expect(
+      await code(helper.core.takeRole({ roleId: "role-principal", personId: DEMO.principal })),
+    ).toBe("FORBIDDEN");
+    const save = (input: Parameters<ApiClient["core"]["saveRole"]>[0]) =>
+      code(helper.core.saveRole({ ...input, confirmed: true }));
+    expect(await save({ id: role.id, name: "IT", abilities: ["viewWork"] })).toBe("FORBIDDEN");
+    expect(await save({ name: "IT 2", abilities: ["manageRoles"] })).toBe("FORBIDDEN");
+    expect(await save({ id: "role-principal", name: "Nobody", abilities: [] })).toBe("FORBIDDEN");
+    expect(await code(helper.core.setTeacher({ personId: DEMO.newStaff, teacher: true }))).toBe(
+      "FORBIDDEN",
+    );
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.newStaff });
+    await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("the staff roles migration gives everyone the access they had (issue 380)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const read = async (name: string) =>
+      (await readFile(new URL(`../drizzle/school/${name}.sql`, import.meta.url), "utf8")).split(
+        "--> statement-breakpoint",
+      );
+    const inserts = [
+      ...(await read("0035_staff_roles")).filter((s) => /^INSERT/m.test(s)),
+      // Splits off seeing assignments and adds the assistant role (issue 383).
+      ...(await read("0039_assistant_role")),
+    ];
+    expect(inserts).toHaveLength(4);
+    const state = async (tx: Pick<typeof db, "select">) => ({
+      roles: (await tx.select().from(t.staffRole))
+        .map((r) => ({ ...r, abilities: r.abilities.toSorted() }))
+        .toSorted((a, b) => a.id.localeCompare(b.id)),
+      // The assistant's role is newer than the permission sets.
+      grants: (await tx.select().from(t.roleGrant))
+        .filter((g) => g.personId !== DEMO.assistant)
+        .toSorted((a, b) => a.personId.localeCompare(b.personId)),
+    });
+    const undo = new Error("undo");
+    await expect(
+      db.transaction(async (tx) => {
+        const seeded = await state(tx);
+        await tx.delete(t.roleGrant);
+        await tx.delete(t.staffRole);
+        // The school as it was: permission sets on people, and one that never counted on a teacher.
+        for (const [id, set] of [
+          [DEMO.principal, "principal"],
+          [DEMO.office, "office"],
+          [DEMO.billing, "billing"],
+          [DEMO.teacher, "principal"],
+        ] as const)
+          await tx
+            .update(t.person)
+            .set({ legacyPermissions: [set] })
+            .where(eq(t.person.id, id));
+        for (const statement of inserts) await tx.execute(sql.raw(statement));
+        expect(await state(tx)).toEqual(seeded);
+        throw undo;
+      }),
+    ).rejects.toBe(undo);
+  });
+
+  it("the full-access role can be renamed, never limited, reduced or deleted (issue 285)", async () => {
+    const principal = as(DEMO.principal);
+    const id = "role-principal";
+    expect(
+      await principal.core.saveRole({ id, name: "Head of School", abilities: [] }),
+    ).toMatchObject({ name: "Head of School", full: true });
+    expect(
+      await code(principal.core.saveRole({ id, name: "Head of School", abilities: ["viewWork"] })),
+    ).toBe("BAD_REQUEST");
+    expect(await code(principal.core.deleteRole({ roleId: id }))).toBe("BAD_REQUEST");
+    const scope = { kind: "grades" as const, gradeLevels: [1] };
+    expect(await code(principal.core.giveRole({ roleId: id, personId: DEMO.office, scope }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(await code(principal.core.saveRole({ name: "office", abilities: [] }))).toBe(
+      "BAD_REQUEST",
+    );
+    await principal.core.saveRole({ id, name: "Principal", abilities: [] });
   });
 
   it("staff with no role see who they are and nothing else (issue 284)", async () => {
@@ -428,7 +916,59 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(as(DEMO.teacher).feedback.list())).toBe("FORBIDDEN");
     expect(await code(as(DEMO.office).feedback.list())).toBe("FORBIDDEN");
     const mine = (await as(DEMO.principal).feedback.list()).find((f) => f.note === note);
-    expect(mine).toMatchObject({ personId: DEMO.parent, page: "/messages" });
+    expect(mine).toMatchObject({ personId: DEMO.parent, page: "/messages", status: "open" });
+
+    const change = { id: mine!.id, status: "resolved" } as const;
+    expect(await code(as(DEMO.office).feedback.setStatus(change))).toBe("FORBIDDEN");
+    expect(await as(DEMO.principal).feedback.setStatus(change)).toEqual(change);
+    expect(await code(as(DEMO.principal).feedback.setStatus({ ...change, id: "x" }))).toBe(
+      "NOT_FOUND",
+    );
+    const after = (await as(DEMO.principal).feedback.list()).find((f) => f.id === mine!.id);
+    expect(after?.status).toBe("resolved");
+  });
+
+  it("needs a word for an idea, not for something broken", async () => {
+    const send = as(DEMO.teacher).feedback.send;
+    expect(await code(send({ page: "/", note: " " }))).toBe("BAD_REQUEST");
+    expect(await code(send({ page: "/", note: "", category: "broken" }))).toBe("ok");
+  });
+
+  it("drops notes after 90 days, and lists them for an agent without anyone's name or ID", async () => {
+    const t = index.schoolSchema;
+    const { db, schoolId } = await admin.connect((await as(DEMO.principal).core.me()).school.id);
+    const people = await db.select().from(t.person);
+    const named = people.find((p) => p.arabicName) ?? people[0]!;
+    const old = (id: string, days: number) => ({
+      id,
+      schoolId,
+      personId: named.id,
+      page: "/",
+      note: "x",
+      at: new Date(Date.now() - days * 86_400_000).toISOString(),
+    });
+    await db.insert(t.feedback).values([old("f-old", 91), old("f-recent", 89)]);
+    await as(DEMO.teacher).feedback.send({
+      page: `/classes/section-1/${named.id}`,
+      note: `${named.givenName}'s row (${named.arabicName}, ${named.id.toUpperCase()}) is gone. Ask dana@example.org or +1 (813) 555-0123. Code stays ${run}`,
+    });
+    const ids = (await db.select().from(t.feedback)).map((f) => f.id);
+    expect(ids).not.toContain("f-old");
+    expect(ids).toContain("f-recent");
+
+    const lines: string[] = [];
+    const argv = ["feedback", "--school", schoolId, "--anonymized", "--json"];
+    expect(await admin.main(argv, (l) => lines.push(l))).toBe(0);
+    const out = lines.join("\n");
+    expect(out).toContain(`Code stays ${run}`);
+    expect(out).not.toMatch(/dana@|555-0123|personName|personId/);
+    const { notes } = JSON.parse(out);
+    const texts = notes.flatMap((f: { note: string; page: string }) => [f.note, f.page]);
+    const words = new Set<string>(
+      texts.flatMap((text: string) => text.toLowerCase().split(/[^\p{L}\p{N}-]+/u)),
+    );
+    const secrets = people.flatMap((p) => [p.id, p.givenName, p.familyName, p.arabicName]);
+    expect(secrets.filter((secret) => secret && words.has(secret.toLowerCase()))).toEqual([]);
   });
 
   it("only a Principal exports OneRoster, with email and parents only when asked, and it's logged", async () => {
@@ -654,8 +1194,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
     "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
     "core.permissions": () => as(DEMO.teacher).core.permissions(),
-    "core.setPermissions": () =>
-      as(DEMO.office).core.setPermissions({ personId: DEMO.office, permissions: ["principal"] }),
+    "core.saveRole": () =>
+      as(DEMO.office).core.saveRole({ name: "Mine", abilities: ["changeGrades"], confirmed: true }),
+    "core.saveGroup": () =>
+      as(DEMO.office).core.saveGroup({ name: "Mine", members: { kind: "teachers" }, roles: [] }),
+    "core.deleteGroup": () => as(DEMO.office).core.deleteGroup({ groupId: "group-none" }),
+    "core.deleteRole": () => as(DEMO.office).core.deleteRole({ roleId: "role-billing" }),
+    "core.giveRole": () =>
+      as(DEMO.office).core.giveRole({
+        roleId: "role-principal",
+        personId: DEMO.office,
+        scope: { kind: "school" },
+      }),
+    "core.takeRole": () =>
+      as(DEMO.office).core.takeRole({ roleId: "role-billing", personId: DEMO.billing }),
     "core.setTeacher": () =>
       as(DEMO.office).core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
     "core.teachers": () => as(DEMO.teacher).core.teachers(),
@@ -821,6 +1373,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "exports.full": () => as(DEMO.office).exports.full(),
     "feedback.send": "self-scoped",
     "feedback.list": () => as(DEMO.teacher).feedback.list(),
+    "feedback.setStatus": () =>
+      as(DEMO.teacher).feedback.setStatus({ id: "x", status: "resolved" }),
+    "incidents.reportClient": "self-scoped",
     "units.list": (f) => as(DEMO.parent).units.list({ sectionId: f.notTaught.id }),
     "units.save": (f) =>
       as(DEMO.teacher).units.save({
@@ -953,7 +1508,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.roster": "read",
     "core.grantCover": "cover.granted",
     "core.permissions": "read",
-    "core.setPermissions": "permissions.changed",
+    "core.saveRole": "staffRole.saved",
+    "core.deleteRole": "staffRole.deleted",
+    "core.saveGroup": "staffGroup.saved",
+    "core.deleteGroup": "staffGroup.deleted",
+    "core.giveRole": "staffRole.given",
+    "core.takeRole": "staffRole.taken",
     "core.setTeacher": "role.granted",
     "core.teachers": "read",
     "core.inbox": "read",
@@ -1013,6 +1573,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "exports.full": "records.exported",
     "feedback.send": "self",
     "feedback.list": "read",
+    "feedback.setStatus": "not-logged",
+    "incidents.reportClient": "not-logged", // Holds nothing about a person.
     "units.list": "read",
     "units.save": "not-logged", // Like creating an assignment.
     "units.move": "not-logged",
@@ -1060,7 +1622,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(servedProcedures().toSorted()).toEqual(Object.keys(audited).toSorted());
     // Every kind of entry has a writer: a served procedure above, or one outside the router.
     const elsewhere = [
-      "host.accessed", // The admin command line, with permissions.changed for grant-principal.
+      "host.accessed", // The admin command line, with staffRole.given for grant-principal.
+      "permissions.changed", // Written before staff roles replaced permission sets (issue 380).
       "role.removed", // core.setTeacher too, when it takes the role.
     ];
     const declared = new Set([...Object.values(audited), ...elsewhere]);
@@ -1357,6 +1920,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(sub.core.roster({ sectionId: notTaught.id }))).toBe("ok");
     expect(await codes(classReads(sub, notTaught.id))).toEqual(refused(2));
     expect(await code(sub.gradebook.setResult(score(otherItem!.id, stranger)))).toBe("FORBIDDEN");
+    // The class list says which classes they cover, also with a role that shows every class (issue 383).
+    const covering = async () =>
+      (await sub.core.sections({})).filter((s) => s.covering).map((s) => s.id);
+    expect(await covering()).toEqual([notTaught.id]);
+    const lists = await principal.core.saveRole({ name: "Lists", abilities: ["viewStudents"] });
+    const held = { roleId: lists.id, personId: DEMO.homeroomTeacher };
+    await principal.core.giveRole({ ...held, scope: { kind: "school" } });
+    expect((await sub.core.sections({})).length).toBeGreaterThan(1);
+    expect(await covering()).toEqual([notTaught.id]);
+    await principal.core.takeRole(held);
+    await principal.core.deleteRole({ roleId: lists.id });
 
     // Unknown classes, work and students are not found, and nothing crosses to another school.
     expect(await code(principal.gradebook.section({ sectionId: "no-such-class" }))).toBe(
@@ -1601,16 +2175,52 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     const { publicFeed } = await fresh(DEMO.principal).calendar.feedSettings();
     const csv = (...rows: string[]) => rows.join("\n");
 
+    const spare = await fresh(DEMO.principal).core.saveRole({ name: "Spare", abilities: [] });
+    const spareGroup = await fresh(DEMO.principal).core.saveGroup({
+      name: "Spare group",
+      members: { kind: "teachers" },
+      roles: [],
+    });
     const writers: Record<string, Writer> = {
       "core.grantCover": {
         actor: DEMO.office,
         call: (c) => c.core.grantCover(cover(covered.id, "2026-12-03")),
         subject: DEMO.homeroomTeacher,
       },
-      "core.setPermissions": {
+      "core.saveRole": {
         actor: DEMO.principal,
         call: (c) =>
-          c.core.setPermissions({ personId: DEMO.office, permissions: ["office", "billing"] }),
+          c.core.saveRole({ id: "role-billing", name: "Finance", abilities: ["readNotices"] }),
+        subject: "role-billing",
+      },
+      "core.saveGroup": {
+        actor: DEMO.principal,
+        call: (c) => c.core.saveGroup({ ...spareGroup, name: "Grade 6 team" }),
+        subject: spareGroup.id,
+      },
+      "core.deleteGroup": {
+        actor: DEMO.principal,
+        call: (c) => c.core.deleteGroup({ groupId: spareGroup.id }),
+        subject: spareGroup.id,
+      },
+      "core.deleteRole": {
+        actor: DEMO.principal,
+        call: (c) => c.core.deleteRole({ roleId: spare.id }),
+        subject: spare.id,
+      },
+      "core.giveRole": {
+        actor: DEMO.principal,
+        call: (c) =>
+          c.core.giveRole({
+            roleId: "role-billing",
+            personId: DEMO.office,
+            scope: { kind: "school" },
+          }),
+        subject: DEMO.office,
+      },
+      "core.takeRole": {
+        actor: DEMO.principal,
+        call: (c) => c.core.takeRole({ roleId: "role-billing", personId: DEMO.office }),
         subject: DEMO.office,
       },
       "core.setTeacher": {

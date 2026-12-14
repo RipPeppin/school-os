@@ -20,6 +20,8 @@ export const DEMO = {
   billing: PersonId.parse("staff-billing"),
   // Added by a staff import; the principal hasn't given them a role yet (issue 284).
   newStaff: PersonId.parse("staff-new"),
+  // A teaching assistant in one class, Math 7 (issue 383).
+  assistant: PersonId.parse("staff-assistant"),
 };
 
 export const Q2 = {

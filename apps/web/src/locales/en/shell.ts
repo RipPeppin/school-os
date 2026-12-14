@@ -3,6 +3,7 @@ export const shell = {
   common: {
     skipToContent: "Skip to content",
     menu: "Menu",
+    loading: "Loading…",
     kindergarten: "Kindergarten",
     grade: "Grade {{level}}",
   },
@@ -21,6 +22,7 @@ export const shell = {
     permissions: "Staff permissions",
     cover: "Cover",
     webhooks: "Webhooks",
+    feedback: "Feedback received",
     unread_one: "{{count}} unread",
     unread_other: "{{count}} unread",
   },
@@ -31,6 +33,7 @@ export const shell = {
     principal: "Principal",
     office: "Office",
     billing: "Billing",
+    assistant: "Teaching assistant",
     none: "No role yet",
   },
   noAccess: {
@@ -143,12 +146,28 @@ export const shell = {
     button: "Feedback",
     title: "Send feedback",
     description: "Tell us what is confusing, broken or missing. We read every note.",
+    categoryLabel: "What is it about?",
     label: "Your note",
+    labelOptional: "Your note (optional)",
     pageNote: "We'll include the page you're on: {{page}}",
+    pageAndCodeNote: "We'll include the page you're on ({{page}}) and the error code {{errorRef}}.",
     send: "Send feedback",
     sending: "Sending…",
     failed: "Your note wasn't sent. Check your connection and try again.",
     thanks: "Thank you",
     thanksDetail: "Your note was sent.",
+    category: {
+      broken: "Something broke",
+      confusing: "Confusing",
+      expected_other: "Not what I expected",
+      idea: "Idea",
+    },
+    // Beside an error: a tap opens the sheet with its code.
+    error: {
+      title: "Something went wrong on our side",
+      report: "Report this",
+      copy: "Copy error details",
+      copied: "Copied. Paste it in a message to the school office.",
+    },
   },
 };

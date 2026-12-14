@@ -73,7 +73,7 @@ export function StudentHome() {
                           {result.gradedAt && relativeDay(result.gradedAt, me.today)}
                         </span>
                       </span>
-                      <span className="shrink-0 font-heading font-semibold tabular-nums">
+                      <span className="shrink-0 font-semibold tabular-nums">
                         {result.score}/{lineItem.pointsPossible}
                       </span>
                       {result.status === "late" && (

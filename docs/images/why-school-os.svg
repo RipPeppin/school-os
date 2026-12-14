@@ -2,37 +2,38 @@
   <title id="t">Why school-os</title>
   <desc id="d">Left: today parents, students, teachers and the office each check up to four separate tools (School Pro, Google Classroom, Word and Excel files, email, WhatsApp), drawn as tangled lines. Right: with school-os, each group signs in to one platform that holds gradebook, assignments, attendance, messages, calendar, timetable, Hifdh, report cards, billing and admissions.</desc>
   <style>
-    .panel{fill:#f6f8fa;stroke:#d0d7de;stroke-width:1.5}
-    .box{fill:#ffffff;stroke:#d0d7de;stroke-width:1.5}
-    .hub{fill:#ffffff;stroke:#0969da;stroke-width:3}
-    .chip{fill:#ddf4ff}
-    .chipt{fill:#0a3069;font-size:16px;font-weight:600}
-    .h{fill:#1f2328;font-size:26px;font-weight:700}
-    .b{fill:#1f2328;font-size:19px;font-weight:600}
-    .m{fill:#59636e;font-size:18px}
-    .hubt{fill:#0969da;font-size:28px;font-weight:800}
+    .panel{fill:#FFF8EE;stroke:#DDCFC1;stroke-width:1.5}
+    .box{fill:#ffffff;stroke:#DDCFC1;stroke-width:1.5}
+    .hub{fill:#ffffff;stroke:#A03D13;stroke-width:3}
+    .chip{fill:#FFE4C9}
+    .chipt{fill:#74300F;font-size:16px;font-weight:600}
+    .h{fill:#242329;font-size:26px;font-weight:700}
+    .b{fill:#242329;font-size:19px;font-weight:600}
+    .m{fill:#61554F;font-size:18px}
+    .hubt{fill:#A03D13;font-size:28px;font-weight:800}
     .mess{stroke:#cf222e;stroke-width:2;fill:none;opacity:.55}
-    .link{stroke:#0969da;stroke-width:3;fill:none}
-    .arrow{fill:#59636e}
-    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .link{stroke:#A03D13;stroke-width:3;fill:none}
+    .arrow{fill:#61554F}
+    .h,.hn,.hubt{font-family:Rubik,"Segoe UI",Arial,sans-serif}
+    text{font-family:Geist,"Segoe UI",Helvetica,Arial,sans-serif}
     @media (prefers-color-scheme: dark){
-      .panel{fill:#161b22;stroke:#30363d}
-      .box{fill:#0d1117;stroke:#30363d}
-      .hub{fill:#0d1117;stroke:#4493f8}
-      .chip{fill:#0c2d6b}
-      .chipt{fill:#cae8ff}
-      .h,.b{fill:#e6edf3}
-      .m{fill:#9198a1}
-      .hubt{fill:#4493f8}
+      .panel{fill:#28262B;stroke:#524B49}
+      .box{fill:#201F23;stroke:#524B49}
+      .hub{fill:#201F23;stroke:#FFAD56}
+      .chip{fill:#56321E}
+      .chipt{fill:#FFDAB0}
+      .h,.b{fill:#FFF8EE}
+      .m{fill:#D1C7C3}
+      .hubt{fill:#FFAD56}
       .mess{stroke:#f85149;opacity:.6}
-      .link{stroke:#4493f8}
-      .arrow{fill:#9198a1}
+      .link{stroke:#FFAD56}
+      .arrow{fill:#D1C7C3}
     }
   </style>
 
   <!-- Left panel: today -->
   <rect class="panel" x="24" y="24" width="540" height="552" rx="16"/>
-  <text class="h" x="56" y="72">Today: five places to check</text>
+  <text class="h" x="56" y="72">Today · Five places to check</text>
 
   <g class="mess">
     <!-- tool right edge x=252, person left edge x=404 -->
@@ -69,14 +70,15 @@
 
   <!-- Right panel: school-os -->
   <rect class="panel" x="636" y="24" width="540" height="552" rx="16"/>
-  <text class="h" x="668" y="72">With school-os: one place</text>
+  <text class="h" x="668" y="72">The goal · One place to check</text>
 
   <g class="link">
     <path d="M948 170 H1012"/><path d="M948 258 H1012"/><path d="M948 346 H1012"/><path d="M948 434 H1012"/>
   </g>
 
   <rect class="hub" x="668" y="128" width="280" height="316" rx="14"/>
-  <text class="hubt" x="688" y="170">school-os</text>
+  <g transform="translate(688 141) scale(.36)"><path fill="#C34E21" transform="rotate(0 48 48)" d="M48 39C40 36 32 24 36 14Q39 6 48 2Q57 6 60 14C64 24 56 36 48 39Z"/><path fill="#ED752E" transform="rotate(72 48 48)" d="M48 39C40 36 32 24 36 14Q39 6 48 2Q57 6 60 14C64 24 56 36 48 39Z"/><path fill="#FFAD56" transform="rotate(144 48 48)" d="M48 39C40 36 32 24 36 14Q39 6 48 2Q57 6 60 14C64 24 56 36 48 39Z"/><path fill="#FFAD56" transform="rotate(216 48 48)" d="M48 39C40 36 32 24 36 14Q39 6 48 2Q57 6 60 14C64 24 56 36 48 39Z"/><path fill="#ED752E" transform="rotate(288 48 48)" d="M48 39C40 36 32 24 36 14Q39 6 48 2Q57 6 60 14C64 24 56 36 48 39Z"/></g>
+  <text class="hubt" x="730" y="168">school-os</text>
   <text class="m" x="688" y="194">One sign-in. One record.</text>
   <g>
     <rect class="chip" x="688" y="212" width="116" height="36" rx="8"/><text class="chipt" x="746" y="236" text-anchor="middle">Gradebook</text>

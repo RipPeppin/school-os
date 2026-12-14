@@ -12,6 +12,7 @@ import {
   doctor,
   install,
   listFeedback,
+  listIncidents,
   migrate,
   pruneFiles,
   revokeSessions,
@@ -124,10 +125,18 @@ const COMMANDS: Record<
     run: (v) => setup({ school: need(v, "school"), file: need(v, "file") }),
   },
   feedback: {
-    usage: "--school",
-    summary: "List a school's feedback-button notes, newest first (logged).",
-    example: "school-os feedback --school oak --json",
-    run: (v) => listFeedback({ school: need(v, "school") }),
+    usage: "--school [--anonymized]",
+    summary:
+      "List a school's feedback-button notes, newest first; --anonymized cuts who sent them and every name (logged).",
+    example: "school-os feedback --school oak --anonymized --json",
+    run: (v) => listFeedback({ school: need(v, "school"), anonymized: v["anonymized"] === true }),
+  },
+  incidents: {
+    usage: "--school [--ref] [--limit 50]",
+    summary: "List a school's unexpected errors, newest first, or the one with a code (logged).",
+    example: "school-os incidents --school oak --ref ERR-7K2M9X --json",
+    run: (v) =>
+      listIncidents({ school: need(v, "school"), ref: str(v, "ref"), limit: str(v, "limit") }),
   },
   "admin grant-principal": {
     usage: "--school --person --reason",
@@ -266,6 +275,7 @@ export async function main(argv: string[], print: (line: string) => void = conso
         yes: { type: "boolean" },
         help: { type: "boolean" },
         wait: { type: "boolean" },
+        anonymized: { type: "boolean" },
         "idempotency-key": { type: "string" },
         school: { type: "string" },
         dir: { type: "string" },
@@ -279,6 +289,8 @@ export async function main(argv: string[], print: (line: string) => void = conso
         "given-name": { type: "string" },
         "family-name": { type: "string" },
         reason: { type: "string" },
+        ref: { type: "string" },
+        limit: { type: "string" },
         "grace-hours": { type: "string" },
       },
     });

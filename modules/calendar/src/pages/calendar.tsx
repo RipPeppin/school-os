@@ -1,4 +1,4 @@
-import { hasRole } from "@school-os/contract";
+import { hasRole, holds } from "@school-os/contract";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -197,7 +197,7 @@ export function CalendarPage({
             <h2
               id="calendar-range"
               aria-live="polite"
-              className="me-auto font-heading text-lg font-semibold"
+              className="me-auto font-heading text-lg font-bold"
             >
               {title}
             </h2>
@@ -247,9 +247,7 @@ export function CalendarPage({
             required
           />
           <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 font-heading font-semibold">
-              {t("calendar.calendars.title")}
-            </legend>
+            <legend className="mb-2 font-heading font-bold">{t("calendar.calendars.title")}</legend>
             {cals.map(({ key, label, bg }) => (
               <label key={key} className="flex items-center gap-2 text-sm">
                 <Checkbox
@@ -269,9 +267,7 @@ export function CalendarPage({
             ))}
           </fieldset>
           <AddToCalendar />
-          {hasRole(me.person, "admin") && me.person.permissions.includes("principal") && (
-            <FeedSwitches />
-          )}
+          {holds(me.person, "manageCalendarFeeds") && <FeedSwitches />}
         </aside>
       </div>
 

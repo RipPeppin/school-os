@@ -1,11 +1,21 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { mayInClass } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** The viewer, the students they see (themself or their children) and the school's today. */
 export function useMe() {
   const api = useApi();
   return useSuspenseQuery(api.core.me.queryOptions()).data;
+}
+
+/** May the viewer do this in this class? */
+export function useMayInClass(sectionId: string, ability: "changeGrades" | "viewWork") {
+  const api = useApi();
+  const { person } = useMe();
+  const sections = useQuery(api.core.sections.queryOptions({ input: {} }));
+  const section = sections.data?.find((s) => s.id === sectionId);
+  return !!section && mayInClass(person, section, ability);
 }
 
 /** One student's classes, for the family's Units page. */

@@ -29,6 +29,8 @@ Tier 1 primitives (`--neutral-*`, `--brand-*`, `--red-*`, `--green-*`, `--amber-
 
 A school sets one value: `--brand-hue` (OKLCH hue 0–360, from `school.accentHue`). Lightness and chroma stay fixed, so contrast holds; `pnpm check:ui` proves it for every hue from 0 to 359. Print every pair for one hue: `BRAND_HUE=165 node scripts/check-contrast.mjs packages/ui/src/styles/tokens.css`.
 
+The default is hue 47, Meadow's Sunlit Apricot: burnt apricot `brand-600` in light theme, bright apricot `brand-400` in dark. It shows before sign-in and for a new school (`school-os add-school`) until the school's own hue replaces it.
+
 ### Theme seeds
 
 The accent hue is a theme seed ([ADR 0013](adr/0013-theme-seeds-for-schools-classes-and-people.md)): a bounded value that `tokens.css` turns into tokens. Only `applyTheme()` from `@school-os/ui/lib/theme` writes seeds. To add one (a font, a radius, a class colour): add it to `ThemeSeeds` and `applyTheme`, read it in `tokens.css`, make `scripts/check-contrast.mjs` sweep its allowed values, and offer only those values in the picker.
@@ -90,6 +92,31 @@ Type sizes: `h1` page title (`PageHeader`), `h2` section (`PageSection`), row ti
 
 A row that lists things of mixed kinds starts with an `IconTile` (or `WorkKindIcon`) and names the kind in its meta line, so the tile stays decorative (`aria-hidden`). Rows that are all the same kind don't need a tile.
 
+## Product identity and school identity
+
+[Meadow](../brand/README.md) is the product's default identity. A school's name and accent always come first on its own screens.
+
+| Where | What shows |
+| --- | --- |
+| Browser tab, home-screen shortcut, installed app | Meadow icons and `manifest.webmanifest` in `apps/web/public`, copied from `brand/`. Copy them again when the brand files change. The tab title is the school's short name once someone signs in. |
+| Sign-in and first access without a role | `WelcomeFrame`: Meadow logo and petals |
+| Top of the sidebar | The school's initial on its accent, and its name. Schools can't upload a logo yet; when they can, it goes here. |
+| Bottom of the sidebar | `MeadowLogo`, small, hidden when the sidebar is collapsed to icons |
+| Loading a whole screen, empty states | `MeadowLoader` and the petals inside `Empty`, in `primary`, so they take the school's accent |
+
+`MeadowLogo`, `MeadowLoader` and `MeadowPetals` come from `@school-os/ui/components/meadow`. Never recolour or mirror the logo. Petals are decoration: `aria-hidden`, 8% opacity, behind the text. Leave them off errors (`<Empty petals={false}>`). The loader stays still with reduced motion.
+
+## Type
+
+| Role | Utility | Face |
+| --- | --- | --- |
+| Page title (27px, 24px on phones), section heading (18px), card, dialog and sheet titles | `font-heading font-bold` | Rubik Bold |
+| Buttons, names, scores and key values | `font-semibold` | Geist |
+| Navigation, labels, body | `font-medium` or normal | Geist |
+| Arabic text in every role | the same classes | Noto Sans Arabic |
+
+Only Rubik's bold Latin files load, so `font-heading` always goes with `font-bold`. Use `tabular-nums` for scores, and don't add letter spacing: it breaks joined Arabic letters.
+
 ## Components and layout
 
 All shared UI lives in `packages/ui` and is imported as `@school-os/ui/components/<name>`. Apps and modules never build their own header, sidebar, page wrapper or styled `div` that a component already covers.
@@ -100,6 +127,7 @@ All shared UI lives in `packages/ui` and is imported as `@school-os/ui/component
 | `Page` (`page`) | Width and gutters. `width="narrow"` for forms, `"wide"` for tables like the gradebook. |
 | `PageHeader` (`page`) | The page's single `h1`, description, actions (primary action last). |
 | `PageSection` (`page`) | A labelled region with an `h2`. |
+| `MeadowLogo`, `MeadowLoader`, `MeadowPetals` (`meadow`) | The product's logo, whole-screen loading and petal decoration. See "Product identity and school identity". |
 | `ThemeToggle` (`theme-toggle`) | System/Light/Dark switch. Pass translated `labels`. |
 | shadcn components | alert, avatar, badge, breadcrumb, button, card, dialog, dropdown-menu, empty, field, input, input-group, item, label, progress, scroll-area, select, separator, sheet, sidebar, skeleton, spinner, table, tabs, textarea, toast, toggle, toggle-group, tooltip |
 | Older components | `calendar`, `checkbox`, `data-table`, `menu`, `sortable` (drag and drop), restyled to these tokens. Prefer `dropdown-menu` over `menu` in new code. |
