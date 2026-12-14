@@ -1,4 +1,4 @@
-import { errorKind, hasRole } from "@school-os/contract";
+import { errorKind } from "@school-os/contract";
 import { MessagesSquareIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,7 +14,7 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { shortDate } from "@school-os/ui/lib/format";
-import { useDiscussions, useMe } from "../hooks.ts";
+import { useDiscussions, useMayEdit } from "../hooks.ts";
 import { ToDiscussion, type Place } from "./discussion-link.tsx";
 import { NewDiscussion } from "./new-discussion.tsx";
 
@@ -23,9 +23,8 @@ export function DiscussionList({ place }: { place: Place }) {
   const { sectionId } = place;
   const { t } = useTranslation();
   const discussions = useDiscussions(sectionId);
-  const me = useMe();
   const [creating, setCreating] = useState(false);
-  const canStart = me.data && !hasRole(me.data.person, "student");
+  const canStart = useMayEdit(sectionId);
 
   return (
     <PageSection

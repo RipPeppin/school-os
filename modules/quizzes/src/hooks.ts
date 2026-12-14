@@ -1,7 +1,13 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useCallback, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PersonId, QUIZ_LOG_LIMIT, QuizLogEvent, type SectionId } from "@school-os/contract";
+import {
+  mayInClass,
+  PersonId,
+  QUIZ_LOG_LIMIT,
+  QuizLogEvent,
+  type SectionId,
+} from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 import { readDraft, saveDraft } from "@school-os/ui/lib/drafts";
 
@@ -9,6 +15,15 @@ import { readDraft, saveDraft } from "@school-os/ui/lib/drafts";
 export function useQuiz(assignmentId: string) {
   const api = useApi();
   return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
+}
+
+/** May the viewer change grades, and so edit this page, in this class? */
+export function useMayEdit(sectionId: string) {
+  const api = useApi();
+  const person = useQuery(api.core.me.queryOptions()).data?.person;
+  const sections = useQuery(api.core.sections.queryOptions({ input: {} }));
+  const section = sections.data?.find((s) => s.id === sectionId);
+  return !!person && !!section && mayInClass(person, section, "changeGrades");
 }
 
 /** Per question, how the class did, from each student's latest attempt (issue 200). */

@@ -2,6 +2,7 @@ export const rubrics = {
   title: "سلّم التقدير",
   back: "العودة إلى الواجب",
   builderTitle: "سلّم التقدير",
+  none: "لا يوجد سلّم تقدير لهذا الواجب بعد.",
   total_zero: "لا نقاط",
   total_one: "نقطة واحدة إجمالًا",
   total_two: "نقطتان إجمالًا",

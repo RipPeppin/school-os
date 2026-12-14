@@ -2,6 +2,7 @@ export const quizzes = {
   back: "Back to the assignment",
   questions: "Questions",
   builderTitle: "Quiz questions",
+  noQuestions: "No questions yet.",
   total_one: "{{count}} point in total",
   total_other: "{{count}} points in total",
   loadFailed: "The quiz didn't load. Check your connection and reload the page.",

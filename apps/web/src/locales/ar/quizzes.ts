@@ -2,6 +2,7 @@ export const quizzes = {
   back: "العودة إلى الواجب",
   questions: "الأسئلة",
   builderTitle: "أسئلة الاختبار القصير",
+  noQuestions: "لا توجد أسئلة بعد.",
   total_zero: "لا نقاط",
   total_one: "نقطة واحدة إجمالًا",
   total_two: "نقطتان إجمالًا",

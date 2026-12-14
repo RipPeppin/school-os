@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@school-os/ui/components/select";
-import { personName } from "@school-os/ui/lib/format";
+import { personName, shortDate, time } from "@school-os/ui/lib/format";
 
 import { useClassRoster } from "../hooks.ts";
 
@@ -43,6 +43,36 @@ export function fromDraft(d: AccommodationDraft): QuizAccommodation | null {
   const extraAttempts = whole(d.extraAttempts, 10);
   if (extraMinutes === null || extraAttempts === null) return null;
   return { studentId: d.studentId, extraMinutes, extraAttempts, dueAt: d.dueAt || null };
+}
+
+/** The same list as text, for staff who may see it but not change it. */
+export function ReadOnlyAccommodations({
+  sectionId,
+  accommodations,
+}: {
+  sectionId: SectionId;
+  accommodations: readonly QuizAccommodation[];
+}) {
+  const { t } = useTranslation();
+  const roster = useClassRoster(sectionId);
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="font-medium">{t("quizzes.accommodations")}</h3>
+      <ul className="flex flex-col gap-1">
+        {accommodations.map((a) => {
+          const student = roster.data?.find((s) => s.id === a.studentId);
+          return (
+            <li key={a.studentId}>
+              <bdi className="font-medium">{student ? personName(student) : a.studentId}</bdi> ·{" "}
+              {t("quizzes.extraMinutes")}: {a.extraMinutes} · {t("quizzes.extraAttempts")}:{" "}
+              {a.extraAttempts}
+              {a.dueAt && ` · ${t("quizzes.ownDueAt")}: ${shortDate(a.dueAt)}, ${time(a.dueAt)}`}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 /**

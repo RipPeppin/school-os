@@ -79,6 +79,34 @@ describe("holds", () => {
     expect(holds(person, "exportRecords")).toBe(false);
   });
 
+  it("allows class editing only to the teacher or a staff role that can change grades", () => {
+    const teacherId = PersonId.parse("teacher");
+    const section = { id: math, teacherIds: [teacherId] };
+    expect(
+      mayInClass({ id: teacherId, roles: ["teacher"], access: [] }, section, "changeGrades"),
+    ).toBe(true);
+
+    const officeId = PersonId.parse("office");
+    expect(
+      mayInClass(
+        { id: officeId, roles: ["admin"], access: [starterAccess("office")] },
+        section,
+        "changeGrades",
+      ),
+    ).toBe(false);
+    expect(
+      mayInClass(
+        {
+          id: officeId,
+          roles: ["admin"],
+          access: [{ ...coordinator, abilities: [...coordinator.abilities, "changeGrades"] }],
+        },
+        section,
+        "changeGrades",
+      ),
+    ).toBe(true);
+  });
+
   it("lets a substitute take attendance whatever role they also hold (issue 383)", () => {
     const lists: Access = {
       ...coordinator,
