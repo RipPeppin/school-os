@@ -12,7 +12,7 @@ Node 24+, pnpm 11. Run `pnpm check` before you say a change is done; CI runs the
 - `pnpm check:fast`: lint and related tests for this branch's changed files, plus types and the UI checks, in seconds. Use it while editing; it doesn't replace `pnpm check`.
 - `pnpm worktrees [status|prune] [--apply]`: lists worktrees with PR state and prunes merged, clean ones; see [Cleaning up worktrees](docs/branch-workflow.md#cleaning-up-worktrees).
 - `pnpm check`: oxfmt check, oxlint (type-aware), `tsc`, Vitest, then `check:ui` (raw colours, token contrast) and `check:rtl` (no physical left/right classes). `pnpm fix` formats and applies lint fixes.
-- `pnpm db:up`: starts the one shared PostgreSQL container (`school-os-pg`, port 5432) that the server, `pnpm dev` and the tests use. Reuse it; don't create your own. Without it the server suites and the screen tests skip.
+- `pnpm db:up`: starts the one shared PostgreSQL container (`school-os-pg`, port 5432) that the server, `pnpm dev` and the tests use. Reuse it; don't create your own. Without it the tests fail; `SKIP_DB_TESTS=1` runs only those that don't need it.
 - `pnpm server`, `pnpm db:migrate`, `pnpm db:seed`: the server and its databases; see [docs/development.md](docs/development.md#run-it-on-the-server).
 - `pnpm school-os <command> [--json]`: the admin command line (install, add-school, migrate, backup, restore, upgrade, revoke-sessions, admin grant-principal); see [docs/admin-cli.md](docs/admin-cli.md).
 - `pnpm check:db`: migration journals in order and no schema change without a migration, and no new migration that drops data or locks a table without a stated reason; CI runs it.
