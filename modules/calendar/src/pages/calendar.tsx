@@ -24,7 +24,12 @@ import {
 } from "../calendar-model.ts";
 import { AddToCalendar } from "../components/add-to-calendar.tsx";
 import { AgendaView, MonthView, WeekView } from "../components/calendar-views.tsx";
-import { AddEventDialog, DayDialog, EventDialog } from "../components/event-dialogs.tsx";
+import {
+  AddEventDialog,
+  DayDialog,
+  EventDialog,
+  OtherTeachersDialog,
+} from "../components/event-dialogs.tsx";
 import { FeedSwitches } from "../components/feed-switches.tsx";
 import { addDays, isoDate, parseLocal, step, viewRange } from "../dates.ts";
 import type { View } from "../dates.ts";
@@ -59,6 +64,9 @@ export function CalendarPage({
   const [picked, setSelected] = useState<CalendarEvent | null>(null);
   const [linkedId, setLinkedId] = useState(eventId);
   const [openDay, setOpenDay] = useState<Date | null>(null);
+  const [openOtherTeacherEvents, setOpenOtherTeacherEvents] = useState<CalendarEvent[] | null>(
+    null,
+  );
   const [adding, setAdding] = useState(false);
 
   const { start, end } = viewRange(view, cursor);
@@ -103,7 +111,8 @@ export function CalendarPage({
     byChild,
     sections: sections.data ?? [],
     students: me.students,
-    includeOtherSections,
+    // Until the teacher's own classes load, every class would look like another teacher's.
+    includeOtherSections: includeOtherSections && !!sections.data,
   };
 
   const calOf = (e: CalendarEvent) =>
@@ -139,7 +148,16 @@ export function CalendarPage({
     });
   };
 
-  const viewProps = { today, start, end, onDay, calOf, fmt, onSelect: setSelected };
+  const viewProps = {
+    today,
+    start,
+    end,
+    onDay,
+    calOf,
+    fmt,
+    onSelect: setSelected,
+    onOpenOtherTeachers: setOpenOtherTeacherEvents,
+  };
 
   return (
     <Page>
@@ -201,9 +219,9 @@ export function CalendarPage({
             </ToggleGroup>
           </div>
 
-          {events.isPending ? (
+          {events.isPending || (includeOtherSections && sections.isPending) ? (
             <Skeleton aria-busy="true" aria-label={t("calendar.loading")} className="h-[32rem]" />
-          ) : events.isError ? (
+          ) : events.isError || (includeOtherSections && sections.isError) ? (
             <p role="alert">{t("calendar.loadFailed")}</p>
           ) : view === "month" ? (
             <MonthView {...viewProps} cursor={cursor} onOpenDay={setOpenDay} />
@@ -271,6 +289,20 @@ export function CalendarPage({
         onClose={() => setOpenDay(null)}
         onSelect={(e) => {
           setOpenDay(null);
+          setSelected(e);
+        }}
+        onOpenOtherTeachers={(others) => {
+          setOpenDay(null);
+          setOpenOtherTeacherEvents(others);
+        }}
+      />
+      <OtherTeachersDialog
+        events={openOtherTeacherEvents}
+        calOf={calOf}
+        fmt={fmt}
+        onClose={() => setOpenOtherTeacherEvents(null)}
+        onSelect={(e) => {
+          setOpenOtherTeacherEvents(null);
           setSelected(e);
         }}
       />
