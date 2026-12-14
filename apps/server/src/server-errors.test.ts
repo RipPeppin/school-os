@@ -12,7 +12,9 @@ const router = {
   crash: os.handler(() => {
     throw new Error("duplicate value for dana@example.org");
   }),
-  badReply: os.output(z.object({ weight: z.number().max(1) })).handler(() => ({ weight: 40 })),
+  badReply: os
+    .output(z.object({ weight: z.number().max(1) }))
+    .handler(() => ({ weight: 987_654_321 })),
 };
 const handler = new RPCHandler(router, { clientInterceptors: [logServerErrors] });
 const call = (name: string) =>
@@ -47,5 +49,5 @@ it("logs unexpected failures by name and field path, without messages or values"
     "request failed",
     expect.objectContaining({ procedure: "badReply", fields: ["weight"] }),
   );
-  expect(JSON.stringify(errors.mock.lastCall)).not.toContain("40");
+  expect(JSON.stringify(errors.mock.lastCall)).not.toContain("987654321");
 });
