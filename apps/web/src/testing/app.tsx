@@ -1,7 +1,7 @@
 // Renders the whole app at a path, as one fake person, wired the way main.tsx wires it, so a test
 // drives the screens as a user would: real routes, shell, English text, and the school-os server
 // on PostgreSQL seeded with the fake school, one school per test file (issue 305). Like the server's
-// suites, these need PostgreSQL: wrap a file's tests in `describeServer`, which skips without it.
+// suites, these need PostgreSQL: wrap a file's tests in `describeServer`, which skips with SKIP_DB_TESTS=1.
 // The helpers below find things by what a person sees (text, labels, button names), not by markup.
 import { type ApiClient } from "@school-os/contract";
 import { ApiProvider } from "@school-os/contract/react";

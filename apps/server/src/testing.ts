@@ -1,7 +1,7 @@
-// The one gate for test suites that need PostgreSQL. Without CONTROL_DATABASE_URL they skip, which is
-// fine on a laptop doing frontend work (postgres-setup.ts first tries the `pnpm db:up` server and
-// warns loudly if there is none); in CI that would pass untested, so there it fails instead. Each
-// suite also gets the control database created first, so a fresh PostgreSQL works.
+// The one gate for test suites that need PostgreSQL. Without CONTROL_DATABASE_URL they skip, which
+// locally happens only with SKIP_DB_TESTS=1 (postgres-setup.ts finds the `pnpm db:up` server or
+// fails the run); in CI that would pass untested, so there it fails instead. Each suite also gets
+// the control database created first, so a fresh PostgreSQL works.
 import { Client, DatabaseError } from "pg";
 import { beforeAll, describe } from "vitest";
 
