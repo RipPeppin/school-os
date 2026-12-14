@@ -219,9 +219,9 @@ export function CalendarPage({
             </ToggleGroup>
           </div>
 
-          {events.isPending ? (
+          {events.isPending || (includeOtherSections && sections.isPending) ? (
             <Skeleton aria-busy="true" aria-label={t("calendar.loading")} className="h-[32rem]" />
-          ) : events.isError ? (
+          ) : events.isError || (includeOtherSections && sections.isError) ? (
             <p role="alert">{t("calendar.loadFailed")}</p>
           ) : view === "month" ? (
             <MonthView {...viewProps} cursor={cursor} onOpenDay={setOpenDay} />

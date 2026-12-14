@@ -152,8 +152,14 @@ export function MonthView({
               </button>
               {/* Phone: coloured marks only; tapping the day opens its list. */}
               <div aria-hidden="true" className="flex flex-wrap gap-0.5 sm:hidden">
-                {list.map((e) => (
-                  <span key={e.id} className={cn("h-1.5 w-3 rounded-full", calOf(e).bg)} />
+                {items.map((item) => (
+                  <span
+                    key={item.kind === "event" ? item.event.id : "other-teachers"}
+                    className={cn(
+                      "h-1.5 w-3 rounded-full",
+                      item.kind === "event" ? calOf(item.event).bg : "bg-muted-foreground",
+                    )}
+                  />
                 ))}
               </div>
               <ul className="flex flex-col gap-0.5 max-sm:hidden">
