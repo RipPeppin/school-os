@@ -102,7 +102,6 @@ export function DayDialog({
   events,
   calOf,
   fmt,
-  groupOtherTeachers,
   onClose,
   onSelect,
   onOpenOtherTeachers,
@@ -111,7 +110,6 @@ export function DayDialog({
   events: CalendarEvent[];
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
-  groupOtherTeachers: boolean;
   onClose: () => void;
   onSelect: (e: CalendarEvent) => void;
   onOpenOtherTeachers: (events: CalendarEvent[]) => void;
@@ -131,7 +129,6 @@ export function DayDialog({
             calOf={calOf}
             fmt={fmt}
             onSelect={onSelect}
-            groupOtherTeachers={groupOtherTeachers}
             onOpenOtherTeachers={onOpenOtherTeachers}
           />
         )}
@@ -157,7 +154,7 @@ export function OtherTeachersDialog({
   const { t } = useTranslation();
   return (
     <Dialog open={events !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("calendar.calendars.otherTeachers")}</DialogTitle>
           <DialogDescription>

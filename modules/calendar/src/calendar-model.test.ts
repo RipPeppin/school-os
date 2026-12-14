@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { CalendarEvent } from "@school-os/contract";
-import { calendarKeys, eventsOn, firstShownOn, type CalendarScope } from "./calendar-model.ts";
+import {
+  calendarItems,
+  calendarKeys,
+  eventsOn,
+  firstShownOn,
+  OTHER_TEACHERS_CAL_KEY,
+  type CalendarScope,
+} from "./calendar-model.ts";
 
 const event = (over: Record<string, unknown>) =>
   CalendarEvent.parse({
@@ -75,5 +82,26 @@ describe("events by day", () => {
     expect(firstShownOn(long, "2026-12-07", "2026-12-01")).toBe(true);
     expect(firstShownOn(long, "2026-12-08", "2026-12-01")).toBe(false);
     expect(firstShownOn(long, "2026-12-08", "2026-12-08")).toBe(true);
+  });
+});
+
+describe("calendar items", () => {
+  const calOf = (e: CalendarEvent) => ({
+    key: e.id.startsWith("other") ? OTHER_TEACHERS_CAL_KEY : "school",
+  });
+
+  it("gathers other teachers' events where the first of them was", () => {
+    const [a, other1, b, other2] = ["a", "other-1", "b", "other-2"].map((id) => event({ id }));
+    expect(calendarItems([a!, other1!, b!, other2!], calOf)).toEqual([
+      { kind: "event", event: a },
+      { kind: "otherTeachers", events: [other1, other2] },
+      { kind: "event", event: b },
+    ]);
+  });
+
+  it("adds no group when there are none", () => {
+    expect(calendarItems([], calOf)).toEqual([]);
+    const a = event({ id: "a" });
+    expect(calendarItems([a], calOf)).toEqual([{ kind: "event", event: a }]);
   });
 });

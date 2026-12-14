@@ -7,7 +7,7 @@ import { IconTile } from "@school-os/ui/components/icon-tile";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { eventKindIcon, workKindIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
-import { firstShownOn, OTHER_TEACHERS_CAL_KEY, type Cal } from "../calendar-model.ts";
+import { calendarItems, firstShownOn, type Cal, type CalendarItem } from "../calendar-model.ts";
 import { addDays, days, isoDate, parseLocal, sameDay, startOfWeek } from "../dates.ts";
 import { useTimeLabel, type Formats } from "../formats.ts";
 
@@ -22,47 +22,13 @@ export type ViewProps = {
   fmt: Formats;
   onSelect: (e: CalendarEvent) => void;
   onOpenOtherTeachers: (events: CalendarEvent[]) => void;
-  groupOtherTeachers: boolean;
 };
-
-export type CalendarItem =
-  | { kind: "event"; event: CalendarEvent }
-  | { kind: "otherTeachers"; events: CalendarEvent[] };
-
-export function calendarItems(
-  events: CalendarEvent[],
-  calOf: (event: CalendarEvent) => Cal,
-  groupOtherTeachers: boolean,
-): CalendarItem[] {
-  const otherTeachers: CalendarEvent[] = [];
-  const items: CalendarItem[] = [];
-  for (const event of events) {
-    if (groupOtherTeachers && calOf(event).key === OTHER_TEACHERS_CAL_KEY) {
-      otherTeachers.push(event);
-    } else {
-      items.push({ kind: "event", event });
-    }
-  }
-  const firstOther = otherTeachers[0];
-  if (firstOther) {
-    const firstOtherIndex = items.findIndex(
-      (item) => item.kind === "event" && events.indexOf(item.event) > events.indexOf(firstOther),
-    );
-    items.splice(firstOtherIndex < 0 ? items.length : firstOtherIndex, 0, {
-      kind: "otherTeachers",
-      events: otherTeachers,
-    });
-  }
-  return items;
-}
 
 export function OtherTeachersButton({
   events,
-  compact = false,
   onOpen,
 }: {
   events: CalendarEvent[];
-  compact?: boolean;
   onOpen: (events: CalendarEvent[]) => void;
 }) {
   const { t } = useTranslation();
@@ -70,11 +36,7 @@ export function OtherTeachersButton({
     <button
       type="button"
       onClick={() => onOpen(events)}
-      aria-label={t("calendar.otherTeachersSummary", { count: events.length })}
-      className={cn(
-        "flex w-full items-center gap-1 rounded-sm border-s-4 border-muted-foreground bg-muted px-1 py-0.5 text-start text-xs font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        compact && "truncate",
-      )}
+      className="flex w-full items-center gap-1 rounded-sm border-s-4 border-muted-foreground bg-muted px-1 py-0.5 text-start text-xs font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <span className="truncate">
         {t("calendar.otherTeachersSummary", { count: events.length })}
@@ -105,10 +67,9 @@ function Chip({
   calOf,
   fmt,
   onSelect,
-}: Omit<
-  ViewProps,
-  "today" | "start" | "end" | "onDay" | "onOpenOtherTeachers" | "groupOtherTeachers"
-> & { event: CalendarEvent }) {
+}: Omit<ViewProps, "today" | "start" | "end" | "onDay" | "onOpenOtherTeachers"> & {
+  event: CalendarEvent;
+}) {
   return (
     <button
       type="button"
@@ -145,7 +106,6 @@ export function MonthView({
   fmt,
   onSelect,
   onOpenOtherTeachers,
-  groupOtherTeachers,
   onOpenDay,
 }: ViewProps & { cursor: Date; onOpenDay: (d: Date) => void }) {
   const { t } = useTranslation();
@@ -165,7 +125,7 @@ export function MonthView({
       <ol className="grid grid-cols-7">
         {days(start, end).map((d) => {
           const list = onDay(d);
-          const items = calendarItems(list, calOf, groupOtherTeachers);
+          const items = calendarItems(list, calOf);
           const extra = items.length - MAX_CHIPS;
           const outside = d.getMonth() !== cursor.getMonth();
           const isToday = sameDay(d, today);
@@ -202,11 +162,7 @@ export function MonthView({
                     {item.kind === "event" ? (
                       <Chip event={item.event} calOf={calOf} fmt={fmt} onSelect={onSelect} />
                     ) : (
-                      <OtherTeachersButton
-                        events={item.events}
-                        compact
-                        onOpen={onOpenOtherTeachers}
-                      />
+                      <OtherTeachersButton events={item.events} onOpen={onOpenOtherTeachers} />
                     )}
                   </li>
                 ))}
@@ -239,7 +195,6 @@ export function WeekView({
   fmt,
   onSelect,
   onOpenOtherTeachers,
-  groupOtherTeachers,
 }: ViewProps) {
   return (
     <ol className="grid gap-2 sm:grid-cols-7">
@@ -268,7 +223,7 @@ export function WeekView({
               </span>
             </h3>
             <ul className="flex flex-col gap-1">
-              {calendarItems(onDay(d), calOf, groupOtherTeachers).map((item) => (
+              {calendarItems(onDay(d), calOf).map((item) => (
                 <li key={item.kind === "event" ? item.event.id : "other-teachers"}>
                   {item.kind === "event" ? (
                     <Chip event={item.event} calOf={calOf} fmt={fmt} onSelect={onSelect} />
@@ -295,7 +250,6 @@ export function AgendaView({
   onSelect,
   onDay,
   onOpenOtherTeachers,
-  groupOtherTeachers,
 }: ViewProps) {
   const { t } = useTranslation();
   const first = isoDate(start);
@@ -325,7 +279,6 @@ export function AgendaView({
             calOf={calOf}
             fmt={fmt}
             onSelect={onSelect}
-            groupOtherTeachers={groupOtherTeachers}
             onOpenOtherTeachers={onOpenOtherTeachers}
           />
         </li>
@@ -339,21 +292,23 @@ export function EventList({
   calOf,
   fmt,
   onSelect,
-  groupOtherTeachers = false,
   onOpenOtherTeachers,
 }: {
   events: CalendarEvent[];
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
   onSelect: (e: CalendarEvent) => void;
-  groupOtherTeachers?: boolean;
+  /** Without it, every event is listed on its own. */
   onOpenOtherTeachers?: (events: CalendarEvent[]) => void;
 }) {
   const { t } = useTranslation();
   const timeLabel = useTimeLabel(fmt);
+  const items: CalendarItem[] = onOpenOtherTeachers
+    ? calendarItems(events, calOf)
+    : events.map((event) => ({ kind: "event", event }));
   return (
-    <ul className="flex max-h-[70vh] flex-col divide-y overflow-auto rounded-xl border bg-card">
-      {calendarItems(events, calOf, groupOtherTeachers).map((item) => (
+    <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+      {items.map((item) => (
         <li key={item.kind === "event" ? item.event.id : "other-teachers"}>
           {item.kind === "otherTeachers" ? (
             <div className="p-2">

@@ -84,3 +84,22 @@ export const eventsOn = (events: readonly CalendarEvent[], iso: string) =>
 /** Whether the agenda lists this event on `iso`: a long event shows once, on its first day in range. */
 export const firstShownOn = (e: CalendarEvent, iso: string, rangeStart: string) =>
   (startDay(e) < rangeStart ? rangeStart : startDay(e)) === iso;
+
+/** One row or chip on a day: an event, or every event from other teachers' classes together. */
+export type CalendarItem =
+  | { kind: "event"; event: CalendarEvent }
+  | { kind: "otherTeachers"; events: CalendarEvent[] };
+
+/** A day's events in order, with other teachers' gathered where the first of them was. */
+export function calendarItems(
+  events: readonly CalendarEvent[],
+  calOf: (event: CalendarEvent) => Pick<Cal, "key">,
+): CalendarItem[] {
+  const others: CalendarEvent[] = [];
+  const items: CalendarItem[] = [];
+  for (const event of events) {
+    if (calOf(event).key !== OTHER_TEACHERS_CAL_KEY) items.push({ kind: "event", event });
+    else if (others.push(event) === 1) items.push({ kind: "otherTeachers", events: others });
+  }
+  return items;
+}

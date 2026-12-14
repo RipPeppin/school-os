@@ -156,7 +156,6 @@ export function CalendarPage({
     fmt,
     onSelect: setSelected,
     onOpenOtherTeachers: setOpenOtherTeacherEvents,
-    groupOtherTeachers: teacher,
   };
 
   return (
@@ -286,13 +285,15 @@ export function CalendarPage({
         events={openDay ? onDay(openDay) : []}
         calOf={calOf}
         fmt={fmt}
-        groupOtherTeachers={teacher}
         onClose={() => setOpenDay(null)}
         onSelect={(e) => {
           setOpenDay(null);
           setSelected(e);
         }}
-        onOpenOtherTeachers={setOpenOtherTeacherEvents}
+        onOpenOtherTeachers={(others) => {
+          setOpenDay(null);
+          setOpenOtherTeacherEvents(others);
+        }}
       />
       <OtherTeachersDialog
         events={openOtherTeacherEvents}

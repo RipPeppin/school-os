@@ -13,7 +13,8 @@ export const calendar = {
   view: { label: "View", month: "Month", week: "Week", agenda: "Agenda" },
   events_one: "{{count}} event",
   events_other: "{{count}} events",
-  otherTeachersSummary: "Other teachers · {{count}} events",
+  otherTeachersSummary_one: "Other teachers · {{count}} event",
+  otherTeachersSummary_other: "Other teachers · {{count}} events",
   more_one: "+{{count}} more",
   more_other: "+{{count}} more",
   kind: {
