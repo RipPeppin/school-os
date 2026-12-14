@@ -151,6 +151,7 @@ export const classes = {
   grades: {
     titleSelf: "كيف أدائي",
     titleChild: "كيف أداء {{name}}",
+    notAllowed: "هذه الصفحة للطلاب وأولياء الأمور.",
     classes: "الفصول",
     noneYet: "لا درجات بعد",
     missing_zero: "لا نواقص",

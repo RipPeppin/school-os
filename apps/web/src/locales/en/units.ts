@@ -1,6 +1,7 @@
 export const units = {
   titleSelf: "Units",
   titleChild: "{{name}}'s units",
+  notAllowed: "This page is for students and parents.",
   classes: "Classes",
   howTo:
     "Put the class's pages, files, links and work in order, unit by unit. Hidden units show only to staff.",

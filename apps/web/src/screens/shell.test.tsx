@@ -9,6 +9,7 @@ import {
   findButton,
   findGroup,
   findText,
+  queryText,
   renderApp,
   waitFor,
 } from "../testing/app.tsx";
@@ -35,6 +36,35 @@ describeServer("the sibling switcher", () => {
     for (const s of students)
       expect((await findText(firstName(s), switcher)).getAttribute("dir")).toBe("auto");
   });
+});
+
+describeServer("the pages for students and parents", () => {
+  it.each([
+    ["/grades", "Grades"],
+    ["/units", "Units"],
+  ])("tells staff who %s is for", async (path, title) => {
+    await renderApp(path, DEMO.teacher);
+    await findText("This page is for students and parents.");
+    expect(document.querySelector("h1")?.textContent).toBe(title);
+  });
+
+  it.each(["/grades", "/units"])(
+    "tells a parent with no linked children what to do on %s",
+    async (path) => {
+      const { client } = fakeSchool(DEMO.parent);
+      const me = { ...(await client.core.me({})), students: [] };
+      // The client is a proxy, so it can't be spread: override only core.me.
+      const core = new Proxy(client.core, {
+        get: (target, key) => (key === "me" ? () => Promise.resolve(me) : Reflect.get(target, key)),
+      });
+      const withoutChildren = new Proxy(client, {
+        get: (target, key) => (key === "core" ? core : Reflect.get(target, key)),
+      });
+      await renderApp(path, { client: withoutChildren });
+      await findText(/No children are linked to your account yet/);
+      expect(queryText("This page is for students and parents.")).toBe(false);
+    },
+  );
 });
 
 describeServer("the language switch", () => {
