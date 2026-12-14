@@ -39,6 +39,7 @@ const CalendarRange = z
     to: z.iso.date(),
     studentId: PersonId.optional(),
     includeOtherSections: z.boolean().optional(),
+    otherSectionIds: z.array(SectionId).max(500).optional(),
   })
   .refine((r) => r.from <= r.to, "from must not be after to")
   .refine(
@@ -124,6 +125,14 @@ export const calendarProcedures = {
         }),
       ),
     ),
+  otherSections: api
+    .route({
+      method: "GET",
+      path: "/me/calendar/other-sections",
+      summary: "Other teachers' classes, grouped by grade, for a teacher to choose",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(z.array(Section.pick({ id: true, courseName: true, gradeLevel: true }))),
   createPersonal: api
     .route({
       method: "POST",

@@ -124,6 +124,37 @@ describePostgres("communication on PostgreSQL", () => {
     expect(
       (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
     ).toContain(otherEvent.id);
+    const otherSection = data.sections.find(
+      (s) =>
+        s.id === (otherEvent.audience.scope === "section" ? otherEvent.audience.sectionId : ""),
+    );
+    if (!otherSection) throw new Error("Expected the other event's class");
+    expect(
+      (
+        await teacher.calendar.events({
+          ...range,
+          includeOtherSections: true,
+          otherSectionIds: [otherSection.id],
+        })
+      ).map((e) => e.id),
+    ).toContain(otherEvent.id);
+    const otherClassEvent = data.events.find((e) => {
+      if (e.audience.scope !== "section") return false;
+      return e.audience.sectionId !== otherSection.id && !taught.has(e.audience.sectionId);
+    });
+    if (!otherClassEvent) throw new Error("Expected an event in another class");
+    expect(
+      (
+        await teacher.calendar.events({
+          ...range,
+          includeOtherSections: true,
+          otherSectionIds: [otherSection.id],
+        })
+      ).map((e) => e.id),
+    ).not.toContain(otherClassEvent.id);
+    expect(
+      (await teacher.calendar.otherSections()).every((section) => !taught.has(section.id)),
+    ).toBe(true);
     expect(
       await code(as(DEMO.parent).calendar.events({ ...range, includeOtherSections: true })),
     ).toBe("FORBIDDEN");

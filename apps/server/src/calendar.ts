@@ -55,6 +55,7 @@ async function datedFor(
   to: string,
   studentId?: PersonId,
   includeOtherSections = false,
+  otherSectionIds: readonly SectionId[] = [],
 ) {
   const { db, viewer: person } = v;
   if (includeOtherSections) can.seeOtherCalendarSections(person);
@@ -114,7 +115,7 @@ async function datedFor(
         )
     : [];
   return rows
-    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections))
+    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections, otherSectionIds))
     .flatMap((row): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const event = toEvent(row);
       const li = items.find((x) => x.id === lineItemIdOf(row));
@@ -137,9 +138,10 @@ export const eventsFor = async (
   to: string,
   studentId?: PersonId,
   includeOtherSections = false,
+  otherSectionIds: readonly SectionId[] = [],
 ) =>
-  (await datedFor(v, from, to, studentId, includeOtherSections)).map(({ event, studentIds }) =>
-    studentIds ? { ...event, studentIds } : event,
+  (await datedFor(v, from, to, studentId, includeOtherSections, otherSectionIds)).map(
+    ({ event, studentIds }) => (studentIds ? { ...event, studentIds } : event),
   );
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
@@ -320,9 +322,47 @@ const recordOf = ({ title, kind, startsAt, endsAt, allDay, audience }: EventRow)
 });
 
 export const calendar = {
-  events: os.calendar.events.handler(async ({ context, input }) =>
-    eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
-  ),
+  events: os.calendar.events.handler(async ({ context, input }) => {
+    if (input.otherSectionIds?.length) {
+      can.seeOtherCalendarSections(context.viewer);
+      const { sectionIds: ownSectionIds } = await reachOf(context);
+      const available = await context.db.select({ id: t.section.id }).from(t.section);
+      const availableIds = new Set(
+        available
+          .map((section) => SectionId.parse(section.id))
+          .filter((sectionId) => !ownSectionIds.has(sectionId)),
+      );
+      if (input.otherSectionIds.some((sectionId) => !availableIds.has(sectionId)))
+        throw new ORPCError("FORBIDDEN");
+    }
+    return eventsFor(
+      context,
+      input.from,
+      input.to,
+      input.studentId,
+      input.includeOtherSections,
+      input.otherSectionIds,
+    );
+  }),
+  otherSections: os.calendar.otherSections.handler(async ({ context }) => {
+    can.seeOtherCalendarSections(context.viewer);
+    const { sectionIds: ownSectionIds } = await reachOf(context);
+    const sections = await context.db
+      .select({
+        id: t.section.id,
+        courseName: t.section.courseName,
+        gradeLevel: t.section.gradeLevel,
+      })
+      .from(t.section)
+      .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
+    return sections
+      .filter((section) => !ownSectionIds.has(SectionId.parse(section.id)))
+      .map((section) => ({
+        id: SectionId.parse(section.id),
+        courseName: section.courseName,
+        gradeLevel: section.gradeLevel,
+      }));
+  }),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
     const sections = await sectionsWhere(context.db, [...sectionIds]);
