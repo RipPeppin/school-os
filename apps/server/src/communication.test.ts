@@ -122,6 +122,15 @@ describePostgres("communication on PostgreSQL", () => {
 
     expect((await teacher.calendar.events(range)).map((e) => e.id)).not.toContain(otherEvent.id);
     expect(
+      (
+        await teacher.calendar.events({
+          ...range,
+          includeOtherSections: true,
+          otherSectionIds: [],
+        })
+      ).map((e) => e.id),
+    ).not.toContain(otherEvent.id);
+    expect(
       (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
     ).toContain(otherEvent.id);
     const otherSection = data.sections.find(

@@ -81,13 +81,19 @@ export function CalendarPage({
   const { start, end } = viewRange(view, cursor);
   const sections = useCalendarSections();
   const otherSections = useCalendarOtherSections(teacher);
-  const selectedOtherSectionIds =
+  const rawSelectedOtherSectionIds =
     otherTeachersChoice?.personId === me.person.id
       ? otherTeachersChoice.sectionIds
       : (storedSectionIds ??
         (storedOtherTeachers(me.person.id)
           ? (otherSections.data ?? []).map((section) => section.id)
           : []));
+  const selectedOtherSectionIds =
+    otherSections.data === undefined
+      ? []
+      : rawSelectedOtherSectionIds.filter((sectionId) =>
+          otherSections.data?.some((section) => section.id === sectionId),
+        );
   const includeOtherSections = teacher && selectedOtherSectionIds.length > 0;
   const events = useCalendarEvents(
     isoDate(start),

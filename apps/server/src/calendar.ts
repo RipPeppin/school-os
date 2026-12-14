@@ -55,7 +55,7 @@ async function datedFor(
   to: string,
   studentId?: PersonId,
   includeOtherSections = false,
-  otherSectionIds: readonly SectionId[] = [],
+  otherSectionIds?: readonly SectionId[],
 ) {
   const { db, viewer: person } = v;
   if (includeOtherSections) can.seeOtherCalendarSections(person);
@@ -138,7 +138,7 @@ export const eventsFor = async (
   to: string,
   studentId?: PersonId,
   includeOtherSections = false,
-  otherSectionIds: readonly SectionId[] = [],
+  otherSectionIds?: readonly SectionId[],
 ) =>
   (await datedFor(v, from, to, studentId, includeOtherSections, otherSectionIds)).map(
     ({ event, studentIds }) => (studentIds ? { ...event, studentIds } : event),
