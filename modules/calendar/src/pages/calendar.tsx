@@ -111,7 +111,8 @@ export function CalendarPage({
     byChild,
     sections: sections.data ?? [],
     students: me.students,
-    includeOtherSections,
+    // Until the teacher's own classes load, every class would look like another teacher's.
+    includeOtherSections: includeOtherSections && !!sections.data,
   };
 
   const calOf = (e: CalendarEvent) =>

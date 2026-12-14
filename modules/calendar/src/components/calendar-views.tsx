@@ -36,11 +36,9 @@ export function OtherTeachersButton({
     <button
       type="button"
       onClick={() => onOpen(events)}
-      className="flex w-full items-center gap-1 rounded-sm border-s-4 border-muted-foreground bg-muted px-1 py-0.5 text-start text-xs font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="w-full rounded-sm border-s-4 border-muted-foreground bg-muted px-1 py-0.5 text-start text-xs font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
-      <span className="truncate">
-        {t("calendar.otherTeachersSummary", { count: events.length })}
-      </span>
+      {t("calendar.otherTeachersSummary", { count: events.length })}
     </button>
   );
 }
@@ -126,7 +124,9 @@ export function MonthView({
         {days(start, end).map((d) => {
           const list = onDay(d);
           const items = calendarItems(list, calOf);
-          const extra = items.length - MAX_CHIPS;
+          const extra = items
+            .slice(MAX_CHIPS)
+            .reduce((n, item) => n + (item.kind === "event" ? 1 : item.events.length), 0);
           const outside = d.getMonth() !== cursor.getMonth();
           const isToday = sameDay(d, today);
           return (
