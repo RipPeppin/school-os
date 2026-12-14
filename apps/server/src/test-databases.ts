@@ -46,7 +46,12 @@ export async function setup() {
   const server = new URL(target);
   if (server.hostname !== "localhost") return;
   server.pathname = "/postgres";
-  const client = new Client({ connectionString: server.toString() });
+  // A stalled server fails here rather than holding up the run for good.
+  const client = new Client({
+    connectionString: server.toString(),
+    connectionTimeoutMillis: 15_000,
+    query_timeout: 20_000,
+  });
   await client.connect();
   try {
     const { rows } = await client.query<{ datname: string }>("select datname from pg_database");
