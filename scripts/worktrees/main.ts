@@ -7,6 +7,7 @@ import * as z from "zod";
 import { devDatabase } from "../dev-database.ts";
 import {
   branchVerdicts,
+  isEmptied,
   latestPrs,
   worktreeVerdict,
   type Branch,
@@ -100,16 +101,15 @@ const prs = latestPrs(
 );
 const current = run("git", ["rev-parse", "--show-toplevel"]).trim();
 const list = worktrees();
-// A removal that failed partway deletes every file but leaves the worktree registered.
-const emptied = new Set<string>();
+/** A worktree's uncommitted files, and whether a removal that failed partway only emptied it. */
+function changesIn(path: string) {
+  const changes = lines(run("git", ["status", "--porcelain"], path));
+  return { changes, emptied: isEmptied(changes, lines(run("git", ["ls-files"], path)).length) };
+}
 /** How many uncommitted files hold work: none in an emptied worktree. */
 function dirtyFiles(path: string) {
-  const changes = lines(run("git", ["status", "--porcelain"], path));
-  const allDeleted = changes.length > 0 && changes.every((line) => line.startsWith(" D "));
-  if (!allDeleted || changes.length !== lines(run("git", ["ls-files"], path)).length)
-    return changes.length;
-  emptied.add(path);
-  return 0;
+  const { changes, emptied } = changesIn(path);
+  return emptied ? 0 : changes.length;
 }
 const facts: WorktreeFacts[] = list.map((w, i) => {
   const present = !w.prunable && existsSync(w.path);
@@ -177,16 +177,18 @@ for (const w of facts) {
     stale = true;
     continue;
   }
-  attempt(`remove worktree ${w.path} and branch ${w.branch ?? ""}`, () => {
-    run("git", ["worktree", "remove", ...(emptied.has(w.path) ? ["--force"] : []), w.path]);
+  const name = devDatabase(w.path);
+  const drops = databases.has(name) ? `, and dev database ${name}` : "";
+  attempt(`remove worktree ${w.path} and branch ${w.branch ?? ""}${drops}`, () => {
+    // Looked at again now: someone may have restored the files since the list was made.
+    const force = changesIn(w.path).emptied ? ["--force"] : [];
+    run("git", ["worktree", "remove", ...force, w.path]);
+    // Only once the worktree is gone: git refuses to remove one with new work, which keeps its school.
+    if (drops)
+      for (const db of [`${name}_control`, name])
+        docker("dropdb", "-U", "postgres", "--if-exists", db);
     if (w.branch) run("git", ["branch", "-D", w.branch]);
   });
-  const name = devDatabase(w.path);
-  if (databases.has(name))
-    attempt(`drop dev database ${name}`, () => {
-      for (const db of [name, `${name}_control`])
-        docker("dropdb", "-U", "postgres", "--if-exists", db);
-    });
 }
 if (stale && apply) run("git", ["worktree", "prune"]);
 for (const { branch, verdict } of branchVerdicts(branches(), list, prs)) {

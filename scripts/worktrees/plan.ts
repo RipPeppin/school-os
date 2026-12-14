@@ -40,6 +40,12 @@ export function latestPrs(prs: PullRequest[]): Map<string, PullRequest> {
   return byBranch;
 }
 
+/** Whether these `git status --porcelain` lines say only that every tracked file is deleted. */
+export const isEmptied = (changes: string[], tracked: number) =>
+  changes.length > 0 &&
+  changes.length === tracked &&
+  changes.every((line) => line.startsWith(" D "));
+
 /** Why a branch's commits are or aren't safely merged. */
 function merged(tip: string, pr: PullRequest | undefined): Verdict {
   if (!pr) return { kind: "keep", reason: "no pull request" };
