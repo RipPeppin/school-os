@@ -368,4 +368,66 @@ describePostgres("attendance on PostgreSQL", () => {
       statuses.filter((s) => s !== last?.after).sort(),
     );
   });
+
+  it("rejects a mixed roster without saving marks or sending an absence alert", async () => {
+    const { teacher, section, roster, today } = await mathClass();
+    const sectionBefore = await teacher.attendance.sectionToday({ sectionId: section.id });
+    const links = await schoolDb.select().from(index.schoolSchema.guardianship);
+    const recipient = sectionBefore.entries.find(
+      (entry) =>
+        entry.status !== "absent" &&
+        links.some((link) => link.studentId === entry.student.id && link.receivesNotices),
+    );
+    if (!recipient)
+      throw new Error("Math 7 needs a student with a notice guardian who isn't absent.");
+    const guardian = links.find(
+      (link) => link.studentId === recipient.student.id && link.receivesNotices,
+    );
+    if (!guardian) throw new Error("The selected student needs a guardian who receives notices.");
+
+    const office = as(DEMO.office);
+    const guardianClient = as(guardian.guardianId);
+    const registerBefore = await office.attendance.register({ from: today, to: today });
+    const absencesBefore = await office.attendance.absencesToday();
+    const inboxBefore = await guardianClient.core.inbox();
+    const validAbsence = { studentId: recipient.student.id, status: "absent" as const };
+    const outsideStudent = { studentId: DEMO.studentK5, status: "present" as const };
+
+    expect(roster.some((student) => student.id === outsideStudent.studentId)).toBe(false);
+    expect(
+      await code(
+        teacher.attendance.take({
+          sectionId: section.id,
+          date: today,
+          entries: [validAbsence, outsideStudent],
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    expect(await teacher.attendance.sectionToday({ sectionId: section.id })).toEqual(sectionBefore);
+    expect(await office.attendance.register({ from: today, to: today })).toEqual(registerBefore);
+    expect(await office.attendance.absencesToday()).toEqual(absencesBefore);
+    expect(await guardianClient.core.inbox()).toEqual(inboxBefore);
+
+    await expect(
+      teacher.attendance.take({ sectionId: section.id, date: today, entries: [validAbsence] }),
+    ).resolves.toEqual({ saved: 1 });
+
+    const sectionAfter = await teacher.attendance.sectionToday({ sectionId: section.id });
+    expect(
+      sectionAfter.entries.find((entry) => entry.student.id === recipient.student.id)?.status,
+    ).toBe("absent");
+    const registerAfter = await office.attendance.register({ from: today, to: today });
+    expect(
+      registerAfter.find((row) => row.record.studentId === recipient.student.id)?.record.status,
+    ).toBe("absent");
+    const absencesAfter = await office.attendance.absencesToday();
+    expect(absencesAfter.some((row) => row.record.studentId === recipient.student.id)).toBe(true);
+
+    const inboxAfter = await guardianClient.core.inbox();
+    const priorNoticeIds = new Set(inboxBefore.map((notice) => notice.id));
+    const newNotices = inboxAfter.filter((notice) => !priorNoticeIds.has(notice.id));
+    expect(newNotices).toHaveLength(1);
+    expect(newNotices[0]?.title).toContain(recipient.student.givenName);
+  });
 });
