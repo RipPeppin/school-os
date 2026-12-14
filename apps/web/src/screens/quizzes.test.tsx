@@ -118,3 +118,53 @@ describeServer("taking a quiz", () => {
     expect(queryText("Hand in")).toBe(false);
   });
 });
+
+// Office staff see a class's work but don't change it (issue 401).
+describeServer("class pages for staff who don't change grades", () => {
+  it("shows quiz questions with their answers and no editing", async () => {
+    const { sectionId, assignmentId } = await geometryQuiz();
+    const office = fakeSchool(DEMO.office);
+    const quiz = await office.client.quizzes.get({ assignmentId });
+    await renderApp(`/classes/${sectionId}/assignments/${assignmentId}/questions`, office);
+    await findText(quiz!.questions[0]!.prompt);
+    expect(buttons("Save questions")).toHaveLength(0);
+    expect(buttons("Add a question")).toHaveLength(0);
+  });
+
+  it("says when an assignment has no rubric, instead of an empty page or a form", async () => {
+    const { school, sectionId } = await geometryQuiz();
+    const { assignments: rows } = await school.client.assignments.list({ sectionId });
+    const assignments = rows.map((row) => row.assignment);
+    const rubrics = await Promise.all(
+      assignments.map((a) => school.client.rubrics.get({ assignmentId: a.lineItem.id })),
+    );
+    const plain = assignments.find((a, i) => a.submission !== "quiz" && !rubrics[i]!.rubric)!;
+    await renderApp(
+      `/classes/${sectionId}/assignments/${plain.lineItem.id}/rubric`,
+      fakeSchool(DEMO.office),
+    );
+    await findText("This assignment has no rubric yet.");
+    expect(buttons("Save rubric")).toHaveLength(0);
+  });
+
+  it("doesn't offer a new discussion", async () => {
+    const { school, sectionId } = await geometryQuiz();
+    await school.client.discussions.create({
+      sectionId,
+      title: "Where do you see right angles?",
+      prompt: { type: "doc", content: [] },
+      minWords: 0,
+      postFirst: false,
+      graded: null,
+    });
+    await renderApp(`/classes/${sectionId}/discussions`, fakeSchool(DEMO.office));
+    await findText("Where do you see right angles?");
+    expect(buttons("New discussion")).toHaveLength(0);
+  });
+
+  it("offers a new discussion to the class's teacher", async () => {
+    const { school, sectionId } = await geometryQuiz();
+    await renderApp(`/classes/${sectionId}/discussions`, school);
+    expect(await findButton("New discussion")).toBeTruthy();
+  });
+});

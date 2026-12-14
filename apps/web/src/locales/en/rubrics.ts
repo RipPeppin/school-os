@@ -2,6 +2,7 @@ export const rubrics = {
   title: "Rubric",
   back: "Back to the assignment",
   builderTitle: "Rubric",
+  none: "This assignment has no rubric yet.",
   total_one: "{{count}} point in total",
   total_other: "{{count}} points in total",
   picked: "{{points}} of {{total}} points",

@@ -1,11 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import {
-  mayInClass,
-  quizPoints,
-  type QuizQuestion,
-  type Quiz,
-  type SectionId,
-} from "@school-os/contract";
+import { quizPoints, type QuizQuestion, type Quiz, type SectionId } from "@school-os/contract";
 import { ArrowLeftIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,7 +20,7 @@ import { PageSection } from "@school-os/ui/components/page";
 import { toast } from "@school-os/ui/components/toast";
 
 import { QuestionList } from "../components/question-list.tsx";
-import { useMe, useQuiz, useSaveQuiz, useSections } from "../hooks.ts";
+import { useMayEdit, useQuiz, useSaveQuiz } from "../hooks.ts";
 import { Accommodations, fromDraft, toDraft } from "./accommodations.tsx";
 import { QuizStatistics } from "./statistics.tsx";
 
@@ -40,11 +34,7 @@ export function QuizBuilderPage({
 }) {
   const { t } = useTranslation();
   const quiz = useQuiz(assignmentId);
-  const me = useMe();
-  const section = useSections().data?.find((item) => item.id === sectionId);
-  const canEdit = Boolean(
-    me.data && section && mayInClass(me.data.person, section, "changeGrades"),
-  );
+  const canEdit = useMayEdit(sectionId);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Link
@@ -75,7 +65,12 @@ export function QuizBuilderPage({
 
 function ReadOnlyQuiz({ quiz }: { quiz: Quiz | null }) {
   const { t } = useTranslation();
-  if (!quiz) return null;
+  if (!quiz)
+    return (
+      <PageSection title={t("quizzes.builderTitle")}>
+        <p className="text-sm text-muted-foreground">{t("quizzes.noQuestions")}</p>
+      </PageSection>
+    );
   return (
     <PageSection
       title={t("quizzes.builderTitle")}

@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PersonId } from "@school-os/contract";
+import { mayInClass, PersonId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** The rubric, and a student's picked levels when one is given (the signed-in student by default). */
@@ -13,15 +13,13 @@ export function useRubric(assignmentId: string, studentId?: string) {
   );
 }
 
-/** Classes the viewer may see, including their teachers for permission-aware page controls. */
-export function useSections() {
+/** May the viewer change grades, and so edit this page, in this class? */
+export function useMayEdit(sectionId: string) {
   const api = useApi();
-  return useQuery(api.core.sections.queryOptions({ input: {} }));
-}
-
-export function useMe() {
-  const api = useApi();
-  return useQuery(api.core.me.queryOptions());
+  const person = useQuery(api.core.me.queryOptions()).data?.person;
+  const sections = useQuery(api.core.sections.queryOptions({ input: {} }));
+  const section = sections.data?.find((s) => s.id === sectionId);
+  return !!person && !!section && mayInClass(person, section, "changeGrades");
 }
 
 /** A rubric changes the assignment's points, which show in the grading view and gradebook. */
