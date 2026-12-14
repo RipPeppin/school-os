@@ -11,18 +11,15 @@ import {
 import { DEMO } from "@school-os/fake-data";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
 describePostgres("import on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let schoolDb: import("./db/index.ts").SchoolDb;
-  const run = `${process.pid}_${Date.now().toString(36)}`;
-  const dbUrl = (name: string) => {
-    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    u.pathname = `/school_os_import_${name}_${run}`;
-    return u.toString();
-  };
+  const dbs = suiteDatabases("import");
+  const dbUrl = dbs.url;
 
   beforeAll(async () => {
     const control = dbUrl("control");
@@ -41,15 +38,8 @@ describePostgres("import on PostgreSQL", () => {
 
   afterAll(async () => {
     await index.closeAll();
-    const { Client } = await import("pg");
-    const server = new URL(dbUrl("control"));
-    server.pathname = "/postgres";
-    const client = new Client({ connectionString: server.toString() });
-    await client.connect();
-    for (const name of ["a", "control"])
-      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
-    await client.end();
-  });
+    await dbs.drop();
+  }, 60_000);
 
   const as = async (personId: string): Promise<ApiClient> => {
     const res = await app.fetch(
