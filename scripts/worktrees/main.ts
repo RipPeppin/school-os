@@ -180,7 +180,9 @@ for (const w of facts) {
   const name = devDatabase(w.path);
   const drops = databases.has(name) ? `, and dev database ${name}` : "";
   attempt(`remove worktree ${w.path} and branch ${w.branch ?? ""}${drops}`, () => {
-    // Looked at again now: someone may have restored the files since the list was made.
+    // Looked at again now: someone may have committed or restored files since the list was made.
+    if (run("git", ["rev-parse", "HEAD"], w.path).trim() !== w.head)
+      throw new Error("it has new commits since the list was made");
     const force = changesIn(w.path).emptied ? ["--force"] : [];
     run("git", ["worktree", "remove", ...force, w.path]);
     // Only once the worktree is gone: git refuses to remove one with new work, which keeps its school.
