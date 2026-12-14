@@ -100,13 +100,24 @@ const prs = latestPrs(
 );
 const current = run("git", ["rev-parse", "--show-toplevel"]).trim();
 const list = worktrees();
+// A removal that failed partway deletes every file but leaves the worktree registered.
+const emptied = new Set<string>();
+/** How many uncommitted files hold work: none in an emptied worktree. */
+function dirtyFiles(path: string) {
+  const changes = lines(run("git", ["status", "--porcelain"], path));
+  const allDeleted = changes.length > 0 && changes.every((line) => line.startsWith(" D "));
+  if (!allDeleted || changes.length !== lines(run("git", ["ls-files"], path)).length)
+    return changes.length;
+  emptied.add(path);
+  return 0;
+}
 const facts: WorktreeFacts[] = list.map((w, i) => {
   const present = !w.prunable && existsSync(w.path);
   return {
     ...w,
     main: i === 0,
     current: samePath(w.path, current),
-    dirty: present ? lines(run("git", ["status", "--porcelain"], w.path)).length : null,
+    dirty: present ? dirtyFiles(w.path) : null,
     nodeModules: present && existsSync(join(w.path, "node_modules")),
   };
 });
@@ -167,7 +178,7 @@ for (const w of facts) {
     continue;
   }
   attempt(`remove worktree ${w.path} and branch ${w.branch ?? ""}`, () => {
-    run("git", ["worktree", "remove", w.path]);
+    run("git", ["worktree", "remove", ...(emptied.has(w.path) ? ["--force"] : []), w.path]);
     if (w.branch) run("git", ["branch", "-D", w.branch]);
   });
   const name = devDatabase(w.path);
