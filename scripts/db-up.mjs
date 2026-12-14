@@ -52,6 +52,13 @@ for (let tries = 0; ; tries++) {
   await sleep(1000);
 }
 
+// Only generated data lives here, so skip crash-safe disk writes: with them, parallel test runs wait
+// minutes to create and drop databases. After a crash, remove the container and run this again.
+const settings = ["fsync", "full_page_writes", "synchronous_commit"];
+const sql = [...settings.map((s) => `alter system set ${s} = off`), "select pg_reload_conf()"];
+const tuned = docker("exec", NAME, "psql", "-qU", "postgres", ...sql.flatMap((s) => ["-c", s]));
+if (tuned.status !== 0) console.warn(`db:up: could not speed up ${NAME}:\n${tuned.stderr.trim()}`);
+
 console.log(
   `db:up: ready. The server and tests use this URL by default:\nCONTROL_DATABASE_URL=${URL}`,
 );

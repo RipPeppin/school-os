@@ -36,6 +36,49 @@ export function suiteDatabases(suite: string) {
   };
 }
 
+/**
+ * Vitest global setup, after postgres-setup.ts: a killed or timed-out run can't drop its databases,
+ * and hundreds of them slow the shared `pnpm db:up` server, so the next run drops the old ones.
+ */
+export async function setup() {
+  const target = process.env["CONTROL_DATABASE_URL"];
+  if (!target || process.env["CI"]) return;
+  const server = new URL(target);
+  if (server.hostname !== "localhost") return;
+  server.pathname = "/postgres";
+  // A stalled server fails here rather than holding up the run for good.
+  const client = new Client({
+    connectionString: server.toString(),
+    connectionTimeoutMillis: 15_000,
+    query_timeout: 20_000,
+  });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ datname: string }>("select datname from pg_database");
+    // A busy server takes seconds for each, so a long backlog clears over several runs.
+    const deadline = Date.now() + 20_000;
+    for (const { datname } of rows)
+      if (Date.now() < deadline && isStaleTestDatabase(datname, Date.now()))
+        // Not forced: one still in use, or being dropped by another run, is left alone.
+        await client.query(`drop database if exists "${datname}"`).catch(() => {});
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Whether `name` is a test run's database made over six hours ago, read from the time every suite
+ * ends its names with. Development (`school_os_dev_<hash>`) and e2e databases never match.
+ */
+export function isStaleTestDatabase(name: string, now: number) {
+  const [, run = "", stamp = ""] =
+    /^school_os_(?!dev_|e2e)[a-z_]+?_((?:\d+_)?(\d{13}|[0-9a-z]{8}))$/.exec(name) ?? [];
+  // A digit keeps out a name that only ends in an eight-letter word.
+  if (!/\d/.test(run)) return false;
+  const at = stamp.length === 13 ? Number(stamp) : parseInt(stamp, 36);
+  return at > Date.UTC(2026, 0) && at < now - 6 * 60 * 60 * 1000;
+}
+
 /** An instant on the fake school's fixed day (2026-12-09, 10:00 in New York): pin the clock to it. */
 export const FAKE_SCHOOL_NOW = "2026-12-09T15:00:00Z";
 
