@@ -310,6 +310,24 @@ export function CalendarPage({
               <p className="text-sm text-muted-foreground">
                 {t("calendar.calendars.otherTeachersHelp")}
               </p>
+              {(otherSections.data?.length ?? 0) > 0 && (
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <Checkbox
+                    aria-label={t("calendar.calendars.otherTeachers")}
+                    checked={selectedOtherSectionIds.length === (otherSections.data?.length ?? 0)}
+                    indeterminate={
+                      selectedOtherSectionIds.length > 0 &&
+                      selectedOtherSectionIds.length < (otherSections.data?.length ?? 0)
+                    }
+                    onCheckedChange={(on) =>
+                      setOtherSections(
+                        on ? (otherSections.data ?? []).map((section) => section.id) : [],
+                      )
+                    }
+                  />
+                  <bdi className="font-medium">{t("calendar.calendars.otherTeachers")}</bdi>
+                </label>
+              )}
               {otherSections.isPending && (
                 <output aria-live="polite" className="text-sm text-muted-foreground">
                   {t("calendar.loading")}
