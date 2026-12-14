@@ -132,6 +132,7 @@ export const classes = {
   grades: {
     titleSelf: "How am I doing",
     titleChild: "How {{name}} is doing",
+    notAllowed: "This page is for students and parents.",
     classes: "Classes",
     noneYet: "No grades yet",
     missing_one: "{{count}} missing",

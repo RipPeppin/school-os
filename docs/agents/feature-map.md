@@ -19,8 +19,8 @@ Every route of the web app: who may open it, who may not, and what each of them 
 | `/conferences` | Conferences | `staff-math`, `guardian-demo-1` | `staff-office`, `student-demo-10` | Teacher: "Offer times". Parent: "Book a time". Blocked: "Conferences are for" teachers and parents |
 | `/inbox` | Messages | `staff-math`, `staff-office`, `guardian-demo-1` | `staff-billing`, `student-demo-10` | Heading "Messages"; only the person's own conversations. Blocked: "No conversations" and no New message button |
 | `/projects` | Projects | `staff-principal`, `staff-math` | `guardian-demo-1`, `student-demo-10` | Blocked: "Projects are for school staff." |
-| `/grades` | Grades, for a student or parent | `student-demo-10`, `guardian-demo-1` | `staff-math` | Heading "How am I doing", or "How <child> is doing" with only their own children to pick. Blocked: an empty page, which the tool reports as "not ready" (#387) |
-| `/units` | Units, for a student or parent | `student-demo-10`, `guardian-demo-1` | `staff-math` | Heading "Units", or "<child>'s units". Blocked: an empty page, which the tool reports as "not ready" (#387) |
+| `/grades` | Grades, for a student or parent | `student-demo-10`, `guardian-demo-1` | `staff-math` | Heading "How am I doing", or "How <child> is doing" with only their own children to pick. Blocked: "This page is for students and parents." |
+| `/units` | Units, for a student or parent | `student-demo-10`, `guardian-demo-1` | `staff-math` | Heading "Units", or "<child>'s units". Blocked: "This page is for students and parents." |
 | `/discussions` | Discussions, for a student | `student-demo-10` | `guardian-demo-1`, `staff-billing` | Pick a class, then its discussions. Blocked: "No classes to show." |
 
 ## Screens for the principal and the office

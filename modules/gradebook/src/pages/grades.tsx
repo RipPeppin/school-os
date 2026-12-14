@@ -29,7 +29,17 @@ export function GradesPage({
   const me = useMe();
   const navigate = useNavigate();
   const student = me.students.find((s) => s.id === wanted) ?? me.students[0];
-  if (!student) return null;
+  if (!student)
+    return (
+      <div className="flex flex-col gap-8">
+        <PageHeader title={t("nav.grades")} />
+        <p className="text-muted-foreground">
+          {hasRole(me.person, "parent")
+            ? t("home.parent.noChildren")
+            : t("classes.grades.notAllowed")}
+        </p>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
