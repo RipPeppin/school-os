@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import * as z from "zod";
+import { devDatabase } from "../dev-database.ts";
 import {
   branchVerdicts,
   latestPrs,
@@ -15,7 +16,7 @@ import {
 
 const USAGE = `Usage: pnpm worktrees [status|prune] [--apply]
   status            each worktree's branch, PR state, uncommitted files and node_modules
-  prune             preview removing clean worktrees and gone branches whose PR merged
+  prune             preview removing clean worktrees, their dev databases, and gone branches whose PR merged
   prune --apply     remove them`;
 
 const run = (cmd: string, args: string[], cwd?: string) =>
@@ -143,6 +144,20 @@ const attempt = (text: string, action: () => void) => {
   }
 };
 
+const PG = "school-os-pg"; // scripts/db-up.mjs starts it.
+// A stalled Docker never answers, so don't wait for it forever.
+const docker = (...args: string[]) =>
+  execFileSync("docker", ["exec", PG, ...args], { encoding: "utf8", timeout: 60_000 });
+let databases = new Set<string>();
+try {
+  const query = "select datname from pg_database";
+  databases = new Set(
+    lines(docker("psql", "-U", "postgres", "-Atc", query)).map((name) => name.trim()),
+  );
+} catch {
+  console.log("PostgreSQL didn't answer, so dev databases stay.");
+}
+
 let stale = false;
 for (const w of facts) {
   if (worktreeVerdict(w, prs).kind !== "remove") continue;
@@ -155,6 +170,12 @@ for (const w of facts) {
     run("git", ["worktree", "remove", w.path]);
     if (w.branch) run("git", ["branch", "-D", w.branch]);
   });
+  const name = devDatabase(w.path);
+  if (databases.has(name))
+    attempt(`drop dev database ${name}`, () => {
+      for (const db of [name, `${name}_control`])
+        docker("dropdb", "-U", "postgres", "--if-exists", db);
+    });
 }
 if (stale && apply) run("git", ["worktree", "prune"]);
 for (const { branch, verdict } of branchVerdicts(branches(), list, prs)) {

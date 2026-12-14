@@ -33,11 +33,11 @@ Write multi-line issue, comment and pull request bodies to a file and pass `--bo
 
 ### Cleaning up worktrees
 
-`pnpm worktrees` (or `pnpm worktrees status`) lists every worktree with its branch, the state of that branch's newest pull request, its count of uncommitted files and whether it has `node_modules`, then says whether it can be pruned. `pnpm worktrees prune` previews the cleanup and changes nothing; `pnpm worktrees prune --apply` does it. Prune removes a worktree and its branch only when the worktree is clean and its pull request merged at the commit it has checked out. It keeps the main checkout, the worktree you run it from, and any worktree that is dirty, detached, has an open, closed or no pull request, or was reused for new commits after its pull request merged. It also deletes local branches whose remote branch is gone when their pull request merged at the branch's tip, and forgets worktrees whose folder no longer exists. Another thread may still be working in a merged worktree, so read the preview before you apply it.
+`pnpm worktrees` (or `pnpm worktrees status`) lists every worktree with its branch, the state of that branch's newest pull request, its count of uncommitted files and whether it has `node_modules`, then says whether it can be pruned. `pnpm worktrees prune` previews the cleanup and changes nothing; `pnpm worktrees prune --apply` does it. Prune removes a worktree, its branch and its `pnpm dev` databases only when the worktree is clean and its pull request merged at the commit it has checked out. It keeps the main checkout, the worktree you run it from, and any worktree that is dirty, detached, has an open, closed or no pull request, or was reused for new commits after its pull request merged. It also deletes local branches whose remote branch is gone when their pull request merged at the branch's tip, and forgets worktrees whose folder no longer exists. Another thread may still be working in a merged worktree, so read the preview before you apply it.
 
 ## Delegated work
 
-A child agent follows the same steps and opens its own pull request. If its work depends on another unmerged branch, it bases its branch on that one and opens a draft pull request against it. An orchestrator's brief always asks the child for a pull request and its URL.
+A child agent follows the same steps and opens its own pull request. T3 makes a child's worktree from the parent's commit, which can be far behind, so its brief starts with `git fetch` and `git switch -c <branch> origin/main`. If its work depends on another unmerged branch, it bases its branch on that one and opens a draft pull request against it. An orchestrator's brief always asks the child for a pull request and its URL.
 
 ## Cold verifier
 

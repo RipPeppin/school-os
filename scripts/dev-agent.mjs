@@ -3,11 +3,11 @@
 // port, then the Vite dev server proxied to it: on --port (pnpm dev: 5173), else a free one. Waits until both
 // answer, prints the URLs, and keeps running until stopped. Vite runs in this process and the server is
 // its child, so stopping it, or killing it, leaves nothing behind.
-import { createHash } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { devDatabase } from "./dev-database.ts";
 
 await import("./exit-with-parent.mjs");
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -66,7 +66,7 @@ const base = new URL(
   process.env["CONTROL_DATABASE_URL"] ??
     "postgres://postgres:postgres@localhost:5432/school_os_control",
 );
-const name = `school_os_dev_${createHash("sha256").update(root).digest("hex").slice(0, 8)}`;
+const name = devDatabase(root);
 const database = (db) => Object.assign(new URL(base), { pathname: `/${db}` }).href;
 const env = {
   ...process.env,
