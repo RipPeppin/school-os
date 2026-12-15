@@ -28,4 +28,3 @@ The role row: a horizontal scroll-snap strip (touch swipe, trackpad, or keyboard
 
 ## Unresolved
 
-- The contact email: the owner has not said which address to publish; until then Contact offers the pilot post and Discussions.

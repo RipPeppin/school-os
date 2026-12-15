@@ -12,7 +12,7 @@ export const site = {
   helpUrl: "https://school-os-help.ayoub-abedrabbo.workers.dev/",
   licenseUrl: `${repoUrl}/blob/main/LICENSE`,
   roadmapUrl: `${docsUrl}/roadmap.md`,
-  // Empty until the owner confirms which address to publish; the contact section then shows it.
+  // The owner chose to publish this address (2026-12-15); the contact section shows it.
   contactEmail: "ayoub.abedrabbo@gmail.com",
 } as const;
 
