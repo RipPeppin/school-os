@@ -1,47 +1,143 @@
 ---
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import {
+  Backpack,
+  Building2,
+  Copy,
+  Database,
+  EyeOff,
+  FileSpreadsheet,
+  GraduationCap,
+  Mail,
+  MessageCircle,
+  Presentation,
+  Split,
+  UsersRound,
+} from "lucide-react";
 import Section from "@/components/ui/Section.astro";
+import symbol from "../../../../../brand/svg/symbol-sunlit.svg";
 
-const tools = ["A records system", "Google Classroom", "Word and Excel files", "Email", "WhatsApp"];
-const problems = [
-  {
-    title: "Teachers enter grades twice.",
-    text: "They grade in Google Classroom, then type the same grades into the records system.",
-  },
-  {
-    title: "Parents can't see grades.",
-    text: "Google Classroom has no parent logins, so parents get email summaries without grades.",
-  },
-  {
-    title: "Notices are split.",
-    text: "Some go by email and some by WhatsApp, so families miss them, and nobody has one record of what the school sent.",
-  },
+// Who checks which tool today; the same links as docs/images/why-school-os.svg.
+const people = [
+  { name: "Parents", icon: UsersRound },
+  { name: "Students", icon: Backpack },
+  { name: "Teachers", icon: Presentation },
+  { name: "Office", icon: Building2 },
 ];
+const tools = [
+  { name: "Records system", icon: Database, users: [0, 2, 3] },
+  { name: "Google Classroom", icon: GraduationCap, users: [1, 2] },
+  { name: "Word and Excel", icon: FileSpreadsheet, users: [2, 3] },
+  { name: "Email", icon: Mail, users: [0, 2, 3] },
+  { name: "WhatsApp", icon: MessageCircle, users: [0, 1, 2] },
+];
+const problems = [
+  { title: "Grades typed twice", icon: Copy },
+  { title: "Parents can't see grades", icon: EyeOff },
+  { title: "Notices split between email and WhatsApp", icon: Split },
+];
+
+// Centre of row i out of n, in the 0–100 box the lines are drawn in.
+const y = (i: number, n: number) => ((i + 0.5) / n) * 100;
+const curve = (y1: number, y2: number) => `M0 ${y1} C50 ${y1} 50 ${y2} 100 ${y2}`;
+const tangle = tools.flatMap((tool, t) =>
+  tool.users.map((p) => curve(y(t, tools.length), y(p, people.length))),
+);
+const spokes = people.map((_, p) => curve(50, y(p, people.length)));
+const summary = tools
+  .map((tool) => `${tool.name}: ${tool.users.map((p) => people[p]?.name).join(", ")}`)
+  .join(". ");
 ---
 
-<Section id="problem" title="Today, a school's work is spread across five tools that don't connect.">
-  <ul
-    class="mt-8 flex flex-wrap gap-x-5 gap-y-2 font-heading text-xl text-muted-foreground sm:text-2xl"
-  >
+<Section id="problem" title="Five tools that don't talk to each other">
+  <div class="mt-10 grid gap-10 md:grid-cols-2 md:gap-12">
+    <figure>
+      <figcaption class="mb-4 text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+        Today
+      </figcaption>
+      <p class="sr-only">Who checks each tool today. {summary}.</p>
+      <div class="flex h-80 items-stretch" aria-hidden="true">
+        <ul class="grid w-32 shrink-0 grid-rows-5 sm:w-48">
+          {
+            tools.map((tool) => (
+              <li class="flex items-center gap-2.5 text-sm font-medium sm:text-base">
+                <IconTile icon={tool.icon} />
+                {tool.name}
+              </li>
+            ))
+          }
+        </ul>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="w-0 min-w-6 flex-1 overflow-visible">
+          {
+            tangle.map((d) => (
+              <path
+                d={d}
+                class="fill-none stroke-muted-foreground/60"
+                stroke-width="1.5"
+                vector-effect="non-scaling-stroke"
+              />
+            ))
+          }
+        </svg>
+        <ul class="grid shrink-0 grid-rows-4">
+          {
+            people.map((person) => (
+              <li class="flex items-center">
+                <span class="flex items-center gap-2 rounded-full border bg-card py-1.5 ps-1.5 pe-3 text-sm font-medium">
+                  <IconTile icon={person.icon} size="sm" className="rounded-full" />
+                  {person.name}
+                </span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </figure>
+
+    <figure>
+      <figcaption class="mb-4 text-sm font-semibold tracking-wide text-primary uppercase">
+        The goal
+      </figcaption>
+      <p class="sr-only">With school-os, parents, students, teachers and the office all sign in to one place.</p>
+      <div class="flex h-80 items-stretch" aria-hidden="true">
+        <div class="flex w-32 shrink-0 items-center sm:w-48">
+          <div class="flex flex-col items-start gap-2 rounded-2xl border-2 border-primary bg-card p-3 sm:p-4">
+            <img src={symbol.src} alt="" width="40" height="40" class="size-10" />
+            <span class="font-heading text-lg whitespace-nowrap sm:text-xl">school-os</span>
+            <span class="text-sm text-muted-foreground">One sign-in, one record</span>
+          </div>
+        </div>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="w-0 min-w-6 flex-1 overflow-visible">
+          {
+            spokes.map((d) => (
+              <path d={d} class="fill-none stroke-primary" stroke-width="2" vector-effect="non-scaling-stroke" />
+            ))
+          }
+        </svg>
+        <ul class="grid shrink-0 grid-rows-4">
+          {
+            people.map((person) => (
+              <li class="flex items-center">
+                <span class="flex items-center gap-2 rounded-full border border-primary/40 bg-card py-1.5 ps-1.5 pe-3 text-sm font-medium">
+                  <IconTile icon={person.icon} size="sm" className="rounded-full" />
+                  {person.name}
+                </span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </figure>
+  </div>
+
+  <ul class="mt-12 grid gap-x-10 gap-y-4 border-t-2 border-paper-foreground pt-6 md:grid-cols-3">
     {
-      tools.map((tool) => (
-        <li class="line-through decoration-primary decoration-2">
-          <span class="sr-only">Today: </span>
-          {tool}
+      problems.map((p) => (
+        <li class="flex items-center gap-3 text-lg font-semibold">
+          <IconTile icon={p.icon} tone="medium" />
+          {p.title}
         </li>
       ))
     }
   </ul>
-  <dl class="mt-10 grid gap-x-10 md:grid-cols-3">
-    {
-      problems.map((p) => (
-        <div class="border-t-2 border-paper-foreground py-5">
-          <dt class="text-lg font-semibold">{p.title}</dt>
-          <dd class="mt-2 text-muted-foreground">{p.text}</dd>
-        </div>
-      ))
-    }
-  </dl>
-  <p class="mt-10 font-heading text-3xl tracking-[-0.03em] text-primary sm:text-5xl">
-    school-os is being built to put it in one place.
-  </p>
 </Section>

@@ -1,40 +1,70 @@
 ---
+import {
+  Timeline,
+  TimelineContent,
+  TimelineDescription,
+  TimelineIndicator,
+  TimelineItem,
+  TimelineTitle,
+} from "@school-os/ui/components/timeline";
+import { cn } from "@school-os/ui/lib/utils";
+import { Check, FlaskConical, Globe, MessageSquareText, School, UsersRound } from "lucide-react";
 import Section from "@/components/ui/Section.astro";
 import { site } from "@/data/site";
 
+// Stages and who uses each come from docs/releasing.md; the roadmap has no dates on purpose.
 const stages = [
-  { name: "Planning", state: "Done" },
-  { name: "Alpha", state: "Now" },
-  { name: "Pilot", state: "Next" },
-  { name: "Beta", state: "Later" },
-  { name: "1.0", state: "Later" },
-];
+  { name: "Planning", who: "Decisions made in the open", icon: MessageSquareText, state: "done" },
+  { name: "Alpha", who: "Built and tested on fake data", icon: FlaskConical, state: "now" },
+  { name: "Pilot", who: "A few teachers and families at one school", icon: School, state: "next" },
+  { name: "Beta", who: "The whole pilot school, then a few more", icon: UsersRound, state: "next" },
+  { name: "1.0", who: "Any school", icon: Globe, state: "next" },
+] as const;
+
+const states = {
+  done: "border-primary bg-primary text-primary-foreground",
+  now: "border-primary bg-card text-primary ring-4 ring-primary/20",
+  next: "border-border bg-card text-muted-foreground",
+};
 ---
 
 <Section id="status" title="Alpha, and honest about it">
-  <ol class="mt-8 grid border-t-2 border-paper-foreground sm:grid-cols-5">
+  <Timeline
+    className="mt-10 [--timeline-indicator:--spacing(12)] md:flex-row md:gap-4"
+  >
     {
-      stages.map((stage) => {
-        const now = stage.state === "Now";
+      stages.map((stage, i) => {
+        const Icon = stage.state === "done" ? Check : stage.icon;
         return (
-          <li
-            aria-current={now ? "step" : undefined}
-            class:list={["flex items-baseline justify-between gap-4 border-b py-3 sm:block sm:border-b-0 sm:py-4", !now && "text-muted-foreground"]}
+          <TimelineItem
+            aria-current={stage.state === "now" ? "step" : undefined}
+            className={cn(
+              "gap-4 pb-8 md:flex-1 md:flex-col md:gap-3 md:pb-0",
+              // On wide screens the connector runs across, from this marker to the next.
+              "md:before:start-[calc(var(--timeline-indicator)+--spacing(2))] md:before:end-0 md:before:top-[calc(var(--timeline-indicator)/2)] md:before:bottom-auto md:before:h-px md:before:w-auto",
+              i === 0 && "before:w-0.5 before:bg-primary md:before:h-0.5",
+            )}
           >
-            <span class:list={["block font-heading text-xl", now && "text-paper-foreground"]}>{stage.name}</span>
-            <span class:list={["text-sm", now && "font-semibold text-primary underline decoration-2 underline-offset-4"]}>
-              {stage.state}
-            </span>
-          </li>
+            <TimelineIndicator className={cn("border-2 [&>svg]:size-5", states[stage.state])}>
+              <Icon aria-hidden="true" />
+            </TimelineIndicator>
+            <TimelineContent className="pt-1 md:pt-0">
+              <TimelineTitle className="flex items-center gap-2 font-heading text-xl">
+                {stage.name}
+                {stage.state === "now" && (
+                  <span class="rounded-full bg-primary px-2 py-0.5 font-sans text-xs font-semibold text-primary-foreground">
+                    Now
+                  </span>
+                )}
+              </TimelineTitle>
+              <TimelineDescription className="text-base">{stage.who}</TimelineDescription>
+            </TimelineContent>
+          </TimelineItem>
         );
       })
     }
-  </ol>
-  <p class="mt-8 max-w-[38rem] text-lg">
-    school-os is built and tested on fake data only. A pilot with a few teachers and families at
-    one school starts when the school approves it. <a
-      href={site.roadmapUrl}
-      class="text-primary underline underline-offset-4">Read the roadmap</a
-    >.
+  </Timeline>
+  <p class="mt-10 text-lg">
+    <a href={site.roadmapUrl} class="text-primary underline underline-offset-4">Read the roadmap</a>
   </p>
 </Section>

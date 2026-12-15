@@ -1,37 +1,78 @@
 ---
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import {
+  ArrowDown,
+  ArrowRight,
+  Ban,
+  Bot,
+  Code,
+  Database,
+  FileSignature,
+  Laptop,
+  Mail,
+  Server,
+  Smartphone,
+} from "lucide-react";
 import Section from "@/components/ui/Section.astro";
 import { site } from "@/data/site";
+import symbol from "../../../../../brand/svg/symbol-sunlit.svg";
 
-const facts = [
-  {
-    title: "On the school's own server",
-    text: "A school can run school-os on a server it controls, so its records stay with it.",
-  },
-  {
-    title: "Open source",
-    text: "The code is free under the AGPL-3.0 licence, so anyone can check what it does.",
-  },
-  {
-    title: "No student data to AI companies",
-    text: "No student data goes to an AI vendor without a contract. AI features are off by default.",
-  },
+const link = "text-primary underline underline-offset-4";
+// Each fact matches docs/privacy.md: own server (ADR 0004), outside services need a signed agreement, AI off by default.
+const edges = [
+  { icon: Mail, name: "Email and text alerts", gate: "Only with a signed agreement", gateIcon: FileSignature },
+  { icon: Bot, name: "AI vendors", gate: "Off by default", gateIcon: Ban },
 ];
 ---
 
 <Section id="privacy" title="The school's data stays the school's">
-  <dl class="mt-10 grid gap-x-10 md:grid-cols-3">
-    {
-      facts.map((f) => (
-        <div class="border-t-2 border-paper-foreground py-5">
-          <dt class="text-lg font-semibold">{f.title}</dt>
-          <dd class="mt-2 text-muted-foreground">{f.text}</dd>
+  <figure class="mt-10">
+    <figcaption class="sr-only">
+      Where a school's data lives: school-os and one database for that school run on a server the
+      school can control. Families and staff sign in to it. Email and text alerts go through
+      outside services only with a signed agreement. AI vendors are off by default.
+    </figcaption>
+    <div class="grid items-center gap-4 md:grid-cols-[1fr_auto_auto]" aria-hidden="true">
+      <div class="rounded-2xl border-2 border-dashed border-paper-foreground/60 p-5">
+        <p class="flex items-center gap-2 text-sm font-semibold tracking-wide uppercase">
+          <Server className="size-4" /> A server the school controls
+        </p>
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <span class="flex items-center gap-3 rounded-xl border bg-card p-3 pe-4 font-heading text-lg">
+            <img src={symbol.src} alt="" width="32" height="32" class="size-8" /> school-os
+          </span>
+          <span class="flex items-center gap-3 rounded-xl border bg-card p-3 pe-4 font-medium">
+            <IconTile icon={Database} tone="medium" /> One database per school
+          </span>
         </div>
-      ))
-    }
-  </dl>
-  <p class="mt-6 text-lg">
-    <a href="/privacy/" class="text-primary underline underline-offset-4"
-      >How school-os handles privacy</a
-    > · <a href={site.repoUrl} class="text-primary underline underline-offset-4">The source code</a>
+      </div>
+      <span class="flex justify-center text-muted-foreground">
+        <ArrowRight className="hidden size-6 md:block rtl:rotate-180" />
+        <ArrowDown className="size-6 md:hidden" />
+      </span>
+      <div class="flex items-center gap-3 rounded-2xl border bg-card p-4 font-medium">
+        <span class="flex gap-1 text-primary"><Smartphone className="size-6" /><Laptop className="size-6" /></span>
+        Families and staff
+      </div>
+    </div>
+    <ul class="mt-6 grid gap-3 md:grid-cols-2" aria-hidden="true">
+      {
+        edges.map((e) => (
+          <li class="flex flex-wrap items-center gap-3 border-t-2 border-paper-foreground pt-4">
+            <IconTile icon={e.icon} />
+            <span class="font-medium">{e.name}</span>
+            <span class="ms-auto flex items-center gap-1.5 rounded-full bg-paper-foreground px-3 py-1 text-sm font-semibold text-paper">
+              <e.gateIcon className="size-4" /> {e.gate}
+            </span>
+          </li>
+        ))
+      }
+    </ul>
+  </figure>
+  <p class="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-lg">
+    <a href="/privacy/" class={link}>How school-os handles privacy</a>
+    <a href={site.repoUrl} class={`${link} inline-flex items-center gap-1.5`}
+      ><Code className="size-5" aria-hidden="true" /> Open source (AGPL-3.0)</a
+    >
   </p>
 </Section>
