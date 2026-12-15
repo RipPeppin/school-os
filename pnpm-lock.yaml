@@ -38,9 +38,16 @@ importers:
       '@astrojs/starlight':
         specifier: 0.43.2
         version: 0.43.2(astro@7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.0.2)
+      '@school-os/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       astro:
         specifier: 7.4.14
         version: 7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+    devDependencies:
+      wrangler:
+        specifier: ^4.173.1
+        version: 4.173.1(@types/node@26.6.11)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
 
   apps/server:
     dependencies:

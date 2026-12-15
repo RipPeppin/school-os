@@ -4,6 +4,8 @@ The help site (#29), built with Starlight. One task per page, titled as the ques
 
 Run it with `pnpm --filter @school-os/help dev` (port 4321, on all interfaces). `pnpm build` builds it with the app. Search and Arabic right to left come from Starlight.
 
+It is live at https://school-os-help.ayoub-abedrabbo.workers.dev, a static-assets Worker (`wrangler.jsonc`); deploy with `pnpm --filter @school-os/help run deploy`. The colours, fonts and logo come from the app's tokens through `src/styles/brand.css` (no Tailwind), and the theme choice shares Starlight's `starlight-theme` key with the website.
+
 - English pages live in `src/content/docs/`, Arabic in `src/content/docs/ar/`. Every page has both; the file name is the page's slug and the title is in frontmatter. The app shows the Arabic page to Arabic readers.
 - Each menu entry in a module's `manifest.ts` names its page in `helpSlug`; a screen off the menu names it on its `pages` entry. `helpSlugFor()` in `apps/web/src/menu.ts` picks the page for the current screen. A test fails if a page is missing in either language.
 - The app's **Help** button opens the page for the current screen in a side panel, using only headings, lists and **bold** (see `apps/web/src/lib/help-markdown.ts`). Keep pages to that subset; a test fails if marks are left over.

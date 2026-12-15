@@ -1,4 +1,4 @@
-// Static files only: no Worker script. Deploy with `pnpm --filter @school-os/site deploy`.
+// Static files only: no Worker script. Deploy with `pnpm --filter @school-os/site run deploy`.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "school-os-site",
