@@ -1,0 +1,18 @@
+---
+import { Code } from "lucide-react";
+import DataDiagram from "@/components/ui/DataDiagram.astro";
+import Section from "@/components/ui/Section.astro";
+import { site } from "@/data/site";
+
+const link = "text-primary underline underline-offset-4";
+---
+
+<Section id="privacy" title="The school's data stays the school's">
+  <DataDiagram class="mt-10" />
+  <p class="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-lg">
+    <a href="/privacy/" class={link}>How school-os handles privacy</a>
+    <a href={site.repoUrl} class={`${link} inline-flex items-center gap-1.5`}
+      ><Code className="size-5" aria-hidden="true" /> Open source (AGPL-3.0)</a
+    >
+  </p>
+</Section>

@@ -1,0 +1,67 @@
+---
+import { Badge } from "@school-os/ui/components/badge";
+import type { FeatureList } from "@/data/features";
+
+interface Props {
+  list: FeatureList;
+  roadmapUrl: string;
+}
+
+const { list, roadmapUrl } = Astro.props;
+const all = [...list.core, ...list.modules].flatMap((group) => group.features);
+const working = all.filter((feature) => feature.working).length;
+const parts = [
+  { title: "Core", groups: list.core },
+  { title: "Modules", groups: list.modules },
+];
+const link = "underline underline-offset-4 hover:text-foreground";
+---
+
+<section aria-labelledby="features-title">
+  <div class="mx-auto max-w-6xl px-5 pt-10 pb-12 sm:px-8 sm:pt-16">
+    <h1 id="features-title" class="text-[2.75rem] leading-[1.05] tracking-[-0.03em] sm:text-6xl">
+      Features
+    </h1>
+    <p class="mt-6 max-w-[38rem] text-lg text-paper-foreground sm:text-xl">
+      Everything school-os plans to have. Today {working} of the {all.length} features work.
+    </p>
+    <dl class="mt-6 grid max-w-[38rem] gap-3 text-muted-foreground">
+      <div class="flex items-baseline gap-3">
+        <dt class="w-20 shrink-0"><Badge>Working</Badge></dt>
+        <dd>
+          You can use it today: in the app on a made-up school, or from the admin command line for
+          the person who runs the server.
+        </dd>
+      </div>
+      <div class="flex items-baseline gap-3">
+        <dt class="w-20 shrink-0"><Badge variant="outline">Planned</Badge></dt>
+        <dd>Not built yet.</dd>
+      </div>
+    </dl>
+    <p class="mt-6 max-w-[38rem] text-muted-foreground">
+      Plans can change. The <a href={roadmapUrl} class={link}>roadmap</a> shows the order we plan
+      to build them in.
+    </p>
+    <nav aria-label="Feature groups" class="mt-10 grid gap-6 sm:grid-cols-2 lg:max-w-4xl">
+      {
+        parts.map((part) => (
+          <div>
+            <p class="text-sm font-medium text-muted-foreground">{part.title}</p>
+            <ul class="mt-1 -ms-2 flex flex-wrap">
+              {part.groups.map((group) => (
+                <li>
+                  <a
+                    href={`#${group.id}`}
+                    class="inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-paper-foreground underline-offset-4 hover:underline"
+                  >
+                    {group.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </nav>
+  </div>
+</section>

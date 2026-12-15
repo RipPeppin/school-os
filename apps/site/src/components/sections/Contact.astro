@@ -1,0 +1,39 @@
+---
+import { buttonVariants } from "@school-os/ui/components/button";
+import { cn } from "@school-os/ui/lib/utils";
+import Section from "@/components/ui/Section.astro";
+import { site } from "@/data/site";
+
+const action = "h-11 px-5 text-base";
+---
+
+<Section id="contact" title="Talk to us">
+  <p class="mt-4 max-w-[36rem] text-lg text-muted-foreground">
+    Want to try school-os at your school, or have a question? We'd like to hear from you.
+  </p>
+  <div class="mt-7 flex flex-col gap-3 sm:flex-row">
+    {
+      site.contactEmail && (
+        <a href={`mailto:${site.contactEmail}`} class={cn(buttonVariants({ size: "lg" }), action)}>
+          Email {site.contactEmail}
+        </a>
+      )
+    }
+    <a
+      href={site.pilotUrl}
+      class={cn(
+        buttonVariants({ variant: site.contactEmail ? "outline" : "default", size: "lg" }),
+        action,
+        site.contactEmail && "bg-transparent",
+      )}
+    >
+      Join the pilot
+    </a>
+  </div>
+  <p class="mt-6 text-muted-foreground">
+    Developers: ask or help on <a
+      href={site.discussionsUrl}
+      class="text-primary underline underline-offset-4">GitHub Discussions</a
+    >.
+  </p>
+</Section>

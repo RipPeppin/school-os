@@ -1,0 +1,21 @@
+---
+import { MeadowPetals } from "@school-os/ui/components/meadow";
+
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+---
+
+{/* The opening band of an information page: its title and a short lead in the slot. */}
+<section aria-labelledby="page-title" class="relative isolate overflow-hidden">
+  {/* Brand petals may bleed off an edge (brand/README.md). */}
+  <MeadowPetals className="-end-24 -top-24 size-60 opacity-10 sm:-end-12 sm:-top-16 sm:size-80" />
+  <div class="mx-auto max-w-6xl px-5 pt-10 pb-10 sm:px-8 sm:pt-16 sm:pb-14">
+    <h1 id="page-title" class="text-4xl leading-[1.1] tracking-[-0.03em] sm:text-6xl">{title}</h1>
+    <div class="mt-5 max-w-[38rem] text-lg text-muted-foreground sm:text-xl">
+      <slot />
+    </div>
+  </div>
+</section>

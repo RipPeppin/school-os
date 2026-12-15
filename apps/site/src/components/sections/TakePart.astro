@@ -1,0 +1,50 @@
+---
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import { GitPullRequest, MessagesSquare, School } from "lucide-react";
+import { inlineLink } from "@/components/ui/link";
+import { site } from "@/data/site";
+
+const ways = [
+  {
+    title: "Ask or suggest",
+    text: "Ask a question or share an idea in GitHub Discussions.",
+    link: "Open Discussions",
+    href: site.discussionsUrl,
+    icon: MessagesSquare,
+  },
+  {
+    title: "Try it early",
+    text: "Run a school that could use school-os? Reply to the pilot post.",
+    link: "Read the pilot post",
+    href: `${site.discussionsUrl}/58`,
+    icon: School,
+  },
+  {
+    title: "Help build it",
+    text: "Send a change to the code or the docs.",
+    link: "Read how to contribute",
+    href: `${site.repoUrl}/blob/main/CONTRIBUTING.md`,
+    icon: GitPullRequest,
+  },
+];
+---
+
+<section aria-labelledby="take-part" class="mx-auto max-w-6xl px-5 pt-16 pb-20 sm:px-8 sm:pb-28">
+  <h2 id="take-part" class="text-2xl tracking-[-0.02em] sm:text-3xl">Take part</h2>
+  <ul class="mt-8 grid gap-x-12 gap-y-8 border-t pt-8 sm:grid-cols-3">
+    {
+      ways.map((way) => (
+        <li>
+          <IconTile icon={way.icon} tone="medium" size="lg" />
+          <h3 class="mt-4 text-lg">{way.title}</h3>
+          <p class="mt-2 text-muted-foreground">{way.text}</p>
+          <p class="mt-3">
+            <a href={way.href} class={inlineLink}>
+              {way.link}
+            </a>
+          </p>
+        </li>
+      ))
+    }
+  </ul>
+</section>

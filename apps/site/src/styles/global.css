@@ -4,7 +4,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
 /* Classes from the @school-os/ui components the site renders. List only those, to keep the CSS small. */
-@source "../../../../packages/ui/src/components/{button,meadow,theme-toggle,toggle-group,toggle}.tsx";
+@source "../../../../packages/ui/src/components/{badge,button,icon-tile,meadow,theme-toggle,timeline,toggle-group,toggle}.tsx";
 
 @layer base {
   * {
@@ -18,6 +18,11 @@
   h3 {
     @apply font-heading font-bold text-balance;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
   ::selection {
     @apply bg-primary text-primary-foreground;
   }
@@ -26,4 +31,12 @@
   .no-transitions * {
     transition: none !important;
   }
+}
+
+/* The role chip whose screen is in view, where the browser supports scroll-target-group. */
+.role-chips {
+  scroll-target-group: auto;
+}
+.role-chips a:target-current {
+  @apply border-transparent bg-paper-foreground text-paper;
 }

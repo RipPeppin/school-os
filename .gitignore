@@ -23,3 +23,6 @@ apps/web/.tanstack/
 # scripts/check-db.mjs temp copies, removed when it finishes
 apps/server/.check-db-*
 .wrangler
+# impeccable decision sketches and review captures (development only)
+apps/site/.impeccable/mocks/
+apps/site/.impeccable/review/
