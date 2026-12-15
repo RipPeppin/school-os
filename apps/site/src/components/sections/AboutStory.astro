@@ -1,0 +1,68 @@
+---
+import { inlineLink } from "@/components/ui/link";
+import { site } from "@/data/site";
+
+// Facts from README.md "Why we are building it". Never name the pilot school.
+const problems = [
+  "Teachers enter grades twice: once in Google Classroom, then again in the school's records system.",
+  "Parents can't see grades. Google Classroom has no parent logins.",
+  "Notices go out by email and by WhatsApp, so families miss them, and there is no single record of what the school sent.",
+  "Staff copy schedules by hand, and the copies disagree.",
+];
+const heading = "text-2xl tracking-[-0.02em] sm:text-3xl";
+---
+
+<section aria-label="Our story" class="mx-auto max-w-6xl px-5 sm:px-8">
+  <div class="max-w-[65ch] space-y-14 text-lg leading-relaxed [&_p+p]:mt-4">
+    <article aria-labelledby="why">
+      <h2 id="why" class={heading}>Why it exists</h2>
+      <div class="mt-4">
+        <p>
+          We started school-os because a local school's work is spread across tools that don't
+          connect.
+        </p>
+        <ul class="mt-4 list-disc space-y-2 ps-6 marker:text-primary">
+          {problems.map((problem) => <li>{problem}</li>)}
+        </ul>
+        <p class="mt-4">
+          The paid platforms that do the whole job charge every year, per student or per staff
+          member. school-os will be free.
+        </p>
+      </div>
+    </article>
+
+    <article aria-labelledby="how">
+      <h2 id="how" class={heading}>Who builds it, and how</h2>
+      <div class="mt-4">
+        <p>
+          school-os is built in the open on <a href={site.repoUrl} class={inlineLink}>GitHub</a>.
+          It is open source under the <a href={site.licenseUrl} class={inlineLink}
+            >AGPL-3.0 licence</a
+          >, so anyone can read the code, run it, or change it.
+        </p>
+        <p>
+          We build it with a pilot school. The needs of its staff, parents and students shape
+          what we build.
+        </p>
+        <p>
+          AI coding agents help write the code. Every change runs the same automated checks and
+          tests before it joins the project.
+        </p>
+      </div>
+    </article>
+
+    <article aria-labelledby="status">
+      <h2 id="status" class={heading}>Where it is today</h2>
+      <div class="mt-4">
+        <p>
+          school-os is in alpha. Grades, attendance, messages and the calendar are built and
+          tested on a made-up school. The pilot starts when the school approves it.
+        </p>
+        <p>
+          The <a href={`${site.repoUrl}/blob/main/docs/roadmap.md`} class={inlineLink}>roadmap</a
+          > shows what comes next.
+        </p>
+      </div>
+    </article>
+  </div>
+</section>
