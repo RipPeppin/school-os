@@ -1,11 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/noto-sans-arabic";
-/* Headings use Rubik in bold only, and only its Latin files: Arabic headings fall back to Noto. */
-@import "@fontsource/rubik/latin-700.css";
-@import "@fontsource/rubik/latin-ext-700.css";
+@import "./fonts.css";
 @import "./tokens.css";
 @import "./typeset.css";
 

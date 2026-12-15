@@ -22,3 +22,4 @@ files/
 apps/web/.tanstack/
 # scripts/check-db.mjs temp copies, removed when it finishes
 apps/server/.check-db-*
+.wrangler

@@ -1,0 +1,25 @@
+---
+import { ThemeToggle } from "@school-os/ui/components/theme-toggle";
+import { site } from "@/data/site";
+import logoLight from "../../../../../brand/svg/horizontal-sunlit.svg";
+import logoDark from "../../../../../brand/svg/horizontal-reverse.svg";
+
+const logo = { alt: "school-os home", width: 492, height: 96 };
+---
+
+<header class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+  <a href="/" class="-m-2 rounded-lg p-2">
+    {/* The logo keeps its own colours: white lettering on dark (brand/README.md). */}
+    <img src={logoLight.src} {...logo} class="h-auto w-32 dark:hidden" /><!-- design-system-allow: swaps logo files, never recolours them -->
+    <img src={logoDark.src} {...logo} class="hidden h-auto w-32 dark:block" /><!-- design-system-allow: swaps logo files, never recolours them -->
+  </a>
+  <nav aria-label="Main" class="flex items-center gap-2 sm:gap-4">
+    <a
+      href={site.helpUrl}
+      class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-muted"
+    >
+      Help
+    </a>
+    <ThemeToggle client:idle />
+  </nav>
+</header>

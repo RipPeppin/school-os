@@ -25,6 +25,7 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 
 - `apps/server`: the Hono + oRPC + Drizzle server, one PostgreSQL database per school found through a control database (ADR 0004). See [Run it on the server](docs/development.md#run-it-on-the-server).
 - `apps/web`: the Vite app. Routes, the shell (sidebar built from module manifests, theme, language, View as, help and feedback), translations (`src/locales/<lang>/<area>.ts`, ADR 0011) and the choice of API client. No feature screens.
+- `apps/site`: the public website (Astro, static, on Cloudflare Workers). Read [Site structure](docs/site-structure.md) before you add or move a component there.
 - `packages/contract`: the oRPC + Zod contract (one file per module in `src/modules/<group>.ts`), record types, `ModuleManifest`, and `ApiProvider`/`useApi` (`@school-os/contract/react`).
 - `packages/fake-data`: the deterministic fake school (`generateDataset`, `DEMO`) that `pnpm db:seed` and the tests load into PostgreSQL, with `src/data/<group>.ts` per module. Only apps/server imports it, never the app (issue 305).
 - `packages/ui`: shadcn components on UI SDK ([ADR 0012](docs/adr/0012-ui-sdk-instead-of-base-ui.md)), the app shell and the theme tokens (`src/styles/tokens.css`, the only file with raw colours).
