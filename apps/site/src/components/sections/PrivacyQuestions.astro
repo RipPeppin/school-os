@@ -62,7 +62,7 @@ const heading = "scroll-mt-6 text-2xl tracking-[-0.02em] sm:text-3xl";
           </ul>
           <p>
             The server checks these rules on every request, and automated tests check the server.
-            A school can narrow any rule. If it widens one, school-os asks to confirm and records
+            A school can narrow staff roles. If it widens a role, school-os asks to confirm and records
             the change in the audit log.
           </p>
           <p>
@@ -93,11 +93,11 @@ const heading = "scroll-mt-6 text-2xl tracking-[-0.02em] sm:text-3xl";
         <h2 id="kept" class={heading}>{questions[3]?.title}</h2>
         <div class="mt-4">
           <p>
-            Our rules give each kind of record a set time before it is deleted.
-            A permanent record, such as final grades and enrolment dates, stays.
+            Our rules will give each kind of record a set time before it is deleted.
+            A permanent record, such as final grades and enrolment dates, will stay. Automatic deletion is not built yet.
           </p>
           <p>
-            A school can make any time shorter. The <a
+            A school will be able to make any time shorter. The <a
               href={`${rules}#retention`}
               class={inlineLink}>retention table</a
             > gives the time for each kind of record.
