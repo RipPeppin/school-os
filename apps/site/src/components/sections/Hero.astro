@@ -1,56 +1,34 @@
 ---
-import { Picture } from "astro:assets";
 import { buttonVariants } from "@school-os/ui/components/button";
 import { MeadowPetals } from "@school-os/ui/components/meadow";
 import { cn } from "@school-os/ui/lib/utils";
 import { site } from "@/data/site";
-import teacherHome from "../../../../../docs/images/screenshots/teacher-home.png";
 
 const action = "h-11 px-5 text-base";
 ---
 
 <section aria-labelledby="hero-title" class="relative isolate overflow-hidden">
   {/* Brand petals may bleed off an edge (brand/README.md). */}
-  <MeadowPetals className="-end-28 -top-28 size-72 opacity-10 sm:-end-16 sm:-top-20 sm:size-[28rem]" />
-  <div class="mx-auto max-w-6xl px-5 pt-10 pb-16 sm:px-8 sm:pt-16 lg:pt-20">
-    <div class="max-w-3xl">
-      <h1
-        id="hero-title"
-        class="text-[2.75rem] leading-[1.05] tracking-[-0.03em] sm:text-6xl lg:text-7xl"
+  <MeadowPetals className="-end-28 -top-28 size-72 opacity-15 sm:-end-16 sm:opacity-10 sm:-top-20 sm:size-[28rem]" />
+  <div class="mx-auto max-w-6xl px-5 pt-6 pb-6 sm:px-8 sm:pt-12 lg:pt-8 lg:pb-4">
+    <h1
+      id="hero-title"
+      class="max-w-4xl text-[2.75rem] leading-[1.02] tracking-[-0.035em] sm:text-7xl lg:text-8xl"
+    >
+      One place, not five tools.
+    </h1>
+    <p class="mt-5 max-w-[36rem] text-lg text-muted-foreground sm:mt-6 sm:text-xl">
+      Grades, attendance, messages and the calendar, for teachers, families and the office. Free,
+      open source and in alpha.
+    </p>
+    <div class="mt-7 flex flex-col gap-3 sm:flex-row">
+      <a href="#roles" class={cn(buttonVariants({ size: "lg" }), action)}>See how it works</a>
+      <a
+        href={site.helpUrl}
+        class={cn(buttonVariants({ variant: "outline", size: "lg" }), action, "bg-transparent")}
       >
-        One place, not five tools.
-      </h1>
-      <p class="mt-6 max-w-[38rem] text-lg text-muted-foreground sm:text-xl">
-        school-os puts classes, grades, attendance, messages and the calendar in one place, so
-        teachers, families and the office stop checking a gradebook, a class app, spreadsheets,
-        email and group chats.
-      </p>
-      <div class="mt-8 flex flex-col gap-3 sm:flex-row">
-        <a href={site.howItWorksUrl} class={cn(buttonVariants({ size: "lg" }), action)}>
-          See how it works
-        </a>
-        <a
-          href={site.helpUrl}
-          class={cn(buttonVariants({ variant: "outline", size: "lg" }), action, "bg-transparent")}
-        >
-          Read the help
-        </a>
-      </div>
-      <p class="mt-6 text-sm text-muted-foreground">
-        Free and open source. In alpha: every screen here shows a made-up school.
-      </p>
+        Read the help
+      </a>
     </div>
-    <figure class="mt-12 sm:mt-16 lg:-me-24">
-      <Picture
-        src={teacherHome}
-        formats={["avif", "webp"]}
-        widths={[640, 960, 1440]}
-        sizes="(min-width: 72rem) 78rem, 100vw"
-        loading="eager"
-        fetchpriority="high"
-        alt="A teacher's home screen: today's six classes, each with a Take attendance button, quizzes waiting to be graded, new messages from parents, and upcoming school events."
-        class="h-auto w-full rounded-xl border shadow-[0_24px_48px_-24px_var(--overlay)]"
-      />
-    </figure>
   </div>
 </section>

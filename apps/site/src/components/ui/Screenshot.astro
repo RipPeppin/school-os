@@ -1,0 +1,36 @@
+---
+import type { ImageMetadata } from "astro";
+
+// A screen from the fake school: the phone shot on narrow screens, the desktop shot from 48rem,
+// and the dark desktop shot in dark mode. Width and height on every source keep the page still
+// while images load.
+interface Props {
+  shot: { light: ImageMetadata; dark: ImageMetadata; phone: ImageMetadata };
+  alt: string;
+}
+
+const { shot, alt } = Astro.props;
+const wide = "(min-width: 48rem)";
+const img = {
+  width: shot.phone.width,
+  height: shot.phone.height,
+  alt,
+  loading: "lazy",
+  decoding: "async",
+  class: "block h-auto w-full",
+} as const;
+---
+
+<div
+  class="overflow-hidden rounded-[1.75rem] border-[6px] border-paper-foreground bg-background shadow-[0_24px_48px_-28px_var(--overlay)] md:rounded-xl md:border md:border-border"
+>
+  {/* Only the picture for the current theme is displayed, so the other one never downloads. */}
+  <picture class="dark:hidden">{/* design-system-allow: picks a screenshot, not a colour */}
+    <source media={wide} srcset={shot.light.src} width={shot.light.width} height={shot.light.height} />
+    <img src={shot.phone.src} {...img} />
+  </picture>
+  <picture class="hidden dark:block">{/* design-system-allow: picks a screenshot, not a colour */}
+    <source media={wide} srcset={shot.dark.src} width={shot.dark.width} height={shot.dark.height} />
+    <img src={shot.phone.src} {...img} />
+  </picture>
+</div>

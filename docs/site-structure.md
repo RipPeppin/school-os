@@ -12,8 +12,8 @@ Every page reads the same way: a **page** picks a **layout** and lists **section
 | `src/layouts/` | `BaseLayout.astro`: `<html>`, `<head>`, global CSS, skip link, header, `<main id="main">` and footer. Other layouts wrap it. |
 | `src/components/layout/` | Parts of the page frame: `Header`, `Footer`, `SeoHead`, `ThemeBoot`. |
 | `src/components/sections/` | One page band each, named by content (`Hero`). A band you would move or delete as one unit, even if used once. |
-| `src/components/ui/` | Small pieces used in more than one section. Create it at the third real use, or sooner when accessibility must stay identical (for example a screenshot with its alt text and sizes). |
-| `src/data/` | `site.ts`: every outside address (help, GitHub, Discussions, licence), so a rename or new domain is a one-line change. |
+| `src/components/ui/` | Small pieces used in more than one section: `Section` (anchor, heading, width and rhythm) and `Screenshot` (phone, desktop and dark shots with sizes that keep the page still). Add one at the third real use, or sooner when accessibility must stay identical. |
+| `src/data/` | `site.ts`: every outside address (help, GitHub, Discussions, licence) and the navigation, so a rename or new domain is a one-line change. `roles.ts`: the four role screens and their alt text. |
 | `src/styles/global.css` | Tailwind, the app's fonts and tokens from `@school-os/ui`, and base styles. |
 | `public/` | Files copied as they are: favicons (copies of `brand/` files, as in `apps/web/public`). |
 
@@ -38,7 +38,8 @@ Nothing imports from `pages/`. Use the alias `@/*` for `src/*` across folders an
 - **Colours are tokens only.** Use semantic utilities (`bg-paper`, `text-muted-foreground`, `bg-primary`); never `dark:` colour variants or raw colours (`pnpm check:ui`). The page background is `paper`: warm paper in light, the app's background in dark.
 - **The logo keeps its colours.** `brand/svg/horizontal-sunlit.svg` in light and `horizontal-reverse.svg` in dark; never recolour it.
 - **Theme.** `ThemeBoot` runs before first paint and stores the choice under Starlight's key, `starlight-theme`, so it carries between the site and the help. It also provides `window.__theme`, which `ThemeToggle` uses.
-- **Screenshots** come from `docs/images/screenshots/` (made from the fake school), through `astro:assets`, with the README's alt text.
+- **Screenshots** come from `docs/images/screenshots/` (`pnpm screenshots`, the fake school), always through `components/ui/Screenshot.astro`, with the README's alt text.
+- **Sections are separated by space and 2px ink rules, not colour bands or cards.** The landing page's structure and its direction are in `apps/site/.impeccable/surfaces/apps-site.md`.
 - **Copy** follows the plain-writing rules. Make no claims beyond `PRODUCT.md` "Evidence on Hand".
 - **Logical directions** (`ms-`, `pe-`, `start-`, `end-`), not left and right, so Arabic can come later.
 

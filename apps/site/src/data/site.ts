@@ -1,5 +1,6 @@
 // Every outside address the site links to, so a rename or a new domain is a one-line change.
 const repoUrl = "https://github.com/Today20092/school-os";
+const docsUrl = `${repoUrl}/blob/main/docs`;
 
 export const site = {
   name: "school-os",
@@ -7,9 +8,17 @@ export const site = {
     "school-os puts classes, grades, attendance, messages and the calendar in one place for teachers, families and the office. Free and open source.",
   repoUrl,
   discussionsUrl: `${repoUrl}/discussions`,
-  // shortcut: the help site is not deployed yet, so this opens its pages on GitHub; point it at the help's address when it is live (issue 465).
-  helpUrl: `${repoUrl}/tree/main/apps/help/src/content/docs`,
-  // shortcut: opens the README's role screens until the landing page has its own (issue 462), then becomes "#roles".
-  howItWorksUrl: `${repoUrl}#a-school-day-in-school-os`,
+  pilotUrl: `${repoUrl}/discussions/58`,
+  helpUrl: "https://school-os-help.ayoub-abedrabbo.workers.dev/",
   licenseUrl: `${repoUrl}/blob/main/LICENSE`,
+  roadmapUrl: `${docsUrl}/roadmap.md`,
+  // Empty until the owner confirms which address to publish; the contact section then shows it.
+  contactEmail: "",
 } as const;
+
+export const nav = [
+  { label: "Features", href: "/features/" },
+  { label: "Privacy", href: "/privacy/" },
+  { label: "About", href: "/about/" },
+  { label: "Help", href: site.helpUrl },
+] as const;

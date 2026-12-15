@@ -1,0 +1,38 @@
+---
+import { buttonVariants } from "@school-os/ui/components/button";
+import { cn } from "@school-os/ui/lib/utils";
+import Section from "@/components/ui/Section.astro";
+
+// The pilot's daily work, all built in the alpha. The full list, with what is planned, lives on /features/.
+const working = [
+  "Grades",
+  "Attendance",
+  "Messages",
+  "Calendar",
+  "Announcements",
+  "Parent-teacher conferences",
+  "Quizzes",
+  "Rubrics",
+  "Projects",
+  "Class discussions",
+  "Emergency alerts",
+];
+---
+
+<Section id="features" title="What works today">
+  <p class="mt-4 max-w-[36rem] text-lg text-muted-foreground">
+    Built and tested in the alpha, on a made-up school:
+  </p>
+  <ul class="mt-6 grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
+    {working.map((name) => <li class="border-t py-3 text-lg font-medium">{name}</li>)}
+  </ul>
+  <p class="mt-8 max-w-[36rem] text-lg">
+    Planned next: Hifdh progress, report cards, billing and admissions.
+  </p>
+  <a
+    href="/features/"
+    class={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-6 h-11 px-5 text-base")}
+  >
+    See every feature
+  </a>
+</Section>
