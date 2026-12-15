@@ -18,7 +18,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshots/teacher-home.png" width="1440" height="900" alt="A teacher's home screen: today's six classes, each with a Take attendance button, quizzes waiting to be graded, new messages from parents, and upcoming school events.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/teacher-home-dark.webp">
+    <img src="docs/images/screenshots/teacher-home.webp" width="1440" height="900" alt="A teacher's home screen: today's six classes, each with a Take attendance button, quizzes waiting to be graded, new messages from parents, and upcoming school events.">
+  </picture>
 </p>
 
 > [!NOTE]
@@ -39,24 +42,24 @@ These are screens from the alpha. The school, the people and the grades are all 
     <td width="50%" valign="top">
       <b>Teachers</b><br>
       Type a score and press Enter. It saves and moves to the next student.<br><br>
-      <a href="docs/images/screenshots/teacher-gradebook.png"><img src="docs/images/screenshots/teacher-gradebook.png" width="1440" height="900" alt="A Math 7 gradebook: one row per student with their average, final grade and scores, and missing work marked in red."></a>
+      <a href="docs/images/screenshots/teacher-gradebook.webp"><img src="docs/images/screenshots/teacher-gradebook.webp" width="1440" height="900" alt="A Math 7 gradebook: one row per student with their average, final grade and scores, and missing work marked in red."></a>
     </td>
     <td width="50%" valign="top">
       <b>Parents</b><br>
       See how each child is doing, and what would raise a grade.<br><br>
-      <a href="docs/images/screenshots/parent-grades.png"><img src="docs/images/screenshots/parent-grades.png" width="1440" height="900" alt="A parent's grades page with a button for each of three children, a grade for every class, a chart of one grade over time, and the work due next."></a>
+      <a href="docs/images/screenshots/parent-grades.webp"><img src="docs/images/screenshots/parent-grades.webp" width="1440" height="900" alt="A parent's grades page with a button for each of three children, a grade for every class, a chart of one grade over time, and the work due next."></a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <b>Students</b><br>
       See what is missing, what is due next and recent grades.<br><br>
-      <a href="docs/images/screenshots/student-home.png"><img src="docs/images/screenshots/student-home.png" width="1440" height="900" alt="A grade 7 student's home screen: a to-do list with missing work first, then work by due date, beside recent grades and announcements."></a>
+      <a href="docs/images/screenshots/student-home.webp"><img src="docs/images/screenshots/student-home.webp" width="1440" height="900" alt="A grade 7 student's home screen: a to-do list with missing work first, then work by due date, beside recent grades and announcements."></a>
     </td>
     <td width="50%" valign="top">
       <b>Administrators</b><br>
       See today's absences, post announcements and export the register.<br><br>
-      <a href="docs/images/screenshots/principal-home.png"><img src="docs/images/screenshots/principal-home.png" width="1440" height="900" alt="A principal's home screen: today's absences with an Export register button, announcements, upcoming events and a Send emergency alert button."></a>
+      <a href="docs/images/screenshots/principal-home.webp"><img src="docs/images/screenshots/principal-home.webp" width="1440" height="900" alt="A principal's home screen: today's absences (everyone is here) with an Export register button, a Send emergency alert button, announcements with a New announcement button, and upcoming events."></a>
     </td>
   </tr>
 </table>

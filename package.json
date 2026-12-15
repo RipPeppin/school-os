@@ -26,6 +26,7 @@
     "check:e2e:server": "pnpm --filter @school-os/web e2e:server",
     "check:journeys": "pnpm --filter @school-os/web journeys",
     "verify:screen": "node scripts/verify-screen.mjs",
+    "screenshots": "node scripts/screenshots/main.mjs",
     "check:db": "node scripts/check-db.mjs",
     "check:rtl": "node scripts/check-logical-direction.mjs apps/web/src modules packages/ui/src",
     "check:fast": "node scripts/check-fast.ts",
