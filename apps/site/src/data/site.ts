@@ -13,7 +13,7 @@ export const site = {
   licenseUrl: `${repoUrl}/blob/main/LICENSE`,
   roadmapUrl: `${docsUrl}/roadmap.md`,
   // Empty until the owner confirms which address to publish; the contact section then shows it.
-  contactEmail: "",
+  contactEmail: "ayoub.abedrabbo@gmail.com",
 } as const;
 
 export const nav = [
