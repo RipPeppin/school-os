@@ -14,11 +14,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The required check: passes only when the test and browser jobs passed, so they can run side by side.
+  # The required check: passes only when the test, browser and site jobs passed, so they can run side by side.
   # The image job stays outside it, as before this split.
   check:
     if: always()
-    needs: [test, e2e, e2e-server]
+    needs: [test, e2e, e2e-server, site]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
@@ -142,6 +142,47 @@ jobs:
       - if: steps.browsers.outputs.cache-hit == 'true'
         run: pnpm --filter @school-os/web exec playwright install-deps chromium
       - run: pnpm check:e2e:server
+
+  # The website's accessibility check (apps/site/e2e): every built page in light and dark at four widths, WCAG
+  # 2.2 A/AA by axe-core, no sideways scroll. Runs its steps only when apps/site or packages/ui changed, so it
+  # can stay in the required `check` without a paths filter (which would leave it pending).
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A pull request checks out its merge commit: parent 1 is the base, so HEAD^1..HEAD is the change.
+          fetch-depth: 2
+      - id: changes
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -qE '^(apps/site|packages/ui)/'; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.site == 'true'
+        uses: pnpm/action-setup@v6
+      - if: steps.changes.outputs.site == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: steps.changes.outputs.site == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.changes.outputs.site == 'true'
+        id: playwright
+        run: echo "version=$(pnpm --filter @school-os/site exec playwright --version)" >> "$GITHUB_OUTPUT"
+      # The same browser cache as the e2e jobs: apps/site pins the same Playwright as apps/web.
+      - if: steps.changes.outputs.site == 'true'
+        uses: actions/cache@v6
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.changes.outputs.site == 'true' && steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm --filter @school-os/site exec playwright install --with-deps --only-shell chromium
+      - if: steps.changes.outputs.site == 'true' && steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm --filter @school-os/site exec playwright install-deps chromium
+      - if: steps.changes.outputs.site == 'true'
+        run: pnpm --filter @school-os/site test
 
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
   image:
