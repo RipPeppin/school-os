@@ -12,6 +12,6 @@ const percent = max === 0 ? 0 : Math.round((value / max) * 100);
 ---
 
 {/* A bar for "value of max"; decorative, so the text beside it must say the numbers. */}
-<span aria-hidden="true" class={cn("block h-2 overflow-hidden rounded-full bg-muted", className)}>
+<span aria-hidden="true" class={cn("block h-2 overflow-hidden rounded-full bg-foreground/10", className)}>
   <span class="block h-full rounded-full bg-primary" style={`width: ${percent}%`}></span>
 </span>

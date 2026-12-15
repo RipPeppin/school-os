@@ -24,6 +24,8 @@ test("refuses a row without a status", () => {
 
 test("gives every feature group its own icon", () => {
   const { core, modules } = parseFeatures(markdown);
-  const missing = [...core, ...modules].map((group) => group.id).filter((id) => !groupIcons[id]);
-  expect(missing).toEqual([]);
+  const ids = [...core, ...modules].map((group) => group.id);
+  expect(ids.filter((id) => !groupIcons[id])).toEqual([]);
+  const icons = ids.map((id) => groupIcons[id]);
+  expect(new Set(icons).size).toBe(icons.length);
 });
