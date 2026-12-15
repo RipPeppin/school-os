@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import Section from "@/components/ui/Section.astro";
 
-const roles = ["Teacher", "Parent", "Student", "Office"] as const;
+// Student cells come from rows marked 612 (grades 6–12) in docs/features.md.
+const roles = ["Teacher", "Parent", "Student (6–12)", "Office"] as const;
 // The pilot-stage modules in docs/features.md and the roles its rows name; "" means no part in the pilot.
 // Keep in step with it; /features/ has the full list.
 const pilot = [
