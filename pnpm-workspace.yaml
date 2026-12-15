@@ -5,6 +5,8 @@ packages:
 
 allowBuilds:
   esbuild: true
+  # Only `wrangler dev` needs workerd's binary; the site deploys static files.
+  workerd: false
 
 patchedDependencies:
   "@shadcn/registry@0.3.1": patches/@shadcn__registry@0.3.1.patch

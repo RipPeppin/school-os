@@ -34,6 +34,7 @@
   --blue-300: oklch(0.81 0.1 250);
   --blue-700: oklch(0.49 0.17 255);
   --black-alpha-30: oklch(0 0 0 / 30%);
+  --paper-50: oklch(0.982 0.015 77); /* Meadow's warm paper, #FFF8EE (brand/palette.json) */
   /* Class tints: one hue each, a darker step for light theme and a lighter one for dark. */
   --tint-blue-500: oklch(0.5 0.16 255);
   --tint-blue-300: oklch(0.78 0.11 255);
@@ -79,6 +80,9 @@
   --input: var(--neutral-500); /* 3:1 against the field background, WCAG 1.4.11 */
   --ring: var(--brand-600);
   --overlay: var(--black-alpha-30); /* scrim behind sheets and dialogs */
+  /* The public website's page background: warm paper in light, the app's background in dark. */
+  --paper: var(--paper-50);
+  --paper-foreground: var(--neutral-950);
   --chart-1: var(--brand-600);
   --chart-2: var(--green-700);
   --chart-3: var(--amber-300);
@@ -130,6 +134,8 @@
   --input: var(--neutral-500);
   --ring: var(--brand-400);
   --overlay: var(--black-alpha-30);
+  --paper: var(--neutral-950);
+  --paper-foreground: var(--neutral-50);
   --chart-1: var(--brand-400);
   --chart-2: var(--green-300);
   --chart-3: var(--amber-300);
@@ -181,6 +187,8 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-overlay: var(--overlay);
+  --color-paper: var(--paper);
+  --color-paper-foreground: var(--paper-foreground);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

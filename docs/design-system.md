@@ -8,7 +8,7 @@ Check: `pnpm check:ui` (raw-colour ban + contrast for every token pair, both the
 
 ## Tokens
 
-Tier 1 primitives (`--neutral-*`, `--brand-*`, `--red-*`, `--green-*`, `--amber-*`, `--blue-*`) appear only in `tokens.css`. Tier 2 semantic tokens below are what components use, as Tailwind utilities (`bg-primary`, `text-muted-foreground`).
+Tier 1 primitives (`--neutral-*`, `--brand-*`, `--red-*`, `--green-*`, `--amber-*`, `--blue-*`, `--paper-*`) appear only in `tokens.css`. Tier 2 semantic tokens below are what components use, as Tailwind utilities (`bg-primary`, `text-muted-foreground`).
 
 | Token | Role | Light | Dark |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ Tier 1 primitives (`--neutral-*`, `--brand-*`, `--red-*`, `--green-*`, `--amber-
 | `overlay` | Scrim behind sheets and dialogs | black 30% | black 30% |
 | `chart-1`…`chart-5` | Chart series | brand, green, amber, blue, red | lighter steps of the same |
 | `sidebar-*` | Sidebar surface, mirrors the set above | `neutral-50` surface | `neutral-900` surface |
+| `paper` / `paper-foreground` | The public website's page (`apps/site`); the app keeps `background`. `muted-foreground` and `primary` are checked on it too | `paper-50` (Meadow's `#FFF8EE`) / `neutral-950` | `neutral-950` / `neutral-50` |
 
 ### School accent
 
@@ -150,7 +151,7 @@ System/Light/Dark. An inline script in [`apps/web/index.html`](../apps/web/index
 - `.dark selector outside the token file. Move the value into a semantic token defined under :root and .dark.`
 - `CSS variable written from script (.setProperty("--brand-hue…). Theme values go through applyTheme() in @school-os/ui/lib/theme; …`
 
-`dark:` is allowed only in `packages/ui/src/components` (vendored shadcn code). Exempt a justified line with `design-system-allow: <reason>`. Current exemptions: the `@custom-variant dark` line in `globals.css`, and the `COLORS` line of the theme boot script in `apps/web/index.html` (the `theme-color` meta cannot read CSS variables), and the `setProperty` line in `packages/ui/src/lib/theme.ts` (the one writer of theme seeds). Exemptions match on the same line, so keep the comment on that line when reformatting.
+`dark:` is allowed only in `packages/ui/src/components` (vendored shadcn code). Exempt a justified line with `design-system-allow: <reason>`. Current exemptions: the `@custom-variant dark` line in `globals.css`, and the `COLORS` line of the theme boot scripts in `apps/web/index.html` and `apps/site/src/components/layout/ThemeBoot.astro` (the `theme-color` meta cannot read CSS variables), and the `setProperty` line in `packages/ui/src/lib/theme.ts` (the one writer of theme seeds). Exemptions match on the same line, so keep the comment on that line when reformatting.
 
 ## Adding a token
 

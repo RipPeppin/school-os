@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@import "@school-os/ui/fonts.css";
+@import "@school-os/ui/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
+/* Classes from the @school-os/ui components the site renders. List only those, to keep the CSS small. */
+@source "../../../../packages/ui/src/components/{button,meadow,theme-toggle,toggle-group,toggle}.tsx";
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-paper font-sans text-paper-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-heading font-bold text-balance;
+  }
+  ::selection {
+    @apply bg-primary text-primary-foreground;
+  }
+  /* Set by the theme switch so every surface changes at once. */
+  .no-transitions,
+  .no-transitions * {
+    transition: none !important;
+  }
+}

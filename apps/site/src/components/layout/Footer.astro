@@ -1,0 +1,36 @@
+---
+import { site } from "@/data/site";
+
+const links = [
+  { label: "Help", href: site.helpUrl },
+  { label: "Source code", href: site.repoUrl },
+  { label: "Discussions", href: site.discussionsUrl },
+];
+---
+
+<footer class="border-t">
+  <div
+    class="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 text-sm text-muted-foreground sm:flex-row sm:items-start sm:justify-between sm:px-8"
+  >
+    <p class="max-w-prose">
+      school-os is free and open source under the <a
+        href={site.licenseUrl}
+        class="underline underline-offset-4 hover:text-foreground">AGPL-3.0 licence</a
+      >. It is in alpha, and every screen on this site shows a made-up school.
+    </p>
+    <ul class="flex flex-wrap gap-x-2 gap-y-1">
+      {
+        links.map((link) => (
+          <li>
+            <a
+              href={link.href}
+              class="inline-flex min-h-11 items-center rounded-lg px-2 font-medium hover:text-foreground"
+            >
+              {link.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</footer>
