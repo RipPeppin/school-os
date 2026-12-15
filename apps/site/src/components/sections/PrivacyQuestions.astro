@@ -1,0 +1,142 @@
+---
+import { inlineLink } from "@/components/ui/link";
+import { site } from "@/data/site";
+
+// Every answer must match docs/privacy.md. Link there for values that change, such as retention times.
+const rules = `${site.repoUrl}/blob/main/docs/privacy.md`;
+
+const questions = [
+  { id: "where", title: "Where does the data live?" },
+  { id: "who", title: "Who can see what?" },
+  { id: "ai", title: "Does student data go to AI companies?" },
+  { id: "kept", title: "How long are records kept?" },
+  { id: "breach", title: "What happens after a data breach?" },
+  { id: "check", title: "Can anyone check this?" },
+];
+const heading = "scroll-mt-6 text-2xl tracking-[-0.02em] sm:text-3xl";
+---
+
+<section aria-label="Questions" class="mx-auto max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28">
+  <div class="lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16">
+    <nav aria-label="On this page" class="hidden lg:block">
+      <ul class="sticky top-6 space-y-1 border-s ps-4 text-sm">
+        {
+          questions.map((q) => (
+            <li>
+              <a
+                href={`#${q.id}`}
+                class="block rounded-md py-1.5 text-muted-foreground hover:text-foreground"
+              >
+                {q.title}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="max-w-[65ch] space-y-14 text-lg leading-relaxed [&_p+p]:mt-4 [&_ul]:mt-4 [&_ul+p]:mt-4">
+      <article aria-labelledby="where">
+        <h2 id="where" class={heading}>{questions[0]?.title}</h2>
+        <div class="mt-4">
+          <p>
+            Each school gets its own database. One school's records never share a database with
+            another school's, so they can't mix.
+          </p>
+          <p>
+            A school can run school-os on its own server. Then its records stay on hardware the
+            school controls.
+          </p>
+        </div>
+      </article>
+
+      <article aria-labelledby="who">
+        <h2 id="who" class={heading}>{questions[1]?.title}</h2>
+        <div class="mt-4">
+          <p>Each person sees only what their role needs. For example:</p>
+          <ul class="list-disc space-y-2 ps-6 marker:text-primary">
+            <li>A parent sees only their own children.</li>
+            <li>A student sees only their own work and grades.</li>
+            <li>A teacher sees the classes they teach.</li>
+            <li>Billing staff see no grades and no attendance.</li>
+          </ul>
+          <p>
+            The server checks these rules on every request, and automated tests check the server.
+            A school can narrow staff roles. If it widens a role, school-os asks to confirm and records
+            the change in the audit log.
+          </p>
+          <p>
+            The <a href={`${rules}#who-sees-what`} class={inlineLink}>full table of who sees what</a
+            > lists every role and every kind of record.
+          </p>
+        </div>
+      </article>
+
+      <article aria-labelledby="ai">
+        <h2 id="ai" class={heading}>{questions[2]?.title}</h2>
+        <div class="mt-4">
+          <p>No. AI features are off by default, so no data goes to an AI vendor.</p>
+          <p>
+            Some features use an outside service, such as email for notices or text messages for
+            emergency alerts. Our rules say each one needs a signed agreement before it gets
+            family data: school use only, no training on the data, no ads, and deletion on
+            request.
+          </p>
+          <p>
+            See the <a href={`${rules}#processors`} class={inlineLink}>list of outside services</a> and
+            what each one receives.
+          </p>
+        </div>
+      </article>
+
+      <article aria-labelledby="kept">
+        <h2 id="kept" class={heading}>{questions[3]?.title}</h2>
+        <div class="mt-4">
+          <p>
+            Our rules will give each kind of record a set time before it is deleted.
+            A permanent record, such as final grades and enrolment dates, will stay. Automatic deletion is not built yet.
+          </p>
+          <p>
+            A school will be able to make any time shorter. The <a
+              href={`${rules}#retention`}
+              class={inlineLink}>retention table</a
+            > gives the time for each kind of record.
+          </p>
+        </div>
+      </article>
+
+      <article aria-labelledby="breach">
+        <h2 id="breach" class={heading}>{questions[4]?.title}</h2>
+        <div class="mt-4">
+          <p>We have a written plan. It is still a draft.</p>
+          <ul class="list-disc space-y-2 ps-6 marker:text-primary">
+            <li>First, one admin command signs everyone out and cancels every key.</li>
+            <li>Next, the host finds out which people and records the breach touched.</li>
+            <li>Then the host tells the school, and families get the notices the law requires.</li>
+          </ul>
+          <p>
+            The <a href={`${rules}#breach-response-plan`} class={inlineLink}
+              >breach response plan</a
+            > gives a deadline for each step.
+          </p>
+        </div>
+      </article>
+
+      <article aria-labelledby="check">
+        <h2 id="check" class={heading}>{questions[5]?.title}</h2>
+        <div class="mt-4">
+          <p>
+            Yes. school-os is open source under the <a href={site.licenseUrl} class={inlineLink}
+              >AGPL-3.0 licence</a
+            >. Anyone can read <a href={site.repoUrl} class={inlineLink}>the code</a>, the privacy
+            rules, and the tests that check them.
+          </p>
+          <p>
+            The screens on this site show a made-up school. We never put real student, parent or
+            staff data in the code or on our development computers.
+          </p>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
