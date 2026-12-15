@@ -26,6 +26,17 @@ Stopping the command, or killing it, stops both the app and the server.
 
 To check a screen without driving the browser yourself, run `pnpm verify:screen --route /exports --as staff-principal --as staff-math`. It opens the screen as each person, fails on console errors, crashes and 5xx answers, and prints what each person saw. [The feature map](agents/feature-map.md) lists every route with who may and may not open it, and the [`verify-school-os` skill](../.claude/skills/verify-school-os/SKILL.md) has the steps. A pull request that adds or changes a screen updates the map.
 
+### Screenshots
+
+The README's app screenshots come from the fake school. To make them again, after a change to a screen they show:
+
+```sh
+pnpm db:up
+pnpm screenshots
+```
+
+It starts `pnpm dev:agent` on a freshly seeded school, opens each screen as its fake person, and saves three WebP files per screen in `docs/images/screenshots/`: `<screen>.webp` (desktop, light, 1440 × 900), `<screen>-dark.webp` (desktop, dark) and `<screen>-phone.webp` (375 × 812 at twice the pixels, light). The screens and the people are listed in `scripts/screenshots/shots.ts`. The browser's clock is fixed at the fake school's day and time, so a second run gives the same pictures. Commit the files it changes, and check that the README's alt text still describes them.
+
 ## Agent tools
 
 - `pnpm check:fast`: quick feedback while you edit, in seconds instead of minutes. It checks formatting, types, colours and logical sides on the whole repo, and lints and runs the tests related to the files this branch changes against `origin/main` (`vitest related`), all at once. It doesn't replace `pnpm check`, which you still run before you open a pull request.

@@ -1,13 +1,10 @@
 // pnpm verify:screen --route <path> --as <personId>: opens one screen in a real browser as each fake
 // person and fails on a console error, a crash or a 5xx. Steps: .claude/skills/verify-school-os/SKILL.md.
 // Without --url it starts `pnpm dev:agent` and stops it at the end.
-import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { extname, resolve } from "node:path";
-import { createInterface } from "node:readline";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { chromium, root, screenReady, signInAs, startApp } from "./app-browser.mjs";
 
 const USAGE = `Usage: pnpm verify:screen --route <path> --as <personId> [--as <personId>]
   [--lang en|ar] [--viewport desktop|phone] [--screenshot <file.png>] [--url <baseUrl>] [--json]
@@ -18,7 +15,6 @@ const usage = (message) => {
   console.error(`verify:screen: ${message}\n${USAGE}`);
   process.exit(2);
 };
-const root = fileURLToPath(new URL("../", import.meta.url));
 
 function readOptions() {
   try {
@@ -46,41 +42,10 @@ if (!Object.hasOwn(VIEWPORTS, options.viewport)) usage("--viewport is desktop or
 // Git Bash on Windows rewrites `/calendar` to `C:/Program Files/Git/calendar`; undo it.
 const route = options.route.replace(/^[A-Z]:\/.*?\/Git\//i, "/").replace(/^(?!\/)/, "/");
 
-/** Starts `dev:agent` and resolves with its URL. It stops its own server when this process ends. */
-function startApp() {
-  const child = spawn(
-    process.execPath,
-    [fileURLToPath(new URL("dev-agent.mjs", import.meta.url))],
-    {
-      cwd: root,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  process.on("exit", () => child.kill());
-  return new Promise((done, fail) => {
-    const log = [];
-    const read = (line) => {
-      log.push(line);
-      const ready = /^dev:agent ready: (\S+)/.exec(line);
-      if (ready) done(ready[1]);
-    };
-    createInterface({ input: child.stdout }).on("line", read);
-    createInterface({ input: child.stderr }).on("line", read);
-    child.once("exit", () => fail(new Error(`dev:agent stopped:\n${log.slice(-15).join("\n")}`)));
-  });
-}
-
 /** Opens the screen as one person and reports what the browser saw. */
 async function visit(browser, base, person) {
   const context = await browser.newContext({ viewport: VIEWPORTS[options.viewport] });
-  // The app signs itself in as the stored View as person (apps/web/src/main.tsx).
-  await context.addInitScript(
-    ([viewer, lang]) => {
-      localStorage.setItem("view-as", viewer);
-      localStorage.setItem("language", lang);
-    },
-    [person, options.lang],
-  );
+  await signInAs(context, person, options.lang);
 
   const page = await context.newPage();
   const errors = [];
@@ -109,10 +74,7 @@ async function visit(browser, base, person) {
   const main = page.getByRole("main");
   const heading = main.getByRole("heading").first();
   try {
-    // A refused screen can be an alert with no heading.
-    await main.getByRole("heading").or(main.getByRole("alert")).first().waitFor();
-    await page.waitForFunction(() => !document.querySelector('[data-slot="skeleton"]'));
-    await page.waitForLoadState("networkidle");
+    await screenReady(page);
   } catch (error) {
     errors.push(`not ready: ${error.message.split("\n")[0]}`);
   }
@@ -151,11 +113,6 @@ async function visit(browser, base, person) {
   await context.close();
   return result;
 }
-
-// Playwright is the web app's dependency, not the root's.
-const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
-const { chromium } = (await import(pathToFileURL(require.resolve("@playwright/test")).href))
-  .default;
 
 let failed = false;
 try {
