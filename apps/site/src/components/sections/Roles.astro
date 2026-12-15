@@ -1,0 +1,53 @@
+---
+import Screenshot from "@/components/ui/Screenshot.astro";
+import Section from "@/components/ui/Section.astro";
+import { roles } from "@/data/roles";
+
+// Lines the scroller's first and last screen up with the page's content edge.
+const edge = "px-[max(1.25rem,calc((100%-72rem)/2+2rem))] scroll-px-[max(1.25rem,calc((100%-72rem)/2+2rem))]";
+---
+
+<Section id="roles" title="What each person sees" class="pt-4 pb-6 sm:pt-2 sm:pb-12 md:pt-10">
+  <div class="md:flex md:items-end md:justify-between md:gap-8">
+  <p class="mt-4 md:mt-2 max-w-[36rem] text-lg text-muted-foreground">
+    Real screens from the alpha, on a made-up school.
+  </p>
+  <nav aria-label="Roles" class="role-chips -mx-5 mt-4 flex py-1 sm:py-0 gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:gap-2">
+    {
+      roles.map((role) => (
+        <a
+          href={`#role-${role.id}`}
+          class="inline-flex min-h-11 shrink-0 items-center rounded-full border px-3 text-sm font-semibold hover:bg-muted sm:px-4"
+        >
+          {role.name}
+        </a>
+      ))
+    }
+  </nav>
+  </div>
+  <div
+    slot="bleed"
+    role="region"
+    aria-label="Role screens"
+    tabindex="0"
+    class:list={[
+      "mt-6 flex snap-x md:mt-4 snap-mandatory gap-5 overflow-x-auto overscroll-x-contain pb-8 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 sm:gap-8",
+      edge,
+    ]}
+  >
+    {
+      roles.map((role) => (
+        <figure
+          id={`role-${role.id}`}
+          class="w-[min(74vw,17rem)] shrink-0 snap-start scroll-mt-40 md:w-[min(82vw,60rem)]"
+        >
+          <Screenshot shot={role.shot} alt={role.alt} />
+          <figcaption class="mt-4 max-w-md">
+            <h3 class="text-2xl tracking-[-0.02em]">{role.name}</h3>
+            <p class="mt-1 text-muted-foreground">{role.line}</p>
+          </figcaption>
+        </figure>
+      ))
+    }
+  </div>
+</Section>

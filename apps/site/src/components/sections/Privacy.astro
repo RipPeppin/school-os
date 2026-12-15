@@ -1,0 +1,37 @@
+---
+import Section from "@/components/ui/Section.astro";
+import { site } from "@/data/site";
+
+const facts = [
+  {
+    title: "On the school's own server",
+    text: "A school can run school-os on a server it controls, so its records stay with it.",
+  },
+  {
+    title: "Open source",
+    text: "The code is free under the AGPL-3.0 licence, so anyone can check what it does.",
+  },
+  {
+    title: "No student data to AI companies",
+    text: "No student data goes to an AI vendor without a contract. AI features are off by default.",
+  },
+];
+---
+
+<Section id="privacy" title="The school's data stays the school's">
+  <dl class="mt-10 grid gap-x-10 md:grid-cols-3">
+    {
+      facts.map((f) => (
+        <div class="border-t-2 border-paper-foreground py-5">
+          <dt class="text-lg font-semibold">{f.title}</dt>
+          <dd class="mt-2 text-muted-foreground">{f.text}</dd>
+        </div>
+      ))
+    }
+  </dl>
+  <p class="mt-6 text-lg">
+    <a href="/privacy/" class="text-primary underline underline-offset-4"
+      >How school-os handles privacy</a
+    > · <a href={site.repoUrl} class="text-primary underline underline-offset-4">The source code</a>
+  </p>
+</Section>

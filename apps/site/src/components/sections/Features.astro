@@ -1,0 +1,33 @@
+---
+import { buttonVariants } from "@school-os/ui/components/button";
+import { cn } from "@school-os/ui/lib/utils";
+import Section from "@/components/ui/Section.astro";
+
+// The pilot-stage modules in docs/features.md. Keep in step with it; /features/ has the full list.
+const pilot = [
+  "Classes and assignments",
+  "Grades",
+  "Attendance",
+  "Parent and teacher messages",
+  "Announcements",
+  "Emergency text alerts",
+];
+---
+
+<Section id="features" title="What the pilot covers">
+  <p class="mt-4 max-w-[36rem] text-lg text-muted-foreground">
+    The daily work first. These are built in the alpha and tested on a made-up school:
+  </p>
+  <ul class="mt-6 grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
+    {pilot.map((name) => <li class="border-t py-3 text-lg font-medium">{name}</li>)}
+  </ul>
+  <p class="mt-8 max-w-[36rem] text-lg">
+    Planned after the pilot: Hifdh progress, report cards, then billing and admissions.
+  </p>
+  <a
+    href="/features/"
+    class={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-6 h-11 px-5 text-base")}
+  >
+    See every feature
+  </a>
+</Section>

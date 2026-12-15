@@ -1,0 +1,47 @@
+---
+import Section from "@/components/ui/Section.astro";
+
+const tools = ["A records system", "Google Classroom", "Word and Excel files", "Email", "WhatsApp"];
+const problems = [
+  {
+    title: "Teachers enter grades twice.",
+    text: "They grade in Google Classroom, then type the same grades into the records system.",
+  },
+  {
+    title: "Parents can't see grades.",
+    text: "Google Classroom has no parent logins, so parents get email summaries without grades.",
+  },
+  {
+    title: "Notices are split.",
+    text: "Some go by email and some by WhatsApp, so families miss them, and nobody has one record of what the school sent.",
+  },
+];
+---
+
+<Section id="problem" title="Today, a school's work is spread across five tools that don't connect.">
+  <ul
+    class="mt-8 flex flex-wrap gap-x-5 gap-y-2 font-heading text-xl text-muted-foreground sm:text-2xl"
+  >
+    {
+      tools.map((tool) => (
+        <li class="line-through decoration-primary decoration-2">
+          <span class="sr-only">Today: </span>
+          {tool}
+        </li>
+      ))
+    }
+  </ul>
+  <dl class="mt-10 grid gap-x-10 md:grid-cols-3">
+    {
+      problems.map((p) => (
+        <div class="border-t-2 border-paper-foreground py-5">
+          <dt class="text-lg font-semibold">{p.title}</dt>
+          <dd class="mt-2 text-muted-foreground">{p.text}</dd>
+        </div>
+      ))
+    }
+  </dl>
+  <p class="mt-10 font-heading text-3xl tracking-[-0.03em] text-primary sm:text-5xl">
+    school-os is being built to put it in one place.
+  </p>
+</Section>

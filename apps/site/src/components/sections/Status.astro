@@ -1,0 +1,40 @@
+---
+import Section from "@/components/ui/Section.astro";
+import { site } from "@/data/site";
+
+const stages = [
+  { name: "Planning", state: "Done" },
+  { name: "Alpha", state: "Now" },
+  { name: "Pilot", state: "Next" },
+  { name: "Beta", state: "Later" },
+  { name: "1.0", state: "Later" },
+];
+---
+
+<Section id="status" title="Alpha, and honest about it">
+  <ol class="mt-8 grid border-t-2 border-paper-foreground sm:grid-cols-5">
+    {
+      stages.map((stage) => {
+        const now = stage.state === "Now";
+        return (
+          <li
+            aria-current={now ? "step" : undefined}
+            class:list={["flex items-baseline justify-between gap-4 border-b py-3 sm:block sm:border-b-0 sm:py-4", !now && "text-muted-foreground"]}
+          >
+            <span class:list={["block font-heading text-xl", now && "text-paper-foreground"]}>{stage.name}</span>
+            <span class:list={["text-sm", now && "font-semibold text-primary underline decoration-2 underline-offset-4"]}>
+              {stage.state}
+            </span>
+          </li>
+        );
+      })
+    }
+  </ol>
+  <p class="mt-8 max-w-[38rem] text-lg">
+    school-os is built and tested on fake data only. A pilot with a few teachers and families at
+    one school starts when the school approves it. <a
+      href={site.roadmapUrl}
+      class="text-primary underline underline-offset-4">Read the roadmap</a
+    >.
+  </p>
+</Section>
