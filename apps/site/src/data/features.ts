@@ -33,7 +33,9 @@ export function parseFeatures(markdown: string): FeatureList {
       group = undefined;
     } else if (line.startsWith("### ") && part) {
       const raw = plain(line.slice(4).trim());
-      const title = titles[raw] ?? raw.charAt(0).toUpperCase() + raw.slice(1).replaceAll("-", " ");
+      // Module headings are package names (islamic-calendar); core headings keep their hyphens (Sign-in).
+      const name = part === list.modules ? raw.replaceAll("-", " ") : raw;
+      const title = titles[raw] ?? name.charAt(0).toUpperCase() + name.slice(1);
       group = { id: raw.toLowerCase().replace(/[^a-z0-9]+/g, "-"), title, features: [] };
       part.push(group);
     } else if (!line.startsWith("|")) {

@@ -62,13 +62,13 @@ The core is what every school gets and no school turns off. Every module depends
 |---|---|---|---|---|---|
 | Many schools on one install | Every record carries a school ID, so one server can host many schools and keep their data apart. | H | new | alpha | Working |
 | Module switches per school | An admin turns each module on or off for the school. | A, H | new | alpha | Planned |
-| Show only what a person can use | A module a person cannot use never shows in their menu and never loads on their device. | all | new | alpha | Working |
+| Show only what a person can use | A module a person cannot use never shows in their menu. | all | new | alpha | Working |
 | Admin command line | Install, upgrade, back up, restore and roll back from one command line, with output an agent can read. | H | new | alpha | Working |
 | Backup before every upgrade | Each upgrade takes a backup first, so the school can go back. | H | new | pilot | Working |
 | Fake data for development | Builds a fake school with fake people, so no real data is needed to build or test. | H | new | alpha | Working |
 | Feedback button | A button on every screen sends a note and the page it came from. It goes away when beta ends. | all | new | pilot | Working |
 | Theming per school | Each school sets its name, logo and colours. The product itself stays neutral. | A, H | new | pilot | Planned |
-| Installable web app | Families and staff add the site to their phone's home screen and get push alerts. | P, 612, T, A | Canvas, School Pro, Classroom (all three have store apps) | pilot | Working |
+| Installable web app | Families and staff add the site to their phone's home screen. Push alerts come later. | P, 612, T, A | Canvas, School Pro, Classroom (all three have store apps) | pilot | Working |
 | Translation-ready from day one | Launches in English, but every piece of text comes from translation files and every layout works right to left, so Arabic and other languages need no rework later. | all | new | pilot | Working |
 | Mixed Arabic and English text | Text that mixes Arabic and English shows in the right direction anywhere it appears. | all | new | pilot | Planned |
 | Accessible screens | Every screen meets WCAG 2.2 AA, so it works with a keyboard and a screen reader. | all | Canvas (has a checker) | pilot | Planned |
@@ -92,7 +92,7 @@ The core is what every school gets and no school turns off. Every module depends
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
 | Google sign-in | Staff and students sign in with their school Google account. Only the school's domain can sign in. | K5, 612, T, A, H | Canvas, Classroom | pilot | Working |
-| Parent sign-in without a password | Parents sign in with a link sent by email, or with a passkey. | P | new | pilot | Working |
+| Parent sign-in without a password | Parents sign in with a link sent by email. Passkeys come later. | P | new | pilot | Working |
 | Accounts managed by the office | The office adds, changes and closes accounts for staff, students and parents. | A | School Pro, Canvas | pilot | Planned |
 | Other sign-in providers | A school can use Microsoft sign-in or its own sign-in service (any OIDC provider; no SAML, see [#10](https://github.com/Today20092/school-os/issues/10)). | all | Canvas | later | Planned |
 
@@ -103,9 +103,9 @@ The core is what every school gets and no school turns off. Every module depends
 | People records | One record for each student, parent and staff member. | A | School Pro, Canvas | pilot | Planned |
 | Family links | Links each student to one or more parents or guardians. | P, A | School Pro, Canvas | pilot | Working |
 | Sibling switcher | A parent with several children switches between them in one tap. | P | new | pilot | Working |
-| Home screen per role | Each person opens to what needs their attention now. For a parent, that is messages, attendance, grades and money due, per child. | all | new | pilot | Working |
+| Home screen per role | Each person opens to what needs their attention now. For a parent, that is messages, attendance and grades, per child. | all | new | pilot | Working |
 | Built-in roles | Parent, student, teacher, admin and host roles, each with sensible permissions. | A, H | School Pro, Canvas | pilot | Working |
-| Principal permission | Everything an admin can do, including making and closing staff accounts. | A | School Pro, Canvas | pilot | Working |
+| Principal permission | Everything an admin can do, including making staff accounts. Closing them is on the admin command line for now. | A | School Pro, Canvas | pilot | Working |
 | Office permission | Enrolment, family records, attendance corrections and announcements. | A | School Pro | pilot | Working |
 | Billing permission | Tuition, invoices and payments. Teachers never see a family's balance. | A | School Pro | 1.0 | Planned |
 | Custom roles | The school makes its own roles, for example a registrar, by choosing permissions. | A, H | School Pro, Canvas | beta | Working |
@@ -127,8 +127,8 @@ The core is what every school gets and no school turns off. Every module depends
 |---|---|---|---|---|---|
 | In-app inbox | Every notice lands in the person's inbox, which is the record. | all | Canvas | pilot | Planned |
 | Email copy | Each notice can also go by email. | P, T, A | Canvas, School Pro, Classroom | pilot | Working |
-| Push alerts | Each notice can also go as a push alert to the installed web app (Web Push; iPhone needs iOS 16.4 or later and the app on the home screen). | P, 612, T, A | Canvas, School Pro | pilot | Working |
-| Emergency text alerts | Closures, lockdowns and storm days skip quiet hours and reach every parent by SMS, including parents without the app. Emergencies only. The SMS provider and its cost are open. | P, A | Canvas, School Pro | pilot | Working |
+| Push alerts | Each notice can also go as a push alert to the installed web app (Web Push; iPhone needs iOS 16.4 or later and the app on the home screen). | P, 612, T, A | Canvas, School Pro | pilot | Planned |
+| Emergency text alerts | Closures, lockdowns and storm days reach every parent by SMS, including parents without the app. Emergencies only. | P, A | Canvas, School Pro | pilot | Working |
 | Live on screen | A new message or notice appears on an open page at once, through the sync engine or a server push. Every notice is a row in the database. | all | Canvas | pilot | Planned |
 | Notification settings | Each person chooses, per kind of notice, to get it now, in a daily summary or not at all. | all | Canvas | beta | Planned |
 
@@ -233,7 +233,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
-| Enter each grade once | One grade feeds the class gradebook, the parent view and the report card. | T | new | pilot | Working |
+| Enter each grade once | One grade feeds the class gradebook and the parent view, and later the report card. | T | new | pilot | Working |
 | Weighted categories | Each category, for example tests or homework, counts for a set share of the grade. | T | Canvas, School Pro, Classroom | pilot | Working |
 | Grading scale | The school sets its letter grades and their cut-offs. | A | Canvas, School Pro, Classroom (paid) | pilot | Planned |
 | Grades by quarter | Grades add up separately for each grading period. | T, A | Canvas, School Pro, Classroom (paid) | pilot | Working |
@@ -248,7 +248,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Rubrics | The teacher grades against criteria and levels. | T | Canvas, Classroom | 1.0 | Working |
 | How am I doing | A student or parent sees, in charts, their grade over time, each category against its weight, and the work that is missing or late, with what to do next. | P, 612 | new | beta | Working |
 | Strengths and weak spots | Rubric scores add up across assignments, so a student, parent or teacher sees which criteria are strong and which need work. | P, 612, T | new | 1.0 | Planned |
-| Class at a glance | The teacher sees the whole class in charts: grade spread, missing work, which assignments and rubric criteria most students struggled with, and who is falling behind. | T, A | Canvas (paid) | beta | Working |
+| Class at a glance | The teacher sees the whole class in charts: grade spread, missing work, which assignments most students struggled with, and who is falling behind. | T, A | Canvas (paid) | beta | Working |
 | Standards-based grading | Work is tagged to standards, and the gradebook shows mastery for each standard. | T, A | Canvas, School Pro, Classroom | later | Planned |
 
 ### attendance
