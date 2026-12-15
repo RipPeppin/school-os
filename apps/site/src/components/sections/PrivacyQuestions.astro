@@ -52,6 +52,7 @@ const terms = [
   { text: "No training on the data", icon: Bot },
   { text: "No ads", icon: Megaphone },
   { text: "Deleted on request", icon: Trash2 },
+  { text: "Breach notice within 10 days", icon: ShieldAlert },
 ];
 // Draft deadlines from docs/privacy.md "Breach response plan".
 const breach: Step[] = [
@@ -184,7 +185,7 @@ const card = "rounded-xl border bg-card p-4";
       <h2 id="kept" class={heading}><IconTile icon={q.kept.icon} tone="medium" />{q.kept.title}</h2>
       <p class="mt-4 flex items-center gap-2">
         <span class="rounded-full border border-primary px-2.5 py-0.5 text-sm font-semibold text-primary">Planned</span>
-        Automatic deletion is not built yet.
+        Scheduled deletion is not built yet for most records.
       </p>
       <ul class="mt-6 grid max-w-3xl gap-4 sm:grid-cols-2">
         <li class={`${card} flex gap-4`}>
