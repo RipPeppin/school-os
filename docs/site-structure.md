@@ -40,6 +40,7 @@ Nothing imports from `pages/`. Use the alias `@/*` for `src/*` across folders an
 - **Theme.** `ThemeBoot` runs before first paint and stores the choice under Starlight's key, `starlight-theme`, so it carries between the site and the help. It also provides `window.__theme`, which `ThemeToggle` uses.
 - **Screenshots** come from `docs/images/screenshots/` (`pnpm screenshots`, the fake school), always through `components/ui/Screenshot.astro`, with the README's alt text.
 - **Sections are separated by space and 2px ink rules, not colour bands or cards.** The landing page's structure and its direction are in `apps/site/.impeccable/surfaces/apps-site.md`.
+- **Show it, don't write it.** Prefer a diagram, an icon or a table to a paragraph. Build diagrams in the page from HTML, `lucide-react` icons and inline SVG with token classes (`stroke-primary`, `fill-none`), so they follow the theme and stay text a screen reader can read; give each one a short `sr-only` summary of what it shows. Don't add image files for diagrams.
 - **Copy** follows the plain-writing rules. Make no claims beyond `PRODUCT.md` "Evidence on Hand".
 - **Logical directions** (`ms-`, `pe-`, `start-`, `end-`), not left and right, so Arabic can come later.
 
