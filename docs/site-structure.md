@@ -46,7 +46,7 @@ Nothing imports from `pages/`. Use the alias `@/*` for `src/*` across folders an
 
 - `pnpm --filter @school-os/site dev`: the site on port 4321, on all interfaces.
 - `pnpm --filter @school-os/site build`: type check (`astro sync && tsc`, like `apps/help`; `astro check` doesn't support TypeScript 7) and build. The root `pnpm build` runs it, so CI does too.
-- `pnpm --filter @school-os/site deploy`: builds and uploads `dist/` to the `school-os-site` Worker (static assets only, no Worker script) at <https://school-os-site.ayoub-abedrabbo.workers.dev>. Needs `wrangler login`, and `CLOUDFLARE_ACCOUNT_ID` when the login can see more than one account.
+- `pnpm --filter @school-os/site run deploy`: builds and uploads `dist/` to the `school-os-site` Worker (static assets only, no Worker script) at <https://school-os-site.ayoub-abedrabbo.workers.dev>. Needs `wrangler login`, and `CLOUDFLARE_ACCOUNT_ID` when the login can see more than one account.
 
 ## Deviations from the usual Astro layout
 
