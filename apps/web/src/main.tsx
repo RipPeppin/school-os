@@ -9,7 +9,13 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { ApiProvider, FRESH_FOR, refresh, setFreshness } from "@school-os/contract/react";
+import {
+  ApiProvider,
+  createApiUtils,
+  FRESH_FOR,
+  refresh,
+  setFreshness,
+} from "@school-os/contract/react";
 import { Toaster, toast } from "@school-os/ui/components/toast";
 import { isChunkLoadError, RootErrorBoundary } from "./components/app-error.tsx";
 import { forgetViewerId, storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
@@ -19,7 +25,7 @@ import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts"
 import { pendingChanges, sessionEnded, shownOnScreens, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
 import i18n from "./lib/i18n.ts";
-import { router } from "./router.tsx";
+import { createAppRouter } from "./router.tsx";
 
 // Every call goes to the school-os server on this origin (issue 305). A development server (pnpm dev,
 // the browser checks) also offers View as: ?as=<personId> or the account menu picks the person, and
@@ -63,6 +69,8 @@ const { client, queue } = createServerClient({
     shownOnScreens(refresh(queryClient, [...new Set(changes.flatMap((c) => changedBy(c.path)))])),
 });
 startOfflineQueue(queue);
+// Route loaders start a screen's data under the same keys its hooks read.
+const router = createAppRouter({ api: createApiUtils(client), queryClient });
 // The server's file storage.
 const files = {
   upload: async (file: File) => {

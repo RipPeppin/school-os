@@ -1,33 +1,16 @@
-import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import {
-  CoverPage,
-  EmergencyAlertsPage,
-  ExportsPage,
-  FeedbackPage,
-  ImportPage,
-  PermissionsPage,
-  WebhooksPage,
-} from "@school-os/module-admin";
-import { CalendarPage, ConferencesPage } from "@school-os/module-calendar";
-import { HomePage, WorkPage } from "@school-os/module-home";
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  lazyRouteComponent as lazy,
+  Outlet,
+  type RouterHistory,
+} from "@tanstack/react-router";
 import { AlertTemplate, SectionId } from "@school-os/contract";
-
-import { InboxPage } from "@school-os/module-messages";
-import { ProjectsPage } from "@school-os/module-projects";
-import { DiscussionsPage, StudentDiscussionsPage } from "@school-os/module-discussions";
-import { ClassSyllabusPage, ClassUnitsPage, FamilyUnitsPage } from "@school-os/module-units";
-import { QuizBuilderPage } from "@school-os/module-quizzes";
-import { RubricBuilderPage } from "@school-os/module-rubrics";
-import { AttendancePage } from "@school-os/module-attendance";
-import { GlancePage, GradebookPage, GradesPage } from "@school-os/module-gradebook";
-import {
-  AnnouncementsPage,
-  AssignmentsPage,
-  ClassesPage,
-  ClassLayout,
-  GradePage,
-  RosterPage,
-} from "@school-os/module-roster";
+import type { ApiCache } from "@school-os/contract/react";
+import { preloadAttendance } from "@school-os/module-attendance";
+import { preloadGradebook } from "@school-os/module-gradebook";
+import { preloadAssignments, preloadClass } from "@school-os/module-roster";
 import type { ReactNode } from "react";
 import { z } from "zod";
 import { AppError, NotFound, ScreenError } from "./components/app-error.tsx";
@@ -35,10 +18,61 @@ import { SignIn } from "./components/sign-in.tsx";
 import { isSignedOut } from "./lib/api-client.ts";
 import { Shell } from "./shell.tsx";
 
+// Every page is its own download, fetched when its route opens or a link to it is hovered, focused
+// or touched (issue 444), so the first load carries the shell and not every module. Import pages
+// only this way: a static import here puts the page back in the first download.
+const HomePage = lazy(() => import("@school-os/module-home/pages/home.tsx"), "HomePage");
+const WorkPage = lazy(() => import("@school-os/module-home/pages/work.tsx"), "WorkPage");
+const GradesPage = lazy(() => import("@school-os/module-gradebook/pages/grades.tsx"), "GradesPage");
+const FamilyUnitsPage = lazy(
+  () => import("@school-os/module-units/pages/family-units.tsx"),
+  "FamilyUnitsPage",
+);
+const StudentDiscussionsPage = lazy(
+  () => import("@school-os/module-discussions/pages/discussions.tsx"),
+  "StudentDiscussionsPage",
+);
+const CalendarPage = lazy(
+  () => import("@school-os/module-calendar/pages/calendar.tsx"),
+  "CalendarPage",
+);
+const InboxPage = lazy(() => import("@school-os/module-messages/pages/inbox.tsx"), "InboxPage");
+const ImportPage = lazy(() => import("@school-os/module-admin/pages/import.tsx"), "ImportPage");
+const EmergencyAlertsPage = lazy(
+  () => import("@school-os/module-admin/pages/alerts.tsx"),
+  "EmergencyAlertsPage",
+);
+const ClassLayout = lazy(
+  () => import("@school-os/module-roster/pages/class-layout.tsx"),
+  "ClassLayout",
+);
+const GradePage = lazy(() => import("@school-os/module-roster/pages/grade.tsx"), "GradePage");
+const QuizBuilderPage = lazy(
+  () => import("@school-os/module-quizzes/pages/builder.tsx"),
+  "QuizBuilderPage",
+);
+const RubricBuilderPage = lazy(
+  () => import("@school-os/module-rubrics/pages/builder.tsx"),
+  "RubricBuilderPage",
+);
+const DiscussionsPage = lazy(
+  () => import("@school-os/module-discussions/pages/discussions.tsx"),
+  "DiscussionsPage",
+);
+
+/** A route component that renders a lazy page: preloading the route fetches the page's code too. */
+function showing<C extends () => ReactNode>(page: { preload?: () => unknown }, component: C) {
+  return Object.assign(component, {
+    preload: async () => {
+      await page.preload?.();
+    },
+  });
+}
+
 // A search param that is missing or not a string reads as undefined, never an error.
 const id = z.string().optional().catch(undefined);
 
-const rootRoute = createRootRoute({
+const rootRoute = createRootRouteWithContext<ApiCache>()({
   component: Shell,
   // Signed out (or the session ended): the sign-in screen instead of the app.
   errorComponent: ({ error, reset }) =>
@@ -50,10 +84,10 @@ const homeRoute = createRoute({
   path: "/",
   // ?student= is the child a parent picked, so Back and shared links keep it.
   validateSearch: z.object({ student: id }),
-  component: function Home() {
+  component: showing(HomePage, function Home() {
     const { student } = homeRoute.useSearch();
     return <HomePage studentId={student} />;
-  },
+  }),
 });
 
 // One assignment for a student, or read-only for a parent (?student= is the child).
@@ -63,16 +97,16 @@ const workRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { student?: string | undefined } => ({
     student: typeof search["student"] === "string" ? search["student"] : undefined,
   }),
-  component: function Work() {
+  component: showing(WorkPage, function Work() {
     const { assignmentId } = workRoute.useParams();
     return <WorkPage assignmentId={assignmentId} studentId={workRoute.useSearch().student} />;
-  },
+  }),
 });
 
 const classesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes",
-  component: ClassesPage,
+  component: lazy(() => import("@school-os/module-roster/pages/classes.tsx"), "ClassesPage"),
 });
 
 const gradesRoute = createRoute({
@@ -80,10 +114,10 @@ const gradesRoute = createRoute({
   path: "/grades",
   // ?student= picks a parent's child, ?class= the class shown, so links and Back work.
   validateSearch: z.object({ student: id, class: id }),
-  component: function Grades() {
+  component: showing(GradesPage, function Grades() {
     const search = gradesRoute.useSearch();
     return <GradesPage studentId={search.student} classId={search.class} />;
-  },
+  }),
 });
 
 const unitsRoute = createRoute({
@@ -91,10 +125,10 @@ const unitsRoute = createRoute({
   path: "/units",
   // ?student= picks a parent's child, ?class= the class shown, like Grades.
   validateSearch: z.object({ student: id, class: id }),
-  component: function Units() {
+  component: showing(FamilyUnitsPage, function Units() {
     const search = unitsRoute.useSearch();
     return <FamilyUnitsPage studentId={search.student} classId={search.class} />;
-  },
+  }),
 });
 
 // A student's discussions: ?class= picks the class and ?open= one discussion (issue 196).
@@ -102,10 +136,10 @@ const studentDiscussionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/discussions",
   validateSearch: z.object({ class: id, open: id }),
-  component: function StudentDiscussions() {
+  component: showing(StudentDiscussionsPage, function StudentDiscussions() {
     const search = studentDiscussionsRoute.useSearch();
     return <StudentDiscussionsPage classId={search.class} open={search.open} />;
-  },
+  }),
 });
 
 const calendarRoute = createRoute({
@@ -113,16 +147,19 @@ const calendarRoute = createRoute({
   path: "/calendar",
   // ?event= opens one event and ?date= shows its day, so other screens can link to it.
   validateSearch: z.object({ event: id, date: z.iso.date().optional().catch(undefined) }),
-  component: function Calendar() {
+  component: showing(CalendarPage, function Calendar() {
     const { event, date } = calendarRoute.useSearch();
     return <CalendarPage eventId={event} date={date} />;
-  },
+  }),
 });
 
 const conferencesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/conferences",
-  component: ConferencesPage,
+  component: lazy(
+    () => import("@school-os/module-calendar/pages/conferences.tsx"),
+    "ConferencesPage",
+  ),
 });
 
 const inboxRoute = createRoute({
@@ -130,16 +167,16 @@ const inboxRoute = createRoute({
   path: "/inbox",
   // ?c= is the open conversation, ?compose a new message, so phone Back and links work.
   validateSearch: z.object({ c: id, compose: z.literal(true).optional().catch(undefined) }),
-  component: function Inbox() {
+  component: showing(InboxPage, function Inbox() {
     const { c, compose } = inboxRoute.useSearch();
     return <InboxPage threadId={c} compose={compose} />;
-  },
+  }),
 });
 
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects",
-  component: ProjectsPage,
+  component: lazy(() => import("@school-os/module-projects/pages/projects.tsx"), "ProjectsPage"),
 });
 
 const importRoute = createRoute({
@@ -147,40 +184,40 @@ const importRoute = createRoute({
   path: "/import",
   // ?section= is the class a gradebook sent here to import from Google Classroom.
   validateSearch: z.object({ section: id }),
-  component: function Import() {
+  component: showing(ImportPage, function Import() {
     const { section } = importRoute.useSearch();
     return <ImportPage section={section} />;
-  },
+  }),
 });
 
 const exportsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/exports",
-  component: ExportsPage,
+  component: lazy(() => import("@school-os/module-admin/pages/exports.tsx"), "ExportsPage"),
 });
 
 const permissionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/permissions",
-  component: PermissionsPage,
+  component: lazy(() => import("@school-os/module-admin/pages/permissions.tsx"), "PermissionsPage"),
 });
 
 const coverRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cover",
-  component: CoverPage,
+  component: lazy(() => import("@school-os/module-admin/pages/cover.tsx"), "CoverPage"),
 });
 
 const webhooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/webhooks",
-  component: WebhooksPage,
+  component: lazy(() => import("@school-os/module-admin/pages/webhooks.tsx"), "WebhooksPage"),
 });
 
 const feedbackRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/feedback",
-  component: FeedbackPage,
+  component: lazy(() => import("@school-os/module-admin/pages/feedback.tsx"), "FeedbackPage"),
 });
 
 const alertsRoute = createRoute({
@@ -188,9 +225,9 @@ const alertsRoute = createRoute({
   path: "/alerts",
   // ?template= opens the alert on that template, for example "All clear" from Home.
   validateSearch: z.object({ template: AlertTemplate.optional().catch(undefined) }),
-  component: function Alerts() {
+  component: showing(EmergencyAlertsPage, function Alerts() {
     return <EmergencyAlertsPage template={alertsRoute.useSearch().template} />;
-  },
+  }),
 });
 
 // Every page inside a class shares the breadcrumb, heading and tabs. Each tab comes from its module.
@@ -201,56 +238,63 @@ const classRoute = createRoute({
     parse: (raw) => ({ sectionId: SectionId.parse(raw["sectionId"]) }),
     stringify: ({ sectionId }) => ({ sectionId }),
   },
-  component: function Class() {
+  // Loaders start a screen's data without waiting for it, so the screen still shows its own loading.
+  loader: ({ context, params }) => preloadClass(context, params.sectionId),
+  component: showing(ClassLayout, function Class() {
     const { sectionId } = classRoute.useParams();
     return (
       <ClassLayout sectionId={sectionId}>
         <Outlet />
       </ClassLayout>
     );
-  },
+  }),
 });
 
-/** A tab inside a class: its module page, given the class. */
+/** A tab inside a class: its module page, given the class, and the data it starts on intent. */
 function classTab<const P extends string>(
   path: P,
-  Page: (props: { sectionId: SectionId }) => ReactNode,
+  Page: ((props: { sectionId: SectionId }) => ReactNode) & { preload?: () => unknown },
+  preload?: (cache: ApiCache, sectionId: SectionId) => void,
 ) {
   return createRoute({
     getParentRoute: () => classRoute,
     path,
-    component: function ClassTab() {
+    // The class's parsed params; the generic path hides them from the type, not from the router.
+    loader: ({ context, params }) => {
+      if ("sectionId" in params) preload?.(context, params.sectionId);
+    },
+    component: showing(Page, function ClassTab() {
       const { sectionId } = classRoute.useParams();
       return <Page sectionId={sectionId} />;
-    },
+    }),
   });
 }
 
 const gradeRoute = createRoute({
   getParentRoute: () => classRoute,
   path: "/assignments/$assignmentId",
-  component: function Grade() {
+  component: showing(GradePage, function Grade() {
     const { sectionId, assignmentId } = gradeRoute.useParams();
     return <GradePage sectionId={sectionId} assignmentId={assignmentId} />;
-  },
+  }),
 });
 
 const quizQuestionsRoute = createRoute({
   getParentRoute: () => classRoute,
   path: "/assignments/$assignmentId/questions",
-  component: function QuizQuestions() {
+  component: showing(QuizBuilderPage, function QuizQuestions() {
     const { sectionId, assignmentId } = quizQuestionsRoute.useParams();
     return <QuizBuilderPage sectionId={sectionId} assignmentId={assignmentId} />;
-  },
+  }),
 });
 
 const rubricRoute = createRoute({
   getParentRoute: () => classRoute,
   path: "/assignments/$assignmentId/rubric",
-  component: function RubricBuilder() {
+  component: showing(RubricBuilderPage, function RubricBuilder() {
     const { sectionId, assignmentId } = rubricRoute.useParams();
     return <RubricBuilderPage sectionId={sectionId} assignmentId={assignmentId} />;
-  },
+  }),
 });
 
 // ?open= shows one discussion, so a link can point straight at it.
@@ -258,53 +302,94 @@ const discussionsRoute = createRoute({
   getParentRoute: () => classRoute,
   path: "/discussions",
   validateSearch: z.object({ open: id }),
-  component: function Discussions() {
+  component: showing(DiscussionsPage, function Discussions() {
     const { sectionId } = classRoute.useParams();
     return <DiscussionsPage sectionId={sectionId} open={discussionsRoute.useSearch().open} />;
-  },
+  }),
 });
 
-export const router = createRouter({
-  // Every route below the root fails on its own, inside the shell, so the sidebar keeps working.
-  defaultErrorComponent: ScreenError,
-  defaultNotFoundComponent: NotFound,
-  routeTree: rootRoute.addChildren([
-    homeRoute,
-    workRoute,
-    classesRoute,
-    calendarRoute,
-    conferencesRoute,
-    inboxRoute,
-    projectsRoute,
-    gradesRoute,
-    unitsRoute,
-    studentDiscussionsRoute,
-    importRoute,
-    exportsRoute,
-    permissionsRoute,
-    coverRoute,
-    webhooksRoute,
-    feedbackRoute,
-    alertsRoute,
-    classRoute.addChildren([
-      classTab("/", GlancePage),
-      classTab("/announcements", AnnouncementsPage),
-      classTab("/syllabus", ClassSyllabusPage),
-      classTab("/units", ClassUnitsPage),
-      classTab("/assignments", AssignmentsPage),
-      gradeRoute,
-      quizQuestionsRoute,
-      rubricRoute,
-      discussionsRoute,
-      classTab("/grades", GradebookPage),
-      classTab("/attendance", AttendancePage),
-      classTab("/people", RosterPage),
-    ]),
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  workRoute,
+  classesRoute,
+  calendarRoute,
+  conferencesRoute,
+  inboxRoute,
+  projectsRoute,
+  gradesRoute,
+  unitsRoute,
+  studentDiscussionsRoute,
+  importRoute,
+  exportsRoute,
+  permissionsRoute,
+  coverRoute,
+  webhooksRoute,
+  feedbackRoute,
+  alertsRoute,
+  classRoute.addChildren([
+    classTab(
+      "/",
+      lazy(() => import("@school-os/module-gradebook/pages/glance.tsx"), "GlancePage"),
+    ),
+    classTab(
+      "/announcements",
+      lazy(() => import("@school-os/module-roster/pages/announcements.tsx"), "AnnouncementsPage"),
+    ),
+    classTab(
+      "/syllabus",
+      lazy(() => import("@school-os/module-units/pages/syllabus.tsx"), "ClassSyllabusPage"),
+    ),
+    classTab(
+      "/units",
+      lazy(() => import("@school-os/module-units/pages/class-units.tsx"), "ClassUnitsPage"),
+    ),
+    classTab(
+      "/assignments",
+      lazy(() => import("@school-os/module-roster/pages/assignments.tsx"), "AssignmentsPage"),
+      preloadAssignments,
+    ),
+    gradeRoute,
+    quizQuestionsRoute,
+    rubricRoute,
+    discussionsRoute,
+    classTab(
+      "/grades",
+      lazy(() => import("@school-os/module-gradebook/pages/gradebook.tsx"), "GradebookPage"),
+      preloadGradebook,
+    ),
+    classTab(
+      "/attendance",
+      lazy(() => import("@school-os/module-attendance/pages/attendance.tsx"), "AttendancePage"),
+      preloadAttendance,
+    ),
+    classTab(
+      "/people",
+      lazy(() => import("@school-os/module-roster/pages/roster.tsx"), "RosterPage"),
+    ),
   ]),
-});
+]);
+
+/**
+ * The app's router. `cache` is the query cache route loaders warm. `history` is the browser's
+ * unless a test gives its own.
+ */
+export function createAppRouter(cache: ApiCache, history?: RouterHistory) {
+  return createRouter({
+    routeTree,
+    context: cache,
+    ...(history && { history }),
+    // Hovering, focusing or touching a link fetches its screen's code and starts its data.
+    defaultPreload: "intent",
+    // Loaders only start queries; TanStack Query decides what is fresh, so the router never caches.
+    defaultPreloadStaleTime: 0,
+    // Every route below the root fails on its own, inside the shell, so the sidebar keeps working.
+    defaultErrorComponent: ScreenError,
+    defaultNotFoundComponent: NotFound,
+  });
+}
 
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router;
+    router: ReturnType<typeof createAppRouter>;
   }
 }

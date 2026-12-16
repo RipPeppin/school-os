@@ -216,7 +216,7 @@ function routerPaths(): Set<string> {
   )) {
     paths.add(parentRoute === "classRoute" ? `${inClass}${path}` : path);
   }
-  for (const [, path = ""] of source.matchAll(/classTab\("([^"]+)"/g)) {
+  for (const [, path = ""] of source.matchAll(/classTab\(\s*"([^"]+)"/g)) {
     paths.add(path === "/" ? inClass : `${inClass}${path}`);
   }
   return paths;
