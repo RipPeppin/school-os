@@ -448,11 +448,15 @@ for (const [language, palette, search, calendar] of [
     await start(page, "staff-math", language);
     const dialog = page.getByRole("dialog", { name: palette });
     const input = dialog.getByRole("combobox");
+    // What a screen reader hears: the shortcut hint inside an option is aria-hidden (issue 475).
     const highlighted = () =>
-      input.evaluate(
-        (el) =>
-          document.getElementById(el.getAttribute("aria-activedescendant") ?? "")?.textContent,
-      );
+      input.evaluate((el) => {
+        const option = document.getElementById(el.getAttribute("aria-activedescendant") ?? "");
+        const copy = option?.cloneNode(true);
+        if (!(copy instanceof HTMLElement)) return undefined;
+        for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) hidden.remove();
+        return copy.textContent;
+      });
 
     await page.keyboard.press("ControlOrMeta+k");
     await expect(input).toBeFocused();
@@ -479,7 +483,8 @@ for (const [language, palette, search, calendar] of [
     );
     await expect(input).toBeFocused();
     await input.fill(search);
-    await expect(dialog.getByRole("option")).toHaveText([calendar]);
+    await expect(dialog.getByRole("option")).toHaveCount(1);
+    await expect(dialog.getByRole("option", { name: calendar, exact: true })).toBeVisible();
     await expect.poll(highlighted).toBe(calendar);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/calendar$/);
