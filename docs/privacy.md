@@ -31,7 +31,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Shared calendar events (#360): add, change and delete school, grade and class events; each audience sees its events, as do those who manage them; school-wide ones go on the public feed when it is on | Yes | Yes | No | No | No | No |
 | Group meetings on the calendar (#510): each meeting of a group with a schedule, on the calendar and private feed of its staff, its students and their families; someone who already sees a student sees that student's groups on that student's calendar | Own | Own | Own | Groups they run | Own children's groups | Own groups |
 | Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |
-| Lunch orders (#487) | All, with the menus | All, with the menus | No | Own lunch | Own children's | No |
+| Lunch orders (#487) | All, with the menus | All, with the menus | Own lunch | Own lunch | Own children's | No |
 | Invoices and payments | All | View only | All | No | Own | No |
 | Audit log | All | Own actions | Own actions | Own actions | Disclosures of own child's record | No |
 | School settings and roles | All | No | No | No | No | No |

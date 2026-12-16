@@ -14,6 +14,6 @@ After the deadline the choices are locked. If you forgot, ask the office: they c
 
 1. Under **Add a week**, pick the first day and the **Order deadline**, add each meal with its day, caterer and price, and tap **Add week**.
 2. To let late orders in, set **Late orders until** to a later time and tap **Save menu**.
-3. **Orders** shows how many of each meal to order from each caterer. The **Hand-out list** shows who gets what, by grade. **Download CSV** saves both for printing or sending.
+3. **Orders** shows how many of each meal to order from each caterer. The **Hand-out list** shows who gets what, by grade. **Download CSV** saves the hand-out list for printing or sending.
 
 You can't remove or move a meal someone already ordered. Under **Who can order**, choose whether families, staff or both can order.
