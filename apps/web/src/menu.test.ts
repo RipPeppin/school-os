@@ -32,8 +32,16 @@ describe("menus by role (#26)", () => {
       "messages",
       "calendar",
       "conferences",
+      "surveys",
     ]);
-    expect(menu(person("student"))).toEqual(["home", "grades", "units", "discussions", "calendar"]);
+    expect(menu(person("student"))).toEqual([
+      "home",
+      "grades",
+      "units",
+      "discussions",
+      "calendar",
+      "surveys",
+    ]);
     expect(menu(person("teacher"))).toEqual([
       "home",
       "classes",
@@ -42,6 +50,7 @@ describe("menus by role (#26)", () => {
       "calendar",
       "conferences",
       "projects",
+      "surveys",
     ]);
     expect(menu(person("admin", ["principal"]))).toEqual([
       "home",
@@ -49,6 +58,7 @@ describe("menus by role (#26)", () => {
       "messages",
       "calendar",
       "projects",
+      "surveys",
       "import",
       "exports",
       "permissions",
@@ -62,10 +72,17 @@ describe("menus by role (#26)", () => {
       "messages",
       "calendar",
       "projects",
+      "surveys",
       "import",
       "cover",
     ]);
-    expect(menu(person("admin", ["billing"]))).toEqual(["home", "groups", "calendar", "projects"]);
+    expect(menu(person("admin", ["billing"]))).toEqual([
+      "home",
+      "groups",
+      "calendar",
+      "projects",
+      "surveys",
+    ]);
   });
 
   it("shows a teacher who is also a parent both menus, once each (issue 119)", () => {
@@ -79,6 +96,7 @@ describe("menus by role (#26)", () => {
       "calendar",
       "conferences",
       "projects",
+      "surveys",
     ]);
   });
 });

@@ -6,30 +6,15 @@ import { ORPCError } from "@orpc/client";
 import { DEMO } from "@school-os/fake-data";
 import { eq } from "drizzle-orm";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { alertSms, dryRunSms } from "./alerts.ts";
-import { config, parseConfig } from "./config.ts";
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
-import { signedHeaders } from "./webhooks.ts";
-
-describe("the alert SMS sender", () => {
-  const twilio = { TWILIO_ACCOUNT_SID: "s", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+1" };
-  it("texts nobody in development and tests", () => {
-    expect(alertSms(parseConfig({ NODE_ENV: "test", ...twilio }))).toBe(dryRunSms);
-    expect(alertSms(parseConfig({ NODE_ENV: "development" }))).toBe(dryRunSms);
-  });
-  it("fails closed in production without a provider, and uses the configured one", () => {
-    expect(alertSms(parseConfig({}))).toBeUndefined();
-    const live = alertSms(parseConfig(twilio));
-    expect(live).toBeTypeOf("function");
-    expect(live).not.toBe(dryRunSms);
-  });
-});
 
 describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
+  let signedHeaders: typeof import("./webhooks.ts").signedHeaders;
+  let config: typeof import("./config.ts").config;
   const dbs = suiteDatabases("staff");
   const hits: { headers: IncomingHttpHeaders; body: string }[] = [];
   let receiver: Server;
@@ -37,6 +22,8 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
 
   beforeAll(async () => {
     process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+    ({ signedHeaders } = await import("./webhooks.ts"));
+    ({ config } = await import("./config.ts"));
     (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     ({ app } = await import("./app.ts"));

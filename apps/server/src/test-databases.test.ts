@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { isStaleTestDatabase } from "./test-databases.ts";
 
@@ -22,4 +23,29 @@ it.each([
   "postgres",
 ])("keeps %s", (name) => {
   expect(isStaleTestDatabase(name, now)).toBe(false);
+});
+
+/**
+ * Server modules a suite with its own databases imports statically, before it sets its own
+ * CONTROL_DATABASE_URL: the settings are read once on import, so the suite would seed "localhost"
+ * into the shared control database and send other suites to its databases (pull request 539).
+ */
+const pinsSharedControl = (source: string) =>
+  source.includes("suiteDatabases(")
+    ? [...source.matchAll(/^import (?!type )[^;]*? from "\.\/([^"]+)";/gms)]
+        .map((m) => m[1] ?? "")
+        .filter((path) => !/^(testing|test-databases|db\/[a-z-]+-schema)\.ts$/.test(path))
+    : [];
+
+it("database suites load server modules only after choosing their own control database", () => {
+  const dir = new URL(".", import.meta.url);
+  const pinned = readdirSync(dir)
+    .filter((f) => f.endsWith(".test.ts"))
+    .flatMap((f) =>
+      pinsSharedControl(readFileSync(new URL(f, dir), "utf8")).map((m) => `${f}: ${m}`),
+    );
+  expect(pinned).toEqual([]);
+  expect(pinsSharedControl('import { tally } from "./surveys.ts";\nsuiteDatabases("x")')).toEqual([
+    "surveys.ts",
+  ]);
 });

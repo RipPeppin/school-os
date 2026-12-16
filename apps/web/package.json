@@ -26,6 +26,7 @@
     "@school-os/module-quizzes": "workspace:*",
     "@school-os/module-roster": "workspace:*",
     "@school-os/module-rubrics": "workspace:*",
+    "@school-os/module-surveys": "workspace:*",
     "@school-os/module-units": "workspace:*",
     "@school-os/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.7",

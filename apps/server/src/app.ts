@@ -18,6 +18,7 @@ import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { exports } from "./exports.ts";
 import { feedback } from "./feedback.ts";
+import { surveys } from "./surveys.ts";
 import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
 import { announcements } from "./announcements.ts";
@@ -80,6 +81,7 @@ export const router = {
   webhooks,
   home,
   links,
+  surveys,
 };
 
 let notifications: Notifications | undefined;
@@ -347,7 +349,9 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     if (config.NODE_ENV !== "development" && !rpcCalls(caller)) return tooMany(c);
     const key = c.req.header("idempotency-key");
     let response: Response;
-    if (!key || !context.viewerId || c.req.method !== "POST") {
+    // A saved survey answer would keep who sent it with a hash of what they answered (issue 484).
+    const anonymous = /\/surveys\/(?:[^/]+\/)?answer\/*$/.test(new URL(c.req.url).pathname);
+    if (!key || !context.viewerId || c.req.method !== "POST" || anonymous) {
       const handled = await handler.handle(c.req.raw, { prefix, context });
       if (!handled.matched) return next();
       response = c.newResponse(handled.response.body, handled.response);

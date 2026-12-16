@@ -353,6 +353,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "links.create": (c) => c.links.create({ title: "x", url: "https://example.com" }),
     "links.delete": (c) => c.links.delete({ id: "any" }),
     "links.pin": (c) => c.links.pin({ id: "any", pinned: true }),
+    "surveys.list": (c) => c.surveys.list(),
+    "surveys.create": (c) =>
+      c.surveys.create({
+        title: "x",
+        audience: { kind: "staff" },
+        questions: [{ kind: "short", text: "x" }],
+        closesOn: "2030-01-01",
+      }),
+    "surveys.answer": (c) => c.surveys.answer({ id: "any", answers: [] }),
+    "surveys.close": (c) => c.surveys.close({ id: "any" }),
+    "surveys.results": (c) => c.surveys.results({ id: "any" }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -1583,6 +1594,18 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "links.create": () => as(DEMO.teacher).links.create({ title: "x", url: "https://example.com" }),
     "links.delete": () => as(DEMO.teacher).links.delete({ id: "link-lunch" }),
     "links.pin": () => as(DEMO.student612).links.pin({ id: "link-lunch", pinned: true }),
+    // Each person sees only the surveys they were asked; a survey they weren't asked is NOT_FOUND.
+    "surveys.list": "self-scoped",
+    "surveys.create": () =>
+      as(DEMO.teacher).surveys.create({
+        title: "x",
+        audience: { kind: "staff" },
+        questions: [{ kind: "short", text: "x" }],
+        closesOn: "2030-01-01",
+      }),
+    "surveys.answer": () => as(DEMO.teacher).surveys.answer({ id: "any", answers: [] }),
+    "surveys.close": () => as(DEMO.office).surveys.close({ id: "any" }),
+    "surveys.results": () => as(DEMO.teacher).surveys.results({ id: "any" }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -1738,6 +1761,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "links.create": "not-logged",
     "links.delete": "not-logged",
     "links.pin": "self",
+    "surveys.list": "read",
+    "surveys.create": "not-logged",
+    "surveys.answer": "not-logged", // Never logged: an entry would tie the person to the moment they answered.
+    "surveys.close": "not-logged",
+    "surveys.results": "read",
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {

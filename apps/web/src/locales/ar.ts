@@ -26,6 +26,7 @@ import { discussions } from "./ar/discussions.ts";
 import { units } from "./ar/units.ts";
 import { rubrics } from "./ar/rubrics.ts";
 import { quizzes } from "./ar/quizzes.ts";
+import { surveys } from "./ar/surveys.ts";
 
 export const ar = {
   ...shell,
@@ -53,4 +54,5 @@ export const ar = {
   units,
   rubrics,
   quizzes,
+  surveys,
 };

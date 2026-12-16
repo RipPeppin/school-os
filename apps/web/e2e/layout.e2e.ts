@@ -199,6 +199,7 @@ const screens: Record<string, Screen> = {
   },
   projects: { route: "/projects", viewer: principal, path: "/projects" },
   groups: { route: "/groups", viewer: principal, path: "/groups" },
+  surveys: { route: "/surveys", viewer: principal, path: "/surveys" },
   import: { route: "/import", viewer: principal, path: "/import" },
   exports: { route: "/exports", viewer: principal, path: "/exports" },
   permissions: { route: "/permissions", viewer: principal, path: "/permissions" },

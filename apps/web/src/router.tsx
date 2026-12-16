@@ -186,6 +186,12 @@ const projectsRoute = createRoute({
   component: lazy(() => import("@school-os/module-projects/pages/projects.tsx"), "ProjectsPage"),
 });
 
+const surveysRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/surveys",
+  component: lazy(() => import("@school-os/module-surveys/pages/surveys.tsx"), "SurveysPage"),
+});
+
 const importRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/import",
@@ -324,6 +330,7 @@ const routeTree = rootRoute.addChildren([
   inboxRoute,
   projectsRoute,
   groupsRoute,
+  surveysRoute,
   gradesRoute,
   unitsRoute,
   studentDiscussionsRoute,

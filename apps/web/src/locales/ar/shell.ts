@@ -9,6 +9,7 @@ export const shell = {
     grade: "الصف {{level}}",
   },
   nav: {
+    surveys: "الاستبيانات",
     units: "الوحدات",
     discussions: "النقاشات",
     home: "الرئيسية",

@@ -1,24 +1,13 @@
-// Palette search (issue 476). The name matching runs anywhere; the rest needs PostgreSQL: set
-// CONTROL_DATABASE_URL (CI does). Each person finds exactly the students and classes the older
-// procedures already show them (me, sections, roster), and no one else (docs/privacy.md).
+// Palette search (issue 476) on PostgreSQL: set CONTROL_DATABASE_URL (CI does). Each person
+// finds exactly the students and classes the older procedures already show them (me, sections,
+// roster), and no one else (docs/privacy.md). The name matching is tested in search-key.test.ts.
 import { ORPCError } from "@orpc/client";
 import { type ApiClient, hasRole, type Person, type PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { searchKey } from "./search.ts";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
-
-describe("searchKey", () => {
-  it("ignores case, accents, harakat and tatweel, and treats alef forms and ة/ه alike", () => {
-    expect(searchKey("  José  ÉMILE ")).toBe("jose emile");
-    expect(searchKey("مُحَمَّد")).toBe(searchKey("محمد"));
-    expect(searchKey("مـحـمد")).toBe(searchKey("محمد"));
-    for (const alef of ["أحمد", "إحمد", "آحمد", "ٱحمد"]) expect(searchKey(alef)).toBe("احمد");
-    expect(searchKey("فاطمة")).toBe(searchKey("فاطمه"));
-  });
-});
 
 describePostgres("palette search on PostgreSQL", () => {
   let as: (personId?: string) => ApiClient;

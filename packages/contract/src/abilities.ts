@@ -51,6 +51,8 @@ export const SCHOOL_ABILITIES = [
   "sendAlerts",
   /** Add and remove the links on the staff home page (issue 486). */
   "shareLinks",
+  /** Send anonymous surveys and read their counts (issue 484). */
+  "runSurveys",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);
