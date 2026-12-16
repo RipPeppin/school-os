@@ -15,6 +15,8 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 import { cookieOf, FAKE_SCHOOL_NOW, suiteDatabases } from "../../../server/src/test-databases.ts";
 import { describePostgres } from "../../../server/src/testing.ts";
 import { createServerClient } from "../lib/api-client.ts";
+import { shownOnScreens } from "../lib/device.ts";
+import type { OfflineQueue } from "../lib/offline-queue.ts";
 import i18n from "../lib/i18n.ts";
 import { router as appRouter } from "../router.tsx";
 
@@ -52,6 +54,8 @@ if (process.env["CONTROL_DATABASE_URL"]) {
   }, 60_000);
 }
 
+type SentRefresh = { refresh: () => Promise<unknown> };
+
 let root: Root | undefined;
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -65,35 +69,56 @@ afterEach(async () => {
  * The seeded school as `viewerId`, through the app's own client, so View as signs in with the
  * server's development picker as it does in the browser. `viewAs` switches the person, so a test
  * can set things up as one person and look as another.
+ *
+ * `network` is the connection, for tests of what a screen shows before and after the server
+ * answers: `held` delays every answer until it settles, `offline` fails calls as a dropped
+ * connection does, and `refuse` names one procedure (such as "attendance/take") the server turns
+ * away with a 403. `queue` is the offline queue; `queue.setOwner(id)` turns it on as the shell does.
  */
 export function fakeSchool(viewerId: string = DEMO.teacher) {
   let viewer = viewerId;
   let cookie = "";
+  const network: {
+    held?: Promise<void> | undefined;
+    offline?: boolean | undefined;
+    refuse?: string | undefined;
+  } = {};
   // The browser's cookie jar, in front of the server in this process.
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!server) throw new Error("No server: screen tests need PostgreSQL (describeServer).");
     const request = new Request(input, init);
+    await network.held;
+    if (network.offline) throw new TypeError("Failed to fetch");
+    if (network.refuse && new URL(request.url).pathname === `/rpc/${network.refuse}`)
+      return Response.json(
+        { json: { defined: false, code: "FORBIDDEN", status: 403, message: "Refused." } },
+        { status: 403 },
+      );
     if (cookie) request.headers.set("cookie", cookie);
     const response = await server.fetch(request);
     cookie = cookieOf(response) || cookie;
     return response;
   };
-  const { client } = createServerClient({
+  // A queued change was saved: renderApp refreshes the screens, as main.tsx does.
+  const sent = { refresh: async (): Promise<unknown> => undefined };
+  const { client, queue } = createServerClient({
     url: "http://localhost/rpc",
     getViewerId: () => viewer,
     storage: localStorage,
     fetch: send,
+    onSent: () => sent.refresh(),
   });
-  return { client, viewAs: (id: string) => (viewer = id) };
+  return { client, queue, network, sent, viewAs: (id: string) => (viewer = id) };
 }
 
 export async function renderApp(
   path: string,
-  school: { client: ApiClient } | string = DEMO.teacher,
+  school: { client: ApiClient; queue?: OfflineQueue; sent?: SentRefresh } | string = DEMO.teacher,
 ) {
-  const { client } = typeof school === "string" ? fakeSchool(school) : school;
+  const { client, queue, sent } = typeof school === "string" ? fakeSchool(school) : school;
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (sent) sent.refresh = () => shownOnScreens(queryClient.invalidateQueries());
   const router = createRouter({
     ...appRouter.options,
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -105,7 +130,10 @@ export async function renderApp(
   await act(async () =>
     r.render(
       <I18nextProvider i18n={i18n}>
-        <ApiProvider client={client}>
+        <ApiProvider
+          client={client}
+          pending={queue && { subscribe: (l) => queue.subscribe(l), get: () => queue.pending() }}
+        >
           <QueryClientProvider client={queryClient}>
             <Toaster>
               <RouterProvider router={router} />

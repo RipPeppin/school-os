@@ -41,13 +41,27 @@ export function useStart() {
   return useMutation(api.messaging.start.mutationOptions({ onSuccess: useRefresh() }));
 }
 
-export function useSend() {
+/**
+ * The reply shows in the thread while it sends (usePendingReplies), so the box can clear at once.
+ * `onError` gets the reply the server refused, even after the screen has closed, so it can go back
+ * in the box.
+ */
+export function useSend({ onError }: { onError: (body: string) => void }) {
   const api = useApi();
+  const queryClient = useQueryClient();
   const refresh = useRefresh();
   return useMutation(
     api.messaging.send.mutationOptions({
+      onError: (_error, input) => onError(input.body),
       // Undefined: queued offline (ADR 0003). usePendingReplies shows it until the server has it.
-      onSuccess: (thread) => (thread ? refresh() : undefined),
+      onSuccess: async (thread) => {
+        if (!thread) return;
+        // The saved thread shows at once, so the reply never vanishes while the list refreshes.
+        queryClient.setQueryData(api.messaging.threads.queryKey(), (threads) =>
+          threads?.map((t) => (t.id === thread.id ? thread : t)),
+        );
+        await refresh();
+      },
     }),
   );
 }

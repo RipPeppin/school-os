@@ -1,4 +1,5 @@
 import { AttendanceStatus, errorKind } from "@school-os/contract";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@school-os/ui/components/button";
@@ -33,23 +34,36 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
   // Unsaved marks stay on the device, so a refresh or a lost tab keeps them (ADR 0003).
   const [draft, setDraft] = useDraft(`attendance:${sectionId}`);
   const marks = readMarks(draft, today.data?.date);
-  const setMarks = (next: MarksDraft["marks"]) =>
-    setDraft(
-      Object.keys(next).length && today.data
-        ? JSON.stringify({ date: today.data.date, marks: next } satisfies MarksDraft)
-        : "",
-    );
+  const date = today.data?.date;
+  const draftOf = (next: MarksDraft["marks"]) =>
+    Object.keys(next).length && date
+      ? JSON.stringify({ date, marks: next } satisfies MarksDraft)
+      : "";
+  const setMarks = (next: MarksDraft["marks"]) => setDraft(draftOf(next));
   // Saved offline and not sent yet: shown until the server has them.
-  const waiting = usePendingMarks(sectionId, today.data?.date);
+  const waiting = usePendingMarks(sectionId, date);
+  // The register shows as saved at once; the save button stays free for the next change.
   const save = useTakeAttendance({
-    onSuccess: (queued) => {
-      setMarks({});
+    onSaving: () => setMarks({}),
+    onSuccess: (queued) =>
       toast.add({
         title: t(queued ? "classes.attendance.savedOnDevice" : "classes.attendance.saved"),
-      });
+      }),
+    // Refused: the marks go back to unsaved, under any made since, so the teacher can save again.
+    onError: (failed) => {
+      setDraft((saved) => draftOf({ ...failed, ...readMarks(saved, date) }));
+      toast.add({ title: t("classes.attendance.notSaved"), type: "error" });
     },
-    onError: () => toast.add({ title: t("classes.attendance.notSaved"), type: "error" }),
   });
+
+  // Save tapped while a save was sending: save again, with the marks made since, once it ends.
+  const again = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (save.isPending || !again.current) return;
+    again.current = false;
+    form.current?.requestSubmit();
+  }, [save.isPending]);
 
   const entries = today.data?.entries ?? [];
   const statuses = today.data?.codes ?? [];
@@ -74,9 +88,15 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
         )
       ) : (
         <form
+          ref={form}
           onSubmit={(e) => {
             e.preventDefault();
-            if (save.isPending) return;
+            // Queued behind the save still sending, it would wrongly say "saved on this device":
+            // it runs once that one ends instead.
+            if (save.isPending) {
+              again.current = true;
+              return;
+            }
             save.mutate({
               sectionId,
               date: today.data.date,
@@ -124,7 +144,7 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
             ))}
           </ul>
           <div className="sticky bottom-4 flex justify-end">
-            <Button type="submit" size="lg" disabled={save.isPending}>
+            <Button type="submit" size="lg">
               {exceptions === 0
                 ? t("classes.attendance.saveAllPresent")
                 : t("classes.attendance.save", { count: exceptions })}

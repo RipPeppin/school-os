@@ -184,13 +184,21 @@ describe("offline queue", () => {
   it("keeps a change the server refuses on resend, across a reload, until dismissed or retried", async () => {
     const storage = memory();
     let answer: () => Promise<unknown> = offline;
-    const make = () => owned({ storage, send: () => answer() });
+    const refreshed: unknown[] = [];
+    const make = () =>
+      owned({
+        storage,
+        send: () => answer(),
+        onSent: async (changes) => void refreshed.push(changes.map((c) => c.input)),
+      });
     const queue = make();
     await queue.call("attendance.take", "a");
     await queue.call("messaging.send", "b");
     answer = () => Promise.reject(answered(403));
     await queue.flush();
     expect(queue.pending()).toEqual([]);
+    // Screens showed them as saved (issue 452): they refresh to the server's copy.
+    expect(refreshed).toEqual([["a", "b"]]);
     const reloaded = make();
     // Not an oRPC error, so no code to read; errors.test.ts in the contract covers the kinds.
     expect(reloaded.refused().map((r) => [r.change.input, r.kind])).toEqual([

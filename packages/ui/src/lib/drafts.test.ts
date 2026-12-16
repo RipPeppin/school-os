@@ -141,6 +141,14 @@ describe("useDraft", () => {
     expect(useDraft("hand-in:a1")[0]).toBe("For a1");
   });
 
+  it("hands a function the saved draft, so a failed send goes back beside newer typing", () => {
+    // `set` from a render before the person typed again, as a save's error callback holds it.
+    const [, staleSet] = useFreshDraft("message:t1");
+    useDraft("message:t1")[1]("Typed since");
+    staleSet((saved) => `Failed\n${saved}`);
+    expect(useFreshDraft("message:t1")[0]).toBe("Failed\nTyped since");
+  });
+
   it("keeps typing in memory when storage throws", () => {
     vi.stubGlobal("localStorage", broken());
     const [, set, forget] = useFreshDraft("message:t1");
