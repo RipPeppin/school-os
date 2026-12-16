@@ -10,7 +10,7 @@ import {
 import { hasRole, holds, type ModuleManifest } from "@school-os/contract";
 
 // Admin staff, and teachers for drills and training only (issue 541); each screen narrows further by
-// permission (#26, docs/privacy.md). A teacher holds no admin ability, so the other entries stay hidden.
+// permission (issue 26, docs/privacy.md). A teacher holds no admin ability, so the other entries stay hidden.
 export const manifest = {
   id: "admin",
   name: "Admin",
