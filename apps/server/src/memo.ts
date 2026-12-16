@@ -140,8 +140,13 @@ export const memo = {
     const row = await found(context, input.id);
     const reviewer = mayReview(viewer);
     if (!reviewer && row.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
-    // Once approved, only a reviewer changes it, so nothing reaches readers unreviewed.
-    if (!reviewer && (row.status === "approved" || row.status === "published"))
+    // Once approved, only a reviewer changes it, so nothing reaches readers unreviewed; an author
+    // whose role was taken away changes nothing.
+    const open = inArray(t.memoItem.status, ["submitted", "returned"]);
+    if (
+      !reviewer &&
+      (!mayContribute(viewer) || !(row.status === "submitted" || row.status === "returned"))
+    )
       throw new ORPCError("FORBIDDEN");
     await groupMustExist(db, input.audience);
     const [updated] = await db
@@ -155,8 +160,10 @@ export const memo = {
         ...(!reviewer && { status: "submitted" as const }),
         ...(row.status === "published" && { editedAt: await stamp(db) }),
       })
-      .where(eq(t.memoItem.id, row.id))
+      // Still open when written, so a publish in between isn't undone by the author's save.
+      .where(reviewer ? eq(t.memoItem.id, row.id) : and(eq(t.memoItem.id, row.id), open))
       .returning();
+    if (!updated) throw new ORPCError("FORBIDDEN");
     return one(db, updated);
   }),
   review: os.memo.review.handler(async ({ context, input }) => {

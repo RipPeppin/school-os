@@ -524,6 +524,13 @@ describePostgres("communication on PostgreSQL", () => {
       ...item("Uniforms from Monday", { scope: "grade", gradeLevel: grade }),
     });
     expect(corrected).toMatchObject({ status: "published", editedAt: expect.any(String) });
+
+    // Taking the role away ends the author's changes, even to an item still in the queue.
+    const late = await coach.memo.add(item("Late item", { scope: "school" }));
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.homeroomTeacher });
+    expect(await code(coach.memo.edit({ id: late.id, ...item("y", { scope: "school" }) }))).toBe(
+      "FORBIDDEN",
+    );
   });
 
   it("starts one thread per household, so a separate-household guardian is alone with the teacher", async () => {
