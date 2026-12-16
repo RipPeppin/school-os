@@ -444,7 +444,7 @@ test.describe("announcements on Home", () => {
   });
 });
 
-test("weekly memo: a contributor adds items, the principal approves and publishes, a parent sees only theirs", async ({
+test("weekly memo: a contributor adds items, the principal sends one back, approves, publishes and corrects, a parent sees only theirs", async ({
   page,
 }) => {
   const forFamilies = "Journey: grade 7 uniforms";
@@ -484,6 +484,32 @@ test("weekly memo: a contributor adds items, the principal approves and publishe
     await expect(item).toHaveCount(0);
   }
 
+  // Principal: sends the staff item back with a note.
+  const note = "Add the room numbers.";
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: forStaff })
+    .getByRole("button", { name: "Send back" })
+    .click();
+  const sendBack = page.getByRole("dialog", { name: "Send back to Yusuf Nasser" });
+  await sendBack.getByLabel("What should change?").fill(note);
+  await sendBack.getByRole("button", { name: "Send back" }).click();
+  await expect(toast(page, "Sent back.")).toBeVisible();
+
+  // Contributor: reads the note, changes the item and sends it again.
+  await viewAs(page, "Yusuf");
+  await go(page, "/memo");
+  const returned = page.getByRole("listitem").filter({ hasText: forStaff });
+  await expect(returned.getByText(note)).toBeVisible();
+  await returned.getByRole("button", { name: "Edit" }).click();
+  const fixing = page.getByRole("dialog", { name: "Edit item" });
+  await fixing.getByLabel("Text").fill("Rooms 4 and 5. Details in the office.");
+  await fixing.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Saved.")).toBeVisible();
+  await expect(returned.getByText("Waiting for review")).toBeVisible();
+
   // Principal: approves both and publishes.
   await viewAs(page, principal);
   await go(page, "/memo");
@@ -503,6 +529,25 @@ test("weekly memo: a contributor adds items, the principal approves and publishe
   await go(page, "/memo");
   await expect(page.getByRole("main").getByText(forFamilies)).toBeVisible();
   await expect(page.getByRole("main").getByText(forStaff)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("Updated")).toHaveCount(0);
+
+  // Principal: corrects the published family item; the parent sees it marked Updated.
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  await page
+    .getByRole("article")
+    .filter({ hasText: forFamilies })
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const correcting = page.getByRole("dialog", { name: "Edit item" });
+  await correcting.getByLabel("Text").fill("Details in the office, from Monday.");
+  await correcting.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Saved.")).toBeVisible();
+  await viewAs(page, parent);
+  await go(page, "/memo");
+  const corrected = page.getByRole("article").filter({ hasText: forFamilies });
+  await expect(corrected.getByText("from Monday.")).toBeVisible();
+  await expect(corrected.getByText(/Updated/)).toBeVisible();
 });
 
 test("teaching: quiz and unit built, the student takes the quiz, the parent books and cancels a conference", async ({
