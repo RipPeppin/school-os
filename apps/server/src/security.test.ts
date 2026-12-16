@@ -218,6 +218,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.delete": (c) => c.announcements.delete({ id: A.announcement }),
     "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
     "calendar.sections": (c) => c.calendar.sections(),
+    "calendar.otherSections": (c) => c.calendar.otherSections(),
     "calendar.createPersonal": (c) => c.calendar.createPersonal({ title: "x", date: "2026-12-01" }),
     "calendar.saveSchoolEvent": (c) =>
       c.calendar.saveSchoolEvent({
@@ -1364,6 +1365,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.delete": (f) => as(DEMO.teacher).announcements.delete({ id: f.announcement }),
     "calendar.events": "self-scoped",
     "calendar.sections": "self-scoped",
+    "calendar.otherSections": () => as(DEMO.parent).calendar.otherSections(),
     "calendar.createPersonal": "self-scoped",
     "calendar.saveSchoolEvent": () =>
       as(DEMO.teacher).calendar.saveSchoolEvent({
@@ -1604,6 +1606,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.delete": "not-logged",
     "calendar.events": "read",
     "calendar.sections": "read",
+    "calendar.otherSections": "read",
     "calendar.createPersonal": "self",
     "calendar.feed": "read",
     "calendar.feedLink": "self",
