@@ -41,6 +41,21 @@ school-os is an all-in-one solution. A school should be able to run on it: class
 
 If a school doesn't need everything, it doesn't have to use every module. It turns on only the parts it needs.
 
+## The school decides its own rules
+
+Each school makes its own rules, and school-os follows them. These rules are school settings, or permissions that the school gives to people. They are never fixed in the code:
+
+- who may post, and who reviews or approves
+- deadlines and times
+- which grades or roles take part
+- which kinds of things exist, such as drill kinds, group kinds and categories
+
+school-os comes with sensible defaults, so a new school can start without changing a setting. An admin can change each default later.
+
+Only rules for law, privacy and safety are fixed in the code. For example, a parent sees only their own children's records, and students under 13 cannot message other students ([Privacy rules](privacy.md)). When a rule is fixed, the docs say why.
+
+Before you write a rule into the code, ask: "Is this the school's choice?" If it is, add a setting or a permission with a default. Do not ask the project owner to decide it for every school.
+
 ## Help everyone stay on track
 
 Parents, teachers and students tell us the same thing: they don't know where to find their information, and they don't know what assignments are coming up. school-os should fix that:
