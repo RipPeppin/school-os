@@ -11,25 +11,4 @@ It is live at https://school-os-help.ayoub-abedrabbo.workers.dev, a static-asset
 - The app's **Help** button opens the page for the current screen in a side panel, using only headings, lists, **bold** and links, which it shows as plain text (see `apps/web/src/lib/help-markdown.ts`). Keep pages to that subset; a test fails if marks are left over.
 - Screenshots come later, made from the fake school, so they never show real people.
 
-| Page | For |
-| --- | --- |
-| [Getting started](src/content/docs/getting-started.md) | Everyone |
-| [How do I see my child's grades?](src/content/docs/see-grades.md) | Parents, students |
-| [How do I tell the school why my child is absent?](src/content/docs/explain-absence.md) | Parents |
-| [How do I give a quiz?](src/content/docs/quizzes.md) | Teachers |
-| [How do I grade with a rubric?](src/content/docs/rubrics.md) | Teachers |
-| [How do class discussions work?](src/content/docs/discussions.md) | Teachers, students |
-| [How do I use units?](src/content/docs/units.md) | Everyone |
-| [How do I let a substitute take a class?](src/content/docs/arrange-cover.md) | Principal, office |
-| [How do I book a parent–teacher conference?](src/content/docs/book-a-conference.md) | Parents, teachers |
-| [How do I take attendance?](src/content/docs/take-attendance.md) | Teachers |
-| [How do I enter grades?](src/content/docs/enter-grades.md) | Teachers |
-| [How do I read and answer messages?](src/content/docs/messages.md) | Parents, staff |
-| [How do I put school dates in my calendar?](src/content/docs/add-to-your-calendar.md) | Everyone |
-| [How do I import students and families?](src/content/docs/import-students.md) | Office, principal |
-| [How do I send an emergency alert?](src/content/docs/send-emergency-alert.md) | Principal |
-| [How do I send class lists to our learning tools?](src/content/docs/export-rosters.md) | Principal |
-| [How do I track a school project?](src/content/docs/projects.md) | Staff |
-| [How do I change what a staff member can do?](src/content/docs/staff-permissions.md) | Principal |
-| [How do I send school events to another system?](src/content/docs/webhooks.md) | Principal |
-| [How do I read the feedback people send?](src/content/docs/read-feedback.md) | Principal |
+The home page, [`src/content/docs/index.md`](src/content/docs/index.md), lists every page by role.

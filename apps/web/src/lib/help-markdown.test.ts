@@ -53,4 +53,18 @@ describe("parseHelp", () => {
       });
     }
   });
+
+  it("links only to help pages that exist", () => {
+    const dir = "../../../help/src/content/docs/";
+    const pages = import.meta.glob<string>("../../../help/src/content/docs/**/*.md", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    for (const [file, md] of Object.entries(pages)) {
+      for (const [, slug] of md.matchAll(/\]\(\/([^)]*?)\/?\)/g)) {
+        expect([file, slug, `${dir}${slug || "index"}.md` in pages]).toEqual([file, slug, true]);
+      }
+    }
+  });
 });
