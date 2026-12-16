@@ -112,6 +112,7 @@ export const permissions = {
     overseeMessages: "فتح محادثات الآخرين مع ذكر السبب",
     grantCover: "ترتيب المعلمين البدلاء",
     managePeople: "إضافة الطلاب والعائلات والموظفين والصفوف واستيرادهم",
+    manageGroups: "إنشاء المجموعات وتعديلها، مثل الفرق والأندية ومجموعات الدعم",
     importGrades: "استيراد الدرجات وصفوف Google Classroom",
     manageProjects: "تغيير مشاريع يملكها آخرون",
     manageCalendar: "إضافة أحداث تقويم المدرسة وتعديلها وحذفها",

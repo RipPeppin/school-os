@@ -134,6 +134,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "staffGroup",
   // A shared event names no one, and its calendarEvent.deleted audit entry keeps all of it (issue 360).
   "calendarEvent",
+  // A group that isn't a class: its audit entry keeps the whole group (issue 483).
+  "studentGroup",
   // Temporary: remove each one when it gets a soft delete (issue 370, wave 2).
   "announcement",
   "unit",

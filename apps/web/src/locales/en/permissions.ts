@@ -107,6 +107,7 @@ export const permissions = {
     overseeMessages: "Open other people's conversations, giving a reason",
     grantCover: "Arrange cover teachers",
     managePeople: "Add and import students, families, staff and classes",
+    manageGroups: "Make and change groups, such as teams, clubs and support groups",
     importGrades: "Import grades and Google Classroom classes",
     manageProjects: "Change projects other people own",
     manageCalendar: "Add, change and delete school calendar events",

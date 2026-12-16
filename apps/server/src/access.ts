@@ -683,6 +683,8 @@ export const can = {
   seeStaffLinks: (person: PersonRow) => allow(isStaff(person)),
   /** Adding and removing staff links: Principal and Office, or whoever the school gives it to. */
   shareLinks: (person: Viewer) => allow(holds(person, "shareLinks")),
+  /** Groups that aren't classes and their kinds (issue 483): whoever the school gives manageGroups. */
+  manageGroups: (person: Viewer) => allow(policy.mayManageGroups(person)),
   /** Emergency texts to every family (#23): Principal only, as the contract says. */
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** Webhooks send the school's events to outside systems (#34): Principal only. */

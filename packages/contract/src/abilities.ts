@@ -38,6 +38,8 @@ export const SCHOOL_ABILITIES = [
   "importGrades",
   /** Change or delete projects other people own. */
   "manageProjects",
+  /** Make and change groups that aren't classes, and set their kinds (issue 483). */
+  "manageGroups",
   "manageCalendarFeeds",
   /** Add, change and delete shared calendar events: school, grade and class (issue 360). */
   "manageCalendar",
@@ -101,6 +103,7 @@ const NEEDS: Partial<Record<Ability, Ability>> = {
   startConversations: "viewStudents",
   keepRegister: "viewStudents",
   grantCover: "viewStudents",
+  manageGroups: "viewStudents",
 };
 
 /** These abilities and everything they need. */

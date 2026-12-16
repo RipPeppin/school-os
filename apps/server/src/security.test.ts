@@ -1525,6 +1525,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       as(DEMO.office).projects.move({ id: "project-science-fair", stage: "done" }),
     "projects.comment": () =>
       as(DEMO.parent).projects.comment({ id: "project-science-fair", body: "x" }),
+    // Groups that aren't classes: whoever holds manageGroups, by default only the Principal (issue 483).
+    "groups.list": "self-scoped",
+    "groups.save": () =>
+      as(DEMO.office).groups.save({
+        name: "x",
+        kindId: "activity",
+        ownerId: DEMO.teacher,
+        studentIds: [],
+        staffIds: [],
+        schedule: null,
+      }),
+    "groups.delete": () => as(DEMO.teacher).groups.delete({ id: "group-reading" }),
+    "groups.saveKinds": () =>
+      as(DEMO.office).groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
     // Alerts and webhooks: Principal only.
     "alerts.audience": () => as(DEMO.office).alerts.audience(),
     "alerts.send": () =>
@@ -1680,6 +1694,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "projects.update": "not-logged",
     "projects.move": "project.moved", // Only a change of stage; a reorder within one isn't logged.
     "projects.comment": "not-logged",
+    "groups.list": "read",
+    "groups.save": "group.saved",
+    "groups.delete": "group.deleted",
+    "groups.saveKinds": "groupKinds.saved",
     "alerts.audience": "read",
     "alerts.send": "not-logged", // The alert itself is the record, with its report.
     "alerts.latest": "read",
