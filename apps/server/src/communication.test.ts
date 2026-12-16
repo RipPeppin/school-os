@@ -221,7 +221,7 @@ describePostgres("communication on PostgreSQL", () => {
     );
     const classAudience = { audience: { scope: "section" as const, sectionId: mine!.id } };
     // The seeded families of the teacher's first class, less the student who moved away (issue 521).
-    expect(await teacher.announcements.reach(classAudience)).toEqual({ families: 4 });
+    expect(await teacher.announcements.reach(classAudience)).toEqual({ families: 4, staff: 0 });
     const edited = await teacher.announcements.update({
       id: card.id,
       title: "Field trip Monday",
@@ -233,6 +233,109 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await code(as(DEMO.parent).announcements.delete({ id: card.id }))).toBe("FORBIDDEN");
     expect(await teacher.announcements.delete({ id: card.id })).toEqual({ ok: true });
     expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
+  });
+
+  it("sends a staff notice only to staff, and a group notice only to that group today (issue 492)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const principal = as(DEMO.principal);
+    const teacher = as(DEMO.teacher);
+    const outsider = as(DEMO.homeroomTeacher);
+    const staff = { scope: "staff" as const };
+    // Only those who post school-wide post to staff, and only they list the groups.
+    for (const id of [DEMO.teacher, DEMO.parent, DEMO.student612])
+      expect(
+        await code(as(id).announcements.create({ title: "x", body: "y", audience: staff })),
+      ).toBe("FORBIDDEN");
+    expect(await code(teacher.announcements.staffGroups())).toBe("FORBIDDEN");
+
+    const notice = await principal.announcements.create({
+      title: "Staff meeting moved",
+      body: "Library, not the gym.",
+      audience: staff,
+    });
+    const ids = async (id: string, studentId?: string) =>
+      (await as(id).announcements.list(studentId ? { studentId } : {})).map((a) => a.id);
+    expect(await ids(DEMO.teacher)).toContain(notice.id);
+    expect((await teacher.core.inbox()).map((n) => n.title)).toContain("Staff meeting moved");
+    for (const id of [DEMO.parent, DEMO.student612, DEMO.studentK5]) {
+      expect(await ids(id)).not.toContain(notice.id);
+      expect((await as(id).core.inbox()).map((n) => n.title)).not.toContain("Staff meeting moved");
+    }
+    // A teacher who is also a parent sees it as staff, never in their child's view.
+    const child = data.guardianships.find((g) => g.guardianId === DEMO.teacherParent)!.studentId;
+    expect(await ids(DEMO.teacherParent)).toContain(notice.id);
+    expect(await ids(DEMO.teacherParent, child)).not.toContain(notice.id);
+    expect(await ids(DEMO.parent, DEMO.student612)).not.toContain(notice.id);
+    expect((await principal.announcements.reach({ audience: staff })).families).toBe(0);
+
+    // A grade-teachers group: whoever teaches that grade today, and nobody else.
+    const grade = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!.gradeLevel;
+    const section = data.sections.find(
+      (s) => s.gradeLevel === grade && !s.teacherIds.includes(DEMO.homeroomTeacher),
+    )!;
+    expect(
+      data.sections.some(
+        (s) => s.gradeLevel === grade && s.teacherIds.includes(DEMO.homeroomTeacher),
+      ),
+    ).toBe(false);
+    const group = await principal.core.saveGroup({
+      name: `Grade ${grade} teachers`,
+      members: { kind: "gradeTeachers", gradeLevels: [grade] },
+      roles: [],
+    });
+    expect(await principal.announcements.staffGroups()).toContainEqual({
+      id: group.id,
+      name: group.name,
+    });
+    const audience = { scope: "staffGroup" as const, groupId: group.id };
+    const before = await principal.announcements.reach({ audience });
+    expect(before.families).toBe(0);
+    expect(before.staff).toBeGreaterThan(0);
+    const toGroup = await principal.announcements.create({
+      title: "Exam proctoring",
+      body: "The rota is on the board.",
+      audience,
+    });
+    expect(toGroup.groupName).toBe(group.name);
+    expect(await ids(DEMO.teacher)).toContain(toGroup.id);
+    expect((await teacher.core.inbox()).map((n) => n.title)).toContain("Exam proctoring");
+    expect(await ids(DEMO.homeroomTeacher)).not.toContain(toGroup.id);
+    expect((await outsider.core.inbox()).map((n) => n.title)).not.toContain("Exam proctoring");
+    expect(await ids(DEMO.parent)).not.toContain(toGroup.id);
+    // Starting to teach the grade today brings the notice; a class that has ended does not.
+    const membership = { sectionId: section.id, personId: DEMO.homeroomTeacher };
+    await db
+      .insert(t.sectionMember)
+      .values({ ...membership, kind: "teacher", startsOn: "2026-12-01" });
+    try {
+      expect(await ids(DEMO.homeroomTeacher)).toContain(toGroup.id);
+      expect((await principal.announcements.reach({ audience })).staff).toBe(before.staff + 1);
+      await db
+        .update(t.sectionMember)
+        .set({ endsOn: "2026-12-08" })
+        .where(
+          and(
+            eq(t.sectionMember.sectionId, section.id),
+            eq(t.sectionMember.personId, DEMO.homeroomTeacher),
+          ),
+        );
+      expect(await ids(DEMO.homeroomTeacher)).not.toContain(toGroup.id);
+    } finally {
+      await db
+        .delete(t.sectionMember)
+        .where(
+          and(
+            eq(t.sectionMember.sectionId, section.id),
+            eq(t.sectionMember.personId, DEMO.homeroomTeacher),
+          ),
+        );
+    }
+    // A deleted group's notice reaches nobody new and can't be posted to.
+    await principal.core.deleteGroup({ groupId: group.id });
+    expect(await code(principal.announcements.create({ title: "x", body: "y", audience }))).toBe(
+      "NOT_FOUND",
+    );
   });
 
   it("starts one thread per household, so a separate-household guardian is alone with the teacher", async () => {

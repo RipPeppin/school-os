@@ -1,16 +1,17 @@
-import type { Announcement } from "./modules/announcements.ts";
-import type { Audience, Person, Section } from "./schemas.ts";
+import type { Announcement, AnnouncementAudience } from "./modules/announcements.ts";
+import type { Person, Section } from "./schemas.ts";
 import { hasFullAccess, holds, holdsForGrade } from "./abilities.ts";
 
 type Poster = Pick<Person, "id" | "roles" | "access">;
 
 /**
  * Who may post to an audience: a class's teacher to that class, and anyone who sends announcements to
- * anything. Screens and the server share it. shortcut: fixed rule; becomes a school setting later.
+ * anything, staff audiences included (issue 492). Screens and the server share it.
+ * shortcut: fixed rule; becomes a school setting later.
  */
 export function canAnnounce(
   person: Poster,
-  audience: Audience,
+  audience: AnnouncementAudience,
   section?: Pick<Section, "id" | "teacherIds">,
 ) {
   if (holds(person, "sendAnnouncements")) return true;
@@ -35,7 +36,7 @@ export function canChangeAnnouncement(
 }
 
 /** Who sent a notice, as readers see it: the principal or the office by role on school and grade notices. */
-export const postedAs = (author: Poster, audience: Audience) =>
+export const postedAs = (author: Poster, audience: AnnouncementAudience) =>
   audience.scope === "section" || !holds(author, "sendAnnouncements")
     ? undefined
     : hasFullAccess(author)

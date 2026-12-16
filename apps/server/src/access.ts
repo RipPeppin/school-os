@@ -166,6 +166,37 @@ export async function membersOf(
   return new Map(groups.map((g) => [g.id, new Set(ids(g.members))]));
 }
 
+/** An announcement audience of staff (issue 492). */
+export type StaffAudience = Extract<policy.AnnouncementAudience, { scope: "staff" | "staffGroup" }>;
+
+/** Staff: teachers, admin staff and people a group filled by hand names. Never a student. */
+const isStaffOrNamed = (p: Pick<Person, "id" | "roles">, named: PersonId[]) =>
+  !hasRole(p, "student") && (hasRole(p, "teacher") || hasRole(p, "admin") || named.includes(p.id));
+
+/** Which staff a staff audience reaches today (issue 492). A group follows its members as they change. */
+export async function staffReached(db: SchoolDb, a: StaffAudience): Promise<PersonId[]> {
+  const groups = await db.select().from(t.staffGroup);
+  const named = namedInGroups(groups);
+  const people = (
+    await db.select({ id: t.person.id, roles: t.person.roles }).from(t.person)
+  ).filter((p) => isStaffOrNamed(p, named));
+  if (a.scope === "staff") return people.map((p) => p.id);
+  const group = groups.find((g) => g.id === a.groupId);
+  if (!group) return [];
+  return [...((await membersOf(db, [group], people)).get(group.id) ?? [])];
+}
+
+/** The staff audiences this person is in: all staff, and the groups they belong to today. */
+export async function staffAudiencesOf(db: SchoolDb, person: Pick<Person, "id" | "roles">) {
+  const groups = await db.select().from(t.staffGroup);
+  if (!isStaffOrNamed(person, namedInGroups(groups))) return { staff: false, groupIds: [] };
+  const members = await membersOf(db, groups, [person]);
+  return {
+    staff: true,
+    groupIds: groups.filter((g) => members.get(g.id)?.has(person.id)).map((g) => g.id),
+  };
+}
+
 /**
  * Adds each person's staff roles, their own and their groups', with grades turned into the classes
  * they hold now (issues 380 and 382). A role through a group makes someone admin staff while they
