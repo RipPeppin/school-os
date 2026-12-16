@@ -24,7 +24,7 @@
 
 - **`--json`** on every command prints one JSON document. A failure prints `{"reason", "message", "next"}`: a stable code, a plain sentence, and the command that fixes it.
 - **`--help`** after any command prints its usage and one runnable example, from the same table the command runs from.
-- **`--idempotency-key <key>`**: a retry with the same key and arguments prints the first run's result and changes nothing. Keys live in the control database (`admin_run`).
+- **`--idempotency-key <key>`**: a retry with the same key and arguments prints the first run's result and changes nothing. Keys live in the control database (`admin_run`) for 30 days, with each option value kept only as a hash keyed with `BETTER_AUTH_SECRET`. Read commands (`doctor`, `feedback`, `incidents`) ignore the key and simply run again.
 - **`--wait`** is accepted on every command; every command already finishes before it returns.
 - **Exit codes:** `0` done, `1` failed (see `reason`), `2` bad usage.
 - **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions`, `add-principal`, `setup`, `feedback`, `incidents`, `grant-principal`, `disable-person` and `enable-person` write a `host.accessed` entry to each school's audit log, with the command as the reason. `add-principal` and `grant-principal` also write `staffRole.given`.

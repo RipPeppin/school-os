@@ -2,7 +2,8 @@
 // Nothing about people or classes ever goes here.
 import { jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
-/** Admin commands run with `--idempotency-key`: a retry with the same key returns this result (ADR 0008). */
+/** Admin commands run with `--idempotency-key`: a retry with the same key returns this result (ADR 0008).
+ * `command` hashes every option value; rows go after 30 days (docs/privacy.md). */
 export const adminRun = pgTable("admin_run", {
   key: text().primaryKey(),
   command: text().notNull(),

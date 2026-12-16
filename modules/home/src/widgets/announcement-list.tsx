@@ -49,7 +49,11 @@ export function AnnouncementList({
         ? t("announcements.wholeSchool")
         : a.audience.scope === "grade"
           ? gradeName(a.audience.gradeLevel)
-          : a.courseName;
+          : a.audience.scope === "staff"
+            ? t("announcements.allStaff")
+            : a.audience.scope === "staffGroup"
+              ? (a.groupName ?? t("announcements.staff"))
+              : a.courseName;
     return [
       from,
       showAudience && to,

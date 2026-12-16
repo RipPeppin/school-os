@@ -28,6 +28,7 @@ import {
   type SubmissionMode,
   type UnitItem,
   type WorkAttachment,
+  type AnnouncementAudience,
   type Audience,
   type CalendarEvent,
   type FeedSettings,
@@ -1056,7 +1057,7 @@ export const announcement = pgTable(
       .$type<PersonId>()
       .notNull()
       .references(() => person.id),
-    audience: jsonb().$type<Audience>().notNull(),
+    audience: jsonb().$type<AnnouncementAudience>().notNull(),
     title: text().notNull(),
     body: text().notNull(),
     publishedAt: text("published_at").notNull(),

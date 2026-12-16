@@ -363,9 +363,35 @@ describePostgres("admin command line on PostgreSQL", () => {
       "add-principal",
       ...["--school", b, "--email", "Head@Example.org"],
       ...["--given-name", "Sara", "--family-name", "Haddad", "--json"],
+      ...["--idempotency-key", `p-${run}`],
     ];
+    const adminRun = index.controlSchema.adminRun;
+    // A run kept past 30 days is deleted the next time a key is claimed (docs/privacy.md).
+    await index.controlDb
+      .insert(adminRun)
+      .values({ key: `old-${run}`, command: "migrate", result: {}, at: "2000-01-01T00:00:00Z" });
     expect(await admin.main(args, () => {})).toBe(0);
     expect(await admin.main(args, () => {})).toBe(0);
+    // The idempotency log keeps no email or name: only hashes of the options (issue 526).
+    const [stored] = await index.controlDb
+      .select()
+      .from(adminRun)
+      .where(sql`${adminRun.key} = ${`p-${run}`}`);
+    expect(JSON.stringify(stored)).not.toMatch(/head@example\.org|Sara|Haddad/i);
+    const old = await index.controlDb
+      .select()
+      .from(adminRun)
+      .where(sql`${adminRun.key} = ${`old-${run}`}`);
+    expect(old).toEqual([]);
+    // A read command stores nothing, not even with a key: its result is people's data.
+    const read = ["feedback", "--school", b, "--idempotency-key", `f-${run}`];
+    expect(await admin.main(read, () => {})).toBe(0);
+    expect(
+      await index.controlDb
+        .select()
+        .from(adminRun)
+        .where(sql`${adminRun.key} = ${`f-${run}`}`),
+    ).toEqual([]);
     const conn = await admin.connect(b);
     const heads = (await conn.db.select().from(index.schoolSchema.person)).filter(
       (p) => p.email === "head@example.org",
@@ -457,7 +483,7 @@ describePostgres("admin command line on PostgreSQL", () => {
       .from(index.controlSchema.adminRun)
       .where(sql`${index.controlSchema.adminRun.key} = ${`k-${run}`}`);
     expect(stored?.command).not.toContain(url(id));
-    expect(stored?.command).toMatch(/--database-url=sha256:/);
+    expect(stored?.command).toMatch(/--database-url=hmac:/);
     const { inArray } = await import("drizzle-orm");
     await index.controlDb
       .delete(index.controlSchema.school)

@@ -1,7 +1,7 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import type { Audience } from "@school-os/contract";
+import type { AnnouncementAudience } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it, so this never suspends in practice. */
@@ -63,8 +63,8 @@ export function useAnnouncements(studentId?: string) {
   return useQuery(api.announcements.list.queryOptions({ input: { studentId } }));
 }
 
-/** How many families a post to this audience reaches; nothing is fetched while it is unknown. */
-export function useAnnouncementReach(audience: Audience | null) {
+/** How many families, or staff, a post to this audience reaches; nothing is fetched while it is unknown. */
+export function useAnnouncementReach(audience: AnnouncementAudience | null) {
   const api = useApi();
   return useQuery({
     ...api.announcements.reach.queryOptions({
@@ -72,6 +72,12 @@ export function useAnnouncementReach(audience: Audience | null) {
     }),
     enabled: audience !== null,
   });
+}
+
+/** The school's staff groups, for the staff audience choice. Only fetched for those who may post to staff. */
+export function useStaffGroups(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.announcements.staffGroups.queryOptions(), enabled });
 }
 
 function useRefreshAnnouncements() {
