@@ -1,4 +1,4 @@
-// Emergency alerts (#23): which SMS sender each environment gets.
+// Emergency alerts (issue 23): which SMS sender each environment gets.
 import { describe, expect, it } from "vitest";
 import { alertSms, dryRunSms } from "./alerts.ts";
 import { parseConfig } from "./config.ts";
