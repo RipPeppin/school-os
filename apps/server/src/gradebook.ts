@@ -617,6 +617,7 @@ export const gradebook = {
       // Only this class's categories; others in the input are ignored.
       for (const [id, n] of Object.entries(dropLowest))
         if (id in before.dropLowest)
+          // oxlint-disable-next-line no-await-in-loop -- a class has a handful of categories
           await tx.update(t.category).set({ dropLowest: n }).where(eq(t.category.id, id));
       const after = await settings();
       return {

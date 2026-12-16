@@ -364,6 +364,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
           // resend that replays the saved answer, still leaves them for the recovery sweep.
           if (run.response.ok && sender) {
             for (const notice of notices)
+              // oxlint-disable-next-line no-await-in-loop -- one query per notice, issue 554
               stored.push(...(await sender.store({ ...school, db: tx }, notice)));
             storedInTransaction = true;
           }
@@ -375,6 +376,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     if (schoolWideChanged) forgetSchoolWide(school.schoolId);
     for (const fault of faults) {
       try {
+        // oxlint-disable-next-line no-await-in-loop -- a request has at most a fault or two, each saved on its own
         await saveIncident(school.db, {
           ...fault,
           schoolId: school.schoolId,
@@ -391,6 +393,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     try {
       if (sender) {
         if (!storedInTransaction)
+          // oxlint-disable-next-line no-await-in-loop -- one query per notice, issue 554
           for (const notice of notices) stored.push(...(await sender.store(school, notice)));
         await sender.enqueue(school, stored);
       }

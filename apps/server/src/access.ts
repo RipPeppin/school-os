@@ -391,6 +391,7 @@ async function canReadFile(v: Viewing, key: string) {
     .from(t.unit)
     .where(sql`${t.unit.items} @> ${JSON.stringify([{ attachment: { key } }])}::jsonb`);
   for (const u of units) {
+    // oxlint-disable-next-line no-await-in-loop -- stops at the first unit that lets them read it
     const reader = await can.readClass(v, u.sectionId).catch((e: unknown) => {
       if (e instanceof ORPCError) return undefined;
       throw e;
@@ -403,6 +404,7 @@ async function canReadFile(v: Viewing, key: string) {
     .innerJoin(t.lineItem, eq(t.lineItem.id, t.submission.lineItemId))
     .where(sql`${t.submission.attachments} ${linked}`);
   for (const s of subs)
+    // oxlint-disable-next-line no-await-in-loop -- stops at the first submission that lets them read it
     if ((await workView(v, s.studentId))?.sectionIds.includes(s.sectionId)) return true;
   return false;
 }

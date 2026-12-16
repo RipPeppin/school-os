@@ -41,6 +41,7 @@ async function place(tx: SchoolDb, before: Row[], after: Placed[]) {
       ),
     );
   for (const m of moved)
+    // oxlint-disable-next-line no-await-in-loop -- a drag moves a few cards, each to its own position
     await tx.update(p).set({ stage: m.stage, position: m.position }).where(eq(p.id, m.id));
 }
 

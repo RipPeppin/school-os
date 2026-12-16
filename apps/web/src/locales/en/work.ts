@@ -83,6 +83,8 @@ export const work = {
   paperNote: "Hand this in on paper in class.",
   noneNote: "There's nothing to turn in for this one.",
   notFound: "Assignment not found",
+  notFoundDetail: "This assignment doesn't exist, or you can't see it.",
+  notFoundBack: "Go to Home",
   needSomething: "Write an answer, or add a file or link.",
   sent: "Turned in",
   notSent: "Couldn't turn it in. Try again.",
