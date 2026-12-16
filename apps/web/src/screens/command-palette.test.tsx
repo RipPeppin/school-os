@@ -31,8 +31,14 @@ const ctrlK = { key: "ن", code: "KeyK", ctrlKey: true };
 
 const palette = () =>
   waitFor(() => document.querySelector<HTMLElement>("[role=dialog]"), "the palette");
-const options = () =>
-  [...document.querySelectorAll("[role=dialog] [role=option]")].map((o) => o.textContent?.trim());
+// What a screen reader reads: the `g` sequence hints are hidden from it.
+const spoken = (el: Element | null) =>
+  [...(el?.childNodes ?? [])]
+    .filter((n) => !(n instanceof Element && n.hasAttribute("aria-hidden")))
+    .map((n) => n.textContent)
+    .join("")
+    .trim();
+const options = () => [...document.querySelectorAll("[role=dialog] [role=option]")].map(spoken);
 
 describeServer("the command palette (issue 473)", () => {
   it.each([
@@ -68,7 +74,7 @@ describeServer("the command palette (issue 473)", () => {
     // The best match is highlighted, and the count is announced.
     await waitFor(
       () =>
-        document.getElementById(input.getAttribute("aria-activedescendant") ?? "")?.textContent ===
+        spoken(document.getElementById(input.getAttribute("aria-activedescendant") ?? "")) ===
         "Calendar",
       "Calendar highlighted",
     );

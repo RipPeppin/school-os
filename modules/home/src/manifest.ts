@@ -7,7 +7,9 @@ export const manifest = {
   name: "Home",
   roles: ["parent", "student", "teacher", "admin"],
   pages: [{ path: "/", title: "Home" }],
-  nav: [{ to: "/", labelKey: "nav.home", icon: HouseIcon, helpSlug: "getting-started" }],
+  nav: [
+    { to: "/", labelKey: "nav.home", icon: HouseIcon, helpSlug: "getting-started", sequence: "h" },
+  ],
   permissions: [
     "sections.read.own",
     "grades.read.own",

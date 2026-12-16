@@ -43,6 +43,8 @@ export const coreProcedures = {
         students: z.array(Person),
         /** The day the school is on, YYYY-MM-DD. Screens treat it as today. */
         today: z.string(),
+        /** Whether `?` and the `g` sequences work for this person (WCAG 2.1.4, issue 475). */
+        singleKeyShortcuts: z.boolean(),
       }),
     ),
   viewers: api
@@ -61,6 +63,15 @@ export const coreProcedures = {
     })
     .input(z.object({ language: Language }))
     .errors({ BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .output(z.object({ ok: z.boolean() })),
+  setSingleKeyShortcuts: api
+    .route({
+      method: "PUT",
+      path: "/me/single-key-shortcuts",
+      summary:
+        "Turn the signed-in person's single-key shortcuts (`?` and the `g` sequences) on or off (issue 475)",
+    })
+    .input(z.object({ on: z.boolean() }))
     .output(z.object({ ok: z.boolean() })),
   permissions: api
     .route({

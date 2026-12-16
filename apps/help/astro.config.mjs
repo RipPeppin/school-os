@@ -48,7 +48,7 @@ export default defineConfig({
         {
           label: "Start here",
           translations: { ar: "ابدأ هنا" },
-          items: ["getting-started"],
+          items: ["getting-started", "keyboard-shortcuts"],
         },
         {
           label: "Parents and students",

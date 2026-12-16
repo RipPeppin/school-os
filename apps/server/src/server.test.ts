@@ -326,6 +326,18 @@ describePostgres("server on PostgreSQL", () => {
     }
   });
 
+  it("saves the viewer's single-key shortcuts switch, on by default, for them alone (issue 475)", async () => {
+    const office = server(DEMO.office);
+    expect((await office.core.me()).singleKeyShortcuts).toBe(true);
+    await office.core.setSingleKeyShortcuts({ on: false });
+    try {
+      expect((await office.core.me()).singleKeyShortcuts).toBe(false);
+      expect((await server(DEMO.teacher).core.me()).singleKeyShortcuts).toBe(true);
+    } finally {
+      await office.core.setSingleKeyShortcuts({ on: true });
+    }
+  });
+
   describe("gradebook and family grades (issue 129)", () => {
     /**
      * Same answer or same refusal. The order of classes, of IDs inside a class and of a book's

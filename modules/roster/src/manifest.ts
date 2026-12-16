@@ -21,6 +21,7 @@ export const manifest = {
       labelKey: "nav.classes",
       icon: UsersIcon,
       helpSlug: "take-attendance",
+      sequence: "c",
       // Someone whose role covers only some classes works in them, as a teacher does (issue 383).
       visible: (p) => hasRole(p, "teacher") || sectionsHeld(p, "viewStudents").length > 0,
     },

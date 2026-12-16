@@ -112,3 +112,12 @@ describe("help pages (#29)", () => {
     expect(helpPages("ar").has("send-emergency-alert")).toBe(true);
   });
 });
+
+describe("go-to sequences (issue 475)", () => {
+  it("gives each screen its own lowercase letter, never g itself", () => {
+    const letters = manifests.flatMap((m) => m.nav ?? []).flatMap((i) => i.sequence ?? []);
+    expect(letters).toEqual(["h", "c", "m", "l"]);
+    expect(new Set(letters).size).toBe(letters.length);
+    for (const l of letters) expect(l).toMatch(/^[a-fh-z]$/);
+  });
+});

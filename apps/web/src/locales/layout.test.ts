@@ -17,6 +17,7 @@ const SHELL = [
   "theme",
   "language",
   "palette",
+  "shortcuts",
   "help",
   "signIn",
   "appError",

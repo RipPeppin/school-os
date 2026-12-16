@@ -14,6 +14,8 @@ export type ModuleNavItem = {
   visible?: (person: Person) => boolean;
   /** Shows the module's unread count beside the label. */
   badge?: "unread-messages";
+  /** One lowercase letter: `g` then this letter goes here (issue 475). Unique across all manifests. */
+  sequence?: string;
 };
 
 /** What every module declares about itself (ADR 0005). A contract with module authors from 1.0 on. */

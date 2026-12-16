@@ -55117,6 +55117,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -55317,6 +55318,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": undefined,
@@ -55392,6 +55394,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -55596,6 +55599,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -57902,6 +57906,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -58054,6 +58059,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -60007,6 +60013,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -60498,6 +60505,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -60944,6 +60952,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -61158,6 +61167,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -62104,6 +62114,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
       "shortName": "Cedar Hill",
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
