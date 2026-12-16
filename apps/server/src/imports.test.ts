@@ -550,14 +550,13 @@ describePostgres("import on PostgreSQL", () => {
           eq(t.auditEntry.action, "grade.changed"),
           sql`${t.auditEntry.details}->>'assignmentId' = ${item!.id}`,
         ),
-      );
-    expect(changes.map((c) => c.details)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ before: null, after: 4 }),
-        expect.objectContaining({ before: 4, after: 6 }),
-      ]),
-    );
-    expect(changes).toHaveLength(2);
+      )
+      .orderBy(t.auditEntry.at);
+    // In file order, so the log reads as it happened.
+    expect(changes.map((c) => c.details)).toMatchObject([
+      { before: null, after: 4 },
+      { before: 4, after: 6 },
+    ]);
   });
 
   it("adds the first of two staff rows sharing an email and leaves out the second", async () => {

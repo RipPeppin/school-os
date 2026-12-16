@@ -36,9 +36,11 @@ export function change<T>(
  * and imports, which write several entries in one transaction. `db` must then be that transaction.
  */
 export async function record(db: Pick<SchoolDb, "insert">, ...entries: NewAuditEntry[]) {
-  const at = new Date().toISOString();
-  const rows = entries.map((entry) => {
+  const now = Date.now();
+  const rows = entries.map((entry, i) => {
     const { schoolId, actorId, subjectId, action, ...details } = entry;
+    // A millisecond apart, so the log lists one call's entries in the order they happened.
+    const at = new Date(now + i).toISOString();
     const full = AuditEntry.parse({ ...entry, id: crypto.randomUUID(), at });
     return { id: full.id, at: full.at, schoolId, actorId, subjectId, action, details };
   });
