@@ -380,7 +380,8 @@ function GradeForm({
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
   useEffect(() => scoreInput.current?.focus(), []);
   const form = useRef<HTMLFormElement>(null);
-  useShortcut(readOnly ? null : "mod+enter", () => form.current?.requestSubmit(), {
+  // Ctrl+Enter on a Mac too: the hint under the form says Ctrl+Enter everywhere.
+  useShortcut(readOnly ? null : "mod+enter ctrl+enter", () => form.current?.requestSubmit(), {
     description: t("work.saveNext"),
   });
 
