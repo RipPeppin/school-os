@@ -26,6 +26,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, notices and uploaded files are left out. Private messages, and the audit entries that give a reason for opening a thread, go in only when the principal writes a reason; the audit entry records it and that messages were included (#283) | Yes | No | No | No | No | No |
 | Projects board (#31) | Everything | See all, add; edit and move own or helped | Same as Office | Same as Office | No | No |
 | Calendar feed (#36) | Own | Own | Own | Own classes | Own children, named | Own |
+| Shared calendar events (#360): add, change and delete school, grade and class events; each audience alone sees its events, and school-wide ones go on the public feed when it is on | Yes | Yes | No | No | No | No |
 | Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |
 | Invoices and payments | All | View only | All | No | Own | No |
 | Audit log | All | Own actions | Own actions | Own actions | Disclosures of own child's record | No |
@@ -71,7 +72,7 @@ A person can hold several roles (#119): a teacher who is also a parent sees thei
 
 Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. Signing out wipes them with every other draft (`apps/web/src/lib/device.ts`).
 
-Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218).
+Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218). Adding or changing a shared calendar event writes `calendarEvent.saved`, and deleting one `calendarEvent.deleted` (issue 360).
 
 ## Retention
 

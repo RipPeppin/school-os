@@ -30,12 +30,15 @@ export function EventDialog({
   fmt,
   staff,
   onClose,
+  onEdit,
 }: {
   event: CalendarEvent | null;
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
   staff: boolean;
   onClose: () => void;
+  /** Set when the viewer may change this shared event (issue 360). */
+  onEdit?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const timeLabel = useTimeLabel(fmt);
@@ -89,6 +92,13 @@ export function EventDialog({
                   </>
                 )}
             </dl>
+            {onEdit && (
+              <DialogFooter>
+                <Button variant="outline" onClick={onEdit}>
+                  {t("calendar.schoolEvent.edit")}
+                </Button>
+              </DialogFooter>
+            )}
           </>
         )}
       </DialogContent>

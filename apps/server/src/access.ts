@@ -560,6 +560,8 @@ export const can = {
     (hasRole(viewing, "teacher") && section.teacherIds.includes(viewing.id)),
   /** Opening a thread they are not in, with a recorded reason: Principal and Office (docs/privacy.md). */
   overseeThreads: (viewing: Viewer) => allow(holds(viewing, "overseeMessages")),
+  /** Shared calendar events: Principal and Office by default; a school gives it to any role (issue 360). */
+  manageCalendar: (viewing: Viewer) => allow(holds(viewing, "manageCalendar")),
   /** Calendar feed switches are the principal's alone (#36). */
   setFeeds: (viewing: Viewer) => allow(holds(viewing, "manageCalendarFeeds")),
   /** Staff never mark or correct their own child's record (issue 119). */

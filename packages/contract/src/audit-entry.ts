@@ -3,9 +3,9 @@ import { Id, IsoDate, IsoDateTime, SchoolScoped } from "./record.ts";
 import { Ability } from "./abilities.ts";
 import { RoleScope, StaffGroup } from "./staff-roles.ts";
 import { AttendanceStatus } from "./modules/attendance.ts";
-import { FeedSettings } from "./modules/calendar.ts";
+import { FeedSettings, SchoolEventKind } from "./modules/calendar.ts";
 import { GradingSettings, ResultStatus } from "./modules/gradebook.ts";
-import { AdminPermission, PersonId, ProjectStage, Role, SectionId } from "./schemas.ts";
+import { AdminPermission, Audience, PersonId, ProjectStage, Role, SectionId } from "./schemas.ts";
 
 // The core audit log (ADR 0007). It carries records several modules own, so it lives outside
 // schemas.ts, which every module file imports (issue 314).
@@ -14,6 +14,16 @@ const AuditBase = SchoolScoped.extend({
   at: IsoDateTime,
   actorId: PersonId,
   subjectId: Id,
+});
+
+/** A shared event as the audit log keeps it. */
+const SchoolEventRecord = z.object({
+  title: z.string(),
+  kind: SchoolEventKind,
+  startsAt: z.string(),
+  endsAt: z.string(),
+  allDay: z.boolean(),
+  audience: Audience,
 });
 
 const GrantAudit = AuditBase.extend({ roleId: Id, roleName: z.string() });
@@ -129,6 +139,13 @@ export const AuditEntry = z.discriminatedUnion("action", [
     before: FeedSettings,
     after: FeedSettings,
   }),
+  /** A shared calendar event was added, changed or deleted; the subject is the event (issue 360). */
+  AuditBase.extend({
+    action: z.literal("calendarEvent.saved"),
+    before: SchoolEventRecord.nullable(),
+    after: SchoolEventRecord,
+  }),
+  AuditBase.extend({ action: z.literal("calendarEvent.deleted"), before: SchoolEventRecord }),
   /** A students-and-families import; the subject is the school. */
   AuditBase.extend({
     action: z.literal("people.imported"),
