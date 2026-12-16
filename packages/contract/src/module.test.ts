@@ -9,7 +9,7 @@ import {
   type Person,
 } from "./index.ts";
 
-// #436: the home layout comes from the manifests, the person and their saved changes.
+// Issue 436: the home layout comes from the manifests, the person and their saved changes.
 const component = lazy(async () => ({ default: () => null }));
 const widget = (
   id: string,

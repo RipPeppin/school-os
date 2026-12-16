@@ -26,7 +26,7 @@ export type ModuleManifest = {
   pages: ReadonlyArray<{ path: string; title: string; helpSlug?: string }>;
   /** Menu entries, in menu order within the module. */
   nav?: readonly ModuleNavItem[];
-  /** Blocks it supplies to the customizable home screens (#435). */
+  /** Blocks it supplies to the customizable home screens (issue 435). */
   widgets?: readonly ModuleWidget[];
   permissions: readonly string[];
   events: { sends: readonly string[]; receives: readonly string[] };
@@ -41,12 +41,12 @@ export function navFor(manifests: readonly ModuleManifest[], person: Person): Mo
 }
 
 /**
- * The home screens a person can customize (#435). The fixed K–5 student home is not one of them:
+ * The home screens a person can customize (issue 435). The fixed K–5 student home is not one of them:
  * which students get it is the home module's choice, not a widget's.
  */
 export type HomeKind = "parent" | "student" | "teacher" | "office";
 
-/** A block on a home screen that a module supplies (#436). `home` only arranges them (ADR 0005). */
+/** A block on a home screen that a module supplies (issue 436). `home` only arranges them (ADR 0005). */
 export type ModuleWidget = {
   /** Stable and unique across modules, for example "attendance.summary". Saved layouts store it. */
   id: string;
@@ -68,7 +68,7 @@ export type ModuleWidget = {
   component: LazyExoticComponent<ComponentType>;
 };
 
-/** One person's changes to the default layout of one home (#438 stores it). */
+/** One person's changes to the default layout of one home (issue 438 stores it). */
 export type SavedHomeLayout = {
   /** Widget ids in the order the person chose. */
   order: readonly string[];
