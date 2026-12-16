@@ -327,7 +327,7 @@ describe("offline queue", () => {
     // Sent in order up to the one that still fails, refreshed once while all were still queued.
     expect(sent).toEqual([1, 2, 3]);
     expect(refreshes).toEqual([5]);
-    // The one refresh covers exactly the saved changes, so each screen they touch refreshes (#445).
+    // The one refresh covers exactly the saved changes, so each screen they touch refreshes (issue 445).
     expect(refreshed).toEqual([1, 2, 3]);
     expect(queue.pending().map((c) => c.input)).toEqual(["stuck", 5]);
   });
