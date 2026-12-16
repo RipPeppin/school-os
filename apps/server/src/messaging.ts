@@ -119,7 +119,7 @@ function messageId(threadId: string) {
  * Adds a message inside the caller's transaction; it brings the thread back to everyone's inbox.
  * Returns the notice to send once the transaction commits.
  */
-export async function addMessage(
+async function addMessage(
   tx: Writer,
   threadId: string,
   author: PersonRow,
