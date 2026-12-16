@@ -521,6 +521,24 @@ test("weekly memo: a contributor adds items, the principal sends one back, appro
       .click();
     await expect(toast(page, "Approved.").first()).toBeVisible();
   }
+  // Principal: adds an item of her own and moves it to next week, so it stays out of this memo.
+  const later = "Journey: trip forms";
+  await page.getByRole("button", { name: "Add item" }).click();
+  const own = page.getByRole("dialog", { name: "Add an item" });
+  await own.getByLabel("Heading").fill(later);
+  await own.getByLabel("Text").fill("Due next Friday.");
+  await own.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Added to the memo.")).toBeVisible();
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: later })
+    .getByRole("button", { name: "Move to next week" })
+    .click();
+  await expect(toast(page, "Moved to next week.")).toBeVisible();
+  await page.getByRole("button", { name: "Next week", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: later })).toBeVisible();
+  await page.getByRole("button", { name: "Previous week", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: later })).toHaveCount(0);
   await page.getByRole("button", { name: "Publish 2 items" }).click();
   await expect(toast(page, "2 items published.")).toBeVisible();
 
