@@ -112,8 +112,8 @@ export function ShortcutSheet({
             {t("shortcuts.everywhere")}
           </h3>
           <ul className="flex flex-col gap-1">
-            {everywhere.map((s) => (
-              <Row key={s.keys} label={s.description ?? ""}>
+            {everywhere.map((s, i) => (
+              <Row key={`${s.keys}-${i}`} label={s.description ?? ""}>
                 <Key>{s.hint}</Key>
               </Row>
             ))}
@@ -133,8 +133,8 @@ export function ShortcutSheet({
           </h3>
           {here.length ? (
             <ul className="flex flex-col gap-1">
-              {here.map((s) => (
-                <Row key={s.keys} label={s.description ?? ""}>
+              {here.map((s, i) => (
+                <Row key={`${s.keys}-${i}`} label={s.description ?? ""}>
                   <Key>{s.hint}</Key>
                 </Row>
               ))}

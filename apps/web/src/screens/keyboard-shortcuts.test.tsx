@@ -97,7 +97,8 @@ describeServer("single-key shortcuts (issue 475)", () => {
     const school = fakeSchool(DEMO.teacher);
     const { router } = await renderApp("/calendar", school);
     await findButton(/Search or jump to/);
-    await press(question);
+    // Shift+/ types ؟ on an Arabic layout, and opens the sheet too.
+    await press({ key: "؟", code: "Slash", shiftKey: true });
     const open = await sheet();
     const box = await waitFor(
       () => open.querySelector<HTMLElement>("[role=checkbox]"),

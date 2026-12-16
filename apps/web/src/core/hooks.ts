@@ -43,6 +43,9 @@ export function useSetSingleKeyShortcuts() {
     api.core.setSingleKeyShortcuts.mutationOptions({
       onMutate: ({ on }) =>
         queryClient.setQueryData(key, (me) => me && { ...me, singleKeyShortcuts: on }),
+      // Offline, the refetch below fails too and would leave the unsaved value showing.
+      onError: (_error, { on }) =>
+        queryClient.setQueryData(key, (me) => me && { ...me, singleKeyShortcuts: !on }),
       onSettled: () => queryClient.invalidateQueries({ queryKey: api.core.me.key() }),
     }),
   );
