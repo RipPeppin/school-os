@@ -36,7 +36,7 @@ if (config.dev && config.CLOCK_START) startClockAt(config.CLOCK_START);
 
 // Last resort: log the error's kind (never its message) and let Docker restart us.
 process.on("uncaughtException", (error) => {
-  log.error("uncaught exception", { error });
+  log.error("uncaught exception", { error: errorKind(error) });
   process.exit(1);
 });
 process.on("unhandledRejection", (reason) => {
