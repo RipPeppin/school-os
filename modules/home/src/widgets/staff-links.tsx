@@ -133,7 +133,7 @@ function LinkRow({
         onClick={() =>
           pin.mutate(
             { id: link.id, pinned: !link.pinned },
-            { onError: () => toast.add({ title: t("home.links.notChanged") }) },
+            { onError: () => toast.add({ title: t("home.links.notChanged"), type: "error" }) },
           )
         }
       >
@@ -190,6 +190,7 @@ const EMPTY = { title: "", url: "", note: "", groupId: "", endsOn: "" };
 
 function AddLinkButton({ groups }: { groups: { id: string; name: string }[] }) {
   const { t } = useTranslation();
+  const { today } = useMe();
   const add = useAddLink();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
@@ -319,6 +320,7 @@ function AddLinkButton({ groups }: { groups: { id: string; name: string }[] }) {
               <Input
                 id="link-ends"
                 type="date"
+                min={today}
                 className="w-auto self-start"
                 value={form.endsOn}
                 onChange={(e) => set("endsOn")(e.target.value)}

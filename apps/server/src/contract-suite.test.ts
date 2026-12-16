@@ -14,6 +14,8 @@ type Target = {
   as: As;
   /** Ends a student's enrolment in a class on `endsOn`, as the office's records would. */
   endEnrolment: (sectionId: SectionId, studentId: PersonId, endsOn: string) => Promise<void>;
+  /** Moves a staff link's last day, as if the days had passed. */
+  endLink: (id: string, endsOn: string) => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -39,6 +41,14 @@ async function server(): Promise<Target> {
         .where(
           and(eq(t.sectionMember.sectionId, sectionId), eq(t.sectionMember.personId, studentId)),
         );
+    },
+    endLink: async (id, endsOn) => {
+      const t = index.schoolSchema;
+      await index
+        .schoolDb(dbs.url("school"))
+        .update(t.staffLink)
+        .set({ endsOn })
+        .where(eq(t.staffLink.id, id));
     },
     stop: async () => {
       await index.closeAll();
@@ -358,11 +368,17 @@ describePostgres("core contract and refusals", () => {
       roles: [],
     });
     const forTeachers = await office.links.create({ ...link, groupId: group.id });
+    expect(await code(office.links.create({ ...link, endsOn: day(await today(), -1) }))).toBe(
+      "BAD_REQUEST",
+    );
+    // Ends today: shown today, gone tomorrow.
     const ended = await office.links.create({
       title: "Ended",
       url: "https://example.org/old",
-      endsOn: day(await today(), -1),
+      endsOn: await today(),
     });
+    expect(await titles(DEMO.teacher)).toContain("Ended");
+    await target.endLink(ended.id, day(await today(), -1));
     // A group's link reaches its members only; a link past its last day reaches nobody.
     expect(await titles(DEMO.teacher)).toContain("Teachers only");
     expect(await titles(DEMO.billing)).not.toContain("Teachers only");

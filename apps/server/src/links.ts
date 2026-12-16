@@ -63,6 +63,9 @@ export const links = {
   create: os.links.create.handler(async ({ context, input }) => {
     const { db, schoolId, viewer } = context;
     can.shareLinks(viewer);
+    // A link already past its last day would be added but never shown.
+    if (input.endsOn && input.endsOn < context.today)
+      throw new ORPCError("BAD_REQUEST", { message: "The last day has already passed." });
     if (input.groupId) {
       const [group] = await db
         .select({ id: t.staffGroup.id })
