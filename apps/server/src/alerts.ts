@@ -69,6 +69,7 @@ async function reach(db: SchoolDb): Promise<Reached[]> {
 async function textAll(sender: SmsSender, phones: string[], text: string) {
   const accepted = new Set<string>();
   for (let i = 0; i < phones.length; i += 20)
+    // oxlint-disable-next-line no-await-in-loop -- 20 texts at a time, so the SMS provider isn't flooded
     await Promise.all(
       phones.slice(i, i + 20).map(async (to) => {
         const outcome = await sender(to, text).catch(() => undefined);

@@ -1,7 +1,7 @@
 // Messages (loop 3 of the pilot, issue 131), served from PostgreSQL. The rules are
 // docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
-import { type PersonId, type ThreadWithPeople } from "@school-os/contract";
+import { type PersonId, type SectionId, type ThreadWithPeople } from "@school-os/contract";
 import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from "drizzle-orm";
 import { can, mustExist, authed, type SignedIn, type Viewer } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -149,6 +149,61 @@ export async function addMessage(
   return { ...noticeText.newMessage(mustExist(thread).subject, author), people: others };
 }
 
+/**
+ * Starts conversations from one author, each with its first message, in three inserts however many
+ * there are (issue 529). Returns each thread's ID and the notice to send once the transaction commits.
+ */
+export async function startThreads(
+  tx: Writer,
+  author: PersonRow,
+  sentAt: string,
+  threads: {
+    schoolId: string;
+    subject: string;
+    studentId?: PersonId | undefined;
+    sectionId?: SectionId | undefined;
+    to: PersonId[];
+    body: string;
+  }[],
+) {
+  if (threads.length === 0) return [];
+  const rows = threads.map((th) => ({ ...th, id: `thread-${crypto.randomUUID()}` }));
+  await tx.insert(t.messageThread).values(
+    rows.map(({ id, schoolId, subject, studentId, sectionId }) => ({
+      id,
+      schoolId,
+      subject,
+      studentId,
+      sectionId,
+    })),
+  );
+  await tx.insert(t.threadParticipant).values(
+    rows.flatMap((r) =>
+      [author.id, ...r.to].map((personId, position) => ({
+        threadId: r.id,
+        personId,
+        position,
+        // The author has read their own message.
+        readAt: position === 0 ? sentAt : null,
+      })),
+    ),
+  );
+  await tx.insert(t.message).values(
+    rows.map((r) => ({
+      id: messageId(r.id),
+      threadId: r.id,
+      authorId: author.id,
+      body: r.body,
+      sentAt,
+    })),
+  );
+  // The notice says who wrote, not what: the message stays behind sign-in.
+  return rows.map((r) => ({
+    id: r.id,
+    notice: { ...noticeText.newMessage(r.subject, author), people: r.to },
+  }));
+}
+
 /** Families of a student, each with its guardians: one family is one household. */
 export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: PersonId[]) {
   if (studentIds.length === 0) return [];
@@ -243,28 +298,22 @@ export const messaging = {
     );
     const sentAt = await stamp(db);
     // Every conversation or none: a failure halfway leaves no family without its thread.
-    const started = await db.transaction(async (tx) => {
-      const out: { id: string; notice: Awaited<ReturnType<typeof addMessage>> }[] = [];
-      for (const f of families) {
-        const id = `thread-${crypto.randomUUID()}`;
-        await tx.insert(t.messageThread).values({
-          id,
+    const started = await db.transaction((tx) =>
+      startThreads(
+        tx,
+        me,
+        sentAt,
+        families.map((f) => ({
           schoolId,
           subject: input.subject,
           studentId: f.studentIds.find((s) => chosen.has(s)),
           sectionId: input.sectionId,
-        });
-        await tx.insert(t.threadParticipant).values(
-          [me.id, ...f.guardianIds].map((personId, position) => ({
-            threadId: id,
-            personId,
-            position,
-          })),
-        );
-        out.push({ id, notice: await addMessage(tx, id, me, input.body, sentAt) });
-      }
-      return out;
-    });
+          to: f.guardianIds,
+          body: input.body,
+        })),
+      ),
+    );
+    // oxlint-disable-next-line no-await-in-loop -- notify only collects the notice in memory
     for (const { notice } of started) await context.notify?.(notice);
     return threadViews(
       db,
