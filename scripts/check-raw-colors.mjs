@@ -40,6 +40,7 @@ const rules = [
   },
   {
     pattern: /(?<![a-zA-Z0-9&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/,
+    codeOnly: true, // `// #425` is an issue number, not a colour
     message: (m) =>
       `Hex color ${m} outside the token file. Reference a semantic token: var(--background), var(--primary), …`,
   },
@@ -90,7 +91,8 @@ for (const root of roots)
         if (line.includes("design-system-allow")) return;
         for (const rule of rules) {
           if (rule.dark && darkOk) continue;
-          const match = line.match(rule.pattern);
+          const code = rule.codeOnly ? line.replace(/(?:^|\s)\/\/.*/, "") : line;
+          const match = code.match(rule.pattern);
           if (match) findings.push(`${file}:${i + 1}: ${rule.message(match[0].trim())}`);
         }
       });
