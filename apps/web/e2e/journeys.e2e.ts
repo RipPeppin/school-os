@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ThreadWithPeople } from "@school-os/contract";
 import { signIn } from "./sign-in.ts";
@@ -802,6 +803,80 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await card.getByRole("button", { name: "Cancel booking" }).click();
   await expect(card.getByText(/^Booked: /)).toHaveCount(0);
   await expect(card.getByRole("button", { name: /^Book / }).first()).toBeVisible();
+});
+
+test("survey: the principal sends a staff survey, five answer, and the counts download as CSV (issue 517)", async ({
+  page,
+}) => {
+  const title = "Journey: staff wellbeing";
+  const secret = "Journey: a written answer that names someone";
+  await start(page, "staff-principal");
+  await go(page, "/surveys");
+  await page.getByRole("button", { name: "New survey" }).click();
+  const form = page.getByRole("dialog", { name: "New survey" });
+  await form.getByLabel("Title").fill(title);
+  await form.getByRole("button", { name: "Staff" }).click();
+  // A week ahead, so the last day hasn't passed whenever this runs; the principal closes it early.
+  const lastDay = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  await form.getByLabel("Last day to answer").fill(lastDay);
+  await form.locator("#survey-text-0").fill("I feel supported.");
+  await form.getByRole("button", { name: "Add a question" }).click();
+  await form
+    .getByRole("group", { name: "Question 2" })
+    .getByRole("button", { name: "Long answer" })
+    .click();
+  await form.locator("#survey-text-1").fill("Anything else?");
+  await form.getByRole("button", { name: "Send survey" }).click();
+  await expect(form).toBeHidden();
+
+  // Five staff answer: results show for 5 or more.
+  for (const [i, person] of [principal, teacher, "Leila", "Daniel", office].entries()) {
+    // The principal is already signed in.
+    if (i > 0) {
+      await viewAs(page, person);
+      await go(page, "/surveys");
+    }
+    await page.getByRole("button", { name: "Answer" }).click();
+    const sheet = page.getByRole("dialog", { name: title });
+    await sheet.getByRole("radio", { name: "Agree", exact: true }).check();
+    await sheet.getByRole("textbox").fill(i === 0 ? secret : `Answer ${i}`);
+    await sheet.getByRole("button", { name: "Send answers" }).click();
+    await expect(sheet).toBeHidden();
+  }
+
+  // The office was asked, but doesn't run surveys: no sent surveys, no results.
+  await expect(page.getByRole("heading", { name: "Surveys sent" })).toHaveCount(0);
+
+  await viewAs(page, principal);
+  await go(page, "/surveys");
+  const card = page.getByRole("article").filter({ hasText: title });
+  await card.getByRole("button", { name: "Close now" }).click();
+  await page
+    .getByRole("dialog", { name: "Close this survey now?" })
+    .getByRole("button", { name: "Close now" })
+    .click();
+  await expect(toast(page, "Survey closed")).toBeVisible();
+  await card.getByRole("button", { name: "Results" }).click();
+  const results = page.getByRole("dialog", { name: title });
+  // Kept 2 years after its last day, which closing early doesn't change.
+  const keptUntil = new Date(`${lastDay}T00:00:00Z`);
+  keptUntil.setUTCFullYear(keptUntil.getUTCFullYear() + 2);
+  const kept = new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(keptUntil);
+  await expect(results.getByText(`Kept until ${kept}, then deleted.`)).toBeVisible();
+
+  const downloading = page.waitForEvent("download");
+  await results.getByRole("button", { name: "Download CSV" }).click();
+  const file = await readFile(await (await downloading).path(), "utf8");
+  // A byte-order mark first, so Excel reads Arabic; counts and percentages, never a written answer.
+  expect(file.startsWith("\uFEFF")).toBe(true);
+  expect(file).toContain('"1","I feel supported.","Agree","5","100"');
+  expect(file).toContain('"2","Anything else?","Written answers aren\'t exported","5",""');
+  expect(file).not.toContain(secret);
 });
 
 test("palette search: the office finds a student and opens their class (issue 476)", async ({
