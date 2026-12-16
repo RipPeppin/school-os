@@ -16,6 +16,7 @@ const SHELL = [
   "noAccess",
   "theme",
   "language",
+  "palette",
   "help",
   "signIn",
   "appError",
