@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import {
   errorKind,
   holds,
@@ -73,6 +73,8 @@ function RecordForm({ kinds, today }: { kinds: string[]; today: string }) {
   const ids = useId();
   const kindName = useKindName();
   const record = useRecordDrill();
+  // isPending lags a render, so a double-click would save the drill twice; this flag doesn't.
+  const sending = useRef(false);
   const [kind, setKind] = useState(kinds[0] ?? NEW_KIND);
   const items = [
     ...kinds.map((k) => ({ value: k, label: kindName(k) })),
@@ -81,7 +83,8 @@ function RecordForm({ kinds, today }: { kinds: string[]; today: string }) {
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (record.isPending) return;
+    if (sending.current) return;
+    sending.current = true;
     const target = e.currentTarget;
     const form = new FormData(target);
     const get = (key: string) => {
@@ -102,6 +105,9 @@ function RecordForm({ kinds, today }: { kinds: string[]; today: string }) {
           toast.success(t("drills.form.saved", { kind: kindName(saved.kind) }));
           target.reset();
           setKind(saved.kind);
+        },
+        onSettled: () => {
+          sending.current = false;
         },
       },
     );
