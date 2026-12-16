@@ -402,3 +402,90 @@ test.describe("role isolation", () => {
     });
   }
 });
+
+// The command palette by keyboard, in English and Arabic (issue 477).
+for (const [language, palette, search, calendar] of [
+  ["en", "Search or jump to", "calend", "Calendar"],
+  // With harakat, which the palette's search must ignore.
+  ["ar", "ابحث أو انتقل إلى", "التَّقويم", "التقويم"],
+] as const) {
+  test(`command palette: open, move with the arrows, search and go, by keyboard (${language})`, async ({
+    page,
+  }) => {
+    await start(page, "staff-math", language);
+    const dialog = page.getByRole("dialog", { name: palette });
+    const input = dialog.getByRole("combobox");
+    // What a screen reader hears: the shortcut hint inside an option is aria-hidden (issue 475).
+    const highlighted = () =>
+      input.evaluate((el) => {
+        const option = document.getElementById(el.getAttribute("aria-activedescendant") ?? "");
+        const copy = option?.cloneNode(true);
+        if (!(copy instanceof HTMLElement)) return undefined;
+        for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) hidden.remove();
+        return copy.textContent;
+      });
+
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(input).toBeFocused();
+    const first = await highlighted();
+    expect(first).toBeTruthy();
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(highlighted).not.toBe(first);
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(highlighted).toBe(first);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    // Ctrl+K on an Arabic layout: the K key types "ن", so the palette must match the physical key.
+    await page.evaluate(() =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ن",
+          code: "KeyK",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    await expect(input).toBeFocused();
+    await input.fill(search);
+    await expect(dialog.getByRole("option")).toHaveCount(1);
+    await expect(dialog.getByRole("option", { name: calendar, exact: true })).toBeVisible();
+    await expect.poll(highlighted).toBe(calendar);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/calendar$/);
+    await expect(dialog).toBeHidden();
+  });
+}
+
+// "⌘K" inside Arabic text: the ⌘ must stay left of the K, as on the key cap (issue 477).
+for (const [platform, hint] of [
+  ["MacIntel", "⌘K"],
+  ["Win32", "Ctrl+K"],
+] as const) {
+  test(`the palette's shortcut hint reads ${hint} in Arabic`, async ({ page }) => {
+    await page.addInitScript(
+      (p) => Object.defineProperty(Navigator.prototype, "platform", { get: () => p }),
+      platform,
+    );
+    await start(page, "staff-math", "ar");
+    const kbd = page.getByRole("button", { name: "ابحث أو انتقل إلى" }).locator("kbd");
+    // UI SDK wraps the hint in invisible isolate marks.
+    await expect(kbd).toContainText(hint);
+    // The hint's first character is drawn left of its last one.
+    const inOrder = await kbd.evaluate((el, shown) => {
+      const text = el.firstChild;
+      const from = text?.textContent?.indexOf(shown) ?? -1;
+      if (!text || from < 0) return false;
+      const left = (at: number) => {
+        const range = document.createRange();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        return range.getBoundingClientRect().left;
+      };
+      return left(from) < left(from + shown.length - 1);
+    }, hint);
+    expect(inOrder).toBe(true);
+  });
+}

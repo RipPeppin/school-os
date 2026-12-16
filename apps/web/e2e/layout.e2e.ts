@@ -281,15 +281,22 @@ for (const language of languages) {
   }
 }
 
-for (const theme of ["light", "dark"] as const) {
-  test(`the command palette passes axe in ${theme} mode (issue 473)`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await open(page, "staff-math", "/");
-    await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByRole("dialog", { name: "Search or jump to" })).toBeVisible();
-    await expect(page.getByRole("option", { name: "Calendar" })).toBeVisible();
-    expect(await blockingAxe(page)).toEqual([]);
-  });
+for (const [language, palette, calendar] of [
+  ["en", "Search or jump to", "Calendar"],
+  ["ar", "ابحث أو انتقل إلى", "التقويم"],
+] as const) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`the command palette passes axe in ${language}, ${theme} mode (issues 473, 477)`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await open(page, "staff-math", "/", language);
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(page.getByRole("dialog", { name: palette })).toBeVisible();
+      await expect(page.getByRole("option", { name: calendar })).toBeVisible();
+      expect(await blockingAxe(page)).toEqual([]);
+    });
+  }
 }
 
 test("the school's accent replaces the product's, which keeps the tab and app icons", async ({
