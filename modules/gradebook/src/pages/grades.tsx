@@ -140,7 +140,9 @@ function ClassDetails({
                 {current.percent === null ? t("classes.grades.noneYet") : percent(current.percent)}
               </span>
             </div>
-            {pointsFor(current.section.id).length > 1 ? (
+            {!trend.data ? (
+              trend.isError && <QueryError kind={errorKind(trend.error)} onRetry={trend.refetch} />
+            ) : pointsFor(current.section.id).length > 1 ? (
               <GradeTrendChart
                 points={pointsFor(current.section.id)}
                 label={t("classes.grades.trendLabel", { course: current.section.courseName })}

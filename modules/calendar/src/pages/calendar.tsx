@@ -233,9 +233,10 @@ export function CalendarPage({
             </ToggleGroup>
           </div>
 
-          {events.isPending || (includeOtherSections && sections.isPending) ? (
+          {/* Class events are told apart by the reader's own classes, so both must load (issue 427). */}
+          {events.isPending || sections.isPending ? (
             <Skeleton aria-busy="true" aria-label={t("calendar.loading")} className="h-[32rem]" />
-          ) : events.isError || (includeOtherSections && sections.isError) ? (
+          ) : events.isError || sections.isError ? (
             <p role="alert">{t("calendar.loadFailed")}</p>
           ) : view === "month" ? (
             <MonthView {...viewProps} cursor={cursor} onOpenDay={setOpenDay} />
