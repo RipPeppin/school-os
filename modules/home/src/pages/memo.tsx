@@ -42,7 +42,7 @@ import {
   useStaffGroups,
 } from "../hooks.ts";
 
-type Week = { weekOf: string; mayReview: boolean; gradeLevels: number[] };
+type Week = { weekOf: string; mayReview: boolean; mayContribute: boolean; gradeLevels: number[] };
 
 /**
  * The weekly memo (issue 481). Readers get the published items meant for them, laid out the same
@@ -238,7 +238,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                   {t("memo.approve")}
                 </Button>
               )}
-              {(week.mayReview || item.status !== "approved") && (
+              {(week.mayReview || (week.mayContribute && item.status !== "approved")) && (
                 <Button size="sm" variant="outline" onClick={() => onEdit(item)}>
                   {t("memo.edit")}
                 </Button>

@@ -2,7 +2,7 @@
 // them, and each reader gets only the published items whose audience reaches them (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
 import { holds, type MemoAudience, type MemoItem, type PersonId } from "@school-os/contract";
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
 import { authed, mustExist, type SignedIn, type Viewer } from "./access.ts";
 import { reachedBy, recipients } from "./announcements.ts";
 import { addDays, schoolNow as stamp } from "./clock.ts";
@@ -180,8 +180,10 @@ export const memo = {
     const [updated] = await db
       .update(t.memoItem)
       .set(change)
-      .where(eq(t.memoItem.id, row.id))
+      // Not published in between by another reviewer.
+      .where(and(eq(t.memoItem.id, row.id), ne(t.memoItem.status, "published")))
       .returning();
+    if (!updated) throw new ORPCError("FORBIDDEN");
     return one(db, updated);
   }),
   publish: os.memo.publish.handler(async ({ context, input }) => {
