@@ -1,6 +1,8 @@
 import * as React from "react";
 import { mergeProps, renderElement, type RenderProp } from "@ui-sdk/react/primitive";
 import { cva, type VariantProps } from "class-variance-authority";
+import { useTranslation } from "react-i18next";
+import { useShortcut } from "@school-os/ui/lib/shortcuts";
 import { cn } from "@school-os/ui/lib/utils";
 
 import { useIsMobile } from "@school-os/ui/hooks/use-mobile";
@@ -20,7 +22,7 @@ const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
-const SIDEBAR_KEYBOARD_SHORTCUT = "b";
+const SIDEBAR_KEYBOARD_SHORTCUT = "mod+b";
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed";
@@ -83,18 +85,9 @@ function SidebarProvider({
     return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
   }, [isMobile, setOpen, setOpenMobile]);
 
-  // Adds a keyboard shortcut to toggle the sidebar.
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
-        toggleSidebar();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [toggleSidebar]);
+  // Ctrl/Command+B toggles the sidebar, also on an Arabic layout (matched by physical key).
+  const { t } = useTranslation();
+  useShortcut(SIDEBAR_KEYBOARD_SHORTCUT, toggleSidebar, { description: t("common.toggleMenu") });
 
   // We add a state so that we can do data-state="expanded" or "collapsed".
   // This makes it easier to style the sidebar with Tailwind classes.
@@ -149,7 +142,14 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset";
   collapsible?: "offcanvas" | "icon" | "none";
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const { isMobile, state, openMobile, setOpenMobile, toggleSidebar } = useSidebar();
+  // The phone sheet is a modal, which pauses page shortcuts, so Ctrl+B closes it from inside.
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
+  useShortcut(isMobile && openMobile ? SIDEBAR_KEYBOARD_SHORTCUT : null, toggleSidebar, {
+    layer: sheetRef,
+    description: t("common.toggleMenu"),
+  });
 
   if (collapsible === "none") {
     return (
@@ -186,7 +186,9 @@ function Sidebar({
             <SheetTitle>Sidebar</SheetTitle>
             <SheetDescription>Displays the mobile sidebar.</SheetDescription>
           </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <div ref={sheetRef} className="flex h-full w-full flex-col">
+            {children}
+          </div>
         </SheetContent>
       </Sheet>
     );

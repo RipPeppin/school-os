@@ -313,3 +313,44 @@ describe("failed loads", () => {
     expect(emptyFallbackProblem("modules/roster/src/pages/classes.tsx", 1)).toEqual([]);
   });
 });
+
+// Shortcuts register through useShortcut (@school-os/ui/lib/shortcuts), which matches on Arabic
+// layouts, pauses under dialogs and lists them for a help sheet (issue 472). A page-wide keydown
+// listener does none of that. Keys inside one focused widget use its own onKeyDown.
+const PAGE_KEYDOWN = /\b(?:window|document)\s*\.\s*addEventListener\(\s*["'`]key(?:down|up)["'`]/;
+const rawShortcuts = (file: string, source: string) =>
+  source
+    .split("\n")
+    .flatMap((text, i) =>
+      PAGE_KEYDOWN.test(text) ? [`${file}:${i + 1}: register the shortcut with useShortcut`] : [],
+    );
+
+describe("keyboard shortcuts", () => {
+  it("no page-wide keydown listener outside UI SDK", () => {
+    const files = globSync(
+      [
+        "apps/web/src/**/*.{ts,tsx}",
+        "modules/*/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+      ],
+      { cwd: root },
+    )
+      .map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => !/\.test\.tsx?$/.test(f));
+    expect(files).toContain("modules/roster/src/pages/grade.tsx");
+    expect(files.flatMap((f) => rawShortcuts(f, readFileSync(resolve(root, f), "utf8")))).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a planted page-wide listener", () => {
+    const file = "modules/roster/src/pages/grade.tsx";
+    const refused = [
+      'window.addEventListener("keydown", onKey);',
+      "document.addEventListener('keyup', onKey, true);",
+      "window.addEventListener(`keydown`, onKey);",
+    ];
+    expect(refused.filter((source) => rawShortcuts(file, source).length !== 1)).toEqual([]);
+    expect(rawShortcuts(file, 'input.addEventListener("keydown", onKey);')).toEqual([]);
+  });
+});

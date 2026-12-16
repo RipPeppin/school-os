@@ -35,6 +35,7 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { personName, shortDate } from "@school-os/ui/lib/format";
+import { useShortcut } from "@school-os/ui/lib/shortcuts";
 import { cn } from "@school-os/ui/lib/utils";
 import { QuizMarking } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
@@ -89,15 +90,9 @@ export function GradePage({
   const entries = queue.data?.entries ?? [];
   const move = (by: number) =>
     setIndex((i) => Math.min(Math.max(i + by, 0), Math.max(entries.length - 1, 0)));
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
-      e.preventDefault();
-      move(e.key === "ArrowDown" ? 1 : -1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  // Repeats, so holding the keys steps through the class.
+  useShortcut("alt+arrowdown", () => move(1), { description: t("work.next"), repeat: true });
+  useShortcut("alt+arrowup", () => move(-1), { description: t("work.previous"), repeat: true });
 
   if (!queue.data) {
     if (!queue.isError) return <ListSkeleton rows={6} />;
@@ -385,16 +380,10 @@ function GradeForm({
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
   useEffect(() => scoreInput.current?.focus(), []);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (readOnly) return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
-      e.preventDefault();
-      form.current?.requestSubmit();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [readOnly]);
+  // Ctrl+Enter on a Mac too: the hint under the form says Ctrl+Enter everywhere.
+  useShortcut(readOnly ? null : "mod+enter ctrl+enter", () => form.current?.requestSubmit(), {
+    description: t("work.saveNext"),
+  });
 
   const save = (e: FormEvent) => {
     e.preventDefault();
