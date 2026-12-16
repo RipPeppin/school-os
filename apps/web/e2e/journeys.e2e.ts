@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./sign-in.ts";
 
+// The toast and the screen-reader announcer both show the text; strict mode needs just the toast.
+const toast = (page: Page, text: string) =>
+  page.getByRole("region", { name: "Notifications" }).getByText(text);
+
 // Multi-step journeys across roles on the built app and the server's seeded school (issue 321).
 // Each journey loads the app once and then moves only inside it, as a person would: View as through
 // the account menu (no reload, docs/development.md) and in-app navigation through `go`.
@@ -79,7 +83,7 @@ async function newAssignment(page: Page, title: string, kind?: { type: string; h
     await page.getByRole("option", { name: kind.handIn }).click();
   }
   await form.getByRole("button", { name: "Save assignment" }).click();
-  await expect(page.getByText("Assignment saved")).toBeVisible();
+  await expect(toast(page, "Assignment saved")).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: title }).first().click();
   await expect(page.getByRole("heading", { name: `Grade: ${title}` })).toBeVisible();
   // New work starts with scores held.
@@ -121,7 +125,7 @@ test("grade loop: held work, turned in, graded with a rubric, posted, seen by th
     await levels.getByRole("spinbutton", { name: `Level ${n} points` }).fill(points);
   }
   await page.getByRole("button", { name: "Save rubric" }).click();
-  await expect(page.getByText("Rubric saved")).toBeVisible();
+  await expect(toast(page, "Rubric saved")).toBeVisible();
 
   // Student: finds it on Home and turns it in. No score while it is held.
   await viewAs(page, student);
@@ -204,7 +208,7 @@ test("attendance loop: teacher marks absent, office gives the reason, the parent
     .getByRole("textbox", { name: new RegExp(`^Reason ${student}.* is away$`) })
     .fill("Dentist appointment");
   await row.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Reason saved")).toBeVisible();
+  await expect(toast(page, "Reason saved")).toBeVisible();
   await expect(row).toContainText("Dentist appointment");
   await expect(row).toContainText("Reason given");
 
@@ -298,7 +302,7 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await page.getByRole("textbox", { name: "Option 1" }).fill("4");
   await page.getByRole("textbox", { name: "Option 2" }).fill("5");
   await page.getByRole("button", { name: "Save questions" }).click();
-  await expect(page.getByText("Questions saved")).toBeVisible();
+  await expect(toast(page, "Questions saved")).toBeVisible();
 
   // Teacher: a unit for the class.
   await openClass(page, "Units");
