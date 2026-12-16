@@ -177,8 +177,8 @@ const isStaffOrNamed = (p: Pick<Person, "id" | "roles">, named: PersonId[]) =>
 export async function staffReached(db: SchoolDb, a: StaffAudience): Promise<PersonId[]> {
   const groups = await db.select().from(t.staffGroup);
   const named = namedInGroups(groups);
-  const people = // Staff who left the school get no more staff news.
-  (
+  // Staff who left the school get no more staff news.
+  const people = (
     await db
       .select({ id: t.person.id, roles: t.person.roles })
       .from(t.person)
