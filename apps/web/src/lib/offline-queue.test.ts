@@ -311,11 +311,15 @@ describe("offline queue", () => {
     let online = false;
     const sent: unknown[] = [];
     const refreshes: number[] = [];
+    const refreshed: unknown[] = [];
     const queue = owned({
       storage: memory(),
       send: (item) =>
         online && item.input !== "stuck" ? Promise.resolve(void sent.push(item.input)) : offline(),
-      onSent: async () => void refreshes.push(queue.pending().length),
+      onSent: async (changes) => {
+        refreshes.push(queue.pending().length);
+        refreshed.push(...changes.map((c) => c.input));
+      },
     });
     for (const score of [1, 2, 3, "stuck", 5]) await queue.call("p", score);
     online = true;
@@ -323,6 +327,8 @@ describe("offline queue", () => {
     // Sent in order up to the one that still fails, refreshed once while all were still queued.
     expect(sent).toEqual([1, 2, 3]);
     expect(refreshes).toEqual([5]);
+    // The one refresh covers exactly the saved changes, so each screen they touch refreshes (#445).
+    expect(refreshed).toEqual([1, 2, 3]);
     expect(queue.pending().map((c) => c.input)).toEqual(["stuck", 5]);
   });
 });
