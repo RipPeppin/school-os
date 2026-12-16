@@ -242,7 +242,7 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
             {rows.map((r, i) => (
               <li
                 key={r.key}
-                className="grid items-end gap-2 sm:grid-cols-[10rem_1fr_1fr_7rem_auto]"
+                className="grid items-end gap-2 lg:grid-cols-[10rem_1fr_1fr_7rem_auto]"
               >
                 <Field>
                   <FieldLabel htmlFor={`${ids}-${r.key}-date`}>{t("lunch.manage.day")}</FieldLabel>
