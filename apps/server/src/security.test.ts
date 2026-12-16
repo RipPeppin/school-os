@@ -3,6 +3,7 @@
 import { ORPCError } from "@orpc/client";
 import { Procedure } from "@orpc/server";
 import {
+  DEFAULT_GROUP_KINDS,
   AuditEntry,
   IMPORT_COLUMNS,
   PersonId,
@@ -317,6 +318,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "projects.update": (c) => c.projects.update({ id: "project-library-move", title: "x" }),
     "projects.move": (c) => c.projects.move({ id: "project-library-move", stage: "done" }),
     "projects.comment": (c) => c.projects.comment({ id: "project-library-move", body: "x" }),
+    "groups.list": (c) => c.groups.list(),
+    "groups.save": (c) =>
+      c.groups.save({
+        name: "x",
+        kindId: "activity",
+        ownerId: DEMO.teacher,
+        studentIds: [],
+        staffIds: [],
+        schedule: null,
+      }),
+    "groups.delete": (c) => c.groups.delete({ id: "group-hifdh" }),
+    "groups.saveKinds": (c) =>
+      c.groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
     "alerts.audience": (c) => c.alerts.audience(),
     "alerts.send": (c) => c.alerts.send({ template: "custom", message: "Test", test: true }),
     "alerts.latest": (c) => c.alerts.latest(),
@@ -2526,6 +2540,30 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.projects.delete({ id: "project-library-move" }),
         subject: "project-library-move",
+      },
+      "groups.save": {
+        actor: DEMO.principal,
+        call: (c) =>
+          c.groups.save({
+            id: "group-hifdh",
+            name: "Hifdh circle",
+            kindId: "programme",
+            ownerId: DEMO.teacher,
+            studentIds: [DEMO.student612],
+            staffIds: [DEMO.teacher],
+            schedule: null,
+          }),
+        subject: "group-hifdh",
+      },
+      "groups.delete": {
+        actor: DEMO.principal,
+        call: (c) => c.groups.delete({ id: "group-hifdh" }),
+        subject: "group-hifdh",
+      },
+      "groups.saveKinds": {
+        actor: DEMO.principal,
+        call: (c) => c.groups.saveKinds({ kinds: [...DEFAULT_GROUP_KINDS] }),
+        subject: schoolA,
       },
     };
 
