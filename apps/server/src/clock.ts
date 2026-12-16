@@ -19,9 +19,15 @@ export function startClockAt(at: string) {
   offsetMs = Date.parse(at) - Date.now();
 }
 
+// Making a formatter costs about a millisecond, so every request reuses one per time zone (issue 449).
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
 /** The day in a time zone, "2026-12-09". */
-export const todayIn = (timeZone: string) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone }).format(now());
+export function todayIn(timeZone: string) {
+  let format = dayFormats.get(timeZone);
+  if (!format) dayFormats.set(timeZone, (format = new Intl.DateTimeFormat("en-CA", { timeZone })));
+  return format.format(now());
+}
 
 /** Wall-clock time in a time zone, written like the contract's times: "2026-12-09T08:30:00". */
 export const wallTimeIn = (timeZone: string) =>
