@@ -18,7 +18,7 @@ jobs:
   # The image job stays outside it, as before this split.
   check:
     if: always()
-    needs: [test, e2e, e2e-server, site]
+    needs: [test, e2e, e2e-server, screens, site]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
@@ -142,6 +142,41 @@ jobs:
       - if: steps.browsers.outputs.cache-hit == 'true'
         run: pnpm --filter @school-os/web exec playwright install-deps chromium
       - run: pnpm check:e2e:server
+
+  # Every route in docs/agents/feature-map.md as each allowed and blocked person (issue 426): fails on a
+  # crash, a 5xx, the wrong person signed in, or a page with nothing below its header.
+  screens:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: school_os_control
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      CONTROL_DATABASE_URL: postgres://postgres:postgres@localhost:5432/school_os_control
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: playwright
+        run: echo "version=$(pnpm --filter @school-os/web exec playwright --version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm --filter @school-os/web exec playwright install --with-deps --only-shell chromium
+      - if: steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm --filter @school-os/web exec playwright install-deps chromium
+      - run: pnpm verify:screen --all
 
   # The website's accessibility check (apps/site/e2e): every built page in light and dark at four widths, WCAG
   # 2.2 A/AA by axe-core, no sideways scroll. Runs its steps only when apps/site or packages/ui changed, so it
