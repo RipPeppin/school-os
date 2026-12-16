@@ -52,13 +52,14 @@ const toTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** A kind's name; a starting kind the school hasn't renamed shows in the reader's language. */
+const kindNameIn = (t: ReturnType<typeof useTranslation>["t"]) => (kind: GroupKind | undefined) => {
+  if (!kind) return t("groups.unknownKind");
+  const starter = DEFAULT_GROUP_KINDS.find((k) => k.id === kind.id && k.name === kind.name);
+  return starter ? t(`groups.kinds.${starter.id}`) : kind.name;
+};
+
 function useKindName() {
-  const { t } = useTranslation();
-  return (kind: GroupKind | undefined) => {
-    if (!kind) return t("groups.unknownKind");
-    const starter = DEFAULT_GROUP_KINDS.find((k) => k.id === kind.id && k.name === kind.name);
-    return starter ? t(`groups.kinds.${starter.id}`) : kind.name;
-  };
+  return kindNameIn(useTranslation().t);
 }
 
 /**
@@ -538,13 +539,14 @@ function GroupDialog({
 
 /**
  * The kinds as typed, trimmed, with a starting kind left unchanged keeping its stored name, so
- * saving in Arabic doesn't rename "Support" to "دعم" for everyone. Names must differ both as
- * stored and as shown: a new "دعم" beside Support would read as two "دعم" kinds in Arabic.
+ * saving in Arabic doesn't rename "Support" to "دعم" for everyone. Names must differ as stored and
+ * as shown in every language (`shownIn`): a new "دعم" beside Support reads as two "دعم" in Arabic.
  */
 export function kindsToSave(
   rows: GroupKind[],
   before: GroupKind[],
   shown: (kind: GroupKind) => string,
+  shownIn: ((kind: GroupKind) => string)[],
 ): { kind: "ok"; kinds: GroupKind[] } | { kind: "noName" | "sameName" } {
   const kinds = rows.map((r) => {
     const was = before.find((k) => k.id === r.id);
@@ -554,7 +556,7 @@ export function kindsToSave(
   const clash = (names: string[]) =>
     new Set(names.map((n) => n.trim().toLowerCase())).size !== names.length;
   if (kinds.some((k) => !k.name)) return { kind: "noName" };
-  if (clash(kinds.map((k) => k.name)) || clash(rows.map((r) => r.name)))
+  if ([(k: GroupKind) => k.name, ...shownIn].some((name) => clash(kinds.map(name))))
     return { kind: "sameName" };
   return { kind: "ok", kinds };
 }
@@ -573,9 +575,12 @@ function KindsDialog({
   groups: StudentGroup[];
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const kindName = useKindName();
   const save = useSaveGroupKinds();
+  const shownIn = Object.keys(i18n.options.resources ?? {}).map((lng) =>
+    kindNameIn(i18n.getFixedT(lng)),
+  );
   const ids = useId();
   // A starting kind shows in the reader's language; saved unchanged, it keeps its stored name.
   const [rows, setRows] = useState(kinds.map((k) => ({ ...k, name: kindName(k) })));
@@ -586,7 +591,7 @@ function KindsDialog({
   };
 
   const submit = () => {
-    const out = kindsToSave(rows, kinds, kindName);
+    const out = kindsToSave(rows, kinds, kindName, shownIn);
     if (out.kind !== "ok")
       return setProblem(
         t(out.kind === "noName" ? "groups.kindNameNeeded" : "groups.kindNameTaken"),
