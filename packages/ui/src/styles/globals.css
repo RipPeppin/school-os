@@ -45,7 +45,7 @@
     body:has(> [data-print-report]) {
       overflow: visible !important;
       block-size: auto !important;
-      color-scheme: light;
+      color-scheme: light !important; /* beats the dark theme rule in tokens.css, which is outside any layer */
       background: Canvas;
     }
     body:has(> [data-print-report]) > :not([data-print-report]) {
