@@ -29,15 +29,15 @@ import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@school-os/ui/components/input-group";
 import {
-  Menu,
-  MenuCheckboxItem,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "@school-os/ui/components/menu";
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@school-os/ui/components/dropdown-menu";
 import {
   Select,
   SelectItem,
@@ -363,8 +363,10 @@ export function DataTableFacetedFilter<
         };
 
         return (
-          <Menu>
-            <MenuTrigger render={<Button className="border-dashed" size="sm" variant="outline" />}>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button className="border-dashed" size="sm" variant="outline" />}
+            >
               <PlusCircleIcon aria-hidden="true" />
               {title}
               {selected.length > 0 && (
@@ -377,12 +379,12 @@ export function DataTableFacetedFilter<
                         .join(", ")}
                 </Badge>
               )}
-            </MenuTrigger>
-            <MenuPopup align="start" className="min-w-48">
-              <MenuGroup>
-                <MenuGroupLabel>{title}</MenuGroupLabel>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-48">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{title}</DropdownMenuLabel>
                 {options.map((option) => (
-                  <MenuCheckboxItem
+                  <DropdownMenuCheckboxItem
                     checked={selected.includes(option.value)}
                     key={option.value}
                     onCheckedChange={(checked) => toggle(option.value, checked)}
@@ -398,17 +400,19 @@ export function DataTableFacetedFilter<
                         </span>
                       )}
                     </span>
-                  </MenuCheckboxItem>
+                  </DropdownMenuCheckboxItem>
                 ))}
-              </MenuGroup>
+              </DropdownMenuGroup>
               {selected.length > 0 && (
                 <>
-                  <MenuSeparator />
-                  <MenuItem onClick={() => column.setFilterValue(undefined)}>Clear filter</MenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => column.setFilterValue(undefined)}>
+                    Clear filter
+                  </DropdownMenuItem>
                 </>
               )}
-            </MenuPopup>
-          </Menu>
+            </DropdownMenuContent>
+          </DropdownMenu>
         );
       }}
     </Subscribe>
@@ -424,19 +428,19 @@ export function DataTableViewOptions<
   return (
     <Subscribe source={table.atoms.columnVisibility}>
       {() => (
-        <Menu>
-          <MenuTrigger render={<Button className="ms-auto" size="sm" variant="outline" />}>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button className="ms-auto" size="sm" variant="outline" />}>
             <Settings2Icon aria-hidden="true" />
             View
-          </MenuTrigger>
-          <MenuPopup align="end" className="min-w-44">
-            <MenuGroup>
-              <MenuGroupLabel>Toggle columns</MenuGroupLabel>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-44">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
               {table
                 .getAllLeafColumns()
                 .filter((column) => column.getCanHide())
                 .map((column) => (
-                  <MenuCheckboxItem
+                  <DropdownMenuCheckboxItem
                     checked={column.getIsVisible()}
                     key={column.id}
                     onCheckedChange={(checked) => column.toggleVisibility(checked)}
@@ -444,11 +448,11 @@ export function DataTableViewOptions<
                     {typeof column.columnDef.header === "string"
                       ? column.columnDef.header
                       : column.id}
-                  </MenuCheckboxItem>
+                  </DropdownMenuCheckboxItem>
                 ))}
-            </MenuGroup>
-          </MenuPopup>
-        </Menu>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </Subscribe>
   );
