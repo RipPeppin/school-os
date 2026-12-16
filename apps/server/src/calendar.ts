@@ -30,6 +30,7 @@ import { addDays, school, schoolNow as stamp, schoolToday } from "./clock.ts";
 import { conferenceMeetings } from "./conferences.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { groupMeetings } from "./groups.ts";
 
 const os = authed;
 type PersonRow = typeof t.person.$inferSelect;
@@ -128,7 +129,12 @@ async function datedFor(
       return onOwnDueDates(event, li, ids, dueDates, classToo);
     })
     .filter(({ event: e }) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
-    .concat((await conferenceMeetings(v, from, to, studentId)).map((event) => ({ event })))
+    .concat(
+      [
+        ...(await conferenceMeetings(v, from, to, studentId)),
+        ...(await groupMeetings(v, from, to, studentId)),
+      ].map((event) => ({ event })),
+    )
     .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
 }
 
