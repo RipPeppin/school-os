@@ -1,5 +1,6 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Saving a class's register, starting messages
-// to many families and importing many families each take the same number of queries as one (issue 529).
+// to many families and importing many families each take the same number of queries as one (issue 529),
+// and so do importing staff, enrolment and grades and storing the notices a change sends (issue 554).
 import { IMPORT_COLUMNS, type PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { Client } from "pg";
@@ -17,7 +18,20 @@ describePostgres("query count on PostgreSQL", () => {
     process.env["CONTROL_DATABASE_URL"] = dbUrl("control");
     (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
-    ({ app } = await import("./app.ts"));
+    let setNotifications: typeof import("./app.ts").setNotifications;
+    ({ app, setNotifications } = await import("./app.ts"));
+    const { createNotifications } = await import("./notifications.ts");
+    // Notices are stored with the change that sends them (the outbox), so they count too.
+    setNotifications(
+      createNotifications({
+        schoolFor: async () => {
+          throw new Error("not delivering in this test");
+        },
+        enqueue: async () => {},
+        email: async () => {},
+        signInLink: async () => "",
+      }),
+    );
     const { seed } = await import("./db/seed.ts");
     await seed({ hostname: "localhost", databaseUrl: dbUrl("a") });
   }, 120_000);
@@ -90,5 +104,97 @@ describePostgres("query count on PostgreSQL", () => {
     const one = await queriesIn(commit(file(1, 2)));
     const many = await queriesIn(commit(file(2, 12)));
     expect(many).toBe(one);
+  });
+
+  it("a register with many absences, sent once with a key, takes the same queries as with one", async () => {
+    const teacher = as(DEMO.teacher);
+    const [section] = await teacher.core.sections({});
+    const roster = await teacher.core.roster({ sectionId: section!.id });
+    const { date } = await teacher.attendance.sectionToday({ sectionId: section!.id });
+    const t = index.schoolSchema;
+    const heard = new Set(
+      (await index.schoolDb(dbUrl("a")).select().from(t.guardianship))
+        .filter((g) => g.receivesNotices)
+        .map((g) => g.studentId),
+    );
+    const told = roster.filter((s) => heard.has(s.id));
+    expect(told.length).toBeGreaterThan(2);
+    // With an Idempotency-Key the notices are stored inside the change's transaction.
+    const take = (absent: { id: PersonId }[]) => () =>
+      as(DEMO.teacher, { "idempotency-key": crypto.randomUUID() }).attendance.take({
+        sectionId: section!.id,
+        date,
+        entries: roster.map((s) => ({
+          studentId: s.id,
+          status: absent.some((a) => a.id === s.id) ? ("absent" as const) : ("present" as const),
+        })),
+      });
+    await take(told)(); // warm the caches the first call fills
+    await take([])();
+    const one = await queriesIn(take(told.slice(0, 1)));
+    await take([])();
+    const many = await queriesIn(take(told));
+    expect(many).toBe(one);
+  });
+
+  it("importing staff, classes, enrolment and grades takes the same queries for many rows as for one", async () => {
+    const office = as(DEMO.office);
+    const principal = as(DEMO.principal);
+    const range = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => from + i);
+    // Students with an import ID, for the enrolment and grades files.
+    await office.imports.commit({
+      csv: [
+        `student_id,${IMPORT_COLUMNS.join(",")}`,
+        ...range(0, 12).map(
+          (i) => `QS-${i},Kid${i},Qcount${i},7,Mum${i},Qcount${i},q${i}@example.org,`,
+        ),
+      ].join("\n"),
+      decisions: {},
+    });
+    const t = index.schoolSchema;
+    const [category] = await index.schoolDb(dbUrl("a")).select().from(t.category).limit(1);
+    const files = [
+      {
+        kind: "staff",
+        header: "staff_id,given_name,family_name,email,phone,title",
+        row: (i: number) => `QT-${i},Staff${i},Qstaff${i},qstaff${i}@example.org,,`,
+      },
+      {
+        kind: "sections",
+        header:
+          "section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email",
+        row: (i: number) => `QC-${i},Course ${i},Art,7,3,Tue Thu,13:00,13:50,`,
+      },
+      {
+        kind: "enrolment",
+        header: "section_id,student_id,starts_on",
+        row: (i: number) => `${category!.sectionId},QS-${i},`,
+      },
+      {
+        kind: "grades",
+        header:
+          "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment",
+        // One new assignment per file, so each file also saves one line item.
+        row: (i: number, from: number) =>
+          `${category!.sectionId},QS-${i},qa-${from},Count ${from},${category!.name},10,2026-12-01,${i % 10},`,
+      },
+    ] as const;
+    for (const { kind, header, row } of files) {
+      const importer = kind === "grades" ? principal : office;
+      const commit = (from: number, to: number) => async () => {
+        const csv = [header, ...range(from, to).map((i) => row(i, from))].join("\n");
+        const done = await importer.imports.commitRecords({ kind, csv });
+        expect({ kind, skipped: done.rowsSkipped, created: done.created }).toEqual({
+          kind,
+          skipped: [],
+          created: kind === "grades" ? to - from + 1 : to - from,
+        });
+      };
+      await commit(11, 12)(); // warm the caches the first call fills
+      const one = await queriesIn(commit(0, 1));
+      const many = await queriesIn(commit(1, 11));
+      expect({ kind, many }).toEqual({ kind, many: one });
+    }
   });
 });

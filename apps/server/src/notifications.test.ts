@@ -299,7 +299,7 @@ describePostgres("notifications on PostgreSQL", () => {
       signInLink: async () => "",
     });
     // The process stopped after the change committed, before the notice was queued.
-    const [id] = await sweeper.store(school, { title: "Lost", body: "Crash", people: [mum] });
+    const [id] = await sweeper.store(school, [{ title: "Lost", body: "Crash", people: [mum] }]);
     expect(await sweeper.recover(school)).toBe(0); // under a minute old: maybe still being queued
     await school.db
       .update(t.notice)

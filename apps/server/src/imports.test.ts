@@ -501,6 +501,65 @@ describePostgres("import on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
   });
 
+  it("applies a file's grades in order: the same cell twice keeps the last score and audits both", async () => {
+    const t = index.schoolSchema;
+    const [category] = await schoolDb.select().from(t.category).limit(1);
+    const [member] = await schoolDb
+      .select()
+      .from(t.sectionMember)
+      .where(
+        and(
+          eq(t.sectionMember.sectionId, category!.sectionId),
+          eq(t.sectionMember.kind, "student"),
+        ),
+      )
+      .limit(1);
+    await schoolDb
+      .insert(t.importRef)
+      .values({
+        schoolId: category!.schoolId,
+        kind: "person",
+        source: "csv",
+        sourceId: "ST-92",
+        recordId: member!.personId,
+      })
+      .onConflictDoNothing();
+    const row = (score: number) =>
+      `${category!.sectionId},ST-92,twice,Graded twice,${category!.name},10,2026-12-01,${score},`;
+    await (
+      await as(DEMO.principal)
+    ).imports.commitRecords({
+      kind: "grades",
+      csv: [
+        "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment",
+        row(4),
+        row(6),
+      ].join("\n"),
+    });
+    const [item] = await schoolDb
+      .select()
+      .from(t.lineItem)
+      .where(eq(t.lineItem.title, "Graded twice"));
+    const results = await schoolDb.select().from(t.result).where(eq(t.result.lineItemId, item!.id));
+    expect(results).toMatchObject([{ score: 6, importedScore: 6, importSource: "csv" }]);
+    const changes = await schoolDb
+      .select()
+      .from(t.auditEntry)
+      .where(
+        and(
+          eq(t.auditEntry.action, "grade.changed"),
+          sql`${t.auditEntry.details}->>'assignmentId' = ${item!.id}`,
+        ),
+      );
+    expect(changes.map((c) => c.details)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ before: null, after: 4 }),
+        expect.objectContaining({ before: 4, after: 6 }),
+      ]),
+    );
+    expect(changes).toHaveLength(2);
+  });
+
   it("adds the first of two staff rows sharing an email and leaves out the second", async () => {
     const office = await as(DEMO.office);
     const staff =

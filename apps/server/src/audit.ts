@@ -8,7 +8,7 @@ import {
 } from "@school-os/contract";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { can } from "./access.ts";
-import type { SchoolDb } from "./db/index.ts";
+import { inBatches, type SchoolDb } from "./db/index.ts";
 import { auditEntry } from "./db/school-schema.ts";
 
 type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
@@ -32,19 +32,17 @@ export function change<T>(
 }
 
 /**
- * Writes one entry. Served procedures use `change`; this is for the admin command line, which writes
- * several entries in one transaction. `db` must then be that transaction.
+ * Writes entries in one insert. Served procedures use `change`; this is for the admin command line
+ * and imports, which write several entries in one transaction. `db` must then be that transaction.
  */
-export async function record(db: Pick<SchoolDb, "insert">, entry: NewAuditEntry) {
-  const { schoolId, actorId, subjectId, action, ...details } = entry;
-  const full = AuditEntry.parse({
-    ...entry,
-    id: crypto.randomUUID(),
-    at: new Date().toISOString(),
+export async function record(db: Pick<SchoolDb, "insert">, ...entries: NewAuditEntry[]) {
+  const at = new Date().toISOString();
+  const rows = entries.map((entry) => {
+    const { schoolId, actorId, subjectId, action, ...details } = entry;
+    const full = AuditEntry.parse({ ...entry, id: crypto.randomUUID(), at });
+    return { id: full.id, at: full.at, schoolId, actorId, subjectId, action, details };
   });
-  await db
-    .insert(auditEntry)
-    .values({ id: full.id, at: full.at, schoolId, actorId, subjectId, action, details });
+  await inBatches(rows, (batch) => db.insert(auditEntry).values(batch));
 }
 
 /** The newest entries one read returns. */
