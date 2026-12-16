@@ -99,8 +99,16 @@ describePostgres("surveys on PostgreSQL", () => {
     expect(await principal.surveys.results({ id })).toEqual({ kind: "open" });
     const run = (await principal.surveys.list()).run.find((s) => s.id === id);
     expect(run).toMatchObject({ invited, answered: 1, closed: false });
+    // A trailing slash reaches the same procedure, so it must skip the saved replay too.
+    const slashed = serverAs(() => ({
+      fetch: (r: Request) => app.fetch(new Request(r.url.replace(/answer$/, "answer/"), r)),
+    }));
     for (const other of others.slice(0, 3))
-      await as(other).surveys.answer({ id, answers: [3, null, null] });
+      await slashed(other, { "idempotency-key": `slash-${other}` }).surveys.answer({
+        id,
+        answers: [3, null, null],
+      });
+    expect(await db.select().from(t.idempotentRequest)).toEqual([]);
     expect(await code(as(DEMO.teacher).surveys.results({ id }))).toBe("FORBIDDEN");
     expect(await code(as(DEMO.office).surveys.close({ id }))).toBe("FORBIDDEN");
     await principal.surveys.close({ id });

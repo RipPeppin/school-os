@@ -350,7 +350,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const key = c.req.header("idempotency-key");
     let response: Response;
     // A saved survey answer would keep who sent it with a hash of what they answered (issue 484).
-    const anonymous = /\/surveys\/(?:[^/]+\/)?answer$/.test(new URL(c.req.url).pathname);
+    const anonymous = /\/surveys\/(?:[^/]+\/)?answer\/*$/.test(new URL(c.req.url).pathname);
     if (!key || !context.viewerId || c.req.method !== "POST" || anonymous) {
       const handled = await handler.handle(c.req.raw, { prefix, context });
       if (!handled.matched) return next();
