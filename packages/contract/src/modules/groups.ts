@@ -3,7 +3,7 @@ import { holds } from "../abilities.ts";
 import type { ViewerFacts } from "../access.ts";
 import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
-import { IsoDate, SchoolScoped } from "../record.ts";
+import { SchoolScoped } from "../record.ts";
 import { hasRole, Person, PersonId } from "../schemas.ts";
 
 /**
@@ -34,8 +34,9 @@ export const GroupSchedule = z
     startsAt: z.number().int().min(0).max(1439),
     endsAt: z.number().int().min(1).max(1440),
     room: z.string().trim().max(60).optional(),
-    startsOn: IsoDate.optional(),
-    endsOn: IsoDate.optional(),
+    // A real date, not any text: the calendar counts days from these (issue 510).
+    startsOn: z.iso.date().optional(),
+    endsOn: z.iso.date().optional(),
   })
   .refine((s) => s.endsAt > s.startsAt, {
     message: "It must end after it starts.",

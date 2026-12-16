@@ -142,6 +142,15 @@ describePostgres("groups on PostgreSQL", () => {
     expect(
       await code(principal.groups.save({ ...draft, schedule: { ...draft.schedule, endsAt: 800 } })),
     ).toBe("BAD_REQUEST");
+    // A date the calendar can't count from would break the calendar of everyone in the group.
+    expect(
+      await code(
+        principal.groups.save({
+          ...draft,
+          schedule: { ...draft.schedule, startsOn: "2026-12-15x" },
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
 
     const chess = await principal.groups.save(draft);
     // A changed member reaches everyone who reads the group.
