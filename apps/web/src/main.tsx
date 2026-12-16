@@ -1,5 +1,10 @@
 import "@school-os/ui/globals.css";
-import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,7 +14,7 @@ import { Toaster, toast } from "@school-os/ui/components/toast";
 import { isChunkLoadError, RootErrorBoundary } from "./components/app-error.tsx";
 import { forgetViewerId, storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { offerReport, reportCrash } from "./lib/error-report.ts";
-import { retryQuery } from "@school-os/contract";
+import { errorKind, retryQuery } from "@school-os/contract";
 import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { pendingChanges, sessionEnded, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
@@ -30,7 +35,16 @@ const queryClient = new QueryClient({
   }),
   defaultOptions: {
     // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
-    queries: { staleTime: FRESH_FOR.changing, retry: retryQuery },
+    queries: {
+      staleTime: FRESH_FOR.changing,
+      // A call that failed while the browser says it is offline (the app opened from the cached
+      // shell, sw.js) waits for the connection instead of failing, and the shell says why
+      // (shell.tsx), which offers Try again. Only after a failure: Chromium can say offline when it isn't.
+      retry: (count, error) => {
+        if (!navigator.onLine && errorKind(error) === "network") onlineManager.setOnline(false);
+        return retryQuery(count, error);
+      },
+    },
     // Run changes even when the browser says it is offline: a queueable change then waits in the
     // offline queue and the screen says so, and any other change fails with a message. By default
     // TanStack Query pauses them, leaving the button busy and the change only in memory.
@@ -79,6 +93,13 @@ window.addEventListener("vite:preloadError", () => {
     action: { label: i18n.t("newVersion.reload"), onAction: () => location.reload() },
   });
 });
+
+// The app-shell service worker (apps/web/sw.js), built only for production. After the page loads,
+// so caching the shell never competes with the first visit.
+if (import.meta.env.PROD && "serviceWorker" in navigator)
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(reportError);
+  });
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");
