@@ -114,10 +114,14 @@ export function useUpdateAnnouncement() {
 export function useDeleteAnnouncement() {
   const api = useApi();
   const queryClient = useQueryClient();
-  // Only the list: the open dialog's read marks would refetch a notice that is gone (404).
+  // Not its read marks: the open dialog would refetch a notice that is gone (404).
   return useMutation(
     api.announcements.delete.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.announcements.list.key() }),
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: api.announcements.list.key() }),
+          queryClient.invalidateQueries({ queryKey: api.home.key() }),
+        ]),
     }),
   );
 }
