@@ -24,7 +24,10 @@ test("the grade CSV holds the chosen quarter's work and nothing from the quarter
   await form.getByLabel("Due").fill("2026-09-16T15:00");
   await form.getByLabel("Points").fill("20");
   await form.getByRole("button", { name: "Save assignment" }).click();
-  await expect(page.getByText("Assignment saved")).toBeVisible();
+  // The toast and the screen-reader announcer both show it; match the toast only.
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Assignment saved"),
+  ).toBeVisible();
 
   // The gradebook opens on Quarter 2, with its own columns after Student, Average and Final grade.
   await page.goto(`/classes/${SECTION}/grades`);
