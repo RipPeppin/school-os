@@ -18,7 +18,7 @@ import {
 import { and, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { authed, can, isStaff, isStudent, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
-import { school } from "./clock.ts";
+import { school, schoolToday } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 
@@ -136,7 +136,12 @@ export function tally(
 export async function purgeOldSurveys(db: SchoolDb) {
   const gone = await db
     .delete(t.survey)
-    .where(lt(t.survey.closesOn, sql`current_date - make_interval(years => ${SURVEY_KEPT_YEARS})`))
+    .where(
+      lt(
+        t.survey.closesOn,
+        sql`${await schoolToday(db)}::date - make_interval(years => ${SURVEY_KEPT_YEARS})`,
+      ),
+    )
     .returning({ id: t.survey.id });
   return gone.length;
 }
