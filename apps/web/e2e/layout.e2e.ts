@@ -209,6 +209,7 @@ const screens: Record<string, Screen> = {
   webhooks: { route: "/webhooks", viewer: principal, path: "/webhooks" },
   feedback: { route: "/feedback", viewer: principal, path: "/feedback" },
   alerts: { route: "/alerts", viewer: principal, path: "/alerts" },
+  drills: { route: "/drills", viewer: principal, path: "/drills" },
 };
 
 /** Every route path in src/router.tsx, read from its source so a new screen can't be missed. */
