@@ -44,6 +44,7 @@ import { buildDiscussions } from "./data/discussions.ts";
 import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
+import { staffLinks } from "./data/links.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
 import { buildSyllabi, buildUnits } from "./data/units.ts";
@@ -748,6 +749,7 @@ export function generateDataset(seed = 20261209): Dataset {
     events,
     conferenceSlots: buildConferenceSlots(),
     projects: staffProjects,
+    staffLinks: staffLinks(),
     auditLog: [],
     finalGrades: [],
     gradingRules: {},
@@ -793,6 +795,8 @@ export type Dataset = {
   events: CalendarEvent[];
   conferenceSlots: ConferenceSlotRecord[];
   projects: Project[];
+  /** Links on the staff home page (issue 486). */
+  staffLinks: ReturnType<typeof staffLinks>;
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
   /** A teacher's final grade for one student, class and grading period (issue 203). */

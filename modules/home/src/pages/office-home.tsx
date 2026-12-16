@@ -29,6 +29,7 @@ import { ExportRegister, ReasonForm } from "@school-os/module-attendance";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
+import { StaffLinks } from "../widgets/staff-links.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
@@ -285,6 +286,7 @@ function SchoolNews({ className }: { className?: string }) {
           <ListSkeleton />
         )}
       </PageSection>
+      <StaffLinks />
       <PageSection title={t("home.comingUp")}>
         {events.data ? (
           <UpcomingEvents events={events.data} />

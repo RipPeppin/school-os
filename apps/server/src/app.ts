@@ -28,6 +28,7 @@ import { quizzes } from "./quizzes.ts";
 import { conferences } from "./conferences.ts";
 import { projects } from "./projects.ts";
 import { alerts } from "./alerts.ts";
+import { links } from "./links.ts";
 import { webhooks } from "./webhooks.ts";
 import { rubrics } from "./rubrics.ts";
 import { units } from "./units.ts";
@@ -76,6 +77,7 @@ export const router = {
   alerts,
   webhooks,
   home,
+  links,
 };
 
 let notifications: Notifications | undefined;
