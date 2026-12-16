@@ -50,7 +50,7 @@ test("after one visit the app opens offline, with the changes waiting on the dev
 
   // A reload with no network opens the app, not the browser's error page, and says why it waits.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
+  await expect(page.getByText("You're offline")).toBeVisible();
   await expect(page.getByText(/Changes saved on this device are kept/)).toBeVisible();
 
   // The connection returns: the app opens by itself with the change still waiting. The server stays
@@ -124,7 +124,7 @@ test("a browser that wrongly says offline still opens the app", async ({ page })
   await signIn(page, TEACHER);
   await page.goto("/");
   await expect(page.getByRole("navigation").first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "You're offline" })).toBeHidden();
+  await expect(page.getByText("You're offline")).toBeHidden();
 });
 
 test("after a dropped call on a browser that wrongly says offline, Try again opens the app", async ({
@@ -142,7 +142,30 @@ test("after a dropped call on a browser that wrongly says offline, Try again ope
     return route.abort();
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
+  await expect(page.getByText("You're offline")).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("navigation").first()).toBeVisible();
+});
+
+test("after the app opens, a dropped call on a browser that wrongly says offline shows the notice", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(Navigator.prototype, "onLine", { get: () => false }),
+  );
+  await signIn(page, TEACHER);
+  await page.goto("/");
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  // A screen that loads without Suspense: its first call is dropped, so its calls wait.
+  let dropped = false;
+  await page.route("**/rpc/attendance/**", (route) => {
+    if (dropped) return route.fallback();
+    dropped = true;
+    return route.abort();
+  });
+  await page.goto(`/classes/${SECTION}/attendance`);
+  await expect(page.getByText("You're offline")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: /^Save:/ })).toBeVisible();
+  await expect(page.getByText("You're offline")).toBeHidden();
 });

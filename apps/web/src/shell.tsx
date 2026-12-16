@@ -34,7 +34,7 @@ import { manifests } from "./menu.ts";
 
 export function Shell() {
   return (
-    <Suspense fallback={<FullPageSpinner />}>
+    <Suspense fallback={<StartFallback />}>
       <Frame />
     </Suspense>
   );
@@ -111,6 +111,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
     >
       {/* Pages not yet on the Page component get its gutters here. */}
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+        <OfflineNotice />
         <RefusedBanner />
         <UnsentBanner />
         <Suspense fallback={<FullPageSpinner />}>
@@ -204,31 +205,40 @@ async function copyRefusal(r: RefusedChange) {
 const subscribeOnline = (onChange: () => void) => onlineManager.subscribe(onChange);
 const isOnline = () => onlineManager.isOnline();
 
-/**
- * While the signed-in person loads. Opened from the cached shell with no connection (sw.js), that
- * waits for the connection, so say so; the app then opens by itself.
- */
+const useOnline = () => useSyncExternalStore(subscribeOnline, isOnline);
+
+/** Opened from the cached shell with no connection (sw.js), the signed-in person waits for it. */
+function StartFallback() {
+  return useOnline() ? (
+    <FullPageSpinner />
+  ) : (
+    <div className="flex min-h-[50svh] items-center justify-center px-4">
+      <OfflineNotice />
+    </div>
+  );
+}
+
+/** Calls wait while offline: say so, at start and on every screen. */
+function OfflineNotice() {
+  const { t } = useTranslation();
+  if (useOnline()) return null;
+  return (
+    <Alert className="mb-4">
+      <CloudOffIcon aria-hidden />
+      <AlertTitle>{t("offline.startTitle")}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{t("offline.startDescription")}</p>
+        {/* A browser can say offline when it isn't, and then never says it is back. */}
+        <Button variant="outline" onClick={() => onlineManager.setOnline(true)}>
+          {t("offline.retry")}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function FullPageSpinner() {
   const { t } = useTranslation();
-  const online = useSyncExternalStore(subscribeOnline, isOnline);
-  if (!online)
-    return (
-      <div className="flex min-h-[50svh] items-center justify-center px-4">
-        <Alert className="max-w-md">
-          <CloudOffIcon aria-hidden />
-          <AlertTitle>
-            <h1>{t("offline.startTitle")}</h1>
-          </AlertTitle>
-          <AlertDescription className="flex flex-col items-start gap-3">
-            <p>{t("offline.startDescription")}</p>
-            {/* A browser can say offline when it isn't, and then never says it is back. */}
-            <Button variant="outline" onClick={() => onlineManager.setOnline(true)}>
-              {t("offline.retry")}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
   return (
     <div className="flex min-h-[50svh] items-center justify-center">
       <MeadowLoader label={t("common.loading")} />
