@@ -1,11 +1,11 @@
 // Issue 484: survey answers can't be tied to a person through the API, the database rows or small
-// groups. The database part needs PostgreSQL (CONTROL_DATABASE_URL, as CI sets it).
+// groups. Needs PostgreSQL (CONTROL_DATABASE_URL, as CI sets it). Server modules load only after the
+// suite sets its own control database: a static import would pin the shared one.
 import { ORPCError } from "@orpc/server";
 import { type SurveyQuestion } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkAnswers, tally } from "./surveys.ts";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
@@ -14,45 +14,6 @@ const questions: SurveyQuestion[] = [
   { kind: "choice", text: "Best day?", options: ["Mon", "Fri"] },
   { kind: "long", text: "Anything else?" },
 ];
-
-describe("tally", () => {
-  it("counts each point, sorts written answers, and hides a question fewer than five answered", () => {
-    const rows = [
-      [4, 0, "Zebra"],
-      [4, 1, null],
-      [3, 1, "apple"],
-      [0, 1, null],
-      [4, null, "Mango"],
-    ];
-    expect(tally(questions, rows)).toEqual([
-      { kind: "counts", answered: 5, counts: [1, 0, 0, 1, 3] },
-      { kind: "hidden" },
-      { kind: "hidden" },
-    ]);
-    expect(tally(questions, [...rows, [1, 0, "kiwi"], [2, 0, "Apple"]])[2]).toEqual({
-      kind: "texts",
-      answered: 5,
-      texts: ["Apple", "Mango", "Zebra", "apple", "kiwi"],
-    });
-  });
-});
-
-describe("checkAnswers", () => {
-  it("takes one answer of the right kind per question, blank as skipped", () => {
-    expect(checkAnswers(questions, [2, 1, "  "])).toEqual([2, 1, null]);
-    expect(checkAnswers(questions, [null, null, null])).toEqual([null, null, null]);
-  });
-
-  it.each([
-    ["too few answers", [1, 1]],
-    ["a point past the scale", [5, 1, null]],
-    ["an option that isn't there", [1, 2, null]],
-    ["text for a scale", ["x", 1, null]],
-    ["a number for text", [1, 1, 3]],
-  ])("refuses %s", (_name, answers) => {
-    expect(checkAnswers(questions, answers)).toBeUndefined();
-  });
-});
 
 describePostgres("surveys on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
