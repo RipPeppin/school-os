@@ -20,17 +20,19 @@ export const CONTROL_DATABASE_URL =
 
 /**
  * Connection limits, so one host serving many schools stays under PostgreSQL's max_connections
- * (100 by default): 5 control + MAX_SCHOOL_POOLS x 4 school + pg-boss's 10 = 79 at most.
+ * (100 by default): 5 control + MAX_SCHOOL_POOLS x 8 school + pg-boss's 10 = 79 at most.
+ * 8 per school, not 4, so a 30-student class opening a screen at once queues half as long
+ * (docs/development.md#load-tests, issue 449); fewer schools stay open at a time to pay for it.
  * The statement timeout is long enough for a school's migrations and restores.
  */
 export const POOL_LIMITS = {
-  max: 4,
+  max: 8,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
   statement_timeout: 120_000,
   idle_in_transaction_session_timeout: 120_000,
 } satisfies PoolConfig;
-export const MAX_SCHOOL_POOLS = 16;
+export const MAX_SCHOOL_POOLS = 8;
 /** An evicted pool closes this long after eviction, so requests already using it can finish. */
 const RETIRE_AFTER_MS = 60_000;
 

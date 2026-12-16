@@ -12,7 +12,7 @@ import { authFor, connectClassroom, googleToken, signedInPerson } from "./auth.t
 import { incidents, saveIncident } from "./incidents.ts";
 import { logServerErrors, type ServerFault } from "./server-errors.ts";
 import { config } from "./config.ts";
-import { can, withAccess } from "./access.ts";
+import { can, forgetSchoolWide, withAccess } from "./access.ts";
 import { schoolToday } from "./clock.ts";
 import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
@@ -324,6 +324,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const stored: string[] = [];
     let storedInTransaction = false;
     let tellHost = false;
+    let schoolWideChanged = false;
     // Saved after the request, outside its transaction: a failed change rolls back, its incident stays.
     const faults: ServerFault[] = [];
     const context: Context = {
@@ -333,6 +334,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       notify: sender && (async (notice) => void notices.push(notice)),
       tellHost: alert && (async () => void (tellHost = true)),
       recordFault: (fault) => faults.push(fault),
+      schoolWideChanged: () => void (schoolWideChanged = true),
       googleToken: () => googleToken(school, c.req.raw.headers),
     };
     const caller = context.viewerId
@@ -371,6 +373,8 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
         },
       );
     }
+    // After the commit, so no request can cache the rows from before it (access.ts: schoolWide).
+    if (schoolWideChanged) forgetSchoolWide(school.schoolId);
     for (const fault of faults) {
       try {
         await saveIncident(school.db, {

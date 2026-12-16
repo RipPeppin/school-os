@@ -7,6 +7,7 @@ import {
   IMPORT_COLUMNS,
   PersonId,
   SectionId,
+  STARTER_ROLES,
   type ApiClient,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
@@ -482,6 +483,33 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect((await helper.core.me()).person.roles).toEqual([]);
     expect(await code(helper.core.roster({ sectionId: other.id }))).toBe("FORBIDDEN");
     await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("a changed role counts from its holders' next request, in its own school only (issue 449)", async () => {
+    // School B gets an Office holder too: the same role ID as school A's, in another database.
+    const B_OFFICE = PersonId.parse("b-office");
+    const b = index.schoolDb(dbUrl("b"));
+    const t = index.schoolSchema;
+    await b
+      .insert(t.person)
+      .values({ id: B_OFFICE, schoolId: B, givenName: "Bo", familyName: "Test", roles: ["admin"] });
+    await b
+      .insert(t.roleGrant)
+      .values({ roleId: "role-office", personId: B_OFFICE, scope: { kind: "school" } });
+    const office = { ...STARTER_ROLES.office, abilities: [...STARTER_ROLES.office.abilities] };
+    const registers = (c: ApiClient) => code(c.attendance.absencesToday());
+    // School A's roles are read, and cached, before the change.
+    expect(await registers(as(DEMO.office))).toBe("ok");
+    await as(DEMO.principal).core.saveRole({
+      ...office,
+      abilities: office.abilities.filter((a) => a !== "keepRegister"),
+    });
+    expect(await registers(as(DEMO.office))).toBe("FORBIDDEN");
+    // School A's roles are cached now; school B's Office still has its own.
+    expect(await registers(as(B_OFFICE, B_HOST))).toBe("ok");
+
+    await as(DEMO.principal).core.saveRole(office);
+    expect(await registers(as(DEMO.office))).toBe("ok");
   });
 
   it("a teaching assistant works in their own class only, without grades or messages (issue 383)", async () => {

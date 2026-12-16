@@ -78,9 +78,9 @@ Every browser check runs on the real stack (`apps/web/playwright.config.ts`): it
 - **Morning rush**: 250 staff and students sign in over 30 seconds, and each opens their home screen.
 - **Outage reconnect**: every teacher's device comes back online at once and sends its queue in order (each class's attendance, a score for each student on one assignment, and a reply in a thread), with idempotency keys as the offline queue sends them. Then every change is sent again at once, as if every answer was lost. Each change must be saved once: no student marked twice, no result saved twice, one message per reply. Marks and scores replace themselves (a fixed mark ID, a unique result), so the message count is what tests the idempotency keys; the other two guard those constraints.
 
-It prints a table: p50 and p95 latency for reads and writes (sign-ins count as writes), the share of calls that failed, the server's peak resident memory, the peak memory of the `school-os-pg` container (every database on it, not only this school; "unknown" without Docker) and the most connections the school's database held, against the school pool's 4. It exits 1 when a scenario has a failed call, a duplicate, or a server plus PostgreSQL peak over 2 GB. Pool exhaustion shows as failed calls: a request waits 5 seconds for a connection, then fails with a 500.
+It prints a table: p50 and p95 latency for reads and writes (sign-ins count as writes), the share of calls that failed, the server's peak resident memory, the peak memory of the `school-os-pg` container (every database on it, not only this school; "unknown" without Docker) and the most connections the school's database held, against the school pool's 8. It exits 1 when a scenario has a failed call, a duplicate, or a server plus PostgreSQL peak over 2 GB. Pool exhaustion shows as failed calls: a request waits 5 seconds for a connection, then fails with a 500.
 
-The connection count can read one above 4 for a moment while a closed connection's backend exits.
+The connection count can read one above the pool size for a moment while a closed connection's backend exits.
 
 The numbers depend on the machine and on what else uses the shared PostgreSQL, so compare runs on the same machine. Baseline, 2026-12-16, on a Windows development PC (Ryzen 9 3950X, PostgreSQL in Docker on WSL, shared with other threads):
 
@@ -91,6 +91,16 @@ The numbers depend on the machine and on what else uses the shared PostgreSQL, s
 | Outage reconnect | 788 | - | 254 / 1631 ms | 0% | 276 MiB | 919 MiB |
 
 What it shows: the server and PostgreSQL together peak near 1.2 GB, inside the 2 GB budget (and the PostgreSQL figure counts every database on the shared container), and the bottleneck is the school's pool of 4 connections. In the classroom burst all 180 reads queue for those 4, so even the fastest waits about 1.7 seconds. While other threads loaded the shared PostgreSQL, the same burst and the morning rush failed with 500s: requests waited the pool's 5 seconds for a connection and gave up. Tune the pool size and connection wait against these numbers.
+
+After issue 449, 2026-12-16, same PC, run back to back with the baseline code (before, after, before, after) because other threads were loading the shared PostgreSQL. Each signed-in request now reads the school's time zone, staff roles and groups from a per-school cache instead of three queries, reuses its date formatter, and the school pool holds 8 connections instead of 4 (8 schools open at a time instead of 16, so the host's total stays at 79):
+
+| Scenario | Before: read or write p95 | After: read or write p95 |
+| --- | --- | --- |
+| Classroom burst (reads) | 2198 ms, 2474 ms | 1437 ms, 1016 ms |
+| Morning rush (reads) | 61 ms, 86 ms | 121 ms, 41 ms |
+| Outage reconnect (writes) | 2175 ms, 1879 ms | 1551 ms, 1245 ms |
+
+No call failed, and peak memory didn't change (server about 280 MiB). A CPU profile of the burst showed the server busy 60 to 90% of the time, building queries and parsing results, so a pool above 8 did no better: fewer queries per request is what helps next.
 
 ## The fake school
 
