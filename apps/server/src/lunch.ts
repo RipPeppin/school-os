@@ -195,7 +195,11 @@ export const lunch = {
         .onConflictDoUpdate({ target: t.lunchWeek.startsOn, set: week });
       const before = await tx.select().from(o).where(eq(o.startsOn, startsOn));
       const kept = new Map(input.options.flatMap((x) => (x.id ? [[x.id, x]] : [])));
-      if ([...kept.keys()].some((id) => !before.some((b) => b.id === id)))
+      // An id sent twice would make the one upsert below fail.
+      if (
+        kept.size < input.options.filter((x) => x.id).length ||
+        [...kept.keys()].some((id) => !before.some((b) => b.id === id))
+      )
         throw new ORPCError("BAD_REQUEST");
       // Removing an option, or moving it to another day, would lose or misplace someone's order.
       const touched = before.filter((b) => kept.get(b.id)?.date !== b.date).map((b) => b.id);

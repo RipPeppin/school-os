@@ -140,6 +140,8 @@ describePostgres("lunch orders on PostgreSQL", () => {
       o.id === "lunch-1-2" ? { ...o, date: "2026-12-17" } : o,
     );
     expect(await code(office.lunch.saveWeek({ ...week!, options: moved }))).toBe("CONFLICT");
+    const twice = [...week!.options, week!.options[0]!];
+    expect(await code(office.lunch.saveWeek({ ...week!, options: twice }))).toBe("BAD_REQUEST");
     // An option nobody ordered goes; a new one comes in.
     const kept = week!.options.filter((o) => o.id !== "lunch-5-2");
     const saved = await office.lunch.saveWeek({
