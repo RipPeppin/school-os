@@ -4,6 +4,7 @@ import {
   DEFAULT_GROUP_KINDS,
   errorKind,
   hasRole,
+  holds,
   mayManageGroups,
   type GroupKind,
   type GroupPerson,
@@ -113,7 +114,7 @@ export function GroupsPage() {
           {t(
             manages
               ? "groups.emptyManager"
-              : hasRole(me.person, "teacher") || hasRole(me.person, "admin")
+              : hasRole(me.person, "teacher") || holds(me.person, "viewStudents")
                 ? "groups.empty"
                 : "groups.emptyFamily",
           )}
