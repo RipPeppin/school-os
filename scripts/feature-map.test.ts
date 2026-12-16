@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mapVisits } from "./feature-map.mjs";
+import { mapVisits } from "./feature-map.ts";
 
 const root = resolve(import.meta.dirname, "..");
 

@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, root, screenReady, signInAs, startApp } from "./app-browser.mjs";
-import { mapVisits } from "./feature-map.mjs";
+import { mapVisits } from "./feature-map.ts";
 
 const USAGE = `Usage: pnpm verify:screen --route <path> --as <personId> [--as <personId>]
   [--lang en|ar] [--viewport desktop|phone] [--screenshot <file.png>] [--url <baseUrl>] [--json]
