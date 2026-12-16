@@ -7,6 +7,7 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AlertTemplate, SectionId } from "@school-os/contract";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import type { ApiCache } from "@school-os/contract/react";
 import { preloadAttendance } from "@school-os/module-attendance";
 import { preloadGradebook } from "@school-os/module-gradebook";
@@ -385,6 +386,9 @@ export function createAppRouter(cache: ApiCache, history?: RouterHistory) {
     // Every route below the root fails on its own, inside the shell, so the sidebar keeps working.
     defaultErrorComponent: ScreenError,
     defaultNotFoundComponent: NotFound,
+    // A page whose code is still downloading after a second (slow network, no hover first) shows
+    // placeholder rows instead of leaving the old screen up with no sign of progress.
+    defaultPendingComponent: () => <ListSkeleton rows={6} />,
   });
 }
 
