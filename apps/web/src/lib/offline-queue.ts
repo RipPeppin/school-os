@@ -109,7 +109,10 @@ function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
 export function createOfflineQueue(options: {
   storage: Storage;
   send: (change: QueuedChange) => Promise<unknown>;
-  /** Once per flush that saved changes, before they leave the queue: refresh what screens show. */
+  /**
+   * Once per flush that saved or refused changes, before saved ones leave the queue: refresh what
+   * screens show.
+   */
   onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
   lock?: Lock | undefined;
 }) {
@@ -168,13 +171,15 @@ export function createOfflineQueue(options: {
           sent.push(change);
         } catch (error) {
           if (worthRetrying(error) || isUnauthorized(error)) return;
-          // The screen said it was saved, so the refusal must not vanish silently.
+          // The screen said it was saved, so the refusal must not vanish silently, and screens
+          // that showed it as saved refresh to the server's copy (issue 452).
           refuse(change, error);
           drop(change.key);
+          sent.push(change);
         }
       }
     } finally {
-      if (saved.size) {
+      if (sent.length) {
         await onSent?.(sent).catch(() => undefined);
         queue.update((list) => list.filter((c) => !saved.has(c.key)));
         notify();

@@ -1,4 +1,5 @@
 import { AttendanceStatus, errorKind } from "@school-os/contract";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@school-os/ui/components/button";
@@ -55,6 +56,15 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
     },
   });
 
+  // Save tapped while a save was sending: save again, with the marks made since, once it ends.
+  const again = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (save.isPending || !again.current) return;
+    again.current = false;
+    form.current?.requestSubmit();
+  }, [save.isPending]);
+
   const entries = today.data?.entries ?? [];
   const statuses = today.data?.codes ?? [];
   const statusOf = (id: string) =>
@@ -78,10 +88,15 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
         )
       ) : (
         <form
+          ref={form}
           onSubmit={(e) => {
             e.preventDefault();
-            // A second save behind one still sending would queue and wrongly say "saved on device".
-            if (save.isPending) return;
+            // Queued behind the save still sending, it would wrongly say "saved on this device":
+            // it runs once that one ends instead.
+            if (save.isPending) {
+              again.current = true;
+              return;
+            }
             save.mutate({
               sectionId,
               date: today.data.date,

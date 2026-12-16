@@ -37,6 +37,8 @@ describeServer("changes that show before the server answers", () => {
     const register = await school.client.attendance.sectionToday({ sectionId: section.id });
     const student = register.entries[0]!.student;
     const name = `${student.givenName} ${student.familyName}`;
+    const other = register.entries[1]!.student;
+    const otherName = `${other.givenName} ${other.familyName}`;
     await renderApp(`/classes/${section.id}/attendance`, school);
     await click(await findButton("Absent", await findGroup(name)));
 
@@ -53,14 +55,22 @@ describeServer("changes that show before the server answers", () => {
     await click(await findButton("Save: 1 not present"));
     await findText("Already taken today");
     expect(queryText("Attendance saved")).toBe(false);
-    // A second tap while the first save is sending is ignored: queued behind it, it would say
-    // "saved on this device" to a teacher who is online.
-    await click(await findButton("Save: 1 not present"));
+    // A mark and a second Save while the first is sending: saved once the first ends, never
+    // "saved on this device" to a teacher who is online, and never lost.
+    await click(await findButton("Absent", await findGroup(otherName)));
+    await click(await findButton("Save: 2 not present"));
     release();
-    await findText("Attendance saved");
+    const statusOf = async (id: string) =>
+      (await school.client.attendance.sectionToday({ sectionId: section.id })).entries.find(
+        (e) => e.student.id === id,
+      )?.status;
+    for (let tries = 0; (await statusOf(other.id)) !== "absent"; tries++) {
+      if (tries > 100) throw new Error("The mark saved during a save was lost.");
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+    }
+    expect(await statusOf(student.id)).toBe("absent");
+    expect(queryText("Attendance saved")).toBe(true);
     expect(queryText("Saved on this device")).toBe(false);
-    const saved = await school.client.attendance.sectionToday({ sectionId: section.id });
-    expect(saved.entries.find((e) => e.student.id === student.id)?.status).toBe("absent");
   });
 
   it("puts a refused score back, and sends it again from the message", async () => {
