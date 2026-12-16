@@ -448,6 +448,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         minutes: 5,
         notes: "",
       }),
+    "drills.mine": (c) => c.drills.mine(),
+    "drills.mark": (c) =>
+      c.drills.mark({ drillId: "drill-none", personId: DEMO.teacher, present: true }),
+    "drills.followUp": (c) => c.drills.followUp({ drillId: "drill-none", followUp: "x" }),
+    "drills.setSelfMark": (c) => c.drills.setSelfMark({ allowed: true }),
     "webhooks.list": (c) => c.webhooks.list(),
     "webhooks.create": (c) =>
       c.webhooks.create({
@@ -1833,6 +1838,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         minutes: 5,
         notes: "",
       }),
+    // Drill attendance (issue 541): staff only; marking someone else and the setting need recordDrills.
+    "drills.mine": () => as(DEMO.parent).drills.mine(),
+    "drills.mark": () =>
+      as(DEMO.teacher).drills.mark({ drillId: "drill-none", personId: DEMO.office, present: true }),
+    "drills.followUp": () =>
+      as(DEMO.parent).drills.followUp({ drillId: "drill-none", followUp: "x" }),
+    "drills.setSelfMark": () => as(DEMO.office).drills.setSelfMark({ allowed: false }),
     "webhooks.list": () => as(DEMO.office).webhooks.list(),
     "webhooks.create": () =>
       as(DEMO.office).webhooks.create({
@@ -2052,6 +2064,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "alerts.latest": "read",
     "drills.list": "read",
     "drills.record": "not-logged", // The drill itself is the record, with who recorded it.
+    "drills.mine": "read",
+    "drills.mark": "not-logged", // The mark is the record, with who marked it and when.
+    "drills.followUp": "self",
+    // shortcut: the self-marking switch leaves no entry; give it one if schools ask who turned it off.
+    "drills.setSelfMark": "not-logged",
     "webhooks.list": "read",
     "webhooks.create": "not-logged",
     "webhooks.setPaused": "not-logged",

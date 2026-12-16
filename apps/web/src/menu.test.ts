@@ -57,6 +57,7 @@ describe("menus by role (#26)", () => {
       "lunch",
       "projects",
       "surveys",
+      "drills",
     ]);
     expect(menu(person("admin", ["principal"]))).toEqual([
       "home",
@@ -88,6 +89,7 @@ describe("menus by role (#26)", () => {
       "surveys",
       "import",
       "cover",
+      "drills",
     ]);
     expect(menu(person("admin", ["billing"]))).toEqual([
       "home",
@@ -98,6 +100,7 @@ describe("menus by role (#26)", () => {
       "lunch",
       "projects",
       "surveys",
+      "drills",
     ]);
   });
 
@@ -116,6 +119,7 @@ describe("menus by role (#26)", () => {
       "lunch",
       "projects",
       "surveys",
+      "drills",
     ]);
   });
 });

@@ -217,6 +217,78 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     );
   });
 
+  it("drill attendance: staff mark themselves when allowed, add one follow-up; the organiser sees who missed", async () => {
+    const principal = as(DEMO.principal);
+    const teacher = as(DEMO.teacher);
+    const training = await principal.drills.record({
+      kind: "training",
+      heldOn: "2026-12-04",
+      startsAt: "15:00",
+      ledBy: "Nurse",
+      minutes: 45,
+      notes: "",
+    });
+    const drillId = training.id;
+    expect(await code(as(DEMO.parent).drills.mine())).toBe("FORBIDDEN");
+    expect(
+      await code(as(DEMO.parent).drills.mark({ drillId, personId: DEMO.parent, present: true })),
+    ).toBe("FORBIDDEN");
+    // Self-marking is on by default; marking someone else needs recordDrills.
+    await teacher.drills.mark({ drillId, personId: DEMO.teacher, present: true });
+    expect(await code(teacher.drills.mark({ drillId, personId: DEMO.office, present: true }))).toBe(
+      "FORBIDDEN",
+    );
+    await teacher.drills.followUp({ drillId, followUp: "Restock the first-aid kit in room 4" });
+    expect(await code(as(DEMO.office).drills.followUp({ drillId, followUp: "x" }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect((await teacher.drills.mine()).drills.find((d) => d.id === drillId)).toMatchObject({
+      present: true,
+      followUp: "Restock the first-aid kit in room 4",
+    });
+
+    await principal.drills.mark({ drillId, personId: DEMO.office, present: true });
+    expect(
+      await code(principal.drills.mark({ drillId, personId: DEMO.parent, present: true })),
+    ).toBe("BAD_REQUEST");
+    expect(
+      await code(
+        principal.drills.mark({ drillId: "drill-none", personId: DEMO.office, present: true }),
+      ),
+    ).toBe("NOT_FOUND");
+    const list = await principal.drills.list();
+    const marked = list.drills.find((d) => d.id === drillId)?.attendance;
+    expect(marked).toEqual(
+      expect.arrayContaining([
+        { personId: DEMO.teacher, followUp: "Restock the first-aid kit in room 4" },
+        { personId: DEMO.office, followUp: "" },
+      ]),
+    );
+    expect(marked).toHaveLength(2);
+    // Who missed: every current staff member not marked.
+    const staffIds = list.staff.map((s) => s.id);
+    expect(staffIds).toEqual(expect.arrayContaining([DEMO.principal, DEMO.teacher, DEMO.office]));
+    expect(staffIds).not.toContain(DEMO.parent);
+
+    // The school turns self-marking off: the teacher can't change their own mark any more.
+    expect(await code(teacher.drills.setSelfMark({ allowed: false }))).toBe("FORBIDDEN");
+    await principal.drills.setSelfMark({ allowed: false });
+    expect((await teacher.drills.mine()).selfMark).toBe(false);
+    expect(
+      await code(teacher.drills.mark({ drillId, personId: DEMO.teacher, present: false })),
+    ).toBe("FORBIDDEN");
+    await principal.drills.mark({ drillId, personId: DEMO.teacher, present: false });
+    expect((await teacher.drills.mine()).drills.find((d) => d.id === drillId)?.present).toBe(false);
+    // The mark is kept as not present, so the follow-up stays on record but no longer counts.
+    expect(await code(teacher.drills.followUp({ drillId, followUp: "y" }))).toBe("BAD_REQUEST");
+    expect(
+      (await principal.drills.list()).drills
+        .find((d) => d.id === drillId)
+        ?.attendance.map((a) => a.personId),
+    ).toEqual([DEMO.office]);
+    await principal.drills.setSelfMark({ allowed: true });
+  });
+
   it("webhooks: Principal only, a private address only when allowed, signed, sealed and logged", async () => {
     const principal = as(DEMO.principal);
     const add = (url: string, allowPrivate: boolean) =>

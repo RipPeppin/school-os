@@ -2,7 +2,9 @@ export const drills = {
   title: "Drills and training",
   description:
     "Record each safety drill and staff training the school holds, for the principal and for accreditation or state reports.",
-  notAllowed: "Only staff whose role includes recording drills can open this page.",
+  staffDescription:
+    "Mark yourself present at each safety drill and staff training, and add your follow-up action.",
+  notAllowed: "Only staff can open this page.",
   kind: {
     fire: "Fire drill",
     lockdown: "Lockdown or active assailant drill",
@@ -36,5 +38,34 @@ export const drills = {
     when_one: "{{date}}, {{time}}, 1 minute",
     when_other: "{{date}}, {{time}}, {{count}} minutes",
     ledBy: "Run by",
+  },
+  mine: {
+    title: "Your drills and training",
+    selfMark: "This school year. Mark yourself present at each one you were at.",
+    organiserMarks: "This school year. The organiser marks who was there.",
+    none: "No drills or training recorded this school year yet.",
+    when: "{{date}}, {{time}}",
+    iWasThere: "I was there",
+    present: "You were there.",
+    unmark: "I wasn't there",
+    notMarked: "Not marked present. If you were there, ask the organiser to mark you.",
+    markFailed: "That wasn't saved. Try again.",
+    followUp: "Your follow-up action",
+    saveFollowUp: "Save follow-up",
+    followUpSaved: "Follow-up saved",
+    followUpFailed: "Your follow-up wasn't saved. Try again.",
+  },
+  attendance: {
+    summary: "Present: {{present}} · Missed: {{missed}}",
+    missed: "Missed",
+    noneMissed: "No one missed it.",
+    register: "Who was there",
+    followUp: "Follow-up:",
+  },
+  setting: {
+    title: "Marking attendance",
+    selfMark: "Staff can mark themselves present",
+    help: "When this is off, only you mark who was at each drill or training.",
+    failed: "The setting wasn't saved. Try again.",
   },
 };

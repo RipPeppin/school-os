@@ -1,30 +1,77 @@
 // The safety drills and training log (issue 485). Who may record and read it is the school's choice: the
-// `recordDrills` ability, Principal only until the school gives it to another role.
+// `recordDrills` ability, Principal only until the school gives it to another role. Staff attendance and
+// follow-up actions (issue 541): every staff member reads their own, and marks themselves present when
+// the school allows it; the organiser marks anyone and reads who missed.
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { desc, sql } from "drizzle-orm";
+import { schoolYearStart, type PersonId } from "@school-os/contract";
+import { and, arrayOverlaps, asc, desc, eq, gte, sql } from "drizzle-orm";
 import { authed, can } from "./access.ts";
-import { school, schoolToday } from "./clock.ts";
-import { schoolSchema as t } from "./db/index.ts";
+import { school, schoolToday, todayIn } from "./clock.ts";
+import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
 
 /** The newest drills a list returns. */
 const DRILL_LIMIT = 500;
 
+const toDrill = (d: typeof t.drill.$inferSelect) => ({
+  ...d,
+  recordedAt: new Date(d.recordedAt).toISOString(),
+});
+
+/** Current staff: the people the organiser marks, and who can miss a drill. */
+const staffNames = (db: Pick<SchoolDb, "select">) =>
+  db
+    .select({
+      id: t.person.id,
+      givenName: t.person.givenName,
+      familyName: t.person.familyName,
+      arabicName: t.person.arabicName,
+    })
+    .from(t.person)
+    .where(and(arrayOverlaps(t.person.roles, ["teacher", "admin"]), eq(t.person.disabled, false)))
+    .orderBy(asc(t.person.familyName), asc(t.person.givenName));
+
+async function mustFindDrill(db: Pick<SchoolDb, "select">, drillId: string) {
+  const [row] = await db.select({ id: t.drill.id }).from(t.drill).where(eq(t.drill.id, drillId));
+  if (!row) throw new ORPCError("NOT_FOUND");
+}
+
 export const drills = {
   list: os.drills.list.handler(async ({ context }) => {
     can.recordDrills(context.viewer);
-    const { drillKinds } = await school(context.db);
-    const rows = await context.db
+    const { db } = context;
+    const { drillKinds, drillSelfMark } = await school(db);
+    const rows = await db
       .select()
       .from(t.drill)
       .orderBy(desc(t.drill.heldOn), desc(t.drill.startsAt), desc(t.drill.id))
       // shortcut: older drills can't be listed; add paging when a school passes 500.
       .limit(DRILL_LIMIT);
+    const marks = await db
+      .select({
+        drillId: t.drillAttendance.drillId,
+        personId: t.drillAttendance.personId,
+        followUp: t.drillAttendance.followUp,
+      })
+      .from(t.drillAttendance)
+      .where(eq(t.drillAttendance.present, true));
+    const byDrill = new Map<string, { personId: PersonId; followUp: string }[]>();
+    for (const { drillId, ...mark } of marks) {
+      const list = byDrill.get(drillId) ?? [];
+      list.push(mark);
+      byDrill.set(drillId, list);
+    }
+    const staff = await staffNames(db);
     return {
       kinds: drillKinds,
-      drills: rows.map((d) => ({ ...d, recordedAt: new Date(d.recordedAt).toISOString() })),
+      selfMark: drillSelfMark,
+      staff: staff.map(({ arabicName, ...s }) => (arabicName ? { ...s, arabicName } : s)),
+      drills: rows.map((d) => ({
+        ...toDrill(d),
+        attendance: byDrill.get(d.id) ?? [],
+      })),
     };
   }),
 
@@ -45,6 +92,76 @@ export const drills = {
         .returning();
     });
     if (!row) throw new Error("the drill wasn't saved");
-    return { ...row, recordedAt: new Date(row.recordedAt).toISOString() };
+    return toDrill(row);
+  }),
+
+  mine: os.drills.mine.handler(async ({ context }) => {
+    const { db, viewer } = context;
+    can.attendDrills(viewer);
+    const { drillSelfMark, timeZone } = await school(db);
+    const rows = await db
+      .select({
+        drill: t.drill,
+        present: t.drillAttendance.present,
+        followUp: t.drillAttendance.followUp,
+      })
+      .from(t.drill)
+      .leftJoin(
+        t.drillAttendance,
+        and(eq(t.drillAttendance.drillId, t.drill.id), eq(t.drillAttendance.personId, viewer.id)),
+      )
+      .where(gte(t.drill.heldOn, schoolYearStart(todayIn(timeZone))))
+      .orderBy(desc(t.drill.heldOn), desc(t.drill.startsAt), desc(t.drill.id));
+    return {
+      selfMark: drillSelfMark,
+      drills: rows.map((r) => ({
+        ...toDrill(r.drill),
+        present: r.present === true,
+        followUp: r.followUp ?? "",
+      })),
+    };
+  }),
+
+  mark: os.drills.mark.handler(async ({ context, input }) => {
+    const { db, viewer } = context;
+    const self = input.personId === viewer.id;
+    if (self && (await school(db)).drillSelfMark) can.attendDrills(viewer);
+    else can.recordDrills(viewer);
+    await mustFindDrill(db, input.drillId);
+    // Only current staff attend: a parent or student ID isn't marked.
+    if (!(await staffNames(db)).some((s) => s.id === input.personId))
+      throw new ORPCError("BAD_REQUEST");
+    const mark = { present: input.present, markedById: viewer.id, markedAt: sql`now()` };
+    await db
+      .insert(t.drillAttendance)
+      .values({ drillId: input.drillId, personId: input.personId, ...mark })
+      .onConflictDoUpdate({
+        target: [t.drillAttendance.drillId, t.drillAttendance.personId],
+        set: mark,
+      });
+  }),
+
+  followUp: os.drills.followUp.handler(async ({ context, input }) => {
+    const { db, viewer } = context;
+    can.attendDrills(viewer);
+    await mustFindDrill(db, input.drillId);
+    const saved = await db
+      .update(t.drillAttendance)
+      .set({ followUp: input.followUp })
+      .where(
+        and(
+          eq(t.drillAttendance.drillId, input.drillId),
+          eq(t.drillAttendance.personId, viewer.id),
+          eq(t.drillAttendance.present, true),
+        ),
+      )
+      .returning({ drillId: t.drillAttendance.drillId });
+    // A follow-up belongs to someone who was there.
+    if (!saved.length) throw new ORPCError("BAD_REQUEST");
+  }),
+
+  setSelfMark: os.drills.setSelfMark.handler(async ({ context, input }) => {
+    can.recordDrills(context.viewer);
+    await context.db.update(t.school).set({ drillSelfMark: input.allowed });
   }),
 };

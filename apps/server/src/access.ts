@@ -828,6 +828,8 @@ export const can = {
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** The drills and training log (issue 485): whoever the school gives `recordDrills`. */
   recordDrills: (person: Viewer) => allow(holds(person, "recordDrills")),
+  /** Staff mark themselves present at drills and add their follow-up action (issue 541). */
+  attendDrills: (person: PersonRow) => allow(isStaff(person)),
   /** Webhooks send the school's events to outside systems (#34): Principal only. */
   manageWebhooks: (person: Viewer) => allow(holds(person, "manageWebhooks")),
   /** The audit log: the Principal reads all of it, other staff their own actions, families none. */

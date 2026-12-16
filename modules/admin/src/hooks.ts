@@ -276,3 +276,38 @@ export function useRecordDrill() {
     }),
   );
 }
+
+export function useMyDrills(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.drills.mine.queryOptions(), enabled });
+}
+
+export function useMarkDrill() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.mark.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useDrillFollowUp() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.followUp.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useSetDrillSelfMark() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.setSelfMark.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
