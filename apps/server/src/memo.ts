@@ -1,7 +1,7 @@
 // The weekly memo (issue 481): staff the school names add items, a reviewer approves and publishes
 // them, and each reader gets only the published items whose audience reaches them (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
-import { holds, type MemoAudience, type MemoItem, type PersonId } from "@school-os/contract";
+import { holds, type MemoAudience, type MemoItem } from "@school-os/contract";
 import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
 import { authed, mustExist, type SignedIn, type Viewer } from "./access.ts";
 import { reachedBy, recipients } from "./announcements.ts";
@@ -196,13 +196,9 @@ export const memo = {
       .where(and(eq(t.memoItem.weekOf, weekOf), eq(t.memoItem.status, "approved")))
       .returning();
     // One notice to each person a new item reaches; it names no item, so nobody learns of the others'.
-    const staff = new Set<PersonId>();
-    const students = new Set<PersonId>();
-    for (const r of rows) {
-      const reached = await recipients(db, r.audience, context.today);
-      for (const p of reached.staff) staff.add(p);
-      for (const p of reached.students) students.add(p);
-    }
+    const reached = await Promise.all(rows.map((r) => recipients(db, r.audience, context.today)));
+    const staff = new Set(reached.flatMap((r) => r.staff));
+    const students = new Set(reached.flatMap((r) => r.students));
     if (rows.length > 0)
       await context.notify?.({
         title: `Memo, week of ${weekOf}`,

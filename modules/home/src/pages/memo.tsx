@@ -378,7 +378,10 @@ function ItemDialog({
   const add = useAddMemoItem();
   const change = useEditMemoItem();
   const save = editing ? change : add;
-  const groups = useStaffGroups(true).data ?? [];
+  const staffGroups = useStaffGroups(true);
+  // shortcut: only those who post school-wide may list groups; others (403) and a failed load get
+  // "All staff" alone. Show the error once contributors can list groups (issue 566).
+  const groups = staffGroups.isSuccess ? staffGroups.data : [];
   const [heading, setHeading] = useState(editing?.heading ?? "");
   const [body, setBody] = useState(editing?.body ?? "");
   const [category, setCategory] = useState<MemoCategory>(editing?.category ?? "general");
