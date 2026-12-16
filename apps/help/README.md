@@ -1,6 +1,6 @@
 # Help pages
 
-The help site (#29), built with Starlight. One task per page, titled as the question people ask, in plain Markdown that the app's Help panel and later the in-app helper (#30) also read.
+The help site (#29), built with Starlight. One task per page, titled as the question people ask, in plain Markdown that the app's Help panel and later the in-app helper (#30) also read. Before you write or change a page, read [AGENTS.md](AGENTS.md): who reads these pages and how to write for them.
 
 Run it with `pnpm --filter @school-os/help dev` (port 4321, on all interfaces). `pnpm build` builds it with the app. Search and Arabic right to left come from Starlight.
 
@@ -8,8 +8,7 @@ It is live at https://school-os-help.ayoub-abedrabbo.workers.dev, a static-asset
 
 - English pages live in `src/content/docs/`, Arabic in `src/content/docs/ar/`. Every page has both; the file name is the page's slug and the title is in frontmatter. The app shows the Arabic page to Arabic readers.
 - Each menu entry in a module's `manifest.ts` names its page in `helpSlug`; a screen off the menu names it on its `pages` entry. `helpSlugFor()` in `apps/web/src/menu.ts` picks the page for the current screen. A test fails if a page is missing in either language.
-- The app's **Help** button opens the page for the current screen in a side panel, using only headings, lists and **bold** (see `apps/web/src/lib/help-markdown.ts`). Keep pages to that subset; a test fails if marks are left over.
-- Write the answer first, in short numbered steps, with the same words as the app and `GLOSSARY.md`.
+- The app's **Help** button opens the page for the current screen in a side panel, using only headings, lists, **bold** and links, which it shows as plain text (see `apps/web/src/lib/help-markdown.ts`). Keep pages to that subset; a test fails if marks are left over.
 - Screenshots come later, made from the fake school, so they never show real people.
 
 | Page | For |
@@ -21,6 +20,8 @@ It is live at https://school-os-help.ayoub-abedrabbo.workers.dev, a static-asset
 | [How do I grade with a rubric?](src/content/docs/rubrics.md) | Teachers |
 | [How do class discussions work?](src/content/docs/discussions.md) | Teachers, students |
 | [How do I use units?](src/content/docs/units.md) | Everyone |
+| [How do I let a substitute take a class?](src/content/docs/arrange-cover.md) | Principal, office |
+| [How do I book a parent–teacher conference?](src/content/docs/book-a-conference.md) | Parents, teachers |
 | [How do I take attendance?](src/content/docs/take-attendance.md) | Teachers |
 | [How do I enter grades?](src/content/docs/enter-grades.md) | Teachers |
 | [How do I read and answer messages?](src/content/docs/messages.md) | Parents, staff |

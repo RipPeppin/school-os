@@ -2,17 +2,20 @@
 title: "How do I use units?"
 ---
 
-A unit holds a class's pages, files, links and work in order, for example "Unit 3: Fractions".
+A unit puts a class's pages, files, links and work in order. For example: "Unit 3: Fractions".
 
-**Students and parents:** open **Units** in the menu.
+## Students and parents
 
-1. If you have more than one child, choose the child at the top.
-2. Choose a class. Its units show in the order the teacher set.
-3. Tap a page to read it. Tap an assignment to open it.
+1. Open **Units** in the menu.
+2. If you have more than one child, choose the child at the top.
+3. Choose a class. You see its units in the order the teacher set.
+4. Tap a page to read it. Tap an assignment to open it.
 
-**Teachers:** open a class, then the **Units** tab.
+## Teachers
 
-1. Choose **New unit** and give it a title.
-2. Choose **Add to unit** to add a page, a file or link, or one of the class's assignments or discussions.
-3. Use the arrows to change the order. Tick **Hide this unit** until it is ready; only staff see a hidden unit.
-4. Choose **Save unit**.
+1. Open a class, then open **Units**.
+2. Choose **New unit** and give it a title.
+3. Choose **Add to unit**. Add a page, a file, a link, or an assignment or discussion of the class.
+4. To change the order, use the arrows.
+5. If the unit is not ready, tick **Hide this unit**. Only staff see a hidden unit.
+6. Choose **Save unit**.

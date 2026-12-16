@@ -2,15 +2,26 @@
 title: "How do I import students and families?"
 ---
 
-Open **Import** in the menu. Only the office and the principal can import, and only the principal can import grades.
+The office and the principal can import. Only the principal can import grades.
 
-1. Choose what to import: **Students and families**, **Staff**, **Classes**, **Class lists** or **Grades**. Import them in that order, because each file refers to the ones before it.
-2. Tap **Download the template** and copy your records into it. Keep each record's ID from your old system (student number, staff number, class code). Importing the same file again then updates records instead of adding them twice.
-3. Save it as **CSV UTF-8** (in Excel: **Save As**, then **CSV UTF-8**), so Arabic names come out right. Files up to 20 MB.
-4. Choose the file. If its columns have other names, match each field to a column. School-os remembers your choice for next time.
-5. For students and families, answer **Needs your decision**: families school-os is not sure about. Nothing is joined unless you say so.
-6. Tap **Check what will happen** (students) or read the summary (other files): how many records are added, updated or left as they are. Nothing is saved yet.
-7. Tap **Import**. If anything fails, nothing from that file is saved.
-8. **Download the rows left out**, fix them in the spreadsheet, and import that file again.
+Import your files in this order, because each file uses records from the files before it:
 
-Importing sends no messages. Families are invited later, when you choose. School-os doesn't keep your file after it reads it.
+1. **Students and families**
+2. **Staff**
+3. **Classes**
+4. **Class lists**
+5. **Grades**
+
+## Import one file
+
+1. Open **Import** in the menu and choose what to import.
+2. Tap **Download the template**. Copy your records into it.
+3. Keep the ID of each record from your old system: the student number, staff number or class code. Then, if you import the same file again, school-os updates the records and doesn't add them twice.
+4. Save the file as **CSV UTF-8**. In Excel, choose **Save As**, then **CSV UTF-8**. This keeps Arabic names correct. The file can be up to 20 MB.
+5. Choose the file. If its columns have different names, match each field to a column. School-os remembers your choice for the next time.
+6. For students and families, look at **Needs your decision**. It lists families that school-os is not sure about. School-os joins a family only if you tell it to.
+7. For students, tap **Check what will happen**. For other files, read the summary. It shows how many records school-os will add, update or leave as they are. Nothing is saved yet.
+8. Tap **Import**. If the import fails, school-os saves nothing from that file.
+9. If some rows were left out, tap **Download the rows left out**. Correct them in the spreadsheet and import that file again.
+
+Importing sends no messages. You invite families later, when you choose. School-os doesn't keep your file after it reads it.
