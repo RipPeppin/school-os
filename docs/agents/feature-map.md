@@ -1,6 +1,6 @@
 # Screen feature map
 
-Every route of the web app: who may open it, who may not, and what each of them should see. Use it with `pnpm verify:screen` (steps in the [`verify-school-os` skill](../../.claude/skills/verify-school-os/SKILL.md)). A pull request that adds or changes a screen updates its row; `scripts/architecture.test.ts` fails when a route in `apps/web/src/router.tsx` has no row.
+Every route of the web app: who may open it, who may not, and what each of them should see. Use it with `pnpm verify:screen` (steps in the [`verify-school-os` skill](../../.claude/skills/verify-school-os/SKILL.md)). A pull request that adds or changes a screen updates its row; `scripts/architecture.test.ts` fails when a route in `apps/web/src/router.tsx` has no row. CI runs `pnpm verify:screen --all`, which opens every row as each person named in it ("everyone" is a principal, a teacher, a parent and a student) and fails when a page shows nothing below its header; the `$` parts are filled in as below, and the empty cases it also opens are in `scripts/feature-map.mjs`.
 
 **Allowed** and **blocked** are fake people for `--as` ([the fake school](../development.md#the-fake-school) says who they are). "None" under Blocked means everyone with a role may open the screen, and it shows each person only their own records: check that instead. To try a route with a `$` part, fill it in:
 

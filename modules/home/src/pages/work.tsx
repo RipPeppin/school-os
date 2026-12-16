@@ -40,6 +40,10 @@ export function WorkPage({
     return kind === "notFound" ? (
       <Page width="narrow">
         <PageHeader title={t("work.notFound")} />
+        <p role="alert">{t("work.notFoundDetail")}</p>
+        <Link to="/" className="underline underline-offset-4">
+          {t("work.notFoundBack")}
+        </Link>
       </Page>
     ) : (
       <QueryError kind={kind} onRetry={query.refetch} />
