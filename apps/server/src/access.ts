@@ -524,6 +524,20 @@ export function seesEvent(
 
 const isStaff = (person: PersonRow) => hasRole(person, "teacher") || hasRole(person, "admin");
 
+/**
+ * Where someone can be in a group that isn't a class (issue 483): students as its members; staff, by
+ * role or in a staff group filled by hand (`namedInGroups`), to own and run it.
+ */
+export const groupPlace = (
+  person: Pick<Person, "id" | "roles">,
+  inStaffGroups: ReadonlySet<PersonId>,
+): "student" | "staff" | undefined =>
+  hasRole(person, "student")
+    ? "student"
+    : hasRole(person, "teacher") || hasRole(person, "admin") || inStaffGroups.has(person.id)
+      ? "staff"
+      : undefined;
+
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),

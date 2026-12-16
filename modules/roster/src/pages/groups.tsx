@@ -207,24 +207,26 @@ function PeoplePicker({
         onChange={(e) => setFilter(e.target.value)}
       />
       <div className="grid max-h-56 gap-2 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
-        {shown.map((p) => (
-          <label key={p.id} className="flex min-h-6 items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-primary"
-              checked={chosen.includes(p.id)}
-              onChange={(e) =>
-                onChange(e.target.checked ? [...chosen, p.id] : chosen.filter((c) => c !== p.id))
-              }
-            />
-            <span>
-              <bdi>{personName(p)}</bdi>
-              <span className="block text-muted-foreground">
-                {p.gradeLevel !== undefined ? gradeName(p.gradeLevel) : p.title}
+        {shown.map((p) => {
+          const label = personName(p);
+          const detail = p.gradeLevel !== undefined ? gradeName(p.gradeLevel) : p.title;
+          return (
+            <label key={p.id} className="flex min-h-6 items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+                checked={chosen.includes(p.id)}
+                onChange={(e) =>
+                  onChange(e.target.checked ? [...chosen, p.id] : chosen.filter((c) => c !== p.id))
+                }
+              />
+              <span>
+                <bdi>{label}</bdi>
+                {detail && <span className="block text-muted-foreground">{detail}</span>}
               </span>
-            </span>
-          </label>
-        ))}
+            </label>
+          );
+        })}
         {shown.length === 0 && <p className="text-muted-foreground">{t("groups.nobody")}</p>}
       </div>
     </FieldSet>
@@ -278,7 +280,7 @@ function GroupDialog({
       if (toMinutes(endsAt) <= toMinutes(startsAt)) return setProblem(t("groups.endAfterStart"));
       if (startsOn && endsOn && endsOn < startsOn) return setProblem(t("groups.lastAfterFirst"));
       schedule = {
-        days: days.toSorted(),
+        days: days.toSorted((a, b) => a - b),
         startsAt: toMinutes(startsAt),
         endsAt: toMinutes(endsAt),
         ...(room.trim() && { room: room.trim() }),

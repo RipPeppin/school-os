@@ -132,10 +132,12 @@ describePostgres("groups on PostgreSQL", () => {
     const { db } = await (await import("./admin.ts")).connect(data.school.id);
     const { auditEntry } = index.schoolSchema;
     const log = await db.select().from(auditEntry).where(eq(auditEntry.subjectId, chess.id));
-    expect(log.map((e) => [e.action, e.actorId]).toSorted()).toEqual([
-      ["group.deleted", DEMO.principal],
-      ["group.saved", DEMO.principal],
-      ["group.saved", DEMO.principal],
+    expect(
+      log.map((e) => `${e.action} ${e.actorId}`).toSorted((a, b) => a.localeCompare(b)),
+    ).toEqual([
+      `group.deleted ${DEMO.principal}`,
+      `group.saved ${DEMO.principal}`,
+      `group.saved ${DEMO.principal}`,
     ]);
   });
 });

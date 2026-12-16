@@ -5,13 +5,21 @@ import {
   canSeeStudent,
   groupFor,
   GroupPerson,
-  hasRole,
   mayManageGroups,
   type PersonId,
   StudentGroup,
 } from "@school-os/contract";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { authed, can, factsOf, inForceOn, mustExist, namedInGroups, present } from "./access.ts";
+import {
+  authed,
+  can,
+  factsOf,
+  groupPlace,
+  inForceOn,
+  mustExist,
+  namedInGroups,
+  present,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -50,10 +58,6 @@ async function classesToday(db: SchoolDb, studentIds: PersonId[], today: string)
   return map;
 }
 
-/** Staff by role or by a staff group filled by hand, as projects.ts counts them. */
-const isStaffRow = (p: { id: PersonId; roles: string[] }, named: Set<PersonId>) =>
-  p.roles.includes("teacher") || p.roles.includes("admin") || named.has(p.id);
-
 export const groups = {
   list: os.groups.list.handler(async ({ context }) => {
     const { db, schoolId, viewer, today } = context;
@@ -83,7 +87,7 @@ export const groups = {
     // Someone who manages groups picks from every student and staff member; anyone else gets names only for what they see.
     const people = manages
       ? (await db.select().from(t.person)).filter(
-          (p) => named.has(p.id) || hasRole(p, "student") || isStaffRow(p, inStaffGroups),
+          (p) => named.has(p.id) || groupPlace(p, inStaffGroups) !== undefined,
         )
       : named.size
         ? await db
@@ -121,12 +125,9 @@ export const groups = {
         .where(inArray(t.person.id, ids));
       const staffGroups = await tx.select({ members: t.staffGroup.members }).from(t.staffGroup);
       const named = new Set(namedInGroups(staffGroups));
-      const byId = new Map(people.map((p) => [p.id, p]));
-      const staff = (id: PersonId) => {
-        const p = byId.get(id);
-        return !!p && !p.roles.includes("student") && isStaffRow(p, named);
-      };
-      if (!group.studentIds.every((id) => byId.get(id)?.roles.includes("student")))
+      const place = new Map(people.map((p) => [p.id, groupPlace(p, named)]));
+      const staff = (id: PersonId) => place.get(id) === "staff";
+      if (!group.studentIds.every((id) => place.get(id) === "student"))
         throw refuse("Only students can be a group's members.");
       if (!staff(group.ownerId) || !group.staffIds.every(staff))
         throw refuse("A group's owner and the people who run it must be staff.");
