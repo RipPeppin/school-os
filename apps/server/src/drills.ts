@@ -10,7 +10,7 @@ import { schoolSchema as t } from "./db/index.ts";
 const os = authed;
 
 /** The newest drills a list returns. */
-export const DRILL_LIMIT = 500;
+const DRILL_LIMIT = 500;
 
 export const drills = {
   list: os.drills.list.handler(async ({ context }) => {
