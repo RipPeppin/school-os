@@ -263,106 +263,145 @@ test("group attendance: the principal allows it, the coach switches it on and ta
   await expect(page.getByText("You don't have permission to do that.")).toBeVisible();
 });
 
-test("messages: class announcement and a parent message, the parent replies, the principal oversees", async ({
-  page,
-}) => {
-  const announcement = "Journey: calculators on Friday";
-  const subject = "Journey: Abdur-Rahman's homework";
-  const reply = "Thank you, we will check it tonight.";
-  await start(page, "staff-math");
+// These post to the announcements on Home, which shows only the 3 newest: run in parallel, they
+// push each other's notices off the list, so they run one at a time.
+test.describe("announcements on Home", () => {
+  test.describe.configure({ mode: "default" });
 
-  // Teacher: posts to the class, then writes to the student's family.
-  await openClass(page, "Announcements");
-  await page.getByRole("button", { name: "New announcement" }).click();
-  const form = page.getByRole("dialog", { name: "New announcement" });
-  await form.getByLabel("Title").fill(announcement);
-  await form.getByLabel("Message").fill("Please bring a calculator.");
-  await form.getByRole("button", { name: "Post" }).click();
-  await expect(
-    page.getByRole("region", { name: "Notifications" }).getByText("Posted", { exact: true }),
-  ).toBeVisible();
+  test("messages: class announcement and a parent message, the parent replies, the principal oversees", async ({
+    page,
+  }) => {
+    const announcement = "Journey: calculators on Friday";
+    const subject = "Journey: Abdur-Rahman's homework";
+    const reply = "Thank you, we will check it tonight.";
+    await start(page, "staff-math");
 
-  await go(page, "/inbox");
-  await page
-    .getByRole("link", { name: "New message" })
-    .or(page.getByRole("button", { name: "New message" }))
-    .first()
-    .click();
-  const compose = page.getByRole("form", { name: "New message" });
-  await compose.getByRole("combobox", { name: "Class" }).click();
-  await page.getByRole("option", { name: course }).click();
-  await compose
-    .getByRole("group", { name: "To" })
-    .getByRole("checkbox", { name: new RegExp(`^${student}`) })
-    .check();
-  await compose.getByLabel("Subject").fill(subject);
-  await compose.getByLabel("Message").fill("He missed two questions on the homework.");
-  await compose.getByRole("button", { name: "Send" }).click();
-  await expect(
-    page.getByRole("region", { name: "Notifications" }).getByText("Sent to 1 family"),
-  ).toBeVisible();
-  await expect(page).toHaveURL(/[?&]c=/);
-  const threadPath = `/inbox${new URL(page.url()).search}`;
+    // Teacher: posts to the class, then writes to the student's family.
+    await openClass(page, "Announcements");
+    await page.getByRole("button", { name: "New announcement" }).click();
+    const form = page.getByRole("dialog", { name: "New announcement" });
+    await form.getByLabel("Title").fill(announcement);
+    await form.getByLabel("Message").fill("Please bring a calculator.");
+    await form.getByRole("button", { name: "Post" }).click();
+    await expect(
+      page.getByRole("region", { name: "Notifications" }).getByText("Posted", { exact: true }),
+    ).toBeVisible();
 
-  // Parent: sees the announcement on Home, reads the message and replies.
-  await viewAs(page, parent);
-  await go(page, "/?student=student-demo-7");
-  await expect(page.getByText(announcement)).toBeVisible();
-  await go(page, "/inbox");
-  await page.getByRole("link", { name: new RegExp(subject) }).click();
-  await expect(
-    page.getByRole("article").getByText("He missed two questions on the homework."),
-  ).toBeVisible();
-  await page.getByRole("textbox", { name: "Reply" }).fill(reply);
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("textbox", { name: "Reply" })).toHaveValue("");
-  await expect(page.getByRole("article").getByText(reply)).toBeVisible();
+    await go(page, "/inbox");
+    await page
+      .getByRole("link", { name: "New message" })
+      .or(page.getByRole("button", { name: "New message" }))
+      .first()
+      .click();
+    const compose = page.getByRole("form", { name: "New message" });
+    await compose.getByRole("combobox", { name: "Class" }).click();
+    await page.getByRole("option", { name: course }).click();
+    await compose
+      .getByRole("group", { name: "To" })
+      .getByRole("checkbox", { name: new RegExp(`^${student}`) })
+      .check();
+    await compose.getByLabel("Subject").fill(subject);
+    await compose.getByLabel("Message").fill("He missed two questions on the homework.");
+    await compose.getByRole("button", { name: "Send" }).click();
+    await expect(
+      page.getByRole("region", { name: "Notifications" }).getByText("Sent to 1 family"),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/[?&]c=/);
+    const threadPath = `/inbox${new URL(page.url()).search}`;
 
-  // Principal: opens the conversation with a reason and reads it, without replying.
-  await viewAs(page, principal);
-  await go(page, threadPath);
-  await expect(page.getByRole("heading", { name: "Open this conversation" })).toBeVisible();
-  await page.getByLabel("Why are you opening it?").fill("Checking a family concern");
-  await page.getByRole("button", { name: "Open conversation" }).click();
-  await expect(
-    page.getByText("You're reading this conversation as staff. You can't reply here."),
-  ).toBeVisible();
-  await expect(page.getByText(reply)).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Reply" })).toHaveCount(0);
-});
+    // Parent: sees the announcement on Home, reads the message and replies.
+    await viewAs(page, parent);
+    await go(page, "/?student=student-demo-7");
+    await expect(page.getByText(announcement)).toBeVisible();
+    await go(page, "/inbox");
+    await page.getByRole("link", { name: new RegExp(subject) }).click();
+    await expect(
+      page.getByRole("article").getByText("He missed two questions on the homework."),
+    ).toBeVisible();
+    await page.getByRole("textbox", { name: "Reply" }).fill(reply);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByRole("textbox", { name: "Reply" })).toHaveValue("");
+    await expect(page.getByRole("article").getByText(reply)).toBeVisible();
 
-test("staff notice: the principal posts to all staff, a teacher reads it, the principal reminds the rest", async ({
-  page,
-}) => {
-  const title = "Journey: receive students in classrooms";
-  await start(page, "staff-principal");
+    // Principal: opens the conversation with a reason and reads it, without replying.
+    await viewAs(page, principal);
+    await go(page, threadPath);
+    await expect(page.getByRole("heading", { name: "Open this conversation" })).toBeVisible();
+    await page.getByLabel("Why are you opening it?").fill("Checking a family concern");
+    await page.getByRole("button", { name: "Open conversation" }).click();
+    await expect(
+      page.getByText("You're reading this conversation as staff. You can't reply here."),
+    ).toBeVisible();
+    await expect(page.getByText(reply)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Reply" })).toHaveCount(0);
+  });
 
-  // Principal: posts to all staff from Home.
-  await page.getByRole("button", { name: "New announcement" }).click();
-  const form = page.getByRole("dialog", { name: "New announcement" });
-  await form.getByRole("combobox", { name: "Send to" }).click();
-  await page.getByRole("option", { name: "All staff", exact: true }).click();
-  await form.getByLabel("Title").fill(title);
-  await form.getByLabel("Message").fill("Rain today: students go straight to class.");
-  await form.getByRole("button", { name: "Post" }).click();
-  await expect(toast(page, "Posted")).toBeVisible();
+  test("staff notice: the principal posts to all staff, a teacher reads it, the principal reminds the rest", async ({
+    page,
+  }) => {
+    const title = "Journey: receive students in classrooms";
+    await start(page, "staff-principal");
 
-  // Teacher: opens it under Staff notices on Home, which marks it read.
-  await viewAs(page, teacher);
-  await page.getByRole("button", { name: new RegExp(title) }).click();
-  await expect(page.getByRole("dialog", { name: title })).toBeVisible();
-  await page.keyboard.press("Escape");
+    // Principal: posts to all staff from Home.
+    await page.getByRole("button", { name: "New announcement" }).click();
+    const form = page.getByRole("dialog", { name: "New announcement" });
+    await form.getByRole("combobox", { name: "Send to" }).click();
+    await page.getByRole("option", { name: "All staff", exact: true }).click();
+    await form.getByLabel("Title").fill(title);
+    await form.getByLabel("Message").fill("Rain today: students go straight to class.");
+    await form.getByRole("button", { name: "Post" }).click();
+    await expect(toast(page, "Posted")).toBeVisible();
 
-  // Principal: sees who has read it, and reminds only the rest.
-  await viewAs(page, principal);
-  await page.getByRole("button", { name: new RegExp(title) }).click();
-  const notice = page.getByRole("dialog", { name: title });
-  await expect(notice.getByText(/^Read by 1 of \d+\.$/)).toBeVisible();
-  await notice.getByText(/^Not read yet/).click();
-  await expect(notice.getByRole("listitem").first()).toBeVisible();
-  await expect(notice.getByRole("listitem").filter({ hasText: teacher })).toHaveCount(0);
-  await notice.getByRole("button", { name: "Remind those who haven't read it" }).click();
-  await expect(toast(page, "Reminder sent")).toBeVisible();
+    // Teacher: opens it under Staff notices on Home, which marks it read.
+    await viewAs(page, teacher);
+    await page.getByRole("button", { name: new RegExp(title) }).click();
+    await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Principal: sees who has read it, and reminds only the rest.
+    await viewAs(page, principal);
+    await page.getByRole("button", { name: new RegExp(title) }).click();
+    const notice = page.getByRole("dialog", { name: title });
+    await expect(notice.getByText(/^Read by 1 of \d+\.$/)).toBeVisible();
+    await notice.getByText(/^Not read yet/).click();
+    await expect(notice.getByRole("listitem").first()).toBeVisible();
+    await expect(notice.getByRole("listitem").filter({ hasText: teacher })).toHaveCount(0);
+    await notice.getByRole("button", { name: "Remind those who haven't read it" }).click();
+    await expect(toast(page, "Reminder sent")).toBeVisible();
+  });
+
+  test("group announcement: the office posts to a group's families and its staff, each reaches only them (issue 509)", async ({
+    page,
+  }) => {
+    const notice = "Journey: soccer kit day";
+    const staffNotice = "Journey: soccer coaches meet";
+    await start(page, "staff-office");
+    const post = async (sendTo: string, reach: RegExp, title: string) => {
+      await page.getByRole("button", { name: "New announcement" }).click();
+      const form = page.getByRole("dialog", { name: "New announcement" });
+      await form.getByRole("combobox", { name: "Send to" }).click();
+      await page.getByRole("option", { name: sendTo }).click();
+      await expect(form.getByText(reach)).toBeVisible();
+      await form.getByLabel("Title").fill(title);
+      await form.getByLabel("Message").fill("Details at the field.");
+      await form.getByRole("button", { name: "Post" }).click();
+      await expect(form).toBeHidden();
+    };
+    await post("Soccer team families", /famil(y|ies) will see this in the app/, notice);
+    await post("Soccer team staff", /staff members? will see this in the app/, staffNotice);
+
+    // Each notice is named for the group and its half, never its members.
+    await expect(page.getByText(/Soccer team families/).first()).toBeVisible();
+    await expect(page.getByText(/Soccer team staff/).first()).toBeVisible();
+
+    // The parent sees it for the child on the team, and not for the other child.
+    await viewAs(page, parent);
+    await go(page, "/?student=student-demo-7");
+    await expect(page.getByText(notice)).toBeVisible();
+    await expect(page.getByText(staffNotice)).toHaveCount(0);
+    await go(page, "/?student=student-demo-k5");
+    await expect(page.getByText(notice)).toHaveCount(0);
+  });
 });
 
 test("teaching: quiz and unit built, the student takes the quiz, the parent books and cancels a conference", async ({
@@ -424,39 +463,6 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await card.getByRole("button", { name: "Cancel booking" }).click();
   await expect(card.getByText(/^Booked: /)).toHaveCount(0);
   await expect(card.getByRole("button", { name: /^Book / }).first()).toBeVisible();
-});
-
-test("group announcement: the office posts to a group's families and its staff, each reaches only them (issue 509)", async ({
-  page,
-}) => {
-  const notice = "Journey: soccer kit day";
-  const staffNotice = "Journey: soccer coaches meet";
-  await start(page, "staff-office");
-  const post = async (sendTo: string, reach: RegExp, title: string) => {
-    await page.getByRole("button", { name: "New announcement" }).click();
-    const form = page.getByRole("dialog", { name: "New announcement" });
-    await form.getByRole("combobox", { name: "Send to" }).click();
-    await page.getByRole("option", { name: sendTo }).click();
-    await expect(form.getByText(reach)).toBeVisible();
-    await form.getByLabel("Title").fill(title);
-    await form.getByLabel("Message").fill("Details at the field.");
-    await form.getByRole("button", { name: "Post" }).click();
-    await expect(form).toBeHidden();
-  };
-  await post("Soccer team families", /famil(y|ies) will see this in the app/, notice);
-  await post("Soccer team staff", /staff members? will see this in the app/, staffNotice);
-
-  // Each notice is named for the group and its half, never its members.
-  await expect(page.getByText(/Soccer team families/).first()).toBeVisible();
-  await expect(page.getByText(/Soccer team staff/).first()).toBeVisible();
-
-  // The parent sees it for the child on the team, and not for the other child.
-  await viewAs(page, parent);
-  await go(page, "/?student=student-demo-7");
-  await expect(page.getByText(notice)).toBeVisible();
-  await expect(page.getByText(staffNotice)).toHaveCount(0);
-  await go(page, "/?student=student-demo-k5");
-  await expect(page.getByText(notice)).toHaveCount(0);
 });
 
 test("palette search: the office finds a student and opens their class (issue 476)", async ({
