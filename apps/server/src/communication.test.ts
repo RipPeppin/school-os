@@ -2,7 +2,7 @@
 // calendar with its iCal feeds (#36), served from PostgreSQL, and refusing what docs/privacy.md
 // forbids. The seeded school's answers are snapshots (see server.test.ts).
 import { ORPCError } from "@orpc/client";
-import type { ApiClient } from "@school-os/contract";
+import { type ApiClient, isSchoolEvent } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -351,6 +351,68 @@ describePostgres("communication on PostgreSQL", () => {
     expect((await as(DEMO.office).calendar.events(range)).map((e) => e.id)).not.toContain(event.id);
   });
 
+  it("lets the office add, change and delete a shared event its audience alone sees (issue 360)", async () => {
+    const office = as(DEMO.office);
+    const section = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
+    const range = { from: "2026-12-14", to: "2026-12-14" };
+    const ids = async (who: (typeof DEMO)[keyof typeof DEMO]) =>
+      (await as(who).calendar.events(range)).map((e) => e.id);
+
+    // All day keeps only the dates.
+    const exam = await office.calendar.saveSchoolEvent({
+      title: "Unit exam",
+      kind: "exam",
+      startsAt: "2026-12-14T09:30:00",
+      endsAt: "2026-12-14T11:00:00",
+      allDay: true,
+      audience: { scope: "section", sectionId: section.id },
+    });
+    expect([exam.startsAt, exam.endsAt]).toEqual(["2026-12-14T00:00:00", "2026-12-14T23:59:00"]);
+    expect(await ids(DEMO.teacher)).toContain(exam.id);
+    expect(await ids(DEMO.parent)).not.toContain(exam.id);
+    // Whoever added it still sees it, so they can change it; Billing, with no class, doesn't.
+    expect(await ids(DEMO.office)).toContain(exam.id);
+    expect(await ids(DEMO.billing)).not.toContain(exam.id);
+    const link = await as(DEMO.teacher).calendar.feedLink();
+    expect(await (await fetchFeed(link.url)).text()).toContain("Unit exam");
+
+    // Made school-wide, everyone sees it, and the public feed carries it.
+    await office.calendar.saveSchoolEvent({
+      id: exam.id,
+      title: "School exam day",
+      kind: "exam",
+      startsAt: "2026-12-14T09:00:00",
+      endsAt: "2026-12-14T12:00:00",
+      allDay: false,
+      audience: { scope: "school" },
+    });
+    expect(await ids(DEMO.parent)).toContain(exam.id);
+    const { calendarEvent, auditEntry } = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const [row] = await db.select().from(calendarEvent).where(eq(calendarEvent.id, exam.id));
+    expect(row?.public).toBe(true);
+
+    await office.calendar.deleteSchoolEvent({ id: exam.id });
+    expect(await ids(DEMO.teacher)).not.toContain(exam.id);
+    const logged = await db.select().from(auditEntry).where(eq(auditEntry.subjectId, exam.id));
+    expect(logged.map((e) => e.action).toSorted()).toEqual([
+      "calendarEvent.deleted",
+      "calendarEvent.saved",
+      "calendarEvent.saved",
+    ]);
+
+    // Only hand-added shared events: not work from the gradebook, nor someone's personal event.
+    const personal = await as(DEMO.teacher).calendar.createPersonal({
+      title: "Dentist",
+      date: "2026-12-14",
+    });
+    const work = (await as(DEMO.teacher).calendar.events({ from: "2026-12-01", to: "2026-12-31" }))
+      .filter((e) => e.workKind)
+      .at(0);
+    for (const id of [personal.id, work?.id ?? "event-missing", exam.id])
+      expect(await code(office.calendar.deleteSchoolEvent({ id }))).toBe("NOT_FOUND");
+  });
+
   it("gives each class feed its own secret link, with its own reset", async () => {
     const teacher = as(DEMO.teacher);
     const section = data.sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
@@ -527,8 +589,15 @@ describePostgres("communication on PostgreSQL", () => {
     const slotId = "conference-1"; // Seeded open, 2026-12-11 13:00.
     const day = { from: "2026-12-11", to: "2026-12-11" };
     const meeting = async (c: ApiClient) =>
-      (await c.calendar.events(day)).filter((e) => e.id === `event-${slotId}`).map((e) => e.title);
+      (await c.calendar.events(day))
+        .filter((e) => e.id === `conference-${slotId}`)
+        .map((e) => e.title);
     await parent.conferences.book({ slotId, studentId: DEMO.student612 });
+    // A booking is a slot, not a stored event: nobody changes it from the calendar (issue 360).
+    const booked = (await parent.calendar.events(day)).filter(
+      (e) => e.id === `conference-${slotId}`,
+    );
+    expect(booked.map(isSchoolEvent)).toEqual([false]);
     const child = data.people.find((p) => p.id === DEMO.student612)!;
     const title = `Conference: ${child.givenName} ${child.familyName} with `;
     expect((await meeting(parent))[0]).toContain(title);

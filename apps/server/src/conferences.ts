@@ -4,7 +4,12 @@
 // hold advisory locks, so requests at the same time can't overlap a teacher's slots, book one slot
 // twice, or put one parent in two meetings at once (issue 281).
 import { ORPCError } from "@orpc/server";
-import { type CalendarEvent, type ConferenceSlot, type PersonId } from "@school-os/contract";
+import {
+  type CalendarEvent,
+  CONFERENCE_EVENT,
+  type ConferenceSlot,
+  type PersonId,
+} from "@school-os/contract";
 import { and, asc, eq, gt, gte, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import {
   authed,
@@ -62,7 +67,7 @@ export async function conferenceMeetings(
     r.studentId
       ? [
           {
-            id: `event-${r.id}`,
+            id: `${CONFERENCE_EVENT}${r.id}`,
             schoolId: r.schoolId,
             title: `Conference: ${name(r.studentId)} with ${name(r.teacherId)}`,
             startsAt: r.startsAt,

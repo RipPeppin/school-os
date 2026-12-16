@@ -101,6 +101,7 @@ const grantOf = (roleId: string, personId: PersonId) =>
 
 export const staffRoles = {
   saveRole: os.core.saveRole.handler(async ({ context, input }) => {
+    context.schoolWideChanged?.();
     const { db, schoolId } = context;
     can.setPermissions(context.viewer);
     return audit.change(db, async (tx) => {
@@ -157,6 +158,7 @@ export const staffRoles = {
   }),
 
   deleteRole: os.core.deleteRole.handler(async ({ context, input }) => {
+    context.schoolWideChanged?.();
     const { db, schoolId } = context;
     can.setPermissions(context.viewer);
     return audit.change(db, async (tx) => {
@@ -186,6 +188,7 @@ export const staffRoles = {
   }),
 
   saveGroup: os.core.saveGroup.handler(async ({ context, input }) => {
+    context.schoolWideChanged?.();
     const { db, schoolId } = context;
     can.setPermissions(context.viewer);
     return audit.change(db, async (tx) => {
@@ -242,6 +245,7 @@ export const staffRoles = {
   }),
 
   deleteGroup: os.core.deleteGroup.handler(async ({ context, input }) => {
+    context.schoolWideChanged?.();
     const { db, schoolId } = context;
     can.setPermissions(context.viewer);
     return audit.change(db, async (tx) => {

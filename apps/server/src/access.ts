@@ -11,6 +11,7 @@ import {
   contract,
   handsInOnline,
   hasRole,
+  isSchoolEvent,
   holds,
   type Person,
   type PersonId,
@@ -20,7 +21,7 @@ import {
 } from "@school-os/contract";
 import * as policy from "@school-os/contract";
 import { and, asc, desc, eq, inArray, isNull, lte, or, gte, sql, type Column } from "drizzle-orm";
-import { schoolToday } from "./clock.ts";
+import { school as schoolRow, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import type { NewNotice } from "./notifications.ts";
 import type { ServerFault } from "./server-errors.ts";
@@ -35,6 +36,8 @@ export type Context = {
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
   /** Queues the host's email about new feedback, once the request commits; unset where none is configured. */
   tellHost?: (() => Promise<unknown>) | undefined;
+  /** Call after changing staff roles or groups: the school's cached reads are dropped once the request commits. */
+  schoolWideChanged?: (() => void) | undefined;
   /** Keeps an unexpected error for the incident list, saved once the request is over; unset in some tests. */
   recordFault?: ((fault: ServerFault) => unknown) | undefined;
   /** The signed-in person's Google token for the Classroom import (auth.ts: googleToken); unset in tests. */
@@ -59,11 +62,55 @@ export const signedIn = open.middleware(async ({ context, next, path }) => {
   if (!viewerId) throw new ORPCError("UNAUTHORIZED");
   const [row] = await db.select().from(t.person).where(eq(t.person.id, viewerId));
   if (!row) throw new ORPCError("UNAUTHORIZED");
-  const viewer = mustExist((await withAccess(db, [row]))[0]);
+  const hot = await schoolWide(db, context.schoolId);
+  const viewer = mustExist((await withAccess(db, [row], { hot }))[0]);
   // Staff with no role yet see no school data until the principal gives them one (issue 284).
   if (policy.refusedWithoutRole(viewer, path)) throw new ORPCError("FORBIDDEN");
-  return next({ context: { viewer, today: await schoolToday(db) } });
+  return next({ context: { viewer, today: todayIn(hot.timeZone) } });
 });
+
+type SchoolWide = {
+  timeZone: string;
+  roles: (typeof t.staffRole.$inferSelect)[];
+  groups: (typeof t.staffGroup.$inferSelect)[];
+};
+// The school-wide rows every signed-in request reads (issue 449), per school ID so schools never mix.
+// Nothing about one person is kept here. A request that changes roles or groups drops its school's
+// entry once it commits (app.ts); the age limit covers `school-os setup` and other commands that
+// write from another process.
+const SCHOOL_WIDE_MS = 30_000;
+const MAX_SCHOOLS = 64;
+const schoolWideCache = new Map<string, { at: number; value: Promise<SchoolWide> }>();
+
+// One after another: inside a request's transaction they share one connection.
+async function loadSchoolWide(db: Pick<SchoolDb, "select">): Promise<SchoolWide> {
+  const { timeZone } = await schoolRow(db);
+  const roles = await db
+    .select()
+    .from(t.staffRole)
+    .orderBy(desc(t.staffRole.full), asc(t.staffRole.name));
+  const groups = await db.select().from(t.staffGroup);
+  return { timeZone, roles, groups };
+}
+
+/** The school's time zone, staff roles and groups, from the cache when it is fresh. */
+export function schoolWide(db: Pick<SchoolDb, "select">, schoolId: string) {
+  const hit = schoolWideCache.get(schoolId);
+  if (hit && Date.now() - hit.at < SCHOOL_WIDE_MS) return hit.value;
+  const entry = { at: Date.now(), value: loadSchoolWide(db) };
+  schoolWideCache.delete(schoolId);
+  schoolWideCache.set(schoolId, entry);
+  // A failed read is not kept, so the next request tries again.
+  entry.value.catch(
+    () => schoolWideCache.get(schoolId) === entry && schoolWideCache.delete(schoolId),
+  );
+  const oldest = schoolWideCache.keys().next().value;
+  if (schoolWideCache.size > MAX_SCHOOLS && oldest !== undefined) schoolWideCache.delete(oldest);
+  return entry.value;
+}
+
+/** Drops a school's cached roles, groups and time zone, so the next request reads them again. */
+export const forgetSchoolWide = (schoolId: string) => void schoolWideCache.delete(schoolId);
 
 /** The implementer every signed-in procedure is built on. */
 export const authed = open.use(signedIn);
@@ -127,13 +174,12 @@ export async function membersOf(
 export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   db: Pick<SchoolDb, "select">,
   people: P[],
-  options: { soon?: boolean } = {},
+  options: { soon?: boolean; hot?: Pick<SchoolWide, "roles" | "groups"> } = {},
 ): Promise<(P & { access: Access[] })[]> {
   if (people.length === 0) return [];
-  const roles = await db
-    .select()
-    .from(t.staffRole)
-    .orderBy(desc(t.staffRole.full), asc(t.staffRole.name));
+  const roles =
+    options.hot?.roles ??
+    (await db.select().from(t.staffRole).orderBy(desc(t.staffRole.full), asc(t.staffRole.name)));
   const own = await db
     .select()
     .from(t.roleGrant)
@@ -143,7 +189,7 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
         people.map((p) => p.id),
       ),
     );
-  const groups = await db.select().from(t.staffGroup);
+  const groups = options.hot?.groups ?? (await db.select().from(t.staffGroup));
   const members = await membersOf(db, groups, people, options);
   const grants = [
     ...own,
@@ -444,8 +490,14 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
  * class test; teachers may opt into section events across grades.
  */
 export function seesEvent(
-  person: PersonRow,
-  e: { ownerId: PersonId | null; kind: string; audience: Audience },
+  person: Viewer,
+  e: {
+    id: string;
+    ownerId: PersonId | null;
+    workKind?: string | null;
+    kind: string;
+    audience: Audience;
+  },
   reach: Reach,
   studentId?: PersonId,
   includeOtherSections = false,
@@ -454,6 +506,8 @@ export function seesEvent(
   if (e.kind === "project")
     return (hasRole(person, "teacher") || hasRole(person, "admin")) && !studentId;
   return (
+    // Whoever manages shared events sees every one, so they can change a class's (issue 360).
+    (isSchoolEvent(e) && holds(person, "manageCalendar") && !studentId) ||
     (includeOtherSections &&
       hasRole(person, "teacher") &&
       !studentId &&
@@ -560,6 +614,8 @@ export const can = {
     (hasRole(viewing, "teacher") && section.teacherIds.includes(viewing.id)),
   /** Opening a thread they are not in, with a recorded reason: Principal and Office (docs/privacy.md). */
   overseeThreads: (viewing: Viewer) => allow(holds(viewing, "overseeMessages")),
+  /** Shared calendar events: Principal and Office by default; a school gives it to any role (issue 360). */
+  manageCalendar: (viewing: Viewer) => allow(holds(viewing, "manageCalendar")),
   /** Calendar feed switches are the principal's alone (#36). */
   setFeeds: (viewing: Viewer) => allow(holds(viewing, "manageCalendarFeeds")),
   /** Staff never mark or correct their own child's record (issue 119). */

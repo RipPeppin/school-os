@@ -39,6 +39,8 @@ export const SCHOOL_ABILITIES = [
   /** Change or delete projects other people own. */
   "manageProjects",
   "manageCalendarFeeds",
+  /** Add, change and delete shared calendar events: school, grade and class (issue 360). */
+  "manageCalendar",
   "manageWebhooks",
   "manageRoles",
   "exportRecords",
@@ -71,6 +73,7 @@ export const STARTER_ROLES = {
       "overseeMessages",
       "grantCover",
       "managePeople",
+      "manageCalendar",
     ],
   },
   billing: { id: "role-billing", name: "Billing", full: false, abilities: ["readNotices"] },

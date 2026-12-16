@@ -7,6 +7,7 @@ import {
   IMPORT_COLUMNS,
   PersonId,
   SectionId,
+  STARTER_ROLES,
   type ApiClient,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
@@ -218,6 +219,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.createPersonal": (c) => c.calendar.createPersonal({ title: "x", date: "2026-12-01" }),
+    "calendar.saveSchoolEvent": (c) =>
+      c.calendar.saveSchoolEvent({
+        title: "x",
+        kind: "event",
+        startsAt: "2026-12-01T09:00:00",
+        endsAt: "2026-12-01T10:00:00",
+        allDay: false,
+        audience: { scope: "school" },
+      }),
+    "calendar.deleteSchoolEvent": (c) => c.calendar.deleteSchoolEvent({ id: "event-science-fair" }),
     "calendar.feed": (c) => c.calendar.feed({ scope: "me" }),
     "calendar.feedLink": (c) => c.calendar.feedLink(),
     "calendar.resetFeed": (c) => c.calendar.resetFeed(),
@@ -468,6 +479,33 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect((await helper.core.me()).person.roles).toEqual([]);
     expect(await code(helper.core.roster({ sectionId: other.id }))).toBe("FORBIDDEN");
     await principal.core.deleteRole({ roleId: role.id });
+  });
+
+  it("a changed role counts from its holders' next request, in its own school only (issue 449)", async () => {
+    // School B gets an Office holder too: the same role ID as school A's, in another database.
+    const B_OFFICE = PersonId.parse("b-office");
+    const b = index.schoolDb(dbUrl("b"));
+    const t = index.schoolSchema;
+    await b
+      .insert(t.person)
+      .values({ id: B_OFFICE, schoolId: B, givenName: "Bo", familyName: "Test", roles: ["admin"] });
+    await b
+      .insert(t.roleGrant)
+      .values({ roleId: "role-office", personId: B_OFFICE, scope: { kind: "school" } });
+    const office = { ...STARTER_ROLES.office, abilities: [...STARTER_ROLES.office.abilities] };
+    const registers = (c: ApiClient) => code(c.attendance.absencesToday());
+    // School A's roles are read, and cached, before the change.
+    expect(await registers(as(DEMO.office))).toBe("ok");
+    await as(DEMO.principal).core.saveRole({
+      ...office,
+      abilities: office.abilities.filter((a) => a !== "keepRegister"),
+    });
+    expect(await registers(as(DEMO.office))).toBe("FORBIDDEN");
+    // School A's roles are cached now; school B's Office still has its own.
+    expect(await registers(as(B_OFFICE, B_HOST))).toBe("ok");
+
+    await as(DEMO.principal).core.saveRole(office);
+    expect(await registers(as(DEMO.office))).toBe("ok");
   });
 
   it("a teaching assistant works in their own class only, without grades or messages (issue 383)", async () => {
@@ -827,8 +865,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       ...(await read("0035_staff_roles")).filter((s) => /^INSERT/m.test(s)),
       // Splits off seeing assignments and adds the assistant role (issue 383).
       ...(await read("0039_assistant_role")),
+      // Office manages shared calendar events (issue 360).
+      ...(await read("0040_office_manages_calendar")),
     ];
-    expect(inserts).toHaveLength(4);
+    expect(inserts).toHaveLength(5);
     const state = async (tx: Pick<typeof db, "select">) => ({
       roles: (await tx.select().from(t.staffRole))
         .map((r) => ({ ...r, abilities: r.abilities.toSorted() }))
@@ -1325,6 +1365,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.events": "self-scoped",
     "calendar.sections": "self-scoped",
     "calendar.createPersonal": "self-scoped",
+    "calendar.saveSchoolEvent": () =>
+      as(DEMO.teacher).calendar.saveSchoolEvent({
+        title: "x",
+        kind: "event",
+        startsAt: "2026-12-01T09:00:00",
+        endsAt: "2026-12-01T10:00:00",
+        allDay: false,
+        audience: { scope: "school" },
+      }),
+    "calendar.deleteSchoolEvent": () =>
+      as(DEMO.billing).calendar.deleteSchoolEvent({ id: "event-science-fair" }),
     "calendar.feed": (f) =>
       as(DEMO.parent).calendar.feed({ scope: "section", sectionId: f.notTaught.id }),
     "calendar.feedLink": (f) => as(DEMO.parent).calendar.feedLink({ sectionId: f.notTaught.id }),
@@ -1559,6 +1610,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.resetFeed": "self",
     "calendar.feedSettings": "read",
     "calendar.setFeedSettings": "feeds.changed",
+    "calendar.saveSchoolEvent": "calendarEvent.saved",
+    "calendar.deleteSchoolEvent": "calendarEvent.deleted",
     "messaging.threads": "read",
     "messaging.recipients": "read",
     "messaging.start": "self",
@@ -2356,6 +2409,25 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         call: (c) =>
           c.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: !publicFeed }),
         subject: schoolA,
+      },
+      "calendar.saveSchoolEvent": {
+        actor: DEMO.office,
+        call: (c) =>
+          c.calendar.saveSchoolEvent({
+            id: "event-science-fair",
+            title: "x",
+            kind: "event",
+            startsAt: "2026-12-01T09:00:00",
+            endsAt: "2026-12-01T10:00:00",
+            allDay: false,
+            audience: { scope: "school" },
+          }),
+        subject: "event-science-fair",
+      },
+      "calendar.deleteSchoolEvent": {
+        actor: DEMO.principal,
+        call: (c) => c.calendar.deleteSchoolEvent({ id: "event-noon" }),
+        subject: "event-noon",
       },
       "messaging.oversee": {
         actor: DEMO.office,

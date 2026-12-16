@@ -58,7 +58,45 @@ export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
 /** Which feed link: the person's own (no class) or one class they are in (#36). */
 const FeedOf = z.object({ sectionId: SectionId.optional() }).optional();
 
+/** The kinds staff add by hand (issue 360); due dates, projects and personal events come from elsewhere. */
+export const SchoolEventKind = z.enum(["event", "holiday", "exam", "trip", "meeting"]);
+
+/** School-local wall time with seconds and no zone, as events store it: "2026-12-11T13:00:00". */
+const WallTime = z.iso.datetime({ local: true, precision: 0 }).regex(/T\d\d:\d\d:\d\d$/);
+
+/** A shared event staff add or change; no `id` adds one. All day keeps only the dates. */
+export const SchoolEventInput = z
+  .object({
+    id: z.string().optional(),
+    title: z.string().trim().min(1).max(200),
+    kind: SchoolEventKind,
+    startsAt: WallTime,
+    endsAt: WallTime,
+    allDay: z.boolean(),
+    audience: Audience,
+  })
+  .refine((e) => e.startsAt <= e.endsAt, "The event must not end before it starts");
+
+/** The id prefix of a booked conference on the calendar; it is a slot, not a stored event. */
+export const CONFERENCE_EVENT = "conference-";
+
+/**
+ * A shared event staff added by hand, which they may change: not a due date, project, personal
+ * event or booked conference.
+ */
+export const isSchoolEvent = (e: {
+  id: string;
+  kind: string;
+  ownerId?: string | null | undefined;
+  workKind?: string | null | undefined;
+}) =>
+  !e.ownerId &&
+  !e.workKind &&
+  !e.id.startsWith(CONFERENCE_EVENT) &&
+  SchoolEventKind.safeParse(e.kind).success;
+
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
+export type SchoolEventInput = z.infer<typeof SchoolEventInput>;
 export type CalendarFeedLink = z.infer<typeof CalendarFeedLink>;
 
 export const calendarProcedures = {
@@ -94,6 +132,25 @@ export const calendarProcedures = {
     })
     .input(NewPersonalEvent)
     .output(CalendarEvent),
+  saveSchoolEvent: api
+    .route({
+      method: "PUT",
+      path: "/calendar/events",
+      summary:
+        "Add or change a shared event for the school, a grade or a class. Needs manageCalendar (Principal and Office by default)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(SchoolEventInput)
+    .output(CalendarEvent),
+  deleteSchoolEvent: api
+    .route({
+      method: "DELETE",
+      path: "/calendar/events/{id}",
+      summary: "Delete a shared event. Needs manageCalendar",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(z.object({ id: z.string() })),
   /**
    * An iCal (RFC 5545) feed: "me" is everything the viewer sees plus due dates,
    * "section" is one class, "public" is school-wide events with no student names.

@@ -1,6 +1,6 @@
 // No PostgreSQL needed: pools connect only on their first query.
 import { afterAll, describe, expect, it } from "vitest";
-import { closeAll, MAX_SCHOOL_POOLS, openSchoolPools, schoolDb } from "./index.ts";
+import { closeAll, MAX_SCHOOL_POOLS, openSchoolPools, POOL_LIMITS, schoolDb } from "./index.ts";
 
 describe("school database pools", () => {
   afterAll(() => closeAll());
@@ -17,7 +17,7 @@ describe("school database pools", () => {
     expect(schoolDb(url(0))).toBe(first);
     const reopened = schoolDb(url(1));
     expect(reopened).not.toBe(second);
-    expect(second.$client.options.max).toBe(4);
+    expect(second.$client.options.max).toBe(POOL_LIMITS.max);
   });
 
   it("closes every pool, evicted ones included", async () => {

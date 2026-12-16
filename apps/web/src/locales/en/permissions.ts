@@ -109,6 +109,7 @@ export const permissions = {
     managePeople: "Add and import students, families, staff and classes",
     importGrades: "Import grades and Google Classroom classes",
     manageProjects: "Change projects other people own",
+    manageCalendar: "Add, change and delete school calendar events",
     manageCalendarFeeds: "Turn calendar feeds on or off",
     manageWebhooks: "Connect other systems (webhooks)",
     manageRoles: "Make roles and choose who has them",

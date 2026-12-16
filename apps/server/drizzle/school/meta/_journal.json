@@ -281,6 +281,20 @@
       "when": 1797097283527,
       "tag": "0039_assistant_role",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797426581231,
+      "tag": "0040_office_manages_calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797436168965,
+      "tag": "0041_final_grade_period_fk",
+      "breakpoints": true
     }
   ]
 }

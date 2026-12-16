@@ -648,7 +648,9 @@ export const finalGrade = pgTable(
       .$type<PersonId>()
       .notNull()
       .references(() => person.id),
-    gradingPeriodId: text("grading_period_id").notNull(),
+    gradingPeriodId: text("grading_period_id")
+      .notNull()
+      .references(() => gradingPeriod.id),
     percent: doublePrecision().notNull(),
   },
   (t) => [

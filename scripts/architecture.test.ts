@@ -129,6 +129,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "staffRole",
   "roleGrant",
   "staffGroup",
+  // A shared event names no one, and its calendarEvent.deleted audit entry keeps all of it (issue 360).
+  "calendarEvent",
   // Temporary: remove each one when it gets a soft delete (issue 370, wave 2).
   "announcement",
   "unit",
@@ -224,5 +226,90 @@ describe("screen feature map", () => {
       new Set(map),
       "docs/agents/feature-map.md must have one row for each route in apps/web/src/router.tsx",
     ).toEqual(new Set(routes));
+  });
+});
+
+// `query.data ?? []` makes "failed to load" look like "nothing here" (issues 359, 427). These uses were
+// sorted when the check came in: each is gated by isPending and isError, or only fills a picker or a
+// count. The list can only shrink: a new use fails, and a removed one must come off the list.
+const EMPTY_FALLBACK_ALLOWED: Record<string, number> = {
+  "apps/web/src/components/account-menu.tsx": 1,
+  "modules/admin/src/pages/cover.tsx": 2,
+  "modules/admin/src/pages/feedback.tsx": 1,
+  "modules/admin/src/pages/permissions.tsx": 2,
+  "modules/admin/src/pages/webhooks.tsx": 2,
+  "modules/attendance/src/pages/attendance.tsx": 2,
+  "modules/calendar/src/components/add-to-calendar.tsx": 1,
+  "modules/calendar/src/components/school-event-dialog.tsx": 1,
+  "modules/calendar/src/pages/calendar.tsx": 3,
+  "modules/discussions/src/components/new-discussion.tsx": 2,
+  "modules/gradebook/src/pages/grades.tsx": 1,
+  "modules/home/src/pages/k5-home.tsx": 1,
+  "modules/home/src/pages/office-home.tsx": 1,
+  "modules/home/src/pages/parent-home.tsx": 2,
+  "modules/messages/src/pages/inbox.tsx": 2,
+  "modules/projects/src/pages/projects.tsx": 3,
+  "modules/quizzes/src/pages/accommodations.tsx": 1,
+  "modules/quizzes/src/pages/marking.tsx": 2,
+  "modules/roster/src/pages/classes.tsx": 1,
+  "modules/roster/src/pages/grade.tsx": 2,
+  "modules/units/src/hooks.ts": 2,
+  "modules/units/src/pages/class-units.tsx": 1,
+};
+
+// shortcut: one line at a time, so a `data` and its `?? []` on different lines pass; parse the TSX if that appears.
+/** Lines in one file that fall back from a query's data to an empty list. */
+const emptyFallbacks = (source: string) =>
+  source.split("\n").filter((line) => /\bdata\b[^;]*\?\?\s*\[\]/.test(line)).length;
+
+/** What is wrong with one file's count against the list, or nothing. */
+const emptyFallbackProblem = (file: string, count: number): string[] => {
+  const allowed = EMPTY_FALLBACK_ALLOWED[file] ?? 0;
+  if (count > allowed)
+    return [
+      `${file}: ${count - allowed} new \`data ?? []\`. A failed load would show as an empty list. ` +
+        "Handle isPending and isError first (a skeleton, then <QueryError kind={errorKind(q.error)} " +
+        "onRetry={q.refetch} />), and read q.data only after them.",
+    ];
+  if (count < allowed)
+    return [
+      `${file}: ${allowed - count} fewer \`data ?? []\` than EMPTY_FALLBACK_ALLOWED in ` +
+        "scripts/architecture.test.ts says. Lower its count there so the list shrinks.",
+    ];
+  return [];
+};
+
+describe("failed loads", () => {
+  it("screens don't show a failed load as an empty list", () => {
+    const files = globSync(["modules/*/src/**/*.{ts,tsx}", "apps/web/src/**/*.{ts,tsx}"], {
+      cwd: root,
+    })
+      .map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => !/\.test\.tsx?$/.test(f));
+    expect(files).toContain("modules/calendar/src/pages/calendar.tsx");
+    const counts = new Map(
+      files.map((f) => [f, emptyFallbacks(readFileSync(resolve(root, f), "utf8"))]),
+    );
+    const listed = Object.keys(EMPTY_FALLBACK_ALLOWED);
+    expect(
+      [...new Set([...counts.keys(), ...listed])].flatMap((f) =>
+        emptyFallbackProblem(f, counts.get(f) ?? 0),
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuses a planted fallback and finds each form", () => {
+    const forms = [
+      "const rows = query.data ?? [];",
+      "const rows = (query.data ?? []).filter(open);",
+      "const staff = data.data?.staff ?? [];",
+      "const notes = data?.filter((f) => f.open) ?? [];",
+      "const viewers = useViewers().data ?? [];",
+    ];
+    expect(forms.filter((source) => emptyFallbacks(source) !== 1)).toEqual([]);
+    expect(emptyFallbacks("const rows = query.data;\nconst tags = item.tags ?? [];")).toBe(0);
+    expect(emptyFallbackProblem("modules/home/src/pages/new.tsx", 1)).toHaveLength(1);
+    expect(emptyFallbackProblem("modules/roster/src/pages/classes.tsx", 0)).toHaveLength(1);
+    expect(emptyFallbackProblem("modules/roster/src/pages/classes.tsx", 1)).toEqual([]);
   });
 });

@@ -62,3 +62,21 @@ export function days(start: Date, end: Date): Date[] {
   for (let d = start; d < end; d = addDays(d, 1)) out.push(d);
   return out;
 }
+
+/**
+ * A shared event's form fields as stored wall times (issue 360). No start time means all day; an
+ * empty end takes the start's date or time. `null` when it would end before it starts.
+ */
+export function eventTimes(f: {
+  allDay: boolean;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+}) {
+  const allDay = f.allDay || !f.startTime;
+  const at = (date: string, time: string) => `${date}T${allDay ? "00:00" : time}:00`;
+  const startsAt = at(f.startDate, f.startTime);
+  const endsAt = at(f.endDate || f.startDate, f.endTime || f.startTime);
+  return endsAt < startsAt ? null : { allDay, startsAt, endsAt };
+}
