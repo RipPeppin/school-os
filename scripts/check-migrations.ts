@@ -1,7 +1,7 @@
 /**
  * The SQL half of `pnpm check:db`: a new migration runs on every school's database, so one that
  * drops data or locks a busy table needs a stated reason. `apps/server/drizzle/` is a sensitive
- * path, so the owner reads that reason before it merges.
+ * file, so the cold verifier reads that reason before it merges.
  */
 const ALLOW = /^--\s*school-os:allow-destructive\b[ \t]*(.*)$/;
 
