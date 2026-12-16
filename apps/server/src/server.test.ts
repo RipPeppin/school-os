@@ -178,6 +178,10 @@ describePostgres("server on PostgreSQL", () => {
     await expect(
       server(DEMO.parent).gradebook.setFinalGrade({ ...input, percent: 99 }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // A grading period the school doesn't have is refused, not saved (issue 524).
+    await expect(
+      grader.gradebook.setFinalGrade({ ...input, gradingPeriodId: "no-such-period", percent: 91 }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await grader.gradebook.setFinalGrade({ ...input, percent: 91 });
     try {
       const shown = await student.gradebook.studentGrades({ studentId: DEMO.student612 });
@@ -770,6 +774,8 @@ describePostgres("server on PostgreSQL", () => {
         attachments: [],
       });
       const assignmentId = lineItem.id;
+      // Due before Quarter 1 starts, so it belongs to Quarter 1, not the last period (issue 524).
+      expect(lineItem.gradingPeriodId).toBe("q1");
       const own = "2099-01-01T23:59:00";
       await expect(
         server(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
@@ -792,7 +798,10 @@ describePostgres("server on PostgreSQL", () => {
       });
       expect(handIn.result.status).toBe("submitted");
       // The gradebook counts the late penalty from the same date (issue 265).
-      const book = await teacher.gradebook.section({ sectionId: section.id });
+      const book = await teacher.gradebook.section({
+        sectionId: section.id,
+        gradingPeriodId: "q1",
+      });
       expect(book.dueDates).toContainEqual({
         lineItemId: assignmentId,
         studentId: student,

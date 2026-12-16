@@ -297,7 +297,7 @@ async function saveLineItemIn(
     throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
   const due = input.dueAt.slice(0, 10);
   const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
-  const period = periods.find((p) => p.startsOn <= due && due <= p.endsOn) ?? periods.at(-1);
+  const period = periodOn(periods, due);
   if (!period) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "No grading periods." });
   const { id, ...fields } = input;
   const values = { ...fields, gradingPeriodId: period.id };
@@ -352,6 +352,8 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
     school(db),
     db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn)),
   ]);
+  if (gradingPeriodId && !periods.some((p) => p.id === gradingPeriodId))
+    throw new ORPCError("NOT_FOUND", { message: "No such grading period." });
   return {
     scale: scoreScale,
     periodId: gradingPeriodId ?? periodOn(periods, todayIn(timeZone))?.id ?? "",
