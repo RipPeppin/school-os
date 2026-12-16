@@ -32,6 +32,7 @@ describe("menus by role (#26)", () => {
       "messages",
       "calendar",
       "conferences",
+      "lunch",
       "surveys",
     ]);
     expect(menu(person("student"))).toEqual([
@@ -49,6 +50,7 @@ describe("menus by role (#26)", () => {
       "messages",
       "calendar",
       "conferences",
+      "lunch",
       "projects",
       "surveys",
     ]);
@@ -57,6 +59,7 @@ describe("menus by role (#26)", () => {
       "groups",
       "messages",
       "calendar",
+      "lunch",
       "projects",
       "surveys",
       "import",
@@ -71,6 +74,7 @@ describe("menus by role (#26)", () => {
       "groups",
       "messages",
       "calendar",
+      "lunch",
       "projects",
       "surveys",
       "import",
@@ -80,6 +84,7 @@ describe("menus by role (#26)", () => {
       "home",
       "groups",
       "calendar",
+      "lunch",
       "projects",
       "surveys",
     ]);
@@ -95,6 +100,7 @@ describe("menus by role (#26)", () => {
       "messages",
       "calendar",
       "conferences",
+      "lunch",
       "projects",
       "surveys",
     ]);

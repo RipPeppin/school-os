@@ -1,0 +1,451 @@
+import { Link } from "@tanstack/react-router";
+import { errorKind, holds, type LunchOrderer, type LunchWeek } from "@school-os/contract";
+import { useId, useState } from "react";
+import type { FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@school-os/ui/components/button";
+import { Checkbox } from "@school-os/ui/components/checkbox";
+import { ErrorText } from "@school-os/ui/components/error-text";
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@school-os/ui/components/field";
+import { Input } from "@school-os/ui/components/input";
+import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
+import { Skeleton } from "@school-os/ui/components/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@school-os/ui/components/table";
+import { downloadCsv, toCsv } from "@school-os/ui/lib/csv";
+import { addDays, gradeName } from "@school-os/ui/lib/format";
+import {
+  useLunch,
+  useLunchList,
+  useLunchSettings,
+  useMe,
+  useSaveLunchSettings,
+  useSaveLunchWeek,
+} from "../hooks.ts";
+import { byDay, useLunchFormat } from "../format.ts";
+
+/**
+ * The office's lunch screen (issue 487): who may order, each week's menu and deadline, reopening
+ * for late orders, and the totals and hand-out list to send to the caterer.
+ */
+export function LunchManagePage() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const lunch = useLunch();
+  const fmt = useLunchFormat();
+  if (!holds(me.person, "manageLunch"))
+    return (
+      <Page width="narrow">
+        <PageHeader title={t("lunch.manage.title")} />
+        <p className="text-muted-foreground">{t("lunch.manage.notForYou")}</p>
+      </Page>
+    );
+  return (
+    <Page>
+      <PageHeader
+        title={t("lunch.manage.title")}
+        description={t("lunch.manage.description")}
+        actions={
+          <Button variant="outline" render={<Link to="/lunch" />}>
+            {t("lunch.manage.orderLink")}
+          </Button>
+        }
+      />
+      <Orderers />
+      {lunch.isPending ? (
+        <Skeleton className="h-40" />
+      ) : lunch.isError ? (
+        <QueryError kind={errorKind(lunch.error)} onRetry={lunch.refetch} />
+      ) : (
+        <>
+          {lunch.data.weeks.map((week) => (
+            <PageSection
+              key={week.startsOn}
+              title={t("lunch.weekOf", { day: fmt.day(week.startsOn) })}
+            >
+              <WeekEditor week={week} />
+              <WeekOrders week={week} />
+            </PageSection>
+          ))}
+          <PageSection title={t("lunch.manage.newWeek")}>
+            <WeekEditor
+              key={lunch.data.weeks.length}
+              week={newWeek(me.today, lunch.data.weeks)}
+              isNew
+            />
+          </PageSection>
+        </>
+      )}
+    </Page>
+  );
+}
+
+/** The Monday after the last week shown (or after today), closing the Friday before at noon. */
+function newWeek(today: string, weeks: LunchWeek[]): LunchWeek {
+  const after = weeks.at(-1) ? addDays(weeks.at(-1)?.startsOn ?? today, 7) : addDays(today, 1);
+  const weekday = new Date(`${after}T00:00:00Z`).getUTCDay();
+  const startsOn = addDays(after, (8 - weekday) % 7);
+  return { startsOn, deadline: `${addDays(startsOn, -3)}T12:00`, options: [], open: true };
+}
+
+const ORDERERS: LunchOrderer[] = ["families", "staff"];
+
+function Orderers() {
+  const { t } = useTranslation();
+  const settings = useLunchSettings();
+  const save = useSaveLunchSettings();
+  const ids = useId();
+  if (settings.isPending) return <Skeleton className="h-20" />;
+  if (settings.isError)
+    return <QueryError kind={errorKind(settings.error)} onRetry={settings.refetch} />;
+  const on = settings.data.orderers;
+  return (
+    <PageSection title={t("lunch.manage.whoTitle")} description={t("lunch.manage.whoHelp")}>
+      <FieldSet>
+        <FieldLegend className="sr-only">{t("lunch.manage.whoTitle")}</FieldLegend>
+        <FieldGroup className="gap-3">
+          {ORDERERS.map((o) => (
+            <Field key={o} orientation="horizontal">
+              <Checkbox
+                id={`${ids}-${o}`}
+                checked={on.includes(o)}
+                disabled={save.isPending}
+                onCheckedChange={(checked) =>
+                  save.mutate({ orderers: checked ? [...on, o] : on.filter((x) => x !== o) })
+                }
+              />
+              <FieldLabel htmlFor={`${ids}-${o}`}>{t(`lunch.manage.who.${o}`)}</FieldLabel>
+            </Field>
+          ))}
+        </FieldGroup>
+      </FieldSet>
+      {save.isError && <ErrorText>{t("lunch.failed")}</ErrorText>}
+    </PageSection>
+  );
+}
+
+type Row = { key: string; id?: string; date: string; name: string; caterer: string; price: string };
+
+const toRows = (week: LunchWeek): Row[] =>
+  week.options.map((o) => ({
+    key: o.id,
+    id: o.id,
+    date: o.date,
+    name: o.name,
+    caterer: o.caterer,
+    price: (o.priceCents / 100).toFixed(2),
+  }));
+
+function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean }) {
+  const { t } = useTranslation();
+  const save = useSaveLunchWeek();
+  const ids = useId();
+  const [startsOn, setStartsOn] = useState(week.startsOn);
+  const [rows, setRows] = useState(() => toRows(week));
+  const [added, setAdded] = useState(0);
+  const lastDay = addDays(startsOn, 6);
+  const caterers = [...new Set(rows.map((r) => r.caterer).filter(Boolean))];
+  const change = (key: string, patch: Partial<Row>) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (save.isPending) return;
+    const form = new FormData(e.currentTarget);
+    const get = (key: string) => {
+      const v = form.get(key);
+      return typeof v === "string" ? v : "";
+    };
+    const reopenUntil = get("reopenUntil");
+    save.mutate(
+      {
+        startsOn,
+        deadline: get("deadline").slice(0, 16),
+        ...(reopenUntil && { reopenUntil: reopenUntil.slice(0, 16) }),
+        options: rows.map((r) => ({
+          ...(r.id && { id: r.id }),
+          date: r.date,
+          name: r.name,
+          caterer: r.caterer,
+          priceCents: Math.round(Number(r.price) * 100),
+        })),
+      },
+      { onSuccess: (saved) => !isNew && setRows(toRows(saved)) },
+    );
+  }
+
+  const kind = errorKind(save.error);
+  return (
+    <form onSubmit={submit} className="rounded-xl border bg-card p-4">
+      <FieldGroup>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {isNew && (
+            <Field>
+              <FieldLabel htmlFor={`${ids}-starts`}>{t("lunch.manage.startsOn")}</FieldLabel>
+              <Input
+                id={`${ids}-starts`}
+                type="date"
+                required
+                value={startsOn}
+                onChange={(e) => setStartsOn(e.target.value)}
+              />
+            </Field>
+          )}
+          <Field>
+            <FieldLabel htmlFor={`${ids}-deadline`}>{t("lunch.manage.deadline")}</FieldLabel>
+            <Input
+              id={`${ids}-deadline`}
+              name="deadline"
+              type="datetime-local"
+              required
+              defaultValue={week.deadline}
+            />
+          </Field>
+          {!isNew && (
+            <Field>
+              <FieldLabel htmlFor={`${ids}-reopen`}>{t("lunch.manage.reopenUntil")}</FieldLabel>
+              <Input
+                id={`${ids}-reopen`}
+                name="reopenUntil"
+                type="datetime-local"
+                defaultValue={week.reopenUntil ?? ""}
+                aria-describedby={`${ids}-reopen-help`}
+              />
+              <p id={`${ids}-reopen-help`} className="text-sm text-muted-foreground">
+                {t("lunch.manage.reopenHelp")}
+              </p>
+            </Field>
+          )}
+        </div>
+        <datalist id={`${ids}-caterers`}>
+          {caterers.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </datalist>
+        {rows.length > 0 && (
+          <ul className="flex flex-col gap-3">
+            {rows.map((r, i) => (
+              <li
+                key={r.key}
+                className="grid items-end gap-2 lg:grid-cols-[10rem_1fr_1fr_7rem_auto]"
+              >
+                <Field>
+                  <FieldLabel htmlFor={`${ids}-${r.key}-date`}>{t("lunch.manage.day")}</FieldLabel>
+                  <Input
+                    id={`${ids}-${r.key}-date`}
+                    type="date"
+                    required
+                    min={startsOn}
+                    max={lastDay}
+                    value={r.date}
+                    onChange={(e) => change(r.key, { date: e.target.value })}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${ids}-${r.key}-name`}>{t("lunch.manage.meal")}</FieldLabel>
+                  <Input
+                    id={`${ids}-${r.key}-name`}
+                    required
+                    maxLength={80}
+                    value={r.name}
+                    onChange={(e) => change(r.key, { name: e.target.value })}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${ids}-${r.key}-caterer`}>
+                    {t("lunch.manage.caterer")}
+                  </FieldLabel>
+                  <Input
+                    id={`${ids}-${r.key}-caterer`}
+                    list={`${ids}-caterers`}
+                    maxLength={80}
+                    value={r.caterer}
+                    onChange={(e) => change(r.key, { caterer: e.target.value })}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${ids}-${r.key}-price`}>
+                    {t("lunch.manage.price")}
+                  </FieldLabel>
+                  <Input
+                    id={`${ids}-${r.key}-price`}
+                    type="number"
+                    inputMode="decimal"
+                    required
+                    min={0}
+                    max={1000}
+                    step={0.01}
+                    value={r.price}
+                    onChange={(e) => change(r.key, { price: e.target.value })}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label={t("lunch.manage.removeOption", { meal: r.name || i + 1 })}
+                  onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+                >
+                  {t("lunch.manage.remove")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {save.isError && (
+          <ErrorText>
+            {t(
+              kind === "conflict"
+                ? "lunch.manage.conflict"
+                : kind === "badRequest"
+                  ? "lunch.manage.badDay"
+                  : "lunch.failed",
+            )}
+          </ErrorText>
+        )}
+        {save.isSuccess && !isNew && (
+          <output className="text-sm text-muted-foreground">{t("lunch.manage.saved")}</output>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              const last = rows.at(-1);
+              setRows((rs) => [
+                ...rs,
+                {
+                  key: `new-${added}`,
+                  date: last?.date ?? startsOn,
+                  name: "",
+                  caterer: last?.caterer ?? "",
+                  price: last?.price ?? "",
+                },
+              ]);
+              setAdded((n) => n + 1);
+            }}
+          >
+            {t("lunch.manage.addOption")}
+          </Button>
+          <Button type="submit" disabled={save.isPending}>
+            {t(isNew ? "lunch.manage.addWeek" : "lunch.manage.save")}
+          </Button>
+        </div>
+      </FieldGroup>
+    </form>
+  );
+}
+
+/** Totals per day and meal for the caterer, and who gets what for handing lunches out. */
+function WeekOrders({ week }: { week: LunchWeek }) {
+  const { t } = useTranslation();
+  const fmt = useLunchFormat();
+  const list = useLunchList(week);
+  if (list.isPending) return <Skeleton className="mt-4 h-24" />;
+  if (list.isError) return <QueryError kind={errorKind(list.error)} onRetry={list.refetch} />;
+  const option = (id: string) => week.options.find((o) => o.id === id);
+  const group = (gradeLevel: number | undefined) =>
+    gradeLevel === undefined ? t("lunch.manage.staff") : gradeName(gradeLevel);
+  const rows = list.data.toSorted(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.gradeLevel ?? 99) - (b.gradeLevel ?? 99) ||
+      a.name.localeCompare(b.name),
+  );
+
+  function exportCsv() {
+    const header = [
+      t("lunch.manage.day"),
+      t("lunch.manage.group"),
+      t("lunch.manage.name"),
+      t("lunch.manage.meal"),
+      t("lunch.manage.caterer"),
+    ];
+    const body = rows.map((r) => [
+      r.date,
+      group(r.gradeLevel),
+      r.name,
+      option(r.optionId)?.name,
+      option(r.optionId)?.caterer,
+    ]);
+    downloadCsv(`lunch-${week.startsOn}.csv`, toCsv([header, ...body]));
+  }
+
+  return (
+    <div className="mt-4 flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">{t("lunch.manage.totals")}</h3>
+        <Button variant="outline" disabled={!rows.length} onClick={exportCsv}>
+          {t("lunch.manage.export")}
+        </Button>
+      </div>
+      {!rows.length ? (
+        <p className="text-muted-foreground">{t("lunch.manage.noOrders")}</p>
+      ) : (
+        <>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("lunch.manage.day")}</TableHead>
+                <TableHead>{t("lunch.manage.meal")}</TableHead>
+                <TableHead>{t("lunch.manage.caterer")}</TableHead>
+                <TableHead className="text-end">{t("lunch.manage.count")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {[...byDay(week.options)].flatMap(([date, options]) =>
+                options.map((o) => (
+                  <TableRow key={o.id}>
+                    <TableCell>{fmt.day(date)}</TableCell>
+                    <TableCell>{o.name}</TableCell>
+                    <TableCell>{o.caterer}</TableCell>
+                    <TableCell className="text-end tabular-nums">
+                      {rows.filter((r) => r.optionId === o.id).length}
+                    </TableCell>
+                  </TableRow>
+                )),
+              )}
+            </TableBody>
+          </Table>
+          <h3 className="font-medium">{t("lunch.manage.handOut")}</h3>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("lunch.manage.day")}</TableHead>
+                <TableHead>{t("lunch.manage.group")}</TableHead>
+                <TableHead>{t("lunch.manage.name")}</TableHead>
+                <TableHead>{t("lunch.manage.meal")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={`${r.personId}-${r.date}`}>
+                  <TableCell>{fmt.day(r.date)}</TableCell>
+                  <TableCell>{group(r.gradeLevel)}</TableCell>
+                  <TableCell>
+                    <bdi>{r.name}</bdi>
+                  </TableCell>
+                  <TableCell>{option(r.optionId)?.name}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </>
+      )}
+    </div>
+  );
+}

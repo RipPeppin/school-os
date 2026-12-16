@@ -120,6 +120,7 @@ export const permissions = {
     sendAlerts: "Send emergency alerts",
     shareLinks: "Add links to forms and folders on the staff home page",
     runSurveys: "Send surveys and read their results",
+    manageLunch: "Set lunch menus and see orders",
   },
   throughGroup: "from the group {{group}}",
   groups: "Groups",

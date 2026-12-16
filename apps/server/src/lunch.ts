@@ -1,0 +1,288 @@
+// Lunch orders (issue 487), the first part of the cafeteria module. The office sets each week's
+// menu, deadline and any late-order time; families order for their children and staff for
+// themselves until then; the office sees every order. Ordering only: no prices are charged here.
+// Who may order is the school's choice (lunch_settings), families and staff by default.
+import { ORPCError } from "@orpc/server";
+import { type LunchEater, type LunchOrderer, type LunchWeek } from "@school-os/contract";
+import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { authed, can, childrenOf, type SignedIn } from "./access.ts";
+import { addDays, schoolNow } from "./clock.ts";
+import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
+
+const os = authed;
+const DEFAULT_ORDERERS: LunchOrderer[] = ["families", "staff"];
+
+/** Holds `key` until the transaction ends. */
+const lock = (tx: Pick<SchoolDb, "execute">, key: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+
+/** "2026-12-11T12:00" from a field, stored like every other wall time: "2026-12-11T12:00:00". */
+const stored = (wallTime: string) => `${wallTime}:00`;
+const shown = (wallTime: string) => wallTime.slice(0, 16);
+
+async function orderers(db: SchoolDb) {
+  const [row] = await db.select().from(t.lunchSettings);
+  return row?.orderers ?? DEFAULT_ORDERERS;
+}
+
+/** Who this viewer may order for: themself as staff, their children as a parent, if the school allows it. */
+async function eatersOf(v: SignedIn): Promise<LunchEater[]> {
+  const { db, viewer } = v;
+  const allowed = await orderers(db);
+  const staff = allowed.includes("staff") && can.orderLunchForSelf(viewer) ? [viewer] : [];
+  const kids =
+    allowed.includes("families") && can.orderLunchForChildren(viewer)
+      ? await childrenOf(db, viewer.id)
+      : [];
+  return [...staff, ...kids].map((p) => ({
+    personId: p.id,
+    name: `${p.givenName} ${p.familyName}`,
+  }));
+}
+
+const isOpen = (week: typeof t.lunchWeek.$inferSelect, now: string) =>
+  now < week.deadline || (week.reopenUntil !== null && now < week.reopenUntil);
+
+/** Weeks whose last day is today or later, soonest first, or the one starting on `startsOn`. */
+async function weeksFrom(db: SchoolDb, today: string, startsOn?: string): Promise<LunchWeek[]> {
+  const weeks = await db
+    .select()
+    .from(t.lunchWeek)
+    .where(
+      startsOn ? eq(t.lunchWeek.startsOn, startsOn) : gte(t.lunchWeek.startsOn, addDays(today, -6)),
+    )
+    .orderBy(asc(t.lunchWeek.startsOn));
+  const options = weeks.length
+    ? await db
+        .select()
+        .from(t.lunchOption)
+        .where(
+          inArray(
+            t.lunchOption.startsOn,
+            weeks.map((w) => w.startsOn),
+          ),
+        )
+        .orderBy(asc(t.lunchOption.date), asc(t.lunchOption.name))
+    : [];
+  const now = await schoolNow(db);
+  return weeks.map((w) => ({
+    startsOn: w.startsOn,
+    deadline: shown(w.deadline),
+    ...(w.reopenUntil !== null && { reopenUntil: shown(w.reopenUntil) }),
+    open: isOpen(w, now),
+    options: options
+      .filter((o) => o.startsOn === w.startsOn)
+      .map(({ id, date, name, caterer, priceCents }) => ({ id, date, name, caterer, priceCents })),
+  }));
+}
+
+export const lunch = {
+  menus: os.lunch.menus.handler(async ({ context }) => {
+    const { db, today } = context;
+    const weeks = await weeksFrom(db, today);
+    const orderFor = await eatersOf(context);
+    const first = weeks[0]?.startsOn;
+    const orders =
+      first && orderFor.length
+        ? await db
+            .select({
+              personId: t.lunchOrder.personId,
+              date: t.lunchOrder.date,
+              optionId: t.lunchOrder.optionId,
+            })
+            .from(t.lunchOrder)
+            .where(
+              and(
+                inArray(
+                  t.lunchOrder.personId,
+                  orderFor.map((e) => e.personId),
+                ),
+                gte(t.lunchOrder.date, first),
+              ),
+            )
+        : [];
+    return { weeks, orderFor, orders };
+  }),
+
+  order: os.lunch.order.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer, today } = context;
+    if (!(await eatersOf(context)).some((e) => e.personId === input.personId))
+      throw new ORPCError("FORBIDDEN");
+    const o = t.lunchOption;
+    // The week this day's choice belongs to: the new option's, or the one being cleared.
+    const [option] = input.optionId
+      ? await db
+          .select()
+          .from(o)
+          .where(and(eq(o.id, input.optionId), eq(o.date, input.date)))
+      : await db
+          .select({ startsOn: o.startsOn })
+          .from(t.lunchOrder)
+          .innerJoin(o, eq(o.id, t.lunchOrder.optionId))
+          .where(and(eq(t.lunchOrder.personId, input.personId), eq(t.lunchOrder.date, input.date)));
+    if (!option) {
+      if (input.optionId) throw new ORPCError("NOT_FOUND");
+      return { ok: true };
+    }
+    await db.transaction(async (tx) => {
+      // The same lock as saveWeek, so an option can't be removed while it is being ordered.
+      await lock(tx, `lunch-week:${option.startsOn}`);
+      const [week] = await tx
+        .select()
+        .from(t.lunchWeek)
+        .where(eq(t.lunchWeek.startsOn, option.startsOn));
+      if (!week || !isOpen(week, await schoolNow(db)) || input.date < today)
+        throw new ORPCError("CONFLICT");
+      const key = and(eq(t.lunchOrder.personId, input.personId), eq(t.lunchOrder.date, input.date));
+      if (!input.optionId) {
+        await tx.delete(t.lunchOrder).where(key);
+        return;
+      }
+      // The option may have gone, or moved day, since it was read outside the lock.
+      const [still] = await tx
+        .select({ id: o.id })
+        .from(o)
+        .where(and(eq(o.id, input.optionId), eq(o.date, input.date)));
+      if (!still) throw new ORPCError("NOT_FOUND");
+      await tx
+        .insert(t.lunchOrder)
+        .values({
+          personId: input.personId,
+          date: input.date,
+          schoolId,
+          optionId: input.optionId,
+          orderedBy: viewer.id,
+        })
+        .onConflictDoUpdate({
+          target: [t.lunchOrder.personId, t.lunchOrder.date],
+          set: { optionId: input.optionId, orderedBy: viewer.id },
+        });
+    });
+    return { ok: true };
+  }),
+
+  saveWeek: os.lunch.saveWeek.handler(async ({ context, input }) => {
+    const { db, schoolId, today } = context;
+    can.manageLunch(context.viewer);
+    const { startsOn } = input;
+    const lastDay = addDays(startsOn, 6);
+    if (input.options.some((x) => x.date < startsOn || x.date > lastDay))
+      throw new ORPCError("BAD_REQUEST");
+    const o = t.lunchOption;
+    await db.transaction(async (tx) => {
+      await lock(tx, "lunch-weeks");
+      await lock(tx, `lunch-week:${startsOn}`);
+      // Weeks never share a day, so each day has one menu and one deadline.
+      const [overlap] = await tx
+        .select({ startsOn: t.lunchWeek.startsOn })
+        .from(t.lunchWeek)
+        .where(
+          and(
+            ne(t.lunchWeek.startsOn, startsOn),
+            gt(t.lunchWeek.startsOn, addDays(startsOn, -7)),
+            lt(t.lunchWeek.startsOn, addDays(startsOn, 7)),
+          ),
+        )
+        .limit(1);
+      if (overlap) throw new ORPCError("CONFLICT");
+      const week = {
+        deadline: stored(input.deadline),
+        reopenUntil: input.reopenUntil ? stored(input.reopenUntil) : null,
+      };
+      await tx
+        .insert(t.lunchWeek)
+        .values({ startsOn, schoolId, ...week })
+        .onConflictDoUpdate({ target: t.lunchWeek.startsOn, set: week });
+      const before = await tx.select().from(o).where(eq(o.startsOn, startsOn));
+      const kept = new Map(input.options.flatMap((x) => (x.id ? [[x.id, x]] : [])));
+      // An id sent twice would make the one upsert below fail.
+      if (
+        kept.size < input.options.filter((x) => x.id).length ||
+        [...kept.keys()].some((id) => !before.some((b) => b.id === id))
+      )
+        throw new ORPCError("BAD_REQUEST");
+      // Removing an option, or moving it to another day, would lose or misplace someone's order.
+      const touched = before.filter((b) => kept.get(b.id)?.date !== b.date).map((b) => b.id);
+      if (touched.length) {
+        const [ordered] = await tx
+          .select({ id: t.lunchOrder.optionId })
+          .from(t.lunchOrder)
+          .where(inArray(t.lunchOrder.optionId, touched))
+          .limit(1);
+        if (ordered) throw new ORPCError("CONFLICT");
+        const gone = before.filter((b) => !kept.has(b.id)).map((b) => b.id);
+        if (gone.length) await tx.delete(o).where(inArray(o.id, gone));
+      }
+      // Every kept id belongs to this week (checked above), so one upsert updates or adds each.
+      if (input.options.length)
+        await tx
+          .insert(o)
+          .values(
+            input.options.map((x) => ({
+              id: x.id ?? `lunch-${crypto.randomUUID()}`,
+              schoolId,
+              startsOn,
+              date: x.date,
+              name: x.name,
+              caterer: x.caterer,
+              priceCents: x.priceCents,
+            })),
+          )
+          .onConflictDoUpdate({
+            target: o.id,
+            set: {
+              date: excluded(o.date),
+              name: excluded(o.name),
+              caterer: excluded(o.caterer),
+              priceCents: excluded(o.priceCents),
+            },
+          });
+    });
+    const [saved] = await weeksFrom(db, today, startsOn);
+    if (!saved) throw new ORPCError("INTERNAL_SERVER_ERROR");
+    return saved;
+  }),
+
+  list: os.lunch.list.handler(async ({ context, input }) => {
+    const { db } = context;
+    can.manageLunch(context.viewer);
+    const rows = await db
+      .select({
+        personId: t.lunchOrder.personId,
+        date: t.lunchOrder.date,
+        optionId: t.lunchOrder.optionId,
+        givenName: t.person.givenName,
+        familyName: t.person.familyName,
+        gradeLevel: t.person.gradeLevel,
+      })
+      .from(t.lunchOrder)
+      .innerJoin(t.lunchOption, eq(t.lunchOption.id, t.lunchOrder.optionId))
+      .innerJoin(t.person, eq(t.person.id, t.lunchOrder.personId))
+      .where(eq(t.lunchOption.startsOn, input.startsOn))
+      .orderBy(asc(t.lunchOrder.date), asc(t.person.familyName), asc(t.person.givenName));
+    return rows.map((r) => ({
+      personId: r.personId,
+      date: r.date,
+      optionId: r.optionId,
+      name: `${r.givenName} ${r.familyName}`,
+      // Staff have no grade, so they list as staff.
+      ...(r.gradeLevel !== null && { gradeLevel: r.gradeLevel }),
+    }));
+  }),
+
+  settings: os.lunch.settings.handler(async ({ context }) => {
+    can.manageLunch(context.viewer);
+    return { orderers: await orderers(context.db) };
+  }),
+
+  saveSettings: os.lunch.saveSettings.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    can.manageLunch(context.viewer);
+    const value = [...new Set(input.orderers)];
+    await db
+      .insert(t.lunchSettings)
+      .values({ schoolId, orderers: value })
+      .onConflictDoUpdate({ target: t.lunchSettings.schoolId, set: { orderers: value } });
+    return { orderers: value };
+  }),
+};

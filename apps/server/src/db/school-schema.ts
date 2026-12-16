@@ -13,6 +13,7 @@ import {
   Role,
   type ImportRef,
   type LineItem,
+  type LunchOrderer,
   type PersonId,
   type QuizAccommodation,
   type QuizAnswer,
@@ -918,6 +919,56 @@ export const conferenceSlot = pgTable(
     index().on(t.studentId),
     check("conference_slot_times", sql`${t.startsAt} < ${t.endsAt}`),
   ],
+);
+
+/** Who may order lunch (issue 487). No row means the defaults: families and staff. */
+export const lunchSettings = pgTable("lunch_settings", {
+  schoolId: schoolId().primaryKey(),
+  orderers: text().array().$type<LunchOrderer[]>().notNull(),
+});
+
+/** A week's lunch menu: seven days from `startsOn`. Times are school-local wall time. */
+export const lunchWeek = pgTable("lunch_week", {
+  startsOn: date("starts_on", { mode: "string" }).primaryKey(),
+  schoolId: schoolId(),
+  deadline: text().notNull(),
+  reopenUntil: text("reopen_until"),
+});
+
+/** One meal on one day; the week's date range holds `date` (lunch.ts). */
+export const lunchOption = pgTable(
+  "lunch_option",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    startsOn: date("starts_on", { mode: "string" })
+      .notNull()
+      .references(() => lunchWeek.startsOn),
+    date: date({ mode: "string" }).notNull(),
+    name: text().notNull(),
+    caterer: text().notNull().default(""),
+    priceCents: integer("price_cents").notNull(),
+  },
+  (t) => [index().on(t.startsOn)],
+);
+
+/** One person's lunch on one day; changing it replaces the row, clearing it deletes it. */
+export const lunchOrder = pgTable(
+  "lunch_order",
+  {
+    personId: personId(),
+    date: date({ mode: "string" }).notNull(),
+    schoolId: schoolId(),
+    // No cascade: lunch.ts refuses to remove an option someone ordered.
+    optionId: text("option_id")
+      .notNull()
+      .references(() => lunchOption.id),
+    orderedBy: text("ordered_by")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.date] }), index().on(t.optionId)],
 );
 
 /**

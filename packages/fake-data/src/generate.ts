@@ -41,6 +41,7 @@ import { buildAnnouncements } from "./data/announcements.ts";
 import { SCHOOL_ID, TODAY, DEMO, Q2, addDays, schoolDays, at, school } from "./data/base.ts";
 import { buildEvents } from "./data/calendar.ts";
 import { buildConferenceSlots, type ConferenceSlotRecord } from "./data/conferences.ts";
+import { buildLunch, type LunchRecords } from "./data/lunch.ts";
 import { buildDiscussions } from "./data/discussions.ts";
 import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
@@ -750,6 +751,7 @@ export function generateDataset(seed = 20261209): Dataset {
     rubrics: buildRubrics(sections),
     events,
     conferenceSlots: buildConferenceSlots(),
+    lunch: buildLunch(),
     projects: staffProjects,
     staffLinks: staffLinks(),
     groups: buildGroups(people),
@@ -797,6 +799,8 @@ export type Dataset = {
   rubrics: Rubric[];
   events: CalendarEvent[];
   conferenceSlots: ConferenceSlotRecord[];
+  /** Lunch menus and orders (issue 487). */
+  lunch: LunchRecords;
   projects: Project[];
   /** Links on the staff home page (issue 486). */
   staffLinks: ReturnType<typeof staffLinks>;

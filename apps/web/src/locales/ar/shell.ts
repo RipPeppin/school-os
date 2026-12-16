@@ -18,6 +18,7 @@ export const shell = {
     messages: "الرسائل",
     calendar: "التقويم",
     conferences: "لقاءات أولياء الأمور",
+    lunch: "الغداء",
     projects: "المشاريع",
     groups: "المجموعات",
     import: "الاستيراد",

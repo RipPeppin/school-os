@@ -1,6 +1,7 @@
 import type { ModuleManifest } from "@school-os/contract";
 import { manifest as attendance } from "@school-os/module-attendance";
 import { manifest as admin } from "@school-os/module-admin";
+import { manifest as cafeteria } from "@school-os/module-cafeteria";
 import { manifest as calendar } from "@school-os/module-calendar";
 import { manifest as home } from "@school-os/module-home";
 import { manifest as gradebook } from "@school-os/module-gradebook";
@@ -27,6 +28,7 @@ export const manifests: ModuleManifest[] = [
   attendance,
   messages,
   calendar,
+  cafeteria,
   projects,
   surveys,
   admin,

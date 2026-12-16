@@ -128,6 +128,9 @@ const HARD_DELETE_ALLOWED = new Set([
   "staffLinkPin",
   // An address of a file kept elsewhere, not a school record; removing it is redone by adding it again.
   "staffLink",
+  // A cleared lunch order, and a menu option nobody ordered (issue 487).
+  "lunchOrder",
+  "lunchOption",
   // Who may do what, not school records; the audit log keeps every role or group given, taken or deleted.
   "staffRole",
   "roleGrant",

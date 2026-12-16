@@ -53,6 +53,8 @@ export const SCHOOL_ABILITIES = [
   "shareLinks",
   /** Send anonymous surveys and read their counts (issue 484). */
   "runSurveys",
+  /** Lunch menus, deadlines, who may order, and the order lists (issue 487). */
+  "manageLunch",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);
@@ -81,6 +83,7 @@ export const STARTER_ROLES = {
       "managePeople",
       "manageCalendar",
       "shareLinks",
+      "manageLunch",
     ],
   },
   billing: { id: "role-billing", name: "Billing", full: false, abilities: ["readNotices"] },

@@ -512,4 +512,4 @@ A board for staff work, such as events, trips, accreditation and fundraising. Th
 |---|---|---|---|---|---|
 | `volunteers` | Parents sign up to volunteer for events. | P, A | School Pro | later | Planned |
 | `library` | Tracks library books and loans. | 612, A | new | later | Planned |
-| `cafeteria` | Lunch orders and balances. | P, A | new | later | Planned |
+| `cafeteria` | Lunch orders and balances. Lunch ordering is built (#487): weekly menus with a deadline and late orders, orders by families and staff, totals and a hand-out list with CSV; balances and payment come later. | P, A | new | later | Working |

@@ -60,6 +60,7 @@ export default defineConfig({
             "add-to-your-calendar",
             "book-a-conference",
             "surveys",
+            "order-lunch",
           ],
         },
         {
