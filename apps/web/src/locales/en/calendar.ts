@@ -72,7 +72,7 @@ export const calendar = {
     confirmDelete: "Delete this event for everyone?",
     deleteYes: "Delete for everyone",
     deleteFailed: "The event was not deleted. Try again.",
-    classesFailed: "Grades and classes could not load, so only the whole school is offered.",
+    classesFailed: "Grades and classes could not load. Try again later to pick one.",
   },
   add: {
     title: "Add to your calendar",
