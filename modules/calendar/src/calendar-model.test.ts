@@ -54,6 +54,12 @@ describe("calendar keys", () => {
     expect(calendarKeys({ ...due, studentIds: [] }, parent)).toEqual(["school"]);
   });
 
+  it("files a group's meeting under the children in the group (issue 510)", () => {
+    const meeting = event({ kind: "meeting", studentIds: ["kid-a"] });
+    expect(calendarKeys(meeting, parent)).toEqual(["student:kid-a"]);
+    expect(calendarKeys(meeting, staff)).toEqual(["school"]);
+  });
+
   it("falls back to the school calendar when no child matches", () => {
     const other = event({ audience: { scope: "section", sectionId: "s-art" } });
     expect(calendarKeys(other, parent)).toEqual(["school"]);

@@ -101,6 +101,8 @@ export function calendarKeys(e: CalendarEvent, scope: CalendarScope): string[] {
     const kids = scope.students.filter((s) => s.gradeLevel === a.gradeLevel);
     if (kids.length) return kids.map((s) => `student:${s.id}`);
   }
+  // A group's meeting names the children in the group (issue 510).
+  if (scope.byChild && e.studentIds?.length) return e.studentIds.map((id) => `student:${id}`);
   return ["school"];
 }
 

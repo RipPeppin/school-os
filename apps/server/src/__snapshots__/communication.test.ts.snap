@@ -1460,6 +1460,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-02T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -1530,6 +1545,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-03T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-03",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-03T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -1598,6 +1628,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-04T00:00:00",
     "title": "English 9–10 homework: Vocabulary",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-04T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-04T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -1710,6 +1755,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-05T00:00:00",
     "title": "Qur'an 9–12 homework: Revision",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-05T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-05",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-05T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -1908,6 +1968,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -2020,6 +2095,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-10T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-10",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-10T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -2074,6 +2164,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-11T00:00:00",
     "title": "World History homework: Current events",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-11T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-11T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -2158,6 +2263,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-12T00:00:00",
     "title": "English 9–10 homework: Poetry",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-12T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-12",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-12T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -2328,6 +2448,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-16T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -2396,6 +2531,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-17T00:00:00",
     "title": "Islamic Studies 9–12 homework: Pillars of Islam",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-17T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-17",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-17T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -2494,6 +2644,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-18T09:00:00",
     "title": "Islamic Studies 7 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-18T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-18T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -2608,6 +2773,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-19T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-19",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-19T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -2720,6 +2900,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -2804,6 +2999,51 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-24T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-24",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-24T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-25T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-25T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-26T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-26",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-26T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -2874,6 +3114,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-30T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -2914,6 +3169,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-01T09:00:00",
     "title": "Social Studies 7 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-01T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-01",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-01T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -3042,6 +3312,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-02T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -3138,6 +3423,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-03T00:00:00",
     "title": "Geometry homework: Fractions",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-03T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-03",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-03T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -3308,6 +3608,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-07T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-07",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -3420,6 +3735,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-08T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-08",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-08T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -3490,6 +3820,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-09T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -3558,6 +3903,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-10T00:00:00",
     "title": "Islamic Studies 9–12 quiz: Stories of the prophets",
     "workKind": "quiz",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-10T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-10",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-10T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -3794,6 +4154,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-14T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-14",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-14T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -3905,6 +4280,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-15T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-15",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-15T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -3973,6 +4363,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-16T00:00:00",
     "title": "Biology homework: Energy",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-16T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -4097,6 +4502,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-17T09:00:00",
     "title": "Reading & Writing 2 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-17T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-17",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-17T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -4443,6 +4863,366 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-21T00:00:00",
     "title": "Winter break",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-21T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-21",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-21T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-22T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-22",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-22T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-23T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-24T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-24",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-24T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-28T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-28",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-28T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-29T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-29",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-29T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-30T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-31T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-31",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-31T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-04T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-04T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-05T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-05",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-05T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-06T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-06",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-06T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-07T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-07",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-07T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-11T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-11T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-12T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-12",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-12T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-13T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-13",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-13T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-14T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-14",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-14T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-18T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-18T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-19T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-19",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-19T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-20T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-20",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-20T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-21T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-21",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-21T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-25T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-25T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-26T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-26",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-26T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-27T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-27",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-27T15:30:00",
+    "studentIds": [
+      "student-demo-7",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-28T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-28",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-28T09:00:00",
+    "studentIds": [
+      "student-demo-k5",
+    ],
+    "title": "Reading intervention (Library)",
   },
 ]
 `;
@@ -4881,6 +5661,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "classwork",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-03T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-03",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-03T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -4893,6 +5685,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-04T00:00:00",
     "title": "Math 2 classwork: Linear equations",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-05T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-05",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-05T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -4937,6 +5741,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-10T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-10",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-10T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -4949,6 +5765,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-11T00:00:00",
     "title": "Reading & Writing 2 classwork: Grammar: commas",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-12T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-12",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-12T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -4979,6 +5807,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "classwork",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-17T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-17",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-17T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -4991,6 +5831,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-19T00:00:00",
     "title": "Math 2 classwork: Exponents",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-19T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-19",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-19T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": false,
@@ -5021,6 +5873,30 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-24T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-24",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-24T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-26T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-26",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-26T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -5035,6 +5911,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "classwork",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-01T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-01",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-01T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -5047,6 +5935,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-02T00:00:00",
     "title": "Reading & Writing 2 classwork: Persuasive paragraph",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-03T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-03",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-03T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -5117,6 +6017,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-08T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-08",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-08T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -5129,6 +6041,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-10T00:00:00",
     "title": "Reading & Writing 2 classwork: Grammar: commas",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-10T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-10",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-10T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -5195,6 +6119,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "title": "Reserve the masjid hall",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-15T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-15",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-15T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -5233,6 +6169,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-17T09:00:00",
     "title": "Reading & Writing 2 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-17T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-17",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-17T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -5313,6 +6261,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "title": "Winter break",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-22T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-22",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-22T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "school",
@@ -5325,6 +6285,66 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "title": "Family math night",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-24T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-24",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-24T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-29T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-29",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-29T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-31T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-31",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-31T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-05T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-05",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-05T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-07T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-07",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-07T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "school",
@@ -5335,6 +6355,78 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2027-01-08T00:00:00",
     "title": "Grade 7 museum trip",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-12T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-12",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-12T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-14T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-14",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-14T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-19T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-19",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-19T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-21T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-21",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-21T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-26T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-26",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-26T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-28T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-28",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-28T09:00:00",
+    "title": "Reading intervention (Library)",
   },
 ]
 `;
@@ -5438,6 +6530,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-02T00:00:00",
     "title": "Islamic Studies 9–12 homework: Manners (adab)",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-02T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -5648,6 +6755,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-04T00:00:00",
     "title": "Algebra II homework: Linear equations",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-04T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-04T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -6000,6 +7122,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -6180,6 +7317,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-11T00:00:00",
     "title": "Algebra II quiz: Graphing",
     "workKind": "quiz",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-11T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-11T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -6532,6 +7684,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-16T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -6768,6 +7935,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-18T09:00:00",
     "title": "Math 8 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-18T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-18T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -7106,6 +8288,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -7174,6 +8371,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-24T09:00:00",
     "title": "English 8 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-25T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-25T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -7314,6 +8526,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-30T09:00:00",
     "title": "Islamic Studies 9–12 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-30T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -7510,6 +8737,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-02T09:00:00",
     "title": "Social Studies 8 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-02T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -7790,6 +9032,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-07T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-07",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -8026,6 +9283,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-09T00:00:00",
     "title": "Chemistry homework: The water cycle",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-09T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -8400,6 +9672,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-14T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-14",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-14T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -8678,6 +9965,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-16T09:00:00",
     "title": "Reading & Writing K test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-16T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -9204,6 +10506,21 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "title": "Winter break",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-21T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-21",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-21T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "school",
@@ -9216,6 +10533,81 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "title": "Family math night",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-23T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-28T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-28",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-28T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-30T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-04T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-04T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-06T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-06",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-06T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "school",
@@ -9226,6 +10618,96 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2027-01-08T00:00:00",
     "title": "Grade 7 museum trip",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-11T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-11T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-13T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-13",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-13T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-18T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-18T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-20T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-20",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-20T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-25T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-25T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-27T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-27",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-27T15:30:00",
+    "studentIds": [
+      "student-3",
+    ],
+    "title": "Soccer team (Field)",
   },
 ]
 `;
@@ -9259,6 +10741,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-02T00:00:00",
     "title": "Geometry homework: Linear equations",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-02T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -9301,6 +10795,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-04T00:00:00",
     "title": "Algebra II homework: Linear equations",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-04T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-04T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -9401,6 +10907,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -9427,6 +10945,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-11T00:00:00",
     "title": "Algebra II quiz: Graphing",
     "workKind": "quiz",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-11T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-11T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -9527,6 +11057,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-16T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -9553,6 +11095,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-18T09:00:00",
     "title": "Math 8 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-18T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-18T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -9639,6 +11193,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -9667,6 +11233,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-25T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-25T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -9693,6 +11271,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-30T09:00:00",
     "title": "Geometry test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-30T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -9735,6 +11325,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-02T00:00:00",
     "title": "Math 6 homework: Fractions",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-02T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -9847,6 +11449,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-07T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-07",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -9915,6 +11529,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-09T00:00:00",
     "title": "Algebra II quiz: Linear equations",
     "workKind": "quiz",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-09T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -10051,6 +11677,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-14T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-14",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-14T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -10119,6 +11757,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-16T00:00:00",
     "title": "Geometry homework: Congruent shapes around you",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-16T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -10309,6 +11959,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "title": "Winter break",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-21T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-21",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-21T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "school",
@@ -10321,6 +11983,66 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "title": "Family math night",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-23T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-28T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-28",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-28T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-30T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-04T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-04T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-06T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-06",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-06T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "school",
@@ -10331,6 +12053,78 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2027-01-08T00:00:00",
     "title": "Grade 7 museum trip",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-11T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-11T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-13T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-13",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-13T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-18T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-18T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-20T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-20",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-20T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-25T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-25T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-27T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-27",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-27T15:30:00",
+    "title": "Soccer team (Field)",
   },
 ]
 `;
@@ -10642,6 +12436,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-02T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -10682,6 +12488,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-04T00:00:00",
     "title": "Islamic Studies 7 homework: Manners (adab)",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-04T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-04T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -10796,6 +12614,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -10850,6 +12680,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-11T00:00:00",
     "title": "Social Studies 7 quiz: Trade routes",
     "workKind": "quiz",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-11T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-11T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -10922,6 +12764,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-16T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -10990,6 +12844,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-18T09:00:00",
     "title": "Islamic Studies 7 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-18T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-18T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -11062,6 +12928,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -11078,6 +12956,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
   {
     "allDay": false,
     "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-25T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-25T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
       "scope": "section",
       "sectionId": "section-38",
     },
@@ -11088,6 +12978,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-30T09:00:00",
     "title": "English 7 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-11-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-30T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": false,
@@ -11130,6 +13032,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-02T00:00:00",
     "title": "Islamic Studies 7 homework: Wudu and salah",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-02T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-02",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-02T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -11244,6 +13158,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-07T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-07",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -11312,6 +13238,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-09T00:00:00",
     "title": "Arabic 7 homework: Letters and sounds",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-09T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-09",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-09T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -11436,6 +13374,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-14T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-14",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-14T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -11489,6 +13439,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-16T00:00:00",
     "title": "Social Studies 7 homework: Map skills",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-16T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-16",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-16T15:30:00",
+    "title": "Soccer team (Field)",
   },
   {
     "allDay": true,
@@ -11679,6 +13641,150 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-21T00:00:00",
     "title": "Winter break",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-21T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-21",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-21T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-23T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-23",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-23T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-28T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-28",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-28T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-30T17:00:00",
+    "id": "group-meeting-group-soccer-2026-12-30",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-30T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-04T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-04",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-04T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-06T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-06",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-06T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-11T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-11",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-11T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-13T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-13",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-13T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-18T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-18",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-18T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-20T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-20",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-20T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-25T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-25",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-25T15:30:00",
+    "title": "Soccer team (Field)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-27T17:00:00",
+    "id": "group-meeting-group-soccer-2027-01-27",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-27T15:30:00",
+    "title": "Soccer team (Field)",
   },
 ]
 `;
@@ -12955,6 +15061,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "classwork",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-03T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-03",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-03T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -12995,6 +15113,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-05T00:00:00",
     "title": "Qur'an 2 homework: Recitation check",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-05T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-05",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-05T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -13095,6 +15225,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "classwork",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-10T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-10",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-10T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -13165,6 +15307,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "classwork",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-12T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-12",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-12T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -13191,6 +15345,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-17T00:00:00",
     "title": "Reading & Writing 2 classwork: Poetry",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-17T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-17",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-17T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -13247,6 +15413,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-11-19T09:00:00",
     "title": "Qur'an 2 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-19T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-19",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-19T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": false,
@@ -13319,6 +15497,30 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-24T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-24",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-24T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-11-26T09:40:00",
+    "id": "group-meeting-group-reading-2026-11-26",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-26T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -13345,6 +15547,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-01T00:00:00",
     "title": "Math 2 classwork: Fractions",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-01T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-01",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-01T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -13415,6 +15629,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-03T00:00:00",
     "title": "Arabic 2 homework: Verbs in the present",
     "workKind": "homework",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-03T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-03",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-03T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -13501,6 +15727,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "classwork",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-08T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-08",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-08T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -13541,6 +15779,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-10T00:00:00",
     "title": "Qur'an 2 classwork: Tajweed rules",
     "workKind": "classwork",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-10T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-10",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-10T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -13665,6 +15915,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "test",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-15T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-15",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-15T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -13717,6 +15979,18 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "startsAt": "2026-12-17T09:00:00",
     "title": "Reading & Writing 2 test",
     "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-17T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-17",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-17T09:00:00",
+    "title": "Reading intervention (Library)",
   },
   {
     "allDay": true,
@@ -13839,6 +16113,150 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-21T00:00:00",
     "title": "Winter break",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-22T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-22",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-22T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-24T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-24",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-24T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-29T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-29",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-29T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2026-12-31T09:40:00",
+    "id": "group-meeting-group-reading-2026-12-31",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-31T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-05T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-05",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-05T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-07T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-07",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-07T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-12T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-12",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-12T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-14T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-14",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-14T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-19T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-19",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-19T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-21T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-21",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-21T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-26T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-26",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-26T09:00:00",
+    "title": "Reading intervention (Library)",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "school",
+    },
+    "endsAt": "2027-01-28T09:40:00",
+    "id": "group-meeting-group-reading-2027-01-28",
+    "kind": "meeting",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2027-01-28T09:00:00",
+    "title": "Reading intervention (Library)",
   },
 ]
 `;

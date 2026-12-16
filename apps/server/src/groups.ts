@@ -2,25 +2,30 @@
 // contract; who may change them is access.ts's. Every change is logged with what it replaced.
 import { ORPCError } from "@orpc/server";
 import {
+  type CalendarEvent,
   canSeeStudent,
+  GROUP_EVENT,
   groupFor,
   GroupPerson,
   mayManageGroups,
   type PersonId,
   StudentGroup,
 } from "@school-os/contract";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import {
   authed,
   can,
+  childrenOf,
   factsOf,
   groupPlace,
   inForceOn,
   mustExist,
   namedInGroups,
   present,
+  type Viewing,
 } from "./access.ts";
 import * as audit from "./audit.ts";
+import { addDays } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
@@ -56,6 +61,61 @@ async function classesToday(db: SchoolDb, studentIds: PersonId[], today: string)
   const map = new Map<PersonId, (typeof rows)[number]["sectionId"][]>();
   for (const r of rows) map.set(r.personId, [...(map.get(r.personId) ?? []), r.sectionId]);
   return map;
+}
+
+/** Minutes after midnight as "HH:MM:SS"; the end of the day stays on the same date. */
+const clock = (minutes: number) => {
+  const m = Math.min(minutes, 1439);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00`;
+};
+
+/**
+ * Each meeting from..to of the groups the viewer runs, is in, or has a child in, or with
+ * `studentId` only that student's (issue 510). Members, their families and the group's staff all
+ * already see the student, so a private kind's group needs no more checks (groupFor).
+ */
+export async function groupMeetings(
+  v: Viewing,
+  from: string,
+  to: string,
+  studentId?: PersonId,
+): Promise<CalendarEvent[]> {
+  const { db, viewer } = v;
+  const kids = new Set<PersonId>((await childrenOf(db, viewer.id)).map((k) => k.id));
+  const rows = (await db.select().from(g).where(isNotNull(g.schedule))).map(toGroup);
+  return rows.flatMap((group) => {
+    const s = group.schedule;
+    const childIds = group.studentIds.filter((id) => kids.has(id));
+    const shown = studentId
+      ? group.studentIds.includes(studentId)
+      : group.ownerId === viewer.id ||
+        group.staffIds.includes(viewer.id) ||
+        group.studentIds.includes(viewer.id) ||
+        childIds.length > 0;
+    if (!s || !shown) return [];
+    const runsStaff = group.ownerId === viewer.id || group.staffIds.includes(viewer.id);
+    const only = studentId ? [studentId] : runsStaff ? undefined : childIds;
+    const title = s.room ? `${group.name} (${s.room})` : group.name;
+    const events: CalendarEvent[] = [];
+    const last = s.endsOn && s.endsOn < to ? s.endsOn : to;
+    for (let day = s.startsOn && s.startsOn > from ? s.startsOn : from; day <= last;) {
+      // 1 = Monday … 7 = Sunday, as the schedule counts.
+      if (s.days.includes(new Date(`${day}T00:00:00Z`).getUTCDay() || 7))
+        events.push({
+          id: `${GROUP_EVENT}${group.id}-${day}`,
+          schoolId: group.schoolId,
+          title,
+          startsAt: `${day}T${clock(s.startsAt)}`,
+          endsAt: `${day}T${clock(s.endsAt)}`,
+          allDay: false,
+          audience: { scope: "school" },
+          kind: "meeting",
+          ...(only?.length && { studentIds: only }),
+        });
+      day = addDays(day, 1);
+    }
+    return events;
+  });
 }
 
 export const groups = {

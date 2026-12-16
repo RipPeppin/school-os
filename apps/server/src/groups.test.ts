@@ -2,7 +2,7 @@
 // support group says something about a student's needs, so only its staff, the people who manage
 // groups, and those who already see a student see that student in it (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
-import { DEFAULT_GROUP_KINDS } from "@school-os/contract";
+import { DEFAULT_GROUP_KINDS, isSchoolEvent, PersonId } from "@school-os/contract";
 import { eq } from "drizzle-orm";
 import { DEMO, generateDataset } from "@school-os/fake-data";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -77,6 +77,41 @@ describePostgres("groups on PostgreSQL", () => {
     expect(family.groups[0]?.studentIds).toEqual([otherChild]);
     expect(family.people.map((p) => p.id)).not.toContain(DEMO.studentK5);
     expect(family.people.some((p) => "email" in p || "phone" in p)).toBe(false);
+  });
+
+  it("puts a group's meetings on its members', their families' and its staff's calendars (issue 510)", async () => {
+    // Monday 14 to Sunday 20 December 2026: reading meets Tuesday and Thursday, soccer Monday and Wednesday.
+    const week = { from: "2026-12-14", to: "2026-12-20" };
+    const meetings = async (personId: string, studentId?: string) => {
+      const events = await as(personId).calendar.events({
+        ...week,
+        ...(studentId && { studentId: PersonId.parse(studentId) }),
+      });
+      const groupEvents = events.filter((e) => e.id.startsWith("group-meeting-"));
+      expect(groupEvents.some(isSchoolEvent)).toBe(false);
+      return groupEvents.map((e) =>
+        `${e.startsAt} ${e.title} ${e.studentIds?.join() ?? ""}`.trim(),
+      );
+    };
+    const readingMeets = (who = "") =>
+      ["2026-12-15", "2026-12-17"].map((d) =>
+        `${d}T09:00:00 Reading intervention (Library) ${who}`.trim(),
+      );
+    expect(await meetings(DEMO.homeroomTeacher)).toEqual(readingMeets());
+    expect(await meetings(DEMO.studentK5)).toEqual(readingMeets());
+    expect((await meetings(DEMO.parent)).filter((m) => m.includes("Reading"))).toEqual(
+      readingMeets(DEMO.studentK5),
+    );
+    expect(await meetings(otherParent)).toEqual(readingMeets(otherChild));
+    expect(await meetings(DEMO.student612)).toEqual([
+      "2026-12-14T15:30:00 Soccer team (Field)",
+      "2026-12-16T15:30:00 Soccer team (Field)",
+    ]);
+    // Seeing a group isn't being in it: managers and the office keep their calendars clear.
+    expect(await meetings(DEMO.principal)).toEqual([]);
+    expect(await meetings(DEMO.office)).toEqual([]);
+    // Someone who already sees a student may look at that student's calendar, private groups included.
+    expect(await meetings(DEMO.office, DEMO.studentK5)).toEqual(readingMeets(DEMO.studentK5));
   });
 
   it("lets only managers change groups and kinds, logs each change, and keeps kinds in use", async () => {
