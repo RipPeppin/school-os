@@ -177,8 +177,12 @@ const isStaffOrNamed = (p: Pick<Person, "id" | "roles">, named: PersonId[]) =>
 export async function staffReached(db: SchoolDb, a: StaffAudience): Promise<PersonId[]> {
   const groups = await db.select().from(t.staffGroup);
   const named = namedInGroups(groups);
-  const people = (
-    await db.select({ id: t.person.id, roles: t.person.roles }).from(t.person)
+  const people = // Staff who left the school get no more staff news.
+  (
+    await db
+      .select({ id: t.person.id, roles: t.person.roles })
+      .from(t.person)
+      .where(eq(t.person.disabled, false))
   ).filter((p) => isStaffOrNamed(p, named));
   if (a.scope === "staff") return people.map((p) => p.id);
   const group = groups.find((g) => g.id === a.groupId);

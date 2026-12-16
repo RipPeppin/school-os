@@ -249,11 +249,27 @@ describePostgres("communication on PostgreSQL", () => {
       ).toBe("FORBIDDEN");
     expect(await code(teacher.announcements.staffGroups())).toBe("FORBIDDEN");
 
-    const notice = await principal.announcements.create({
-      title: "Staff meeting moved",
-      body: "Library, not the gym.",
-      audience: staff,
-    });
+    // Staff who left the school are neither counted nor sent staff news.
+    const everyone = (await principal.announcements.reach({ audience: staff })).staff;
+    const left = eq(t.person.id, DEMO.assistant);
+    await db.update(t.person).set({ disabled: true }).where(left);
+    const notice = await (async () => {
+      try {
+        expect((await principal.announcements.reach({ audience: staff })).staff).toBe(everyone - 1);
+        return await principal.announcements.create({
+          title: "Staff meeting moved",
+          body: "Library, not the gym.",
+          audience: staff,
+        });
+      } finally {
+        await db.update(t.person).set({ disabled: false }).where(left);
+      }
+    })();
+    const leftNotices = await db
+      .select()
+      .from(t.notice)
+      .where(and(eq(t.notice.recipientId, DEMO.assistant), eq(t.notice.title, notice.title)));
+    expect(leftNotices).toEqual([]);
     const ids = async (id: string, studentId?: string) =>
       (await as(id).announcements.list(studentId ? { studentId } : {})).map((a) => a.id);
     expect(await ids(DEMO.teacher)).toContain(notice.id);
