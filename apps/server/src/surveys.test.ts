@@ -114,6 +114,8 @@ describePostgres("surveys on PostgreSQL", () => {
       answered: 4,
     });
 
+    // Someone who left can't sign in to answer, so isn't asked.
+    await db.update(t.person).set({ disabled: true }).where(eq(t.person.id, DEMO.billing));
     const second = await principal.surveys.create({
       title: "Staff needs",
       audience: { kind: "staff" },
@@ -125,6 +127,7 @@ describePostgres("surveys on PostgreSQL", () => {
     ).map((i) => i.personId);
     expect(staff).toContain(DEMO.teacher);
     expect(staff).not.toContain(DEMO.parent);
+    expect(staff).not.toContain(DEMO.billing);
     for (const person of staff.slice(0, 5))
       await as(person).surveys.answer({ id: second.id, answers: [4, 1, null] });
     // Past its last day it closes on its own.

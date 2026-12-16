@@ -17,6 +17,13 @@ export const surveys = {
   rate: "{{answered}} of {{invited}} answered",
   closeNow: "Close now",
   closedNow: "Survey closed",
+  closeTitle: "Close this survey now?",
+  closeNote_zero: "Everyone has answered. A closed survey can't be opened again.",
+  closeNote_one:
+    "{{count}} person hasn't answered yet and won't be able to. A closed survey can't be opened again.",
+  closeNote_other:
+    "{{count}} people haven't answered yet and won't be able to. A closed survey can't be opened again.",
+  keepOpen: "Keep it open",
   results: "Results",
   notSaved: "That wasn't saved. Please try again.",
   anonymous:

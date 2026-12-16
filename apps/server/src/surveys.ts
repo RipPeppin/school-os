@@ -32,11 +32,12 @@ const toSurvey = (s: Row, today: string) => ({
   closed: !isOpen(s, today),
 });
 
-/** Everyone a survey asks, as it stands on the day it is sent. */
+/** Everyone a survey asks, as it stands on the day it is sent. People who left can't answer, so aren't asked. */
 async function audienceOf(db: SchoolDb, audience: SurveyAudience): Promise<PersonId[]> {
   const people = await db
     .select({ id: t.person.id, roles: t.person.roles, gradeLevel: t.person.gradeLevel })
-    .from(t.person);
+    .from(t.person)
+    .where(eq(t.person.disabled, false));
   if (audience.kind === "staff") return people.filter(isStaff).map((p) => p.id);
   const students = people
     .filter(
@@ -50,8 +51,13 @@ async function audienceOf(db: SchoolDb, audience: SurveyAudience): Promise<Perso
   const guardians = await db
     .selectDistinct({ id: t.guardianship.guardianId })
     .from(t.guardianship)
+    .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
     .where(
-      and(inArray(t.guardianship.studentId, students), eq(t.guardianship.receivesNotices, true)),
+      and(
+        inArray(t.guardianship.studentId, students),
+        eq(t.guardianship.receivesNotices, true),
+        eq(t.person.disabled, false),
+      ),
     );
   return guardians.map((g) => g.id);
 }
