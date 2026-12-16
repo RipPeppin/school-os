@@ -71,6 +71,8 @@ A person can hold several roles (#119): a teacher who is also a parent sees thei
 
 Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. A student's answers to an open quiz attempt, and its leave-the-tab log, stay in the same way, per attempt, until the hand-in reaches the server (issue 522). Every draft belongs to the signed-in person, so on a shared device nobody sees another person's, and signing out wipes them all (`apps/web/src/lib/device.ts`).
 
+The service worker (`apps/web/sw.js`, #450) caches only the app's static files: the page, its scripts, styles, fonts and icons, the same for every person. API, sign-in and file responses never pass through it, so they keep `private, no-store` and nothing personal lands in its cache (`apps/web/e2e/server.offline-shell.e2e.ts`).
+
 Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218).
 
 ## Retention

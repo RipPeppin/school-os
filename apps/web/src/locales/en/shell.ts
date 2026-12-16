@@ -133,6 +133,9 @@ export const shell = {
     retry: "Try again",
     copy: "Copy details",
     copied: "Details copied",
+    startTitle: "You're offline",
+    startDescription:
+      "school-os opens by itself when the connection comes back. Changes saved on this device are kept and sent then.",
     what: {
       attendance: "Attendance for a class",
       result: "A score in the gradebook",

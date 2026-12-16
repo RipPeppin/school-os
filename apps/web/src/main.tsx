@@ -1,5 +1,10 @@
 import "@school-os/ui/globals.css";
-import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,6 +29,9 @@ const viewAs = viewerFromUrl(location.search);
 if (viewAs) storeViewerId(viewAs);
 // The Vite dev server opens as the fake school's demo teacher (DEMO.teacher) until View as picks another.
 const viewer = () => storedViewerId() ?? (import.meta.env.DEV ? "staff-math" : undefined);
+// TanStack Query starts out online. Opened offline from the cached shell, queries wait for the
+// connection instead of failing, and the shell says why (shell.tsx). onLine false is reliable; true is not.
+onlineManager.setOnline(navigator.onLine);
 const queryClient = new QueryClient({
   mutationCache: new MutationCache({
     onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
@@ -79,6 +87,13 @@ window.addEventListener("vite:preloadError", () => {
     action: { label: i18n.t("newVersion.reload"), onAction: () => location.reload() },
   });
 });
+
+// The app-shell service worker (apps/web/sw.js), built only for production. After the page loads,
+// so caching the shell never competes with the first visit.
+if (import.meta.env.PROD && "serviceWorker" in navigator)
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(reportError);
+  });
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");

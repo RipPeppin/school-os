@@ -1,5 +1,6 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { Suspense, useEffect } from "react";
+import { onlineManager } from "@tanstack/react-query";
+import { Suspense, useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { navFor, schoolLanguage } from "@school-os/contract";
 import { useUnreadCount } from "@school-os/module-messages";
@@ -200,8 +201,28 @@ async function copyRefusal(r: RefusedChange) {
   }
 }
 
+const subscribeOnline = (onChange: () => void) => onlineManager.subscribe(onChange);
+const isOnline = () => onlineManager.isOnline();
+
+/**
+ * While the signed-in person loads. Opened from the cached shell with no connection (sw.js), that
+ * waits for the connection, so say so; the app then opens by itself.
+ */
 function FullPageSpinner() {
   const { t } = useTranslation();
+  const online = useSyncExternalStore(subscribeOnline, isOnline);
+  if (!online)
+    return (
+      <div className="flex min-h-[50svh] items-center justify-center">
+        <Alert className="max-w-md">
+          <CloudOffIcon aria-hidden />
+          <AlertTitle>
+            <h1>{t("offline.startTitle")}</h1>
+          </AlertTitle>
+          <AlertDescription>{t("offline.startDescription")}</AlertDescription>
+        </Alert>
+      </div>
+    );
   return (
     <div className="flex min-h-[50svh] items-center justify-center">
       <MeadowLoader label={t("common.loading")} />
