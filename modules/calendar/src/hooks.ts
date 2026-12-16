@@ -22,13 +22,32 @@ export function useCalendarSections() {
 }
 
 /** Events on school dates from `from` to `to` (YYYY-MM-DD, inclusive). Keeps the last range on screen while the next loads. */
-export function useCalendarEvents(from: string, to: string, includeOtherSections = false) {
+export function useCalendarEvents(
+  from: string,
+  to: string,
+  includeOtherSections = false,
+  /** Undefined means every other teacher's class, so "all" never hits the contract's list cap. */
+  otherSectionIds?: readonly SectionId[],
+) {
   const api = useApi();
-  const input = includeOtherSections ? { from, to, includeOtherSections: true } : { from, to };
+  const input = includeOtherSections
+    ? {
+        from,
+        to,
+        includeOtherSections: true,
+        ...(otherSectionIds && { otherSectionIds: [...otherSectionIds] }),
+      }
+    : { from, to };
   return useQuery({
     ...api.calendar.events.queryOptions({ input }),
     placeholderData: keepPreviousData,
   });
+}
+
+/** Other teachers' classes, with grade and class names for the calendar scope control. */
+export function useCalendarOtherSections(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.calendar.otherSections.queryOptions(), enabled, retry: false });
 }
 
 export function useAddPersonalEvent() {

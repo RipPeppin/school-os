@@ -55,6 +55,7 @@ async function datedFor(
   to: string,
   studentId?: PersonId,
   includeOtherSections = false,
+  otherSectionIds?: readonly SectionId[],
 ) {
   const { db, viewer: person } = v;
   if (includeOtherSections) can.seeOtherCalendarSections(person);
@@ -114,7 +115,7 @@ async function datedFor(
         )
     : [];
   return rows
-    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections))
+    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections, otherSectionIds))
     .flatMap((row): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const event = toEvent(row);
       const li = items.find((x) => x.id === lineItemIdOf(row));
@@ -137,9 +138,10 @@ export const eventsFor = async (
   to: string,
   studentId?: PersonId,
   includeOtherSections = false,
+  otherSectionIds?: readonly SectionId[],
 ) =>
-  (await datedFor(v, from, to, studentId, includeOtherSections)).map(({ event, studentIds }) =>
-    studentIds ? { ...event, studentIds } : event,
+  (await datedFor(v, from, to, studentId, includeOtherSections, otherSectionIds)).map(
+    ({ event, studentIds }) => (studentIds ? { ...event, studentIds } : event),
   );
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
@@ -319,10 +321,40 @@ const recordOf = ({ title, kind, startsAt, endsAt, allDay, audience }: EventRow)
   audience,
 });
 
+/** Classes the teacher doesn't teach: what they may pick under "Other teachers' events". */
+async function otherSectionsOf(v: Viewing) {
+  can.seeOtherCalendarSections(v.viewer);
+  const { sectionIds: own } = await reachOf(v);
+  const sections = await v.db
+    .select({
+      id: t.section.id,
+      courseName: t.section.courseName,
+      gradeLevel: t.section.gradeLevel,
+    })
+    .from(t.section)
+    .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
+  return sections
+    .map((section) => ({ ...section, id: SectionId.parse(section.id) }))
+    .filter((section) => !own.has(section.id));
+}
+
 export const calendar = {
-  events: os.calendar.events.handler(async ({ context, input }) =>
-    eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
-  ),
+  events: os.calendar.events.handler(async ({ context, input }) => {
+    if (input.otherSectionIds?.length) {
+      const allowed = new Set((await otherSectionsOf(context)).map((section) => section.id));
+      if (input.otherSectionIds.some((sectionId) => !allowed.has(sectionId)))
+        throw new ORPCError("FORBIDDEN");
+    }
+    return eventsFor(
+      context,
+      input.from,
+      input.to,
+      input.studentId,
+      input.includeOtherSections,
+      input.otherSectionIds,
+    );
+  }),
+  otherSections: os.calendar.otherSections.handler(({ context }) => otherSectionsOf(context)),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
     const sections = await sectionsWhere(context.db, [...sectionIds]);

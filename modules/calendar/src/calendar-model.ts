@@ -1,4 +1,5 @@
-import type { CalendarEvent } from "@school-os/contract";
+import type { CalendarEvent, SectionId } from "@school-os/contract";
+import { SectionId as SectionIdSchema } from "@school-os/contract";
 import type { View } from "./dates.ts";
 
 /** One checkbox in the sidebar: a class, a child (for parents), school events or personal events. */
@@ -35,13 +36,31 @@ export function storedOtherTeachers(personId: string) {
   }
 }
 
-export function storeOtherTeachers(personId: string, enabled: boolean) {
+export function storedOtherTeacherSections(personId: string): SectionId[] | undefined {
   try {
-    const key = `${OTHER_TEACHERS_KEY}:${personId}`;
-    if (enabled) localStorage.setItem(key, "true");
-    else localStorage.removeItem(key);
+    const raw = localStorage.getItem(`${OTHER_TEACHERS_KEY}:sections:${personId}`);
+    if (raw === null) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return [
+      ...new Set(
+        parsed.flatMap((value) => {
+          if (typeof value !== "string") return [];
+          const result = SectionIdSchema.safeParse(value);
+          return result.success ? [result.data] : [];
+        }),
+      ),
+    ];
   } catch {
-    // The setting lasts for this visit if storage is blocked.
+    return undefined;
+  }
+}
+
+export function storeOtherTeacherSections(personId: string, sectionIds: readonly SectionId[]) {
+  try {
+    localStorage.setItem(`${OTHER_TEACHERS_KEY}:sections:${personId}`, JSON.stringify(sectionIds));
+  } catch {
+    // The selection lasts for this visit if storage is blocked.
   }
 }
 
@@ -53,8 +72,8 @@ export type CalendarScope = {
   byChild: boolean;
   sections: readonly { id: string; studentIds: readonly string[] }[];
   students: readonly { id: string; gradeLevel?: number | null | undefined }[];
-  /** A teacher who opted into other teachers' class events. */
-  includeOtherSections?: boolean;
+  /** Exact other-teacher section IDs selected for display. */
+  otherSectionIds?: readonly SectionId[];
 };
 
 /** The calendars an event belongs to. A class test for two of a parent's children is on both. */
@@ -62,9 +81,17 @@ export function calendarKeys(e: CalendarEvent, scope: CalendarScope): string[] {
   if (e.ownerId) return ["personal"];
   const a = e.audience;
   if (a.scope === "section") {
-    // Another teacher's class, shown because the teacher opted in.
-    if (scope.includeOtherSections && !scope.sections.some((s) => s.id === a.sectionId))
+    if (
+      scope.otherSectionIds?.includes(a.sectionId) &&
+      !scope.sections.some((s) => s.id === a.sectionId)
+    )
       return [OTHER_TEACHERS_CAL_KEY];
+    if (
+      scope.otherSectionIds &&
+      !scope.sections.some((s) => s.id === a.sectionId) &&
+      !scope.otherSectionIds.includes(a.sectionId)
+    )
+      return ["school"];
     if (!scope.byChild) return [`section:${a.sectionId}`];
     // Work on a child's own due date belongs to that child only (issue 309).
     const kids = e.studentIds ?? scope.sections.find((s) => s.id === a.sectionId)?.studentIds ?? [];

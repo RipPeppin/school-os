@@ -3,10 +3,11 @@ import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { arSA, enUS } from "react-day-picker/locale";
-import type { CalendarEvent, ClassColor, Person } from "@school-os/contract";
+import type { CalendarEvent, ClassColor, Person, SectionId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Calendar } from "@school-os/ui/components/calendar";
 import { Checkbox } from "@school-os/ui/components/checkbox";
+import { gradeName } from "@school-os/ui/lib/format";
 import { Page, PageHeader } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
@@ -16,9 +17,10 @@ import {
   calendarKeys,
   eventsOn,
   OTHER_TEACHERS_CAL_KEY,
+  storedOtherTeacherSections,
   storedOtherTeachers,
   storedView,
-  storeOtherTeachers,
+  storeOtherTeacherSections,
   storeView,
   type Cal,
 } from "../calendar-model.ts";
@@ -35,7 +37,12 @@ import { SchoolEventDialog } from "../components/school-event-dialog.tsx";
 import { addDays, isoDate, parseLocal, step, viewRange } from "../dates.ts";
 import type { View } from "../dates.ts";
 import { useFormats } from "../formats.ts";
-import { useCalendarEvents, useCalendarSections, useMe } from "../hooks.ts";
+import {
+  useCalendarEvents,
+  useCalendarOtherSections,
+  useCalendarSections,
+  useMe,
+} from "../hooks.ts";
 
 const TINTS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
 
@@ -51,13 +58,12 @@ export function CalendarPage({
   const teacher = hasRole(me.person, "teacher");
   const [otherTeachersChoice, setOtherTeachersChoice] = useState<{
     personId: string;
-    enabled: boolean;
+    sectionIds: SectionId[];
   } | null>(null);
-  const includeOtherSections =
-    teacher &&
-    (otherTeachersChoice?.personId === me.person.id
-      ? otherTeachersChoice.enabled
-      : storedOtherTeachers(me.person.id));
+  const storedSectionIds =
+    otherTeachersChoice?.personId === me.person.id
+      ? otherTeachersChoice.sectionIds
+      : storedOtherTeacherSections(me.person.id);
   const [view, setView] = useState<View>(() => storedView() ?? (staff ? "month" : "agenda"));
   const today = parseLocal(me.today);
   const [cursor, setCursor] = useState(() => (date ? parseLocal(date) : today));
@@ -74,8 +80,25 @@ export function CalendarPage({
   const [schoolEvent, setSchoolEvent] = useState<{ event: CalendarEvent | null } | null>(null);
 
   const { start, end } = viewRange(view, cursor);
-  const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)), includeOtherSections);
   const sections = useCalendarSections();
+  const otherSections = useCalendarOtherSections(teacher);
+  // Undefined until loaded: no other class is picked until the list arrives.
+  const otherList = otherSections.data;
+  const selectedOtherSectionIds =
+    otherList === undefined
+      ? []
+      : (
+          storedSectionIds ??
+          (storedOtherTeachers(me.person.id) ? otherList.map((section) => section.id) : [])
+        ).filter((sectionId) => otherList.some((section) => section.id === sectionId));
+  const includeOtherSections = teacher && selectedOtherSectionIds.length > 0;
+  const events = useCalendarEvents(
+    isoDate(start),
+    isoDate(addDays(end, -1)),
+    includeOtherSections,
+    // shortcut: a partial pick of over 500 classes hits the contract cap; raise it for a school that big.
+    selectedOtherSectionIds.length === otherList?.length ? undefined : selectedOtherSectionIds,
+  );
 
   const given = (p: Person) => (i18n.language === "ar" && p.arabicGivenName) || p.givenName;
   const tinted = (i: number) => tint[TINTS[i % TINTS.length] ?? "blue"];
@@ -115,8 +138,7 @@ export function CalendarPage({
     byChild,
     sections: sections.data ?? [],
     students: me.students,
-    // Until the teacher's own classes load, every class would look like another teacher's.
-    includeOtherSections: includeOtherSections && !!sections.data,
+    otherSectionIds: selectedOtherSectionIds,
   };
 
   const calOf = (e: CalendarEvent) =>
@@ -126,7 +148,7 @@ export function CalendarPage({
   const ownSection = (e: CalendarEvent, a = e.audience) =>
     a.scope !== "section" ||
     (manages && isSchoolEvent(e)) ||
-    includeOtherSections ||
+    selectedOtherSectionIds.includes(a.sectionId) ||
     (sections.data?.some((s) => s.id === a.sectionId) ?? false);
   const visible = (events.data ?? []).filter(
     (e) => ownSection(e) && calendarKeys(e, scope).some((k) => !hidden.has(k)),
@@ -140,12 +162,12 @@ export function CalendarPage({
   const title =
     view === "month" ? fmt.month.format(cursor) : fmt.range.formatRange(start, addDays(end, -1));
 
+  const setOtherSections = (sectionIds: readonly SectionId[]) => {
+    const next = [...new Set(sectionIds)];
+    storeOtherTeacherSections(me.person.id, next);
+    setOtherTeachersChoice({ personId: me.person.id, sectionIds: next });
+  };
   const toggle = (key: string, on: boolean) => {
-    if (key === OTHER_TEACHERS_CAL_KEY) {
-      storeOtherTeachers(me.person.id, on);
-      setOtherTeachersChoice({ personId: me.person.id, enabled: on });
-      return;
-    }
     setHidden((h) => {
       const next = new Set(h);
       if (on) next.delete(key);
@@ -263,24 +285,121 @@ export function CalendarPage({
           />
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 font-heading font-bold">{t("calendar.calendars.title")}</legend>
-            {cals.map(({ key, label, bg }) => (
-              <label key={key} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={key === OTHER_TEACHERS_CAL_KEY ? includeOtherSections : !hidden.has(key)}
-                  onCheckedChange={(on) => toggle(key, on)}
-                />
-                <span aria-hidden="true" className={cn("size-3 shrink-0 rounded-full", bg)} />
-                <span className="flex flex-col">
+            {cals
+              .filter(({ key }) => key !== OTHER_TEACHERS_CAL_KEY)
+              .map(({ key, label, bg }) => (
+                <label key={key} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    aria-label={label}
+                    checked={!hidden.has(key)}
+                    onCheckedChange={(on) => toggle(key, on)}
+                  />
+                  <span aria-hidden="true" className={cn("size-3 shrink-0 rounded-full", bg)} />
                   <bdi>{label}</bdi>
-                  {key === OTHER_TEACHERS_CAL_KEY && (
-                    <span className="text-xs text-muted-foreground">
-                      {t("calendar.calendars.otherTeachersHelp")}
-                    </span>
-                  )}
-                </span>
-              </label>
-            ))}
+                </label>
+              ))}
           </fieldset>
+          {teacher && (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-2 font-heading font-bold">
+                {t("calendar.calendars.otherTeachers")}
+              </legend>
+              <p className="text-sm text-muted-foreground">
+                {t("calendar.calendars.otherTeachersHelp")}
+              </p>
+              {otherList !== undefined && otherList.length > 0 && (
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <Checkbox
+                    aria-label={t("calendar.calendars.otherTeachers")}
+                    checked={selectedOtherSectionIds.length === otherList.length}
+                    indeterminate={
+                      selectedOtherSectionIds.length > 0 &&
+                      selectedOtherSectionIds.length < otherList.length
+                    }
+                    onCheckedChange={(on) =>
+                      setOtherSections(on ? otherList.map((section) => section.id) : [])
+                    }
+                  />
+                  <bdi className="font-medium">{t("calendar.calendars.otherTeachers")}</bdi>
+                </label>
+              )}
+              {otherSections.isPending && (
+                <output aria-live="polite" className="text-sm text-muted-foreground">
+                  {t("calendar.loading")}
+                </output>
+              )}
+              {otherSections.isError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {t("calendar.calendars.otherSectionsLoadFailed")}
+                </p>
+              )}
+              {otherList?.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {t("calendar.calendars.noOtherTeacherSections")}
+                </p>
+              )}
+              {[...new Set(otherList?.map((section) => section.gradeLevel))]
+                .sort((a, b) => a - b)
+                .map((grade) => {
+                  const gradeSections = (otherList ?? []).filter(
+                    (section) => section.gradeLevel === grade,
+                  );
+                  const selectedInGrade = gradeSections.filter((section) =>
+                    selectedOtherSectionIds.includes(section.id),
+                  );
+                  const allSelected = selectedInGrade.length === gradeSections.length;
+                  const indeterminate =
+                    selectedInGrade.length > 0 && selectedInGrade.length < gradeSections.length;
+                  return (
+                    <div key={grade} className="flex flex-col gap-1">
+                      <label className="flex min-h-11 items-center gap-2 text-sm">
+                        <Checkbox
+                          aria-label={gradeName(grade)}
+                          checked={allSelected}
+                          indeterminate={indeterminate}
+                          onCheckedChange={(on) =>
+                            setOtherSections(
+                              on
+                                ? [
+                                    ...selectedOtherSectionIds,
+                                    ...gradeSections.map((section) => section.id),
+                                  ]
+                                : selectedOtherSectionIds.filter(
+                                    (sectionId) =>
+                                      !gradeSections.some((section) => section.id === sectionId),
+                                  ),
+                            )
+                          }
+                        />
+                        <bdi>{gradeName(grade)}</bdi>
+                      </label>
+                      {selectedInGrade.length > 0 &&
+                        gradeSections.map((section) => (
+                          <label
+                            key={section.id}
+                            className="flex min-h-11 items-center gap-2 ps-5 text-sm"
+                          >
+                            <Checkbox
+                              aria-label={section.courseName}
+                              checked={selectedOtherSectionIds.includes(section.id)}
+                              onCheckedChange={(on) =>
+                                setOtherSections(
+                                  on
+                                    ? [...selectedOtherSectionIds, section.id]
+                                    : selectedOtherSectionIds.filter(
+                                        (sectionId) => sectionId !== section.id,
+                                      ),
+                                )
+                              }
+                            />
+                            <bdi>{section.courseName}</bdi>
+                          </label>
+                        ))}
+                    </div>
+                  );
+                })}
+            </fieldset>
+          )}
           <AddToCalendar />
           {holds(me.person, "manageCalendarFeeds") && <FeedSwitches />}
         </aside>
