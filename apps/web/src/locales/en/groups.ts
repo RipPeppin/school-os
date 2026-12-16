@@ -51,6 +51,7 @@ export const groups = {
     "Every group has a kind. Only the staff of a private kind's group, and each student's own teachers and family, see who is in it.",
   kindNameLabel: "Name of kind {{n}}",
   kindPrivate: "Private",
+  kindPrivateNamed: "{{name}} is private",
   remove: "Remove",
   removeKind: "Remove {{name}}",
   kindInUse: "Groups use this kind, so it can't be removed.",

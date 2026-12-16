@@ -58,6 +58,7 @@ export const groups = {
     "لكل مجموعة نوع. في مجموعات النوع الخاص لا يرى من فيها إلا موظفوها، ومعلمو كل طالب وعائلته.",
   kindNameLabel: "اسم النوع {{n}}",
   kindPrivate: "خاص",
+  kindPrivateNamed: "{{name}} خاص",
   remove: "إزالة",
   removeKind: "إزالة {{name}}",
   kindInUse: "تستخدم مجموعاتٌ هذا النوع، فلا يمكن إزالته.",

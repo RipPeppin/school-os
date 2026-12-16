@@ -538,18 +538,25 @@ function GroupDialog({
 
 /**
  * The kinds as typed, trimmed, with a starting kind left unchanged keeping its stored name, so
- * saving in Arabic doesn't rename "Support" to "دعم" for everyone.
+ * saving in Arabic doesn't rename "Support" to "دعم" for everyone. Names must differ both as
+ * stored and as shown: a new "دعم" beside Support would read as two "دعم" kinds in Arabic.
  */
 export function kindsToSave(
   rows: GroupKind[],
   before: GroupKind[],
   shown: (kind: GroupKind) => string,
-): GroupKind[] {
-  return rows.map((r) => {
+): { kind: "ok"; kinds: GroupKind[] } | { kind: "noName" | "sameName" } {
+  const kinds = rows.map((r) => {
     const was = before.find((k) => k.id === r.id);
     const name = r.name.trim();
     return { ...r, name: was && name === shown(was) ? was.name : name };
   });
+  const clash = (names: string[]) =>
+    new Set(names.map((n) => n.trim().toLowerCase())).size !== names.length;
+  if (kinds.some((k) => !k.name)) return { kind: "noName" };
+  if (clash(kinds.map((k) => k.name)) || clash(rows.map((r) => r.name)))
+    return { kind: "sameName" };
+  return { kind: "ok", kinds };
 }
 
 /**
@@ -569,6 +576,7 @@ function KindsDialog({
   const { t } = useTranslation();
   const kindName = useKindName();
   const save = useSaveGroupKinds();
+  const ids = useId();
   // A starting kind shows in the reader's language; saved unchanged, it keeps its stored name.
   const [rows, setRows] = useState(kinds.map((k) => ({ ...k, name: kindName(k) })));
   const [problem, setProblem] = useState<string>();
@@ -579,11 +587,12 @@ function KindsDialog({
 
   const submit = () => {
     const out = kindsToSave(rows, kinds, kindName);
-    if (out.some((k) => !k.name)) return setProblem(t("groups.kindNameNeeded"));
-    if (new Set(out.map((k) => k.name.toLowerCase())).size !== out.length)
-      return setProblem(t("groups.kindNameTaken"));
+    if (out.kind !== "ok")
+      return setProblem(
+        t(out.kind === "noName" ? "groups.kindNameNeeded" : "groups.kindNameTaken"),
+      );
     save.mutate(
-      { kinds: out },
+      { kinds: out.kinds },
       {
         onSuccess: () => {
           toast.add({ title: t("groups.kindsSaved") });
@@ -627,6 +636,7 @@ function KindsDialog({
                       <input
                         type="checkbox"
                         className="size-4 accent-primary"
+                        aria-label={t("groups.kindPrivateNamed", { name: row.name || i + 1 })}
                         checked={row.private}
                         onChange={(e) => update(row.id, { private: e.target.checked })}
                       />
@@ -638,13 +648,16 @@ function KindsDialog({
                       size="sm"
                       disabled={inUse || rows.length === 1}
                       aria-label={t("groups.removeKind", { name: row.name || i + 1 })}
+                      aria-describedby={inUse ? `${ids}-${row.id}-used` : undefined}
                       onClick={() => setRows(rows.filter((r) => r.id !== row.id))}
                     >
                       {t("groups.remove")}
                     </Button>
                   </div>
                   {inUse && (
-                    <p className="text-sm text-muted-foreground">{t("groups.kindInUse")}</p>
+                    <p id={`${ids}-${row.id}-used`} className="text-sm text-muted-foreground">
+                      {t("groups.kindInUse")}
+                    </p>
                   )}
                   {wasPrivate && !row.private && (
                     <Alert>
