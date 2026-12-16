@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { expect, it } from "vitest";
 
-// #425: `t()` takes only keys in the English strings (i18next.d.ts). If that typing goes, the
+// Issue 425: `t()` takes only keys in the English strings (i18next.d.ts). If that typing goes, the
 // expect-error below is unused and `pnpm typecheck` fails.
 it("accepts only translation keys that exist", () => {
   const read = (t: TFunction) => [
