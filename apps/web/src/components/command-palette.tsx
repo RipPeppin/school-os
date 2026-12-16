@@ -40,8 +40,9 @@ export function CommandPalette({ goTo }: { goTo: readonly GoToCommand[] }) {
         onClick={() => setOpen(true)}
       >
         <SearchIcon data-icon="inline-start" />
-        <span className="max-sm:sr-only">{t("palette.button")}</span>
-        <kbd aria-hidden className="font-sans text-xs text-muted-foreground max-md:hidden">
+        {/* Words from lg up: with the sidebar open at md, the header has no room for them. */}
+        <span className="max-lg:sr-only">{t("palette.button")}</span>
+        <kbd aria-hidden className="font-sans text-xs text-muted-foreground max-lg:hidden">
           {hint.text}
         </kbd>
       </Button>
