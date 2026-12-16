@@ -34,6 +34,20 @@ export function useSetLanguage() {
   );
 }
 
+/** Turns the person's single-key shortcuts on or off; takes effect at once, before the server answers. */
+export function useSetSingleKeyShortcuts() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const key = api.core.me.queryKey();
+  return useMutation(
+    api.core.setSingleKeyShortcuts.mutationOptions({
+      onMutate: ({ on }) =>
+        queryClient.setQueryData(key, (me) => me && { ...me, singleKeyShortcuts: on }),
+      onSettled: () => queryClient.invalidateQueries({ queryKey: api.core.me.key() }),
+    }),
+  );
+}
+
 const KEY = "view-as";
 
 /** The fake person chosen with View as, or undefined for the signed-in person. */

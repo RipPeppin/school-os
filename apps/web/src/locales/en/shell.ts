@@ -61,6 +61,19 @@ export const shell = {
     results_one: "{{count}} result",
     results_other: "{{count}} results",
   },
+  shortcuts: {
+    title: "Keyboard shortcuts",
+    description: "The shortcuts that work on this screen.",
+    open: "Show keyboard shortcuts",
+    everywhere: "Everywhere",
+    thisScreen: "This screen",
+    none: "This screen has no shortcuts of its own.",
+    goTo: "Go to {{screen}}",
+    then: "then",
+    switch: "Single-key shortcuts",
+    switchHelp:
+      "? and the G sequences. Turn them off if you use a screen reader or speech input. Shortcuts with Ctrl or Command stay on.",
+  },
   help: {
     button: "Help",
     loading: "Loading…",
@@ -69,6 +82,7 @@ export const shell = {
     failed:
       "Couldn't load this help page. Check your connection, or reload to get the latest version.",
     reload: "Reload",
+    shortcuts: "Keyboard shortcuts",
   },
   signIn: {
     title: "Sign in",

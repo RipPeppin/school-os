@@ -129,6 +129,8 @@ export const person = pgTable(
     legacyPermissions: adminPermission("permissions").array().notNull().default([]),
     title: text(),
     language: language(),
+    // Off for people whose screen reader or speech input uses single letters (WCAG 2.1.4, issue 475).
+    singleKeyShortcuts: boolean("single_key_shortcuts").notNull().default(true),
     // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
     disabled: boolean().notNull().default(false),
     // Set by a school-os edit of a field the import writes (name, grade, email, phone, title), so the next

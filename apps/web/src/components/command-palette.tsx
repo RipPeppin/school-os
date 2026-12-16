@@ -11,14 +11,18 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandShortcut,
 } from "@school-os/ui/components/command";
 import { useShortcut, useShortcutHint } from "@school-os/ui/lib/shortcuts";
+import { SequenceHint } from "./keyboard-shortcuts.tsx";
 
 /** A screen the palette goes to: the same entries as the menu (issue 473). */
 export type GoToCommand = {
   label: string;
   href: string;
   icon: ComponentType<{ className?: string }>;
+  /** `g` then this letter goes here too, when the person has single-key shortcuts on (issue 475). */
+  sequence?: string | undefined;
 };
 
 const KEYS = "mod+k";
@@ -76,6 +80,12 @@ export function CommandPalette({ goTo }: { goTo: readonly GoToCommand[] }) {
                 >
                   <c.icon />
                   {c.label}
+                  {c.sequence && (
+                    // Hidden from screen readers: the `?` sheet lists them, and each option stays short.
+                    <CommandShortcut aria-hidden>
+                      <SequenceHint letter={c.sequence} />
+                    </CommandShortcut>
+                  )}
                 </CommandItem>
               ))}
             </CommandGroup>

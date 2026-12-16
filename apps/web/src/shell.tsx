@@ -1,6 +1,6 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { onlineManager } from "@tanstack/react-query";
-import { Suspense, useEffect, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { navFor, schoolLanguage } from "@school-os/contract";
 import { useUnreadCount } from "@school-os/module-messages";
@@ -15,12 +15,18 @@ import { AccountMenu } from "./components/account-menu.tsx";
 import { CommandPalette } from "./components/command-palette.tsx";
 import { FeedbackButton } from "./components/feedback-button.tsx";
 import { HelpButton } from "./components/help-button.tsx";
+import {
+  type Listed,
+  ShortcutSheet,
+  useSingleKeyShortcuts,
+} from "./components/keyboard-shortcuts.tsx";
 import { LanguageSwitch } from "./components/language-switch.tsx";
 import { NoAccess } from "./components/no-access.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
 import { Button } from "@school-os/ui/components/button";
 import { statusIcon } from "@school-os/ui/lib/icons";
+import { shortcuts } from "@school-os/ui/lib/shortcuts";
 import { toast } from "@school-os/ui/components/toast";
 import {
   dismissRefused,
@@ -77,8 +83,15 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       isActive: item.to === "/" ? pathname === "/" : pathname.startsWith(item.to),
       badge: count || undefined,
       badgeLabel: count ? t("nav.unread", { count }) : undefined,
+      sequence: me.singleKeyShortcuts ? item.sequence : undefined,
     };
   });
+  const [sheet, setSheet] = useState<{ open: boolean; listed: Listed }>({
+    open: false,
+    listed: [],
+  });
+  const showShortcuts = (listed: Listed) => setSheet({ open: true, listed });
+  useSingleKeyShortcuts(items, () => showShortcuts(shortcuts.list()));
 
   return (
     <AppShell
@@ -89,7 +102,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       headerActions={
         <>
           <CommandPalette goTo={items} />
-          <HelpButton />
+          <HelpButton onShortcuts={showShortcuts} />
           <FeedbackButton />
           <LanguageSwitch />
         </>
@@ -120,6 +133,11 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
           <Outlet />
         </Suspense>
       </div>
+      <ShortcutSheet
+        {...sheet}
+        screens={items}
+        onOpenChange={(open) => setSheet((s) => ({ ...s, open }))}
+      />
     </AppShell>
   );
 }

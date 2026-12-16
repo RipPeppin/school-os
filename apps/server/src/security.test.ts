@@ -130,6 +130,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.me": (c) => c.core.me(),
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
+    "core.setSingleKeyShortcuts": (c) => c.core.setSingleKeyShortcuts({ on: false }),
     "core.sections": (c) => c.core.sections({}),
     "core.roster": (c) => c.core.roster({ sectionId: A.section }),
     "core.grantCover": (c) =>
@@ -1254,6 +1255,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.me": "self-scoped",
     "core.viewers": "public",
     "core.setLanguage": "self-scoped",
+    "core.setSingleKeyShortcuts": "self-scoped",
     "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),
     "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
     "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
@@ -1602,6 +1604,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.me": "read",
     "core.viewers": "read",
     "core.setLanguage": "self",
+    "core.setSingleKeyShortcuts": "self",
     "core.sections": "read",
     "core.roster": "read",
     "core.grantCover": "cover.granted",

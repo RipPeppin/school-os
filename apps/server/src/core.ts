@@ -133,6 +133,7 @@ export const core = {
       school,
       students: students.map(toPerson),
       today: context.today,
+      singleKeyShortcuts: person.singleKeyShortcuts,
     };
   }),
 
@@ -164,6 +165,14 @@ export const core = {
       .update(t.person)
       .set({ language: input.language })
       .where(eq(t.person.id, person.id));
+    return { ok: true };
+  }),
+
+  setSingleKeyShortcuts: os.core.setSingleKeyShortcuts.handler(async ({ context, input }) => {
+    await context.db
+      .update(t.person)
+      .set({ singleKeyShortcuts: input.on })
+      .where(eq(t.person.id, context.viewer.id));
     return { ok: true };
   }),
 

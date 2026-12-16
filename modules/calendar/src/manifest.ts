@@ -16,6 +16,7 @@ export const manifest = {
       labelKey: "nav.calendar",
       icon: CalendarIcon,
       helpSlug: "add-to-your-calendar",
+      sequence: "l",
     },
     {
       to: "/conferences",

@@ -151,7 +151,8 @@ useShortcut(readOnly ? null : "mod+enter ctrl+enter", save, { description: t("wo
 - Give each shortcut a `description` through `t()`, in English and Arabic. Pass `null` as the keys to turn it off.
 - Write `mod` for Command on a Mac and Ctrl elsewhere. Keys separated by a space are alternatives: if text on screen says Ctrl+, register `ctrl+…` too, or a Mac only takes Command.
 - Don't use Ctrl+Shift or Alt+Shift: Windows switches the keyboard layout with them, and Arabic-English typists press them all the time.
-- No plain-letter shortcuts yet. They come with a switch that turns single-key shortcuts off (WCAG 2.2 SC 2.1.4).
+- No new plain-letter shortcuts. The only ones are `?` (the shortcut sheet) and `g` then a letter (a nav entry's `sequence` in its manifest), in `apps/web/src/components/keyboard-shortcuts.tsx`. Each person can turn them off (`core.setSingleKeyShortcuts`, WCAG 2.2 SC 2.1.4), so a new one must check `useMe().singleKeyShortcuts` too.
+- The `?` sheet lists every shortcut with a `description` that works on the screen; ones the shell registers go under "Everywhere".
 - Every shortcut needs a visible button or menu route that does the same thing. The shortcut is only a faster way.
 
 ## Theme

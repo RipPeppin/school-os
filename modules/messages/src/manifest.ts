@@ -14,6 +14,7 @@ export const manifest = {
       labelKey: "nav.messages",
       icon: MessageSquareIcon,
       helpSlug: "messages",
+      sequence: "m",
       // Billing staff handle money only (#26).
       // A teacher or parent with a staff role as well keeps their own conversations.
       visible: (p) =>

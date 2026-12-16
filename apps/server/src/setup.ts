@@ -203,6 +203,7 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
           arabicGivenName: null,
           legacyPermissions: [],
           language: null,
+          singleKeyShortcuts: true,
           disabled: false,
           updatedAt: null,
           importedAt: null,
