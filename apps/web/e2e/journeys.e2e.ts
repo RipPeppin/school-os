@@ -348,25 +348,35 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await expect(card.getByRole("button", { name: /^Book / }).first()).toBeVisible();
 });
 
-test("group announcement: the office posts to a group's families, only that group's child shows it (issue 509)", async ({
+test("group announcement: the office posts to a group's families and its staff, each reaches only them (issue 509)", async ({
   page,
 }) => {
   const notice = "Journey: soccer kit day";
+  const staffNotice = "Journey: soccer coaches meet";
   await start(page, "staff-office");
-  await page.getByRole("button", { name: "New announcement" }).click();
-  const form = page.getByRole("dialog", { name: "New announcement" });
-  await form.getByRole("combobox", { name: "Send to" }).click();
-  await page.getByRole("option", { name: "Soccer team families" }).click();
-  await expect(form.getByText(/famil(y|ies) will see this in the app/)).toBeVisible();
-  await form.getByLabel("Title").fill(notice);
-  await form.getByLabel("Message").fill("Bring shin guards on Monday.");
-  await form.getByRole("button", { name: "Post" }).click();
-  await expect(toast(page, "Posted")).toBeVisible();
+  const post = async (sendTo: string, reach: RegExp, title: string) => {
+    await page.getByRole("button", { name: "New announcement" }).click();
+    const form = page.getByRole("dialog", { name: "New announcement" });
+    await form.getByRole("combobox", { name: "Send to" }).click();
+    await page.getByRole("option", { name: sendTo }).click();
+    await expect(form.getByText(reach)).toBeVisible();
+    await form.getByLabel("Title").fill(title);
+    await form.getByLabel("Message").fill("Details at the field.");
+    await form.getByRole("button", { name: "Post" }).click();
+    await expect(form).toBeHidden();
+  };
+  await post("Soccer team families", /famil(y|ies) will see this in the app/, notice);
+  await post("Soccer team staff", /staff members? will see this in the app/, staffNotice);
+
+  // Each notice is named for the group and its half, never its members.
+  await expect(page.getByText(/Soccer team families/).first()).toBeVisible();
+  await expect(page.getByText(/Soccer team staff/).first()).toBeVisible();
 
   // The parent sees it for the child on the team, and not for the other child.
   await viewAs(page, parent);
   await go(page, "/?student=student-demo-7");
   await expect(page.getByText(notice)).toBeVisible();
+  await expect(page.getByText(staffNotice)).toHaveCount(0);
   await go(page, "/?student=student-demo-k5");
   await expect(page.getByText(notice)).toHaveCount(0);
 });

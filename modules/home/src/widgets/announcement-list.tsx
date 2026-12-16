@@ -54,12 +54,18 @@ export function AnnouncementList({
             : a.audience.scope === "staffGroup"
               ? (a.groupName ?? t("announcements.staff"))
               : a.audience.scope === "group"
-                ? t(
-                    a.audience.to === "staff"
-                      ? "announcements.groupStaff"
-                      : "announcements.groupFamilies",
-                    { group: a.groupName ?? t("announcements.deletedGroup") },
-                  )
+                ? a.groupName
+                  ? t(
+                      a.audience.to === "staff"
+                        ? "announcements.groupStaff"
+                        : "announcements.groupFamilies",
+                      { group: a.groupName },
+                    )
+                  : t(
+                      a.audience.to === "staff"
+                        ? "announcements.removedGroupStaff"
+                        : "announcements.removedGroupFamilies",
+                    )
                 : a.courseName;
     return [
       from,
