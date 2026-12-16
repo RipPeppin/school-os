@@ -11,6 +11,7 @@ import {
   contract,
   handsInOnline,
   hasRole,
+  isSchoolEvent,
   holds,
   type Person,
   type PersonId,
@@ -444,8 +445,14 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
  * class test; teachers may opt into section events across grades.
  */
 export function seesEvent(
-  person: PersonRow,
-  e: { ownerId: PersonId | null; kind: string; audience: Audience },
+  person: Viewer,
+  e: {
+    id: string;
+    ownerId: PersonId | null;
+    workKind?: string | null;
+    kind: string;
+    audience: Audience;
+  },
   reach: Reach,
   studentId?: PersonId,
   includeOtherSections = false,
@@ -454,6 +461,8 @@ export function seesEvent(
   if (e.kind === "project")
     return (hasRole(person, "teacher") || hasRole(person, "admin")) && !studentId;
   return (
+    // Whoever manages shared events sees every one, so they can change a class's (issue 360).
+    (isSchoolEvent(e) && holds(person, "manageCalendar") && !studentId) ||
     (includeOtherSections &&
       hasRole(person, "teacher") &&
       !studentId &&
@@ -560,6 +569,8 @@ export const can = {
     (hasRole(viewing, "teacher") && section.teacherIds.includes(viewing.id)),
   /** Opening a thread they are not in, with a recorded reason: Principal and Office (docs/privacy.md). */
   overseeThreads: (viewing: Viewer) => allow(holds(viewing, "overseeMessages")),
+  /** Shared calendar events: Principal and Office by default; a school gives it to any role (issue 360). */
+  manageCalendar: (viewing: Viewer) => allow(holds(viewing, "manageCalendar")),
   /** Calendar feed switches are the principal's alone (#36). */
   setFeeds: (viewing: Viewer) => allow(holds(viewing, "manageCalendarFeeds")),
   /** Staff never mark or correct their own child's record (issue 119). */

@@ -114,6 +114,7 @@ export const permissions = {
     managePeople: "إضافة الطلاب والعائلات والموظفين والصفوف واستيرادهم",
     importGrades: "استيراد الدرجات وصفوف Google Classroom",
     manageProjects: "تغيير مشاريع يملكها آخرون",
+    manageCalendar: "إضافة أحداث تقويم المدرسة وتعديلها وحذفها",
     manageCalendarFeeds: "تشغيل روابط التقويم أو إيقافها",
     manageWebhooks: "ربط أنظمة أخرى (webhooks)",
     manageRoles: "إنشاء الأدوار واختيار من يحصل عليها",

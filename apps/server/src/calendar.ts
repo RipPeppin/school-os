@@ -5,8 +5,10 @@ import {
   type CalendarEvent,
   type FeedEvent,
   hasNoRole,
+  isSchoolEvent,
   onOwnDueDates,
   type PersonId,
+  SchoolEventKind,
   SectionId,
   toICalendar,
 } from "@school-os/contract";
@@ -297,6 +299,26 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
   );
 }
 
+/** A shared event staff added by hand, read inside the change's transaction; NOT_FOUND for anything else. */
+async function schoolEventOf(tx: SchoolDb, id: string) {
+  const [row] = await tx
+    .select()
+    .from(t.calendarEvent)
+    .where(eq(t.calendarEvent.id, id))
+    .for("update");
+  if (!row || !isSchoolEvent(toEvent(row))) throw new ORPCError("NOT_FOUND");
+  return row;
+}
+
+const recordOf = ({ title, kind, startsAt, endsAt, allDay, audience }: EventRow) => ({
+  title,
+  kind: SchoolEventKind.parse(kind),
+  startsAt,
+  endsAt,
+  allDay,
+  audience,
+});
+
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) =>
     eventsFor(context, input.from, input.to, input.studentId, input.includeOtherSections),
@@ -328,6 +350,66 @@ export const calendar = {
       })
       .returning();
     return toEvent(mustExist(row));
+  }),
+  saveSchoolEvent: os.calendar.saveSchoolEvent.handler(async ({ context, input }) => {
+    can.manageCalendar(context.viewer);
+    const { id, audience, allDay, ...rest } = input;
+    if (audience.scope === "section" && !(await sectionsWhere(context.db, [audience.sectionId]))[0])
+      throw new ORPCError("NOT_FOUND");
+    const values = {
+      ...rest,
+      allDay,
+      audience,
+      // All day keeps only the dates, as seeded and personal events do.
+      ...(allDay && {
+        startsAt: `${rest.startsAt.slice(0, 10)}T00:00:00`,
+        endsAt: `${rest.endsAt.slice(0, 10)}T23:59:00`,
+      }),
+      // School-wide events go on the public feed, which shows only when the principal turns it on (#36).
+      public: audience.scope === "school",
+    };
+    return audit.change(context.db, async (tx) => {
+      const before = id ? await schoolEventOf(tx, id) : null;
+      const [row] = before
+        ? await tx
+            .update(t.calendarEvent)
+            .set(values)
+            .where(eq(t.calendarEvent.id, before.id))
+            .returning()
+        : await tx
+            .insert(t.calendarEvent)
+            .values({ ...values, id: `event-${crypto.randomUUID()}`, schoolId: context.schoolId })
+            .returning();
+      const saved = mustExist(row);
+      return {
+        result: toEvent(saved),
+        audit: {
+          schoolId: context.schoolId,
+          actorId: context.viewer.id,
+          subjectId: saved.id,
+          action: "calendarEvent.saved",
+          before: before && recordOf(before),
+          after: recordOf(saved),
+        },
+      };
+    });
+  }),
+  deleteSchoolEvent: os.calendar.deleteSchoolEvent.handler(async ({ context, input }) => {
+    can.manageCalendar(context.viewer);
+    return audit.change(context.db, async (tx) => {
+      const before = await schoolEventOf(tx, input.id);
+      await tx.delete(t.calendarEvent).where(eq(t.calendarEvent.id, before.id));
+      return {
+        result: { id: before.id },
+        audit: {
+          schoolId: context.schoolId,
+          actorId: context.viewer.id,
+          subjectId: before.id,
+          action: "calendarEvent.deleted",
+          before: recordOf(before),
+        },
+      };
+    });
   }),
   feed: os.calendar.feed.handler(async ({ context, input }) => {
     const { db } = context;

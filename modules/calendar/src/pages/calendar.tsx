@@ -1,4 +1,4 @@
-import { hasRole, holds } from "@school-os/contract";
+import { hasRole, holds, isSchoolEvent } from "@school-os/contract";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,6 +31,7 @@ import {
   OtherTeachersDialog,
 } from "../components/event-dialogs.tsx";
 import { FeedSwitches } from "../components/feed-switches.tsx";
+import { SchoolEventDialog } from "../components/school-event-dialog.tsx";
 import { addDays, isoDate, parseLocal, step, viewRange } from "../dates.ts";
 import type { View } from "../dates.ts";
 import { useFormats } from "../formats.ts";
@@ -68,6 +69,9 @@ export function CalendarPage({
     null,
   );
   const [adding, setAdding] = useState(false);
+  // Shared events (issue 360): null is closed, `event: null` adds one.
+  const manages = holds(me.person, "manageCalendar");
+  const [schoolEvent, setSchoolEvent] = useState<{ event: CalendarEvent | null } | null>(null);
 
   const { start, end } = viewRange(view, cursor);
   const events = useCalendarEvents(isoDate(start), isoDate(addDays(end, -1)), includeOtherSections);
@@ -118,8 +122,10 @@ export function CalendarPage({
   const calOf = (e: CalendarEvent) =>
     calByKey.get(calendarKeys(e, scope)[0] ?? "school") ?? schoolCal;
   // After the teacher opts out, other classes' events still held from the last load stay hidden.
-  const ownSection = ({ audience: a }: CalendarEvent) =>
+  // Whoever manages shared events sees every class's, so they can change them (issue 360).
+  const ownSection = (e: CalendarEvent, a = e.audience) =>
     a.scope !== "section" ||
+    (manages && isSchoolEvent(e)) ||
     includeOtherSections ||
     (sections.data?.some((s) => s.id === a.sectionId) ?? false);
   const visible = (events.data ?? []).filter(
@@ -164,10 +170,18 @@ export function CalendarPage({
       <PageHeader
         title={t("calendar.title")}
         actions={
-          <Button onClick={() => setAdding(true)}>
-            <PlusIcon data-icon="inline-start" aria-hidden="true" />
-            {t("calendar.newEvent.button")}
-          </Button>
+          <>
+            {manages && (
+              <Button variant="outline" onClick={() => setSchoolEvent({ event: null })}>
+                <PlusIcon data-icon="inline-start" aria-hidden="true" />
+                {t("calendar.schoolEvent.button")}
+              </Button>
+            )}
+            <Button onClick={() => setAdding(true)}>
+              <PlusIcon data-icon="inline-start" aria-hidden="true" />
+              {t("calendar.newEvent.button")}
+            </Button>
+          </>
         }
       />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
@@ -280,6 +294,15 @@ export function CalendarPage({
           setSelected(null);
           setLinkedId(undefined);
         }}
+        onEdit={
+          manages && selected && isSchoolEvent(selected)
+            ? () => {
+                setSchoolEvent({ event: selected });
+                setSelected(null);
+                setLinkedId(undefined);
+              }
+            : undefined
+        }
       />
       <DayDialog
         day={openDay}
@@ -311,6 +334,15 @@ export function CalendarPage({
         defaultDay={cursor}
         onClose={(saved) => {
           setAdding(false);
+          if (saved) setCursor(saved);
+        }}
+      />
+      <SchoolEventDialog
+        open={schoolEvent !== null}
+        event={schoolEvent?.event ?? null}
+        defaultDay={cursor}
+        onClose={(saved) => {
+          setSchoolEvent(null);
           if (saved) setCursor(saved);
         }}
       />

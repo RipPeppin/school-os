@@ -110,3 +110,20 @@ export function useConferenceChange() {
     cancel: useMutation(api.conferences.cancel.mutationOptions({ onSuccess })),
   };
 }
+
+/** Every class the viewer sees, for choosing who a shared event is for (issue 360). */
+export function useSchoolSections(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.core.sections.queryOptions({ input: {} }), enabled });
+}
+
+/** Add, change or delete a shared event; each refreshes the calendar (issue 360). */
+export function useSchoolEventChange() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: api.calendar.events.key() });
+  return {
+    save: useMutation(api.calendar.saveSchoolEvent.mutationOptions({ onSuccess })),
+    remove: useMutation(api.calendar.deleteSchoolEvent.mutationOptions({ onSuccess })),
+  };
+}

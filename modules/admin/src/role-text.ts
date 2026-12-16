@@ -31,6 +31,7 @@ export const ABILITY_AREAS = {
     "exportRecords",
     "readFeedback",
     "manageProjects",
+    "manageCalendar",
     "manageCalendarFeeds",
     "manageWebhooks",
   ],
