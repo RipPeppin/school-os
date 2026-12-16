@@ -6,3 +6,4 @@ export { GradePage } from "./pages/grade.tsx";
 export { ClassLayout } from "./pages/class-layout.tsx";
 export { ClassesPage } from "./pages/classes.tsx";
 export { RosterPage } from "./pages/roster.tsx";
+export { GroupsPage } from "./pages/groups.tsx";

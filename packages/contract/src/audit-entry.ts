@@ -5,6 +5,7 @@ import { RoleScope, StaffGroup } from "./staff-roles.ts";
 import { AttendanceStatus } from "./modules/attendance.ts";
 import { FeedSettings, SchoolEventKind } from "./modules/calendar.ts";
 import { GradingSettings, ResultStatus } from "./modules/gradebook.ts";
+import { GroupKind, StudentGroup } from "./modules/groups.ts";
 import { AdminPermission, Audience, PersonId, ProjectStage, Role, SectionId } from "./schemas.ts";
 
 // The core audit log (ADR 0007). It carries records several modules own, so it lives outside
@@ -71,6 +72,19 @@ export const AuditEntry = z.discriminatedUnion("action", [
     to: ProjectStage,
   }),
   AuditBase.extend({ action: z.literal("project.deleted"), title: z.string() }),
+  /** A group that isn't a class was made or changed (issue 483); `before` is null for a new one. */
+  AuditBase.extend({
+    action: z.literal("group.saved"),
+    before: StudentGroup.nullable(),
+    after: StudentGroup,
+  }),
+  AuditBase.extend({ action: z.literal("group.deleted"), before: StudentGroup }),
+  /** The school's group kinds changed; the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("groupKinds.saved"),
+    before: z.array(GroupKind),
+    after: z.array(GroupKind),
+  }),
   /** `subjectId` is the cover teacher. */
   AuditBase.extend({
     action: z.literal("cover.granted"),

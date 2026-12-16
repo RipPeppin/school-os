@@ -37,6 +37,9 @@ import {
   type Project,
   type ProjectLabel,
   type ProjectStage,
+  DEFAULT_GROUP_KINDS,
+  type GroupKind,
+  type GroupSchedule,
   type WebhookEventType,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
@@ -81,6 +84,11 @@ export const school = pgTable("school", {
     .$type<FeedSettings>()
     .notNull()
     .default({ enabled: true, offForRoles: [], publicFeed: false }),
+  /** The school's kinds of group that isn't a class (issue 483); a school changes them. */
+  groupKinds: jsonb("group_kinds")
+    .$type<GroupKind[]>()
+    .notNull()
+    .default([...DEFAULT_GROUP_KINDS]),
   /** The interface languages this school offers (pull request 113); with one, the language switch is hidden. */
   languages: language().array().$type<School["languages"]>().notNull().default(["en", "ar"]),
   /** The language for people who haven't chosen one; one of `languages`. */
@@ -940,6 +948,24 @@ export const project = pgTable(
     check("project_position", sql`${t.position} >= 0`),
   ],
 );
+
+/**
+ * A group that isn't a class (issue 483). A school has tens, read whole on each request, so its
+ * members and schedule stay in the row, as a staff group's do.
+ */
+export const studentGroup = pgTable("student_group", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  name: text().notNull(),
+  kindId: text("kind_id").notNull(),
+  ownerId: text("owner_id")
+    .$type<PersonId>()
+    .notNull()
+    .references(() => person.id),
+  studentIds: jsonb("student_ids").$type<PersonId[]>().notNull(),
+  staffIds: jsonb("staff_ids").$type<PersonId[]>().notNull(),
+  schedule: jsonb().$type<GroupSchedule>(),
+});
 
 /** An emergency text to every family (#23), with the per-family report of who it reached. */
 export const alert = pgTable(

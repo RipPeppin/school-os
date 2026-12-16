@@ -131,3 +131,27 @@ export function useCopyAssignment() {
 
 /** Upload to and link to the school's file storage. */
 export { useFiles } from "@school-os/contract/react";
+
+/** Groups that aren't classes, as far as the viewer may see each, with the school's kinds (issue 483). */
+export function useGroups() {
+  const api = useApi();
+  return useQuery(api.groups.list.queryOptions());
+}
+
+function useRefreshGroups() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: api.groups.key() });
+}
+
+export function useSaveGroup() {
+  const api = useApi();
+  const onSuccess = useRefreshGroups();
+  return useMutation(api.groups.save.mutationOptions({ onSuccess }));
+}
+
+export function useDeleteGroup() {
+  const api = useApi();
+  const onSuccess = useRefreshGroups();
+  return useMutation(api.groups.delete.mutationOptions({ onSuccess }));
+}

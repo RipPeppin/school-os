@@ -1,0 +1,520 @@
+import { useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  DEFAULT_GROUP_KINDS,
+  errorKind,
+  hasRole,
+  holds,
+  mayManageGroups,
+  type GroupKind,
+  type GroupPerson,
+  type GroupSchedule,
+  type PersonId,
+  type StudentGroup,
+} from "@school-os/contract";
+import { Badge } from "@school-os/ui/components/badge";
+import { Button } from "@school-os/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@school-os/ui/components/dialog";
+import { ErrorText } from "@school-os/ui/components/error-text";
+import {
+  Field,
+  FieldError,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@school-os/ui/components/field";
+import { Input } from "@school-os/ui/components/input";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { Page, PageHeader } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
+import { toast } from "@school-os/ui/components/toast";
+import { clock, gradeName, personName } from "@school-os/ui/lib/format";
+
+import { useDeleteGroup, useGroups, useMe, useSaveGroup } from "../hooks.ts";
+
+const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+// 2024-01-01 was a Monday, so day n of the week is January n.
+const dayName = (day: number, lang: string) =>
+  new Intl.DateTimeFormat(lang, { weekday: "short" }).format(new Date(2024, 0, day));
+const toMinutes = (value: string) => {
+  const [h = "", m = ""] = value.split(":");
+  return Number(h) * 60 + Number(m);
+};
+const toTime = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** A kind's name; a starting kind the school hasn't renamed shows in the reader's language. */
+function useKindName() {
+  const { t } = useTranslation();
+  return (kind: GroupKind | undefined) => {
+    if (!kind) return t("groups.unknownKind");
+    const starter = DEFAULT_GROUP_KINDS.find((k) => k.id === kind.id && k.name === kind.name);
+    return starter ? t(`groups.kinds.${starter.id}`) : kind.name;
+  };
+}
+
+/**
+ * Groups that aren't classes (issue 483): who is in each, who runs it and when it meets. Each
+ * person sees what the server lets them; whoever manages groups makes and changes them.
+ */
+export function GroupsPage() {
+  const { t, i18n } = useTranslation();
+  const me = useMe();
+  const groups = useGroups();
+  const kindName = useKindName();
+  const [editing, setEditing] = useState<StudentGroup | "new" | null>(null);
+  const manages = mayManageGroups(me.person);
+
+  const data = groups.data;
+  const byId = new Map(data?.people.map((p) => [p.id, p]));
+  const names = (ids: PersonId[]) =>
+    ids
+      .flatMap((id) => {
+        const p = byId.get(id);
+        return p ? [personName(p)] : [];
+      })
+      .toSorted((a, b) => a.localeCompare(b, i18n.language));
+  const list = (items: string[]) =>
+    new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(items);
+  const when = (s: GroupSchedule | null) =>
+    s
+      ? [
+          list(s.days.map((d) => dayName(d, i18n.language))),
+          `${clock(s.startsAt)}–${clock(s.endsAt)}`,
+          s.room,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : t("groups.noSchedule");
+
+  return (
+    <Page>
+      <PageHeader
+        title={t("groups.title")}
+        description={t("groups.description")}
+        actions={
+          manages && data && <Button onClick={() => setEditing("new")}>{t("groups.new")}</Button>
+        }
+      />
+      {!data ? (
+        groups.isError ? (
+          <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />
+        ) : (
+          <ListSkeleton rows={3} />
+        )
+      ) : data.groups.length === 0 ? (
+        <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
+          {t(
+            manages
+              ? "groups.emptyManager"
+              : hasRole(me.person, "teacher") || holds(me.person, "viewStudents")
+                ? "groups.empty"
+                : "groups.emptyFamily",
+          )}
+        </p>
+      ) : (
+        <ul className="grid gap-4 md:grid-cols-2">
+          {data.groups.map((group) => {
+            const kind = data.kinds.find((k) => k.id === group.kindId);
+            const students = names(group.studentIds);
+            return (
+              <li key={group.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <h2 className="font-heading text-lg font-semibold">
+                      <bdi>{group.name}</bdi>
+                    </h2>
+                    <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                      <Badge variant="secondary">{kindName(kind)}</Badge>
+                      {kind?.private !== false && <span>{t("groups.private")}</span>}
+                    </p>
+                  </div>
+                  {manages && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={t("groups.editNamed", { name: group.name })}
+                      onClick={() => setEditing(group)}
+                    >
+                      {t("groups.edit")}
+                    </Button>
+                  )}
+                </div>
+                <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                  <dt className="text-muted-foreground">{t("groups.when")}</dt>
+                  <dd>{when(group.schedule)}</dd>
+                  <dt className="text-muted-foreground">{t("groups.runBy")}</dt>
+                  <dd>
+                    <bdi>{list(names([...new Set([group.ownerId, ...group.staffIds])]))}</bdi>
+                  </dd>
+                  <dt className="text-muted-foreground">
+                    {t("groups.students", { count: students.length })}
+                  </dt>
+                  <dd>{students.length ? <bdi>{list(students)}</bdi> : t("groups.noStudents")}</dd>
+                </dl>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {editing && data && (
+        <GroupDialog
+          group={editing === "new" ? undefined : editing}
+          kinds={data.kinds}
+          people={data.people}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </Page>
+  );
+}
+
+function PeoplePicker({
+  legend,
+  people,
+  chosen,
+  onChange,
+}: {
+  legend: string;
+  people: GroupPerson[];
+  chosen: PersonId[];
+  onChange: (chosen: PersonId[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [filter, setFilter] = useState("");
+  const filterId = useId();
+  const wanted = filter.trim().toLowerCase();
+  const shown = people.filter(
+    (p) =>
+      chosen.includes(p.id) ||
+      !wanted ||
+      `${p.givenName} ${p.familyName} ${p.arabicName ?? ""}`.toLowerCase().includes(wanted),
+  );
+  return (
+    <FieldSet>
+      <FieldLegend variant="label">
+        {legend} ({t("groups.chosen", { count: chosen.length })})
+      </FieldLegend>
+      <label htmlFor={filterId} className="sr-only">
+        {t("groups.find", { what: legend })}
+      </label>
+      <Input
+        id={filterId}
+        type="search"
+        dir="auto"
+        placeholder={t("groups.find", { what: legend })}
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+      />
+      <div className="grid max-h-56 gap-2 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
+        {shown.map((p) => {
+          const label = personName(p);
+          const detail = p.gradeLevel !== undefined ? gradeName(p.gradeLevel) : p.title;
+          return (
+            <label key={p.id} className="flex min-h-6 items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+                checked={chosen.includes(p.id)}
+                onChange={(e) =>
+                  onChange(e.target.checked ? [...chosen, p.id] : chosen.filter((c) => c !== p.id))
+                }
+              />
+              <span>
+                <bdi>{label}</bdi>
+                {detail && <span className="block text-muted-foreground">{detail}</span>}
+              </span>
+            </label>
+          );
+        })}
+        {shown.length === 0 && <p className="text-muted-foreground">{t("groups.nobody")}</p>}
+      </div>
+    </FieldSet>
+  );
+}
+
+function GroupDialog({
+  group,
+  kinds,
+  people,
+  onClose,
+}: {
+  group: StudentGroup | undefined;
+  kinds: GroupKind[];
+  people: GroupPerson[];
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const me = useMe();
+  const kindName = useKindName();
+  const save = useSaveGroup();
+  const remove = useDeleteGroup();
+  const kindGroup = useId();
+  const students = people.filter((p) => hasRole(p, "student"));
+  const staff = people.filter((p) => !hasRole(p, "student"));
+  const [name, setName] = useState(group?.name ?? "");
+  const [kindId, setKindId] = useState(group?.kindId ?? kinds[0]?.id ?? "");
+  const [ownerId, setOwnerId] = useState<PersonId>(group?.ownerId ?? me.person.id);
+  const [staffIds, setStaffIds] = useState(group?.staffIds ?? []);
+  const [studentIds, setStudentIds] = useState(group?.studentIds ?? []);
+  const [scheduled, setScheduled] = useState(!!group?.schedule);
+  const [days, setDays] = useState<number[]>(group?.schedule?.days ?? []);
+  const [startsAt, setStartsAt] = useState(toTime(group?.schedule?.startsAt ?? 15 * 60));
+  const [endsAt, setEndsAt] = useState(toTime(group?.schedule?.endsAt ?? 16 * 60));
+  const [room, setRoom] = useState(group?.schedule?.room ?? "");
+  const [startsOn, setStartsOn] = useState(group?.schedule?.startsOn ?? "");
+  const [endsOn, setEndsOn] = useState(group?.schedule?.endsOn ?? "");
+  const [nameError, setNameError] = useState<string>();
+  const [problem, setProblem] = useState<string>();
+
+  const submit = () => {
+    const wanted = name.trim();
+    if (!wanted) {
+      setNameError(t("groups.nameNeeded"));
+      document.getElementById("group-name")?.focus();
+      return;
+    }
+    let schedule: GroupSchedule | null = null;
+    if (scheduled) {
+      if (days.length === 0) return setProblem(t("groups.pickDay"));
+      if (toMinutes(endsAt) <= toMinutes(startsAt)) return setProblem(t("groups.endAfterStart"));
+      if (startsOn && endsOn && endsOn < startsOn) return setProblem(t("groups.lastAfterFirst"));
+      schedule = {
+        days: days.toSorted((a, b) => a - b),
+        startsAt: toMinutes(startsAt),
+        endsAt: toMinutes(endsAt),
+        ...(room.trim() && { room: room.trim() }),
+        ...(startsOn && { startsOn }),
+        ...(endsOn && { endsOn }),
+      };
+    }
+    save.mutate(
+      {
+        ...(group && { id: group.id }),
+        name: wanted,
+        kindId,
+        ownerId,
+        staffIds,
+        studentIds,
+        schedule,
+      },
+      {
+        onSuccess: () => {
+          toast.add({ title: t("groups.saved", { name: wanted }) });
+          onClose();
+        },
+      },
+    );
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <form
+          noValidate
+          className="flex flex-col gap-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {group ? t("groups.editNamed", { name: group.name }) : t("groups.new")}
+            </DialogTitle>
+            <DialogDescription>{t("groups.dialogHelp")}</DialogDescription>
+          </DialogHeader>
+          <Field data-invalid={!!nameError || undefined}>
+            <FieldLabel htmlFor="group-name">{t("groups.name")}</FieldLabel>
+            <Input
+              id="group-name"
+              dir="auto"
+              maxLength={80}
+              value={name}
+              aria-invalid={!!nameError || undefined}
+              aria-describedby={nameError ? "group-name-error" : undefined}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameError(undefined);
+              }}
+            />
+            <FieldError id="group-name-error">{nameError}</FieldError>
+          </Field>
+          <FieldSet>
+            <FieldLegend variant="label">{t("groups.kind")}</FieldLegend>
+            {kinds.map((k) => (
+              <label key={k.id} className="flex min-h-6 items-start gap-3">
+                <input
+                  type="radio"
+                  name={kindGroup}
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                  checked={kindId === k.id}
+                  onChange={() => setKindId(k.id)}
+                />
+                <span>
+                  {kindName(k)}
+                  {k.private && (
+                    <span className="block text-muted-foreground">{t("groups.privateHelp")}</span>
+                  )}
+                </span>
+              </label>
+            ))}
+          </FieldSet>
+          <Field>
+            <FieldLabel htmlFor="group-owner">{t("groups.owner")}</FieldLabel>
+            <select
+              id="group-owner"
+              className="h-9 w-full rounded-md border bg-background px-3"
+              value={ownerId}
+              onChange={(e) => {
+                const found = staff.find((p) => p.id === e.target.value);
+                if (found) setOwnerId(found.id);
+              }}
+            >
+              {staff
+                .toSorted((a, b) => personName(a).localeCompare(personName(b), i18n.language))
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {personName(p)}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <PeoplePicker
+            legend={t("groups.staff")}
+            people={staff}
+            chosen={staffIds}
+            onChange={setStaffIds}
+          />
+          <PeoplePicker
+            legend={t("groups.studentsLegend")}
+            people={students}
+            chosen={studentIds}
+            onChange={setStudentIds}
+          />
+          <label className="flex min-h-6 items-center gap-3">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={scheduled}
+              onChange={(e) => {
+                setScheduled(e.target.checked);
+                setProblem(undefined);
+              }}
+            />
+            {t("groups.meetsAtSetTimes")}
+          </label>
+          {scheduled && (
+            <div className="flex flex-col gap-4 border-s ps-4 ms-2">
+              <FieldSet>
+                <FieldLegend variant="label">{t("groups.days")}</FieldLegend>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {DAYS.map((d) => (
+                    <label key={d} className="flex min-h-6 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        checked={days.includes(d)}
+                        onChange={(e) => {
+                          setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d));
+                          setProblem(undefined);
+                        }}
+                      />
+                      {dayName(d, i18n.language)}
+                    </label>
+                  ))}
+                </div>
+              </FieldSet>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="group-starts">{t("groups.startsAt")}</FieldLabel>
+                  <Input
+                    id="group-starts"
+                    type="time"
+                    value={startsAt}
+                    onChange={(e) => setStartsAt(e.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="group-ends">{t("groups.endsAt")}</FieldLabel>
+                  <Input
+                    id="group-ends"
+                    type="time"
+                    value={endsAt}
+                    onChange={(e) => setEndsAt(e.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="group-first">{t("groups.startsOn")}</FieldLabel>
+                  <Input
+                    id="group-first"
+                    type="date"
+                    value={startsOn}
+                    onChange={(e) => setStartsOn(e.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="group-last">{t("groups.endsOn")}</FieldLabel>
+                  <Input
+                    id="group-last"
+                    type="date"
+                    value={endsOn}
+                    onChange={(e) => setEndsOn(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field>
+                <FieldLabel htmlFor="group-room">{t("groups.room")}</FieldLabel>
+                <Input
+                  id="group-room"
+                  dir="auto"
+                  maxLength={60}
+                  value={room}
+                  onChange={(e) => setRoom(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+          {problem && <ErrorText>{problem}</ErrorText>}
+          {(save.isError || remove.isError) && <ErrorText>{t("groups.saveFailed")}</ErrorText>}
+          <DialogFooter>
+            {group && (
+              <Button
+                type="button"
+                variant="destructive"
+                className="sm:me-auto"
+                disabled={remove.isPending}
+                onClick={() =>
+                  remove.mutate(
+                    { id: group.id },
+                    {
+                      onSuccess: () => {
+                        toast.add({ title: t("groups.deleted", { name: group.name }) });
+                        onClose();
+                      },
+                    },
+                  )
+                }
+              >
+                {t("groups.delete")}
+              </Button>
+            )}
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t("groups.cancel")}
+            </Button>
+            <Button type="submit" disabled={save.isPending}>
+              {t("groups.save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

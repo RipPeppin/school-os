@@ -559,6 +559,20 @@ export function seesEvent(
 
 const isStaff = (person: PersonRow) => hasRole(person, "teacher") || hasRole(person, "admin");
 
+/**
+ * Where someone can be in a group that isn't a class (issue 483): students as its members; staff, by
+ * role or in a staff group filled by hand (`namedInGroups`), to own and run it.
+ */
+export const groupPlace = (
+  person: Pick<Person, "id" | "roles">,
+  inStaffGroups: ReadonlySet<PersonId>,
+): "student" | "staff" | undefined =>
+  hasRole(person, "student")
+    ? "student"
+    : hasRole(person, "teacher") || hasRole(person, "admin") || inStaffGroups.has(person.id)
+      ? "staff"
+      : undefined;
+
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),
@@ -718,6 +732,8 @@ export const can = {
   seeStaffLinks: (person: PersonRow) => allow(isStaff(person)),
   /** Adding and removing staff links: Principal and Office, or whoever the school gives it to. */
   shareLinks: (person: Viewer) => allow(holds(person, "shareLinks")),
+  /** Groups that aren't classes and their kinds (issue 483): whoever the school gives manageGroups. */
+  manageGroups: (person: Viewer) => allow(policy.mayManageGroups(person)),
   /** Emergency texts to every family (#23): Principal only, as the contract says. */
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** Webhooks send the school's events to outside systems (#34): Principal only. */

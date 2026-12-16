@@ -13,6 +13,7 @@ import { attendance } from "./en/attendance.ts";
 import { announcements } from "./en/announcements.ts";
 import { messages } from "./en/messages.ts";
 import { projects } from "./en/projects.ts";
+import { groups } from "./en/groups.ts";
 import { importStrings } from "./en/import.ts";
 import { exports } from "./en/exports.ts";
 import { cover } from "./en/cover.ts";
@@ -39,6 +40,7 @@ export const en = {
   announcements,
   messages,
   projects,
+  groups,
   import: importStrings,
   exports,
   cover,

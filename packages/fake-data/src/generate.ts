@@ -28,6 +28,7 @@ import {
   type Quiz,
   type RichText,
   type Rubric,
+  type StudentGroup,
   type Thread,
   type Unit,
   type WebhookDelivery,
@@ -45,6 +46,7 @@ import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
 import { staffLinks } from "./data/links.ts";
+import { buildGroups } from "./data/groups.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
 import { buildSyllabi, buildUnits } from "./data/units.ts";
@@ -750,6 +752,7 @@ export function generateDataset(seed = 20261209): Dataset {
     conferenceSlots: buildConferenceSlots(),
     projects: staffProjects,
     staffLinks: staffLinks(),
+    groups: buildGroups(people),
     auditLog: [],
     finalGrades: [],
     gradingRules: {},
@@ -797,6 +800,8 @@ export type Dataset = {
   projects: Project[];
   /** Links on the staff home page (issue 486). */
   staffLinks: ReturnType<typeof staffLinks>;
+  /** Groups that aren't classes (issue 483). */
+  groups: StudentGroup[];
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
   /** A teacher's final grade for one student, class and grading period (issue 203). */

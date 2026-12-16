@@ -174,6 +174,12 @@ const inboxRoute = createRoute({
   }),
 });
 
+const groupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/groups",
+  component: lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupsPage"),
+});
+
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects",
@@ -317,6 +323,7 @@ const routeTree = rootRoute.addChildren([
   conferencesRoute,
   inboxRoute,
   projectsRoute,
+  groupsRoute,
   gradesRoute,
   unitsRoute,
   studentDiscussionsRoute,

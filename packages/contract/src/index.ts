@@ -9,6 +9,7 @@ import { quizzesProcedures } from "./modules/quizzes.ts";
 import { rubricsProcedures } from "./modules/rubrics.ts";
 import { unitsProcedures } from "./modules/units.ts";
 import { projectsProcedures } from "./modules/projects.ts";
+import { groupsProcedures } from "./modules/groups.ts";
 import { calendarProcedures } from "./modules/calendar.ts";
 import { messagingProcedures } from "./modules/messaging.ts";
 import { webhooksProcedures } from "./modules/webhooks.ts";
@@ -33,6 +34,7 @@ export const contract = {
   rubrics: rubricsProcedures,
   units: unitsProcedures,
   projects: projectsProcedures,
+  groups: groupsProcedures,
   calendar: calendarProcedures,
   messaging: messagingProcedures,
   webhooks: webhooksProcedures,
@@ -116,6 +118,7 @@ export * from "./modules/quizzes.ts";
 export * from "./modules/rubrics.ts";
 export * from "./modules/units.ts";
 export * from "./modules/projects.ts";
+export * from "./modules/groups.ts";
 export * from "./modules/calendar.ts";
 export * from "./modules/messaging.ts";
 export * from "./modules/webhooks.ts";
