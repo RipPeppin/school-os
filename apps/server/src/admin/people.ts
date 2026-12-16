@@ -47,7 +47,8 @@ export async function addPrincipal(opts: {
     await giveFullAccess(tx, schoolId, id);
   });
   return {
-    message: `${opts.givenName} ${opts.familyName} (${email}) is a Principal of ${schoolId} and can sign in.`,
+    // No name or email: with --idempotency-key this message is kept in the control database.
+    message: `${id} is a Principal of ${schoolId} and can sign in with the email given.`,
     person: { id },
   };
 }
