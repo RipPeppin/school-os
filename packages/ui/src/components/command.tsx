@@ -1,5 +1,6 @@
 import * as React from "react";
 import * as CommandPrimitive from "@ui-sdk/react/command";
+import { fuzzyScore } from "@ui-sdk/react/text-match";
 import { cn } from "@school-os/ui/lib/utils";
 
 import {
@@ -12,9 +13,28 @@ import {
 import { InputGroup, InputGroupAddon } from "@school-os/ui/components/input-group";
 import { SearchIcon, CheckIcon } from "lucide-react";
 
-function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Command>) {
+// UI SDK's fuzzy match keeps Arabic harakat and alef forms, so "التَّقويم" or "الاعلانات" found
+// nothing. Drop harakat and tatweel and read every alef as a plain alef on both sides, then score as
+// UI SDK does (keywords count a little less than the label).
+const foldArabic = (text: string) =>
+  text.replace(/[\u0640\u064B-\u065F\u0670]/g, "").replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627");
+
+const arabicFuzzy = (item: { label: string; keywords?: string[] }, query: string) => {
+  const needle = foldArabic(query);
+  return Math.max(
+    fuzzyScore(foldArabic(item.label), needle),
+    ...(item.keywords ?? []).map((k) => fuzzyScore(foldArabic(k), needle) * 0.95),
+  );
+};
+
+function Command({
+  className,
+  filter = arabicFuzzy,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive.Command>) {
   return (
     <CommandPrimitive.Command
+      filter={filter}
       className={cn(
         "flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
         className,
