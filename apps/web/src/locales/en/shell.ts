@@ -9,6 +9,7 @@ export const shell = {
     grade: "Grade {{level}}",
   },
   nav: {
+    surveys: "Surveys",
     units: "Units",
     discussions: "Discussions",
     home: "Home",

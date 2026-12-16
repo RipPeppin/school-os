@@ -59,6 +59,7 @@ export default defineConfig({
             "messages",
             "add-to-your-calendar",
             "book-a-conference",
+            "surveys",
           ],
         },
         {

@@ -41,6 +41,9 @@ import {
   type GroupKind,
   type GroupSchedule,
   type WebhookEventType,
+  type SurveyAnswer,
+  type SurveyAudience,
+  type SurveyQuestion,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import {
@@ -1178,4 +1181,51 @@ export const idempotentRequest = pgTable(
     at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.personId, t.key] }), index().on(t.at)],
+);
+
+/** Anonymous surveys (issue 484). The questions never change once sent: answers are stored by their place. */
+export const survey = pgTable("survey", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  authorId: text("author_id")
+    .$type<PersonId>()
+    .notNull()
+    .references(() => person.id),
+  title: text().notNull(),
+  audience: jsonb().$type<SurveyAudience>().notNull(),
+  questions: jsonb().$type<SurveyQuestion[]>().notNull(),
+  /** The last day to answer, in the school's time zone. */
+  closesOn: date("closes_on", { mode: "string" }).notNull(),
+  closedEarly: boolean("closed_early").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});
+
+/** Who was asked and whether they answered: the response rate, and one answer each. Never what they answered. */
+export const surveyInvite = pgTable(
+  "survey_invite",
+  {
+    surveyId: text("survey_id")
+      .notNull()
+      .references(() => survey.id, { onDelete: "cascade" }),
+    personId: personId(),
+    answered: boolean().notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.surveyId, t.personId] }), index().on(t.personId)],
+);
+
+/**
+ * One person's answers, with no person, time or order: a random ID only, so nothing ties a row to
+ * an invite (docs/privacy.md, Surveys).
+ */
+export const surveyResponse = pgTable(
+  "survey_response",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    surveyId: text("survey_id")
+      .notNull()
+      .references(() => survey.id, { onDelete: "cascade" }),
+    answers: jsonb().$type<SurveyAnswer[]>().notNull(),
+  },
+  (t) => [index().on(t.surveyId)],
 );

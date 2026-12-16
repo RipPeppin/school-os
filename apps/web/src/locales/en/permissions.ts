@@ -119,6 +119,7 @@ export const permissions = {
     readFeedback: "Read feedback about the app",
     sendAlerts: "Send emergency alerts",
     shareLinks: "Add links to forms and folders on the staff home page",
+    runSurveys: "Send surveys and read their results",
   },
   throughGroup: "from the group {{group}}",
   groups: "Groups",

@@ -1,0 +1,366 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  AGREE_POINTS,
+  errorKind,
+  holds,
+  type QuestionResult,
+  type RunSurvey,
+  type Survey,
+  type SurveyAnswer,
+  SURVEY_MIN_GROUP,
+} from "@school-os/contract";
+import { Badge } from "@school-os/ui/components/badge";
+import { Button } from "@school-os/ui/components/button";
+import { ErrorText } from "@school-os/ui/components/error-text";
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@school-os/ui/components/field";
+import { Input } from "@school-os/ui/components/input";
+import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@school-os/ui/components/sheet";
+import { Textarea } from "@school-os/ui/components/textarea";
+import { toast } from "@school-os/ui/components/toast";
+
+import { useAnswerSurvey, useCloseSurvey, useMe, useSurveyResults, useSurveys } from "../hooks.ts";
+import { useSurveyText } from "../text.ts";
+import { NewSurveySheet } from "./new-survey.tsx";
+
+/** Surveys to answer, and for staff who run surveys, sending them and reading their counts (issue 484). */
+export function SurveysPage() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const data = useSurveys();
+  const runs = me.data ? holds(me.data.person, "runSurveys") : false;
+  const [answering, setAnswering] = useState<Survey>();
+  const [results, setResults] = useState<RunSurvey>();
+  const [creating, setCreating] = useState(false);
+
+  return (
+    <Page width="narrow">
+      <PageHeader
+        title={t("surveys.title")}
+        description={t("surveys.description")}
+        actions={runs && <Button onClick={() => setCreating(true)}>{t("surveys.new")}</Button>}
+      />
+      {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
+      {data.data && (
+        <PageSection title={t("surveys.toAnswer")}>
+          {data.data.toAnswer.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("surveys.noneToAnswer")}</p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {data.data.toAnswer.map((s) => (
+                <li key={s.id}>
+                  <SurveyCard survey={s}>
+                    <Button onClick={() => setAnswering(s)}>{t("surveys.answer")}</Button>
+                  </SurveyCard>
+                </li>
+              ))}
+            </ul>
+          )}
+        </PageSection>
+      )}
+      {data.data && runs && (
+        <PageSection title={t("surveys.sent")}>
+          {data.data.run.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("surveys.noneSent")}</p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {data.data.run.map((s) => (
+                <li key={s.id}>
+                  <RunCard survey={s} onResults={() => setResults(s)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </PageSection>
+      )}
+      {answering && <AnswerSheet survey={answering} onClose={() => setAnswering(undefined)} />}
+      <ResultsSheet survey={results} onClose={() => setResults(undefined)} />
+      {runs && <NewSurveySheet open={creating} onClose={() => setCreating(false)} />}
+    </Page>
+  );
+}
+
+function SurveyCard({ survey: s, children }: { survey: Survey; children?: React.ReactNode }) {
+  const { t } = useTranslation();
+  const text = useSurveyText();
+  return (
+    <article className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+      <div className="flex flex-col gap-1">
+        <h3 dir="auto" className="font-medium">
+          {s.title}
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          {s.closed ? t("surveys.closed") : t("surveys.closesOn", { date: text.date(s.closesOn) })}
+          {" · "}
+          {t("surveys.questions", { count: s.questions.length })}
+        </p>
+      </div>
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+    </article>
+  );
+}
+
+function RunCard({ survey: s, onResults }: { survey: RunSurvey; onResults: () => void }) {
+  const { t } = useTranslation();
+  const text = useSurveyText();
+  const close = useCloseSurvey();
+  return (
+    <SurveyCard survey={s}>
+      <div className="flex w-full flex-wrap items-center gap-2">
+        <Badge variant="secondary">{text.audience(s.audience)}</Badge>
+        <span className="text-sm">
+          {t("surveys.rate", { answered: s.answered, invited: s.invited })}
+        </span>
+      </div>
+      {s.closed ? (
+        <Button variant="outline" onClick={onResults}>
+          {t("surveys.results")}
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          loading={close.isPending}
+          onClick={() =>
+            close.mutate(
+              { id: s.id },
+              {
+                onSuccess: () => toast.add({ title: t("surveys.closedNow") }),
+                onError: () => toast.add({ type: "error", title: t("surveys.notSaved") }),
+              },
+            )
+          }
+        >
+          {t("surveys.closeNow")}
+        </Button>
+      )}
+    </SurveyCard>
+  );
+}
+
+const agreeKeys = ["stronglyDisagree", "disagree", "neutral", "agree", "stronglyAgree"] as const;
+
+function AnswerSheet({ survey: s, onClose }: { survey: Survey; onClose: () => void }) {
+  const { t } = useTranslation();
+  const send = useAnswerSurvey();
+  const [answers, setAnswers] = useState<SurveyAnswer[]>(() => s.questions.map(() => null));
+  const set = (i: number, a: SurveyAnswer) =>
+    setAnswers((all) => all.map((old, j) => (j === i ? a : old)));
+
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent>
+        <form
+          className="flex h-full flex-col"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (send.isPending) return;
+            send.mutate(
+              { id: s.id, answers },
+              {
+                onSuccess: () => {
+                  toast.add({ title: t("surveys.thanks") });
+                  onClose();
+                },
+              },
+            );
+          }}
+        >
+          <SheetHeader>
+            <SheetTitle dir="auto">{s.title}</SheetTitle>
+            <SheetDescription>{t("surveys.anonymous")}</SheetDescription>
+          </SheetHeader>
+          <FieldGroup className="flex-1 overflow-y-auto px-4">
+            {s.questions.map((q, i) => {
+              const id = `survey-q-${i}`;
+              const label = (
+                <span dir="auto">
+                  {i + 1}. {q.text}
+                </span>
+              );
+              if (q.kind === "agree" || q.kind === "choice") {
+                const options =
+                  q.kind === "agree" ? agreeKeys.map((k) => t(`surveys.agree.${k}`)) : q.options;
+                return (
+                  <FieldSet key={i}>
+                    <FieldLegend variant="label">{label}</FieldLegend>
+                    {options.map((option, o) => (
+                      <label key={o} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="radio"
+                          name={id}
+                          className="size-4 accent-primary"
+                          checked={answers[i] === o}
+                          onChange={() => set(i, o)}
+                        />
+                        <span dir="auto">{option}</span>
+                      </label>
+                    ))}
+                  </FieldSet>
+                );
+              }
+              return (
+                <Field key={i}>
+                  <FieldLabel htmlFor={id}>{label}</FieldLabel>
+                  {q.kind === "short" ? (
+                    <Input
+                      id={id}
+                      dir="auto"
+                      maxLength={500}
+                      onChange={(e) => set(i, e.target.value)}
+                    />
+                  ) : (
+                    <Textarea
+                      id={id}
+                      dir="auto"
+                      rows={4}
+                      maxLength={5000}
+                      onChange={(e) => set(i, e.target.value)}
+                    />
+                  )}
+                </Field>
+              );
+            })}
+          </FieldGroup>
+          <SheetFooter>
+            {send.isError && (
+              <ErrorText>
+                {t(errorKind(send.error) === "conflict" ? "surveys.already" : "surveys.notSent")}
+              </ErrorText>
+            )}
+            <Button type="submit" loading={send.isPending}>
+              {t("surveys.send")}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function ResultsSheet({
+  survey: s,
+  onClose,
+}: {
+  survey: RunSurvey | undefined;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const data = useSurveyResults(s?.id);
+  const r = data.data;
+  return (
+    <Sheet open={s !== undefined} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent>
+        <SheetHeader>
+          <SheetTitle dir="auto">{s?.title}</SheetTitle>
+          <SheetDescription>{t("surveys.resultsNote", { min: SURVEY_MIN_GROUP })}</SheetDescription>
+        </SheetHeader>
+        <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
+          {data.isLoadingError && (
+            <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />
+          )}
+          {r?.kind === "open" && <p className="text-sm">{t("surveys.stillOpen")}</p>}
+          {r?.kind === "tooFew" && (
+            <p className="text-sm">
+              {t("surveys.tooFew", { answered: r.answered, min: SURVEY_MIN_GROUP })}
+            </p>
+          )}
+          {r?.kind === "shown" &&
+            s &&
+            r.questions.map((result, i) => (
+              <Result key={i} number={i + 1} survey={s} index={i} result={result} />
+            ))}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Result({
+  number,
+  survey,
+  index,
+  result,
+}: {
+  number: number;
+  survey: Survey;
+  index: number;
+  result: QuestionResult;
+}) {
+  const { t } = useTranslation();
+  const q = survey.questions[index];
+  if (!q) return null;
+  const heading = (
+    <h3 dir="auto" className="font-medium">
+      {number}. {q.text}
+    </h3>
+  );
+  switch (result.kind) {
+    case "hidden":
+      return (
+        <section className="flex flex-col gap-2">
+          {heading}
+          <p className="text-sm text-muted-foreground">
+            {t("surveys.hidden", { min: SURVEY_MIN_GROUP })}
+          </p>
+        </section>
+      );
+    case "texts":
+      return (
+        <section className="flex flex-col gap-2">
+          {heading}
+          <ul className="flex flex-col gap-2">
+            {result.texts.map((text, i) => (
+              <li key={i} dir="auto" className="rounded-lg border p-2 text-sm whitespace-pre-wrap">
+                {text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    case "counts":
+      break;
+  }
+  const labels =
+    q.kind === "choice"
+      ? q.options
+      : agreeKeys.slice(0, AGREE_POINTS).map((k) => t(`surveys.agree.${k}`));
+  return (
+    <section className="flex flex-col gap-2">
+      {heading}
+      <ul className="flex flex-col gap-1 text-sm">
+        {result.counts.map((n, i) => {
+          const percent = Math.round((n / result.answered) * 100);
+          return (
+            <li key={i} className="grid grid-cols-[1fr_1fr_auto] items-center gap-3">
+              <span dir="auto">{labels[i]}</span>
+              <span className="h-2 rounded-full bg-muted" aria-hidden="true">
+                <span
+                  className="block h-2 rounded-full bg-primary"
+                  style={{ inlineSize: `${percent}%` }}
+                />
+              </span>
+              <span className="tabular-nums">
+                {t("surveys.countPercent", { count: n, percent })}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

@@ -25,6 +25,7 @@ export const ABILITY_AREAS = {
     "changeAnnouncements",
     "sendAlerts",
     "shareLinks",
+    "runSurveys",
   ],
   school: [
     "manageRoles",

@@ -70,6 +70,7 @@ Also:
 | Attendance: only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
 | Groups (#483): a private kind's group shows each student only to its staff, people who manage groups, and people who already see that student; an open kind's group shows whole to teachers and people who see every student, and to everyone else (Billing, families) only the students they already see; only manageGroups changes groups or kinds, each change audit-logged | `apps/server/src/groups.test.ts` |
 | Group meetings (#510): only the group's staff, its students and their families get its meetings on their own calendar; managing groups or seeing the group isn't enough; a shared calendar never shows them | `apps/server/src/groups.test.ts` |
+| Surveys: answers are stored with no person, time or order, and never reach the audit log, the saved-replay table or the full export; results show only after a survey closes, to staff who run surveys, and any question fewer than 5 people answered is hidden | `apps/server/src/surveys.test.ts` |
 | Messages, announcements and calendar feeds: a thread holds one household; a class announcement reaches only its families; a staff announcement (all staff, or one of the school's staff groups as it stands today) reaches only those staff, never families or students, and never shows in a staff member's view of a child (#492); a private feed, and each class feed, works only by its own current secret link and stops when the person leaves the class; the public feed is off until the principal turns it on and names no students; the principal can turn private feeds off school-wide or for a role, which kills those links at once | `apps/server/src/communication.test.ts` |
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.
@@ -81,6 +82,17 @@ Unsent attendance marks stay in the teacher's browser (`localStorage`, per class
 The service worker (`apps/web/sw.js`, #450) caches only the app's static files: the page, its scripts, styles, fonts and icons, the same for every person. API, sign-in and file responses never pass through it, so they keep `private, no-store` and nothing personal lands in its cache (`apps/web/e2e/server.offline-shell.e2e.ts`).
 
 Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218). Adding or changing a shared calendar event writes `calendarEvent.saved`, and deleting one `calendarEvent.deleted` (issue 360).
+
+### Surveys
+
+Anonymous surveys (issue 484). A survey asks families (each guardian who gets notices), students or staff, optionally by grade. Staff with the "Send surveys" ability (the Principal to start with) send them and read the results.
+
+- An answer is saved as its own row with a random ID: no person, no time and no order. A separate list records who was asked and whether they answered, for the response rate and one answer each. That list never says what anyone answered.
+- Answering writes no audit entry, and the server never saves a replay of it (Idempotency-Key), since that would keep the person beside a hash of the answers.
+- While a survey is open, staff see only how many answered. Results show once it closes: otherwise a total that moved right after one person answered would reveal their answer.
+- A survey with fewer than 5 answers shows no results; a question fewer than 5 people answered stays hidden. Written answers are listed sorted, not in the order they came.
+- Survey tables are left out of the full data export.
+- Known limit: someone with direct access to the database (the host, or a backup) could match an answer to the invite marked in the same transaction. The app, its API and its exports can't. A stronger promise is an open question in issue 484.
 
 ## Retention
 
@@ -100,6 +112,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Routine access log | 3 years |
 | Breach records | 5 years |
 | Accounts of people who left | Disabled at once; personal data deleted after 1 year, except permanent-record fields |
+| Surveys and their answers | Not decided yet: kept until a purge rule is added |
 | Saved answers to resent changes (`idempotent_request`: who sent which change, and the reply) | 30 days; the server deletes older ones whenever a change comes in |
 | Admin command runs with `--idempotency-key` (`admin_run` in the control database: the command, a hash of each option value keyed with the server's secret, and the result, which names no person) | 30 days; the command line deletes older ones whenever a key is claimed. Read commands (`doctor`, `feedback`, `incidents`) keep nothing |
 | Unexpected errors (`incident`: code, time, route with IDs masked, error name, stack frames; never a person, an error message or a query value) | 90 days; the server deletes older ones whenever a new one is saved |

@@ -467,6 +467,7 @@ export async function linkedFileKeys(db: SchoolDb) {
 export type Reach = policy.Reach<PersonRow>;
 
 /** Has the admin role: holds a staff role, or did. Giving someone their first staff role adds it. */
+export const isStudent = (person: Pick<Person, "roles">) => hasRole(person, "student");
 export const isStaffAdmin = (person: Pick<Person, "roles">) => hasRole(person, "admin");
 
 /** The students a person acts for: a parent their children, a student themself, staff none. */
@@ -557,7 +558,8 @@ export function seesEvent(
   );
 }
 
-const isStaff = (person: PersonRow) => hasRole(person, "teacher") || hasRole(person, "admin");
+export const isStaff = (person: Pick<PersonRow, "roles">) =>
+  hasRole(person, "teacher") || hasRole(person, "admin");
 
 /**
  * Where someone can be in a group that isn't a class (issue 483): students as its members; staff, by
@@ -703,6 +705,9 @@ export const can = {
   /** Bulk exports that send records outside the school: Principal only (docs/privacy.md). */
   exportRecords: (actor: Viewer) => allow(holds(actor, "exportRecords")),
   readFeedback: (actor: Viewer) => allow(holds(actor, "readFeedback")),
+  /** Sending surveys and reading their counts (issue 484); anyone asked answers their own. */
+  runSurveys: (actor: Viewer) => allow(holds(actor, "runSurveys")),
+  runsSurveys: (actor: Viewer) => holds(actor, "runSurveys"),
   /** Granting admin permission sets: Principal only (#26). */
   setPermissions: (actor: Viewer) => allow(holds(actor, "manageRoles")),
   /** Substitute cover goes only to teachers, so only teachers have covered classes. */

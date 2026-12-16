@@ -11,6 +11,7 @@ import { manifest as discussions } from "@school-os/module-discussions";
 import { manifest as units } from "@school-os/module-units";
 import { manifest as quizzes } from "@school-os/module-quizzes";
 import { manifest as rubrics } from "@school-os/module-rubrics";
+import { manifest as surveys } from "@school-os/module-surveys";
 import { manifest as core } from "./core/manifest.ts";
 
 /** Menu order. A module only shows for the roles its manifest names (ADR 0005). */
@@ -27,6 +28,7 @@ export const manifests: ModuleManifest[] = [
   messages,
   calendar,
   projects,
+  surveys,
   admin,
 ];
 
