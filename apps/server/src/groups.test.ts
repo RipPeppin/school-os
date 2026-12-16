@@ -114,6 +114,73 @@ describePostgres("groups on PostgreSQL", () => {
     expect(await meetings(DEMO.office, DEMO.studentK5)).toEqual(readingMeets(DEMO.studentK5));
   });
 
+  it("sends a group's notice only to its families or its staff, as the group stands now (issue 509)", async () => {
+    const office = as(DEMO.office);
+    const ids = async (personId: string) =>
+      (await as(personId).announcements.list({})).map((a) => a.id);
+    const families = { scope: "group" as const, groupId: reading.id, to: "families" as const };
+    const staff = { ...families, to: "staff" as const };
+    // Only those who post school-wide list groups or post to one.
+    expect(await code(as(DEMO.homeroomTeacher).announcements.groups())).toBe("FORBIDDEN");
+    expect(
+      await code(
+        as(DEMO.homeroomTeacher).announcements.create({
+          title: "x",
+          body: "y",
+          audience: families,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(await office.announcements.groups()).toContainEqual({
+      id: reading.id,
+      name: reading.name,
+    });
+    expect(
+      await code(office.announcements.reach({ audience: { ...families, groupId: "group-none" } })),
+    ).toBe("NOT_FOUND");
+    expect((await office.announcements.reach({ audience: staff })).staff).toBe(1);
+    const reach = await office.announcements.reach({ audience: families });
+    expect(reach.families).toBeGreaterThan(1);
+
+    const toFamilies = await office.announcements.create({
+      title: "Reading books home",
+      body: "Please read together each night.",
+      audience: families,
+    });
+    // Readers see the group's name, never who else is in it.
+    expect(toFamilies.groupName).toBe(reading.name);
+    expect(Object.keys(toFamilies)).not.toContain("studentIds");
+    for (const id of [DEMO.parent, otherParent, DEMO.studentK5, DEMO.homeroomTeacher])
+      expect(await ids(id)).toContain(toFamilies.id);
+    for (const id of [DEMO.teacher, DEMO.student612, DEMO.studentHigh])
+      expect(await ids(id)).not.toContain(toFamilies.id);
+
+    const toStaff = await office.announcements.create({
+      title: "Reading rota",
+      body: "Swap Thursday with me.",
+      audience: staff,
+    });
+    expect(await ids(DEMO.homeroomTeacher)).toContain(toStaff.id);
+    for (const id of [DEMO.parent, DEMO.studentK5, DEMO.teacher])
+      expect(await ids(id)).not.toContain(toStaff.id);
+
+    // A child who leaves the group takes their family out of its notices.
+    const { schoolId: _, ...group } = reading;
+    const principal = as(DEMO.principal);
+    await principal.groups.save({
+      ...group,
+      studentIds: group.studentIds.filter((s) => s !== otherChild),
+    });
+    try {
+      expect(await ids(otherParent)).not.toContain(toFamilies.id);
+      expect((await office.announcements.reach({ audience: families })).families).toBe(
+        reach.families - 1,
+      );
+    } finally {
+      await principal.groups.save(group);
+    }
+  });
+
   it("lets only managers change groups and kinds, logs each change, and keeps kinds in use", async () => {
     const draft = {
       name: "Chess club",

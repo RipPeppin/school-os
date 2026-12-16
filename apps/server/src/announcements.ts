@@ -14,6 +14,8 @@ import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import {
   type SignedIn,
   type Viewer,
+  type Viewing,
+  childrenOf,
   type StaffAudience,
   staffAudiencesOf,
   staffReached,
@@ -34,14 +36,59 @@ const ANNOUNCEMENT_LIMIT = 200;
 const isStaffAudience = (a: AnnouncementAudience): a is StaffAudience =>
   a.scope === "staff" || a.scope === "staffGroup";
 
-/** IDs of the students a family audience reaches; none for a staff audience. */
-async function audienceStudents(db: SchoolDb, a: AnnouncementAudience, today: string) {
-  if (isStaffAudience(a)) return [];
+/**
+ * Who an audience reaches as it stands now: the students whose families get it, and the staff who
+ * do. A group follows its members, so a changed member gets the next notice (issue 509).
+ */
+async function recipients(db: SchoolDb, a: AnnouncementAudience, today: string) {
+  const none: PersonId[] = [];
+  if (isStaffAudience(a)) return { students: none, staff: await staffReached(db, a) };
+  if (a.scope === "group") {
+    const [group] = await db.select().from(t.studentGroup).where(eq(t.studentGroup.id, a.groupId));
+    if (!group) return { students: none, staff: none };
+    if (a.to === "families") return { students: group.studentIds, staff: none };
+    // Staff who left the school get no more staff news, as with staffReached.
+    const staff = await db
+      .select({ id: t.person.id })
+      .from(t.person)
+      .where(
+        and(inArray(t.person.id, [group.ownerId, ...group.staffIds]), eq(t.person.disabled, false)),
+      );
+    return { students: none, staff: staff.map((p) => p.id) };
+  }
   if (a.scope === "section") {
     const [section] = await sectionsWhere(db, [a.sectionId], today);
-    return section?.studentIds ?? [];
+    return { students: section?.studentIds ?? none, staff: none };
   }
-  return gradeStudents(db, a.scope === "grade" ? a.gradeLevel : undefined);
+  return {
+    students: await gradeStudents(db, a.scope === "grade" ? a.gradeLevel : undefined),
+    staff: none,
+  };
+}
+
+/**
+ * The groups whose notices this person gets (issue 509): a family notice for a group they, or
+ * their child, are in, and every notice for a group they run. Seeing a student brings that
+ * student's groups' family notices; a staff member's own group notices never show there.
+ */
+async function groupAudiencesOf(v: Viewing, studentId?: PersonId) {
+  const me = v.viewer.id;
+  const kids = new Set<PersonId>(
+    studentId ? [studentId] : [me, ...(await childrenOf(v.db, me)).map((k) => k.id)],
+  );
+  const rows = await v.db
+    .select({
+      id: t.studentGroup.id,
+      ownerId: t.studentGroup.ownerId,
+      staffIds: t.studentGroup.staffIds,
+      studentIds: t.studentGroup.studentIds,
+    })
+    .from(t.studentGroup);
+  const runs = studentId
+    ? []
+    : rows.filter((g) => g.ownerId === me || g.staffIds.includes(me)).map((g) => g.id);
+  const inIt = rows.filter((g) => g.studentIds.some((id) => kids.has(id))).map((g) => g.id);
+  return { families: [...new Set([...runs, ...inIt])], staff: runs };
 }
 
 async function postable(
@@ -56,11 +103,12 @@ async function postable(
       : undefined;
   if (audience.scope === "section" && !section) throw new ORPCError("FORBIDDEN");
   if (!canAnnounce(person, audience, section)) throw new ORPCError("FORBIDDEN");
-  if (audience.scope === "staffGroup") {
+  if (audience.scope === "staffGroup" || audience.scope === "group") {
+    const table = audience.scope === "group" ? t.studentGroup : t.staffGroup;
     const [group] = await db
-      .select({ id: t.staffGroup.id })
-      .from(t.staffGroup)
-      .where(eq(t.staffGroup.id, audience.groupId));
+      .select({ id: table.id })
+      .from(table)
+      .where(eq(table.id, audience.groupId));
     if (!group) throw new ORPCError("NOT_FOUND");
   }
 }
@@ -83,20 +131,30 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
     ? await db.select().from(t.section).where(inArray(t.section.id, sectionIds))
     : [];
   const groupIds = rows.flatMap((r) =>
-    r.audience.scope === "staffGroup" ? [r.audience.groupId] : [],
+    r.audience.scope === "staffGroup" || r.audience.scope === "group" ? [r.audience.groupId] : [],
   );
+  // Staff group and group IDs come from different tables, but each is a unique random ID.
   const groups = groupIds.length
-    ? await db
-        .select({ id: t.staffGroup.id, name: t.staffGroup.name })
-        .from(t.staffGroup)
-        .where(inArray(t.staffGroup.id, groupIds))
+    ? [
+        ...(await db
+          .select({ id: t.staffGroup.id, name: t.staffGroup.name })
+          .from(t.staffGroup)
+          .where(inArray(t.staffGroup.id, groupIds))),
+        ...(await db
+          .select({ id: t.studentGroup.id, name: t.studentGroup.name })
+          .from(t.studentGroup)
+          .where(inArray(t.studentGroup.id, groupIds))),
+      ]
     : [];
   return rows.map(({ editedAt, ...a }): AnnouncementCard => {
     const author = mustExist(authors.get(a.authorId));
     const signedAs = postedAs(author, a.audience);
     const sectionId = a.audience.scope === "section" ? a.audience.sectionId : undefined;
     const courseName = sections.find((s) => s.id === sectionId)?.courseName;
-    const groupId = a.audience.scope === "staffGroup" ? a.audience.groupId : undefined;
+    const groupId =
+      a.audience.scope === "staffGroup" || a.audience.scope === "group"
+        ? a.audience.groupId
+        : undefined;
     const groupName = groups.find((g) => g.id === groupId)?.name;
     return {
       ...a,
@@ -124,6 +182,7 @@ export async function announcementsFor(
   const staff = input.studentId
     ? { staff: false, groupIds: [] }
     : await staffAudiencesOf(db, context.viewer);
+  const groups = await groupAudiencesOf(context, input.studentId);
   const a = t.announcement.audience;
   // The same rule as audienceIncludes, in SQL, so the database returns only what this person gets.
   const reaches = reach.everything
@@ -131,6 +190,16 @@ export async function announcementsFor(
     : or(
         staff.staff ? sql`${a}->>'scope' = 'staff'` : undefined,
         and(sql`${a}->>'scope' = 'staffGroup'`, inArray(sql`${a}->>'groupId'`, staff.groupIds)),
+        and(
+          sql`${a}->>'scope' = 'group'`,
+          sql`${a}->>'to' = 'families'`,
+          inArray(sql`${a}->>'groupId'`, groups.families),
+        ),
+        and(
+          sql`${a}->>'scope' = 'group'`,
+          sql`${a}->>'to' = 'staff'`,
+          inArray(sql`${a}->>'groupId'`, groups.staff),
+        ),
         sql`${a}->>'scope' = 'school'`,
         and(
           sql`${a}->>'scope' = 'grade'`,
@@ -161,14 +230,19 @@ export const announcements = {
       .from(t.staffGroup)
       .orderBy(asc(t.staffGroup.name));
   }),
+  groups: os.announcements.groups.handler(async ({ context }) => {
+    if (!canAnnounce(context.viewer, { scope: "staff" })) throw new ORPCError("FORBIDDEN");
+    return context.db
+      .select({ id: t.studentGroup.id, name: t.studentGroup.name })
+      .from(t.studentGroup)
+      .orderBy(asc(t.studentGroup.name));
+  }),
   list: os.announcements.list.handler(({ context, input }) => announcementsFor(context, input)),
   reach: os.announcements.reach.handler(async ({ context, input }) => {
     const { db } = context;
     await postable(db, context.viewer, input.audience, context.today);
-    if (isStaffAudience(input.audience))
-      return { families: 0, staff: (await staffReached(db, input.audience)).length };
-    const students = await audienceStudents(db, input.audience, context.today);
-    if (students.length === 0) return { families: 0, staff: 0 };
+    const { students, staff } = await recipients(db, input.audience, context.today);
+    if (students.length === 0) return { families: 0, staff: staff.length };
     const rows = await db
       .selectDistinct({ id: t.familyMember.familyId })
       .from(t.familyMember)
@@ -194,11 +268,11 @@ export const announcements = {
       })
       .returning();
     // Families by inbox and email, students in their inbox; staff notices to those staff only.
-    const students = await audienceStudents(db, input.audience, context.today);
+    const { students, staff } = await recipients(db, input.audience, context.today);
     await context.notify?.({
       title: input.title,
       body: input.body,
-      people: isStaffAudience(input.audience) ? await staffReached(db, input.audience) : students,
+      people: [...students, ...staff],
       guardiansOf: students,
     });
     return mustExist((await cards(db, [mustExist(row)]))[0]);
