@@ -1,12 +1,17 @@
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { ApiClient } from "./index.ts";
 
-function createUtils(client: ApiClient) {
+/** Query keys and options for every procedure; the same keys wherever they are made. */
+export function createApiUtils(client: ApiClient) {
   return createTanstackQueryUtils(client);
 }
 
-type ApiUtils = ReturnType<typeof createUtils>;
+export type ApiUtils = ReturnType<typeof createApiUtils>;
+
+/** What a route loader warms: the app's query cache and the keys to fill it under. */
+export type ApiCache = { api: ApiUtils; queryClient: QueryClient };
 
 /** The school's file storage (POST /files on the server). */
 export type FileStore = {
@@ -50,7 +55,7 @@ export function ApiProvider({
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ utils: createUtils(client), files, pending }),
+    () => ({ utils: createApiUtils(client), files, pending }),
     [client, files, pending],
   );
   return <ApiContext value={value}>{children}</ApiContext>;
