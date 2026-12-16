@@ -912,7 +912,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       // Office adds staff links (issue 486).
       ...(await read("0042_staff_links")).filter((s) => /^UPDATE/m.test(s)),
       // Office manages lunch (issue 487).
-      ...(await read("0043_lunch_orders")).filter((s) => /^UPDATE/m.test(s)),
+      ...(await read("0046_lunch_orders")).filter((s) => /^UPDATE/m.test(s)),
     ];
     expect(inserts).toHaveLength(7);
     const state = async (tx: Pick<typeof db, "select">) => ({
