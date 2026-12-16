@@ -52,7 +52,7 @@ Each school makes its own rules, and school-os follows them. These rules are sch
 
 school-os comes with sensible defaults, so a new school can start without changing a setting. An admin can change each default later.
 
-Only rules for law, privacy and safety are fixed in the code. For example, a parent sees only their own children's records, and students cannot chat with other students. When a rule is fixed, the docs say why.
+Only rules for law, privacy and safety are fixed in the code. For example, a parent sees only their own children's records, and students under 13 cannot message other students ([Privacy rules](privacy.md)). When a rule is fixed, the docs say why.
 
 Before you write a rule into the code, ask: "Is this the school's choice?" If it is, add a setting or a permission with a default. Do not ask the project owner to decide it for every school.
 
