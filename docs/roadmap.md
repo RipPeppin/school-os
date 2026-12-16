@@ -27,19 +27,9 @@ Within each stage, modules are in order of the pain they remove at the pilot sch
 - Two fake schools on one install cannot see each other's data.
 - A fake parent, student, teacher and admin each see only their own menus.
 
-## Self-test
+## Browser tests
 
-The last step of alpha, before the pilot. It replaces the walkthroughs with school users ([#116](https://github.com/Today20092/school-os/issues/116)).
-
-**Who uses it:** the owner, acting as a teacher, a student, a parent and the principal, with fake data only. First on the development app, then on the server the pilot will use.
-
-**Done means:**
-
-- The owner has completed a full school day as each of the four roles, on a phone and on a computer, with part of it in Arabic.
-- Every problem found is fixed or has an issue, and none that blocks a daily task is still open.
-- On the pilot server, email sign-in links and Google sign-in work, and a backup has been restored.
-
-The owner already knows the app, so this finds broken steps, not what confuses a new user. The pilot therefore starts with one teacher and two or three families. The privacy review, the Arabic review and the principal's approval ([#133](https://github.com/Today20092/school-os/issues/133)) still come before any real student data.
+The last step of alpha. Agents check every task, not the owner: each feature has a browser test that does its tasks as each role, on the fake school, and CI runs them all on every change (see `AGENTS.md`). There is no separate owner rehearsal or sign-off.
 
 ## Pilot
 
