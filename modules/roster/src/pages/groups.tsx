@@ -52,7 +52,9 @@ const toTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** A kind's name; a starting kind the school hasn't renamed shows in the reader's language. */
-const kindNameIn = (t: ReturnType<typeof useTranslation>["t"]) => (kind: GroupKind | undefined) => {
+type KindKey = "groups.unknownKind" | `groups.kinds.${(typeof DEFAULT_GROUP_KINDS)[number]["id"]}`;
+// Only the keys used here: the full typed t is too deep for tsc to compare.
+const kindNameIn = (t: (key: KindKey) => string) => (kind: GroupKind | undefined) => {
   if (!kind) return t("groups.unknownKind");
   const starter = DEFAULT_GROUP_KINDS.find((k) => k.id === kind.id && k.name === kind.name);
   return starter ? t(`groups.kinds.${starter.id}`) : kind.name;
