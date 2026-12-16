@@ -36,16 +36,6 @@ export function storedOtherTeachers(personId: string) {
   }
 }
 
-export function storeOtherTeachers(personId: string, enabled: boolean) {
-  try {
-    const key = `${OTHER_TEACHERS_KEY}:${personId}`;
-    if (enabled) localStorage.setItem(key, "true");
-    else localStorage.removeItem(key);
-  } catch {
-    // The setting lasts for this visit if storage is blocked.
-  }
-}
-
 export function storedOtherTeacherSections(personId: string): SectionId[] | undefined {
   try {
     const raw = localStorage.getItem(`${OTHER_TEACHERS_KEY}:sections:${personId}`);

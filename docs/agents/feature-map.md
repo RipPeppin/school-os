@@ -15,7 +15,7 @@ Every route of the web app: who may open it, who may not, and what each of them 
 | `/` | Home | everyone | None | Heading greets the person by name. Staff see today's classes or absences, a parent sees their own children only, a student sees their own work |
 | `/work/$assignmentId` | One assignment, for a student or parent | `student-demo-10`, `guardian-demo-1`, `staff-principal` | `staff-homeroom-2`, `student-demo-k5` | Heading is the assignment title. Blocked: "You don't have permission to do that." or "Assignment not found" |
 | `/classes` | Classes | `staff-math`, `staff-principal`, `student-demo-10` | None | Heading "Your classes"; a teacher sees only classes they teach |
-| `/calendar` | Calendar | everyone | None | Heading "Calendar"; a parent sees only their children's classes and school events; Principal and Office see "Add school event" (issue 360) |
+| `/calendar` | Calendar | everyone | None | Heading "Calendar"; a parent sees only their children's classes and school events; a teacher sees an "Other teachers' events" section to pick grades and classes; Principal and Office see "Add school event" (issue 360) |
 | `/conferences` | Conferences | `staff-math`, `guardian-demo-1` | `staff-office`, `student-demo-10` | Teacher: "Offer times". Parent: "Book a time". Blocked: "Conferences are for" teachers and parents |
 | `/inbox` | Messages | `staff-math`, `staff-office`, `guardian-demo-1` | `staff-billing`, `student-demo-10` | Heading "Messages"; only the person's own conversations. Blocked: "No conversations" and no New message button |
 | `/projects` | Projects | `staff-principal`, `staff-math` | `guardian-demo-1`, `student-demo-10` | Blocked: "Projects are for school staff." |

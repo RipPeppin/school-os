@@ -44,7 +44,6 @@ export const calendar = {
     school: "مناسبات المدرسة",
     otherTeachers: "فعاليات المعلمين الآخرين",
     otherTeachersHelp: "اختر المراحل، ثم اختر الصفوف داخلها.",
-    grade: "الصف {{grade}}",
     otherSectionsLoadFailed: "تعذّر تحميل صفوف المعلمين الآخرين.",
     noOtherTeacherSections: "لا تتوفر صفوف لمعلمين آخرين.",
     personal: "شخصي",

@@ -7,6 +7,7 @@ import type { CalendarEvent, ClassColor, Person, SectionId } from "@school-os/co
 import { Button } from "@school-os/ui/components/button";
 import { Calendar } from "@school-os/ui/components/calendar";
 import { Checkbox } from "@school-os/ui/components/checkbox";
+import { gradeName } from "@school-os/ui/lib/format";
 import { Page, PageHeader } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
@@ -359,9 +360,7 @@ export function CalendarPage({
                     <div key={grade} className="flex flex-col gap-1">
                       <label className="flex min-h-11 items-center gap-2 text-sm">
                         <Checkbox
-                          aria-label={t("calendar.calendars.grade", {
-                            grade: grade === 0 ? "K" : grade,
-                          })}
+                          aria-label={gradeName(grade)}
                           checked={allSelected}
                           indeterminate={indeterminate}
                           onCheckedChange={(on) =>
@@ -378,11 +377,7 @@ export function CalendarPage({
                             )
                           }
                         />
-                        <bdi>
-                          {t("calendar.calendars.grade", {
-                            grade: grade === 0 ? "K" : grade,
-                          })}
-                        </bdi>
+                        <bdi>{gradeName(grade)}</bdi>
                       </label>
                       {selectedInGrade.length > 0 &&
                         gradeSections.map((section) => (

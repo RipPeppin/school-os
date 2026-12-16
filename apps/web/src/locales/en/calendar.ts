@@ -32,7 +32,6 @@ export const calendar = {
     school: "School events",
     otherTeachers: "Other teachers' events",
     otherTeachersHelp: "Choose grades, then choose their classes.",
-    grade: "Grade {{grade}}",
     otherSectionsLoadFailed: "Other teacher classes could not load.",
     noOtherTeacherSections: "No other teacher classes are available.",
     personal: "Personal",
