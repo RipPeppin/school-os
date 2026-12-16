@@ -23,9 +23,9 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
+import { gradeName } from "@school-os/ui/lib/format";
 
 import { useCreateSurvey, useMe } from "../hooks.ts";
-import { useSurveyText } from "../text.ts";
 
 const kinds = ["agree", "choice", "short", "long"] as const;
 const audiences = ["families", "students", "staff"] as const;
@@ -60,7 +60,6 @@ export function NewSurveySheet({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const text = useSurveyText();
   const today = useMe().data?.today ?? "";
   const create = useCreateSurvey();
   const [title, setTitle] = useState("");
@@ -141,14 +140,14 @@ export function NewSurveySheet({
                   onValueChange={(v) => setChosen(v.map(Number).toSorted((a, b) => a - b))}
                 >
                   {offered(grades).map((g) => (
-                    <ToggleGroupItem key={g} value={String(g)} aria-label={text.grade(g)}>
+                    <ToggleGroupItem key={g} value={String(g)} aria-label={gradeName(g)}>
                       {g === 0 ? t("surveys.k") : g}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
                 <FieldDescription>
                   {t("surveys.gradesHelp")}
-                  {limit > 0 && ` ${t("surveys.rules.youngestNote", { grade: text.grade(limit) })}`}
+                  {limit > 0 && ` ${t("surveys.rules.youngestNote", { grade: gradeName(limit) })}`}
                 </FieldDescription>
               </Field>
             )}

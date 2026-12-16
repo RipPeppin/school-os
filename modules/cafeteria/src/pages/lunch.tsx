@@ -13,6 +13,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
+import { longDate } from "@school-os/ui/lib/format";
 import { useLunch, useMe, useOrderLunch } from "../hooks.ts";
 import { byDay, useLunchFormat } from "../format.ts";
 
@@ -91,7 +92,7 @@ function WeekSection({
     : t("lunch.closed");
 
   return (
-    <PageSection title={t("lunch.weekOf", { day: fmt.day(week.startsOn) })} description={status}>
+    <PageSection title={t("lunch.weekOf", { day: longDate(week.startsOn) })} description={status}>
       {order.isError && (
         <ErrorText>
           {t(errorKind(order.error) === "conflict" ? "lunch.closedNow" : "lunch.failed")}
@@ -127,7 +128,7 @@ function WeekSection({
                   ];
                   return (
                     <fieldset key={date} disabled={!week.open || order.isPending}>
-                      <legend className="text-sm font-medium">{fmt.day(date)}</legend>
+                      <legend className="text-sm font-medium">{longDate(date)}</legend>
                       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
                         {choices.map((c) => (
                           <label key={c.id} className="flex min-h-11 items-center gap-2 sm:min-h-0">

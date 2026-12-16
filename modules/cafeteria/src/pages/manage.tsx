@@ -26,7 +26,7 @@ import {
   TableRow,
 } from "@school-os/ui/components/table";
 import { downloadCsv, toCsv } from "@school-os/ui/lib/csv";
-import { addDays, gradeName } from "@school-os/ui/lib/format";
+import { addDays, gradeName, longDate } from "@school-os/ui/lib/format";
 import {
   useLunch,
   useLunchList,
@@ -35,7 +35,7 @@ import {
   useSaveLunchSettings,
   useSaveLunchWeek,
 } from "../hooks.ts";
-import { byDay, useLunchFormat } from "../format.ts";
+import { byDay } from "../format.ts";
 
 /**
  * The office's lunch screen (issue 487): who may order, each week's menu and deadline, reopening
@@ -45,7 +45,6 @@ export function LunchManagePage() {
   const { t } = useTranslation();
   const me = useMe();
   const lunch = useLunch();
-  const fmt = useLunchFormat();
   if (!holds(me.person, "manageLunch"))
     return (
       <Page width="narrow">
@@ -74,7 +73,7 @@ export function LunchManagePage() {
           {lunch.data.weeks.map((week) => (
             <PageSection
               key={week.startsOn}
-              title={t("lunch.weekOf", { day: fmt.day(week.startsOn) })}
+              title={t("lunch.weekOf", { day: longDate(week.startsOn) })}
             >
               <WeekEditor week={week} />
               <WeekOrders week={week} />
@@ -353,7 +352,6 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
 /** Totals per day and meal for the caterer, and who gets what for handing lunches out. */
 function WeekOrders({ week }: { week: LunchWeek }) {
   const { t } = useTranslation();
-  const fmt = useLunchFormat();
   const list = useLunchList(week);
   if (list.isPending) return <Skeleton className="mt-4 h-24" />;
   if (list.isError) return <QueryError kind={errorKind(list.error)} onRetry={list.refetch} />;
@@ -410,7 +408,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
               {[...byDay(week.options)].flatMap(([date, options]) =>
                 options.map((o) => (
                   <TableRow key={o.id}>
-                    <TableCell>{fmt.day(date)}</TableCell>
+                    <TableCell>{longDate(date)}</TableCell>
                     <TableCell>{o.name}</TableCell>
                     <TableCell>{o.caterer}</TableCell>
                     <TableCell className="text-end tabular-nums">
@@ -434,7 +432,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={`${r.personId}-${r.date}`}>
-                  <TableCell>{fmt.day(r.date)}</TableCell>
+                  <TableCell>{longDate(r.date)}</TableCell>
                   <TableCell>{group(r.gradeLevel)}</TableCell>
                   <TableCell>
                     <bdi>{r.name}</bdi>
