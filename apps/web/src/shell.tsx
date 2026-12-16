@@ -12,6 +12,7 @@ import { setDraftOwner } from "@school-os/ui/lib/drafts";
 import { applyTheme } from "@school-os/ui/lib/theme";
 import { ThemeToggle } from "@school-os/ui/components/theme-toggle";
 import { AccountMenu } from "./components/account-menu.tsx";
+import { CommandPalette } from "./components/command-palette.tsx";
 import { FeedbackButton } from "./components/feedback-button.tsx";
 import { HelpButton } from "./components/help-button.tsx";
 import { LanguageSwitch } from "./components/language-switch.tsx";
@@ -87,6 +88,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       renderLink={(item) => <Link to={item.href} />}
       headerActions={
         <>
+          <CommandPalette goTo={items} />
           <HelpButton />
           <FeedbackButton />
           <LanguageSwitch />

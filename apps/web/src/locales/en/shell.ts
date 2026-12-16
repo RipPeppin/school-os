@@ -50,6 +50,17 @@ export const shell = {
     dark: "Dark",
   },
   language: { choose: "Language" },
+  palette: {
+    button: "Search or jump to…",
+    title: "Search or jump to",
+    description: "Type the name of a screen, then press Enter to go there.",
+    placeholder: "Type a screen name…",
+    open: "Open search",
+    goTo: "Go to",
+    empty: "No results",
+    results_one: "{{count}} result",
+    results_other: "{{count}} results",
+  },
   help: {
     button: "Help",
     loading: "Loading…",

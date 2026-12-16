@@ -280,6 +280,17 @@ for (const language of languages) {
   }
 }
 
+for (const theme of ["light", "dark"] as const) {
+  test(`the command palette passes axe in ${theme} mode (issue 473)`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await open(page, "staff-math", "/");
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("dialog", { name: "Search or jump to" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Calendar" })).toBeVisible();
+    expect(await blockingAxe(page)).toEqual([]);
+  });
+}
+
 test("the school's accent replaces the product's, which keeps the tab and app icons", async ({
   page,
 }) => {
