@@ -117,7 +117,9 @@ Anonymous surveys (issue 484). A survey asks families (each guardian who gets no
 - An answer is saved as its own row with a random ID: no person, no time and no order. A separate list records who was asked and whether they answered, for the response rate and one answer each. That list never says what anyone answered.
 - Answering writes no audit entry, and the server never saves a replay of it (Idempotency-Key), since that would keep the person beside a hash of the answers.
 - While a survey is open, staff see only how many answered. Results show once it closes: otherwise a total that moved right after one person answered would reveal their answer.
-- A survey with fewer than 5 answers shows no results; a question fewer than 5 people answered stays hidden. Written answers are listed sorted, not in the order they came.
+- A survey with fewer answers than its minimum group shows no results; a question fewer people answered than that stays hidden. Written answers are listed sorted, not in the order they came.
+- The minimum group is 5. The principal may raise it for the school, never lower it, and each survey keeps the size it was sent with, so changing the rule later can't uncover a closed survey's small groups (issue 516).
+- The principal may set the youngest grade whose students can be asked. Younger students, and students with no grade, aren't asked; their families still can be. Changing these rules writes an audit entry.
 - Survey tables are left out of the full data export.
 - Known limit: someone with direct access to the database (the host, or a backup) could match an answer to the invite marked in the same transaction. The app, its API and its exports can't. A stronger promise is an open question in issue 484.
 

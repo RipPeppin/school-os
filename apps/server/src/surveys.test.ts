@@ -181,4 +181,69 @@ describePostgres("surveys on PostgreSQL", () => {
     const bad = { title: "x", audience: { kind: "staff" as const }, questions, closesOn: "x" };
     expect(await code(principal.surveys.create(bad))).toBe("BAD_REQUEST");
   });
+
+  it("keeps to the school's rules: the youngest grade asked, and the smallest group a survey shows", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("a"));
+    const principal = as(DEMO.principal);
+    expect((await principal.surveys.list()).rules).toEqual({ youngestGrade: null, minGroup: 5 });
+    expect((await as(DEMO.parent).surveys.list()).rules).toBeUndefined();
+    // Never below five, whoever asks.
+    expect(await code(principal.surveys.setRules({ youngestGrade: null, minGroup: 4 }))).toBe(
+      "BAD_REQUEST",
+    );
+    await principal.surveys.setRules({ youngestGrade: 9, minGroup: 6 });
+    const [entry] = await db
+      .select()
+      .from(t.auditEntry)
+      .where(eq(t.auditEntry.action, "surveyRules.changed"));
+    expect(entry?.details).toMatchObject({
+      before: { youngestGrade: null, minGroup: 5 },
+      after: { youngestGrade: 9, minGroup: 6 },
+    });
+
+    expect(
+      await code(
+        principal.surveys.create({
+          title: "Too young",
+          audience: { kind: "students", grades: [8, 9] },
+          questions,
+          closesOn: "2026-12-18",
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
+    const { id } = await principal.surveys.create({
+      title: "Older students",
+      audience: { kind: "students", grades: [] },
+      questions,
+      closesOn: "2026-12-18",
+    });
+    const grades = await db
+      .select({ grade: t.person.gradeLevel })
+      .from(t.surveyInvite)
+      .innerJoin(t.person, eq(t.person.id, t.surveyInvite.personId))
+      .where(eq(t.surveyInvite.surveyId, id));
+    expect(grades.length).toBeGreaterThan(0);
+    expect(grades.every(({ grade }) => grade !== null && grade >= 9)).toBe(true);
+    // Families of younger students may still be asked.
+    const families = await principal.surveys.create({
+      title: "Grade 2 families",
+      audience: { kind: "families", grades: [2] },
+      questions,
+      closesOn: "2026-12-18",
+    });
+    expect(families.invited).toBeGreaterThan(0);
+
+    // Lowering the size later doesn't uncover a survey sent under the higher one.
+    await principal.surveys.setRules({ youngestGrade: null, minGroup: 5 });
+    const run = (await principal.surveys.list()).run.find((s) => s.id === id);
+    expect(run?.minGroup).toBe(6);
+    const invited = (
+      await db.select().from(t.surveyInvite).where(eq(t.surveyInvite.surveyId, id))
+    ).map((i) => i.personId);
+    for (const person of invited.slice(0, 5))
+      await as(person).surveys.answer({ id, answers: [4, 1, null] });
+    await principal.surveys.close({ id });
+    expect(await principal.surveys.results({ id })).toMatchObject({ kind: "tooFew", answered: 5 });
+  });
 });

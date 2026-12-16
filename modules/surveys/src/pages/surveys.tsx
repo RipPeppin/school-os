@@ -8,7 +8,6 @@ import {
   type RunSurvey,
   type Survey,
   type SurveyAnswer,
-  SURVEY_MIN_GROUP,
 } from "@school-os/contract";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
@@ -45,6 +44,7 @@ import { toast } from "@school-os/ui/components/toast";
 import { useAnswerSurvey, useCloseSurvey, useMe, useSurveyResults, useSurveys } from "../hooks.ts";
 import { useSurveyText } from "../text.ts";
 import { NewSurveySheet } from "./new-survey.tsx";
+import { SurveyRulesSection } from "./survey-rules.tsx";
 
 /** Surveys to answer, and for staff who run surveys, sending them and reading their counts (issue 484). */
 export function SurveysPage() {
@@ -52,6 +52,9 @@ export function SurveysPage() {
   const me = useMe();
   const data = useSurveys();
   const runs = me.data ? holds(me.data.person, "runSurveys") : false;
+  // Principal only: whoever manages roles could grant themselves the rest anyway.
+  const setsRules = me.data ? holds(me.data.person, "manageRoles") : false;
+  const rules = data.data?.rules;
   const [answering, setAnswering] = useState<Survey>();
   const [results, setResults] = useState<RunSurvey>();
   const [creating, setCreating] = useState(false);
@@ -96,9 +99,16 @@ export function SurveysPage() {
           )}
         </PageSection>
       )}
+      {rules && setsRules && <SurveyRulesSection saved={rules} />}
       {answering && <AnswerSheet survey={answering} onClose={() => setAnswering(undefined)} />}
       <ResultsSheet survey={results} onClose={() => setResults(undefined)} />
-      {runs && <NewSurveySheet open={creating} onClose={() => setCreating(false)} />}
+      {runs && (
+        <NewSurveySheet
+          open={creating}
+          youngestGrade={rules?.youngestGrade ?? null}
+          onClose={() => setCreating(false)}
+        />
+      )}
     </Page>
   );
 }
@@ -297,7 +307,7 @@ function ResultsSheet({
       <SheetContent>
         <SheetHeader className="pe-12">
           <SheetTitle dir="auto">{s?.title}</SheetTitle>
-          <SheetDescription>{t("surveys.resultsNote", { min: SURVEY_MIN_GROUP })}</SheetDescription>
+          <SheetDescription>{t("surveys.resultsNote", { min: s?.minGroup })}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
           {data.isLoadingError && (
@@ -306,7 +316,7 @@ function ResultsSheet({
           {r?.kind === "open" && <p className="text-sm">{t("surveys.stillOpen")}</p>}
           {r?.kind === "tooFew" && (
             <p className="text-sm">
-              {t("surveys.tooFew", { answered: r.answered, min: SURVEY_MIN_GROUP })}
+              {t("surveys.tooFew", { answered: r.answered, min: s?.minGroup })}
             </p>
           )}
           {r?.kind === "shown" &&
@@ -327,7 +337,7 @@ function Result({
   result,
 }: {
   number: number;
-  survey: Survey;
+  survey: RunSurvey;
   index: number;
   result: QuestionResult;
 }) {
@@ -345,7 +355,7 @@ function Result({
         <section className="flex flex-col gap-2">
           {heading}
           <p className="text-sm text-muted-foreground">
-            {t("surveys.hidden", { min: SURVEY_MIN_GROUP })}
+            {t("surveys.hidden", { min: survey.minGroup })}
           </p>
         </section>
       );

@@ -474,6 +474,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "surveys.answer": (c) => c.surveys.answer({ id: "any", answers: [] }),
     "surveys.close": (c) => c.surveys.close({ id: "any" }),
     "surveys.results": (c) => c.surveys.results({ id: "any" }),
+    "surveys.setRules": (c) => c.surveys.setRules({ youngestGrade: null, minGroup: 5 }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -1856,6 +1857,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "surveys.answer": () => as(DEMO.teacher).surveys.answer({ id: "any", answers: [] }),
     "surveys.close": () => as(DEMO.office).surveys.close({ id: "any" }),
     "surveys.results": () => as(DEMO.teacher).surveys.results({ id: "any" }),
+    "surveys.setRules": () =>
+      as(DEMO.office).surveys.setRules({ youngestGrade: null, minGroup: 5 }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -2060,6 +2063,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "surveys.answer": "not-logged", // Never logged: an entry would tie the person to the moment they answered.
     "surveys.close": "not-logged",
     "surveys.results": "read",
+    "surveys.setRules": "surveyRules.changed",
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -2813,6 +2817,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.calendar.deleteSchoolEvent({ id: "event-noon" }),
         subject: "event-noon",
+      },
+      "surveys.setRules": {
+        actor: DEMO.principal,
+        call: (c) => c.surveys.setRules({ youngestGrade: null, minGroup: 5 }),
+        subject: schoolA,
       },
       "messaging.oversee": {
         actor: DEMO.office,
