@@ -126,7 +126,11 @@ export function CommandPalette({ goTo }: { goTo: readonly GoToCommand[] }) {
                           <Icon />
                           {label}
                           {r.kind === "student" && r.gradeLevel !== undefined && (
-                            <span className="ms-auto text-xs text-muted-foreground">
+                            // The slot hides the item's unused check icon, so the grade takes the row's end.
+                            <span
+                              data-slot="command-shortcut"
+                              className="ms-auto text-xs text-muted-foreground"
+                            >
                               {/* So a screen reader says "name, Grade 2", not the two run together. */}
                               <span className="sr-only">, </span>
                               {gradeName(r.gradeLevel)}
