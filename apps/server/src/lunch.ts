@@ -7,7 +7,7 @@ import { type LunchEater, type LunchOrderer, type LunchWeek } from "@school-os/c
 import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { authed, can, childrenOf, type SignedIn } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
-import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
 const DEFAULT_ORDERERS: LunchOrderer[] = ["families", "staff"];
@@ -209,14 +209,30 @@ export const lunch = {
         const gone = before.filter((b) => !kept.has(b.id)).map((b) => b.id);
         if (gone.length) await tx.delete(o).where(inArray(o.id, gone));
       }
-      for (const x of input.options) {
-        const row = { date: x.date, name: x.name, caterer: x.caterer, priceCents: x.priceCents };
-        if (x.id) await tx.update(o).set(row).where(eq(o.id, x.id));
-        else
-          await tx
-            .insert(o)
-            .values({ ...row, id: `lunch-${crypto.randomUUID()}`, schoolId, startsOn });
-      }
+      // Every kept id belongs to this week (checked above), so one upsert updates or adds each.
+      if (input.options.length)
+        await tx
+          .insert(o)
+          .values(
+            input.options.map((x) => ({
+              id: x.id ?? `lunch-${crypto.randomUUID()}`,
+              schoolId,
+              startsOn,
+              date: x.date,
+              name: x.name,
+              caterer: x.caterer,
+              priceCents: x.priceCents,
+            })),
+          )
+          .onConflictDoUpdate({
+            target: o.id,
+            set: {
+              date: excluded(o.date),
+              name: excluded(o.name),
+              caterer: excluded(o.caterer),
+              priceCents: excluded(o.priceCents),
+            },
+          });
     });
     const [saved] = await weeksFrom(db, today, startsOn);
     if (!saved) throw new ORPCError("INTERNAL_SERVER_ERROR");
