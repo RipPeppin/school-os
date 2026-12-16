@@ -1,5 +1,11 @@
 // The shell's data hooks: the only shell file that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { PersonId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
@@ -93,4 +99,43 @@ export function useSetViewer() {
     // resetQueries, not clear: clear drops the cache without telling mounted screens, so they kept the old person.
     void queryClient.resetQueries();
   };
+}
+
+/** Resolves after `ms`, or rejects once `signal` aborts. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const wait = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(wait);
+      reject(signal.reason);
+    });
+  });
+
+/**
+ * Students and classes whose name matches the palette's text, from the server under the privacy
+ * rules (issue 476), from two letters on. Keeps nothing once the palette closes: no cache (gcTime 0),
+ * and nothing in storage.
+ */
+export function usePaletteSearch(text: string) {
+  const api = useApi();
+  const query = text.trim();
+  const options = api.core.search.queryOptions({ input: { query } });
+  const enabled = query.length >= 2;
+  const search = useQuery({
+    ...options,
+    // Waits for typing to pause: the next letter leaves this query, which aborts it while it waits.
+    queryFn: async (context) => {
+      await pause(250, context.signal);
+      return options.queryFn(context);
+    },
+    enabled,
+    gcTime: 0,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+  return {
+    // A failed search says so through status (the palette shows it), not as an empty list.
+    results: enabled && search.data ? search.data : [],
+    status: !enabled ? "idle" : search.isFetching ? "loading" : search.isError ? "error" : "idle",
+  } as const;
 }

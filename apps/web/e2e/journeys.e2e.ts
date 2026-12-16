@@ -348,6 +348,39 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await expect(card.getByRole("button", { name: /^Book / }).first()).toBeVisible();
 });
 
+test("palette search: the office finds a student and opens their class (issue 476)", async ({
+  page,
+}) => {
+  const palette = page.getByRole("dialog");
+  await start(page, "staff-office");
+  await page.keyboard.press("Control+k");
+  await palette.getByRole("combobox").fill(student);
+  await palette
+    .getByRole("group", { name: "Students" })
+    .getByRole("option", { name: new RegExp(student) })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/classes\/[^/]+\/people$/);
+  await settled(page);
+  await expect(page.getByRole("main").getByText(new RegExp(student)).first()).toBeVisible();
+});
+
+test("palette search: a parent finds only their own child, in Arabic with harakat (issue 476)", async ({
+  page,
+}) => {
+  const palette = page.getByRole("dialog");
+  await start(page, "guardian-demo-1", "ar");
+  await page.keyboard.press("Control+k");
+  await palette.getByRole("combobox").fill("مَرْيَم");
+  // Her own Maryam, never the other Maryam in grade 3.
+  const own = palette.getByRole("option", { name: /مريم حداد الراشدي/ });
+  await expect(own).toBeVisible();
+  await expect(palette.getByRole("option", { name: /مريم صالح/ })).toHaveCount(0);
+  await own.click();
+  await expect(page).toHaveURL(/[?&]student=student-demo-k5/);
+  await expect(palette).toHaveCount(0);
+});
+
 test.describe("role isolation", () => {
   test("Billing has no Messages", async ({ page }) => {
     await start(page, "staff-billing");
