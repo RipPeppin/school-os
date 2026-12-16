@@ -142,7 +142,14 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset";
   collapsible?: "offcanvas" | "icon" | "none";
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const { isMobile, state, openMobile, setOpenMobile, toggleSidebar } = useSidebar();
+  // The phone sheet is a modal, which pauses page shortcuts, so Ctrl+B closes it from inside.
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
+  useShortcut(isMobile && openMobile ? SIDEBAR_KEYBOARD_SHORTCUT : null, toggleSidebar, {
+    layer: sheetRef,
+    description: t("common.toggleMenu"),
+  });
 
   if (collapsible === "none") {
     return (
@@ -179,7 +186,9 @@ function Sidebar({
             <SheetTitle>Sidebar</SheetTitle>
             <SheetDescription>Displays the mobile sidebar.</SheetDescription>
           </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <div ref={sheetRef} className="flex h-full w-full flex-col">
+            {children}
+          </div>
         </SheetContent>
       </Sheet>
     );
