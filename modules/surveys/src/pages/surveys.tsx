@@ -48,6 +48,7 @@ import { useAnswerSurvey, useCloseSurvey, useMe, useSurveyResults, useSurveys } 
 import { resultsCsv } from "../csv.ts";
 import { useSurveyText } from "../text.ts";
 import { NewSurveySheet } from "./new-survey.tsx";
+import { agreeKeys, ResultsReport } from "./results-report.tsx";
 import { SurveyRulesSection } from "./survey-rules.tsx";
 
 /** Surveys to answer, and for staff who run surveys, sending them and reading their counts (issue 484). */
@@ -203,8 +204,6 @@ function deletedAfter(closesOn: string) {
   return day.toISOString().slice(0, 10);
 }
 
-const agreeKeys = ["stronglyDisagree", "disagree", "neutral", "agree", "stronglyAgree"] as const;
-
 function AnswerSheet({ survey: s, onClose }: { survey: Survey; onClose: () => void }) {
   const { t } = useTranslation();
   const send = useAnswerSurvey();
@@ -352,11 +351,19 @@ function ResultsSheet({
               {t("surveys.keptUntil", { date: text.longDate(deletedAfter(s.closesOn)) })}
             </p>
             {r?.kind === "shown" && (
-              <Button variant="outline" onClick={download}>
-                {t("surveys.downloadCsv")}
-              </Button>
+              <>
+                <Button variant="outline" onClick={download}>
+                  {t("surveys.downloadCsv")}
+                </Button>
+                <Button variant="outline" onClick={() => window.print()}>
+                  {t("surveys.print")}
+                </Button>
+              </>
             )}
           </SheetFooter>
+        )}
+        {s && r?.kind === "shown" && (
+          <ResultsReport survey={s} answered={r.answered} results={r.questions} />
         )}
       </SheetContent>
     </Sheet>
