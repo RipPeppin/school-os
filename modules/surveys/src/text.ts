@@ -14,6 +14,11 @@ export function useSurveyText() {
       new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }).format(
         parse(iso),
       ),
+    /** With the year, for a date in a later year. */
+    longDate: (iso: string) =>
+      new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).format(
+        parse(iso),
+      ),
     audience: (a: SurveyAudience) =>
       a.kind === "staff" || a.grades.length === 0
         ? t(`surveys.audience.${a.kind}`)

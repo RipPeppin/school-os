@@ -121,6 +121,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "incident",
   // Kept 90 days (docs/privacy.md); a note is about the app, not a school record.
   "feedback",
+  // Only the retention purge, 2 years after the last day (docs/privacy.md); the results sheet says when.
+  "survey",
   // Overrides and choices: no row means "use the default", so clearing one deletes it.
   "rubric",
   "rubricPicks",

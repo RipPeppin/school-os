@@ -43,6 +43,10 @@ export const surveys = {
   stillOpen: "تظهر النتائج بعد إغلاق الاستبيان.",
   tooFew: "أجاب {{answered}} فقط. تظهر النتائج عندما يجيب {{min}} أشخاص على الأقل.",
   hidden: "مخفي: أجاب عن هذا السؤال أقل من {{min}} أشخاص.",
+  downloadCsv: "تنزيل ملف CSV",
+  keptUntil: "يُحفظ حتى {{date}} ثم يُحذف. نزّل الأعداد لتحتفظ بها.",
+  csvWritten: "لا تُصدَّر الإجابات المكتوبة",
+  csvHidden: "مخفي: أجاب عدد قليل جدًا",
   countPercent: "{{count}} · {{percent}}٪",
   agree: {
     stronglyDisagree: "لا أوافق بشدة",

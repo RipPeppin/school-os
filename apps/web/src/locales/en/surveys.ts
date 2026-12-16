@@ -38,6 +38,10 @@ export const surveys = {
   tooFew: "Only {{answered}} answered. Results show when at least {{min}} people answer.",
   hidden: "Hidden: fewer than {{min}} people answered this question.",
   countPercent: "{{count}} · {{percent}}%",
+  downloadCsv: "Download CSV",
+  keptUntil: "Kept until {{date}}, then deleted. Download the counts to keep them.",
+  csvWritten: "Written answers aren't exported",
+  csvHidden: "Hidden: too few answered",
   agree: {
     stronglyDisagree: "Strongly disagree",
     disagree: "Disagree",

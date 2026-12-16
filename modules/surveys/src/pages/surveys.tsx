@@ -9,6 +9,7 @@ import {
   type RunSurvey,
   type Survey,
   type SurveyAnswer,
+  SURVEY_KEPT_YEARS,
 } from "@school-os/contract";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
@@ -41,8 +42,10 @@ import {
 } from "@school-os/ui/components/sheet";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
+import { downloadCsv } from "@school-os/ui/lib/csv";
 
 import { useAnswerSurvey, useCloseSurvey, useMe, useSurveyResults, useSurveys } from "../hooks.ts";
+import { resultsCsv } from "../csv.ts";
 import { useSurveyText } from "../text.ts";
 import { NewSurveySheet } from "./new-survey.tsx";
 import { SurveyRulesSection } from "./survey-rules.tsx";
@@ -193,6 +196,13 @@ function RunCard({ survey: s, onResults }: { survey: RunSurvey; onResults: () =>
   );
 }
 
+/** The last day a survey is kept: the server deletes it SURVEY_KEPT_YEARS after its last day. */
+function deletedAfter(closesOn: string) {
+  const day = new Date(`${closesOn}T00:00:00Z`);
+  day.setUTCFullYear(day.getUTCFullYear() + SURVEY_KEPT_YEARS);
+  return day.toISOString().slice(0, 10);
+}
+
 const agreeKeys = ["stronglyDisagree", "disagree", "neutral", "agree", "stronglyAgree"] as const;
 
 function AnswerSheet({ survey: s, onClose }: { survey: Survey; onClose: () => void }) {
@@ -301,8 +311,18 @@ function ResultsSheet({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const text = useSurveyText();
   const data = useSurveyResults(s?.id);
   const r = data.data;
+  const download = () => {
+    if (!s || r?.kind !== "shown") return;
+    const csv = resultsCsv(s.questions, r.questions, {
+      agree: agreeKeys.map((k) => t(`surveys.agree.${k}`)),
+      written: t("surveys.csvWritten"),
+      hidden: t("surveys.csvHidden"),
+    });
+    downloadCsv(`survey-results-${s.closesOn}.csv`, csv);
+  };
   return (
     <Sheet open={s !== undefined} onOpenChange={(o) => !o && onClose()}>
       <SheetContent>
@@ -326,6 +346,18 @@ function ResultsSheet({
               <Result key={i} number={i + 1} survey={s} index={i} result={result} />
             ))}
         </div>
+        {s && (
+          <SheetFooter>
+            <p className="text-sm text-muted-foreground">
+              {t("surveys.keptUntil", { date: text.longDate(deletedAfter(s.closesOn)) })}
+            </p>
+            {r?.kind === "shown" && (
+              <Button variant="outline" onClick={download}>
+                {t("surveys.downloadCsv")}
+              </Button>
+            )}
+          </SheetFooter>
+        )}
       </SheetContent>
     </Sheet>
   );

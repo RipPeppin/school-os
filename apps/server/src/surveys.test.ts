@@ -4,7 +4,7 @@
 import { ORPCError } from "@orpc/server";
 import { type SurveyQuestion } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -245,5 +245,46 @@ describePostgres("surveys on PostgreSQL", () => {
       await as(person).surveys.answer({ id, answers: [4, 1, null] });
     await principal.surveys.close({ id });
     expect(await principal.surveys.results({ id })).toMatchObject({ kind: "tooFew", answered: 5 });
+  });
+
+  it("deletes a survey, its invites and its answers two years after its last day", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("a"));
+    const { purgeOldSurveys } = await import("./surveys.ts");
+    const principal = as(DEMO.principal);
+    const send = (title: string) =>
+      principal.surveys.create({
+        title,
+        audience: { kind: "staff" },
+        questions,
+        closesOn: "2026-12-18",
+      });
+    const old = await send("Old");
+    const recent = await send("Recent");
+    await as(DEMO.teacher).surveys.answer({ id: old.id, answers: [1, 0, null] });
+    const lastDay = (id: string, ago: string) =>
+      db
+        .update(t.survey)
+        .set({ closesOn: sql`current_date - ${ago}::interval` })
+        .where(eq(t.survey.id, id));
+    await lastDay(old.id, "2 years 1 day");
+    await lastDay(recent.id, "1 year 11 months");
+
+    await purgeOldSurveys(db);
+    const ids = [old.id, recent.id];
+    const left = await db
+      .select({ id: t.survey.id })
+      .from(t.survey)
+      .where(inArray(t.survey.id, ids));
+    expect(left.map((s) => s.id)).toEqual([recent.id]);
+    const invites = await db
+      .select({ id: t.surveyInvite.surveyId })
+      .from(t.surveyInvite)
+      .where(eq(t.surveyInvite.surveyId, old.id));
+    const answers = await db
+      .select({ id: t.surveyResponse.id })
+      .from(t.surveyResponse)
+      .where(eq(t.surveyResponse.surveyId, old.id));
+    expect([invites, answers]).toEqual([[], []]);
   });
 });

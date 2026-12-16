@@ -13,8 +13,9 @@ import {
   type SurveyAudience,
   type SurveyQuestion,
   type SurveyRules,
+  SURVEY_KEPT_YEARS,
 } from "@school-os/contract";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { authed, can, isStaff, isStudent, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { school } from "./clock.ts";
@@ -126,6 +127,18 @@ export function tally(
     for (const a of given) if (typeof a === "number") counts[a] = (counts[a] ?? 0) + 1;
     return { kind: "counts", answered: given.length, counts };
   });
+}
+
+/**
+ * Deletes surveys whose last day was SURVEY_KEPT_YEARS or more ago; their invites and answers go
+ * with them (on delete cascade). The server's sweep runs it for every school.
+ */
+export async function purgeOldSurveys(db: SchoolDb) {
+  const gone = await db
+    .delete(t.survey)
+    .where(lt(t.survey.closesOn, sql`current_date - make_interval(years => ${SURVEY_KEPT_YEARS})`))
+    .returning({ id: t.survey.id });
+  return gone.length;
 }
 
 async function surveyById(db: SchoolDb, id: string) {

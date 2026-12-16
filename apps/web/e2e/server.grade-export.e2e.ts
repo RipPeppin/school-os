@@ -54,8 +54,13 @@ test("the grade CSV holds the chosen quarter's work and nothing from the quarter
   expect(download.suggestedFilename()).toBe("grades-Math 7-Quarter 1.csv");
 
   // Every cell is quoted, and none of these names or titles holds a quote.
-  const csv = await readFile(await download.path(), "utf8");
-  const [header, ...rows] = csv.split("\r\n").map((line) => line.slice(1, -1).split('","'));
+  const file = await readFile(await download.path(), "utf8");
+  // A byte-order mark first, so Excel reads the file as UTF-8.
+  expect(file.startsWith("\uFEFF")).toBe(true);
+  const [header, ...rows] = file
+    .slice(1)
+    .split("\r\n")
+    .map((line) => line.slice(1, -1).split('","'));
   // The whole file is compared, so a column or score left over from Quarter 2 fails here.
   expect(header).toEqual([
     "student_id",
