@@ -23,6 +23,12 @@ describe("parseHelp", () => {
     expect(ol.items[1]!.children).toHaveLength(2);
   });
 
+  it("shows a link as its text", () => {
+    expect(parseHelp("See [How do I enter grades?](/enter-grades/).")).toEqual([
+      { type: "paragraph", text: [{ text: "See How do I enter grades?.", bold: false }] },
+    ]);
+  });
+
   it("turns the frontmatter title into the first heading", () => {
     const [first, second] = parseHelp('---\ntitle: "How do I?"\n---\n\nBody.');
     expect(first).toEqual({
@@ -43,8 +49,22 @@ describe("parseHelp", () => {
     for (const [file, md] of Object.entries(pages)) {
       const text = JSON.stringify(parseHelp(md));
       expect({ file, text }).not.toMatchObject({
-        text: expect.stringMatching(/\*\*|"#|---|title:/),
+        text: expect.stringMatching(/\*\*|"#|---|title:|\]\(/),
       });
+    }
+  });
+
+  it("links only to help pages that exist", () => {
+    const dir = "../../../help/src/content/docs/";
+    const pages = import.meta.glob<string>("../../../help/src/content/docs/**/*.md", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    for (const [file, md] of Object.entries(pages)) {
+      for (const [, slug] of md.matchAll(/\]\(\/([^)]*?)\/?\)/g)) {
+        expect([file, slug, `${dir}${slug || "index"}.md` in pages]).toEqual([file, slug, true]);
+      }
     }
   });
 });
