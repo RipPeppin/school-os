@@ -31,6 +31,9 @@ import {
   type UnitItem,
   type WorkAttachment,
   type AnnouncementAudience,
+  type MemoAudience,
+  type MemoCategory,
+  type MemoStatus,
   type Audience,
   type CalendarEvent,
   type FeedSettings,
@@ -1213,6 +1216,31 @@ export const announcementRead = pgTable(
     readAt: text("read_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.announcementId, t.personId] })],
+);
+
+/** One item of a week's memo (issue 481): its author writes it, a reviewer approves and publishes it. */
+export const memoItem = pgTable(
+  "memo_item",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    /** The Monday of the memo's week. */
+    weekOf: text("week_of").notNull(),
+    authorId: text("author_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    heading: text().notNull(),
+    body: text().notNull(),
+    category: text().$type<MemoCategory>().notNull(),
+    audience: jsonb().$type<MemoAudience>().notNull(),
+    status: text().$type<MemoStatus>().notNull(),
+    /** The reviewer's reason for sending it back; cleared once it is approved. */
+    note: text(),
+    createdAt: text("created_at").notNull(),
+    editedAt: text("edited_at"),
+  },
+  (t) => [index().on(t.weekOf)],
 );
 
 export const messageThread = pgTable("message_thread", {

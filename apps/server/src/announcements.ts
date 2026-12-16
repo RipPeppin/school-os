@@ -9,9 +9,10 @@ import {
   canChangeAnnouncement,
   canMarkUrgent,
   isStaffNotice,
+  holds,
   postedAs,
 } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql, type Column, type SQL } from "drizzle-orm";
 import {
   type SignedIn,
   type Viewer,
@@ -41,7 +42,7 @@ const isStaffAudience = (a: AnnouncementAudience): a is StaffAudience =>
  * Who an audience reaches as it stands now: the students whose families get it, and the staff who
  * do. A group follows its members, so a changed member gets the next notice (issue 509).
  */
-async function recipients(db: SchoolDb, a: AnnouncementAudience, today: string) {
+export async function recipients(db: SchoolDb, a: AnnouncementAudience, today: string) {
   const none: PersonId[] = [];
   if (isStaffAudience(a)) return { students: none, staff: await staffReached(db, a) };
   if (a.scope === "group") {
@@ -186,21 +187,22 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
   });
 }
 
-/** Announcements the viewer, or one of their students, receives, newest first. */
-export async function announcementsFor(
+/**
+ * Which rows of an audience column reach the viewer, or one of their students: the same rule as
+ * audienceIncludes, in SQL, so the database returns only what this person gets. Undefined: all of them.
+ */
+export async function reachedBy(
   context: SignedIn,
-  input: { studentId?: PersonId | undefined },
-) {
-  const { db } = context;
-  const reach = await reachOf(context, input.studentId);
+  a: Column,
+  studentId?: PersonId,
+): Promise<SQL | undefined> {
+  const reach = await reachOf(context, studentId);
   // Staff notices are the person's own: never in what they see for a student.
-  const staff = input.studentId
+  const staff = studentId
     ? { staff: false, groupIds: [] }
-    : await staffAudiencesOf(db, context.viewer);
-  const groups = await groupAudiencesOf(context, input.studentId);
-  const a = t.announcement.audience;
-  // The same rule as audienceIncludes, in SQL, so the database returns only what this person gets.
-  const reaches = reach.everything
+    : await staffAudiencesOf(context.db, context.viewer);
+  const groups = await groupAudiencesOf(context, studentId);
+  return reach.everything
     ? undefined
     : or(
         staff.staff ? sql`${a}->>'scope' = 'staff'` : undefined,
@@ -227,6 +229,15 @@ export async function announcementsFor(
           inArray(sql`${a}->>'sectionId'`, [...reach.sectionIds]),
         ),
       );
+}
+
+/** Announcements the viewer, or one of their students, receives, newest first. */
+export async function announcementsFor(
+  context: SignedIn,
+  input: { studentId?: PersonId | undefined },
+) {
+  const { db } = context;
+  const reaches = await reachedBy(context, t.announcement.audience, input.studentId);
   const rows = await db
     .select()
     .from(t.announcement)
@@ -239,7 +250,14 @@ export async function announcementsFor(
 
 export const announcements = {
   staffGroups: os.announcements.staffGroups.handler(async ({ context }) => {
-    if (!canAnnounce(context.viewer, { scope: "staff" })) throw new ORPCError("FORBIDDEN");
+    const v = context.viewer;
+    // Memo contributors pick a staff group too (issue 481).
+    if (
+      !canAnnounce(v, { scope: "staff" }) &&
+      !holds(v, "contributeToMemo") &&
+      !holds(v, "reviewMemo")
+    )
+      throw new ORPCError("FORBIDDEN");
     return context.db
       .select({ id: t.staffGroup.id, name: t.staffGroup.name })
       .from(t.staffGroup)

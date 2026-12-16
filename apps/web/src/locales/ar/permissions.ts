@@ -109,6 +109,8 @@ export const permissions = {
     readNotices: "رؤية كل الإعلانات وأحداث التقويم",
     keepRegister: "تسجيل الغياب وتصحيحه",
     changeAnnouncements: "تغيير إعلانات أرسلها آخرون",
+    contributeToMemo: "إضافة بنود إلى المذكرة الأسبوعية",
+    reviewMemo: "مراجعة المذكرة الأسبوعية ونشرها",
     overseeMessages: "فتح محادثات الآخرين مع ذكر السبب",
     grantCover: "ترتيب المعلمين البدلاء",
     managePeople: "إضافة الطلاب والعائلات والموظفين والصفوف واستيرادهم",

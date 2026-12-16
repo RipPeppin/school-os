@@ -10,6 +10,7 @@ import { work } from "./ar/work.ts";
 import { grades } from "./ar/grades.ts";
 import { attendance } from "./ar/attendance.ts";
 import { announcements } from "./ar/announcements.ts";
+import { memo } from "./ar/memo.ts";
 import { messages } from "./ar/messages.ts";
 import { projects } from "./ar/projects.ts";
 import { groups } from "./ar/groups.ts";
@@ -40,6 +41,7 @@ export const ar = {
   grades,
   attendance,
   announcements,
+  memo,
   messages,
   projects,
   groups,

@@ -28,6 +28,7 @@ export const shell = {
     webhooks: "Webhooks",
     feedback: "Feedback received",
     drills: "Drills and training",
+    memo: "Weekly memo",
     unread_one: "{{count}} unread",
     unread_other: "{{count}} unread",
   },

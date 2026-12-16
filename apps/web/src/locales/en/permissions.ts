@@ -104,6 +104,8 @@ export const permissions = {
     readNotices: "See every announcement and calendar event",
     keepRegister: "Record and correct absences",
     changeAnnouncements: "Change announcements other people sent",
+    contributeToMemo: "Add items to the weekly memo",
+    reviewMemo: "Review and publish the weekly memo",
     overseeMessages: "Open other people's conversations, giving a reason",
     grantCover: "Arrange cover teachers",
     managePeople: "Add and import students, families, staff and classes",

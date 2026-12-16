@@ -224,6 +224,25 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.markRead": (c) => c.announcements.markRead({ id: A.announcement }),
     "announcements.readers": (c) => c.announcements.readers({ id: A.announcement }),
     "announcements.remind": (c) => c.announcements.remind({ id: A.announcement }),
+    "memo.week": (c) => c.memo.week({}),
+    "memo.add": (c) =>
+      c.memo.add({
+        weekOf: "2026-12-07",
+        heading: "x",
+        body: "y",
+        category: "general" as const,
+        audience: { scope: "school" as const },
+      }),
+    "memo.edit": (c) =>
+      c.memo.edit({
+        id: "memo-none",
+        heading: "x",
+        body: "y",
+        category: "general" as const,
+        audience: { scope: "school" as const },
+      }),
+    "memo.review": (c) => c.memo.review({ id: "memo-none", decision: { kind: "approve" } }),
+    "memo.publish": (c) => c.memo.publish({ weekOf: "2026-12-07" }),
     "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.otherSections": (c) => c.calendar.otherSections(),
@@ -1216,6 +1235,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     notTaught: { id: string; student: string; assignment: string };
     /** A school announcement the principal wrote. */
     announcement: string;
+    /** A memo item the principal added to a school-wide audience. */
+    memoItem: string;
     /** A thread DEMO.teacher started with a class's families; the office isn't in it. */
     thread: string;
     /** A visible unit in notTaught, made by the principal. */
@@ -1255,6 +1276,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       body: "x",
       audience: { scope: "school" },
     });
+    const memoItem = await principal.memo.add({
+      weekOf: "2026-12-07",
+      heading: "Map check",
+      body: "x",
+      category: "general",
+      audience: { scope: "school" },
+    });
     const taught = sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
     const [thread] = await as(DEMO.teacher).messaging.start({
       sectionId: taught.id,
@@ -1279,6 +1307,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     return {
       notTaught: { id: notTaught.id, student, assignment: item!.id },
       announcement: announcement.id,
+      memoItem: memoItem.id,
       thread: thread!.id,
       unit: unit.id,
       discussion: discussion.id,
@@ -1435,6 +1464,26 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.markRead": (f) => as(DEMO.parent).announcements.markRead({ id: f.announcement }),
     "announcements.readers": (f) => as(DEMO.teacher).announcements.readers({ id: f.announcement }),
     "announcements.remind": (f) => as(DEMO.teacher).announcements.remind({ id: f.announcement }),
+    "memo.week": "self-scoped",
+    "memo.add": () =>
+      as(DEMO.teacher).memo.add({
+        weekOf: "2026-12-07",
+        heading: "x",
+        body: "y",
+        category: "general" as const,
+        audience: { scope: "school" as const },
+      }),
+    "memo.edit": (f) =>
+      as(DEMO.teacher).memo.edit({
+        id: f.memoItem,
+        heading: "x",
+        body: "y",
+        category: "general" as const,
+        audience: { scope: "school" as const },
+      }),
+    "memo.review": (f) =>
+      as(DEMO.teacher).memo.review({ id: f.memoItem, decision: { kind: "approve" } }),
+    "memo.publish": () => as(DEMO.teacher).memo.publish({ weekOf: "2026-12-07" }),
     "calendar.events": "self-scoped",
     "calendar.sections": "self-scoped",
     "calendar.otherSections": () => as(DEMO.parent).calendar.otherSections(),
@@ -1754,6 +1803,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.markRead": "self",
     "announcements.readers": "read",
     "announcements.remind": "not-logged",
+    "memo.week": "read",
+    "memo.add": "not-logged",
+    "memo.edit": "not-logged",
+    "memo.review": "not-logged",
+    "memo.publish": "not-logged",
     "calendar.events": "read",
     "calendar.sections": "read",
     "calendar.otherSections": "read",
