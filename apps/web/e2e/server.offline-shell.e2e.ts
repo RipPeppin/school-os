@@ -126,3 +126,23 @@ test("a browser that wrongly says offline still opens the app", async ({ page })
   await expect(page.getByRole("navigation").first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "You're offline" })).toBeHidden();
 });
+
+test("after a dropped call on a browser that wrongly says offline, Try again opens the app", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(Navigator.prototype, "onLine", { get: () => false }),
+  );
+  await signIn(page, TEACHER);
+  // The first call to the server is dropped; the browser never fires "online" to say it is back.
+  let dropped = false;
+  await page.route("**/rpc/**", (route) => {
+    if (dropped) return route.fallback();
+    dropped = true;
+    return route.abort();
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+});

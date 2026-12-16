@@ -219,7 +219,13 @@ function FullPageSpinner() {
           <AlertTitle>
             <h1>{t("offline.startTitle")}</h1>
           </AlertTitle>
-          <AlertDescription>{t("offline.startDescription")}</AlertDescription>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            <p>{t("offline.startDescription")}</p>
+            {/* A browser can say offline when it isn't, and then never says it is back. */}
+            <Button variant="outline" onClick={() => onlineManager.setOnline(true)}>
+              {t("offline.retry")}
+            </Button>
+          </AlertDescription>
         </Alert>
       </div>
     );

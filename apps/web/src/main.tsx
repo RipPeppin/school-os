@@ -39,7 +39,7 @@ const queryClient = new QueryClient({
       staleTime: FRESH_FOR.changing,
       // A call that failed while the browser says it is offline (the app opened from the cached
       // shell, sw.js) waits for the connection instead of failing, and the shell says why
-      // (shell.tsx). Only after a failure: Chromium can say offline when it isn't.
+      // (shell.tsx), which offers Try again. Only after a failure: Chromium can say offline when it isn't.
       retry: (count, error) => {
         if (!navigator.onLine && errorKind(error) === "network") onlineManager.setOnline(false);
         return retryQuery(count, error);
