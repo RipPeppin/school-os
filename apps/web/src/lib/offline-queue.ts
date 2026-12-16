@@ -51,7 +51,7 @@ function worthRetrying(error: unknown) {
 /** Runs `run` once no other tab is sending, so two tabs never send the same change at once. */
 export type Lock = (run: () => Promise<void>) => Promise<void>;
 const browserLock: Lock = async (run) => {
-  if (typeof navigator === "undefined" || !("locks" in navigator)) return run();
+  if (typeof navigator === "undefined" || !navigator.locks) return run();
   // Waits its turn rather than skipping: the tab holding the lock may be about to give up offline.
   await navigator.locks.request("school-os:queue-flush", run);
 };

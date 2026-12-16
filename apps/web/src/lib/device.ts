@@ -28,6 +28,14 @@ export function setQueueOwner(personId: string) {
 }
 
 /**
+ * After queued changes are saved, before they leave the queue: waits for the refetch, then for
+ * React Query to tell screens, which it does on the next task. Without the wait a sent reply or mark
+ * vanishes for a moment before the server's copy shows (issue 452).
+ */
+export const shownOnScreens = (refreshing: Promise<unknown>) =>
+  refreshing.then(() => new Promise((resolve) => setTimeout(resolve)));
+
+/**
  * The server said nobody is signed in (the session expired or was revoked) while someone was. Drops
  * every cached answer, so no screen keeps showing their data, and refetches: `me` then fails and the
  * app shows the sign-in screen. Their unsent changes and drafts stay for when they sign in again.

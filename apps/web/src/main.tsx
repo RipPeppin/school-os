@@ -16,7 +16,7 @@ import { forgetViewerId, storedViewerId, storeViewerId, viewerFromUrl } from "./
 import { offerReport, reportCrash } from "./lib/error-report.ts";
 import { errorKind, retryQuery } from "@school-os/contract";
 import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts";
-import { pendingChanges, sessionEnded, startOfflineQueue } from "./lib/device.ts";
+import { pendingChanges, sessionEnded, shownOnScreens, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
 import i18n from "./lib/i18n.ts";
 import { router } from "./router.tsx";
@@ -60,7 +60,7 @@ const { client, queue } = createServerClient({
   onSignedOut: () => sessionEnded(queryClient),
   // Screens then show what the server saved before the change leaves the queue.
   onSent: (changes) =>
-    refresh(queryClient, [...new Set(changes.flatMap((c) => changedBy(c.path)))]),
+    shownOnScreens(refresh(queryClient, [...new Set(changes.flatMap((c) => changedBy(c.path)))])),
 });
 startOfflineQueue(queue);
 // The server's file storage.

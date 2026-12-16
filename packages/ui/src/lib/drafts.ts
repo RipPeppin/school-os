@@ -56,9 +56,15 @@ export function useDraft(key: string, initial = "") {
   const load = () => readDraft(deviceStorage(), key) || initial;
   const [state, setState] = useState(() => ({ key, text: load() }));
   const text = state.key === key ? state.text : load();
-  const set = (next: string) => {
-    setState({ key, text: next });
-    saveDraft(deviceStorage(), key, next);
+  /**
+   * A function gets the saved draft, not this render's text, so a failed save can put its text
+   * back next to anything typed since, even after the screen has closed.
+   */
+  const set = (next: string | ((saved: string) => string)) => {
+    const storage = deviceStorage();
+    const value = typeof next === "string" ? next : next(storage ? readDraft(storage, key) : text);
+    setState({ key, text: value });
+    saveDraft(storage, key, value);
   };
   const forget = () => saveDraft(deviceStorage(), key, "");
   return [text, set, forget] as const;
