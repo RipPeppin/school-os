@@ -11,7 +11,7 @@ import { createTransport } from "nodemailer";
 import { sendNotification } from "web-push";
 import * as z from "zod";
 import { config } from "./config.ts";
-import type { SchoolConnection, SchoolDb } from "./db/index.ts";
+import { inBatches, type SchoolConnection, type SchoolDb } from "./db/index.ts";
 import {
   notice,
   noticeDelivery,
@@ -108,42 +108,59 @@ export function createNotifications(deps: {
   push?: PushSender | undefined;
   signInLink: (school: SchoolConnection, email: string) => Promise<string>;
 }) {
-  /** Stores one notice per recipient, not queued yet. Returns the notice IDs. */
-  async function store({ schoolId, db }: SchoolConnection, input: NewNotice): Promise<string[]> {
-    const recipients = new Set(input.people);
-    if (input.guardiansOf?.length) {
-      const links = await db
-        .select({ id: guardianship.guardianId })
-        .from(guardianship)
-        .where(
-          and(
-            inArray(guardianship.studentId, input.guardiansOf),
-            input.emergency ? undefined : eq(guardianship.receivesNotices, true),
-          ),
-        );
-      for (const { id } of links) recipients.add(id);
-    }
+  /**
+   * Stores one notice per recipient for each of `inputs`, not queued yet, in a few queries however
+   * many there are (issue 554). Returns the notice IDs.
+   */
+  async function store({ schoolId, db }: SchoolConnection, inputs: NewNotice[]): Promise<string[]> {
+    const students = [...new Set(inputs.flatMap((n) => n.guardiansOf ?? []))];
+    const links = students.length
+      ? await db
+          .select({
+            studentId: guardianship.studentId,
+            id: guardianship.guardianId,
+            receivesNotices: guardianship.receivesNotices,
+          })
+          .from(guardianship)
+          .where(inArray(guardianship.studentId, students))
+      : [];
     // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
     // notice carries no other guardian's contact details (tested with split-household guardians).
-    if (recipients.size === 0) return [];
+    const sends = inputs.map((input) => ({
+      input,
+      to: new Set([
+        ...(input.people ?? []),
+        ...links
+          .filter(
+            (l) =>
+              input.guardiansOf?.includes(l.studentId) && (input.emergency || l.receivesNotices),
+          )
+          .map((l) => l.id),
+      ]),
+    }));
+    const translated = [
+      ...new Set(sends.flatMap(({ input, to }) => (input.translations ? [...to] : []))),
+    ];
     const languages = new Map(
-      input.translations
+      translated.length
         ? (
             await db
               .select({ id: person.id, language: person.language })
               .from(person)
-              .where(inArray(person.id, [...recipients]))
+              .where(inArray(person.id, translated))
           ).map((p) => [p.id, p.language])
         : [],
     );
-    const rows = [...recipients].map((recipientId) => ({
-      id: crypto.randomUUID(),
-      schoolId,
-      recipientId,
-      ...pick(input, languages.get(recipientId)),
-      emergency: input.emergency ?? false,
-    }));
-    await db.insert(notice).values(rows);
+    const rows = sends.flatMap(({ input, to }) =>
+      [...to].map((recipientId) => ({
+        id: crypto.randomUUID(),
+        schoolId,
+        recipientId,
+        ...pick(input, languages.get(recipientId)),
+        emergency: input.emergency ?? false,
+      })),
+    );
+    await inBatches(rows, (batch) => db.insert(notice).values(batch));
     return rows.map((r) => r.id);
   }
 
@@ -163,7 +180,7 @@ export function createNotifications(deps: {
 
     /** Stores one notice per recipient and queues its delivery. Returns the notice IDs. */
     async send(school: SchoolConnection, input: NewNotice): Promise<string[]> {
-      const ids = await store(school, input);
+      const ids = await store(school, [input]);
       await enqueue(school, ids);
       return ids;
     },

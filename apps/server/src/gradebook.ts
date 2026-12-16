@@ -27,7 +27,7 @@ import { type SignedIn, authed, can, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
-import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
 
@@ -163,6 +163,123 @@ export async function grade(
         : null,
     };
   });
+}
+
+/**
+ * An import's grades, with `grade`'s rules and audit entries, in a few queries however many there are
+ * (issue 554): one lock statement, one read, one upsert and one audit insert. Runs in the caller's
+ * transaction. Grades apply in order, so a cell graded twice is audited as two changes.
+ */
+export async function gradeMany(
+  tx: SchoolDb,
+  w: { schoolId: string; actorId: PersonId; importedFrom: "csv" | "classroom" },
+  grades: {
+    lineItemId: string;
+    studentId: PersonId;
+    edit: Omit<GradeInput, "assignmentId" | "studentId">;
+    readOnly?: true | undefined;
+  }[],
+) {
+  if (grades.length === 0) return;
+  const now = await schoolNow(tx);
+  const cell = (g: { lineItemId: string; studentId: string }) => `${g.lineItemId}:${g.studentId}`;
+  // Sorted, so two imports lock their shared cells in the same order. Same keys as `lockCell`.
+  const keys = [...new Set(grades.map((g) => `result:${cell(g)}`))].toSorted();
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(k)) from unnest(${sql.param(keys)}::text[]) as k`,
+  );
+  const rows = await tx
+    .select()
+    .from(t.result)
+    .where(
+      and(
+        inArray(t.result.lineItemId, [...new Set(grades.map((g) => g.lineItemId))]),
+        inArray(t.result.studentId, [...new Set(grades.map((g) => g.studentId))]),
+      ),
+    )
+    .for("update");
+  type Cell = Pick<Result, "score" | "status" | "gradedAt"> & {
+    comment: string | null;
+    readOnly: boolean;
+  };
+  const cells = new Map<string, Cell>(
+    rows.map((r) => [
+      cell(r),
+      {
+        score: r.score,
+        status: r.status,
+        gradedAt: r.gradedAt,
+        comment: r.comment,
+        readOnly: r.readOnly,
+      },
+    ]),
+  );
+  const entries: audit.NewAuditEntry[] = [];
+  const saved = new Map<string, (typeof grades)[number] & { values: Cell }>();
+  for (const g of grades) {
+    const before = cells.get(cell(g));
+    if (before?.readOnly && !g.readOnly)
+      throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
+    const values = {
+      ...gradeChange(
+        before ? { ...before, comment: before.comment ?? undefined } : null,
+        g.edit,
+        now,
+      ),
+      readOnly: Boolean(before?.readOnly || g.readOnly),
+    };
+    cells.set(cell(g), values);
+    saved.set(cell(g), { ...g, values });
+    const old = {
+      score: before?.score ?? null,
+      status: before?.status ?? null,
+      comment: before?.comment ?? null,
+    };
+    const statusChanged = old.status !== values.status;
+    const commentChanged = old.comment !== values.comment;
+    if (old.score !== values.score || statusChanged || commentChanged)
+      entries.push({
+        schoolId: w.schoolId,
+        actorId: w.actorId,
+        action: "grade.changed",
+        subjectId: g.studentId,
+        assignmentId: g.lineItemId,
+        before: old.score,
+        after: values.score,
+        ...(statusChanged && { status: { before: old.status, after: values.status } }),
+        ...(commentChanged && { comment: { before: old.comment, after: values.comment } }),
+      });
+  }
+  const r = t.result;
+  await inBatches([...saved.values()], (batch) =>
+    tx
+      .insert(r)
+      .values(
+        batch.map((g) => ({
+          id: `${g.lineItemId}-${g.studentId}`,
+          schoolId: w.schoolId,
+          lineItemId: g.lineItemId,
+          studentId: g.studentId,
+          submittedAt: null,
+          ...g.values,
+          importSource: w.importedFrom,
+          importedScore: g.edit.score,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [r.lineItemId, r.studentId],
+        set: {
+          score: excluded(r.score),
+          status: excluded(r.status),
+          gradedAt: excluded(r.gradedAt),
+          comment: excluded(r.comment),
+          readOnly: excluded(r.readOnly),
+          importSource: excluded(r.importSource),
+          importedScore: excluded(r.importedScore),
+        },
+      }),
+  );
+  await audit.record(tx, ...entries);
 }
 
 /** A student handed work in, with the status handInStatus gives. Runs in the caller's transaction. */
