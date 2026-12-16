@@ -14,7 +14,7 @@ The gradebook shows only work that is already due, with the newest first.
 
 1. In the class, open **Assignments**.
 2. Choose **Grade** on the assignment.
-3. Enter a score for each student, then choose **Save**.
+3. Enter the score for a student, then choose **Save and next**.
 
 ## Let students and parents see the scores
 

@@ -18,7 +18,7 @@ The assignment is now out of the rubric's total. The total is the points of the 
 
 1. In the grading view, choose a level for each criterion. School-os adds up the score.
 2. If you want, change the score.
-3. Choose **Save**.
+3. Choose **Save and next**.
 
 Students and parents see the rubric on the work page before they hand in the work. They see the levels you chose after you post the scores: see [How do I enter grades?](/enter-grades/).
 
