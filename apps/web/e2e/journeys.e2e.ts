@@ -414,6 +414,64 @@ test("palette search: a parent finds only their own child, in Arabic with haraka
   await expect(palette).toHaveCount(0);
 });
 
+test("drills: the principal records a drill and a new kind, office can't open the log", async ({
+  page,
+}) => {
+  const run = Date.now();
+  await start(page, "staff-principal");
+  const nav = page.locator('[data-sidebar="sidebar"], [data-slot="sidebar"]').first();
+  await nav.getByRole("link", { name: "Drills and training" }).click();
+  await settled(page);
+  const year = page.getByRole("region", { name: "This school year" });
+  const log = page.getByRole("region", { name: "All drills and training" });
+  const held = async (kind: string) => {
+    const row = year.getByRole("listitem").filter({ hasText: kind });
+    if ((await row.count()) === 0) return 0;
+    return Number((await row.textContent())?.match(/(\d+) held/)?.[1] ?? 0);
+  };
+
+  /** Fills the form below the kind and presses Record. */
+  async function record(ledBy: string, startsAt: string) {
+    await page.getByLabel("Start time").fill(startsAt);
+    await page.getByLabel("Run by").fill(ledBy);
+    await page.getByLabel("Minutes it took").fill("12");
+    await page.getByRole("button", { name: "Record", exact: true }).click();
+  }
+
+  // A fire drill: the toast shows, it tops the log and this year's count goes up by one.
+  const fires = await held("Fire drill");
+  await page.getByRole("combobox", { name: "Kind" }).click();
+  await page.getByRole("option", { name: "Fire drill" }).click();
+  const marshal = `Marshal ${run}`;
+  await record(marshal, "10:00");
+  await expect(toast(page, "Fire drill recorded")).toBeVisible();
+  await expect(log.getByRole("listitem").first()).toContainText(marshal);
+  await expect.poll(() => held("Fire drill")).toBe(fires + 1);
+
+  // Another kind: the new name joins the kind list.
+  const kind = `Evacuation ${run}`;
+  await page.getByRole("combobox", { name: "Kind" }).click();
+  await page.getByRole("option", { name: "Another kind…" }).click();
+  await page.getByLabel("Name of the new kind").fill(kind);
+  // Later the same day, so it tops the log.
+  await record(`Coach ${run}`, "11:00");
+  await expect(toast(page, `${kind} recorded`)).toBeVisible();
+  await expect(log.getByRole("listitem").first()).toContainText(kind);
+  await expect(year.getByRole("listitem").filter({ hasText: kind })).toContainText("1 held");
+  await page.getByRole("combobox", { name: "Kind" }).click();
+  await expect(page.getByRole("option", { name: kind })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Office doesn't hold the ability: no menu entry, and the page refuses.
+  await viewAs(page, office);
+  await expect(nav.getByRole("link", { name: "Drills and training" })).toHaveCount(0);
+  await go(page, "/drills");
+  await expect(
+    page.getByText("Only staff whose role includes recording drills can open this page."),
+  ).toBeVisible();
+  await expect(log).toHaveCount(0);
+});
+
 test.describe("role isolation", () => {
   test("Billing has no Messages", async ({ page }) => {
     await start(page, "staff-billing");
