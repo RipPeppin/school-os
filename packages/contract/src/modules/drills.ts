@@ -57,7 +57,3 @@ export const drillsProcedures = {
     .input(NewDrill)
     .output(Drill),
 };
-
-/** The first day of the school year holding `today`: 1 August, as `gradeWindow` counts it. */
-export const schoolYearStart = (today: string) =>
-  `${Number(today.slice(0, 4)) - (today.slice(5) < "08-01" ? 1 : 0)}-08-01`;

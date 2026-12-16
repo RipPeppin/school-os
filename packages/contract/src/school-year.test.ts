@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { schoolYearStart } from "./modules/drills.ts";
+import { schoolYearStart } from "./import-records.ts";
 
 describe("schoolYearStart", () => {
   it.each([
