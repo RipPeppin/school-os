@@ -26,7 +26,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, notices and uploaded files are left out. Private messages, and the audit entries that give a reason for opening a thread, go in only when the principal writes a reason; the audit entry records it and that messages were included (#283) | Yes | No | No | No | No | No |
 | Projects board (#31) | Everything | See all, add; edit and move own or helped | Same as Office | Same as Office | No | No |
 | Calendar feed (#36) | Own | Own | Own | Own classes | Own children, named | Own |
-| Shared calendar events (#360): add, change and delete school, grade and class events; each audience alone sees its events, and school-wide ones go on the public feed when it is on | Yes | Yes | No | No | No | No |
+| Shared calendar events (#360): add, change and delete school, grade and class events; each audience sees its events, as do those who manage them; school-wide ones go on the public feed when it is on | Yes | Yes | No | No | No | No |
 | Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |
 | Invoices and payments | All | View only | All | No | Own | No |
 | Audit log | All | Own actions | Own actions | Own actions | Disclosures of own child's record | No |

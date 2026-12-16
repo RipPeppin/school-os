@@ -122,8 +122,10 @@ export function CalendarPage({
   const calOf = (e: CalendarEvent) =>
     calByKey.get(calendarKeys(e, scope)[0] ?? "school") ?? schoolCal;
   // After the teacher opts out, other classes' events still held from the last load stay hidden.
-  const ownSection = ({ audience: a }: CalendarEvent) =>
+  // Whoever manages shared events sees every class's, so they can change them (issue 360).
+  const ownSection = (e: CalendarEvent, a = e.audience) =>
     a.scope !== "section" ||
+    (manages && isSchoolEvent(e)) ||
     includeOtherSections ||
     (sections.data?.some((s) => s.id === a.sectionId) ?? false);
   const visible = (events.data ?? []).filter(

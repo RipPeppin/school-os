@@ -2,7 +2,7 @@
 // calendar with its iCal feeds (#36), served from PostgreSQL, and refusing what docs/privacy.md
 // forbids. The seeded school's answers are snapshots (see server.test.ts).
 import { ORPCError } from "@orpc/client";
-import type { ApiClient } from "@school-os/contract";
+import { type ApiClient, isSchoolEvent } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -370,6 +370,9 @@ describePostgres("communication on PostgreSQL", () => {
     expect([exam.startsAt, exam.endsAt]).toEqual(["2026-12-14T00:00:00", "2026-12-14T23:59:00"]);
     expect(await ids(DEMO.teacher)).toContain(exam.id);
     expect(await ids(DEMO.parent)).not.toContain(exam.id);
+    // Whoever added it still sees it, so they can change it; Billing, with no class, doesn't.
+    expect(await ids(DEMO.office)).toContain(exam.id);
+    expect(await ids(DEMO.billing)).not.toContain(exam.id);
     const link = await as(DEMO.teacher).calendar.feedLink();
     expect(await (await fetchFeed(link.url)).text()).toContain("Unit exam");
 
@@ -586,8 +589,15 @@ describePostgres("communication on PostgreSQL", () => {
     const slotId = "conference-1"; // Seeded open, 2026-12-11 13:00.
     const day = { from: "2026-12-11", to: "2026-12-11" };
     const meeting = async (c: ApiClient) =>
-      (await c.calendar.events(day)).filter((e) => e.id === `event-${slotId}`).map((e) => e.title);
+      (await c.calendar.events(day))
+        .filter((e) => e.id === `conference-${slotId}`)
+        .map((e) => e.title);
     await parent.conferences.book({ slotId, studentId: DEMO.student612 });
+    // A booking is a slot, not a stored event: nobody changes it from the calendar (issue 360).
+    const booked = (await parent.calendar.events(day)).filter(
+      (e) => e.id === `conference-${slotId}`,
+    );
+    expect(booked.map(isSchoolEvent)).toEqual([false]);
     const child = data.people.find((p) => p.id === DEMO.student612)!;
     const title = `Conference: ${child.givenName} ${child.familyName} with `;
     expect((await meeting(parent))[0]).toContain(title);

@@ -11,6 +11,7 @@ import {
   contract,
   handsInOnline,
   hasRole,
+  isSchoolEvent,
   holds,
   type Person,
   type PersonId,
@@ -444,8 +445,14 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
  * class test; teachers may opt into section events across grades.
  */
 export function seesEvent(
-  person: PersonRow,
-  e: { ownerId: PersonId | null; kind: string; audience: Audience },
+  person: Viewer,
+  e: {
+    id: string;
+    ownerId: PersonId | null;
+    workKind?: string | null;
+    kind: string;
+    audience: Audience;
+  },
   reach: Reach,
   studentId?: PersonId,
   includeOtherSections = false,
@@ -454,6 +461,8 @@ export function seesEvent(
   if (e.kind === "project")
     return (hasRole(person, "teacher") || hasRole(person, "admin")) && !studentId;
   return (
+    // Whoever manages shared events sees every one, so they can change a class's (issue 360).
+    (isSchoolEvent(e) && holds(person, "manageCalendar") && !studentId) ||
     (includeOtherSections &&
       hasRole(person, "teacher") &&
       !studentId &&

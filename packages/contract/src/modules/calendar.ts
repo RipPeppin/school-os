@@ -77,9 +77,23 @@ export const SchoolEventInput = z
   })
   .refine((e) => e.startsAt <= e.endsAt, "The event must not end before it starts");
 
-/** A shared event staff added by hand, which they may change: not a due date, project or personal event. */
-export const isSchoolEvent = (e: Pick<CalendarEvent, "kind" | "ownerId" | "workKind">) =>
-  !e.ownerId && !e.workKind && SchoolEventKind.safeParse(e.kind).success;
+/** The id prefix of a booked conference on the calendar; it is a slot, not a stored event. */
+export const CONFERENCE_EVENT = "conference-";
+
+/**
+ * A shared event staff added by hand, which they may change: not a due date, project, personal
+ * event or booked conference.
+ */
+export const isSchoolEvent = (e: {
+  id: string;
+  kind: string;
+  ownerId?: string | null | undefined;
+  workKind?: string | null | undefined;
+}) =>
+  !e.ownerId &&
+  !e.workKind &&
+  !e.id.startsWith(CONFERENCE_EVENT) &&
+  SchoolEventKind.safeParse(e.kind).success;
 
 export type NewPersonalEvent = z.infer<typeof NewPersonalEvent>;
 export type SchoolEventInput = z.infer<typeof SchoolEventInput>;
