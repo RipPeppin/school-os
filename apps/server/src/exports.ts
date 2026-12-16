@@ -61,6 +61,7 @@ const exported = [
   t.studentGroup,
   t.alert,
   t.drill,
+  t.drillAttendance,
 ];
 const messageTables = [t.messageThread, t.threadParticipant, t.message];
 
