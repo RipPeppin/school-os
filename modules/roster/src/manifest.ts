@@ -1,4 +1,4 @@
-import { UsersIcon } from "lucide-react";
+import { UsersIcon, UsersRoundIcon } from "lucide-react";
 import { hasRole, sectionsHeld } from "@school-os/contract";
 import type { ModuleManifest } from "@school-os/contract";
 
@@ -13,6 +13,7 @@ export const manifest = {
     { path: "/classes/$sectionId/announcements", title: "Announcements" },
     { path: "/classes/$sectionId/assignments", title: "Assignments" },
     { path: "/classes/$sectionId/people", title: "People" },
+    { path: "/groups", title: "Groups" },
   ],
   nav: [
     {
@@ -23,6 +24,8 @@ export const manifest = {
       // Someone whose role covers only some classes works in them, as a teacher does (issue 383).
       visible: (p) => hasRole(p, "teacher") || sectionsHeld(p, "viewStudents").length > 0,
     },
+    // Groups that aren't classes (issue 483): every staff member sees the ones they may.
+    { to: "/groups", labelKey: "nav.groups", icon: UsersRoundIcon, helpSlug: "groups" },
   ],
   permissions: ["sections.read.own", "roster.read.class", "announcements.read"],
   events: { sends: [], receives: [] },

@@ -12,6 +12,7 @@ import { attendance } from "./ar/attendance.ts";
 import { announcements } from "./ar/announcements.ts";
 import { messages } from "./ar/messages.ts";
 import { projects } from "./ar/projects.ts";
+import { groups } from "./ar/groups.ts";
 import { importStrings } from "./ar/import.ts";
 import { exports } from "./ar/exports.ts";
 import { cover } from "./ar/cover.ts";
@@ -38,6 +39,7 @@ export const ar = {
   announcements,
   messages,
   projects,
+  groups,
   import: importStrings,
   exports,
   cover,
