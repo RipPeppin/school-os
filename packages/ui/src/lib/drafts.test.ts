@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearDrafts, readDraft, saveDraft, setDraftOwner, useDraft } from "./drafts.ts";
+import {
+  clearDrafts,
+  deviceStorage,
+  readDraft,
+  saveDraft,
+  setDraftOwner,
+  useDraft,
+} from "./drafts.ts";
 
 // One component's single state slot, kept across "renders", so useDraft runs without a DOM.
 type Slot = { key: string; text: string };
@@ -134,11 +141,33 @@ describe("useDraft", () => {
     expect(useDraft("hand-in:a1")[0]).toBe("For a1");
   });
 
+  it("hands a function the saved draft, so a failed send goes back beside newer typing", () => {
+    // `set` from a render before the person typed again, as a save's error callback holds it.
+    const [, staleSet] = useFreshDraft("message:t1");
+    useDraft("message:t1")[1]("Typed since");
+    staleSet((saved) => `Failed\n${saved}`);
+    expect(useFreshDraft("message:t1")[0]).toBe("Failed\nTyped since");
+  });
+
   it("keeps typing in memory when storage throws", () => {
     vi.stubGlobal("localStorage", broken());
     const [, set, forget] = useFreshDraft("message:t1");
     expect(() => set("Hello")).not.toThrow();
     expect(useDraft("message:t1")[0]).toBe("Hello");
     expect(() => forget()).not.toThrow();
+  });
+
+  it("keeps nothing, and never throws, where even reaching storage throws (blocked site data)", () => {
+    setDraftOwner("student-a");
+    vi.stubGlobal("localStorage", undefined);
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get: () => {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+    expect(deviceStorage()).toBeUndefined();
+    expect(() => saveDraft(deviceStorage(), "quiz-log:a", "[]")).not.toThrow();
+    expect(readDraft(deviceStorage(), "quiz-log:a")).toBe("");
   });
 });

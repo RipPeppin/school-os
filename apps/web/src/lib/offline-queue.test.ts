@@ -184,13 +184,21 @@ describe("offline queue", () => {
   it("keeps a change the server refuses on resend, across a reload, until dismissed or retried", async () => {
     const storage = memory();
     let answer: () => Promise<unknown> = offline;
-    const make = () => owned({ storage, send: () => answer() });
+    const refreshed: unknown[] = [];
+    const make = () =>
+      owned({
+        storage,
+        send: () => answer(),
+        onSent: async (changes) => void refreshed.push(changes.map((c) => c.input)),
+      });
     const queue = make();
     await queue.call("attendance.take", "a");
     await queue.call("messaging.send", "b");
     answer = () => Promise.reject(answered(403));
     await queue.flush();
     expect(queue.pending()).toEqual([]);
+    // Screens showed them as saved (issue 452): they refresh to the server's copy.
+    expect(refreshed).toEqual([["a", "b"]]);
     const reloaded = make();
     // Not an oRPC error, so no code to read; errors.test.ts in the contract covers the kinds.
     expect(reloaded.refused().map((r) => [r.change.input, r.kind])).toEqual([
@@ -305,5 +313,30 @@ describe("offline queue", () => {
     await queue.flush();
     expect(order).toEqual(["refresh with 1 pending"]);
     expect(queue.pending()).toEqual([]);
+  });
+
+  it("refreshes screens once per flush, not once per queued change (issue 528)", async () => {
+    let online = false;
+    const sent: unknown[] = [];
+    const refreshes: number[] = [];
+    const refreshed: unknown[] = [];
+    const queue = owned({
+      storage: memory(),
+      send: (item) =>
+        online && item.input !== "stuck" ? Promise.resolve(void sent.push(item.input)) : offline(),
+      onSent: async (changes) => {
+        refreshes.push(queue.pending().length);
+        refreshed.push(...changes.map((c) => c.input));
+      },
+    });
+    for (const score of [1, 2, 3, "stuck", 5]) await queue.call("p", score);
+    online = true;
+    await queue.flush();
+    // Sent in order up to the one that still fails, refreshed once while all were still queued.
+    expect(sent).toEqual([1, 2, 3]);
+    expect(refreshes).toEqual([5]);
+    // The one refresh covers exactly the saved changes, so each screen they touch refreshes (issue 445).
+    expect(refreshed).toEqual([1, 2, 3]);
+    expect(queue.pending().map((c) => c.input)).toEqual(["stuck", 5]);
   });
 });

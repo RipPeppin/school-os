@@ -268,6 +268,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         errorName: "Error",
         appVersion: "1",
       }),
+    "home.student": (c) => c.home.student(),
+    "home.teacher": (c) => c.home.teacher(),
     "units.list": (c) => c.units.list({ sectionId: "any" }),
     "units.save": (c) => c.units.save({ sectionId: "any", title: "x", hidden: false, items: [] }),
     "units.move": (c) => c.units.move({ id: "any", direction: "up" }),
@@ -1399,6 +1401,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "feedback.setStatus": () =>
       as(DEMO.teacher).feedback.setStatus({ id: "x", status: "resolved" }),
     "incidents.reportClient": "self-scoped",
+    "home.student": "self-scoped",
+    "home.teacher": "self-scoped",
     "units.list": (f) => as(DEMO.parent).units.list({ sectionId: f.notTaught.id }),
     "units.save": (f) =>
       as(DEMO.teacher).units.save({
@@ -1600,6 +1604,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "feedback.list": "read",
     "feedback.setStatus": "not-logged",
     "incidents.reportClient": "not-logged", // Holds nothing about a person.
+    "home.student": "read",
+    "home.teacher": "read",
     "units.list": "read",
     "units.save": "not-logged", // Like creating an assignment.
     "units.move": "not-logged",
@@ -2083,6 +2089,49 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     } finally {
       await db.update(t.sectionMember).set({ endsOn: null }).where(mine);
     }
+  });
+
+  it("a teacher whose class ended can't message or announce to it, nor reach who left (issue 521)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("a"));
+    const teacher = as(DEMO.teacher);
+    const [mine] = await teacher.messaging.recipients();
+    const student = mine!.students[0]!.student.id;
+    const sectionId = SectionId.parse(mine!.section.id);
+    const start = () =>
+      teacher.messaging.start({ sectionId, studentIds: [student], subject: "x", body: "y" });
+    const announce = () =>
+      teacher.announcements.create({
+        title: "x",
+        body: "y",
+        audience: { scope: "section", sectionId },
+      });
+    const member = (personId: PersonId) =>
+      and(eq(t.sectionMember.sectionId, sectionId), eq(t.sectionMember.personId, personId));
+
+    // Ends a membership yesterday for the check, then puts back what was seeded.
+    const leftYesterday = async (personId: PersonId, check: () => Promise<void>) => {
+      const [row] = await db.select().from(t.sectionMember).where(member(personId));
+      await db.update(t.sectionMember).set({ endsOn: "2026-12-08" }).where(member(personId));
+      try {
+        await check();
+      } finally {
+        await db.update(t.sectionMember).set({ endsOn: row!.endsOn }).where(member(personId));
+      }
+    };
+
+    // A student who left is no longer offered to message.
+    await leftYesterday(student, async () => {
+      const after = (await teacher.messaging.recipients()).find((r) => r.section.id === sectionId);
+      expect(after?.students.map((s) => s.student.id)).not.toContain(student);
+      expect(await code(start())).toBe("FORBIDDEN");
+    });
+
+    // The teacher's own membership ended: no new conversations or announcements.
+    await leftYesterday(DEMO.teacher, async () => {
+      expect(await code(start())).toBe("FORBIDDEN");
+      expect(await code(announce())).toBe("FORBIDDEN");
+    });
   });
 
   it("refuses a session created before revoke-sessions, and accepts a new one", async () => {

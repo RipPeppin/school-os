@@ -3,6 +3,7 @@
 import { ORPCError } from "@orpc/server";
 import {
   type AnnouncementCard,
+  type PersonId,
   type Audience,
   canAnnounce,
   canChangeAnnouncement,
@@ -25,20 +26,22 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
 /** The newest announcements a list returns. */
-export const ANNOUNCEMENT_LIMIT = 200;
+const ANNOUNCEMENT_LIMIT = 200;
 
 /** IDs of the students an audience reaches. */
-async function audienceStudents(db: SchoolDb, a: Audience) {
+async function audienceStudents(db: SchoolDb, a: Audience, today: string) {
   if (a.scope === "section") {
-    const [section] = await sectionsWhere(db, [a.sectionId]);
+    const [section] = await sectionsWhere(db, [a.sectionId], today);
     return section?.studentIds ?? [];
   }
   return gradeStudents(db, a.scope === "grade" ? a.gradeLevel : undefined);
 }
 
-async function postable(db: SchoolDb, person: Viewer, audience: Audience) {
+async function postable(db: SchoolDb, person: Viewer, audience: Audience, today: string) {
   const section =
-    audience.scope === "section" ? (await sectionsWhere(db, [audience.sectionId]))[0] : undefined;
+    audience.scope === "section"
+      ? (await sectionsWhere(db, [audience.sectionId], today))[0]
+      : undefined;
   if (audience.scope === "section" && !section) throw new ORPCError("FORBIDDEN");
   if (!canAnnounce(person, audience, section)) throw new ORPCError("FORBIDDEN");
 }
@@ -79,40 +82,46 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
   });
 }
 
+/** Announcements the viewer, or one of their students, receives, newest first. */
+export async function announcementsFor(
+  context: SignedIn,
+  input: { studentId?: PersonId | undefined },
+) {
+  const { db } = context;
+  const reach = await reachOf(context, input.studentId);
+  const a = t.announcement.audience;
+  // The same rule as audienceIncludes, in SQL, so the database returns only what this person gets.
+  const reaches = reach.everything
+    ? undefined
+    : or(
+        sql`${a}->>'scope' = 'school'`,
+        and(
+          sql`${a}->>'scope' = 'grade'`,
+          inArray(sql`(${a}->>'gradeLevel')::int`, [
+            ...new Set(reach.students.flatMap((s) => s.gradeLevel ?? [])),
+          ]),
+        ),
+        and(
+          sql`${a}->>'scope' = 'section'`,
+          inArray(sql`${a}->>'sectionId'`, [...reach.sectionIds]),
+        ),
+      );
+  const rows = await db
+    .select()
+    .from(t.announcement)
+    .where(reaches)
+    .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
+    // shortcut: older announcements can't be reached; add paging when a school needs them.
+    .limit(ANNOUNCEMENT_LIMIT);
+  return cards(db, rows);
+}
+
 export const announcements = {
-  list: os.announcements.list.handler(async ({ context, input }) => {
-    const { db } = context;
-    const reach = await reachOf(context, input.studentId);
-    const a = t.announcement.audience;
-    // The same rule as audienceIncludes, in SQL, so the database returns only what this person gets.
-    const reaches = reach.everything
-      ? undefined
-      : or(
-          sql`${a}->>'scope' = 'school'`,
-          and(
-            sql`${a}->>'scope' = 'grade'`,
-            inArray(sql`(${a}->>'gradeLevel')::int`, [
-              ...new Set(reach.students.flatMap((s) => s.gradeLevel ?? [])),
-            ]),
-          ),
-          and(
-            sql`${a}->>'scope' = 'section'`,
-            inArray(sql`${a}->>'sectionId'`, [...reach.sectionIds]),
-          ),
-        );
-    const rows = await db
-      .select()
-      .from(t.announcement)
-      .where(reaches)
-      .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
-      // shortcut: older announcements can't be reached; add paging when a school needs them.
-      .limit(ANNOUNCEMENT_LIMIT);
-    return cards(db, rows);
-  }),
+  list: os.announcements.list.handler(({ context, input }) => announcementsFor(context, input)),
   reach: os.announcements.reach.handler(async ({ context, input }) => {
     const { db } = context;
-    await postable(db, context.viewer, input.audience);
-    const students = await audienceStudents(db, input.audience);
+    await postable(db, context.viewer, input.audience, context.today);
+    const students = await audienceStudents(db, input.audience, context.today);
     if (students.length === 0) return { families: 0 };
     const rows = await db
       .selectDistinct({ id: t.familyMember.familyId })
@@ -123,7 +132,7 @@ export const announcements = {
   create: os.announcements.create.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const author = context.viewer;
-    await postable(db, author, input.audience);
+    await postable(db, author, input.audience, context.today);
     if (input.urgent && !canMarkUrgent(author)) throw new ORPCError("FORBIDDEN");
     const [row] = await db
       .insert(t.announcement)
@@ -139,7 +148,7 @@ export const announcements = {
       })
       .returning();
     // Families by inbox and email; students in their inbox.
-    const students = await audienceStudents(db, input.audience);
+    const students = await audienceStudents(db, input.audience, context.today);
     await context.notify?.({
       title: input.title,
       body: input.body,

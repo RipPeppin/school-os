@@ -3,6 +3,7 @@
 import { createORPCClient, ORPCError, type ClientLink } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, ProcedurePath } from "@school-os/contract";
+import type { QueryScope } from "@school-os/contract/react";
 import {
   createOfflineQueue,
   type OfflineQueue,
@@ -35,8 +36,8 @@ export function createServerClient(options: {
   storage: Storage;
   /** The server answered 401 to any call: the session ended or was revoked. */
   onSignedOut?: (() => void) | undefined;
-  /** A queued change was saved: refresh what screens show. */
-  onSent?: ((change: QueuedChange) => Promise<unknown>) | undefined;
+  /** Queued changes were saved: refresh what screens show (once per flush). */
+  onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
   /** Defaults to CALL_TIMEOUT_MS. */
   timeoutMs?: number | undefined;
   /** Defaults to the browser's fetch; the screen tests send to the server in their own process. */
@@ -45,7 +46,7 @@ export function createServerClient(options: {
   const timeout = () => AbortSignal.timeout(options.timeoutMs ?? CALL_TIMEOUT_MS);
   const send = (input: RequestInfo | URL, init?: RequestInit) =>
     (options.fetch ?? globalThis.fetch)(input, init);
-  const queueable = new Set<string>(QUEUEABLE);
+  const queueable = new Set<string>(Object.keys(QUEUEABLE));
   const rpc = new RPCLink<{ idempotencyKey?: string }>({
     url: options.url,
     fetch: (request, init) =>
@@ -109,11 +110,16 @@ export function createServerClient(options: {
  * server handler safe to resend: the server
  * answers a resent Idempotency-Key from its saved result. A queued call resolves to undefined, so
  * add only procedures whose screens don't read the result; other forms keep their text with useDraft.
+ * Each lists the data it changes, so sending it refreshes only the screens showing that (issue 445).
  */
-export const QUEUEABLE: readonly ProcedurePath[] = [
-  "core.setLanguage",
-  "attendance.take",
-  "gradebook.setResult",
-  "assignments.grade",
-  "messaging.send",
-];
+const QUEUEABLE = {
+  "core.setLanguage": ["core.me"],
+  "attendance.take": ["attendance", "home"],
+  "gradebook.setResult": ["gradebook", "assignments", "home"],
+  "assignments.grade": ["assignments", "gradebook", "quizzes", "home"],
+  "messaging.send": ["messaging", "home"],
+} as const satisfies Partial<Record<ProcedurePath, readonly QueryScope[]>>;
+
+/** The data a queued change to `path` alters. */
+export const changedBy = (path: string): readonly QueryScope[] =>
+  Object.entries(QUEUEABLE).find(([p]) => p === path)?.[1] ?? [];

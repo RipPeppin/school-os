@@ -2,10 +2,10 @@
 title: "How do I take attendance?"
 ---
 
-Open **Classes** and choose a class, or use the button for your next class on your home page.
+1. On your home page, tap the button for your next class. Or open **Classes** and choose a class.
+2. All students start as present. Change each student who isn't there to **Absent**, **Late** or **Excused**.
+3. Tap the save button. It shows **Save: everyone present**, or how many students are not present.
 
-1. Everyone starts as present.
-2. Change any student who isn't there to **Absent**, **Late** or **Excused**.
-3. Tap the save button. It says **Save: everyone present**, or how many students are not present.
+To correct a mistake, open the class again, change the student and save again.
 
-You can open the class again to fix a mistake. The class's **People** page lists its students and their parents.
+To see the students of a class and their parents, open the class's **People** page.

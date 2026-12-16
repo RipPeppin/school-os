@@ -41,7 +41,13 @@ export function Conversation({
   const [body, setBody] = useDraft(`message:${thread.id}`);
   const update = useUpdateThread();
   const { mutate } = update;
-  const send = useSend();
+  const send = useSend({
+    // Refused: the reply goes back in the box, above anything typed since, to send again.
+    onError: (failed) => {
+      setBody((saved) => (saved ? `${failed}\n${saved}` : failed));
+      toast.add({ title: t("messages.notSent"), type: "error" });
+    },
+  });
   const waiting = usePendingReplies(thread.id);
   const scroller = useRef<HTMLOListElement>(null);
   const back = () => void navigate({ to: "/inbox" });
@@ -186,7 +192,10 @@ export function Conversation({
               <span className="sr-only">{t("messages.you")}: </span>
               {reply}
             </p>
-            <span className="px-1 text-xs text-muted-foreground">{t("messages.waiting")}</span>
+            <span className="px-1 text-xs text-muted-foreground">
+              {/* Every reply waits here while it sends; only offline is it really waiting. */}
+              {navigator.onLine ? t("messages.sending") : t("messages.waiting")}
+            </span>
           </li>
         ))}
       </ol>
@@ -200,14 +209,9 @@ export function Conversation({
           className="flex items-end gap-2 border-t p-2 lg:p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!body.trim() || send.isPending) return;
-            send.mutate(
-              { threadId: thread.id, body },
-              {
-                onSuccess: () => setBody(""),
-                onError: () => toast.add({ title: t("messages.notSent"), type: "error" }),
-              },
-            );
+            if (!body.trim()) return;
+            send.mutate({ threadId: thread.id, body });
+            setBody("");
           }}
         >
           <label htmlFor="reply" className="sr-only">
@@ -228,8 +232,7 @@ export function Conversation({
               type="submit"
               size="icon-lg"
               className="rounded-full"
-              aria-label={send.isPending ? t("messages.sending") : t("messages.send")}
-              disabled={send.isPending}
+              aria-label={t("messages.send")}
             >
               <ArrowUpIcon aria-hidden="true" />
             </Button>

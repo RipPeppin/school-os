@@ -249,11 +249,25 @@ function GradeCell({
   // What this cell last sent. Enter and the arrows commit, then move focus, which blurs and commits
   // again before React re-renders; the ref makes that second commit a no-op.
   const sent = useRef<string | undefined>(undefined);
+  // The cell keeps the typed score while it saves; a refusal puts the saved one back and offers
+  // to send the typed one again.
   const save = useSetResult({
-    onError: () => {
+    onError: (input) => {
       sent.current = undefined;
       setValue(saved);
-      toast.add({ title: t("classes.gradebook.notSaved"), type: "error" });
+      toast.add({
+        title: t("classes.gradebook.notSaved"),
+        type: "error",
+        action: {
+          label: t("queryError.retry"),
+          onAction: () => {
+            const typed = input.score === null ? "" : String(input.score);
+            sent.current = typed;
+            setValue(typed);
+            save.mutate(input);
+          },
+        },
+      });
     },
   });
 

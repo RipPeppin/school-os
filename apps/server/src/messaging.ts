@@ -3,7 +3,7 @@
 import { ORPCError } from "@orpc/server";
 import { type PersonId, type ThreadWithPeople } from "@school-os/contract";
 import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from "drizzle-orm";
-import { can, mustExist, authed, type Viewer } from "./access.ts";
+import { can, mustExist, authed, type SignedIn, type Viewer } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolNow as stamp } from "./clock.ts";
 import { peopleById, sectionsWhere, toPerson } from "./core.ts";
@@ -12,8 +12,8 @@ import { noticeText } from "./notice-text.ts";
 
 const os = authed;
 /** The newest conversations the inbox lists, and the newest messages each one carries. */
-export const THREAD_LIMIT = 100;
-export const MESSAGE_LIMIT = 200;
+const THREAD_LIMIT = 100;
+const MESSAGE_LIMIT = 200;
 type PersonRow = typeof t.person.$inferSelect;
 
 /** Unread when someone else wrote since the person last opened it, or they marked it unread. */
@@ -178,9 +178,11 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
  * Classes a person may write about: a teacher their own, and staff those their roles cover.
  * Parents and students reply only. Families are reached through their child.
  */
-async function recipients(db: SchoolDb, person: Viewer) {
+async function recipients(db: SchoolDb, person: Viewer, today: string) {
   if (!can.writeFirst(person)) return [];
-  const sections = (await sectionsWhere(db)).filter((s) => can.messageClass(person, s));
+  const sections = (await sectionsWhere(db, undefined, today)).filter((s) =>
+    can.messageClass(person, s),
+  );
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
   const families = await familiesOf(db, studentIds);
   const people = await peopleById(db, [...studentIds, ...families.flatMap((f) => f.guardianIds)]);
@@ -200,32 +202,37 @@ async function recipients(db: SchoolDb, person: Viewer) {
   }));
 }
 
+/** The viewer's conversations, newest first (messaging.threads, home.teacher). */
+export async function threadsOf(context: SignedIn) {
+  const { db } = context;
+  const me = context.viewer;
+  const rows = await db
+    .select({ id: t.threadParticipant.threadId, last: sql<string>`max(${t.message.sentAt})` })
+    .from(t.threadParticipant)
+    .innerJoin(t.message, eq(t.message.threadId, t.threadParticipant.threadId))
+    .where(eq(t.threadParticipant.personId, me.id))
+    .groupBy(t.threadParticipant.threadId)
+    .orderBy(sql`max(${t.message.sentAt}) desc`, asc(t.threadParticipant.threadId))
+    // shortcut: older conversations can't be reached; add paging when a school needs them.
+    .limit(THREAD_LIMIT);
+  return threadViews(
+    db,
+    rows.map((r) => r.id),
+    me.id,
+  );
+}
+
 export const messaging = {
-  threads: os.messaging.threads.handler(async ({ context }) => {
-    const { db } = context;
-    const me = context.viewer;
-    const rows = await db
-      .select({ id: t.threadParticipant.threadId, last: sql<string>`max(${t.message.sentAt})` })
-      .from(t.threadParticipant)
-      .innerJoin(t.message, eq(t.message.threadId, t.threadParticipant.threadId))
-      .where(eq(t.threadParticipant.personId, me.id))
-      .groupBy(t.threadParticipant.threadId)
-      .orderBy(sql`max(${t.message.sentAt}) desc`, asc(t.threadParticipant.threadId))
-      // shortcut: older conversations can't be reached; add paging when a school needs them.
-      .limit(THREAD_LIMIT);
-    return threadViews(
-      db,
-      rows.map((r) => r.id),
-      me.id,
-    );
-  }),
+  threads: os.messaging.threads.handler(({ context }) => threadsOf(context)),
   recipients: os.messaging.recipients.handler(async ({ context }) =>
-    recipients(context.db, context.viewer),
+    recipients(context.db, context.viewer, context.today),
   ),
   start: os.messaging.start.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const me = context.viewer;
-    const section = (await recipients(db, me)).find((r) => r.section.id === input.sectionId);
+    const section = (await recipients(db, me, context.today)).find(
+      (r) => r.section.id === input.sectionId,
+    );
     const allowed = new Set(section?.students.map((s) => s.student.id));
     if (!section || !input.studentIds.every((id) => allowed.has(id)))
       throw new ORPCError("FORBIDDEN");

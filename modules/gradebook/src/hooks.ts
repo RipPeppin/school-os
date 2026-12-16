@@ -1,6 +1,9 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useApi } from "@school-os/contract/react";
+import type { ApiClient } from "@school-os/contract";
+
+type SetResultInput = Parameters<ApiClient["gradebook"]["setResult"]>[0];
 
 /** Who is signed in, their school and students, and the school's today. */
 export function useMe() {
@@ -34,14 +37,16 @@ export function useTodo(studentId: string) {
   return useQuery(api.assignments.todo.queryOptions({ input: { studentId } }));
 }
 
-/** Saves one score, then refreshes the averages and the class overview. */
-export function useSetResult({ onError }: { onError: () => void }) {
+/** Saves one score, then refreshes the averages and the class overview. `onError` gets the score sent. */
+export function useSetResult({ onError }: { onError: (input: SetResultInput) => void }) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.gradebook.setResult.mutationOptions({
-      onError,
-      onSuccess: () =>
+      onError: (_error, input) => onError(input),
+      // A queued score resolves to undefined: refreshing now would show the server without it.
+      onSuccess: (result) =>
+        result &&
         Promise.all([
           queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
           queryClient.invalidateQueries({ queryKey: api.assignments.key() }),

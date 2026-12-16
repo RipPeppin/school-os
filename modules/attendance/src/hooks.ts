@@ -9,16 +9,40 @@ export function useSectionAttendance(sectionId: string) {
   return useQuery(api.attendance.sectionToday.queryOptions({ input: { sectionId } }));
 }
 
-/** `queued`: saved on this device only, to be sent when the connection returns (ADR 0003). */
+type Marks = Record<string, AttendanceStatus>;
+/**
+ * Shows the register as taken the moment it is saved; `onSaving` runs in the same update, so the
+ * screen never shows the old marks in between. A refused save puts the register back and hands its
+ * marks to `onError`, so the screen can keep them. `queued`: saved on this device only, to be sent
+ * when the connection returns (ADR 0003).
+ */
 export function useTakeAttendance(options: {
+  onSaving: () => void;
   onSuccess: (queued: boolean) => void;
-  onError: () => void;
+  onError: (marks: Marks) => void;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.attendance.take.mutationOptions({
-      ...options,
+      onMutate: async ({ sectionId, date, entries }) => {
+        const queryKey = api.attendance.sectionToday.queryKey({ input: { sectionId } });
+        await queryClient.cancelQueries({ queryKey });
+        const before = queryClient.getQueryData(queryKey);
+        const marks: Marks = Object.fromEntries(entries.map((e) => [e.studentId, e.status]));
+        if (before?.date === date)
+          queryClient.setQueryData(queryKey, {
+            ...before,
+            taken: true,
+            entries: before.entries.map((e) => ({ ...e, status: marks[e.student.id] ?? e.status })),
+          });
+        options.onSaving();
+        return { queryKey, before, marks };
+      },
+      onError: (_error, _input, context) => {
+        if (context) queryClient.setQueryData(context.queryKey, context.before);
+        options.onError(context?.marks ?? {});
+      },
       onSuccess: async (result) => {
         if (result) await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
         options.onSuccess(!result);

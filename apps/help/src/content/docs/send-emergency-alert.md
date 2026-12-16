@@ -2,12 +2,17 @@
 title: "How do I send an emergency alert?"
 ---
 
-Tap the red **Send emergency alert** button on your home page. Only the principal can send alerts.
+Only the principal can send alerts.
 
-1. Choose what happened, for example **Weather** or **Lockdown**. The message fills in, and you can change it.
-2. Choose English or العربية for the text. Under 160 characters (70 in Arabic) sends as one text.
-3. Tap **Send a test to me** if you have time.
-4. Tap **Review and send**. Check how many phones it reaches and the cost.
-5. Tap **Send**. A text can't be recalled.
+An alert tells families and staff what is happening. It does not call 911 or any emergency service. If someone is in danger, call 911 or use your school's panic button first.
 
-The report shows the families the text didn't reach. Ask the office to phone them. When it is over, send **All clear**.
+1. On your home page, tap the red **Send emergency alert** button.
+2. Choose what happened, for example **Weather** or **Lockdown**. The message fills in. You can change it.
+3. Choose English or العربية for the text. A message of 160 characters or fewer (70 in Arabic) goes as one text.
+4. If you have time, tap **Send a test to me**.
+5. Tap **Review and send**. Check how many phones it reaches, and the cost.
+6. You can't take a text back after you send it. Tap **Send**.
+
+The report shows the families the text did not reach. Ask the office to phone them.
+
+When the emergency is over, send **All clear**.

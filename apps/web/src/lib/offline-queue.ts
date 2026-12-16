@@ -33,7 +33,7 @@ const statusOf = (error: unknown) =>
   typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
 
 /** The server turned the change away because the session ended: keep it for when they sign in again. */
-export const isUnauthorized = (error: unknown) => statusOf(error) === 401;
+const isUnauthorized = (error: unknown) => statusOf(error) === 401;
 
 /**
  * Keep the change and try again later, unless the server definitely refused it. fetch rejects with a
@@ -42,7 +42,7 @@ export const isUnauthorized = (error: unknown) => statusOf(error) === 401;
  * is not "offline": the person must sign in again (see `isUnauthorized`). Any other 4xx, such as
  * 400 or 403, means resending can never work.
  */
-export function worthRetrying(error: unknown) {
+function worthRetrying(error: unknown) {
   const status = statusOf(error);
   if (typeof status !== "number") return true;
   return status >= 500 || [408, 409, 425, 429].includes(status) || status < 400;
@@ -51,7 +51,7 @@ export function worthRetrying(error: unknown) {
 /** Runs `run` once no other tab is sending, so two tabs never send the same change at once. */
 export type Lock = (run: () => Promise<void>) => Promise<void>;
 const browserLock: Lock = async (run) => {
-  if (typeof navigator === "undefined" || !("locks" in navigator)) return run();
+  if (typeof navigator === "undefined" || !navigator.locks) return run();
   // Waits its turn rather than skipping: the tab holding the lock may be about to give up offline.
   await navigator.locks.request("school-os:queue-flush", run);
 };
@@ -109,8 +109,11 @@ function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
 export function createOfflineQueue(options: {
   storage: Storage;
   send: (change: QueuedChange) => Promise<unknown>;
-  /** After a queued change is saved, before it leaves the queue: refresh what screens show. */
-  onSent?: ((change: QueuedChange) => Promise<unknown>) | undefined;
+  /**
+   * Once per flush that saved or refused changes, before saved ones leave the queue: refresh what
+   * screens show.
+   */
+  onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
   lock?: Lock | undefined;
 }) {
   const { storage, send, onSent, lock = browserLock } = options;
@@ -153,18 +156,34 @@ export function createOfflineQueue(options: {
   };
 
   const sendAll = async () => {
-    // Reads the queue afresh each time, so a change added during the flush (here or in another tab)
-    // is sent too.
-    for (let change = mine()[0]; change; change = mine()[0]) {
-      try {
-        await send(change);
-        await onSent?.(change).catch(() => undefined);
-      } catch (error) {
-        if (worthRetrying(error) || isUnauthorized(error)) return;
-        // The screen said it was saved, so the refusal must not vanish silently.
-        refuse(change, error);
+    // Saved changes stay queued until one refresh after the whole flush, so screens never show the
+    // server's value without them, and 30 queued scores mean one refresh, not 30 (issue 528).
+    const saved = new Set<string>();
+    const sent: QueuedChange[] = [];
+    const next = () => mine().find((c) => !saved.has(c.key));
+    try {
+      // Reads the queue afresh each time, so a change added during the flush (here or in another
+      // tab) is sent too.
+      for (let change = next(); change; change = next()) {
+        try {
+          await send(change);
+          saved.add(change.key);
+          sent.push(change);
+        } catch (error) {
+          if (worthRetrying(error) || isUnauthorized(error)) return;
+          // The screen said it was saved, so the refusal must not vanish silently, and screens
+          // that showed it as saved refresh to the server's copy (issue 452).
+          refuse(change, error);
+          drop(change.key);
+          sent.push(change);
+        }
       }
-      drop(change.key);
+    } finally {
+      if (sent.length) {
+        await onSent?.(sent).catch(() => undefined);
+        queue.update((list) => list.filter((c) => !saved.has(c.key)));
+        notify();
+      }
     }
   };
   let flushing: Promise<void> | undefined;

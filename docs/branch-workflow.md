@@ -27,8 +27,8 @@ Write multi-line issue, comment and pull request bodies to a file and pass `--bo
 2. **Run `pnpm check`** before you say a change is done. While you edit, `pnpm check:fast` gives quicker feedback ([Agent tools](development.md#agent-tools)).
 3. **End with a pull request.** Every code or docs task ends with a signed-off commit (`git commit -s`, see [CONTRIBUTING.md](../CONTRIBUTING.md)) and a pull request to `main`. Opening a pull request is safe. Nothing reaches `main` until CI passes and it merges.
 4. **Get CI green.** Watch the pull request's checks and fix failures until they pass.
-5. **Get a cold review.** A change to server logic, permissions, migrations or a screen needs a `PASS` from the [cold verifier](#cold-verifier) first. A docs-only or copy-only change skips this step.
-6. **Turn on auto-merge.** Queue the pull request with `gh pr merge --auto --merge`. GitHub merges it once CI passes; you don't need to ask the owner first, unless it changes [sensitive files](#sensitive-files). Advance a local `main` with `git pull --ff-only`, and never force-push it.
+5. **Get a cold review.** A change to server logic, a screen or a [sensitive file](#sensitive-files) needs a `PASS` from the [cold verifier](#cold-verifier) first. A docs-only or copy-only change skips this step.
+6. **Turn on auto-merge.** Queue the pull request with `gh pr merge --auto --merge`. GitHub merges it once CI passes; you don't need to ask the owner first. Advance a local `main` with `git pull --ff-only`, and never force-push it.
 7. **Clean up.** After the merge, remove the worktree (through T3, or `git worktree remove <path>`) once it has no uncommitted or unmerged work. GitHub deletes the remote branch.
 
 ### Cleaning up worktrees
@@ -49,15 +49,16 @@ The author knows what the code is meant to do, so they read past what it does. B
 
 A child agent that may not start subagents leaves auto-merge off, and the agent that gave it the task runs the verifier.
 
-A `PASS` is a review by an agent. It never stands in for `human-approved`: a change to sensitive files needs both, the verifier first.
-
 ## Sensitive files
 
-A pull request that changes a file in [`.github/CODEOWNERS`](../.github/CODEOWNERS) (access rules, sign-in, exports, database schemas and migrations, CI and the checks themselves) needs the owner to read it first. The `sensitive-paths` check fails, names the files, and passes once the `human-approved` label is on the pull request.
+Some files can expose records, lose data or switch off a check when they are wrong:
 
-- **Agents never add `human-approved`**, through `gh`, the API or a browser, even to unblock a merge. Once the cold verifier passes, turn on auto-merge as usual, tell the owner which files need reading, and stop there. Nothing in GitHub can tell an agent's label from the owner's, because both use the owner's account, so this rule is the gate.
-- **Every push removes the label**, so push everything before asking for a review. Reopening a closed pull request removes it too.
-- To change the list, edit `CODEOWNERS`. The check reads the list from `main`, so the new list counts from the next pull request. An edit to the workflow file itself runs at once, so read those changes with extra care.
+- access rules and sign-in: `apps/server/src/access.ts`, `apps/server/src/auth.ts`
+- exports: `apps/server/src/exports.ts`
+- database schemas and migrations: `apps/server/src/db/*-schema.ts`, `apps/server/drizzle/`
+- the checks themselves: `.github/`, `.oxlintrc.json`, `tsconfig*.json`, `scripts/check-*`, `scripts/architecture.test.ts`, `scripts/guard/`
+
+Agents review these; the owner doesn't read code. A pull request that changes one needs a `PASS` from the [cold verifier](#cold-verifier), which reads it against [Privacy rules](privacy.md). A change that weakens a check (deletes or skips a test, loosens a lint rule, adds to an allowlist or baseline) needs the verifier to say why the old rule was wrong; "so CI passes" is not a reason.
 
 ## What a merge runs
 
@@ -73,10 +74,10 @@ Once a week an agent samples what merged, to turn repeated mistakes into checks.
 3. **Turn each repeat into a check** that fails on the mistake: a type, a lint rule, `scripts/architecture.test.ts` or a test. Open one small pull request per check, or an issue when it is bigger than that. Add a line to `AGENTS.md` only when no check can catch it.
 4. **Report** the pull requests read, the repeats found and the links. "No repeats" is a fine result.
 
-These pull requests follow the same rules as any other, and most will need the owner, because checks are [sensitive files](#sensitive-files).
+These pull requests follow the same rules as any other; checks are [sensitive files](#sensitive-files), so they need the cold verifier.
 
 ## Repository settings
 
-- `main` needs a pull request and passing `check`, `signoff` and `image` jobs. The owner adds `sensitive-paths` to that list once, after creating the `human-approved` label; until then the check warns but does not block. Force pushes and deleting `main` are blocked.
+- `main` needs a pull request and passing `check`, `signoff` and `image` jobs. Force pushes and deleting `main` are blocked.
 - A branch does not have to be up to date with `main` before it merges. CI runs again on `main` after each merge, so a conflict shows there, and with many open pull requests this saves a round of updates and re-runs for each one. Turn the rule on if a deploy ever runs from `main` without waiting for that CI run.
 - Auto-merge is on, and merged branches are deleted.

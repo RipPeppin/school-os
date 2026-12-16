@@ -29,7 +29,8 @@ For the fresh agent that reviews a pull request before auto-merge ([when and how
 2. **Trace each change** into the code it touches: every caller of a changed function, who can reach each changed procedure, and what happens on empty, repeated, refused and failed calls. Done when every changed file is accounted for and each acceptance criterion is met, missed or untestable.
 3. **Check privacy as someone who shouldn't get in.** For each procedure or field that returns or stores personal data: which role is refused, which test proves it, and what reaches logs, exports and error messages. Access that nobody decided is refused.
 4. **Run the screens.** Follow "Verify a screen" above for each affected route, as at least one allowed and one blocked person. Skip it only when no screen shows the change, and say so. Then cover every state of each changed screen in this first round: phone and desktop width, English and Arabic, and each of its queries failing. `verify:screen` can't cause errors, so drive the page with Playwright and answer that query's `/rpc` call with a 500.
-5. **Check each finding** against the code again. It needs a concrete case: this person or input leads to this wrong result. Leave out taste.
+5. **Check sensitive files.** If the diff touches a [sensitive file](../../../docs/branch-workflow.md#sensitive-files) and weakens a check (deletes or skips a test, loosens a lint rule, adds to an allowlist or baseline, or a migration allows a destructive step), say why the old rule was wrong, or return `FIX`.
+6. **Check each finding** against the code again. It needs a concrete case: this person or input leads to this wrong result. Leave out taste.
 
 End with the verdict on its own line, then the evidence:
 

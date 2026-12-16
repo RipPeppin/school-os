@@ -18,6 +18,7 @@ import { exportsProcedures } from "./modules/exports.ts";
 import { importsProcedures } from "./modules/imports.ts";
 import { feedbackProcedures } from "./modules/feedback.ts";
 import { incidentsProcedures } from "./modules/incidents.ts";
+import { homeProcedures } from "./modules/home.ts";
 
 // One slice per module in modules/<name>.ts. Add a module with one import and one line here (ADR 0009).
 export const contract = {
@@ -40,6 +41,7 @@ export const contract = {
   imports: importsProcedures,
   feedback: feedbackProcedures,
   incidents: incidentsProcedures,
+  home: homeProcedures,
 };
 
 export type Contract = typeof contract;
@@ -51,8 +53,14 @@ export type ProcedurePath<T = Contract, P extends string = ""> = {
     ? `${P}${K}`
     : ProcedurePath<T[K], `${P}${K}.`>;
 }[keyof T & string];
-export type { ModuleManifest, ModuleNavItem } from "./module.ts";
-export { navFor } from "./module.ts";
+export type {
+  HomeKind,
+  ModuleManifest,
+  ModuleNavItem,
+  ModuleWidget,
+  SavedHomeLayout,
+} from "./module.ts";
+export { homeLayout, navFor, widgetsFor } from "./module.ts";
 export * from "./schemas.ts";
 export * from "./audit-entry.ts";
 export { isPrivateEndpoint, SafePath } from "./endpoints.ts";
@@ -115,3 +123,4 @@ export * from "./modules/exports.ts";
 export * from "./modules/imports.ts";
 export * from "./modules/feedback.ts";
 export * from "./modules/incidents.ts";
+export * from "./modules/home.ts";
