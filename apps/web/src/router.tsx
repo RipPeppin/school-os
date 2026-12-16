@@ -163,6 +163,18 @@ const conferencesRoute = createRoute({
   ),
 });
 
+const lunchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lunch",
+  component: lazy(() => import("@school-os/module-cafeteria/pages/lunch.tsx"), "LunchPage"),
+});
+
+const lunchManageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lunch/manage",
+  component: lazy(() => import("@school-os/module-cafeteria/pages/manage.tsx"), "LunchManagePage"),
+});
+
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
@@ -327,6 +339,8 @@ const routeTree = rootRoute.addChildren([
   classesRoute,
   calendarRoute,
   conferencesRoute,
+  lunchRoute,
+  lunchManageRoute,
   inboxRoute,
   projectsRoute,
   groupsRoute,

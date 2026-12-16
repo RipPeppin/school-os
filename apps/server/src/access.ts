@@ -723,6 +723,11 @@ export const can = {
   /** Sending surveys and reading their counts (issue 484); anyone asked answers their own. */
   runSurveys: (actor: Viewer) => allow(holds(actor, "runSurveys")),
   runsSurveys: (actor: Viewer) => holds(actor, "runSurveys"),
+  /** Lunch menus, who may order, and the order lists: Principal and Office (issue 487). */
+  manageLunch: (actor: Viewer) => allow(holds(actor, "manageLunch")),
+  /** Staff order their own lunch, parents their children's, when the school lets them (issue 487). */
+  orderLunchForSelf: (person: PersonRow) => isStaff(person),
+  orderLunchForChildren: (person: PersonRow) => hasRole(person, "parent"),
   /** Granting admin permission sets: Principal only (#26). */
   setPermissions: (actor: Viewer) => allow(holds(actor, "manageRoles")),
   /** Substitute cover goes only to teachers, so only teachers have covered classes. */

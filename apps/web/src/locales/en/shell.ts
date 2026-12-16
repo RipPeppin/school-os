@@ -18,6 +18,7 @@ export const shell = {
     messages: "Messages",
     calendar: "Calendar",
     conferences: "Conferences",
+    lunch: "Lunch",
     projects: "Projects",
     groups: "Groups",
     import: "Import",

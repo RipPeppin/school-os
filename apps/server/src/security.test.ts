@@ -316,6 +316,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "conferences.book": (c) =>
       c.conferences.book({ slotId: "conference-1", studentId: DEMO.student612 }),
     "conferences.cancel": (c) => c.conferences.cancel({ slotId: "conference-1" }),
+    "lunch.menus": (c) => c.lunch.menus(),
+    "lunch.order": (c) =>
+      c.lunch.order({ personId: DEMO.studentK5, date: "2026-12-14", optionId: "lunch-1-1" }),
+    "lunch.saveWeek": (c) =>
+      c.lunch.saveWeek({ startsOn: "2030-01-07", deadline: "2030-01-04T12:00", options: [] }),
+    "lunch.list": (c) => c.lunch.list({ startsOn: "2026-12-14" }),
+    "lunch.settings": (c) => c.lunch.settings(),
+    "lunch.saveSettings": (c) => c.lunch.saveSettings({ orderers: ["families"] }),
     "projects.list": (c) => c.projects.list(),
     "projects.delete": (c) => c.projects.delete({ id: "project-library-move" }),
     "projects.create": (c) => c.projects.create({ title: "x", ownerId: DEMO.teacher }),
@@ -903,8 +911,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       ...(await read("0040_office_manages_calendar")),
       // Office adds staff links (issue 486).
       ...(await read("0042_staff_links")).filter((s) => /^UPDATE/m.test(s)),
+      // Office manages lunch (issue 487).
+      ...(await read("0043_lunch_orders")).filter((s) => /^UPDATE/m.test(s)),
     ];
-    expect(inserts).toHaveLength(6);
+    expect(inserts).toHaveLength(7);
     const state = async (tx: Pick<typeof db, "select">) => ({
       roles: (await tx.select().from(t.staffRole))
         .map((r) => ({ ...r, abilities: r.abilities.toSorted() }))
@@ -1548,6 +1558,23 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         studentId: PersonId.parse(f.notTaught.student),
       }),
     "conferences.cancel": () => as(DEMO.office).conferences.cancel({ slotId: "conference-1" }),
+    // Lunch: families and staff order only for their own; only people who manage lunch set it up.
+    "lunch.menus": "self-scoped",
+    "lunch.order": (f) =>
+      as(DEMO.parent).lunch.order({
+        personId: PersonId.parse(f.notTaught.student),
+        date: "2026-12-14",
+        optionId: "lunch-1-1",
+      }),
+    "lunch.saveWeek": () =>
+      as(DEMO.teacher).lunch.saveWeek({
+        startsOn: "2030-01-07",
+        deadline: "2030-01-04T12:00",
+        options: [],
+      }),
+    "lunch.list": () => as(DEMO.billing).lunch.list({ startsOn: "2026-12-14" }),
+    "lunch.settings": () => as(DEMO.parent).lunch.settings(),
+    "lunch.saveSettings": () => as(DEMO.teacher).lunch.saveSettings({ orderers: [] }),
     // Projects are staff work; only the owner, helpers and Principal edit one, owner and Principal delete.
     "projects.list": () => as(DEMO.parent).projects.list(),
     "projects.delete": () => as(DEMO.teacher).projects.delete({ id: "project-winter-concert" }),
@@ -1738,6 +1765,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "conferences.offer": "self", // The teacher's own slots.
     "conferences.book": "self", // The family's own booking.
     "conferences.cancel": "self", // The teacher's own slot, or the family's own booking.
+    "lunch.menus": "read",
+    "lunch.order": "self", // The family's or staff member's own lunch; the row keeps who ordered.
+    "lunch.saveWeek": "not-logged", // A menu, like a calendar event; no one's record changes.
+    "lunch.list": "read",
+    "lunch.settings": "read",
+    "lunch.saveSettings": "not-logged", // A school setting, like the attendance codes.
     "projects.list": "read",
     "projects.delete": "project.deleted",
     "projects.create": "not-logged",

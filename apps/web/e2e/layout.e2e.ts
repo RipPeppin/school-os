@@ -191,6 +191,8 @@ const screens: Record<string, Screen> = {
   "student discussions": { route: "/discussions", viewer: student, path: "/discussions" },
   calendar: { route: "/calendar", viewer: teacher, path: "/calendar" },
   conferences: { route: "/conferences", viewer: parent, path: "/conferences" },
+  lunch: { route: "/lunch", viewer: parent, path: "/lunch" },
+  "lunch menus": { route: "/lunch/manage", viewer: principal, path: "/lunch/manage" },
   inbox: { route: "/inbox", viewer: teacher, path: "/inbox" },
   "inbox conversation": {
     route: "/inbox",

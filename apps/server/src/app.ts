@@ -10,6 +10,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
 import { authFor, connectClassroom, googleToken, signedInPerson } from "./auth.ts";
 import { incidents, saveIncident } from "./incidents.ts";
+import { lunch } from "./lunch.ts";
 import { logServerErrors, type ServerFault } from "./server-errors.ts";
 import { config } from "./config.ts";
 import { can, forgetSchoolWide, withAccess } from "./access.ts";
@@ -70,6 +71,7 @@ export const router = {
   exports,
   feedback,
   incidents,
+  lunch,
   units,
   rubrics,
   discussions,

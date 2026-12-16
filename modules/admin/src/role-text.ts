@@ -36,6 +36,7 @@ export const ABILITY_AREAS = {
     "manageCalendar",
     "manageCalendarFeeds",
     "manageWebhooks",
+    "manageLunch",
   ],
 } as const satisfies Record<string, readonly Ability[]>;
 

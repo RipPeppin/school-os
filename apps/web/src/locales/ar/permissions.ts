@@ -125,6 +125,7 @@ export const permissions = {
     sendAlerts: "إرسال تنبيهات الطوارئ",
     shareLinks: "إضافة روابط النماذج والمجلدات إلى الصفحة الرئيسية للموظفين",
     runSurveys: "إرسال الاستبيانات وقراءة نتائجها",
+    manageLunch: "إعداد قوائم الغداء ورؤية الطلبات",
   },
   throughGroup: "من مجموعة {{group}}",
   groups: "المجموعات",

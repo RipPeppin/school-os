@@ -28,6 +28,7 @@ import { units } from "./en/units.ts";
 import { rubrics } from "./en/rubrics.ts";
 import { quizzes } from "./en/quizzes.ts";
 import { surveys } from "./en/surveys.ts";
+import { lunch } from "./en/lunch.ts";
 
 export const en = {
   ...shell,
@@ -56,4 +57,5 @@ export const en = {
   rubrics,
   quizzes,
   surveys,
+  lunch,
 };

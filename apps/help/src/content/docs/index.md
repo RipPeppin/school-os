@@ -5,10 +5,10 @@ description: "Short answers for parents, students, teachers and school staff."
 
 Find your role, then the question you have.
 
-- **Parent:** [See your child's grades](/see-grades/), [explain an absence](/explain-absence/), [read messages](/messages/), [book a conference](/book-a-conference/), [use units](/units/), [answer a survey](/surveys/)
+- **Parent:** [See your child's grades](/see-grades/), [explain an absence](/explain-absence/), [read messages](/messages/), [book a conference](/book-a-conference/), [order lunch](/order-lunch/), [use units](/units/), [answer a survey](/surveys/)
 - **Student:** [See your grades](/see-grades/), [use units](/units/), [answer a discussion](/discussions/), [put due dates in your calendar](/add-to-your-calendar/)
-- **Teacher:** [Take attendance](/take-attendance/), [enter grades](/enter-grades/), [give a quiz](/quizzes/), [grade with a rubric](/rubrics/), [start a discussion](/discussions/), [build units](/units/), [send messages](/messages/), [offer conference times](/book-a-conference/), [track a project](/projects/)
-- **Office:** [Import students and families](/import-students/), [let a substitute take a class](/arrange-cover/)
+- **Teacher:** [Take attendance](/take-attendance/), [enter grades](/enter-grades/), [give a quiz](/quizzes/), [grade with a rubric](/rubrics/), [start a discussion](/discussions/), [build units](/units/), [send messages](/messages/), [offer conference times](/book-a-conference/), [track a project](/projects/), [order lunch](/order-lunch/)
+- **Office:** [Import students and families](/import-students/), [let a substitute take a class](/arrange-cover/), [set lunch menus](/order-lunch/)
 - **Principal:** [Send an emergency alert](/send-emergency-alert/), [let a substitute take a class](/arrange-cover/), [send class lists to learning tools](/export-rosters/), [change staff permissions](/staff-permissions/), [send events to other systems](/webhooks/), [read feedback](/read-feedback/), [send a survey](/surveys/)
 
 New to school-os? Start with [Getting started](/getting-started/).

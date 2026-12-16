@@ -42,6 +42,7 @@ describe("starter roles", () => {
       "managePeople",
       "manageCalendar",
       "shareLinks",
+      "manageLunch",
     ]);
     expect(starterAccess("billing").abilities).toEqual(["readNotices"]);
     expect(starterAccess("assistant").abilities).toEqual([

@@ -22,6 +22,7 @@ import { incidentsProcedures } from "./modules/incidents.ts";
 import { homeProcedures } from "./modules/home.ts";
 import { linksProcedures } from "./modules/links.ts";
 import { surveysProcedures } from "./modules/surveys.ts";
+import { lunchProcedures } from "./modules/lunch.ts";
 
 // One slice per module in modules/<name>.ts. Add a module with one import and one line here (ADR 0009).
 export const contract = {
@@ -48,6 +49,7 @@ export const contract = {
   home: homeProcedures,
   links: linksProcedures,
   surveys: surveysProcedures,
+  lunch: lunchProcedures,
 };
 
 export type Contract = typeof contract;
@@ -133,3 +135,4 @@ export * from "./modules/incidents.ts";
 export * from "./modules/home.ts";
 export * from "./modules/links.ts";
 export * from "./modules/surveys.ts";
+export * from "./modules/lunch.ts";
