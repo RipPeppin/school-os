@@ -82,26 +82,22 @@ export function CalendarPage({
   const { start, end } = viewRange(view, cursor);
   const sections = useCalendarSections();
   const otherSections = useCalendarOtherSections(teacher);
-  const rawSelectedOtherSectionIds =
-    storedSectionIds ??
-    (storedOtherTeachers(me.person.id)
-      ? (otherSections.data ?? []).map((section) => section.id)
-      : []);
+  // Undefined until loaded: no other class is picked until the list arrives.
+  const otherList = otherSections.data;
   const selectedOtherSectionIds =
-    otherSections.data === undefined
+    otherList === undefined
       ? []
-      : rawSelectedOtherSectionIds.filter((sectionId) =>
-          otherSections.data?.some((section) => section.id === sectionId),
-        );
+      : (
+          storedSectionIds ??
+          (storedOtherTeachers(me.person.id) ? otherList.map((section) => section.id) : [])
+        ).filter((sectionId) => otherList.some((section) => section.id === sectionId));
   const includeOtherSections = teacher && selectedOtherSectionIds.length > 0;
   const events = useCalendarEvents(
     isoDate(start),
     isoDate(addDays(end, -1)),
     includeOtherSections,
     // shortcut: a partial pick of over 500 classes hits the contract cap; raise it for a school that big.
-    selectedOtherSectionIds.length === otherSections.data?.length
-      ? undefined
-      : selectedOtherSectionIds,
+    selectedOtherSectionIds.length === otherList?.length ? undefined : selectedOtherSectionIds,
   );
 
   const given = (p: Person) => (i18n.language === "ar" && p.arabicGivenName) || p.givenName;
@@ -311,19 +307,17 @@ export function CalendarPage({
               <p className="text-sm text-muted-foreground">
                 {t("calendar.calendars.otherTeachersHelp")}
               </p>
-              {(otherSections.data?.length ?? 0) > 0 && (
+              {otherList !== undefined && otherList.length > 0 && (
                 <label className="flex min-h-11 items-center gap-2 text-sm">
                   <Checkbox
                     aria-label={t("calendar.calendars.otherTeachers")}
-                    checked={selectedOtherSectionIds.length === (otherSections.data?.length ?? 0)}
+                    checked={selectedOtherSectionIds.length === otherList.length}
                     indeterminate={
                       selectedOtherSectionIds.length > 0 &&
-                      selectedOtherSectionIds.length < (otherSections.data?.length ?? 0)
+                      selectedOtherSectionIds.length < otherList.length
                     }
                     onCheckedChange={(on) =>
-                      setOtherSections(
-                        on ? (otherSections.data ?? []).map((section) => section.id) : [],
-                      )
+                      setOtherSections(on ? otherList.map((section) => section.id) : [])
                     }
                   />
                   <bdi className="font-medium">{t("calendar.calendars.otherTeachers")}</bdi>
@@ -339,15 +333,15 @@ export function CalendarPage({
                   {t("calendar.calendars.otherSectionsLoadFailed")}
                 </p>
               )}
-              {otherSections.data?.length === 0 && (
+              {otherList?.length === 0 && (
                 <p className="text-sm text-muted-foreground">
                   {t("calendar.calendars.noOtherTeacherSections")}
                 </p>
               )}
-              {[...new Set((otherSections.data ?? []).map((section) => section.gradeLevel))]
+              {[...new Set(otherList?.map((section) => section.gradeLevel))]
                 .sort((a, b) => a - b)
                 .map((grade) => {
-                  const gradeSections = (otherSections.data ?? []).filter(
+                  const gradeSections = (otherList ?? []).filter(
                     (section) => section.gradeLevel === grade,
                   );
                   const selectedInGrade = gradeSections.filter((section) =>
