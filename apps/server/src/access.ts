@@ -578,6 +578,21 @@ export const groupPlace = (
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),
+  /** A class's pages (palette search, issue 476): taught or covered today, or a role that shows its students. */
+  openClass: (f: ViewerFacts, sectionId: SectionId) =>
+    holds(f.person, "viewStudents", sectionId) ||
+    (hasRole(f.person, "teacher") && (f.teaches.has(sectionId) || f.covers.has(sectionId))),
+  /**
+   * Where palette search opens a student (issue 476), or undefined when the viewer may not see them:
+   * a student's own Home, a parent's child's home, or a class of theirs the viewer may open.
+   */
+  studentPage: (f: ViewerFacts, studentId: PersonId, enrolledToday: readonly SectionId[]) => {
+    if (!policy.canSeeStudent(f, studentId, enrolledToday)) return undefined;
+    if (hasRole(f.person, "student") && studentId === f.person.id) return "/";
+    if (policy.isOwnChild(f, studentId)) return `/?student=${encodeURIComponent(studentId)}`;
+    const section = enrolledToday.find((id) => can.openClass(f, id));
+    return section && `/classes/${encodeURIComponent(section)}/people`;
+  },
   /** A class register: its teachers, a substitute covering it today, Principal and Office. */
   readRoster: async ({ db, viewer: viewing }: Viewing, sectionId: SectionId, today: string) =>
     allow(

@@ -152,6 +152,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.setTeacher": (c) => c.core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
     "core.teachers": (c) => c.core.teachers(),
     "core.inbox": (c) => c.core.inbox(),
+    "core.search": (c) => c.core.search({ query: "Ma" }),
     "core.savePushSubscription": (c) =>
       c.core.savePushSubscription({
         endpoint: "https://fcm.googleapis.com/fcm/send/x",
@@ -1290,6 +1291,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.teachers": () => as(DEMO.teacher).core.teachers(),
     "core.inbox": "self-scoped",
     "core.savePushSubscription": "self-scoped",
+    // Filtered to who the viewer may open (search.test.ts); staff with no role are refused.
+    "core.search": () => as(DEMO.newStaff).core.search({ query: "Ma" }),
     "assignments.todo": (f) => as(DEMO.parent).assignments.todo({ studentId: f.notTaught.student }),
     "assignments.toGrade": "self-scoped",
     "assignments.list": (f) => as(DEMO.parent).assignments.list({ sectionId: f.notTaught.id }),
@@ -1641,6 +1644,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.setTeacher": "role.granted",
     "core.teachers": "read",
     "core.inbox": "read",
+    "core.search": "read",
     "core.savePushSubscription": "self",
     "assignments.todo": "read",
     "assignments.toGrade": "read",
