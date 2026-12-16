@@ -110,7 +110,13 @@ export function GroupsPage() {
         )
       ) : data.groups.length === 0 ? (
         <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
-          {t(manages ? "groups.emptyManager" : "groups.empty")}
+          {t(
+            manages
+              ? "groups.emptyManager"
+              : hasRole(me.person, "teacher") || hasRole(me.person, "admin")
+                ? "groups.empty"
+                : "groups.emptyFamily",
+          )}
         </p>
       ) : (
         <ul className="grid gap-4 md:grid-cols-2">

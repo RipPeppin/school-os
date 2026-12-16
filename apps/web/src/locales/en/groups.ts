@@ -6,6 +6,7 @@ export const groups = {
   edit: "Edit",
   editNamed: "Edit {{name}}",
   empty: "You aren't in any group, and none of your students are.",
+  emptyFamily: "No groups to show.",
   emptyManager: "No groups yet. Make one for a support group, a team, a club or a programme.",
   kinds: { support: "Support", activity: "Activity", programme: "Programme" },
   unknownKind: "Other",

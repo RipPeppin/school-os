@@ -6,6 +6,7 @@ export const groups = {
   edit: "تعديل",
   editNamed: "تعديل {{name}}",
   empty: "لست في أي مجموعة، ولا أحد من طلابك فيها.",
+  emptyFamily: "لا توجد مجموعات لعرضها.",
   emptyManager: "لا توجد مجموعات بعد. أنشئ مجموعة دعم أو فريقًا أو ناديًا أو برنامجًا.",
   kinds: { support: "دعم", activity: "نشاط", programme: "برنامج" },
   unknownKind: "أخرى",

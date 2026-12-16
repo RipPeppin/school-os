@@ -69,8 +69,8 @@ describePostgres("groups on PostgreSQL", () => {
     expect(await seen(otherParent)).toEqual({ "group-reading": 1 });
     expect(await seen(DEMO.student612)).toEqual({ "group-hifdh": 1, "group-soccer": 1 });
     expect(await seen(DEMO.studentHigh)).toEqual({});
-    // Billing sees no class lists, so no support group either.
-    expect(await seen(DEMO.billing)).toEqual({ "group-hifdh": 6, "group-soccer": 10 });
+    // Billing sees no class lists, so no group at all, open or not.
+    expect(await seen(DEMO.billing)).toEqual({});
 
     // A family gets names, never another family's children or anyone's contact details.
     const family = await as(otherParent).groups.list();

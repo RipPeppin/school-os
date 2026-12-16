@@ -19,7 +19,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Health notes and allergies | All | All | No | Class: alert flag and care steps only | Own | Own (read) |
 | Quiz accommodations, such as 504 or IEP extra time (#201) | All | All, read-only | No | Class | Own, as their own time, attempts and due date | Same as Parent |
 | Discipline notes | All | All | No | Own entries, plus class flags | Own, once shared | Own, once shared |
-| Groups that aren't classes (#483): who is in a private kind, such as a support group | All | All | No | Groups they run; otherwise their class's students only | Own | Own |
+| Groups that aren't classes (#483): who is in a group; a private kind, such as a support group, shows teachers only their class's students unless they run it | All | All | No | Groups they run and open groups; otherwise their class's students only | Own | Own |
 | Messages | Threads they are in; others need a recorded reason | Same as Principal | Threads they are in | Threads they are in | Threads they are in | Threads they are in |
 | Emergency alerts (#23) | Send | No | No | No | Receive | No |
 | Student import (#22) | Yes | Yes | No | No | No | No |
@@ -67,7 +67,7 @@ Also:
 | Assignments: work a teacher schedules for a later day stays hidden from students and parents (their assignment page, to-do list, units and grades) until that day; a copy to another class takes none of the original's students' own due dates | `apps/server/src/server.test.ts` (issue 198) |
 | Gradebook: a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)" |
 | Attendance: only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
-| Groups (#483): a private kind's group shows each student only to its staff, people who manage groups, and people who already see that student; an open kind's group shows whole to staff and only their own children to families; only manageGroups changes groups or kinds, each change audit-logged | `apps/server/src/groups.test.ts` |
+| Groups (#483): a private kind's group shows each student only to its staff, people who manage groups, and people who already see that student; an open kind's group shows whole to teachers and people who see every student, and to everyone else (Billing, families) only the students they already see; only manageGroups changes groups or kinds, each change audit-logged | `apps/server/src/groups.test.ts` |
 | Messages, announcements and calendar feeds: a thread holds one household; a class announcement reaches only its families; a private feed, and each class feed, works only by its own current secret link and stops when the person leaves the class; the public feed is off until the principal turns it on and names no students; the principal can turn private feeds off school-wide or for a role, which kills those links at once | `apps/server/src/communication.test.ts` |
 
 The rules for imports, alerts, exports and permissions come with each area's port to the new data model, each with its test.

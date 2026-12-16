@@ -79,8 +79,8 @@ export const mayManageGroups = (person: ViewerFacts["person"]) => holds(person, 
 /**
  * The part of a group this viewer may see, or undefined (docs/privacy.md, issue 483). The people
  * who run it, and those who manage groups, see it all. Anyone else sees only the students they
- * already see (`seesStudent`), and only a group with one of them in it, except that staff see the
- * whole of an open kind's group. A kind the school has since removed counts as private.
+ * already see (`seesStudent`), and only a group with one of them in it, except that teachers and
+ * people who see every student see the whole of an open kind's group. A kind the school has since removed counts as private.
  */
 export function groupFor(
   v: ViewerFacts,
@@ -92,7 +92,7 @@ export function groupFor(
   if (group.ownerId === me || group.staffIds.includes(me) || mayManageGroups(v.person))
     return group;
   const open = kind?.private === false;
-  if (open && (hasRole(v.person, "teacher") || hasRole(v.person, "admin"))) return group;
+  if (open && (hasRole(v.person, "teacher") || holds(v.person, "viewStudents"))) return group;
   const studentIds = group.studentIds.filter(seesStudent);
   return studentIds.length > 0 ? { ...group, studentIds } : undefined;
 }
