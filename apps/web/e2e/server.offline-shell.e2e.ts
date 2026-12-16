@@ -115,3 +115,14 @@ test("a deploy replaces the cached shell, and the next load never uses an old on
   await page.reload();
   await expect(page.getByRole("navigation").first()).toBeVisible();
 });
+
+test("a browser that wrongly says offline still opens the app", async ({ page }) => {
+  // Chromium can report offline on a working network; only a failed call may show the notice.
+  await page.addInitScript(() =>
+    Object.defineProperty(Navigator.prototype, "onLine", { get: () => false }),
+  );
+  await signIn(page, TEACHER);
+  await page.goto("/");
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You're offline" })).toBeHidden();
+});

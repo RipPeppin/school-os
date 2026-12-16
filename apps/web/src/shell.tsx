@@ -213,7 +213,7 @@ function FullPageSpinner() {
   const online = useSyncExternalStore(subscribeOnline, isOnline);
   if (!online)
     return (
-      <div className="flex min-h-[50svh] items-center justify-center">
+      <div className="flex min-h-[50svh] items-center justify-center px-4">
         <Alert className="max-w-md">
           <CloudOffIcon aria-hidden />
           <AlertTitle>

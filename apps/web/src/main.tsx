@@ -14,7 +14,7 @@ import { Toaster, toast } from "@school-os/ui/components/toast";
 import { isChunkLoadError, RootErrorBoundary } from "./components/app-error.tsx";
 import { forgetViewerId, storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { offerReport, reportCrash } from "./lib/error-report.ts";
-import { retryQuery } from "@school-os/contract";
+import { errorKind, retryQuery } from "@school-os/contract";
 import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { pendingChanges, sessionEnded, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
@@ -29,16 +29,22 @@ const viewAs = viewerFromUrl(location.search);
 if (viewAs) storeViewerId(viewAs);
 // The Vite dev server opens as the fake school's demo teacher (DEMO.teacher) until View as picks another.
 const viewer = () => storedViewerId() ?? (import.meta.env.DEV ? "staff-math" : undefined);
-// TanStack Query starts out online. Opened offline from the cached shell, queries wait for the
-// connection instead of failing, and the shell says why (shell.tsx). onLine false is reliable; true is not.
-onlineManager.setOnline(navigator.onLine);
 const queryClient = new QueryClient({
   mutationCache: new MutationCache({
     onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
   }),
   defaultOptions: {
     // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
-    queries: { staleTime: FRESH_FOR.changing, retry: retryQuery },
+    queries: {
+      staleTime: FRESH_FOR.changing,
+      // A call that failed while the browser says it is offline (the app opened from the cached
+      // shell, sw.js) waits for the connection instead of failing, and the shell says why
+      // (shell.tsx). Only after a failure: Chromium can say offline when it isn't.
+      retry: (count, error) => {
+        if (!navigator.onLine && errorKind(error) === "network") onlineManager.setOnline(false);
+        return retryQuery(count, error);
+      },
+    },
     // Run changes even when the browser says it is offline: a queueable change then waits in the
     // offline queue and the screen says so, and any other change fails with a message. By default
     // TanStack Query pauses them, leaving the button busy and the change only in memory.
