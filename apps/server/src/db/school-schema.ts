@@ -1040,6 +1040,42 @@ export const announcement = pgTable(
   (t) => [index().on(t.publishedAt)],
 );
 
+/** Links to forms, folders and tools on the staff home page (issue 486). */
+export const staffLink = pgTable(
+  "staff_link",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    title: text().notNull(),
+    url: text().notNull(),
+    note: text(),
+    /** Null for all staff. Deleting the group removes its links, so none falls back to everyone. */
+    groupId: text("group_id").references(() => staffGroup.id, { onDelete: "cascade" }),
+    endsOn: date("ends_on", { mode: "string" }),
+    addedById: text("added_by_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    addedAt: text("added_at").notNull(),
+  },
+  (t) => [index().on(t.endsOn)],
+);
+
+/** Who pinned which link for themself. */
+export const staffLinkPin = pgTable(
+  "staff_link_pin",
+  {
+    linkId: text("link_id")
+      .notNull()
+      .references(() => staffLink.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.linkId] })],
+);
+
 export const messageThread = pgTable("message_thread", {
   id: text().primaryKey(),
   schoolId: schoolId(),

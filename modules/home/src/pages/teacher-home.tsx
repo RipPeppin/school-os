@@ -10,6 +10,7 @@ import { statusIcon } from "@school-os/ui/lib/icons";
 
 import { clock, firstName, greetingKey, longDate, relativeDay } from "@school-os/ui/lib/format";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
+import { StaffLinks } from "../widgets/staff-links.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { useMe, useTeacherHome } from "../hooks.ts";
@@ -118,6 +119,7 @@ export function TeacherHome() {
               </ul>
             )}
           </PageSection>
+          <StaffLinks />
           <PageSection title={t("home.comingUp")}>
             {data ? <UpcomingEvents events={data.events} /> : error || <ListSkeleton />}
           </PageSection>

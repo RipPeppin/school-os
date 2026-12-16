@@ -135,3 +135,30 @@ export function useEvents(from: string, to: string, studentId?: string) {
   const api = useApi();
   return useQuery(api.calendar.events.queryOptions({ input: { from, to, studentId } }));
 }
+
+/** Staff links, and the staff groups to send one to when the viewer may add links (issue 486). */
+export function useStaffLinks() {
+  const api = useApi();
+  return useQuery(api.links.list.queryOptions());
+}
+
+function useRefreshLinks() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: api.links.list.key() });
+}
+
+export function useAddLink() {
+  const api = useApi();
+  return useMutation(api.links.create.mutationOptions({ onSuccess: useRefreshLinks() }));
+}
+
+export function useRemoveLink() {
+  const api = useApi();
+  return useMutation(api.links.delete.mutationOptions({ onSuccess: useRefreshLinks() }));
+}
+
+export function usePinLink() {
+  const api = useApi();
+  return useMutation(api.links.pin.mutationOptions({ onSuccess: useRefreshLinks() }));
+}

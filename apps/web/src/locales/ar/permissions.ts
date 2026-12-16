@@ -122,6 +122,7 @@ export const permissions = {
     readAudit: "قراءة سجل النشاط",
     readFeedback: "قراءة الملاحظات على التطبيق",
     sendAlerts: "إرسال تنبيهات الطوارئ",
+    shareLinks: "إضافة روابط النماذج والمجلدات إلى الصفحة الرئيسية للموظفين",
   },
   throughGroup: "من مجموعة {{group}}",
   groups: "المجموعات",

@@ -47,6 +47,8 @@ export const SCHOOL_ABILITIES = [
   "readAudit",
   "readFeedback",
   "sendAlerts",
+  /** Add and remove the links on the staff home page (issue 486). */
+  "shareLinks",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);
@@ -74,6 +76,7 @@ export const STARTER_ROLES = {
       "grantCover",
       "managePeople",
       "manageCalendar",
+      "shareLinks",
     ],
   },
   billing: { id: "role-billing", name: "Billing", full: false, abilities: ["readNotices"] },

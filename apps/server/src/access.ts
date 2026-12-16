@@ -629,6 +629,10 @@ export const can = {
   /** Deleting a project: its owner and the Principal. */
   deleteProject: (person: Viewer, project: { ownerId: string }) =>
     allow(project.ownerId === person.id || holds(person, "manageProjects")),
+  /** Staff links on the home page are for staff; families and students never see them (issue 486). */
+  seeStaffLinks: (person: PersonRow) => allow(isStaff(person)),
+  /** Adding and removing staff links: Principal and Office, or whoever the school gives it to. */
+  shareLinks: (person: Viewer) => allow(holds(person, "shareLinks")),
   /** Emergency texts to every family (#23): Principal only, as the contract says. */
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** Webhooks send the school's events to outside systems (#34): Principal only. */

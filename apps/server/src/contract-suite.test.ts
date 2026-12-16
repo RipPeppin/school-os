@@ -339,6 +339,59 @@ describePostgres("core contract and refusals", () => {
     expect(await code(as(DEMO.billing).core.sections({ studentId: stranger }))).toBe("FORBIDDEN");
   });
 
+  it("staff links: staff see theirs until the last day, and pins are each person's own (issue 486)", async () => {
+    const office = as(DEMO.office);
+    const titles = async (who: string) => (await as(who).links.list()).links.map((l) => l.title);
+    for (const who of [DEMO.parent, DEMO.student612])
+      expect([who, await code(as(who).links.list())]).toEqual([who, "FORBIDDEN"]);
+    const link = { title: "Teachers only", url: "https://example.org/t" };
+    expect(await code(as(DEMO.teacher).links.create(link))).toBe("FORBIDDEN");
+    expect(await code(office.links.create({ ...link, url: "javascript:alert(1)" }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(await code(office.links.create({ ...link, groupId: "no-such-group" }))).toBe(
+      "BAD_REQUEST",
+    );
+    const group = await as(DEMO.principal).core.saveGroup({
+      name: "Link test teachers",
+      members: { kind: "teachers" },
+      roles: [],
+    });
+    const forTeachers = await office.links.create({ ...link, groupId: group.id });
+    const ended = await office.links.create({
+      title: "Ended",
+      url: "https://example.org/old",
+      endsOn: day(await today(), -1),
+    });
+    // A group's link reaches its members only; a link past its last day reaches nobody.
+    expect(await titles(DEMO.teacher)).toContain("Teachers only");
+    expect(await titles(DEMO.billing)).not.toContain("Teachers only");
+    expect(await titles(DEMO.teacher)).not.toContain("Ended");
+    expect(await titles(DEMO.office)).not.toContain("Ended");
+    // The office sees every current link, to take one down, and the groups to send one to.
+    const officeView = await office.links.list();
+    expect(officeView.links.map((l) => l.id)).toContain(forTeachers.id);
+    expect(officeView.groups.map((g) => g.id)).toContain(group.id);
+    expect((await as(DEMO.teacher).links.list()).groups).toEqual([]);
+    // Pinning puts a link first for that person only, and only a link they see.
+    expect(await code(as(DEMO.billing).links.pin({ id: forTeachers.id, pinned: true }))).toBe(
+      "NOT_FOUND",
+    );
+    await as(DEMO.teacher).links.pin({ id: "link-handbook", pinned: true });
+    expect((await as(DEMO.teacher).links.list()).links[0]).toMatchObject({
+      id: "link-handbook",
+      pinned: true,
+    });
+    const other = (await as(DEMO.homeroomTeacher).links.list()).links;
+    expect(other.find((l) => l.id === "link-handbook")?.pinned).toBe(false);
+    await as(DEMO.teacher).links.pin({ id: "link-handbook", pinned: false });
+    await office.links.delete({ id: forTeachers.id });
+    expect(await titles(DEMO.teacher)).not.toContain("Teachers only");
+    expect(await code(office.links.delete({ id: forTeachers.id }))).toBe("NOT_FOUND");
+    await office.links.delete({ id: ended.id });
+    await as(DEMO.principal).core.deleteGroup({ groupId: group.id });
+  });
+
   it("lists teachers for cover to the office and Principal only", async () => {
     const teachers = await as(DEMO.office).core.teachers();
     expect(teachers.map((p) => p.id)).toContain(DEMO.homeroomTeacher);

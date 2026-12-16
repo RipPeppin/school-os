@@ -329,6 +329,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "webhooks.delete": (c) => c.webhooks.delete({ id: "any" }),
     "webhooks.test": (c) => c.webhooks.test({ id: "any" }),
     "webhooks.resend": (c) => c.webhooks.resend({ deliveryId: "any" }),
+    "links.list": (c) => c.links.list(),
+    "links.create": (c) => c.links.create({ title: "x", url: "https://example.com" }),
+    "links.delete": (c) => c.links.delete({ id: "any" }),
+    "links.pin": (c) => c.links.pin({ id: "any", pinned: true }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -839,8 +843,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       ...(await read("0039_assistant_role")),
       // Office manages shared calendar events (issue 360).
       ...(await read("0040_office_manages_calendar")),
+      // Office adds staff links (issue 486).
+      ...(await read("0042_staff_links")).filter((s) => /^UPDATE/m.test(s)),
     ];
-    expect(inserts).toHaveLength(5);
+    expect(inserts).toHaveLength(6);
     const state = async (tx: Pick<typeof db, "select">) => ({
       roles: (await tx.select().from(t.staffRole))
         .map((r) => ({ ...r, abilities: r.abilities.toSorted() }))
@@ -1505,6 +1511,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "webhooks.delete": () => as(DEMO.office).webhooks.delete({ id: "any" }),
     "webhooks.test": () => as(DEMO.office).webhooks.test({ id: "any" }),
     "webhooks.resend": () => as(DEMO.office).webhooks.resend({ deliveryId: "any" }),
+    // Staff links are for staff; the Principal and Office add and remove them (issue 486).
+    "links.list": () => as(DEMO.parent).links.list(),
+    "links.create": () => as(DEMO.teacher).links.create({ title: "x", url: "https://example.com" }),
+    "links.delete": () => as(DEMO.teacher).links.delete({ id: "link-lunch" }),
+    "links.pin": () => as(DEMO.student612).links.pin({ id: "link-lunch", pinned: true }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -1647,6 +1658,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "webhooks.delete": "not-logged",
     "webhooks.test": "not-logged", // Logged as a delivery.
     "webhooks.resend": "not-logged",
+    "links.list": "read",
+    "links.create": "not-logged",
+    "links.delete": "not-logged",
+    "links.pin": "self",
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
