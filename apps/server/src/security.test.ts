@@ -211,6 +211,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "gradebook.glance": (c) => c.gradebook.glance({ sectionId: A.section }),
     "announcements.list": (c) => c.announcements.list({}),
     "announcements.reach": (c) => c.announcements.reach({ audience: { scope: "school" } }),
+    "announcements.staffGroups": (c) => c.announcements.staffGroups(),
     "announcements.create": (c) =>
       c.announcements.create({ title: "x", body: "y", audience: { scope: "school" } }),
     "announcements.update": (c) =>
@@ -1360,6 +1361,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.list": "self-scoped",
     "announcements.reach": () =>
       as(DEMO.parent).announcements.reach({ audience: { scope: "school" } }),
+    "announcements.staffGroups": () => as(DEMO.teacher).announcements.staffGroups(),
     "announcements.create": () =>
       as(DEMO.parent).announcements.create({
         title: "x",
@@ -1612,6 +1614,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "gradebook.glance": "read",
     "announcements.list": "read",
     "announcements.reach": "read",
+    "announcements.staffGroups": "read",
     "announcements.create": "not-logged",
     "announcements.update": "not-logged",
     "announcements.delete": "not-logged",
