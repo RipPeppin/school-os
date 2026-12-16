@@ -453,6 +453,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       c.drills.mark({ drillId: "drill-none", personId: DEMO.teacher, present: true }),
     "drills.followUp": (c) => c.drills.followUp({ drillId: "drill-none", followUp: "x" }),
     "drills.setSelfMark": (c) => c.drills.setSelfMark({ allowed: true }),
+    "drills.change": (c) =>
+      c.drills.change({
+        kind: "fire",
+        heldOn: "2026-12-01",
+        startsAt: "10:00",
+        ledBy: "x",
+        minutes: 5,
+        notes: "",
+        drillId: "drill-none",
+      }),
+    "drills.remove": (c) => c.drills.remove({ drillId: "drill-none" }),
+    "drills.renameKind": (c) => c.drills.renameKind({ kind: "fire", to: "x" }),
+    "drills.removeKind": (c) => c.drills.removeKind({ kind: "fire" }),
     "webhooks.list": (c) => c.webhooks.list(),
     "webhooks.create": (c) =>
       c.webhooks.create({
@@ -1845,6 +1858,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "drills.followUp": () =>
       as(DEMO.parent).drills.followUp({ drillId: "drill-none", followUp: "x" }),
     "drills.setSelfMark": () => as(DEMO.office).drills.setSelfMark({ allowed: false }),
+    // Fixing or removing a drill and its kinds need recordDrills.
+    "drills.change": () =>
+      as(DEMO.teacher).drills.change({
+        kind: "fire",
+        heldOn: "2026-12-01",
+        startsAt: "10:00",
+        ledBy: "x",
+        minutes: 5,
+        notes: "",
+        drillId: "drill-none",
+      }),
+    "drills.remove": () => as(DEMO.office).drills.remove({ drillId: "drill-none" }),
+    "drills.renameKind": () => as(DEMO.teacher).drills.renameKind({ kind: "fire", to: "x" }),
+    "drills.removeKind": () => as(DEMO.office).drills.removeKind({ kind: "fire" }),
     "webhooks.list": () => as(DEMO.office).webhooks.list(),
     "webhooks.create": () =>
       as(DEMO.office).webhooks.create({
@@ -2069,6 +2096,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "drills.followUp": "self",
     // shortcut: the self-marking switch leaves no entry; give it one if schools ask who turned it off.
     "drills.setSelfMark": "not-logged",
+    // shortcut: a fixed drill keeps only its new details; log the old ones if schools ask who changed what.
+    "drills.change": "not-logged",
+    "drills.remove": "not-logged", // The hidden drill keeps who removed it and when.
+    "drills.renameKind": "not-logged",
+    "drills.removeKind": "not-logged",
     "webhooks.list": "read",
     "webhooks.create": "not-logged",
     "webhooks.setPaused": "not-logged",

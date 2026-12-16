@@ -1104,6 +1104,11 @@ export const drill = pgTable(
     recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
+    /** Set when staff remove a drill recorded by mistake: hidden, with its attendance, until the purge job. */
+    removedAt: timestamp("removed_at", { withTimezone: true, mode: "string" }),
+    removedById: text("removed_by_id")
+      .$type<PersonId>()
+      .references(() => person.id),
   },
   (t) => [index().on(t.heldOn), check("drill_minutes", sql`${t.minutes} between 1 and 600`)],
 );

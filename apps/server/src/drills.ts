@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { schoolYearStart, type PersonId } from "@school-os/contract";
-import { and, arrayOverlaps, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, arrayOverlaps, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import { school, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -15,10 +15,21 @@ const os = authed;
 /** The newest drills a list returns. */
 const DRILL_LIMIT = 500;
 
+// Who removed a drill stays on the server: removed drills are never listed.
 const toDrill = (d: typeof t.drill.$inferSelect) => ({
   ...d,
   recordedAt: new Date(d.recordedAt).toISOString(),
 });
+
+/** Drills staff haven't removed. */
+const kept = isNull(t.drill.removedAt);
+
+/** A kind the school doesn't have yet joins its list, so the next drill can pick it. */
+const addKind = (tx: Pick<SchoolDb, "update">, kind: string) =>
+  tx
+    .update(t.school)
+    .set({ drillKinds: sql`array_append(${t.school.drillKinds}, ${kind})` })
+    .where(sql`not (${kind} = any(${t.school.drillKinds}))`);
 
 /** Current staff: the people the organiser marks, and who can miss a drill. */
 // shortcut: "missed" is today's staff, so someone hired after a drill shows as missing it and someone who
@@ -36,7 +47,10 @@ const staffNames = (db: Pick<SchoolDb, "select">) =>
     .orderBy(asc(t.person.familyName), asc(t.person.givenName));
 
 async function mustFindDrill(db: Pick<SchoolDb, "select">, drillId: string) {
-  const [row] = await db.select({ id: t.drill.id }).from(t.drill).where(eq(t.drill.id, drillId));
+  const [row] = await db
+    .select({ id: t.drill.id })
+    .from(t.drill)
+    .where(and(eq(t.drill.id, drillId), kept));
   if (!row) throw new ORPCError("NOT_FOUND");
 }
 
@@ -48,6 +62,7 @@ export const drills = {
     const rows = await db
       .select()
       .from(t.drill)
+      .where(kept)
       .orderBy(desc(t.drill.heldOn), desc(t.drill.startsAt), desc(t.drill.id))
       // shortcut: older drills can't be listed; add paging when a school passes 500.
       .limit(DRILL_LIMIT);
@@ -94,11 +109,7 @@ export const drills = {
     // The log records what happened: a drill can't be held later than today.
     if (input.heldOn > (await schoolToday(db))) throw new ORPCError("BAD_REQUEST");
     const [row] = await db.transaction(async (tx) => {
-      // A kind the school doesn't have yet joins its list, so the next drill can pick it.
-      await tx
-        .update(t.school)
-        .set({ drillKinds: sql`array_append(${t.school.drillKinds}, ${input.kind})` })
-        .where(sql`not (${input.kind} = any(${t.school.drillKinds}))`);
+      await addKind(tx, input.kind);
       return tx
         .insert(t.drill)
         .values({ ...input, id: `drill-${randomUUID()}`, schoolId, recordedById: viewer.id })
@@ -106,6 +117,63 @@ export const drills = {
     });
     if (!row) throw new Error("the drill wasn't saved");
     return toDrill(row);
+  }),
+
+  change: os.drills.change.handler(async ({ context, input }) => {
+    can.recordDrills(context.viewer);
+    const { db } = context;
+    const { drillId, ...fields } = input;
+    if (fields.heldOn > (await schoolToday(db))) throw new ORPCError("BAD_REQUEST");
+    const [row] = await db.transaction(async (tx) => {
+      const [old] = await tx
+        .select({ kind: t.drill.kind })
+        .from(t.drill)
+        .where(eq(t.drill.id, drillId));
+      // Only a new kind joins the list: fixing a drill of a removed kind mustn't bring it back.
+      if (old && old.kind !== fields.kind) await addKind(tx, fields.kind);
+      return tx
+        .update(t.drill)
+        .set(fields)
+        .where(and(eq(t.drill.id, drillId), kept))
+        .returning();
+    });
+    if (!row) throw new ORPCError("NOT_FOUND");
+    return toDrill(row);
+  }),
+
+  // The row and its attendance stay, hidden, so a removal can be traced and the purge job erases them together.
+  remove: os.drills.remove.handler(async ({ context, input }) => {
+    can.recordDrills(context.viewer);
+    const removed = await context.db
+      .update(t.drill)
+      .set({ removedAt: sql`now()`, removedById: context.viewer.id })
+      .where(and(eq(t.drill.id, input.drillId), kept))
+      .returning({ id: t.drill.id });
+    if (!removed.length) throw new ORPCError("NOT_FOUND");
+  }),
+
+  renameKind: os.drills.renameKind.handler(async ({ context, input }) => {
+    can.recordDrills(context.viewer);
+    const { kind, to } = input;
+    await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ drillKinds: t.school.drillKinds })
+        .from(t.school)
+        .for("update");
+      const drillKinds = row?.drillKinds ?? [];
+      if (!drillKinds.includes(kind)) throw new ORPCError("NOT_FOUND");
+      // Renaming onto a kind the school already has merges the two.
+      const kinds = [...new Set(drillKinds.map((k) => (k === kind ? to : k)))];
+      await tx.update(t.school).set({ drillKinds: kinds });
+      await tx.update(t.drill).set({ kind: to }).where(eq(t.drill.kind, kind));
+    });
+  }),
+
+  removeKind: os.drills.removeKind.handler(async ({ context, input }) => {
+    can.recordDrills(context.viewer);
+    await context.db
+      .update(t.school)
+      .set({ drillKinds: sql`array_remove(${t.school.drillKinds}, ${input.kind})` });
   }),
 
   mine: os.drills.mine.handler(async ({ context }) => {
@@ -126,7 +194,7 @@ export const drills = {
         t.drillAttendance,
         and(eq(t.drillAttendance.drillId, t.drill.id), eq(t.drillAttendance.personId, viewer.id)),
       )
-      .where(gte(t.drill.heldOn, schoolYearStart(todayIn(timeZone))))
+      .where(and(kept, gte(t.drill.heldOn, schoolYearStart(todayIn(timeZone)))))
       .orderBy(desc(t.drill.heldOn), desc(t.drill.startsAt), desc(t.drill.id));
     return {
       selfMark: drillSelfMark,

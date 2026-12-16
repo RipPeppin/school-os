@@ -140,7 +140,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Health notes | While enrolled, then 7 years |
 | Messages and announcements | 2 school years |
 | Emergency alert reports | 2 school years, like messages |
-| Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job |
+| Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job. A drill staff remove (#542) is hidden at once with its attendance, keeping who removed it and when, until the purge job erases it. The full school export still includes it, with `removed_at` and `removed_by_id` set |
 | Drill and training attendance and follow-up actions (#541) | Kept with the drill it belongs to, as the log is |
 | Photos and media | 1 school year, unless saved to a yearbook album |
 | Disclosure log | As long as the student record exists |

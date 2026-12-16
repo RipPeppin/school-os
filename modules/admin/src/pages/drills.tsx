@@ -31,12 +31,16 @@ import { toast } from "@school-os/ui/components/toast";
 
 import { useFormat } from "../format.ts";
 import {
+  useChangeDrill,
   useDrillFollowUp,
   useDrills,
   useMarkDrill,
   useMe,
   useMyDrills,
   useRecordDrill,
+  useRemoveDrill,
+  useRemoveDrillKind,
+  useRenameDrillKind,
   useSetDrillSelfMark,
 } from "../hooks.ts";
 
@@ -92,27 +96,52 @@ export function DrillsPage() {
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && (
         <>
-          <RecordForm kinds={data.data.kinds} today={me.today} />
+          <PageSection title={t("drills.form.title")}>
+            <DrillForm kinds={data.data.kinds} today={me.today} />
+          </PageSection>
           {own}
           <YearSummary drills={data.data.drills} today={me.today} />
-          <DrillLog drills={data.data.drills} staff={data.data.staff} />
+          <DrillLog
+            drills={data.data.drills}
+            staff={data.data.staff}
+            kinds={data.data.kinds}
+            today={me.today}
+          />
           <SelfMarkSetting allowed={data.data.selfMark} />
+          <KindsSetting kinds={data.data.kinds} />
         </>
       )}
     </Page>
   );
 }
 
-function RecordForm({ kinds, today }: { kinds: string[]; today: string }) {
+/** Records a new drill, or fixes `drill` when given. */
+function DrillForm({
+  kinds,
+  today,
+  drill,
+  onDone,
+}: {
+  kinds: string[];
+  today: string;
+  drill?: Drill;
+  onDone?: () => void;
+}) {
   const { t } = useTranslation();
   const ids = useId();
   const kindName = useKindName();
   const record = useRecordDrill();
   // isPending lags a render, so a double-click would save the drill twice; this flag doesn't.
   const sending = useRef(false);
-  const [kind, setKind] = useState(kinds[0] ?? NEW_KIND);
+  const change = useChangeDrill();
+  const save = drill ? change : record;
+  const [picked, setKind] = useState(drill?.kind ?? kinds[0] ?? NEW_KIND);
+  // A drill of a kind the school removed keeps it until someone picks another.
+  const choices = drill && !kinds.includes(drill.kind) ? [drill.kind, ...kinds] : kinds;
+  // The picked kind may have been renamed or removed since.
+  const kind = picked === NEW_KIND || choices.includes(picked) ? picked : (choices[0] ?? NEW_KIND);
   const items = [
-    ...kinds.map((k) => ({ value: k, label: kindName(k) })),
+    ...choices.map((k) => ({ value: k, label: kindName(k) })),
     { value: NEW_KIND, label: t("drills.form.newKind") },
   ];
 
@@ -126,16 +155,29 @@ function RecordForm({ kinds, today }: { kinds: string[]; today: string }) {
       const v = form.get(key);
       return typeof v === "string" ? v : "";
     };
-    record.mutate(
-      {
-        kind: kind === NEW_KIND ? get("newKind") : kind,
-        heldOn: get("heldOn"),
-        startsAt: get("startsAt"),
-        ledBy: get("ledBy"),
-        minutes: Number(get("minutes")),
-        notes: get("notes"),
-      },
-      {
+    const fields = {
+      kind: kind === NEW_KIND ? get("newKind") : kind,
+      heldOn: get("heldOn"),
+      startsAt: get("startsAt"),
+      ledBy: get("ledBy"),
+      minutes: Number(get("minutes")),
+      notes: get("notes"),
+    };
+    if (drill)
+      change.mutate(
+        { ...fields, drillId: drill.id },
+        {
+          onSuccess: () => {
+            toast.success(t("drills.form.changed"));
+            onDone?.();
+          },
+          onSettled: () => {
+            sending.current = false;
+          },
+        },
+      );
+    else
+      record.mutate(fields, {
         onSuccess: (saved) => {
           toast.success(t("drills.form.saved", { kind: kindName(saved.kind) }));
           target.reset();
@@ -144,81 +186,107 @@ function RecordForm({ kinds, today }: { kinds: string[]; today: string }) {
         onSettled: () => {
           sending.current = false;
         },
-      },
-    );
+      });
   }
 
   return (
-    <PageSection title={t("drills.form.title")}>
-      <form onSubmit={submit} className="rounded-xl border bg-card p-4">
-        <FieldGroup>
+    <form onSubmit={submit} className="rounded-xl border bg-card p-4">
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor={`${ids}-kind`}>{t("drills.form.kind")}</FieldLabel>
+          <Select items={items} value={kind} onValueChange={(v) => setKind(v ?? kind)}>
+            <SelectTrigger id={`${ids}-kind`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {items.map((i) => (
+                <SelectItem key={i.value} value={i.value}>
+                  {i.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        {kind === NEW_KIND && (
           <Field>
-            <FieldLabel htmlFor={`${ids}-kind`}>{t("drills.form.kind")}</FieldLabel>
-            <Select items={items} value={kind} onValueChange={(v) => setKind(v ?? kind)}>
-              <SelectTrigger id={`${ids}-kind`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {items.map((i) => (
-                  <SelectItem key={i.value} value={i.value}>
-                    {i.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <FieldLabel htmlFor={`${ids}-newKind`}>{t("drills.form.newKindName")}</FieldLabel>
+            <Input id={`${ids}-newKind`} name="newKind" dir="auto" required maxLength={60} />
           </Field>
-          {kind === NEW_KIND && (
-            <Field>
-              <FieldLabel htmlFor={`${ids}-newKind`}>{t("drills.form.newKindName")}</FieldLabel>
-              <Input id={`${ids}-newKind`} name="newKind" dir="auto" required maxLength={60} />
-            </Field>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor={`${ids}-heldOn`}>{t("drills.form.date")}</FieldLabel>
-              <Input
-                id={`${ids}-heldOn`}
-                name="heldOn"
-                type="date"
-                required
-                max={today}
-                defaultValue={today}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${ids}-startsAt`}>{t("drills.form.time")}</FieldLabel>
-              <Input id={`${ids}-startsAt`} name="startsAt" type="time" required />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${ids}-ledBy`}>{t("drills.form.ledBy")}</FieldLabel>
-              <Input id={`${ids}-ledBy`} name="ledBy" dir="auto" required maxLength={120} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${ids}-minutes`}>{t("drills.form.minutes")}</FieldLabel>
-              <Input
-                id={`${ids}-minutes`}
-                name="minutes"
-                type="number"
-                inputMode="numeric"
-                required
-                min={1}
-                max={600}
-              />
-            </Field>
-          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field>
-            <FieldLabel htmlFor={`${ids}-notes`}>{t("drills.form.notes")}</FieldLabel>
-            <Textarea id={`${ids}-notes`} name="notes" dir="auto" maxLength={2000} />
+            <FieldLabel htmlFor={`${ids}-heldOn`}>{t("drills.form.date")}</FieldLabel>
+            <Input
+              id={`${ids}-heldOn`}
+              name="heldOn"
+              type="date"
+              required
+              max={today}
+              defaultValue={drill?.heldOn ?? today}
+            />
           </Field>
-          {record.isError && <ErrorText>{t("drills.form.failed")}</ErrorText>}
-          <div>
-            <Button type="submit" disabled={record.isPending}>
-              {record.isPending ? t("drills.form.saving") : t("drills.form.save")}
+          <Field>
+            <FieldLabel htmlFor={`${ids}-startsAt`}>{t("drills.form.time")}</FieldLabel>
+            <Input
+              id={`${ids}-startsAt`}
+              name="startsAt"
+              type="time"
+              required
+              defaultValue={drill?.startsAt ?? ""}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${ids}-ledBy`}>{t("drills.form.ledBy")}</FieldLabel>
+            <Input
+              id={`${ids}-ledBy`}
+              name="ledBy"
+              dir="auto"
+              required
+              maxLength={120}
+              defaultValue={drill?.ledBy ?? ""}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${ids}-minutes`}>{t("drills.form.minutes")}</FieldLabel>
+            <Input
+              id={`${ids}-minutes`}
+              name="minutes"
+              type="number"
+              inputMode="numeric"
+              required
+              min={1}
+              max={600}
+              defaultValue={drill ? String(drill.minutes) : ""}
+            />
+          </Field>
+        </div>
+        <Field>
+          <FieldLabel htmlFor={`${ids}-notes`}>{t("drills.form.notes")}</FieldLabel>
+          <Textarea
+            id={`${ids}-notes`}
+            name="notes"
+            dir="auto"
+            maxLength={2000}
+            defaultValue={drill?.notes ?? ""}
+          />
+        </Field>
+        {save.isError && <ErrorText>{t("drills.form.failed")}</ErrorText>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={save.isPending}>
+            {drill
+              ? t("drills.form.saveChanges")
+              : save.isPending
+                ? t("drills.form.saving")
+                : t("drills.form.save")}
+          </Button>
+          {onDone && (
+            <Button type="button" variant="outline" onClick={onDone}>
+              {t("drills.form.cancel")}
             </Button>
-          </div>
-        </FieldGroup>
-      </form>
-    </PageSection>
+          )}
+        </div>
+      </FieldGroup>
+    </form>
   );
 }
 
@@ -247,10 +315,18 @@ function YearSummary({ drills, today }: { drills: Drill[]; today: string }) {
   );
 }
 
-function DrillLog({ drills, staff }: { drills: DrillWithAttendance[]; staff: StaffName[] }) {
+function DrillLog({
+  drills,
+  staff,
+  kinds,
+  today,
+}: {
+  drills: DrillWithAttendance[];
+  staff: StaffName[];
+  kinds: string[];
+  today: string;
+}) {
   const { t } = useTranslation();
-  const { date, time } = useFormat();
-  const kindName = useKindName();
   return (
     <PageSection title={t("drills.log.title")}>
       {drills.length === 0 ? (
@@ -258,31 +334,107 @@ function DrillLog({ drills, staff }: { drills: DrillWithAttendance[]; staff: Sta
       ) : (
         <ul className="flex flex-col gap-3">
           {drills.map((d) => (
-            <li key={d.id} className="flex flex-col gap-1 rounded-xl border bg-card p-4">
-              <p className="font-medium" dir="auto">
-                {kindName(d.kind)}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {t("drills.log.when", {
-                  date: date(d.heldOn),
-                  time: time(`${d.heldOn}T${d.startsAt}`),
-                  count: d.minutes,
-                })}
-              </p>
-              <p className="text-sm">
-                {t("drills.log.ledBy")} <bdi>{d.ledBy}</bdi>
-              </p>
-              {d.notes && (
-                <p dir="auto" className="text-sm break-words whitespace-pre-wrap">
-                  {d.notes}
-                </p>
-              )}
-              <Attendance drill={d} staff={staff} />
-            </li>
+            <LoggedDrill key={d.id} drill={d} staff={staff} kinds={kinds} today={today} />
           ))}
         </ul>
       )}
     </PageSection>
+  );
+}
+
+/** One drill in the log: its details and register, or the form that fixes it. */
+function LoggedDrill({
+  drill: d,
+  staff,
+  kinds,
+  today,
+}: {
+  drill: DrillWithAttendance;
+  staff: StaffName[];
+  kinds: string[];
+  today: string;
+}) {
+  const { t } = useTranslation();
+  const { date, time } = useFormat();
+  const kindName = useKindName();
+  const remove = useRemoveDrill();
+  const id = useId();
+  // Each Change and Remove button names the drill it acts on.
+  const which = `${id}-kind ${id}-when`;
+  const [mode, setMode] = useState<"view" | "change" | "remove">("view");
+  if (mode === "change")
+    return (
+      <li>
+        <DrillForm kinds={kinds} today={today} drill={d} onDone={() => setMode("view")} />
+      </li>
+    );
+  return (
+    <li className="flex flex-col gap-1 rounded-xl border bg-card p-4">
+      <p id={`${id}-kind`} className="font-medium" dir="auto">
+        {kindName(d.kind)}
+      </p>
+      <p id={`${id}-when`} className="text-sm text-muted-foreground">
+        {t("drills.log.when", {
+          date: date(d.heldOn),
+          time: time(`${d.heldOn}T${d.startsAt}`),
+          count: d.minutes,
+        })}
+      </p>
+      <p className="text-sm">
+        {t("drills.log.ledBy")} <bdi>{d.ledBy}</bdi>
+      </p>
+      {d.notes && (
+        <p dir="auto" className="text-sm break-words whitespace-pre-wrap">
+          {d.notes}
+        </p>
+      )}
+      <Attendance drill={d} staff={staff} />
+      {mode === "remove" ? (
+        <div className="flex flex-col gap-2 border-t pt-3 text-sm">
+          <p>{t("drills.log.removeConfirm")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={remove.isPending}
+              onClick={() =>
+                remove.mutate(
+                  { drillId: d.id },
+                  {
+                    onSuccess: () => toast.success(t("drills.log.removed")),
+                    onError: () => toast.error(t("drills.log.removeFailed")),
+                  },
+                )
+              }
+            >
+              {t("drills.log.removeYes")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setMode("view")}>
+              {t("drills.log.keep")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-describedby={which}
+            onClick={() => setMode("change")}
+          >
+            {t("drills.log.change")}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-describedby={which}
+            onClick={() => setMode("remove")}
+          >
+            {t("drills.log.remove")}
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -507,5 +659,94 @@ function SelfMarkSetting({ allowed }: { allowed: boolean }) {
         </div>
       </div>
     </PageSection>
+  );
+}
+
+/** The school's drill kinds (docs/principles.md: the school decides them). A removed kind keeps its past drills. */
+function KindsSetting({ kinds }: { kinds: string[] }) {
+  const { t } = useTranslation();
+  return (
+    <PageSection title={t("drills.kinds.title")} description={t("drills.kinds.help")}>
+      {kinds.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("drills.kinds.none")}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {kinds.map((k) => (
+            <KindRow key={k} kind={k} />
+          ))}
+        </ul>
+      )}
+    </PageSection>
+  );
+}
+
+function KindRow({ kind }: { kind: string }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const kindName = useKindName();
+  const rename = useRenameDrillKind();
+  const remove = useRemoveDrillKind();
+  const [renaming, setRenaming] = useState(false);
+  const name = kindName(kind);
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (rename.isPending) return;
+    const to = new FormData(e.currentTarget).get("to");
+    rename.mutate(
+      { kind, to: typeof to === "string" ? to : "" },
+      { onSuccess: () => setRenaming(false) },
+    );
+  }
+  if (renaming)
+    return (
+      <li>
+        <form onSubmit={submit} className="flex flex-col gap-2 rounded-xl border bg-card p-3">
+          <Field>
+            <FieldLabel htmlFor={id}>{t("drills.kinds.newName", { kind: name })}</FieldLabel>
+            <Input id={id} name="to" dir="auto" required maxLength={60} defaultValue={name} />
+          </Field>
+          {rename.isError && <ErrorText>{t("drills.kinds.failed")}</ErrorText>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" disabled={rename.isPending}>
+              {t("drills.kinds.save")}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setRenaming(false)}>
+              {t("drills.form.cancel")}
+            </Button>
+          </div>
+        </form>
+      </li>
+    );
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span dir="auto">{name}</span>
+      <span className="flex gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={t("drills.kinds.renameLabel", { kind: name })}
+          onClick={() => setRenaming(true)}
+        >
+          {t("drills.kinds.rename")}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={t("drills.kinds.removeLabel", { kind: name })}
+          disabled={remove.isPending}
+          onClick={() =>
+            remove.mutate(
+              { kind },
+              {
+                onSuccess: () => toast.success(t("drills.kinds.removed", { kind: name })),
+                onError: () => toast.error(t("drills.kinds.failed")),
+              },
+            )
+          }
+        >
+          {t("drills.kinds.remove")}
+        </Button>
+      </span>
+    </li>
   );
 }
