@@ -405,7 +405,11 @@ describePostgres("core contract and refusals", () => {
     expect(await titles(DEMO.teacher)).not.toContain("Teachers only");
     expect(await code(office.links.delete({ id: forTeachers.id }))).toBe("NOT_FOUND");
     await office.links.delete({ id: ended.id });
+    // Deleting a group takes its links with it, so none falls back to all staff.
+    const orphan = await office.links.create({ ...link, groupId: group.id });
     await as(DEMO.principal).core.deleteGroup({ groupId: group.id });
+    expect((await office.links.list()).links.map((l) => l.id)).not.toContain(orphan.id);
+    expect(await titles(DEMO.billing)).not.toContain("Teachers only");
   });
 
   it("lists teachers for cover to the office and Principal only", async () => {
