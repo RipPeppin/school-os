@@ -78,6 +78,7 @@ async function verify(file: FileBody): Promise<FileBody> {
   const reader = file.body.getReader();
   const first: Uint8Array[] = [];
   let read = 0;
+  // oxlint-disable-next-line no-await-in-loop -- reads the stream in order
   for (let r = await reader.read(); ; r = await reader.read()) {
     if (r.done) break;
     first.push(r.value);
@@ -141,6 +142,7 @@ function fileStream(target: string): ReadableStream<Uint8Array> {
 /** A web stream's chunks, for Node APIs that take an async iterable. */
 async function* chunksOf(stream: ReadableStream<Uint8Array>) {
   const reader = stream.getReader();
+  // oxlint-disable-next-line no-await-in-loop -- reads the stream in order
   for (let r = await reader.read(); !r.done; r = await reader.read()) yield r.value;
 }
 
@@ -200,6 +202,7 @@ function diskStorage(root: string): FileStorage {
         const keys = (await readdir(dir)).filter((n) => !n.endsWith(".type"));
         if (!olderThan) return keys.toSorted();
         const old = [];
+        // oxlint-disable-next-line no-await-in-loop -- the nightly cleanup checks files one at a time
         for (const key of keys) if ((await stat(join(dir, key))).mtime < olderThan) old.push(key);
         return old.toSorted();
       } catch (error) {
@@ -262,6 +265,7 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
       const keys: string[] = [];
       let token: string | undefined;
       do {
+        // oxlint-disable-next-line no-await-in-loop -- each page needs the token from the one before
         const out = await client.send(
           new ListObjectsV2Command({
             Bucket: bucket,

@@ -23,7 +23,7 @@ import {
 import { addDays, school, schoolNow } from "./clock.ts";
 import { peopleById } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { addMessage, familiesOf, type Writer } from "./messaging.ts";
+import { familiesOf, startThreads, type Writer } from "./messaging.ts";
 
 const os = authed;
 const s = t.conferenceSlot;
@@ -219,6 +219,7 @@ export const conferences = {
     await db.transaction(async (tx) => {
       // Every booking holds its child's lock, taken in one order so two bookings can't deadlock;
       // the slot's row lock then lets only one of two families booking it at once through.
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, in order, so bookings never deadlock
       for (const id of family) await lock(tx, `conference-student:${id}`);
       const [stored] = await tx.select().from(s).where(eq(s.id, slot.id)).for("update");
       if (!stored) throw new ORPCError("NOT_FOUND");
@@ -265,6 +266,7 @@ export const conferences = {
           ? tellFamily(tx, me, { ...gone, studentId: gone.studentId }, defaultLanguage, sentAt)
           : [];
       });
+      // oxlint-disable-next-line no-await-in-loop -- notify only collects the notice in memory
       for (const notice of notices) await context.notify?.(notice);
     } else {
       const kids = (await childrenOf(db, me.id)).map((k) => k.id);
@@ -315,19 +317,21 @@ async function tellFamily(
       body: `ألغيتُ لقاء ${child.arabicGivenName || child.givenName} يوم ${day("ar-u-nu-latn")} الساعة ${time}. احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا.`,
     },
   };
-  const notices: Awaited<ReturnType<typeof addMessage>>[] = [];
-  for (const guardianId of guardianIds) {
-    const guardian = mustExist(people.find((p) => p.id === guardianId));
-    const { subject, body } = text[guardian.language ?? defaultLanguage];
-    const id = `thread-${crypto.randomUUID()}`;
-    await tx
-      .insert(t.messageThread)
-      .values({ id, schoolId: slot.schoolId, subject, studentId: slot.studentId });
-    await tx.insert(t.threadParticipant).values([
-      { threadId: id, personId: teacher.id, position: 0 },
-      { threadId: id, personId: guardianId, position: 1 },
-    ]);
-    notices.push(await addMessage(tx, id, teacher, body, sentAt));
-  }
-  return notices;
+  const started = await startThreads(
+    tx,
+    teacher,
+    sentAt,
+    guardianIds.map((guardianId) => {
+      const guardian = mustExist(people.find((p) => p.id === guardianId));
+      const { subject, body } = text[guardian.language ?? defaultLanguage];
+      return {
+        schoolId: slot.schoolId,
+        subject,
+        studentId: slot.studentId,
+        to: [guardianId],
+        body,
+      };
+    }),
+  );
+  return started.map((thread) => thread.notice);
 }

@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "happy-dom": "^21.0.4",
     "knip": "^6.56.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",

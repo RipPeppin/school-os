@@ -11,7 +11,6 @@ import {
   type ErrorData,
   type AttendanceRecord,
   type AttendanceStatus,
-  type PersonId,
   type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
@@ -19,7 +18,7 @@ import { can, mustExist, authed } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
-import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 import { studentsOn as enrolledOn } from "./core.ts";
 
@@ -120,10 +119,8 @@ export const attendance = {
     if (new Set(input.entries.map((e) => e.studentId)).size !== input.entries.length)
       throw new ORPCError("BAD_REQUEST", { message: "Each student can have only one mark." });
     const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
-    for (const e of input.entries) {
-      if (!onRegister.has(e.studentId)) throw new ORPCError("FORBIDDEN");
-      await can.markStudent(context, e.studentId);
-    }
+    if (input.entries.some((e) => !onRegister.has(e.studentId))) throw new ORPCError("FORBIDDEN");
+    await Promise.all(input.entries.map((e) => can.markStudent(context, e.studentId)));
     const codes = await codesOf(db);
     if (input.entries.some((e) => !codes.includes(e.status)))
       throw new ORPCError("BAD_REQUEST", { message: "The school doesn't use that mark." });
@@ -142,32 +139,47 @@ export const attendance = {
         .select()
         .from(m)
         .where(and(inArray(m.studentId, ids), eq(m.date, day)));
-      const alerts: PersonId[] = [];
-      for (const e of input.entries) {
-        const old = before.find((r) => r.sectionId === section.id && r.studentId === e.studentId);
-        if (alerting(e.status) && old?.status !== e.status) alerts.push(e.studentId);
-        const mark = { schoolId, studentId: e.studentId, date: day, status: e.status };
-        await tx
-          .insert(m)
-          .values({ ...mark, id: markId(e.studentId, section.id, day), sectionId: section.id })
-          .onConflictDoUpdate({ target: m.id, set: { status: e.status } });
-        // The first class to mark a student sets the daily register and keeps it in step; another
-        // class's mark and the office's word (no fromSectionId) stand.
-        await tx
-          .insert(m)
-          .values({
+      const marks = input.entries.map((e) => ({
+        schoolId,
+        studentId: e.studentId,
+        date: day,
+        status: e.status,
+      }));
+      // Two inserts for the whole class, however many students (issue 529).
+      const status = { status: excluded(m.status) };
+      await tx
+        .insert(m)
+        .values(
+          marks.map((mark) => ({
             ...mark,
-            id: markId(e.studentId, null, day),
+            id: markId(mark.studentId, section.id, day),
+            sectionId: section.id,
+          })),
+        )
+        .onConflictDoUpdate({ target: m.id, set: status });
+      // The first class to mark a student sets the daily register and keeps it in step; another
+      // class's mark and the office's word (no fromSectionId) stand.
+      await tx
+        .insert(m)
+        .values(
+          marks.map((mark) => ({
+            ...mark,
+            id: markId(mark.studentId, null, day),
             sectionId: null,
             fromSectionId: section.id,
-          })
-          .onConflictDoUpdate({
-            target: m.id,
-            set: { status: e.status },
-            setWhere: eq(m.fromSectionId, section.id),
-          });
-      }
-      return alerts;
+          })),
+        )
+        .onConflictDoUpdate({
+          target: m.id,
+          set: status,
+          setWhere: eq(m.fromSectionId, section.id),
+        });
+      return input.entries
+        .filter((e) => {
+          const old = before.find((r) => r.sectionId === section.id && r.studentId === e.studentId);
+          return alerting(e.status) && old?.status !== e.status;
+        })
+        .map((e) => e.studentId);
     });
     if (toAlert.length > 0) {
       const people = await db.select().from(t.person).where(inArray(t.person.id, toAlert));
@@ -195,6 +207,7 @@ export const attendance = {
           const to = guardians
             .filter((g) => g.studentId === student.id && (g.language ?? "en") === language)
             .map((g) => g.id);
+          // oxlint-disable-next-line no-await-in-loop -- notify only collects the notice in memory
           if (to.length > 0) await context.notify?.({ ...text[language], people: to });
         }
       }
