@@ -15,6 +15,7 @@ import {
   type LineItem,
   type LunchOrderer,
   type PersonId,
+  STARTER_DRILL_KINDS,
   type QuizAccommodation,
   type QuizAnswer,
   type QuizLayout,
@@ -97,6 +98,11 @@ export const school = pgTable("school", {
   languages: language().array().$type<School["languages"]>().notNull().default(["en", "ar"]),
   /** The language for people who haven't chosen one; one of `languages`. */
   defaultLanguage: language("default_language").notNull().default("en"),
+  /** The drill and training kinds this school logs (issue 485); recording a new kind adds it. */
+  drillKinds: text("drill_kinds")
+    .array()
+    .notNull()
+    .default([...STARTER_DRILL_KINDS]),
 });
 
 const schoolId = () =>
@@ -1042,6 +1048,30 @@ export const alert = pgTable(
     report: jsonb().$type<Alert["report"]>().notNull(),
   },
   (t) => [index().on(t.test, t.sentAt)],
+);
+
+/** A safety drill or staff training the school held (issue 485). */
+export const drill = pgTable(
+  "drill",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    kind: text().notNull(),
+    heldOn: date("held_on", { mode: "string" }).notNull(),
+    /** School-local "HH:MM". */
+    startsAt: text("starts_at").notNull(),
+    ledBy: text("led_by").notNull(),
+    minutes: integer().notNull(),
+    notes: text().notNull(),
+    recordedById: text("recorded_by_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index().on(t.heldOn), check("drill_minutes", sql`${t.minutes} between 1 and 600`)],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */

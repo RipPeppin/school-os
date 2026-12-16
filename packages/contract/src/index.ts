@@ -14,6 +14,7 @@ import { calendarProcedures } from "./modules/calendar.ts";
 import { messagingProcedures } from "./modules/messaging.ts";
 import { webhooksProcedures } from "./modules/webhooks.ts";
 import { alertsProcedures } from "./modules/alerts.ts";
+import { drillsProcedures } from "./modules/drills.ts";
 import { conferencesProcedures } from "./modules/conferences.ts";
 import { exportsProcedures } from "./modules/exports.ts";
 import { importsProcedures } from "./modules/imports.ts";
@@ -41,6 +42,7 @@ export const contract = {
   messaging: messagingProcedures,
   webhooks: webhooksProcedures,
   alerts: alertsProcedures,
+  drills: drillsProcedures,
   conferences: conferencesProcedures,
   exports: exportsProcedures,
   imports: importsProcedures,
@@ -127,6 +129,7 @@ export * from "./modules/calendar.ts";
 export * from "./modules/messaging.ts";
 export * from "./modules/webhooks.ts";
 export * from "./modules/alerts.ts";
+export * from "./modules/drills.ts";
 export * from "./modules/conferences.ts";
 export * from "./modules/exports.ts";
 export * from "./modules/imports.ts";

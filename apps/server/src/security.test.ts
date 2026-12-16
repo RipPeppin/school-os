@@ -346,6 +346,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "alerts.audience": (c) => c.alerts.audience(),
     "alerts.send": (c) => c.alerts.send({ template: "custom", message: "Test", test: true }),
     "alerts.latest": (c) => c.alerts.latest(),
+    "drills.list": (c) => c.drills.list(),
+    "drills.record": (c) =>
+      c.drills.record({
+        kind: "fire",
+        heldOn: "2026-12-01",
+        startsAt: "10:00",
+        ledBy: "x",
+        minutes: 5,
+        notes: "",
+      }),
     "webhooks.list": (c) => c.webhooks.list(),
     "webhooks.create": (c) =>
       c.webhooks.create({
@@ -1605,6 +1615,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "alerts.send": () =>
       as(DEMO.office).alerts.send({ template: "custom", message: "x", test: false }),
     "alerts.latest": () => as(DEMO.teacher).alerts.latest(),
+    "drills.list": () => as(DEMO.office).drills.list(),
+    "drills.record": () =>
+      as(DEMO.teacher).drills.record({
+        kind: "fire",
+        heldOn: "2026-12-01",
+        startsAt: "10:00",
+        ledBy: "x",
+        minutes: 5,
+        notes: "",
+      }),
     "webhooks.list": () => as(DEMO.office).webhooks.list(),
     "webhooks.create": () =>
       as(DEMO.office).webhooks.create({
@@ -1784,6 +1804,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "alerts.audience": "read",
     "alerts.send": "not-logged", // The alert itself is the record, with its report.
     "alerts.latest": "read",
+    "drills.list": "read",
+    "drills.record": "not-logged", // The drill itself is the record, with who recorded it.
     "webhooks.list": "read",
     "webhooks.create": "not-logged",
     "webhooks.setPaused": "not-logged",

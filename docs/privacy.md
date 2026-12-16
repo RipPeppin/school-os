@@ -22,6 +22,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Groups that aren't classes (#483): who is in a group; a private kind, such as a support group, shows teachers only their class's students unless they run it | All | All | No | Groups they run and open groups; otherwise their class's students only | Own | Own |
 | Messages | Threads they are in; others need a recorded reason | Same as Principal | Threads they are in | Threads they are in | Threads they are in | Threads they are in |
 | Emergency alerts (#23) | Send | No | No | No | Receive | No |
+| Safety drills and training log (#485): kind, date, time, who ran it, minutes, notes, who recorded it. No student data | Yes | No, unless the school gives the role `recordDrills` | Same as Office | Same as Office | No | No |
 | Student import (#22) | Yes | Yes | No | No | No | No |
 | OneRoster export to learning tools (#35) | Yes | No | No | No | No | No |
 | Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, notices and uploaded files are left out. Private messages, and the audit entries that give a reason for opening a thread, go in only when the principal writes a reason; the audit entry records it and that messages were included (#283) | Yes | No | No | No | No | No |
@@ -111,6 +112,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Health notes | While enrolled, then 7 years |
 | Messages and announcements | 2 school years |
 | Emergency alert reports | 2 school years, like messages |
+| Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job |
 | Photos and media | 1 school year, unless saved to a yearbook album |
 | Disclosure log | As long as the student record exists |
 | Routine access log | 3 years |

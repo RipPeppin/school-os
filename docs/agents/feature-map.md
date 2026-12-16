@@ -38,6 +38,7 @@ Every route of the web app: who may open it, who may not, and what each of them 
 | `/webhooks` | Webhooks | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can manage webhooks." |
 | `/feedback` | Feedback received | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can read feedback." |
 | `/alerts` | Emergency alert | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can send emergency alerts." |
+| `/drills` | Drills and training | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | "Record a drill or training", "This school year" and the log. Blocked: "Only staff whose role includes recording drills can open this page." |
 
 ## Inside a class
 

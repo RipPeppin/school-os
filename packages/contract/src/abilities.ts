@@ -55,6 +55,8 @@ export const SCHOOL_ABILITIES = [
   "runSurveys",
   /** Lunch menus, deadlines, who may order, and the order lists (issue 487). */
   "manageLunch",
+  /** Record safety drills and staff training, and read the log (issue 485). */
+  "recordDrills",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);

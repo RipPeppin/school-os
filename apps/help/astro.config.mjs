@@ -79,6 +79,7 @@ export default defineConfig({
             "staff-permissions",
             "webhooks",
             "read-feedback",
+            "record-drills",
           ],
         },
       ],

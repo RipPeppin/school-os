@@ -68,6 +68,7 @@ describe("menus by role (#26)", () => {
       "cover",
       "webhooks",
       "feedback",
+      "drills",
     ]);
     expect(menu(person("admin", ["office"]))).toEqual([
       "home",

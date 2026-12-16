@@ -182,6 +182,37 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     });
   });
 
+  it("drills: recordDrills only; a new kind joins the school's list", async () => {
+    const principal = as(DEMO.principal);
+    const drill = {
+      kind: "fire",
+      heldOn: "2026-12-01",
+      startsAt: "10:15",
+      ledBy: "Fire marshal",
+      minutes: 12,
+      notes: "",
+    };
+    for (const who of [DEMO.office, DEMO.teacher, DEMO.parent]) {
+      expect(await code(as(who).drills.list())).toBe("FORBIDDEN");
+      expect(await code(as(who).drills.record(drill))).toBe("FORBIDDEN");
+    }
+    expect((await principal.drills.list()).kinds).toEqual([
+      "fire",
+      "lockdown",
+      "weather",
+      "training",
+    ]);
+
+    const fire = await principal.drills.record(drill);
+    expect(fire).toMatchObject({ ...drill, recordedById: DEMO.principal });
+    await principal.drills.record({ ...drill, kind: "Bus evacuation", heldOn: "2026-12-02" });
+    await principal.drills.record({ ...drill, kind: "Bus evacuation", heldOn: "2026-12-03" });
+    const { kinds, drills } = await principal.drills.list();
+    expect(kinds).toEqual(["fire", "lockdown", "weather", "training", "Bus evacuation"]);
+    expect(drills.map((d) => d.heldOn)).toEqual(["2026-12-03", "2026-12-02", "2026-12-01"]);
+    expect(await code(principal.drills.record({ ...drill, minutes: 0 }))).toBe("BAD_REQUEST");
+  });
+
   it("webhooks: Principal only, a private address only when allowed, signed, sealed and logged", async () => {
     const principal = as(DEMO.principal);
     const add = (url: string, allowPrivate: boolean) =>
