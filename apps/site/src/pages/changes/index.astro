@@ -1,0 +1,24 @@
+---
+import { execFileSync } from "node:child_process";
+import Changes from "@/components/sections/Changes.astro";
+import PageIntro from "@/components/sections/PageIntro.astro";
+import { gitLogArgs, parseChanges } from "@/data/changes";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+// Read at build time, so every deploy shows the latest merges. Without Git history the page says so.
+let log = "";
+try {
+  log = execFileSync("git", gitLogArgs, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+} catch {}
+const weeks = parseChanges(log, new Date());
+---
+
+<BaseLayout
+  title="What's new"
+  description="What is new in school-os and what got better, week by week."
+>
+  <PageIntro title="What's new">
+    <p>New features and updates to the app from the last 12 weeks, newest first.</p>
+  </PageIntro>
+  <Changes weeks={weeks} />
+</BaseLayout>

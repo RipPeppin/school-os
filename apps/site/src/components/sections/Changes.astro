@@ -1,0 +1,72 @@
+---
+import { Badge } from "@school-os/ui/components/badge";
+import {
+  Timeline,
+  TimelineContent,
+  TimelineIndicator,
+  TimelineItem,
+  TimelineTitle,
+} from "@school-os/ui/components/timeline";
+import { Sparkles, Wrench } from "lucide-react";
+import type { ChangeWeek } from "@/data/changes";
+import { site } from "@/data/site";
+
+interface Props {
+  weeks: ChangeWeek[];
+}
+
+const { weeks } = Astro.props;
+const weekOf = (monday: string) =>
+  new Date(`${monday}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+---
+
+<section aria-label="Changes by week" class="border-t">
+  <div class="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+    {
+      weeks.length === 0 && (
+        <p class="text-lg text-muted-foreground">
+          No changes to show here yet. See{" "}
+          <a href={`${site.repoUrl}/pulls?q=is%3Amerged`} class="text-primary underline underline-offset-4">
+            every merged change on GitHub
+          </a>
+          .
+        </p>
+      )
+    }
+    {
+      weeks.map((week, i) => (
+        <div class:list={["grid gap-x-10 gap-y-4 lg:grid-cols-[15rem_1fr]", i > 0 && "mt-12"]}>
+          <h2 id={`week-${week.monday}`} class="scroll-mt-6 text-xl lg:sticky lg:top-6 lg:self-start">
+            <time datetime={week.monday}>Week of {weekOf(week.monday)}</time>
+          </h2>
+          <Timeline className="max-w-3xl [--timeline-indicator:--spacing(8)]">
+            {week.changes.map((change) => (
+              <TimelineItem>
+                <TimelineIndicator className="text-primary [&>svg]:size-4">
+                  {change.kind === "new" ? <Sparkles /> : <Wrench />}
+                </TimelineIndicator>
+                <TimelineContent className="text-base">
+                  <TimelineTitle className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    {change.kind === "new" ? <Badge>New</Badge> : <Badge variant="outline">Updated</Badge>}
+                    <span>{change.title}</span>
+                  </TimelineTitle>
+                  <a
+                    href={`${site.repoUrl}/pull/${change.pr}`}
+                    class="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  >
+                    Pull request #{change.pr}
+                  </a>
+                </TimelineContent>
+              </TimelineItem>
+            ))}
+          </Timeline>
+        </div>
+      ))
+    }
+  </div>
+</section>
