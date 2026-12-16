@@ -155,3 +155,10 @@ export function useDeleteGroup() {
   const onSuccess = useRefreshGroups();
   return useMutation(api.groups.delete.mutationOptions({ onSuccess }));
 }
+
+/** Rename, add or remove the school's group kinds, or mark one private (issue 512). */
+export function useSaveGroupKinds() {
+  const api = useApi();
+  const onSuccess = useRefreshGroups();
+  return useMutation(api.groups.saveKinds.mutationOptions({ onSuccess }));
+}

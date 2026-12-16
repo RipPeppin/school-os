@@ -15,3 +15,7 @@ To make or change a group you need the **Make and change groups** permission. Th
 5. Tap **Save group**. Everyone who reads the group sees the change at once.
 
 A **Support** group is private: only its staff, and each student's own teachers and family, see who is in it.
+
+## Change the kinds
+
+Tap **Group kinds** to rename, add or remove kinds, or to tick **Private** on a kind. You can't remove a kind that groups still use. If you make a private kind open, every teacher, and staff who see every student, will see who is in its groups. Tap **Save kinds**.

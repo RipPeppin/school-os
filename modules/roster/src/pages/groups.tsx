@@ -12,6 +12,7 @@ import {
   type PersonId,
   type StudentGroup,
 } from "@school-os/contract";
+import { Alert, AlertDescription } from "@school-os/ui/components/alert";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import {
@@ -37,7 +38,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { toast } from "@school-os/ui/components/toast";
 import { clock, gradeName, personName } from "@school-os/ui/lib/format";
 
-import { useDeleteGroup, useGroups, useMe, useSaveGroup } from "../hooks.ts";
+import { useDeleteGroup, useGroups, useMe, useSaveGroup, useSaveGroupKinds } from "../hooks.ts";
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 // 2024-01-01 was a Monday, so day n of the week is January n.
@@ -70,6 +71,7 @@ export function GroupsPage() {
   const groups = useGroups();
   const kindName = useKindName();
   const [editing, setEditing] = useState<StudentGroup | "new" | null>(null);
+  const [editingKinds, setEditingKinds] = useState(false);
   const manages = mayManageGroups(me.person);
 
   const data = groups.data;
@@ -100,7 +102,15 @@ export function GroupsPage() {
         title={t("groups.title")}
         description={t("groups.description")}
         actions={
-          manages && data && <Button onClick={() => setEditing("new")}>{t("groups.new")}</Button>
+          manages &&
+          data && (
+            <>
+              <Button variant="outline" onClick={() => setEditingKinds(true)}>
+                {t("groups.kindsTitle")}
+              </Button>
+              <Button onClick={() => setEditing("new")}>{t("groups.new")}</Button>
+            </>
+          )
         }
       />
       {!data ? (
@@ -170,6 +180,13 @@ export function GroupsPage() {
           kinds={data.kinds}
           people={data.people}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {editingKinds && data && (
+        <KindsDialog
+          kinds={data.kinds}
+          groups={data.groups}
+          onClose={() => setEditingKinds(false)}
         />
       )}
     </Page>
@@ -511,6 +528,157 @@ function GroupDialog({
             </Button>
             <Button type="submit" disabled={save.isPending}>
               {t("groups.save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * The kinds as typed, trimmed, with a starting kind left unchanged keeping its stored name, so
+ * saving in Arabic doesn't rename "Support" to "دعم" for everyone.
+ */
+export function kindsToSave(
+  rows: GroupKind[],
+  before: GroupKind[],
+  shown: (kind: GroupKind) => string,
+): GroupKind[] {
+  return rows.map((r) => {
+    const was = before.find((k) => k.id === r.id);
+    const name = r.name.trim();
+    return { ...r, name: was && name === shown(was) ? was.name : name };
+  });
+}
+
+/**
+ * Rename, add and remove the school's group kinds, and mark one private (issue 512). A kind groups
+ * still use can't be removed, and making a private kind open warns first, since it shows that
+ * kind's members to more staff (docs/privacy.md).
+ */
+function KindsDialog({
+  kinds,
+  groups,
+  onClose,
+}: {
+  kinds: GroupKind[];
+  groups: StudentGroup[];
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const kindName = useKindName();
+  const save = useSaveGroupKinds();
+  // A starting kind shows in the reader's language; saved unchanged, it keeps its stored name.
+  const [rows, setRows] = useState(kinds.map((k) => ({ ...k, name: kindName(k) })));
+  const [problem, setProblem] = useState<string>();
+  const update = (id: string, change: Partial<GroupKind>) => {
+    setRows(rows.map((r) => (r.id === id ? { ...r, ...change } : r)));
+    setProblem(undefined);
+  };
+
+  const submit = () => {
+    const out = kindsToSave(rows, kinds, kindName);
+    if (out.some((k) => !k.name)) return setProblem(t("groups.kindNameNeeded"));
+    if (new Set(out.map((k) => k.name.toLowerCase())).size !== out.length)
+      return setProblem(t("groups.kindNameTaken"));
+    save.mutate(
+      { kinds: out },
+      {
+        onSuccess: () => {
+          toast.add({ title: t("groups.kindsSaved") });
+          onClose();
+        },
+      },
+    );
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <form
+          noValidate
+          className="flex flex-col gap-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("groups.kindsTitle")}</DialogTitle>
+            <DialogDescription>{t("groups.kindsHelp")}</DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col gap-4">
+            {rows.map((row, i) => {
+              const inUse = groups.some((g) => g.kindId === row.id);
+              const wasPrivate = kinds.find((k) => k.id === row.id)?.private === true;
+              return (
+                <li key={row.id} className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Input
+                      className="min-w-40 flex-1"
+                      dir="auto"
+                      maxLength={60}
+                      aria-label={t("groups.kindNameLabel", { n: i + 1 })}
+                      value={row.name}
+                      onChange={(e) => update(row.id, { name: e.target.value })}
+                    />
+                    <label className="flex min-h-6 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        checked={row.private}
+                        onChange={(e) => update(row.id, { private: e.target.checked })}
+                      />
+                      {t("groups.kindPrivate")}
+                    </label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={inUse || rows.length === 1}
+                      aria-label={t("groups.removeKind", { name: row.name || i + 1 })}
+                      onClick={() => setRows(rows.filter((r) => r.id !== row.id))}
+                    >
+                      {t("groups.remove")}
+                    </Button>
+                  </div>
+                  {inUse && (
+                    <p className="text-sm text-muted-foreground">{t("groups.kindInUse")}</p>
+                  )}
+                  {wasPrivate && !row.private && (
+                    <Alert>
+                      <AlertDescription>{t("groups.openWarning")}</AlertDescription>
+                    </Alert>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {rows.length < 20 && (
+            <Button
+              type="button"
+              variant="outline"
+              className="self-start"
+              onClick={() =>
+                // A new kind starts private, the safer choice. No crypto.randomUUID: it needs HTTPS.
+                setRows([
+                  ...rows,
+                  { id: `kind-${Date.now().toString(36)}-${rows.length}`, name: "", private: true },
+                ])
+              }
+            >
+              {t("groups.addKind")}
+            </Button>
+          )}
+          {problem && <ErrorText>{problem}</ErrorText>}
+          {save.isError && <ErrorText>{t("groups.saveFailed")}</ErrorText>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t("groups.cancel")}
+            </Button>
+            <Button type="submit" disabled={save.isPending}>
+              {t("groups.saveKinds")}
             </Button>
           </DialogFooter>
         </form>
