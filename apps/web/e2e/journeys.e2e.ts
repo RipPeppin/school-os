@@ -219,6 +219,50 @@ test("attendance loop: teacher marks absent, office gives the reason, the parent
   await expect(absentNotice).toHaveCount(0);
 });
 
+test("group attendance: the principal allows it, the coach switches it on and takes the register", async ({
+  page,
+}) => {
+  // Principal: groups take no attendance until the school allows it (issue 511).
+  await start(page, "staff-principal");
+  await go(page, "/groups");
+  const allow = page.getByRole("checkbox", { name: "Groups can take attendance" });
+  // The box shows the saved setting, so it turns checked only once the save comes back.
+  if (!(await allow.isChecked())) await allow.click();
+  await expect(allow).toBeChecked();
+
+  // Teacher: owns the soccer team, so turns its attendance off and on again.
+  await viewAs(page, teacher);
+  await go(page, "/groups");
+  const takes = page.getByRole("checkbox", { name: "Take attendance in Soccer team" });
+  const register = page.getByRole("link", { name: "Take attendance: Soccer team" });
+  if (await takes.isChecked()) {
+    await takes.click();
+    await expect(register).toHaveCount(0);
+  }
+  await takes.click();
+  await expect(takes).toBeChecked();
+
+  // Teacher: takes the team's register, which meets today, and sees the mark kept.
+  await register.click();
+  await expect(page.getByRole("heading", { name: "Attendance: Soccer team" })).toBeVisible();
+  await settled(page);
+  const row = page.getByRole("group", { name: new RegExp(`^${student}`) });
+  await row.getByRole("button", { name: "Late" }).click();
+  await page.getByRole("button", { name: /^Save: \d+ not present$/ }).click();
+  await expect(toast(page, "Attendance saved")).toBeVisible();
+  // Away and back, so the register comes from the server again.
+  await go(page, "/groups");
+  await register.click();
+  await settled(page);
+  await expect(page.getByText("Already taken today.", { exact: false })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Late" })).toHaveAttribute("aria-pressed", "true");
+
+  // Principal: manages groups but doesn't run the team, so can't open its register.
+  await viewAs(page, principal);
+  await go(page, "/groups/group-soccer/attendance");
+  await expect(page.getByText("You don't have permission to do that.")).toBeVisible();
+});
+
 test("messages: class announcement and a parent message, the parent replies, the principal oversees", async ({
   page,
 }) => {

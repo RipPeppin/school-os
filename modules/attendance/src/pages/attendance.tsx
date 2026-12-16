@@ -13,7 +13,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { longDate, personName } from "@school-os/ui/lib/format";
 import { attendanceIcon } from "@school-os/ui/lib/icons";
 
-import { usePendingMarks, useSectionAttendance, useTakeAttendance } from "../hooks.ts";
+import { type RegisterOf, usePendingMarks, useRegister, useTakeAttendance } from "../hooks.ts";
 
 /** Every option shows its shape; only the chosen mark shows its status colour, so the set marks stand out. */
 const markTone = {
@@ -24,15 +24,24 @@ const markTone = {
   excused: "group-aria-pressed/toggle:bg-info group-aria-pressed/toggle:text-info-foreground",
 };
 
+export function AttendancePage({ sectionId }: { sectionId: string }) {
+  return <Register of={{ sectionId }} />;
+}
+
+/** A group's register (issue 511), for the staff who run it, on its meeting days. */
+export function GroupAttendancePage({ groupId }: { groupId: string }) {
+  return <Register of={{ groupId }} />;
+}
+
 /**
  * Everyone starts as present, so the teacher only taps the exceptions and saves.
  * The save button says how many are marked absent or late, so the count can be checked first.
  */
-export function AttendancePage({ sectionId }: { sectionId: string }) {
+function Register({ of }: { of: RegisterOf }) {
   const { t } = useTranslation();
-  const today = useSectionAttendance(sectionId);
+  const today = useRegister(of);
   // Unsaved marks stay on the device, so a refresh or a lost tab keeps them (ADR 0003).
-  const [draft, setDraft] = useDraft(`attendance:${sectionId}`);
+  const [draft, setDraft] = useDraft(`attendance:${"groupId" in of ? of.groupId : of.sectionId}`);
   const marks = readMarks(draft, today.data?.date);
   const date = today.data?.date;
   const draftOf = (next: MarksDraft["marks"]) =>
@@ -41,9 +50,9 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
       : "";
   const setMarks = (next: MarksDraft["marks"]) => setDraft(draftOf(next));
   // Saved offline and not sent yet: shown until the server has them.
-  const waiting = usePendingMarks(sectionId, date);
+  const waiting = usePendingMarks(of, date);
   // The register shows as saved at once; the save button stays free for the next change.
-  const save = useTakeAttendance({
+  const save = useTakeAttendance(of, {
     onSaving: () => setMarks({}),
     onSuccess: (queued) =>
       toast.add({
@@ -73,7 +82,11 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
 
   return (
     <PageSection
-      title={t("classes.attendance.title")}
+      title={
+        today.data?.name
+          ? t("attendance.title", { course: today.data.name })
+          : t("classes.attendance.title")
+      }
       description={
         today.data &&
         (today.data.taken ? t("classes.attendance.alreadyTaken") : longDate(today.data.date))
@@ -86,6 +99,10 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
         ) : (
           <ListSkeleton rows={6} />
         )
+      ) : today.data.meets === false ? (
+        <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
+          {t("classes.attendance.notMeeting")}
+        </p>
       ) : (
         <form
           ref={form}
@@ -98,7 +115,6 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
               return;
             }
             save.mutate({
-              sectionId,
               date: today.data.date,
               entries: entries.map((en) => ({
                 studentId: en.student.id,

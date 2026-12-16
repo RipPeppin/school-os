@@ -27,6 +27,16 @@ export const TAKE_WINDOW_DAYS = 7;
 export const TAKE_WINDOW_MESSAGE =
   "Attendance can be saved for today and the week before only. Ask the office.";
 
+/** A register as the screen shows it: one day's students and marks, for a class or a group. */
+const Register = z.object({
+  date: z.string(),
+  taken: z.boolean(),
+  /** The marks this school uses, in the order to offer them. */
+  codes: z.array(AttendanceStatus).min(1),
+  entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
+});
+const Marks = z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200);
+
 export const attendanceProcedures = {
   forStudent: api
     .route({
@@ -51,15 +61,7 @@ export const attendanceProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(BySection)
-    .output(
-      z.object({
-        date: z.string(),
-        taken: z.boolean(),
-        /** The marks this school uses, in the order to offer them. */
-        codes: z.array(AttendanceStatus).min(1),
-        entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
-      }),
-    ),
+    .output(Register),
   take: api
     .route({
       method: "PUT",
@@ -71,11 +73,38 @@ export const attendanceProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(
       BySection.extend({
-        entries: z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200),
+        entries: Marks,
         /** The school day the screen showed (see TAKE_WINDOW_DAYS). */
         date: z.iso.date(),
       }),
     )
+    .output(z.object({ saved: z.number().int() })),
+  groupToday: api
+    .route({
+      method: "GET",
+      path: "/groups/{groupId}/attendance/today",
+      summary:
+        "Today's register in a group that takes attendance (issue 511), for the staff who run it",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ groupId: z.string() }))
+    .output(
+      Register.extend({
+        name: z.string(),
+        /** False when today isn't one of the group's meeting days; it can't be taken then. */
+        meets: z.boolean(),
+      }),
+    ),
+  takeGroup: api
+    .route({
+      method: "PUT",
+      path: "/groups/{groupId}/attendance/today",
+      summary: "Save a group's marks for one of its meeting days (issue 511)",
+      description:
+        "Like take: date is the day the screen showed, within TAKE_WINDOW_DAYS. Kept apart from the daily register, and no notice goes to families.",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ groupId: z.string(), entries: Marks, date: z.iso.date() }))
     .output(z.object({ saved: z.number().int() })),
   absencesToday: api
     .route({

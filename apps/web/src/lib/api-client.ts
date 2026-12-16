@@ -115,6 +115,7 @@ export function createServerClient(options: {
 const QUEUEABLE = {
   "core.setLanguage": ["core.me"],
   "attendance.take": ["attendance", "home"],
+  "attendance.takeGroup": ["attendance"],
   "gradebook.setResult": ["gradebook", "assignments", "home"],
   "assignments.grade": ["assignments", "gradebook", "quizzes", "home"],
   "messaging.send": ["messaging", "home"],

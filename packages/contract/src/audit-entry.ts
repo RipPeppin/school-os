@@ -85,6 +85,8 @@ export const AuditEntry = z.discriminatedUnion("action", [
     before: z.array(GroupKind),
     after: z.array(GroupKind),
   }),
+  /** The school let groups take attendance, or stopped them (issue 511); the subject is the school. */
+  AuditBase.extend({ action: z.literal("groupAttendance.allowed"), allowed: z.boolean() }),
   /** `subjectId` is the cover teacher. */
   AuditBase.extend({
     action: z.literal("cover.granted"),

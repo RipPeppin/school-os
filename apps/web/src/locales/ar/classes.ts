@@ -118,6 +118,7 @@ export const classes = {
   },
   attendance: {
     title: "حضور اليوم",
+    notMeeting: "لا تجتمع هذه المجموعة اليوم، فلا يوجد سجل حضور لأخذه.",
     alreadyTaken: "سُجّل اليوم بالفعل. يمكنك التعديل والحفظ مرة أخرى.",
     status: {
       present: "حاضر",

@@ -18,7 +18,10 @@ function fill(route: string, person: string) {
       : "/work/section-51-item-1";
   }
   const item = route.endsWith("/questions") ? "section-49-quiz-1" : "section-49-item-10";
-  return route.replace("$sectionId", "section-49").replace("$assignmentId", item);
+  return route
+    .replace("$sectionId", "section-49")
+    .replace("$assignmentId", item)
+    .replace("$groupId", "group-soccer");
 }
 
 /** Every visit --all makes: each map row's route as each Allowed and Blocked person, then the empty cases. */

@@ -1,12 +1,27 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AttendanceStatus } from "@school-os/contract";
+import { AttendanceStatus, type Person, type PersonId } from "@school-os/contract";
 import { useApi, usePendingChanges, type ApiCache } from "@school-os/contract/react";
 import { z } from "zod";
 
-export function useSectionAttendance(sectionId: string) {
+/** A class's register, or a group's (issue 511). */
+export type RegisterOf = { sectionId: string } | { groupId: string };
+
+/** Today's register; a group's also says its name and whether it meets today. */
+export function useRegister(of: RegisterOf) {
   const api = useApi();
-  return useQuery(api.attendance.sectionToday.queryOptions({ input: { sectionId } }));
+  return useQuery<{
+    date: string;
+    taken: boolean;
+    codes: AttendanceStatus[];
+    entries: { student: Person; status: AttendanceStatus | null }[];
+    name?: string;
+    meets?: boolean;
+  }>(
+    "groupId" in of
+      ? api.attendance.groupToday.queryOptions({ input: of })
+      : api.attendance.sectionToday.queryOptions({ input: of }),
+  );
 }
 
 /** Starts the register's fetch when a link to it is hovered or tapped; Query skips it while fresh. */
@@ -23,55 +38,69 @@ type Marks = Record<string, AttendanceStatus>;
  * marks to `onError`, so the screen can keep them. `queued`: saved on this device only, to be sent
  * when the connection returns (ADR 0003).
  */
-export function useTakeAttendance(options: {
-  onSaving: () => void;
-  onSuccess: (queued: boolean) => void;
-  onError: (marks: Marks) => void;
-}) {
+export function useTakeAttendance(
+  of: RegisterOf,
+  options: {
+    onSaving: () => void;
+    onSuccess: (queued: boolean) => void;
+    onError: (marks: Marks) => void;
+  },
+) {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation(
-    api.attendance.take.mutationOptions({
-      onMutate: async ({ sectionId, date, entries }) => {
-        const queryKey = api.attendance.sectionToday.queryKey({ input: { sectionId } });
-        await queryClient.cancelQueries({ queryKey });
-        const before = queryClient.getQueryData(queryKey);
-        const marks: Marks = Object.fromEntries(entries.map((e) => [e.studentId, e.status]));
-        if (before?.date === date)
-          queryClient.setQueryData(queryKey, {
-            ...before,
-            taken: true,
-            entries: before.entries.map((e) => ({ ...e, status: marks[e.student.id] ?? e.status })),
-          });
-        options.onSaving();
-        return { queryKey, before, marks };
-      },
-      onError: (_error, _input, context) => {
-        if (context) queryClient.setQueryData(context.queryKey, context.before);
-        options.onError(context?.marks ?? {});
-      },
-      onSuccess: async (result) => {
-        if (result) await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
-        options.onSuccess(!result);
-      },
-    }),
-  );
+  const queryKey =
+    "groupId" in of
+      ? api.attendance.groupToday.queryKey({ input: of })
+      : api.attendance.sectionToday.queryKey({ input: of });
+  type Entries = { studentId: PersonId; status: AttendanceStatus }[];
+  return useMutation({
+    // Both go through the offline queue (ADR 0003); a queued save resolves to undefined.
+    mutationFn: ({ date, entries }: { date: string; entries: Entries }) =>
+      "groupId" in of
+        ? api.attendance.takeGroup.call({ ...of, date, entries })
+        : api.attendance.take.call({ ...of, date, entries }),
+    onMutate: async ({ date, entries }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const before = queryClient.getQueryData(queryKey);
+      const marks: Marks = Object.fromEntries(entries.map((e) => [e.studentId, e.status]));
+      if (before?.date === date)
+        queryClient.setQueryData(queryKey, {
+          ...before,
+          taken: true,
+          entries: before.entries.map((e) => ({ ...e, status: marks[e.student.id] ?? e.status })),
+        });
+      options.onSaving();
+      return { queryKey, before, marks };
+    },
+    onError: (_error, _input, context) => {
+      if (context) queryClient.setQueryData(context.queryKey, context.before);
+      options.onError(context?.marks ?? {});
+    },
+    onSuccess: async (result) => {
+      if (result) await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
+      options.onSuccess(!result);
+    },
+  });
 }
 
 const PendingTake = z.object({
-  sectionId: z.string(),
+  sectionId: z.string().optional(),
+  groupId: z.string().optional(),
   date: z.string(),
   entries: z.array(z.object({ studentId: z.string(), status: AttendanceStatus })),
 });
-/** Marks for a class and day saved on this device and not sent yet, by student; the latest wins. */
+/** Marks for a register's day saved on this device and not sent yet, by student; the latest wins. */
 export function usePendingMarks(
-  sectionId: string,
+  of: RegisterOf,
   date: string | undefined,
 ): Record<string, AttendanceStatus> {
   const marks: Record<string, AttendanceStatus> = {};
-  for (const input of usePendingChanges("attendance.take")) {
+  const group = "groupId" in of;
+  for (const input of usePendingChanges(group ? "attendance.takeGroup" : "attendance.take")) {
     const take = PendingTake.safeParse(input);
-    if (!take.success || take.data.sectionId !== sectionId || take.data.date !== date) continue;
+    if (!take.success || take.data.date !== date) continue;
+    if ((group ? take.data.groupId : take.data.sectionId) !== (group ? of.groupId : of.sectionId))
+      continue;
     for (const e of take.data.entries) marks[e.studentId] = e.status;
   }
   return marks;

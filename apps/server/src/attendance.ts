@@ -2,19 +2,23 @@
 // substitutes mark a class on the day they take it (sent later from the offline queue, it keeps that
 // day); the first class to mark a student sets their daily row, which the
 // office can correct on any day so far, with a reason and an audit entry. Absent and tardy marks
-// tell the guardians who receive notices.
+// tell the guardians who receive notices. A group that takes attendance (issue 511) keeps its own
+// register, by `group_id`, apart from the daily one, and sends no notices.
 import { ORPCError } from "@orpc/server";
 import {
+  meetsOn,
   periodOn,
+  StudentGroup,
   TAKE_WINDOW_DAYS,
   TAKE_WINDOW_MESSAGE,
   type ErrorData,
   type AttendanceRecord,
   type AttendanceStatus,
+  type PersonId,
   type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
-import { can, mustExist, authed } from "./access.ts";
+import { can, mustExist, authed, present, type SignedIn } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
@@ -26,8 +30,10 @@ const os = authed;
 const m = t.attendanceMark;
 type MarkRow = typeof m.$inferSelect;
 
-const markId = (studentId: string, sectionId: string | null, date: string) =>
-  `${studentId}:${sectionId ?? "day"}:${date}`;
+const markId = (studentId: string, sectionOrGroupId: string | null, date: string) =>
+  `${studentId}:${sectionOrGroupId ?? "day"}:${date}`;
+/** The daily register's rows: neither a class's nor a group's. */
+const daily = () => and(isNull(m.sectionId), isNull(m.groupId));
 const toRecord = (row: MarkRow): AttendanceRecord => ({
   id: row.id,
   schoolId: row.schoolId,
@@ -55,6 +61,51 @@ const codesOf = async (db: SchoolDb) => (await school(db)).attendanceCodes;
 
 const alerting = (s: AttendanceStatus | undefined) => s === "absent" || s === "tardy";
 
+/** Refuses a day outside the take window, a student marked twice, or a mark the school doesn't use. */
+async function checkMarks(
+  db: SchoolDb,
+  today: string,
+  day: string,
+  entries: { studentId: PersonId; status: AttendanceStatus }[],
+) {
+  if (day > today || day < addDays(today, -TAKE_WINDOW_DAYS))
+    throw new ORPCError("BAD_REQUEST", {
+      message: TAKE_WINDOW_MESSAGE,
+      data: { reason: "takeWindowClosed" } satisfies ErrorData,
+    });
+  if (new Set(entries.map((e) => e.studentId)).size !== entries.length)
+    throw new ORPCError("BAD_REQUEST", { message: "Each student can have only one mark." });
+  const codes = await codesOf(db);
+  if (entries.some((e) => !codes.includes(e.status)))
+    throw new ORPCError("BAD_REQUEST", { message: "The school doesn't use that mark." });
+}
+
+/**
+ * A group's register, for the staff who run it (issue 511). Not found unless the school lets groups
+ * take attendance and this group does; anyone else is refused either way.
+ */
+async function groupRegister(context: SignedIn, groupId: string) {
+  const { db, schoolId } = context;
+  const [row] = await db.select().from(t.studentGroup).where(eq(t.studentGroup.id, groupId));
+  const [settings] = await db
+    .select({ on: t.school.groupAttendance })
+    .from(t.school)
+    .where(eq(t.school.id, schoolId));
+  if (!row) throw new ORPCError("NOT_FOUND");
+  const group = StudentGroup.parse({ ...present(row), schedule: row.schedule });
+  can.takeGroupRegister(context.viewer, group);
+  if (!group.takesAttendance || !settings?.on) throw new ORPCError("NOT_FOUND");
+  return group;
+}
+
+/** A group's students, by family name. */
+const groupStudents = async (db: SchoolDb, group: StudentGroup) =>
+  group.studentIds.length
+    ? (await db.select().from(t.person).where(inArray(t.person.id, group.studentIds))).sort(
+        (a, b) => a.familyName.localeCompare(b.familyName),
+      )
+    : [];
+
 /** The longest register export, so one request can't read every year at once. */
 const REGISTER_MAX_DAYS = 366;
 
@@ -69,7 +120,7 @@ export const attendance = {
     const rows = await db
       .select()
       .from(m)
-      .where(and(eq(m.studentId, input.studentId), isNull(m.sectionId), gte(m.date, from)))
+      .where(and(eq(m.studentId, input.studentId), daily(), gte(m.date, from)))
       .orderBy(asc(m.date));
     const records = rows.map(toRecord).reverse();
     const summary: Record<AttendanceStatus, number> = {
@@ -110,20 +161,11 @@ export const attendance = {
     const today = context.today;
     // The day the teacher took it (the screen sends it), not the day it reached the server.
     const day = input.date;
-    if (day > today || day < addDays(today, -TAKE_WINDOW_DAYS))
-      throw new ORPCError("BAD_REQUEST", {
-        message: TAKE_WINDOW_MESSAGE,
-        data: { reason: "takeWindowClosed" } satisfies ErrorData,
-      });
+    await checkMarks(db, today, day, input.entries);
     await can.takeRegister(context, section.id, day);
-    if (new Set(input.entries.map((e) => e.studentId)).size !== input.entries.length)
-      throw new ORPCError("BAD_REQUEST", { message: "Each student can have only one mark." });
     const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
     if (input.entries.some((e) => !onRegister.has(e.studentId))) throw new ORPCError("FORBIDDEN");
     await Promise.all(input.entries.map((e) => can.markStudent(context, e.studentId)));
-    const codes = await codesOf(db);
-    if (input.entries.some((e) => !codes.includes(e.status)))
-      throw new ORPCError("BAD_REQUEST", { message: "The school doesn't use that mark." });
     if (input.entries.length === 0) return { saved: 0 };
 
     const ids = input.entries.map((e) => e.studentId);
@@ -223,7 +265,7 @@ export const attendance = {
       .select({ mark: m, person: t.person })
       .from(m)
       .innerJoin(t.person, eq(t.person.id, m.studentId))
-      .where(and(eq(m.date, today), isNull(m.sectionId)));
+      .where(and(eq(m.date, today), daily()));
     // Unexcused absences only: late and excused students are in school or accounted for (issue 130).
     const away = rows.filter((r) => r.mark.status === "absent");
     const links = away.length
@@ -321,8 +363,58 @@ export const attendance = {
       .select({ mark: m, person: t.person })
       .from(m)
       .innerJoin(t.person, eq(t.person.id, m.studentId))
-      .where(and(isNull(m.sectionId), gte(m.date, input.from), lte(m.date, input.to)))
+      .where(and(daily(), gte(m.date, input.from), lte(m.date, input.to)))
       .orderBy(asc(m.date), asc(t.person.familyName), asc(t.person.givenName));
     return rows.map((r) => ({ record: toRecord(r.mark), student: toPerson(r.person) }));
+  }),
+
+  groupToday: os.attendance.groupToday.handler(async ({ context, input }) => {
+    const { db, today } = context;
+    const group = await groupRegister(context, input.groupId);
+    const marks = await db
+      .select()
+      .from(m)
+      .where(and(eq(m.groupId, group.id), eq(m.date, today)));
+    return {
+      date: today,
+      name: group.name,
+      meets: meetsOn(group.schedule, today),
+      taken: marks.length > 0,
+      codes: await codesOf(db),
+      entries: (await groupStudents(db, group)).map((s) => ({
+        student: toPerson(s),
+        status: marks.find((x) => x.studentId === s.id)?.status ?? null,
+      })),
+    };
+  }),
+
+  /** Safe to resend, as take is: a mark replaces itself. */
+  takeGroup: os.attendance.takeGroup.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const group = await groupRegister(context, input.groupId);
+    const day = input.date;
+    await checkMarks(db, context.today, day, input.entries);
+    if (!meetsOn(group.schedule, day))
+      throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
+    if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
+      throw new ORPCError("FORBIDDEN");
+    await Promise.all(input.entries.map((e) => can.markStudent(context, e.studentId)));
+    if (input.entries.length === 0) return { saved: 0 };
+    // One statement, so the marks save together.
+    await db
+      .insert(m)
+      .values(
+        input.entries.map((e) => ({
+          id: markId(e.studentId, group.id, day),
+          schoolId,
+          studentId: e.studentId,
+          date: day,
+          status: e.status,
+          sectionId: null,
+          groupId: group.id,
+        })),
+      )
+      .onConflictDoUpdate({ target: m.id, set: { status: excluded(m.status) } });
+    return { saved: input.entries.length };
   }),
 };

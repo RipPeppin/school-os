@@ -29,6 +29,7 @@ export function buildGroups(people: Person[]): StudentGroup[] {
       studentIds: withDemo(DEMO.studentK5, students(1, 3, 4)),
       staffIds: [DEMO.homeroomTeacher],
       schedule: { days: [2, 4], startsAt: 9 * 60, endsAt: 9 * 60 + 40, room: "Library" },
+      takesAttendance: false,
     },
     {
       id: "group-soccer",
@@ -46,6 +47,8 @@ export function buildGroups(people: Person[]): StudentGroup[] {
         startsOn: "2026-09-01",
         endsOn: "2027-05-28",
       },
+      // Waits for the school to let groups take attendance, which is off at first (issue 511).
+      takesAttendance: true,
     },
     {
       id: "group-hifdh",
@@ -56,6 +59,7 @@ export function buildGroups(people: Person[]): StudentGroup[] {
       studentIds: students(4, 8, 6),
       staffIds: [PersonId.parse("staff-homeroom-0")],
       schedule: null,
+      takesAttendance: false,
     },
   ];
 }

@@ -62,4 +62,11 @@ export const groups = {
   kindNameTaken: "Two kinds have the same name. Give each its own.",
   kindsSaved: "Group kinds saved",
   saveKinds: "Save kinds",
+  allowAttendance: "Groups can take attendance",
+  allowAttendanceHelp:
+    "Off unless you turn it on. Then a group's owner turns it on for their group, and the staff who run it take its register on the days it meets. It is kept apart from the daily register, and families get no notice.",
+  takesAttendance: "Take attendance in this group",
+  takesAttendanceNamed: "Take attendance in {{name}}",
+  takeAttendance: "Take attendance",
+  takeAttendanceNamed: "Take attendance: {{name}}",
 };

@@ -19,3 +19,9 @@ A **Support** group is private: only its staff, and each student's own teachers 
 ## Change the kinds
 
 Tap **Group kinds** to rename, add or remove kinds, or to tick **Private** on a kind. You can't remove a kind that groups still use. If you make a private kind open, every teacher, and staff who see every student, will see who is in its groups. Tap **Save kinds**.
+
+## Attendance in a group
+
+Groups don't take attendance unless the school turns it on. Someone with **Make and change groups** ticks **Groups can take attendance** at the top of **Groups**. Then a group's owner ticks **Take attendance in this group** on their group.
+
+The staff who run the group then see **Take attendance** on it. It opens a register like a class's, on the days the group meets. These marks are kept apart from the daily register, and families get no notice of them.

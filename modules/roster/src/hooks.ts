@@ -162,3 +162,17 @@ export function useSaveGroupKinds() {
   const onSuccess = useRefreshGroups();
   return useMutation(api.groups.saveKinds.mutationOptions({ onSuccess }));
 }
+
+/** The school's switch for attendance in groups (issue 511). */
+export function useAllowGroupAttendance() {
+  const api = useApi();
+  const onSuccess = useRefreshGroups();
+  return useMutation(api.groups.allowAttendance.mutationOptions({ onSuccess }));
+}
+
+/** One group's attendance switch: its owner's or a manager's. */
+export function useSetGroupAttendance() {
+  const api = useApi();
+  const onSuccess = useRefreshGroups();
+  return useMutation(api.groups.setAttendance.mutationOptions({ onSuccess }));
+}
