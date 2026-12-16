@@ -348,6 +348,29 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await expect(card.getByRole("button", { name: /^Book / }).first()).toBeVisible();
 });
 
+test("group announcement: the office posts to a group's families, only that group's child shows it (issue 509)", async ({
+  page,
+}) => {
+  const notice = "Journey: soccer kit day";
+  await start(page, "staff-office");
+  await page.getByRole("button", { name: "New announcement" }).click();
+  const form = page.getByRole("dialog", { name: "New announcement" });
+  await form.getByRole("combobox", { name: "Send to" }).click();
+  await page.getByRole("option", { name: "Soccer team families" }).click();
+  await expect(form.getByText(/famil(y|ies) will see this in the app/)).toBeVisible();
+  await form.getByLabel("Title").fill(notice);
+  await form.getByLabel("Message").fill("Bring shin guards on Monday.");
+  await form.getByRole("button", { name: "Post" }).click();
+  await expect(toast(page, "Posted")).toBeVisible();
+
+  // The parent sees it for the child on the team, and not for the other child.
+  await viewAs(page, parent);
+  await go(page, "/?student=student-demo-7");
+  await expect(page.getByText(notice)).toBeVisible();
+  await go(page, "/?student=student-demo-k5");
+  await expect(page.getByText(notice)).toHaveCount(0);
+});
+
 test("palette search: the office finds a student and opens their class (issue 476)", async ({
   page,
 }) => {

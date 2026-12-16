@@ -80,6 +80,12 @@ export function useStaffGroups(enabled: boolean) {
   return useQuery({ ...api.announcements.staffGroups.queryOptions(), enabled });
 }
 
+/** The school's groups that aren't classes, for the group audience choice. Fetched like useStaffGroups. */
+export function useAnnouncementGroups(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.announcements.groups.queryOptions(), enabled });
+}
+
 function useRefreshAnnouncements() {
   const api = useApi();
   const queryClient = useQueryClient();

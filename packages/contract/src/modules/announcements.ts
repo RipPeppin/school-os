@@ -5,12 +5,18 @@ import { Audience, Person, PersonId } from "../schemas.ts";
 
 /**
  * Who an announcement is for: a family audience (shared with the calendar), all staff, or one of the
- * school's own staff groups (issue 492). Staff audiences never reach families or students.
+ * school's own staff groups (issue 492), or a group that isn't a class: its families or the staff who
+ * run it (issue 509). Staff audiences never reach families or students.
  */
 export const AnnouncementAudience = z.discriminatedUnion("scope", [
   ...Audience.options,
   z.object({ scope: z.literal("staff") }),
   z.object({ scope: z.literal("staffGroup"), groupId: z.string() }),
+  z.object({
+    scope: z.literal("group"),
+    groupId: z.string(),
+    to: z.enum(["families", "staff"]),
+  }),
 ]);
 
 export const Announcement = SchoolScoped.extend({
@@ -30,7 +36,7 @@ export const AnnouncementCard = Announcement.extend({
   /** A school or grade notice from the principal or office shows this role instead of a name. */
   postedAs: z.enum(["principal", "office"]).optional(),
   courseName: z.string().optional(),
-  /** The staff group's name for a group notice; unset once the group is deleted. */
+  /** The staff group's or group's name for a group notice; unset once the group is deleted. */
   groupName: z.string().optional(),
 });
 
@@ -72,6 +78,16 @@ export const announcementsProcedures = {
       method: "GET",
       path: "/announcements/staff-groups",
       summary: "The school's staff groups an announcement can go to. Needs sendAnnouncements",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(z.array(z.object({ id: z.string(), name: z.string() }))),
+  /** The school's groups that aren't classes, by name only, for the audience choice. Only those who post school-wide. */
+  groups: api
+    .route({
+      method: "GET",
+      path: "/announcements/groups",
+      summary:
+        "The school's groups that aren't classes an announcement can go to, names only. Needs sendAnnouncements",
     })
     .errors({ FORBIDDEN: {} })
     .output(z.array(z.object({ id: z.string(), name: z.string() }))),
