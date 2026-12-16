@@ -24,7 +24,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { authed, can, sectionOf, type SignedIn, type Viewer } from "./access.ts";
 import { classroomFor } from "./classroom.ts";
 import * as audit from "./audit.ts";
-import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { grade, gradebookRecords, saveLineItem } from "./gradebook.ts";
 
@@ -136,6 +136,7 @@ async function runOps(
         .where(and(eq(t.importRef.kind, "lineItem"), eq(t.importRef.source, source)))
     ).map((r) => [r.sourceId, r.recordId]),
   );
+  /* oxlint-disable no-await-in-loop -- ops run in order, one query or more each: batch them with a gradeMany, issue 554 */
   for (const o of ops) {
     switch (o.op) {
       case "createStaff": {
@@ -230,6 +231,7 @@ async function runOps(
       }
     }
   }
+  /* oxlint-enable no-await-in-loop */
 }
 
 /** A Classroom problem is the answer the screen shows; anything else is a real error. */
@@ -387,37 +389,16 @@ export const imports = {
         throw new ORPCError("BAD_REQUEST", {
           message: `${plan.undecided} families still need a decision.`,
         });
-      const report = { studentsAdded: 0, studentsUpdated: 0, guardiansAdded: 0, familiesAdded: 0 };
-      let guardiansReused = 0;
       const newId = () => PersonId.parse(`p-${randomUUID()}`);
-      for (const fam of plan.families) {
-        const updates = plan.changes.filter((c) => c.record === "student" && c.action === "update");
+      // Every family's rows go in together, a few statements per table however long the file (issue 529).
+      const updates = plan.changes.filter((c) => c.record === "student" && c.action === "update");
+      const rows = plan.families.map((fam) => {
         const students = fam.students.map((s) => ({
           id: s.existingId ?? newId(),
           isNew: !s.existingId,
           update: updates.some((c) => c.line === s.line),
-          sourceId: s.sourceId,
           values: { givenName: s.givenName, familyName: s.familyName, gradeLevel: s.gradeLevel },
         }));
-        for (const s of students.filter((x) => x.update)) {
-          await tx
-            .update(t.person)
-            .set({ ...s.values, importedAt: imported })
-            .where(eq(t.person.id, s.id));
-          report.studentsUpdated++;
-        }
-        const added = students.filter((s) => s.isNew);
-        if (added.length)
-          await tx.insert(t.person).values(
-            added.map((s) => ({
-              id: s.id,
-              schoolId,
-              ...s.values,
-              roles: ["student" as const],
-              importedAt: imported,
-            })),
-          );
-
         const guardianRows = fam.guardians.map((g) => ({ g, id: g.existingId ?? newId() }));
         const newGuardians = guardianRows
           .filter(({ g }) => !g.existingId)
@@ -432,56 +413,107 @@ export const imports = {
             importedAt: imported,
           }));
         const reused = fam.guardians.flatMap((g) => (g.existingId ? [g.existingId] : []));
-        // A teacher who is also a parent gains the parent role, so they see their child.
-        if (reused.length)
-          await tx
-            .update(t.person)
-            .set({ roles: sql`array_append(${t.person.roles}, 'parent')` })
-            .where(and(inArray(t.person.id, reused), sql`not ('parent' = any(${t.person.roles}))`));
-        if (newGuardians.length) await tx.insert(t.person).values(newGuardians);
-        // Where each person came from, so a re-run finds them again (a known ref stays as it is).
-        const refs = importRefsFor(
-          fam,
-          students.map((s) => s.id),
-          guardianRows.map((r) => r.id),
-        );
-        if (refs.length)
-          await tx
-            .insert(t.importRef)
-            .values(refs.map((r) => ({ schoolId, ...r })))
-            .onConflictDoNothing();
         const guardianIds = [...reused, ...newGuardians.map((g) => g.id)];
-
         const familyId = fam.existingFamilyId ?? `family-${randomUUID()}`;
-        if (!fam.existingFamilyId) {
-          await tx.insert(t.family).values({ id: familyId, schoolId, name: fam.name });
-          report.familiesAdded++;
-        }
-        await tx
-          .insert(t.familyMember)
-          .values([
+        return {
+          students,
+          newGuardians,
+          reused,
+          // Where each person came from, so a re-run finds them again (a known ref stays as it is).
+          refs: importRefsFor(
+            fam,
+            students.map((s) => s.id),
+            guardianRows.map((r) => r.id),
+          ).map((r) => ({ schoolId, ...r })),
+          family: fam.existingFamilyId ? [] : [{ id: familyId, schoolId, name: fam.name }],
+          members: [
             ...students.map((s) => ({ familyId, personId: s.id, kind: "student" as const })),
             ...guardianIds.map((personId) => ({ familyId, personId, kind: "guardian" as const })),
-          ])
-          .onConflictDoNothing();
-        const links = guardianIds.flatMap((guardianId) =>
-          students.map((s) => ({
-            id: `guardianship-${randomUUID()}`,
-            schoolId,
-            guardianId,
-            studentId: s.id,
-            seesGrades: true,
-            receivesNotices: true,
-            canPickUp: true,
-            separateHousehold: false,
-          })),
-        );
-        // A re-run keeps the links already here, and any custody settings the office gave them.
-        if (links.length) await tx.insert(t.guardianship).values(links).onConflictDoNothing();
-        report.studentsAdded += added.length;
-        report.guardiansAdded += newGuardians.length;
-        guardiansReused += reused.length;
-      }
+          ],
+          links: guardianIds.flatMap((guardianId) =>
+            students.map((s) => ({
+              id: `guardianship-${randomUUID()}`,
+              schoolId,
+              guardianId,
+              studentId: s.id,
+              seesGrades: true,
+              receivesNotices: true,
+              canPickUp: true,
+              separateHousehold: false,
+            })),
+          ),
+        };
+      });
+      const students = rows.flatMap((r) => r.students);
+      // A child with two homes is in two families: updated once.
+      const updated = new Map(students.filter((s) => s.update).map((s) => [s.id, s.values]));
+      const added = students.filter((s) => s.isNew);
+      const newGuardians = rows.flatMap((r) => r.newGuardians);
+      const reused = rows.flatMap((r) => r.reused);
+      const families = rows.flatMap((r) => r.family);
+
+      // In table order, so each row's references exist before it.
+      await inBatches(
+        [...updated].map(([id, values]) => ({
+          id,
+          schoolId,
+          ...values,
+          roles: ["student" as const],
+          importedAt: imported,
+        })),
+        (batch) =>
+          tx
+            .insert(t.person)
+            .values(batch)
+            .onConflictDoUpdate({
+              target: t.person.id,
+              set: {
+                givenName: excluded(t.person.givenName),
+                familyName: excluded(t.person.familyName),
+                gradeLevel: excluded(t.person.gradeLevel),
+                importedAt: excluded(t.person.importedAt),
+              },
+            }),
+      );
+      await inBatches(
+        added.map((s) => ({
+          id: s.id,
+          schoolId,
+          ...s.values,
+          roles: ["student" as const],
+          importedAt: imported,
+        })),
+        (batch) => tx.insert(t.person).values(batch),
+      );
+      await inBatches(newGuardians, (batch) => tx.insert(t.person).values(batch));
+      // A teacher who is also a parent gains the parent role, so they see their child.
+      await inBatches([...new Set(reused)], (ids) =>
+        tx
+          .update(t.person)
+          .set({ roles: sql`array_append(${t.person.roles}, 'parent')` })
+          .where(and(inArray(t.person.id, ids), sql`not ('parent' = any(${t.person.roles}))`)),
+      );
+      await inBatches(
+        rows.flatMap((r) => r.refs),
+        (batch) => tx.insert(t.importRef).values(batch).onConflictDoNothing(),
+      );
+      await inBatches(families, (batch) => tx.insert(t.family).values(batch));
+      await inBatches(
+        rows.flatMap((r) => r.members),
+        (batch) => tx.insert(t.familyMember).values(batch).onConflictDoNothing(),
+      );
+      // A re-run keeps the links already here, and any custody settings the office gave them.
+      await inBatches(
+        rows.flatMap((r) => r.links),
+        (batch) => tx.insert(t.guardianship).values(batch).onConflictDoNothing(),
+      );
+      const report = {
+        studentsAdded: added.length,
+        studentsUpdated: students.filter((s) => s.update).length,
+        guardiansAdded: newGuardians.length,
+        familiesAdded: families.length,
+      };
+      const guardiansReused = reused.length;
       // shortcut: the old in-browser fake emitted student.enrolled per student; the server has no event bus yet, so add it with webhooks.
       return {
         result: { ...report, rowsSkipped: plan.rowsSkipped },

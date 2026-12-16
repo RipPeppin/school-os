@@ -1,5 +1,5 @@
 // Connections: one control database, and one database per school found through it (ADR 0004).
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { config } from "../config.ts";
 import { log } from "../log.ts";
 import { drizzle, type NodePgDatabase, type NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
@@ -128,4 +128,21 @@ export async function closeAll() {
   retiring.clear();
   await Promise.all(all.filter((pool) => !pool.ended).map((pool) => pool.end()));
   byHost.clear();
+}
+
+/** In an upsert's update, the value the insert proposed for this column. */
+export const excluded = (column: { name: string }) => sql.raw(`excluded."${column.name}"`);
+
+/**
+ * Writes rows a batch at a time, so one statement stays under PostgreSQL's 65,535 parameters,
+ * and writes nothing for no rows (an insert needs at least one).
+ */
+export async function inBatches<T>(
+  rows: T[],
+  write: (batch: T[]) => Promise<unknown>,
+  size = 2_000,
+) {
+  for (let i = 0; i < rows.length; i += size)
+    // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's connection
+    await write(rows.slice(i, i + size));
 }

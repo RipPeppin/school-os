@@ -104,6 +104,7 @@ async function recoverNotices() {
     .select({ id: controlSchema.school.id })
     .from(controlSchema.school)) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- one school at a time, so recovery doesn't open every pool at once
       const queued = await notifications.recover(await schoolById(id));
       if (queued) log.warn("recovered unqueued notices", { schoolId: id, queued });
     } catch (error) {
