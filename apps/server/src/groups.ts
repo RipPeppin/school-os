@@ -8,15 +8,16 @@ import {
   groupFor,
   GroupPerson,
   mayManageGroups,
+  meetsOn,
   type PersonId,
   StudentGroup,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import {
   authed,
   can,
-  childrenOf,
   factsOf,
+  GROUP_ROLES,
   groupPlace,
   inForceOn,
   mustExist,
@@ -32,11 +33,11 @@ const os = authed;
 const g = t.studentGroup;
 
 // present drops nulls, and a group with no schedule keeps its null.
-const toGroup = (row: typeof g.$inferSelect) =>
+export const toGroup = (row: typeof g.$inferSelect) =>
   StudentGroup.parse({ ...present(row), schedule: row.schedule });
 const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
 
-async function settingsOf(db: SchoolDb, schoolId: string) {
+export async function settingsOf(db: SchoolDb, schoolId: string) {
   const [school] = await db
     .select({ kinds: t.school.groupKinds, attendance: t.school.groupAttendance })
     .from(t.school)
@@ -82,7 +83,7 @@ export async function groupMeetings(
   studentId?: PersonId,
 ): Promise<CalendarEvent[]> {
   const { db, viewer } = v;
-  const kids = new Set<PersonId>((await childrenOf(db, viewer.id)).map((k) => k.id));
+  const kids = new Set((await factsOf(v)).children.map((c) => c.studentId));
   const rows = (await db.select().from(g).where(isNotNull(g.schedule))).map(toGroup);
   return rows.flatMap((group) => {
     const s = group.schedule;
@@ -98,10 +99,8 @@ export async function groupMeetings(
     const only = studentId ? [studentId] : runsStaff ? undefined : childIds;
     const title = s.room ? `${group.name} (${s.room})` : group.name;
     const events: CalendarEvent[] = [];
-    const last = s.endsOn && s.endsOn < to ? s.endsOn : to;
-    for (let day = s.startsOn && s.startsOn > from ? s.startsOn : from; day <= last;) {
-      // 1 = Monday … 7 = Sunday, as the schedule counts.
-      if (s.days.includes(new Date(`${day}T00:00:00Z`).getUTCDay() || 7))
+    for (let day = from; day <= to; day = addDays(day, 1))
+      if (meetsOn(s, day))
         events.push({
           id: `${GROUP_EVENT}${group.id}-${day}`,
           schoolId: group.schoolId,
@@ -113,8 +112,6 @@ export async function groupMeetings(
           kind: "meeting",
           ...(only?.length && { studentIds: only }),
         });
-      day = addDays(day, 1);
-    }
     return events;
   });
 }
@@ -146,13 +143,29 @@ export const groups = {
     const staffGroups = manages ? await db.select().from(t.staffGroup) : [];
     const inStaffGroups = new Set(namedInGroups(staffGroups));
     // Someone who manages groups picks from every student and staff member; anyone else gets names only for what they see.
+    const columns = {
+      id: t.person.id,
+      givenName: t.person.givenName,
+      familyName: t.person.familyName,
+      arabicName: t.person.arabicName,
+      roles: t.person.roles,
+      gradeLevel: t.person.gradeLevel,
+      title: t.person.title,
+    };
+    // Same people as groupPlace: students, teachers, admins and staff groups' members, plus anyone named.
     const people = manages
-      ? (await db.select().from(t.person)).filter(
-          (p) => named.has(p.id) || groupPlace(p, inStaffGroups) !== undefined,
-        )
+      ? await db
+          .select(columns)
+          .from(t.person)
+          .where(
+            or(
+              arrayOverlaps(t.person.roles, [...GROUP_ROLES]),
+              inArray(t.person.id, [...named, ...inStaffGroups]),
+            ),
+          )
       : named.size
         ? await db
-            .select()
+            .select(columns)
             .from(t.person)
             .where(inArray(t.person.id, [...named]))
         : [];
