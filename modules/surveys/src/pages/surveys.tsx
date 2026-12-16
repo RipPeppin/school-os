@@ -210,10 +210,8 @@ function AnswerSheet({ survey: s, onClose }: { survey: Survey; onClose: () => vo
             );
           }}
         >
-          <SheetHeader>
-            <SheetTitle dir="auto" className="pe-8">
-              {s.title}
-            </SheetTitle>
+          <SheetHeader className="pe-12">
+            <SheetTitle dir="auto">{s.title}</SheetTitle>
             <SheetDescription>{t("surveys.anonymous")}</SheetDescription>
           </SheetHeader>
           <FieldGroup className="flex-1 overflow-y-auto px-4">
@@ -297,10 +295,8 @@ function ResultsSheet({
   return (
     <Sheet open={s !== undefined} onOpenChange={(o) => !o && onClose()}>
       <SheetContent>
-        <SheetHeader>
-          <SheetTitle dir="auto" className="pe-8">
-            {s?.title}
-          </SheetTitle>
+        <SheetHeader className="pe-12">
+          <SheetTitle dir="auto">{s?.title}</SheetTitle>
           <SheetDescription>{t("surveys.resultsNote", { min: SURVEY_MIN_GROUP })}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
