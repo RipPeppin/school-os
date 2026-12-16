@@ -404,6 +404,46 @@ test.describe("announcements on Home", () => {
   });
 });
 
+test("staff group notice: the principal posts to a group, a member reads it, an outsider doesn't see it", async ({
+  page,
+}) => {
+  const group = "Journey: Math team";
+  const title = "Journey: Math team meets Thursday";
+  await start(page, "staff-principal");
+
+  // Principal: makes a staff group with only Sara in it (the fake school seeds none).
+  await go(page, "/permissions");
+  await page.getByRole("button", { name: "New group" }).click();
+  const groupForm = page.getByRole("dialog", { name: "New group" });
+  await groupForm.getByLabel("Group name").fill(group);
+  await groupForm.getByRole("checkbox", { name: new RegExp(`^${teacher} `) }).check();
+  await groupForm.getByRole("button", { name: "Save" }).click();
+  await expect(groupForm).toHaveCount(0);
+
+  // Principal: posts to that group from Home.
+  await go(page, "/");
+  await page.getByRole("button", { name: "New announcement" }).click();
+  const form = page.getByRole("dialog", { name: "New announcement" });
+  await form.getByRole("combobox", { name: "Send to" }).click();
+  await page.getByRole("option", { name: group, exact: true }).click();
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Message").fill("Bring your unit plans.");
+  await form.getByRole("button", { name: "Post" }).click();
+  await expect(toast(page, "Posted")).toBeVisible();
+
+  // Sara: finds it under Staff notices on Home and opens it.
+  await viewAs(page, teacher);
+  const notices = page.getByRole("region", { name: "Staff notices" });
+  await notices.getByRole("button", { name: new RegExp(title) }).click();
+  await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Leila, a teacher outside the group, doesn't get it.
+  await viewAs(page, "Leila");
+  await expect(page.getByRole("region", { name: "Staff notices" })).toBeVisible();
+  await expect(page.getByRole("button", { name: new RegExp(title) })).toHaveCount(0);
+});
+
 test("teaching: quiz and unit built, the student takes the quiz, the parent books and cancels a conference", async ({
   page,
 }) => {
