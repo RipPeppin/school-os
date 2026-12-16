@@ -17,5 +17,5 @@ A unit puts a class's pages, files, links and work in order. For example: "Unit 
 2. Choose **New unit** and give it a title.
 3. Choose **Add to unit**. Add a page, a file, a link, or an assignment or discussion of the class.
 4. To change the order, use the arrows.
-5. If the unit is not ready, tick **Hide this unit**. Only staff see a hidden unit.
+5. If the unit is not ready, tick **Hide this unit from students and parents**. Only staff see a hidden unit.
 6. Choose **Save unit**.
