@@ -1,8 +1,9 @@
 // The command table, help text, argument parsing, idempotency keys and exit codes of `school-os`.
 // Every command returns one result object; `--json` prints it, failures print {reason, message, next}.
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { parseArgs } from "node:util";
-import { eq } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
+import { config } from "../config.ts";
 import { CONTROL_DATABASE_URL, controlDb, controlSchema } from "../db/index.ts";
 import * as z from "zod";
 import { backup, restore } from "./backup.ts";
@@ -32,7 +33,14 @@ function need(v: Values, flag: string) {
 /** Every command: its usage line, what it does, one runnable example, and how it runs. */
 const COMMANDS: Record<
   string,
-  { usage: string; summary: string; example: string; run: (v: Values) => Promise<Result> }
+  {
+    usage: string;
+    summary: string;
+    example: string;
+    run: (v: Values) => Promise<Result>;
+    /** Changes nothing, so a retry just runs again and its result (people's data) isn't kept. */
+    read?: true;
+  }
 > = {
   install: {
     usage: "",
@@ -45,6 +53,7 @@ const COMMANDS: Record<
     summary: "Check every database and file store, and say what to do if one is unhealthy.",
     example: "school-os doctor --json",
     run: () => doctor(),
+    read: true,
   },
   "add-school": {
     usage: "--id --hostname --name [--database-url]",
@@ -130,6 +139,7 @@ const COMMANDS: Record<
       "List a school's feedback-button notes, newest first; --anonymized cuts who sent them and every name (logged).",
     example: "school-os feedback --school oak --anonymized --json",
     run: (v) => listFeedback({ school: need(v, "school"), anonymized: v["anonymized"] === true }),
+    read: true,
   },
   incidents: {
     usage: "--school [--ref] [--limit 50]",
@@ -137,6 +147,7 @@ const COMMANDS: Record<
     example: "school-os incidents --school oak --ref ERR-7K2M9X --json",
     run: (v) =>
       listIncidents({ school: need(v, "school"), ref: str(v, "ref"), limit: str(v, "limit") }),
+    read: true,
   },
   "admin grant-principal": {
     usage: "--school --person --reason",
@@ -201,22 +212,25 @@ type Result = z.infer<typeof StoredResult>;
 
 /** Runs `run` once per key: a retry returns the stored result (ADR 0008). */
 const OUTPUT_FLAGS = new Set(["json", "wait", "help", "idempotency-key"]);
-const SECRET_OPTIONS = new Set(["database-url"]);
+/** How long `admin_run` keeps a run (docs/privacy.md, Retention). */
+const ADMIN_RUN_KEPT_FOR = "30 days";
 
 /**
  * What a retry must repeat to reuse its idempotency key: the command and its options, without the
- * output flags, and with secrets (a database password) stored only as a hash.
+ * output flags, and every value only as a keyed hash: options carry emails, names and database
+ * passwords, and the server's secret keeps anyone with the table from guessing an email back.
  */
 export function runIdentity(command: string, values: Record<string, unknown>) {
   const options = Object.entries(values)
     .filter(([name, value]) => value !== undefined && !OUTPUT_FLAGS.has(name))
     .toSorted(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => {
-      const shown = SECRET_OPTIONS.has(name)
-        ? `sha256:${createHash("sha256").update(String(value)).digest("hex")}`
-        : String(value);
-      return `--${name}=${shown}`;
-    });
+    // Without BETTER_AUTH_SECRET (development) the key is empty: still a hash, just unkeyed.
+    .map(
+      ([name, value]) =>
+        `--${name}=hmac:${createHmac("sha256", config.BETTER_AUTH_SECRET ?? "")
+          .update(String(value))
+          .digest("hex")}`,
+    );
   return [command, ...options].join(" ");
 }
 
@@ -226,6 +240,7 @@ const IN_PROGRESS = { inProgress: true };
 async function once(key: string | undefined, command: string, run: () => Promise<Result>) {
   if (!key) return run();
   const table = controlSchema.adminRun;
+  await controlDb.delete(table).where(lt(table.at, sql`now() - ${ADMIN_RUN_KEPT_FOR}::interval`));
   // Claim the key first, so two runs started together can't both run the command.
   const [claimed] = await controlDb
     .insert(table)
@@ -309,7 +324,7 @@ export async function main(argv: string[], print: (line: string) => void = conso
       return 0;
     }
     const { message, ...data } = await once(
-      values["idempotency-key"],
+      cmd.read ? undefined : values["idempotency-key"],
       runIdentity(command, values),
       () => cmd.run(values),
     );
