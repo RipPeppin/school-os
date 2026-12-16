@@ -37,6 +37,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { statusIcon } from "@school-os/ui/lib/icons";
 
 import {
+  useAnnouncementGroups,
   useAnnouncementReach,
   useCreateAnnouncement,
   useMe,
@@ -49,7 +50,7 @@ type Errors = { title?: string | undefined; body?: string | undefined };
 
 /**
  * Write or edit an announcement. A class notice comes with its audience; the office picks the
- * whole school, one grade, all staff or one staff group. The text is kept on the device until it is posted.
+ * whole school, one grade, a group's families or staff, all staff or one staff group. The text is kept on the device until it is posted.
  */
 export function AnnouncementDialog({
   open,
@@ -79,8 +80,20 @@ export function AnnouncementDialog({
   const groups = useStaffGroups(toStaff);
   // A failed load shows an error under the picker, so leaving the groups out is not silent.
   const staffGroups = groups.isSuccess ? groups.data : [];
+  const others = useAnnouncementGroups(toStaff);
+  const otherGroups = (others.isSuccess ? others.data : []).flatMap((g) =>
+    (["families", "staff"] as const).map((to) => ({
+      value: `${to}-${g.id}`,
+      label: t(to === "staff" ? "announcements.groupStaff" : "announcements.groupFamilies", {
+        group: g.name,
+      }),
+    })),
+  );
   const audience: AnnouncementAudience = editing?.audience ?? fixed ?? chosenAudience(choice);
-  const forStaff = audience.scope === "staff" || audience.scope === "staffGroup";
+  const forStaff =
+    audience.scope === "staff" ||
+    audience.scope === "staffGroup" ||
+    (audience.scope === "group" && audience.to === "staff");
   const reach = useAnnouncementReach(editing ? null : audience);
   const mayUrgent = canMarkUrgent(me.person) || editing?.urgent;
 
@@ -133,6 +146,7 @@ export function AnnouncementDialog({
                 items={[
                   { value: "school", label: t("announcements.wholeSchool") },
                   ...grades.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
+                  ...otherGroups,
                   ...(toStaff ? [{ value: "staff", label: t("announcements.allStaff") }] : []),
                   ...staffGroups.map((g) => ({ value: `group-${g.id}`, label: g.name })),
                 ]}
@@ -152,6 +166,16 @@ export function AnnouncementDialog({
                       </SelectItem>
                     ))}
                   </SelectGroup>
+                  {otherGroups.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>{t("announcements.groups")}</SelectLabel>
+                      {otherGroups.map((g) => (
+                        <SelectItem key={g.value} value={g.value}>
+                          {g.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
                   {toStaff && (
                     <SelectGroup>
                       <SelectLabel>{t("announcements.staff")}</SelectLabel>
@@ -167,6 +191,9 @@ export function AnnouncementDialog({
               </Select>
               {groups.isError && (
                 <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />
+              )}
+              {others.isError && (
+                <QueryError kind={errorKind(others.error)} onRetry={others.refetch} />
               )}
             </div>
           )}
@@ -281,6 +308,9 @@ function chosenAudience(choice: string): AnnouncementAudience {
   if (choice === "staff") return { scope: "staff" };
   if (choice.startsWith("group-"))
     return { scope: "staffGroup", groupId: choice.slice("group-".length) };
+  for (const to of ["families", "staff"] as const)
+    if (choice.startsWith(`${to}-`))
+      return { scope: "group", groupId: choice.slice(`${to}-`.length), to };
   if (choice.startsWith("grade-"))
     return { scope: "grade", gradeLevel: Number(choice.slice("grade-".length)) };
   return { scope: "school" };

@@ -215,6 +215,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.list": (c) => c.announcements.list({}),
     "announcements.reach": (c) => c.announcements.reach({ audience: { scope: "school" } }),
     "announcements.staffGroups": (c) => c.announcements.staffGroups(),
+    "announcements.groups": (c) => c.announcements.groups(),
     "announcements.create": (c) =>
       c.announcements.create({ title: "x", body: "y", audience: { scope: "school" } }),
     "announcements.update": (c) =>
@@ -1392,6 +1393,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.reach": () =>
       as(DEMO.parent).announcements.reach({ audience: { scope: "school" } }),
     "announcements.staffGroups": () => as(DEMO.teacher).announcements.staffGroups(),
+    "announcements.groups": () => as(DEMO.teacher).announcements.groups(),
     "announcements.create": () =>
       as(DEMO.parent).announcements.create({
         title: "x",
@@ -1673,6 +1675,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.list": "read",
     "announcements.reach": "read",
     "announcements.staffGroups": "read",
+    "announcements.groups": "read",
     "announcements.create": "not-logged",
     "announcements.update": "not-logged",
     "announcements.delete": "not-logged",
