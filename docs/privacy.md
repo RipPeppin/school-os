@@ -54,6 +54,7 @@ Also:
 | Someone who manages roles can't import themselves as a class's teacher, or move a class they teach to another grade; full access can | `apps/server/src/security.test.ts`: the import test (issue 407) |
 | A role past the table above needs a confirmation and is logged; someone who only manages roles can't change their own access or give full access; someone always keeps full access | `apps/server/src/security.test.ts` |
 | Each role and admin set sees only its own menu entries | `apps/web/src/menu.test.ts` |
+| Search in the command palette (issue 476): each person finds only the students and classes they may already open (a teacher their classes, a teaching assistant theirs, a parent their own children, a student themself; Billing no one, staff with no role are refused), at most 10, never a child's classmate. The text is sent by POST and never logged; results aren't cached or stored in the browser and go when the palette closes | `apps/server/src/search.test.ts`, `apps/web/src/screens/palette-search.test.tsx` |
 | Messages: a conversation holds at most one family | `apps/server/src/communication.test.ts`: "starts one thread per household, so a separate-household guardian is alone with the teacher" |
 | Full export: private messages and the reasons for opening threads go in only with a written reason, which the audit entry records | `apps/server/src/exports.test.ts` |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |

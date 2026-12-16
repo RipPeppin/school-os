@@ -25,6 +25,21 @@ export const ClassColor = z.enum(["blue", "teal", "green", "amber", "rose", "vio
  */
 export const RosterEntry = Person.extend({ custody: z.literal("askOffice").optional() });
 
+/** A palette search result and where it opens (issue 476). Names only: nothing else about a person. */
+const SearchResult = z.discriminatedUnion("kind", [
+  Person.pick({
+    id: true,
+    givenName: true,
+    familyName: true,
+    arabicName: true,
+    gradeLevel: true,
+  }).extend({
+    kind: z.literal("student"),
+    href: z.string(),
+  }),
+  z.object({ kind: z.literal("class"), id: SectionId, name: z.string(), href: z.string() }),
+]);
+
 export type ClassColor = z.infer<typeof ClassColor>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 
@@ -234,4 +249,14 @@ export const coreProcedures = {
     })
     .input(PushSubscription)
     .output(z.object({ ok: z.boolean() })),
+  search: api
+    .route({
+      // POST, so the search text stays out of URLs and the logs that keep them (docs/privacy.md).
+      method: "POST",
+      path: "/me/search",
+      summary:
+        "Students and classes the signed-in person may already open, whose name matches, at most 10 (issue 476)",
+    })
+    .input(z.object({ query: z.string().trim().min(2).max(100) }))
+    .output(z.array(SearchResult)),
 };

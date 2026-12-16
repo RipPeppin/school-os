@@ -1,7 +1,9 @@
 import { useState, type ComponentType } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { SearchIcon } from "lucide-react";
+import { SearchIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { gradeName, personName } from "@school-os/ui/lib/format";
+import { usePaletteSearch } from "../core/hooks.ts";
 import { Button } from "@school-os/ui/components/button";
 import {
   Command,
@@ -32,17 +34,19 @@ export function CommandPalette({ goTo }: { goTo: readonly GoToCommand[] }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  // The text typed: each opening starts empty, so no name stays between searches (issue 476).
+  const [query, setQuery] = useState("");
+  const show = () => {
+    setQuery("");
+    setOpen(true);
+  };
+  const search = usePaletteSearch(open ? query : "");
   const hint = useShortcutHint(KEYS);
-  useShortcut(KEYS, () => setOpen(true), { description: t("palette.open") });
+  useShortcut(KEYS, show, { description: t("palette.open") });
 
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-keyshortcuts={hint.ariaKeyshortcuts}
-        onClick={() => setOpen(true)}
-      >
+      <Button variant="outline" size="sm" aria-keyshortcuts={hint.ariaKeyshortcuts} onClick={show}>
         <SearchIcon data-icon="inline-start" />
         {/* Words from lg up: with the sidebar open at md, the header has no room for them. */}
         <span className="max-lg:sr-only">{t("palette.button")}</span>
@@ -57,12 +61,19 @@ export function CommandPalette({ goTo }: { goTo: readonly GoToCommand[] }) {
         description={t("palette.description")}
       >
         <Command
+          query={query}
+          onQueryChange={setQuery}
+          status={search.status}
           announcement={(change) =>
             change.type !== "results"
               ? null
               : change.count
                 ? t("palette.results", { count: change.count })
-                : t("palette.empty")
+                : change.loading
+                  ? t("palette.searching")
+                  : search.status === "error"
+                    ? t("palette.failed")
+                    : t("palette.empty")
           }
         >
           <CommandInput placeholder={t("palette.placeholder")} />
@@ -89,8 +100,56 @@ export function CommandPalette({ goTo }: { goTo: readonly GoToCommand[] }) {
                 </CommandItem>
               ))}
             </CommandGroup>
+            {(["student", "class"] as const).map((kind) => {
+              const group = search.results.filter((r) => r.kind === kind);
+              return (
+                group.length > 0 && (
+                  <CommandGroup
+                    key={kind}
+                    heading={t(kind === "student" ? "palette.students" : "palette.classes")}
+                  >
+                    {group.map((r) => {
+                      const label = r.kind === "student" ? personName(r) : r.name;
+                      const Icon = r.kind === "student" ? UserIcon : UsersIcon;
+                      return (
+                        <CommandItem
+                          key={r.id}
+                          value={`found:${r.id}`}
+                          label={label}
+                          // The server already matched these, Arabic spellings included.
+                          keywords={[query]}
+                          onSelect={() => {
+                            setOpen(false);
+                            void navigate({ href: r.href });
+                          }}
+                        >
+                          <Icon />
+                          {label}
+                          {r.kind === "student" && r.gradeLevel !== undefined && (
+                            <span className="ms-auto text-xs text-muted-foreground">
+                              {/* So a screen reader says "name, Grade 2", not the two run together. */}
+                              <span className="sr-only">, </span>
+                              {gradeName(r.gradeLevel)}
+                            </span>
+                          )}
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                )
+              );
+            })}
           </CommandList>
-          <CommandEmpty>{t("palette.empty")}</CommandEmpty>
+          <CommandEmpty>
+            {(state) =>
+              state.empty &&
+              (state.loading
+                ? t("palette.searching")
+                : search.status === "error"
+                  ? t("palette.failed")
+                  : t("palette.empty"))
+            }
+          </CommandEmpty>
         </Command>
       </CommandDialog>
     </>
