@@ -114,7 +114,10 @@ export const drills = {
     const { drillSelfMark, timeZone } = await school(db);
     const rows = await db
       .select({
-        drill: t.drill,
+        id: t.drill.id,
+        kind: t.drill.kind,
+        heldOn: t.drill.heldOn,
+        startsAt: t.drill.startsAt,
         present: t.drillAttendance.present,
         followUp: t.drillAttendance.followUp,
       })
@@ -128,7 +131,7 @@ export const drills = {
     return {
       selfMark: drillSelfMark,
       drills: rows.map((r) => ({
-        ...toDrill(r.drill),
+        ...r,
         present: r.present === true,
         followUp: r.followUp ?? "",
       })),

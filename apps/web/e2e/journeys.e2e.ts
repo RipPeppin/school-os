@@ -1044,6 +1044,13 @@ test("drills: the principal records a drill, office marks themselves present, th
   await entry.getByText(/^Present: \d+ · Missed: \d+$/).click();
   await expect(entry.getByRole("checkbox", { name: /^Dina\b/ })).toBeChecked();
   await expect(entry).toContainText(followUp);
+  // Ticking someone who missed it counts them present.
+  const summary = entry.getByText(/^Present: \d+ · Missed: \d+$/);
+  const present = async () => Number((await summary.textContent())?.match(/Present: (\d+)/)?.[1]);
+  const before = await present();
+  await entry.getByRole("checkbox", { name: /^Sara\b/ }).click();
+  await expect(entry.getByRole("checkbox", { name: /^Sara\b/ })).toBeChecked();
+  await expect.poll(present).toBe(before + 1);
   const selfMark = page.getByRole("checkbox", { name: "Staff can mark themselves present" });
   await selfMark.click();
   await expect(selfMark).not.toBeChecked();

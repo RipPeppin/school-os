@@ -242,10 +242,17 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     expect(await code(as(DEMO.office).drills.followUp({ drillId, followUp: "x" }))).toBe(
       "BAD_REQUEST",
     );
-    expect((await teacher.drills.mine()).drills.find((d) => d.id === drillId)).toMatchObject({
-      present: true,
-      followUp: "Restock the first-aid kit in room 4",
-    });
+    const mine = (await teacher.drills.mine()).drills.find((d) => d.id === drillId);
+    expect(mine).toMatchObject({ present: true, followUp: "Restock the first-aid kit in room 4" });
+    // Staff see when and what, not the organiser's notes or who ran it.
+    expect(Object.keys(mine ?? {}).toSorted()).toEqual([
+      "followUp",
+      "heldOn",
+      "id",
+      "kind",
+      "present",
+      "startsAt",
+    ]);
 
     await principal.drills.mark({ drillId, personId: DEMO.office, present: true });
     expect(

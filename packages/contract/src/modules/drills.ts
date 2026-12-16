@@ -58,7 +58,11 @@ export const DrillWithAttendance = Drill.extend({ attendance: z.array(DrillAtten
 export type DrillWithAttendance = z.infer<typeof DrillWithAttendance>;
 
 /** One drill as a staff member reads it: whether they were marked present, and their follow-up. */
-export const MyDrill = Drill.extend({ present: z.boolean(), followUp: FollowUp });
+// Only when and what: the notes and who ran it stay with the drill log's own readers (docs/privacy.md).
+export const MyDrill = Drill.pick({ id: true, kind: true, heldOn: true, startsAt: true }).extend({
+  present: z.boolean(),
+  followUp: FollowUp,
+});
 export type MyDrill = z.infer<typeof MyDrill>;
 
 /** The drills and training log (issue 485). Staff whose role allows `recordDrills`. */
