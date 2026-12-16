@@ -37,7 +37,10 @@ export const GroupSchedule = z
     startsOn: IsoDate.optional(),
     endsOn: IsoDate.optional(),
   })
-  .refine((s) => s.endsAt > s.startsAt, { message: "It must end after it starts.", path: ["endsAt"] })
+  .refine((s) => s.endsAt > s.startsAt, {
+    message: "It must end after it starts.",
+    path: ["endsAt"],
+  })
   .refine((s) => !s.startsOn || !s.endsOn || s.endsOn >= s.startsOn, {
     message: "The last day can't be before the first.",
     path: ["endsOn"],

@@ -10,7 +10,8 @@ export const groups = {
   kinds: { support: "Support", activity: "Activity", programme: "Programme" },
   unknownKind: "Other",
   private: "Only its staff, and each student's own teachers and family, see who is in it.",
-  privateHelp: "Private: only its staff, and each student's own teachers and family, see who is in it.",
+  privateHelp:
+    "Private: only its staff, and each student's own teachers and family, see who is in it.",
   when: "When",
   noSchedule: "No set times",
   runBy: "Run by",

@@ -198,6 +198,7 @@ const screens: Record<string, Screen> = {
     path: (page) => firstHref(page, teacher, "/inbox", "?c="),
   },
   projects: { route: "/projects", viewer: principal, path: "/projects" },
+  groups: { route: "/groups", viewer: principal, path: "/groups" },
   import: { route: "/import", viewer: principal, path: "/import" },
   exports: { route: "/exports", viewer: principal, path: "/exports" },
   permissions: { route: "/permissions", viewer: principal, path: "/permissions" },

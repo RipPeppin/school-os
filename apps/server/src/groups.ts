@@ -60,11 +60,7 @@ export const groups = {
     const facts = await factsOf(context);
     const kinds = await kindsOf(db, schoolId);
     const rows = (await db.select().from(g).orderBy(asc(g.name))).map(toGroup);
-    const classes = await classesToday(
-      db,
-      [...new Set(rows.flatMap((r) => r.studentIds))],
-      today,
-    );
+    const classes = await classesToday(db, [...new Set(rows.flatMap((r) => r.studentIds))], today);
     const seen = new Map<PersonId, boolean>();
     const sees = (id: PersonId) => {
       let ok = seen.get(id);
@@ -109,7 +105,8 @@ export const groups = {
       const [before] = input.id ? await tx.select().from(g).where(eq(g.id, input.id)) : [];
       if (input.id && !before) throw new ORPCError("NOT_FOUND");
       const kinds = await kindsOf(tx, schoolId);
-      if (!kinds.some((k) => k.id === input.kindId)) throw refuse("Choose one of the school's kinds.");
+      if (!kinds.some((k) => k.id === input.kindId))
+        throw refuse("Choose one of the school's kinds.");
       const group: StudentGroup = {
         ...input,
         id: input.id ?? `group-${crypto.randomUUID()}`,

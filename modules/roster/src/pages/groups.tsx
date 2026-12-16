@@ -287,7 +287,15 @@ function GroupDialog({
       };
     }
     save.mutate(
-      { ...(group && { id: group.id }), name: wanted, kindId, ownerId, staffIds, studentIds, schedule },
+      {
+        ...(group && { id: group.id }),
+        name: wanted,
+        kindId,
+        ownerId,
+        staffIds,
+        studentIds,
+        schedule,
+      },
       {
         onSuccess: () => {
           toast.add({ title: t("groups.saved", { name: wanted }) });
