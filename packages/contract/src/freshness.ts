@@ -26,7 +26,7 @@ const SETTLED: readonly QueryScope[] = [
 ];
 
 /** The query key prefix every query under `scope` shares. */
-export const scopeKey = (scope: QueryScope) => generateOperationKey(scope.split("."));
+const scopeKey = (scope: QueryScope) => generateOperationKey(scope.split("."));
 
 /** Gives home screens and settled data their freshness; everything else keeps the client's default. */
 export function setFreshness(queryClient: QueryClient) {

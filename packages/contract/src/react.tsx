@@ -83,4 +83,4 @@ export function usePendingChanges(path: string): readonly unknown[] {
   return changes.flatMap((c) => (c.path === path ? [c.input] : []));
 }
 
-export { FRESH_FOR, type QueryScope, refresh, scopeKey, setFreshness } from "./freshness.ts";
+export { FRESH_FOR, type QueryScope, refresh, setFreshness } from "./freshness.ts";
