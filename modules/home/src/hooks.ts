@@ -158,7 +158,28 @@ export function useRemoveLink() {
   return useMutation(api.links.delete.mutationOptions({ onSuccess: useRefreshLinks() }));
 }
 
+/** A pin shows at once; a refused one is taken back. The server puts pinned links first. */
 export function usePinLink() {
   const api = useApi();
-  return useMutation(api.links.pin.mutationOptions({ onSuccess: useRefreshLinks() }));
+  const queryClient = useQueryClient();
+  const onSettled = useRefreshLinks();
+  const queryKey = api.links.list.queryKey();
+  return useMutation(
+    api.links.pin.mutationOptions({
+      onMutate: async ({ id, pinned }) => {
+        await queryClient.cancelQueries({ queryKey });
+        const before = queryClient.getQueryData(queryKey);
+        if (before)
+          queryClient.setQueryData(queryKey, {
+            ...before,
+            links: before.links.map((l) => (l.id === id ? { ...l, pinned } : l)),
+          });
+        return { before };
+      },
+      onError: (_error, _input, context) => {
+        if (context?.before) queryClient.setQueryData(queryKey, context.before);
+      },
+      onSettled,
+    }),
+  );
 }
