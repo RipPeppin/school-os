@@ -197,6 +197,7 @@ function RefusedBanner() {
 function changeLabel(path: string) {
   switch (path) {
     case "attendance.take":
+    case "attendance.takeGroup":
       return i18next.t("offline.what.attendance");
     case "gradebook.setResult":
       return i18next.t("offline.what.result");

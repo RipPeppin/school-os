@@ -94,6 +94,8 @@ export const school = pgTable("school", {
     .$type<GroupKind[]>()
     .notNull()
     .default([...DEFAULT_GROUP_KINDS]),
+  /** May groups take attendance (issue 511)? Off until the school turns it on. */
+  groupAttendance: boolean("group_attendance").notNull().default(false),
   /** The interface languages this school offers (pull request 113); with one, the language switch is hidden. */
   languages: language().array().$type<School["languages"]>().notNull().default(["en", "ar"]),
   /** The language for people who haven't chosen one; one of `languages`. */
@@ -317,8 +319,9 @@ export const coverGrant = pgTable(
 );
 
 /**
- * The legal register (issue 130): one mark per student, day and class; `section_id` null is the daily
- * register. The ID is `student:section-or-day:date`, so a resent mark replaces itself.
+ * The legal register (issue 130): one mark per student, day and class; `section_id` and `group_id`
+ * both null is the daily register. The ID is `student:section-or-group-or-day:date`, so a resent mark
+ * replaces itself.
  */
 export const attendanceMark = pgTable(
   "attendance_mark",
@@ -335,6 +338,11 @@ export const attendanceMark = pgTable(
     date: date({ mode: "string" }).notNull(),
     status: attendanceStatus().notNull(),
     reason: text(),
+    /**
+     * A group's register (issue 511), apart from the daily one. No foreign key: the marks are kept,
+     * as a class's are, when the group is deleted.
+     */
+    groupId: text("group_id"),
     /** The class whose mark set this daily row; null once the office set it. */
     fromSectionId: text("from_section_id")
       .$type<SectionId>()
@@ -1027,6 +1035,8 @@ export const studentGroup = pgTable("student_group", {
   studentIds: jsonb("student_ids").$type<PersonId[]>().notNull(),
   staffIds: jsonb("staff_ids").$type<PersonId[]>().notNull(),
   schedule: jsonb().$type<GroupSchedule>(),
+  /** Does this group take attendance (issue 511)? Needs the school's groupAttendance too. */
+  takesAttendance: boolean("takes_attendance").notNull().default(false),
 });
 
 /** An emergency text to every family (#23), with the per-family report of who it reached. */

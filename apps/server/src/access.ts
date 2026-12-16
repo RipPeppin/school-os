@@ -759,6 +759,9 @@ export const can = {
   shareLinks: (person: Viewer) => allow(holds(person, "shareLinks")),
   /** Groups that aren't classes and their kinds (issue 483): whoever the school gives manageGroups. */
   manageGroups: (person: Viewer) => allow(policy.mayManageGroups(person)),
+  /** A group's register (issue 511): only the staff who run the group, not those who manage groups. */
+  takeGroupRegister: (person: Viewer, group: policy.StudentGroup) =>
+    allow(policy.runsGroup(person.id, group)),
   /** Emergency texts to every family (#23): Principal only, as the contract says. */
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** The drills and training log (issue 485): whoever the school gives `recordDrills`. */

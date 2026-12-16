@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -6,6 +7,7 @@ import {
   hasRole,
   holds,
   mayManageGroups,
+  runsGroup,
   type GroupKind,
   type GroupPerson,
   type GroupSchedule,
@@ -14,7 +16,7 @@ import {
 } from "@school-os/contract";
 import { Alert, AlertDescription } from "@school-os/ui/components/alert";
 import { Badge } from "@school-os/ui/components/badge";
-import { Button } from "@school-os/ui/components/button";
+import { Button, buttonVariants } from "@school-os/ui/components/button";
 import {
   Dialog,
   DialogContent,
@@ -38,7 +40,15 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { toast } from "@school-os/ui/components/toast";
 import { clock, gradeName, personName } from "@school-os/ui/lib/format";
 
-import { useDeleteGroup, useGroups, useMe, useSaveGroup, useSaveGroupKinds } from "../hooks.ts";
+import {
+  useAllowGroupAttendance,
+  useDeleteGroup,
+  useGroups,
+  useMe,
+  useSaveGroup,
+  useSaveGroupKinds,
+  useSetGroupAttendance,
+} from "../hooks.ts";
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 // 2024-01-01 was a Monday, so day n of the week is January n.
@@ -76,6 +86,9 @@ export function GroupsPage() {
   const [editing, setEditing] = useState<StudentGroup | "new" | null>(null);
   const [editingKinds, setEditingKinds] = useState(false);
   const manages = mayManageGroups(me.person);
+  const allow = useAllowGroupAttendance();
+  const setAttendance = useSetGroupAttendance();
+  const failed = () => toast.add({ title: t("groups.saveFailed"), type: "error" });
 
   const data = groups.data;
   const byId = new Map(data?.people.map((p) => [p.id, p]));
@@ -116,6 +129,27 @@ export function GroupsPage() {
           )
         }
       />
+      {manages && data && (
+        <div className="flex max-w-2xl items-start gap-3 rounded-xl border bg-card p-4">
+          <input
+            id="allow-group-attendance"
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 accent-primary"
+            aria-describedby="allow-group-attendance-help"
+            checked={data.attendance}
+            disabled={allow.isPending}
+            onChange={(e) => allow.mutate({ allowed: e.target.checked }, { onError: failed })}
+          />
+          <div>
+            <label htmlFor="allow-group-attendance" className="font-medium">
+              {t("groups.allowAttendance")}
+            </label>
+            <p id="allow-group-attendance-help" className="text-sm text-muted-foreground">
+              {t("groups.allowAttendanceHelp")}
+            </p>
+          </div>
+        </div>
+      )}
       {!data ? (
         groups.isError ? (
           <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />
@@ -172,6 +206,34 @@ export function GroupsPage() {
                   </dt>
                   <dd>{students.length ? <bdi>{list(students)}</bdi> : t("groups.noStudents")}</dd>
                 </dl>
+                {data.attendance && (group.ownerId === me.person.id || manages) && (
+                  <label className="flex min-h-6 items-center gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      aria-label={t("groups.takesAttendanceNamed", { name: group.name })}
+                      checked={group.takesAttendance}
+                      disabled={setAttendance.isPending}
+                      onChange={(e) =>
+                        setAttendance.mutate(
+                          { id: group.id, on: e.target.checked },
+                          { onError: failed },
+                        )
+                      }
+                    />
+                    {t("groups.takesAttendance")}
+                  </label>
+                )}
+                {data.attendance && group.takesAttendance && runsGroup(me.person.id, group) && (
+                  <Link
+                    to="/groups/$groupId/attendance"
+                    params={{ groupId: group.id }}
+                    aria-label={t("groups.takeAttendanceNamed", { name: group.name })}
+                    className={buttonVariants({ variant: "outline", className: "self-start" })}
+                  >
+                    {t("groups.takeAttendance")}
+                  </Link>
+                )}
               </li>
             );
           })}

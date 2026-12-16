@@ -56,6 +56,10 @@ const RubricBuilderPage = lazy(
   () => import("@school-os/module-rubrics/pages/builder.tsx"),
   "RubricBuilderPage",
 );
+const GroupAttendancePage = lazy(
+  () => import("@school-os/module-attendance/pages/attendance.tsx"),
+  "GroupAttendancePage",
+);
 const DiscussionsPage = lazy(
   () => import("@school-os/module-discussions/pages/discussions.tsx"),
   "DiscussionsPage",
@@ -190,6 +194,14 @@ const groupsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/groups",
   component: lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupsPage"),
+});
+
+const groupAttendanceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/groups/$groupId/attendance",
+  component: showing(GroupAttendancePage, function GroupAttendance() {
+    return <GroupAttendancePage groupId={groupAttendanceRoute.useParams().groupId} />;
+  }),
 });
 
 const projectsRoute = createRoute({
@@ -351,6 +363,7 @@ const routeTree = rootRoute.addChildren([
   projectsRoute,
   groupsRoute,
   surveysRoute,
+  groupAttendanceRoute,
   gradesRoute,
   unitsRoute,
   studentDiscussionsRoute,

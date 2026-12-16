@@ -343,6 +343,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.delete": (c) => c.groups.delete({ id: "group-hifdh" }),
     "groups.saveKinds": (c) =>
       c.groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
+    "groups.allowAttendance": (c) => c.groups.allowAttendance({ allowed: true }),
+    "groups.setAttendance": (c) => c.groups.setAttendance({ id: "group-soccer", on: true }),
+    "attendance.groupToday": (c) => c.attendance.groupToday({ groupId: "group-soccer" }),
+    "attendance.takeGroup": (c) =>
+      c.attendance.takeGroup({ groupId: "group-soccer", entries: [], date: "2026-01-01" }),
     "alerts.audience": (c) => c.alerts.audience(),
     "alerts.send": (c) => c.alerts.send({ template: "custom", message: "Test", test: true }),
     "alerts.latest": (c) => c.alerts.latest(),
@@ -1610,6 +1615,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.delete": () => as(DEMO.teacher).groups.delete({ id: "group-reading" }),
     "groups.saveKinds": () =>
       as(DEMO.office).groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
+    // Attendance in groups (issue 511): the school by managers, a group by its owner too, and the
+    // register by the group's own staff only.
+    "groups.allowAttendance": () => as(DEMO.office).groups.allowAttendance({ allowed: true }),
+    "groups.setAttendance": () =>
+      as(DEMO.teacher).groups.setAttendance({ id: "group-reading", on: false }),
+    "attendance.groupToday": () =>
+      as(DEMO.principal).attendance.groupToday({ groupId: "group-soccer" }),
+    "attendance.takeGroup": () =>
+      as(DEMO.office).attendance.takeGroup({
+        groupId: "group-soccer",
+        entries: [],
+        date: "2026-12-09",
+      }),
     // Alerts and webhooks: Principal only.
     "alerts.audience": () => as(DEMO.office).alerts.audience(),
     "alerts.send": () =>
@@ -1801,6 +1819,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.save": "group.saved",
     "groups.delete": "group.deleted",
     "groups.saveKinds": "groupKinds.saved",
+    "groups.allowAttendance": "groupAttendance.allowed",
+    "groups.setAttendance": "group.saved",
+    "attendance.groupToday": "read",
+    "attendance.takeGroup": "not-logged", // As a class's first marks; the switches are logged.
     "alerts.audience": "read",
     "alerts.send": "not-logged", // The alert itself is the record, with its report.
     "alerts.latest": "read",
@@ -2660,6 +2682,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.groups.saveKinds({ kinds: [...DEFAULT_GROUP_KINDS] }),
         subject: schoolA,
+      },
+      "groups.allowAttendance": {
+        actor: DEMO.principal,
+        call: (c) => c.groups.allowAttendance({ allowed: false }),
+        subject: schoolA,
+      },
+      "groups.setAttendance": {
+        actor: DEMO.teacher, // The soccer team's owner.
+        call: (c) => c.groups.setAttendance({ id: "group-soccer", on: false }),
+        subject: "group-soccer",
       },
     };
 

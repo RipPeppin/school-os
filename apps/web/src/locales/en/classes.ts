@@ -103,6 +103,7 @@ export const classes = {
   },
   attendance: {
     title: "Today's attendance",
+    notMeeting: "This group doesn't meet today, so there is no register to take.",
     alreadyTaken: "Already taken today. You can change it and save again.",
     status: {
       present: "Present",

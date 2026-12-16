@@ -48,6 +48,18 @@ export const GroupSchedule = z
   });
 export type GroupSchedule = z.infer<typeof GroupSchedule>;
 
+/** Does a group with this schedule meet on `date` (YYYY-MM-DD)? One with no schedule meets any day. */
+export function meetsOn(schedule: GroupSchedule | null, date: string): boolean {
+  if (!schedule) return true;
+  if (
+    (schedule.startsOn && date < schedule.startsOn) ||
+    (schedule.endsOn && date > schedule.endsOn)
+  )
+    return false;
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return schedule.days.includes(weekday === 0 ? 7 : weekday);
+}
+
 /**
  * A group that isn't a class (issue 483): reading intervention, a team, a club, a Hifdh circle. It
  * can span grades and classes. Students are its members; staff run it; the owner answers for it.
@@ -59,6 +71,9 @@ export const StudentGroup = SchoolScoped.extend({
   studentIds: z.array(PersonId),
   staffIds: z.array(PersonId),
   schedule: GroupSchedule.nullable(),
+  /** Takes attendance on its meeting days, when the school allows it (issue 511). */
+  // Defaults to off, so audit entries written before the switch existed still read.
+  takesAttendance: z.boolean().default(false),
 });
 export type StudentGroup = z.infer<typeof StudentGroup>;
 
@@ -73,6 +88,10 @@ export const GroupPerson = Person.pick({
   title: true,
 });
 export type GroupPerson = z.infer<typeof GroupPerson>;
+
+/** Does this person run the group: its owner or one of its staff? */
+export const runsGroup = (personId: PersonId, group: StudentGroup) =>
+  group.ownerId === personId || group.staffIds.includes(personId);
 
 /** May this person make, change and delete groups and set the kinds? A school gives it through staff roles. */
 export const mayManageGroups = (person: ViewerFacts["person"]) => holds(person, "manageGroups");
@@ -89,16 +108,17 @@ export function groupFor(
   kind: GroupKind | undefined,
   seesStudent: (id: PersonId) => boolean,
 ): StudentGroup | undefined {
-  const me = v.person.id;
-  if (group.ownerId === me || group.staffIds.includes(me) || mayManageGroups(v.person))
-    return group;
+  if (runsGroup(v.person.id, group) || mayManageGroups(v.person)) return group;
   const open = kind?.private === false;
   if (open && (hasRole(v.person, "teacher") || holds(v.person, "viewStudents"))) return group;
   const studentIds = group.studentIds.filter(seesStudent);
   return studentIds.length > 0 ? { ...group, studentIds } : undefined;
 }
 
-const GroupInput = StudentGroup.omit({ schoolId: true }).partial({ id: true });
+// Attendance has its own switch (setAttendance), which a save keeps.
+const GroupInput = StudentGroup.omit({ schoolId: true, takesAttendance: true }).partial({
+  id: true,
+});
 
 export const groupsProcedures = {
   list: api
@@ -112,6 +132,8 @@ export const groupsProcedures = {
       z.object({
         groups: z.array(StudentGroup),
         kinds: z.array(GroupKind),
+        /** May groups take attendance (issue 511)? Off until the school turns it on. */
+        attendance: z.boolean(),
         /** Everyone the groups name; for someone who manages groups, every student and staff member to pick from. */
         people: z.array(GroupPerson),
       }),
@@ -144,4 +166,24 @@ export const groupsProcedures = {
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(z.object({ kinds: z.array(GroupKind).min(1).max(20) }))
     .output(z.object({ kinds: z.array(GroupKind) })),
+  allowAttendance: api
+    .route({
+      method: "PUT",
+      path: "/groups/attendance",
+      summary:
+        "Let groups take attendance, or stop them. Off by default. Needs manageGroups; logged (issue 511)",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ allowed: z.boolean() }))
+    .output(z.object({ allowed: z.boolean() })),
+  setAttendance: api
+    .route({
+      method: "PUT",
+      path: "/groups/{id}/attendance",
+      summary:
+        "Turn attendance on or off for one group, once the school allows it. Its owner or someone with manageGroups; logged (issue 511)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ id: z.string(), on: z.boolean() }))
+    .output(StudentGroup),
 };

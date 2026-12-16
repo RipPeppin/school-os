@@ -36,13 +36,14 @@ const toGroup = (row: typeof g.$inferSelect) =>
   StudentGroup.parse({ ...present(row), schedule: row.schedule });
 const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
 
-async function kindsOf(db: SchoolDb, schoolId: string) {
+async function settingsOf(db: SchoolDb, schoolId: string) {
   const [school] = await db
-    .select({ kinds: t.school.groupKinds })
+    .select({ kinds: t.school.groupKinds, attendance: t.school.groupAttendance })
     .from(t.school)
     .where(eq(t.school.id, schoolId));
-  return mustExist(school).kinds;
+  return mustExist(school);
 }
+const kindsOf = async (db: SchoolDb, schoolId: string) => (await settingsOf(db, schoolId)).kinds;
 
 /** Each student's classes today, for canSeeStudent. */
 async function classesToday(db: SchoolDb, studentIds: PersonId[], today: string) {
@@ -122,7 +123,7 @@ export const groups = {
   list: os.groups.list.handler(async ({ context }) => {
     const { db, schoolId, viewer, today } = context;
     const facts = await factsOf(context);
-    const kinds = await kindsOf(db, schoolId);
+    const { kinds, attendance } = await settingsOf(db, schoolId);
     const rows = (await db.select().from(g).orderBy(asc(g.name))).map(toGroup);
     const classes = await classesToday(db, [...new Set(rows.flatMap((r) => r.studentIds))], today);
     const seen = new Map<PersonId, boolean>();
@@ -158,6 +159,7 @@ export const groups = {
     return {
       groups: visible,
       kinds,
+      attendance,
       people: people.map((p) => GroupPerson.parse(present(p))),
     };
   }),
@@ -177,6 +179,7 @@ export const groups = {
         schoolId,
         studentIds: [...new Set(input.studentIds)],
         staffIds: [...new Set(input.staffIds)],
+        takesAttendance: before?.takesAttendance ?? false,
       };
       const ids = [...new Set([group.ownerId, ...group.staffIds, ...group.studentIds])];
       const people = await tx
@@ -191,7 +194,8 @@ export const groups = {
         throw refuse("Only students can be a group's members.");
       if (!staff(group.ownerId) || !group.staffIds.every(staff))
         throw refuse("A group's owner and the people who run it must be staff.");
-      const { id, ...values } = group;
+      // The attendance switch is setAttendance's alone, so an edit never writes back a stale value.
+      const { id, takesAttendance: _, ...values } = group;
       await tx.insert(g).values(group).onConflictDoUpdate({ target: g.id, set: values });
       return {
         result: group,
@@ -250,6 +254,53 @@ export const groups = {
           action: "groupKinds.saved",
           before,
           after: kinds,
+        },
+      };
+    });
+  }),
+
+  allowAttendance: os.groups.allowAttendance.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer } = context;
+    can.manageGroups(viewer);
+    return audit.change(db, async (tx) => {
+      await tx
+        .update(t.school)
+        .set({ groupAttendance: input.allowed })
+        .where(eq(t.school.id, schoolId));
+      return {
+        result: input,
+        audit: {
+          schoolId,
+          actorId: viewer.id,
+          subjectId: schoolId,
+          action: "groupAttendance.allowed",
+          allowed: input.allowed,
+        },
+      };
+    });
+  }),
+
+  setAttendance: os.groups.setAttendance.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer } = context;
+    return audit.change(db, async (tx) => {
+      const [row] = await tx.select().from(g).where(eq(g.id, input.id)).for("update");
+      if (!row) throw new ORPCError("NOT_FOUND");
+      const before = toGroup(row);
+      // Its owner, as the owner decided (issue 511), or whoever manages groups.
+      if (before.ownerId !== viewer.id) can.manageGroups(viewer);
+      if (input.on && !(await settingsOf(tx, schoolId)).attendance)
+        throw refuse("The school hasn't let groups take attendance.");
+      await tx.update(g).set({ takesAttendance: input.on }).where(eq(g.id, row.id));
+      const after = { ...before, takesAttendance: input.on };
+      return {
+        result: after,
+        audit: {
+          schoolId,
+          actorId: viewer.id,
+          subjectId: row.id,
+          action: "group.saved",
+          before,
+          after,
         },
       };
     });

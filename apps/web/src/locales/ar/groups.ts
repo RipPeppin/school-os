@@ -69,4 +69,11 @@ export const groups = {
   kindNameTaken: "لنوعين الاسم نفسه. أعطِ كل نوع اسمه الخاص.",
   kindsSaved: "حُفظت أنواع المجموعات",
   saveKinds: "حفظ الأنواع",
+  allowAttendance: "يمكن للمجموعات أخذ الحضور",
+  allowAttendanceHelp:
+    "متوقف ما لم تشغّله. بعد ذلك يشغّله مسؤول المجموعة لمجموعته، ويأخذ الموظفون الذين يديرونها سجل حضورها في أيام اجتماعها. يُحفظ منفصلًا عن سجل الحضور اليومي، ولا يصل الأسر أي إشعار.",
+  takesAttendance: "أخذ الحضور في هذه المجموعة",
+  takesAttendanceNamed: "أخذ الحضور في {{name}}",
+  takeAttendance: "أخذ الحضور",
+  takeAttendanceNamed: "أخذ الحضور: {{name}}",
 };

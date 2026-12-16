@@ -337,6 +337,13 @@
       "when": 1797460329662,
       "tag": "0047_drills",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797461734552,
+      "tag": "0048_group_attendance",
+      "breakpoints": true
     }
   ]
 }

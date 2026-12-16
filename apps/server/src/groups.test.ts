@@ -251,4 +251,81 @@ describePostgres("groups on PostgreSQL", () => {
       `group.saved ${DEMO.principal}`,
     ]);
   });
+
+  it("keeps attendance off until the school and the group turn it on, for the group's staff only (issue 511)", async () => {
+    const principal = as(DEMO.principal);
+    const coach = as(DEMO.teacher); // Runs the soccer team, which has its switch on in the fake school.
+    const soccer = data.groups.find((g) => g.id === "group-soccer")!;
+    expect((await principal.groups.list()).attendance).toBe(false);
+    expect(await code(coach.attendance.groupToday({ groupId: soccer.id }))).toBe("NOT_FOUND");
+    // The owner can't turn a group on while the school is off; only a manager turns the school on.
+    expect(
+      await code(as(DEMO.homeroomTeacher).groups.setAttendance({ id: reading.id, on: true })),
+    ).toBe("BAD_REQUEST");
+    expect(await code(as(DEMO.office).groups.allowAttendance({ allowed: true }))).toBe("FORBIDDEN");
+    await principal.groups.allowAttendance({ allowed: true });
+    expect((await principal.groups.list()).attendance).toBe(true);
+    // A group's owner or a manager switches it; anyone else can't.
+    expect(await code(coach.groups.setAttendance({ id: reading.id, on: true }))).toBe("FORBIDDEN");
+    const on = await as(DEMO.homeroomTeacher).groups.setAttendance({ id: reading.id, on: true });
+    expect(on.takesAttendance).toBe(true);
+    await principal.groups.setAttendance({ id: reading.id, on: false });
+
+    // An edit keeps the switch; with no schedule the group meets any day.
+    const { takesAttendance: _, ...edit } = soccer;
+    expect((await principal.groups.save({ ...edit, schedule: null })).takesAttendance).toBe(true);
+    const today = await coach.attendance.groupToday({ groupId: soccer.id });
+    expect(today).toMatchObject({ meets: true, taken: false });
+    expect(today.entries).toHaveLength(soccer.studentIds.length);
+    // Only the staff who run it take it: not a manager, the office or a family.
+    for (const id of [DEMO.principal, DEMO.office, DEMO.parent])
+      expect(await code(as(id).attendance.groupToday({ groupId: soccer.id }))).toBe("FORBIDDEN");
+
+    const daily = () => principal.attendance.register({ from: today.date, to: today.date });
+    const dailyBefore = await daily();
+    const entries = [{ studentId: DEMO.student612, status: "absent" as const }];
+    expect(
+      await code(
+        coach.attendance.takeGroup({
+          groupId: soccer.id,
+          date: today.date,
+          entries: [{ studentId: DEMO.studentK5, status: "present" }],
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await coach.attendance.takeGroup({ groupId: soccer.id, date: today.date, entries }),
+    ).toEqual({ saved: 1 });
+    const after = await coach.attendance.groupToday({ groupId: soccer.id });
+    expect(after.taken).toBe(true);
+    expect(after.entries.find((e) => e.student.id === DEMO.student612)?.status).toBe("absent");
+    // Kept apart from the daily register.
+    expect(await daily()).toEqual(dailyBefore);
+
+    // Not on a day it doesn't meet.
+    const weekday = new Date(`${today.date}T00:00:00Z`).getUTCDay() || 7;
+    const otherDay = (weekday % 7) + 1;
+    await principal.groups.save({
+      ...edit,
+      schedule: { days: [otherDay], startsAt: 900, endsAt: 960 },
+    });
+    expect((await coach.attendance.groupToday({ groupId: soccer.id })).meets).toBe(false);
+    expect(
+      await code(coach.attendance.takeGroup({ groupId: soccer.id, date: today.date, entries })),
+    ).toBe("BAD_REQUEST");
+
+    // Turning the school off closes every group's register.
+    await principal.groups.allowAttendance({ allowed: false });
+    expect(await code(coach.attendance.groupToday({ groupId: soccer.id }))).toBe("NOT_FOUND");
+    const { db } = await (await import("./admin.ts")).connect(data.school.id);
+    const { auditEntry } = index.schoolSchema;
+    const log = await db
+      .select()
+      .from(auditEntry)
+      .where(eq(auditEntry.action, "groupAttendance.allowed"));
+    expect(log.map((e) => `${e.actorId} ${e.subjectId}`)).toEqual([
+      `${DEMO.principal} ${data.school.id}`,
+      `${DEMO.principal} ${data.school.id}`,
+    ]);
+  });
 });

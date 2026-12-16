@@ -6,6 +6,7 @@ Every route of the web app: who may open it, who may not, and what each of them 
 
 - `$sectionId`: `section-49`, Sara Mansour's Geometry class.
 - `$assignmentId` inside a class: `section-49-item-10` (homework) or `section-49-quiz-1` (quiz).
+- `$groupId`: `group-soccer`, the soccer team `staff-math` runs.
 - `/work/$assignmentId`: `/work/section-51-item-1` as `student-demo-10`, or `/work/section-10-item-10?student=student-demo-k5` as `guardian-demo-1`.
 
 ## Screens in the menu
@@ -23,6 +24,7 @@ Every route of the web app: who may open it, who may not, and what each of them 
 | `/surveys` | Surveys | everyone | None | Heading "Surveys"; "For you to answer" lists only surveys the person was asked and hasn't answered. Only `staff-principal` sees "New survey" and "Surveys sent" (counts only, results after closing); `staff-office` and `staff-math` see neither |
 | `/projects` | Projects | `staff-principal`, `staff-math` | `guardian-demo-1`, `student-demo-10` | Blocked: "Projects are for school staff." |
 | `/groups` | Groups that aren't classes | `staff-principal`, `staff-homeroom-2`, `guardian-demo-1` | None | Heading "Groups". The principal sees all three groups with every student and the New group and Group kinds buttons (Group kinds: rename, add, remove, mark private; warns before making a private kind open); `staff-math` sees no Reading intervention; `guardian-demo-1` sees only their own children in each |
+| `/groups/$groupId/attendance` | A group's register (issue 511) | `staff-math`, once the principal turns on "Groups can take attendance" on Groups | `staff-principal` (manages groups, doesn't run it) | Heading "Attendance: Soccer team" and a register, or "This group doesn't meet today". With either switch off, its staff get "not found"; anyone who doesn't run the group is refused |
 | `/grades` | Grades, for a student or parent | `student-demo-10`, `guardian-demo-1` | `staff-math` | Heading "How am I doing", or "How <child> is doing" with only their own children to pick. Blocked: "This page is for students and parents." |
 | `/units` | Units, for a student or parent | `student-demo-10`, `guardian-demo-1` | `staff-math` | Heading "Units", or "<child>'s units". Blocked: "This page is for students and parents." |
 | `/discussions` | Discussions, for a student | `student-demo-10` | `guardian-demo-1`, `staff-billing` | Pick a class, then its discussions. Blocked: "No classes to show." |
