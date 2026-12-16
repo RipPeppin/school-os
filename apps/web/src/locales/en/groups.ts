@@ -46,4 +46,20 @@ export const groups = {
   delete: "Delete group",
   cancel: "Cancel",
   save: "Save group",
+  kindsTitle: "Group kinds",
+  kindsHelp:
+    "Every group has a kind. Only the staff of a private kind's group, and each student's own teachers and family, see who is in it.",
+  kindNameLabel: "Name of kind {{n}}",
+  kindPrivate: "Private",
+  kindPrivateNamed: "{{name}} is private",
+  remove: "Remove",
+  removeKind: "Remove {{name}}",
+  kindInUse: "Groups use this kind, so it can't be removed.",
+  openWarning:
+    "Once this kind is open, every teacher, and staff who see every student, will see who is in its groups.",
+  addKind: "Add a kind",
+  kindNameNeeded: "Give each kind a name.",
+  kindNameTaken: "Two kinds have the same name. Give each its own.",
+  kindsSaved: "Group kinds saved",
+  saveKinds: "Save kinds",
 };
