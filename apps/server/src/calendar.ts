@@ -321,18 +321,28 @@ const recordOf = ({ title, kind, startsAt, endsAt, allDay, audience }: EventRow)
   audience,
 });
 
+/** Classes the teacher doesn't teach: what they may pick under "Other teachers' events". */
+async function otherSectionsOf(v: Viewing) {
+  can.seeOtherCalendarSections(v.viewer);
+  const { sectionIds: own } = await reachOf(v);
+  const sections = await v.db
+    .select({
+      id: t.section.id,
+      courseName: t.section.courseName,
+      gradeLevel: t.section.gradeLevel,
+    })
+    .from(t.section)
+    .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
+  return sections
+    .map((section) => ({ ...section, id: SectionId.parse(section.id) }))
+    .filter((section) => !own.has(section.id));
+}
+
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) => {
     if (input.otherSectionIds?.length) {
-      can.seeOtherCalendarSections(context.viewer);
-      const { sectionIds: ownSectionIds } = await reachOf(context);
-      const available = await context.db.select({ id: t.section.id }).from(t.section);
-      const availableIds = new Set(
-        available
-          .map((section) => SectionId.parse(section.id))
-          .filter((sectionId) => !ownSectionIds.has(sectionId)),
-      );
-      if (input.otherSectionIds.some((sectionId) => !availableIds.has(sectionId)))
+      const allowed = new Set((await otherSectionsOf(context)).map((section) => section.id));
+      if (input.otherSectionIds.some((sectionId) => !allowed.has(sectionId)))
         throw new ORPCError("FORBIDDEN");
     }
     return eventsFor(
@@ -344,25 +354,7 @@ export const calendar = {
       input.otherSectionIds,
     );
   }),
-  otherSections: os.calendar.otherSections.handler(async ({ context }) => {
-    can.seeOtherCalendarSections(context.viewer);
-    const { sectionIds: ownSectionIds } = await reachOf(context);
-    const sections = await context.db
-      .select({
-        id: t.section.id,
-        courseName: t.section.courseName,
-        gradeLevel: t.section.gradeLevel,
-      })
-      .from(t.section)
-      .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
-    return sections
-      .filter((section) => !ownSectionIds.has(SectionId.parse(section.id)))
-      .map((section) => ({
-        id: SectionId.parse(section.id),
-        courseName: section.courseName,
-        gradeLevel: section.gradeLevel,
-      }));
-  }),
+  otherSections: os.calendar.otherSections.handler(({ context }) => otherSectionsOf(context)),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
     const sections = await sectionsWhere(context.db, [...sectionIds]);

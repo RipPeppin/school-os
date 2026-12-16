@@ -72,8 +72,6 @@ export type CalendarScope = {
   byChild: boolean;
   sections: readonly { id: string; studentIds: readonly string[] }[];
   students: readonly { id: string; gradeLevel?: number | null | undefined }[];
-  /** A teacher who opted into other teachers' class events. */
-  includeOtherSections?: boolean;
   /** Exact other-teacher section IDs selected for display. */
   otherSectionIds?: readonly SectionId[];
 };
@@ -94,9 +92,6 @@ export function calendarKeys(e: CalendarEvent, scope: CalendarScope): string[] {
       !scope.otherSectionIds.includes(a.sectionId)
     )
       return ["school"];
-    // Another teacher's class, shown because the teacher opted in.
-    if (scope.includeOtherSections && !scope.sections.some((s) => s.id === a.sectionId))
-      return [OTHER_TEACHERS_CAL_KEY];
     if (!scope.byChild) return [`section:${a.sectionId}`];
     // Work on a child's own due date belongs to that child only (issue 309).
     const kids = e.studentIds ?? scope.sections.find((s) => s.id === a.sectionId)?.studentIds ?? [];
