@@ -8,6 +8,7 @@ import {
   canAnnounce,
   canChangeAnnouncement,
   canMarkUrgent,
+  isStaffNotice,
   postedAs,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
@@ -124,8 +125,9 @@ async function changeable(context: SignedIn, id: string) {
 /** A staff notice's sender sees who it reaches today, minus themselves, and who of them opened it. */
 async function readMarks(context: SignedIn, id: string) {
   const { row } = await changeable(context, id);
-  if (!isStaffAudience(row.audience)) throw new ORPCError("NOT_FOUND");
-  const reached = (await staffReached(context.db, row.audience)).filter((p) => p !== row.authorId);
+  if (!isStaffNotice(row.audience)) throw new ORPCError("NOT_FOUND");
+  const { staff } = await recipients(context.db, row.audience, context.today);
+  const reached = staff.filter((p) => p !== row.authorId);
   const marks = await context.db
     .select({ personId: t.announcementRead.personId })
     .from(t.announcementRead)
@@ -315,8 +317,8 @@ export const announcements = {
     // Only a staff notice this person receives today; anything else is as if it weren't there.
     if (
       !row ||
-      !isStaffAudience(row.audience) ||
-      !(await staffReached(db, row.audience)).includes(context.viewer.id)
+      !isStaffNotice(row.audience) ||
+      !(await recipients(db, row.audience, context.today)).staff.includes(context.viewer.id)
     )
       throw new ORPCError("NOT_FOUND");
     await db

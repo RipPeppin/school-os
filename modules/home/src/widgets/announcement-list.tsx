@@ -1,4 +1,4 @@
-import { type AnnouncementCard, canChangeAnnouncement } from "@school-os/contract";
+import { type AnnouncementCard, canChangeAnnouncement, isStaffNotice } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -87,7 +87,7 @@ export function AnnouncementList({
     const shown = items.find((a) => a.id === id);
     // Opening a staff notice tells its sender this person has seen it (issue 470).
     // shortcut: reading it in the inbox or email marks nothing; mark from the inbox once it links here.
-    if (shown && isStaffNotice(shown) && shown.authorId !== me.person.id)
+    if (shown && isStaffNotice(shown.audience) && shown.authorId !== me.person.id)
       markRead.mutate({ id: shown.id });
     setOpenId(id);
     setConfirming(false);
@@ -145,7 +145,7 @@ export function AnnouncementList({
               <p dir="auto" className="whitespace-pre-line">
                 {open.body}
               </p>
-              {isStaffNotice(open) && canChangeAnnouncement(me.person, open) && (
+              {isStaffNotice(open.audience) && canChangeAnnouncement(me.person, open) && (
                 <ReadMarks id={open.id} />
               )}
               {canChangeAnnouncement(me.person, open) &&
@@ -205,9 +205,6 @@ export function AnnouncementList({
     </>
   );
 }
-
-const isStaffNotice = (a: AnnouncementCard) =>
-  a.audience.scope === "staff" || a.audience.scope === "staffGroup";
 
 /** The sender of a staff notice sees who has read it, and reminds only those who haven't. */
 function ReadMarks({ id }: { id: string }) {

@@ -42,3 +42,9 @@ export const postedAs = (author: Poster, audience: AnnouncementAudience) =>
     : hasFullAccess(author)
       ? ("principal" as const)
       : ("office" as const);
+
+/** A notice only staff get, so it keeps read marks (issue 470): all staff, a staff group, or a group's staff. */
+export const isStaffNotice = (audience: AnnouncementAudience) =>
+  audience.scope === "staff" ||
+  audience.scope === "staffGroup" ||
+  (audience.scope === "group" && audience.to === "staff");

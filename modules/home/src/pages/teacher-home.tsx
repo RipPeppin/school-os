@@ -1,4 +1,4 @@
-import { errorKind, mayInClass, type Section } from "@school-os/contract";
+import { errorKind, isStaffNotice, mayInClass, type Section } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -99,9 +99,7 @@ export function TeacherHome() {
             {announcements.data ? (
               <AnnouncementList
                 // Class notices are the teacher's own posts; staff notices are sent to them (issue 470).
-                items={announcements.data.filter(
-                  (a) => a.audience.scope === "staff" || a.audience.scope === "staffGroup",
-                )}
+                items={announcements.data.filter((a) => isStaffNotice(a.audience))}
                 today={me.today}
               />
             ) : announcements.isError ? (
