@@ -45,5 +45,12 @@ export const announcements = {
   deleteWarning: "سيختفي عن كل من يراه. لا يمكن التراجع عن هذا.",
   notPosted: "لم يُنشر. نصك ما زال هنا.",
   notDeleted: "لم يُحذف. حاول مرة أخرى.",
+  readOf: "قرأه {{read}} من {{count}}.",
+  notReadYet: "لم يقرأه بعد ({{count}})",
+  remind: "ذكّر من لم يقرأه",
+  reminding: "جارٍ الإرسال…",
+  reminded: "أُرسل التذكير",
+  notReminded: "لم يُرسل التذكير. حاول مرة أخرى.",
+  readersError: "تعذّر تحميل من قرأه.",
   errors: { title: "اكتب عنوانًا.", message: "اكتب رسالة." },
 };

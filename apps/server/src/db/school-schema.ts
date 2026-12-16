@@ -1199,6 +1199,22 @@ export const staffLinkPin = pgTable(
   (t) => [primaryKey({ columns: [t.personId, t.linkId] })],
 );
 
+/** A staff member opened a staff notice (issue 470), so its sender sees who hasn't. Staff notices only. */
+export const announcementRead = pgTable(
+  "announcement_read",
+  {
+    announcementId: text("announcement_id")
+      .notNull()
+      .references(() => announcement.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    readAt: text("read_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.announcementId, t.personId] })],
+);
+
 export const messageThread = pgTable("message_thread", {
   id: text().primaryKey(),
   schoolId: schoolId(),

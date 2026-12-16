@@ -115,6 +115,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "pushSubscription",
   "idempotentRequest",
   "webhookEndpoint",
+  // Read marks for a notice's old text: worthless once the sender corrects it (issue 470).
+  "announcementRead",
   // Technical error records with no school data, kept 90 days.
   "incident",
   // Kept 90 days (docs/privacy.md); a note is about the app, not a school record.

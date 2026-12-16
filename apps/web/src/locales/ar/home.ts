@@ -43,6 +43,7 @@ export const home = {
   },
   teacher: {
     today: "فصول اليوم",
+    staffNotices: "إعلانات الموظفين",
     takeAttendance: "سجّل الحضور",
     attendanceTaken: "تم تسجيل الحضور",
     students_zero: "لا طلاب",

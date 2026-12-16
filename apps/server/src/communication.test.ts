@@ -2,7 +2,7 @@
 // calendar with its iCal feeds (#36), served from PostgreSQL, and refusing what docs/privacy.md
 // forbids. The seeded school's answers are snapshots (see server.test.ts).
 import { ORPCError } from "@orpc/client";
-import { type ApiClient, isSchoolEvent, SectionId } from "@school-os/contract";
+import { type ApiClient, isSchoolEvent, type PersonId, SectionId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -352,6 +352,76 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await code(principal.announcements.create({ title: "x", body: "y", audience }))).toBe(
       "NOT_FOUND",
     );
+  });
+
+  it("shows a staff notice's sender who has read it, and reminds only the rest (issue 470)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const principal = as(DEMO.principal);
+    const notice = await principal.announcements.create({
+      title: "Receive students in classrooms",
+      body: "Rain: students go straight to class.",
+      audience: { scope: "staff" },
+    });
+    // Only staff the notice reaches mark it read; for anyone else it isn't there.
+    expect(await as(DEMO.teacher).announcements.markRead({ id: notice.id })).toEqual({ ok: true });
+    expect(await as(DEMO.teacher).announcements.markRead({ id: notice.id })).toEqual({ ok: true });
+    for (const id of [DEMO.parent, DEMO.student612])
+      expect(await code(as(id).announcements.markRead({ id: notice.id }))).toBe("NOT_FOUND");
+    // Only the sender, or who may change any notice, sees the marks or sends a reminder.
+    for (const id of [DEMO.teacher, DEMO.parent]) {
+      expect(await code(as(id).announcements.readers({ id: notice.id }))).toBe("FORBIDDEN");
+      expect(await code(as(id).announcements.remind({ id: notice.id }))).toBe("FORBIDDEN");
+    }
+    const { read, unread } = await principal.announcements.readers({ id: notice.id });
+    expect(read.map((p) => p.id)).toEqual([DEMO.teacher]);
+    const unreadIds = unread.map((p) => p.id);
+    expect(unreadIds).toContain(DEMO.homeroomTeacher);
+    expect(unreadIds).not.toContain(DEMO.principal);
+    expect(unreadIds).not.toContain(DEMO.parent);
+    expect(read[0]).not.toHaveProperty("roles");
+
+    const sent = async (id: PersonId) =>
+      (
+        await db
+          .select()
+          .from(t.notice)
+          .where(and(eq(t.notice.recipientId, id), eq(t.notice.title, notice.title)))
+      ).length;
+    const [readerBefore, otherBefore] = [
+      await sent(DEMO.teacher),
+      await sent(DEMO.homeroomTeacher),
+    ];
+    expect(await principal.announcements.remind({ id: notice.id })).toEqual({
+      reminded: unread.length,
+    });
+    expect(await sent(DEMO.teacher)).toBe(readerBefore);
+    expect(await sent(DEMO.homeroomTeacher)).toBe(otherBefore + 1);
+
+    // A correction makes everyone unread again, so a reminder reaches them all.
+    await principal.announcements.update({
+      id: notice.id,
+      title: notice.title,
+      body: "Rain: be at your door by 7:30.",
+    });
+    expect((await principal.announcements.readers({ id: notice.id })).read).toEqual([]);
+    await as(DEMO.teacher).announcements.markRead({ id: notice.id });
+
+    // Family notices keep no read marks, and deleting a notice deletes its marks.
+    const family = await principal.announcements.create({
+      title: "x",
+      body: "y",
+      audience: { scope: "school" },
+    });
+    expect(await code(principal.announcements.readers({ id: family.id }))).toBe("NOT_FOUND");
+    expect(await code(as(DEMO.parent).announcements.markRead({ id: family.id }))).toBe("NOT_FOUND");
+    await principal.announcements.delete({ id: notice.id });
+    expect(
+      await db
+        .select()
+        .from(t.announcementRead)
+        .where(eq(t.announcementRead.announcementId, notice.id)),
+    ).toEqual([]);
   });
 
   it("starts one thread per household, so a separate-household guardian is alone with the teacher", async () => {

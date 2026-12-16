@@ -39,6 +39,7 @@ export const home = {
   },
   teacher: {
     today: "Today's classes",
+    staffNotices: "Staff notices",
     takeAttendance: "Take attendance",
     attendanceTaken: "Attendance taken",
     students_one: "{{count}} student",

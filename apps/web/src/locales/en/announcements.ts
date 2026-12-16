@@ -37,5 +37,12 @@ export const announcements = {
   deleteWarning: "Everyone who can see it loses it. This can't be undone.",
   notPosted: "Not posted. Your text is still here.",
   notDeleted: "Not deleted. Try again.",
+  readOf: "Read by {{read}} of {{count}}.",
+  notReadYet: "Not read yet ({{count}})",
+  remind: "Remind those who haven't read it",
+  reminding: "Sending…",
+  reminded: "Reminder sent",
+  notReminded: "Reminder not sent. Try again.",
+  readersError: "Couldn't load who has read it.",
   errors: { title: "Write a title.", message: "Write a message." },
 };
