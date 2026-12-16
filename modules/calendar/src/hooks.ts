@@ -26,11 +26,17 @@ export function useCalendarEvents(
   from: string,
   to: string,
   includeOtherSections = false,
-  otherSectionIds: readonly SectionId[] = [],
+  /** Undefined means every other teacher's class, so "all" never hits the contract's list cap. */
+  otherSectionIds?: readonly SectionId[],
 ) {
   const api = useApi();
   const input = includeOtherSections
-    ? { from, to, includeOtherSections: true, otherSectionIds: [...otherSectionIds] }
+    ? {
+        from,
+        to,
+        includeOtherSections: true,
+        ...(otherSectionIds && { otherSectionIds: [...otherSectionIds] }),
+      }
     : { from, to };
   return useQuery({
     ...api.calendar.events.queryOptions({ input }),

@@ -98,7 +98,10 @@ export function CalendarPage({
     isoDate(start),
     isoDate(addDays(end, -1)),
     includeOtherSections,
-    selectedOtherSectionIds,
+    // shortcut: a partial pick of over 500 classes hits the contract cap; raise it for a school that big.
+    selectedOtherSectionIds.length === otherSections.data?.length
+      ? undefined
+      : selectedOtherSectionIds,
   );
 
   const given = (p: Person) => (i18n.language === "ar" && p.arabicGivenName) || p.givenName;
