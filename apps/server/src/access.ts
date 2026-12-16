@@ -788,6 +788,8 @@ export const can = {
   /** Staff order their own lunch, parents their children's, when the school lets them (issue 487). */
   orderLunchForSelf: (person: PersonRow) => isStaff(person),
   orderLunchForChildren: (person: PersonRow) => hasRole(person, "parent"),
+  /** The school's survey rules (issue 516): full access only, not a role manager, nor whoever runs surveys. */
+  setSurveyRules: (actor: Viewer) => allow(policy.hasFullAccess(actor)),
   /** Granting admin permission sets: Principal only (#26). */
   setPermissions: (actor: Viewer) => allow(holds(actor, "manageRoles")),
   /** Substitute cover goes only to teachers, so only teachers have covered classes. */

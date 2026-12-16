@@ -265,10 +265,9 @@ export const surveys = {
       ),
     };
   }),
-  // Principal only: someone who runs surveys mustn't loosen the rules that bind them.
   setRules: os.surveys.setRules.handler(async ({ context, input }) => {
     const { db, viewer, schoolId } = context;
-    can.setPermissions(viewer);
+    can.setSurveyRules(viewer);
     await audit.change(db, async (tx) => {
       const [before] = await tx
         .select({ surveyRules: t.school.surveyRules })

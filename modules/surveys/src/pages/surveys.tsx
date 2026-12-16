@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   AGREE_POINTS,
   errorKind,
+  hasFullAccess,
   holds,
   type QuestionResult,
   type RunSurvey,
@@ -52,8 +53,8 @@ export function SurveysPage() {
   const me = useMe();
   const data = useSurveys();
   const runs = me.data ? holds(me.data.person, "runSurveys") : false;
-  // Principal only: whoever manages roles could grant themselves the rest anyway.
-  const setsRules = me.data ? holds(me.data.person, "manageRoles") : false;
+  // Full access only, as the server checks: the rules bind whoever runs surveys.
+  const setsRules = me.data ? hasFullAccess(me.data.person) : false;
   const rules = data.data?.rules;
   const [answering, setAnswering] = useState<Survey>();
   const [results, setResults] = useState<RunSurvey>();

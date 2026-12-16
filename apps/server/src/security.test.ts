@@ -995,6 +995,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(helper.core.setTeacher({ personId: DEMO.newStaff, teacher: true }))).toBe(
       "FORBIDDEN",
     );
+    // Nor loosen the school's survey rules (issue 516).
+    expect(await code(helper.surveys.setRules({ youngestGrade: null, minGroup: 5 }))).toBe(
+      "FORBIDDEN",
+    );
     await principal.core.takeRole({ roleId: role.id, personId: DEMO.newStaff });
     await principal.core.deleteRole({ roleId: role.id });
   });
