@@ -84,6 +84,7 @@ export const calendar = {
     confirmDelete: "هل تحذف هذه المناسبة عند الجميع؟",
     deleteYes: "احذفها عند الجميع",
     deleteFailed: "لم تُحذف المناسبة. حاول مرة أخرى.",
+    classesFailed: "تعذّر تحميل الصفوف والفصول، لذا تظهر المدرسة كلها فقط.",
   },
   add: {
     title: "أضف إلى تقويمك",

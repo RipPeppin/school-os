@@ -104,6 +104,13 @@ function SchoolEventForm({
     ...grades.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
     ...classes.map((s) => ({ value: `section-${s.id}`, label: s.courseName })),
   ];
+  // The edited event's own audience, named even while the classes load or if they fail.
+  const own = event?.audience;
+  if (own && !audiences.some((a) => a.value === audienceValue(own)))
+    audiences.push({
+      value: audienceValue(own),
+      label: own.scope === "grade" ? gradeName(own.gradeLevel) : t("calendar.detail.class"),
+    });
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -257,6 +264,7 @@ function SchoolEventForm({
         {error === "order" && <ErrorText>{t("calendar.schoolEvent.endBeforeStart")}</ErrorText>}
         {save.isError && <ErrorText>{t("calendar.newEvent.failed")}</ErrorText>}
         {remove.isError && <ErrorText>{t("calendar.schoolEvent.deleteFailed")}</ErrorText>}
+        {sections.isError && <ErrorText>{t("calendar.schoolEvent.classesFailed")}</ErrorText>}
       </FieldGroup>
       {event && confirming && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
