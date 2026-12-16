@@ -116,7 +116,7 @@ export const QUEUEABLE = {
   "core.setLanguage": ["core.me"],
   "attendance.take": ["attendance", "home"],
   "gradebook.setResult": ["gradebook", "assignments", "home"],
-  "assignments.grade": ["assignments", "gradebook", "home"],
+  "assignments.grade": ["assignments", "gradebook", "quizzes", "home"],
   "messaging.send": ["messaging", "home"],
 } as const satisfies Partial<Record<ProcedurePath, readonly QueryScope[]>>;
 
