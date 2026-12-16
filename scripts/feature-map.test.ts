@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mapVisits } from "./feature-map.ts";
+import { mapVisits, nothingBelowHeader } from "./feature-map.ts";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -36,5 +37,31 @@ describe("verify:screen --all", () => {
       );
     }
     expect(mapVisits(markdown).filter((v) => v.path.includes("$"))).toEqual([]);
+  });
+});
+
+describe("nothingBelowHeader", () => {
+  const main = (html: string) => {
+    const el = document.createElement("main");
+    el.innerHTML = html;
+    return el;
+  };
+  const frame = `<nav>Classes › Geometry</nav><header><h1>Geometry</h1><p>Grade 10</p></header>
+    <nav><a href="#">Assignments</a></nav>`;
+
+  it("finds a page with only its header and a back link empty (#417)", () => {
+    expect(
+      nothingBelowHeader(main(`${frame}<div><a href="#">Back to the assignment</a></div>`)),
+    ).toBe(true);
+  });
+
+  it("counts a message, a list of links or a control as content", () => {
+    expect(nothingBelowHeader(main(`${frame}<a href="#">Back</a><p>No rubric yet.</p>`))).toBe(
+      false,
+    );
+    expect(nothingBelowHeader(main(`${frame}<ul><li><a href="#">Geometry</a></li></ul>`))).toBe(
+      false,
+    );
+    expect(nothingBelowHeader(main(`${frame}<button>New rubric</button>`))).toBe(false);
   });
 });

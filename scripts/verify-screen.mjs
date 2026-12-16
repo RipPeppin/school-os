@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, root, screenReady, signInAs, startApp } from "./app-browser.mjs";
-import { mapVisits } from "./feature-map.ts";
+import { mapVisits, nothingBelowHeader } from "./feature-map.ts";
 
 const USAGE = `Usage: pnpm verify:screen --route <path> --as <personId> [--as <personId>]
   [--lang en|ar] [--viewport desktop|phone] [--screenshot <file.png>] [--url <baseUrl>] [--json]
@@ -106,19 +106,9 @@ async function look(context, base, route, person) {
   const actual = await signedInAs;
   if (actual !== person) errors.push(`signed in as ${actual ?? "no one"}, not ${person}`);
 
-  // Every screen says something below its heading, class tabs and breadcrumb, even to a person it
-  // turns away: an empty list says so, a refusal says why.
-  const empty =
-    (await main.count()) > 0 &&
-    (await main.first().evaluate((el) => {
-      const rest = el.cloneNode(true);
-      for (const part of rest.querySelectorAll("header, nav, h1, h2, h3, h4, h5, h6"))
-        part.remove();
-      return (
-        !rest.textContent.trim() && !rest.querySelector("input, select, textarea, button, img")
-      );
-    }));
-  if (empty) errors.push("empty: nothing below the page's header");
+  if ((await main.count()) > 0 && (await main.first().evaluate(nothingBelowHeader))) {
+    errors.push("empty: nothing below the page's header");
+  }
 
   const out = resolve(root, "test-results/verify-screen");
   mkdirSync(out, { recursive: true });

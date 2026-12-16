@@ -34,3 +34,21 @@ export function mapVisits(markdown: string) {
   for (const [path, who] of EMPTY_CASES) for (const person of who) visits.push({ path, person });
   return visits;
 }
+
+/**
+ * Whether `main` holds nothing but its heading, class tabs, breadcrumb and back links. Every screen
+ * says something more, even to a person it turns away: an empty list says so, a refusal says why.
+ * Runs in the browser, so it uses nothing from outside.
+ */
+export function nothingBelowHeader(main: Element) {
+  const rest = main.cloneNode(true);
+  if (!(rest instanceof Element)) return false;
+  // A lone link such as "Back to the assignment" isn't content; links in a list or a card are.
+  const lone = [...rest.querySelectorAll("a")].filter(
+    (a) => !a.closest("li, td, article, section"),
+  );
+  for (const part of [...rest.querySelectorAll("header, nav, h1, h2, h3, h4, h5, h6"), ...lone]) {
+    part.remove();
+  }
+  return !rest.textContent.trim() && !rest.querySelector("input, select, textarea, button, img");
+}
