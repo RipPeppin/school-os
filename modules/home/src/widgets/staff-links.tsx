@@ -44,7 +44,7 @@ export function StaffLinks() {
   const links = useStaffLinks();
   const [all, setAll] = useState(false);
   const sharer = holds(me.person, "shareLinks");
-  const list = links.data?.links ?? [];
+  const list = links.data?.links;
   const groupName = (id: string | undefined) =>
     id ? (links.data?.groups.find((g) => g.id === id)?.name ?? "") : t("home.links.allStaff");
   return (
@@ -52,7 +52,7 @@ export function StaffLinks() {
       title={t("home.links.title")}
       actions={sharer && links.data && <AddLinkButton groups={links.data.groups} />}
     >
-      {!links.data ? (
+      {!list ? (
         links.isError ? (
           <QueryError kind={errorKind(links.error)} onRetry={links.refetch} />
         ) : (
