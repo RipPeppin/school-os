@@ -15,7 +15,7 @@ const serverDir = fileURLToPath(new URL("./", import.meta.url));
 /** One server and its database on a 2 GB machine (issue 443). */
 const BUDGET_MIB = 2048;
 /** The school's pool size (POOL_LIMITS.max in src/db/index.ts), to show how close the database came. */
-const POOL_MAX = 4;
+const POOL_MAX = 8;
 /** Copies of every fake student, so a class holds 30 and the school 250 people (the fake school has 58). */
 const COPIES = 4;
 const RUSH_PEOPLE = 250;
