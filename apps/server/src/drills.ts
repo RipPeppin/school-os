@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { schoolYearStart, type PersonId } from "@school-os/contract";
-import { and, arrayOverlaps, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { and, arrayOverlaps, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import { school, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -21,6 +21,8 @@ const toDrill = (d: typeof t.drill.$inferSelect) => ({
 });
 
 /** Current staff: the people the organiser marks, and who can miss a drill. */
+// shortcut: "missed" is today's staff, so someone hired after a drill shows as missing it and someone who
+// left isn't listed; count only staff employed on the day once people have start and end dates.
 const staffNames = (db: Pick<SchoolDb, "select">) =>
   db
     .select({
@@ -49,14 +51,25 @@ export const drills = {
       .orderBy(desc(t.drill.heldOn), desc(t.drill.startsAt), desc(t.drill.id))
       // shortcut: older drills can't be listed; add paging when a school passes 500.
       .limit(DRILL_LIMIT);
-    const marks = await db
-      .select({
-        drillId: t.drillAttendance.drillId,
-        personId: t.drillAttendance.personId,
-        followUp: t.drillAttendance.followUp,
-      })
-      .from(t.drillAttendance)
-      .where(eq(t.drillAttendance.present, true));
+    // Only the marks of the drills listed: the table grows every year.
+    const marks = rows.length
+      ? await db
+          .select({
+            drillId: t.drillAttendance.drillId,
+            personId: t.drillAttendance.personId,
+            followUp: t.drillAttendance.followUp,
+          })
+          .from(t.drillAttendance)
+          .where(
+            and(
+              eq(t.drillAttendance.present, true),
+              inArray(
+                t.drillAttendance.drillId,
+                rows.map((d) => d.id),
+              ),
+            ),
+          )
+      : [];
     const byDrill = new Map<string, { personId: PersonId; followUp: string }[]>();
     for (const { drillId, ...mark } of marks) {
       const list = byDrill.get(drillId) ?? [];

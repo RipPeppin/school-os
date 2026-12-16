@@ -420,11 +420,13 @@ function Attendance({ drill, staff }: { drill: DrillWithAttendance; staff: Staff
   const mark = useMarkDrill();
   const byPerson = new Map(drill.attendance.map((a) => [a.personId, a]));
   const missed = staff.filter((s) => !byPerson.has(s.id));
+  // Counted from current staff, like the names below: someone who has left isn't in either.
+  const present = staff.length - missed.length;
   return (
     <details className="text-sm">
       <summary className="cursor-pointer py-1 font-medium">
         {t("drills.attendance.summary", {
-          present: drill.attendance.length,
+          present,
           missed: missed.length,
         })}
       </summary>
