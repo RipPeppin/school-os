@@ -89,9 +89,10 @@ export function useAnnouncementGroups(enabled: boolean) {
 function useRefreshAnnouncements() {
   const api = useApi();
   const queryClient = useQueryClient();
+  // Every announcements query (an edit also clears read marks) and the home screens that show them.
   return () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: api.announcements.list.key() }),
+      queryClient.invalidateQueries({ queryKey: api.announcements.key() }),
       queryClient.invalidateQueries({ queryKey: api.home.key() }),
     ]);
 }
