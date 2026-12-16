@@ -4,6 +4,7 @@ import {
   type Audience,
   canAnnounce,
   canMarkUrgent,
+  errorKind,
 } from "@school-os/contract";
 import { PlusIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -19,6 +20,7 @@ import {
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Input } from "@school-os/ui/components/input";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
   SelectContent,
@@ -74,7 +76,9 @@ export function AnnouncementDialog({
   const [errors, setErrors] = useState<Errors>({});
   const grades = useGradeLevels(!fixed && !editing);
   const toStaff = !!grades && canAnnounce(me.person, { scope: "staff" });
-  const staffGroups = useStaffGroups(toStaff).data ?? [];
+  const groups = useStaffGroups(toStaff);
+  // A failed load shows an error under the picker, so leaving the groups out is not silent.
+  const staffGroups = groups.isSuccess ? groups.data : [];
   const audience: AnnouncementAudience = editing?.audience ?? fixed ?? chosenAudience(choice);
   const forStaff = audience.scope === "staff" || audience.scope === "staffGroup";
   const reach = useAnnouncementReach(editing ? null : audience);
@@ -161,6 +165,9 @@ export function AnnouncementDialog({
                   )}
                 </SelectContent>
               </Select>
+              {groups.isError && (
+                <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />
+              )}
             </div>
           )}
 
