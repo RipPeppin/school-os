@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CalendarEvent } from "@school-os/contract";
+import { CalendarEvent, SectionId } from "@school-os/contract";
 import {
   calendarItems,
   calendarKeys,
@@ -66,6 +66,23 @@ describe("calendar keys", () => {
     const trip = event({ audience: { scope: "grade", gradeLevel: 6 } });
     expect(calendarKeys(trip, parent)).toEqual(["student:kid-b"]);
     expect(calendarKeys(trip, staff)).toEqual(["school"]);
+  });
+
+  it("files only selected other-teacher classes under the other-teachers calendar", () => {
+    const selected = event({
+      audience: { scope: "section", sectionId: "s-selected" },
+    });
+    const unselected = event({
+      audience: { scope: "section", sectionId: "s-unselected" },
+    });
+    const scope: CalendarScope = {
+      byChild: false,
+      sections: [{ id: SectionId.parse("s-own"), studentIds: [] }],
+      students: [],
+      otherSectionIds: [SectionId.parse("s-selected")],
+    };
+    expect(calendarKeys(selected, scope)).toEqual([OTHER_TEACHERS_CAL_KEY]);
+    expect(calendarKeys(unselected, scope)).toEqual(["school"]);
   });
 });
 

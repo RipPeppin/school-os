@@ -43,7 +43,9 @@ export const calendar = {
     title: "التقويمات",
     school: "مناسبات المدرسة",
     otherTeachers: "فعاليات المعلمين الآخرين",
-    otherTeachersHelp: "اعرض فعاليات الصفوف والواجبات ومواعيد تسليمها في جميع المراحل.",
+    otherTeachersHelp: "اختر المراحل، ثم اختر الصفوف داخلها.",
+    otherSectionsLoadFailed: "تعذّر تحميل صفوف المعلمين الآخرين.",
+    noOtherTeacherSections: "لا تتوفر صفوف لمعلمين آخرين.",
     personal: "شخصي",
   },
   detail: {

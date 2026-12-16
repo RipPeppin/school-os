@@ -31,7 +31,9 @@ export const calendar = {
     title: "Calendars",
     school: "School events",
     otherTeachers: "Other teachers' events",
-    otherTeachersHelp: "Include class events, work and due dates across grades.",
+    otherTeachersHelp: "Choose grades, then choose their classes.",
+    otherSectionsLoadFailed: "Other teacher classes could not load.",
+    noOtherTeacherSections: "No other teacher classes are available.",
     personal: "Personal",
   },
   detail: {

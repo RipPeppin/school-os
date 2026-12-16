@@ -503,6 +503,7 @@ export function seesEvent(
   reach: Reach,
   studentId?: PersonId,
   includeOtherSections = false,
+  otherSectionIds?: readonly SectionId[],
 ) {
   if (e.ownerId !== null) return e.ownerId === person.id && !studentId;
   if (e.kind === "project")
@@ -513,7 +514,9 @@ export function seesEvent(
     (includeOtherSections &&
       hasRole(person, "teacher") &&
       !studentId &&
-      e.audience.scope === "section") ||
+      e.audience.scope === "section" &&
+      (otherSectionIds === undefined ||
+        (otherSectionIds.length > 0 && otherSectionIds.includes(e.audience.sectionId)))) ||
     (reach.everything && e.audience.scope !== "section") ||
     audienceIncludes(e.audience, reach)
   );

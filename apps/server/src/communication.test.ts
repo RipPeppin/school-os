@@ -2,7 +2,7 @@
 // calendar with its iCal feeds (#36), served from PostgreSQL, and refusing what docs/privacy.md
 // forbids. The seeded school's answers are snapshots (see server.test.ts).
 import { ORPCError } from "@orpc/client";
-import { type ApiClient, isSchoolEvent } from "@school-os/contract";
+import { type ApiClient, isSchoolEvent, SectionId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -122,8 +122,61 @@ describePostgres("communication on PostgreSQL", () => {
 
     expect((await teacher.calendar.events(range)).map((e) => e.id)).not.toContain(otherEvent.id);
     expect(
+      (
+        await teacher.calendar.events({
+          ...range,
+          includeOtherSections: true,
+          otherSectionIds: [],
+        })
+      ).map((e) => e.id),
+    ).not.toContain(otherEvent.id);
+    expect(
       (await teacher.calendar.events({ ...range, includeOtherSections: true })).map((e) => e.id),
     ).toContain(otherEvent.id);
+    const otherSection = data.sections.find(
+      (s) =>
+        s.id === (otherEvent.audience.scope === "section" ? otherEvent.audience.sectionId : ""),
+    );
+    if (!otherSection) throw new Error("Expected the other event's class");
+    expect(
+      (
+        await teacher.calendar.events({
+          ...range,
+          includeOtherSections: true,
+          otherSectionIds: [otherSection.id],
+        })
+      ).map((e) => e.id),
+    ).toContain(otherEvent.id);
+    const otherClassEvent = data.events.find((e) => {
+      if (e.audience.scope !== "section") return false;
+      return e.audience.sectionId !== otherSection.id && !taught.has(e.audience.sectionId);
+    });
+    if (!otherClassEvent) throw new Error("Expected an event in another class");
+    expect(
+      (
+        await teacher.calendar.events({
+          ...range,
+          includeOtherSections: true,
+          otherSectionIds: [otherSection.id],
+        })
+      ).map((e) => e.id),
+    ).not.toContain(otherClassEvent.id);
+    expect(
+      (await teacher.calendar.otherSections()).every((section) => !taught.has(section.id)),
+    ).toBe(true);
+    // Only other teachers' existing classes may be asked for.
+    const [ownId] = taught;
+    if (!ownId) throw new Error("Expected a class the teacher teaches");
+    for (const sectionId of [ownId, SectionId.parse("no-such-class")])
+      expect(
+        await code(
+          teacher.calendar.events({
+            ...range,
+            includeOtherSections: true,
+            otherSectionIds: [sectionId],
+          }),
+        ),
+      ).toBe("FORBIDDEN");
     expect(
       await code(as(DEMO.parent).calendar.events({ ...range, includeOtherSections: true })),
     ).toBe("FORBIDDEN");
