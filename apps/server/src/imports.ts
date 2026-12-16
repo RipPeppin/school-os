@@ -26,7 +26,7 @@ import { classroomFor } from "./classroom.ts";
 import * as audit from "./audit.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
-import { grade, gradebookRecords, saveLineItem } from "./gradebook.ts";
+import { gradeMany, gradebookRecords, saveLineItem } from "./gradebook.ts";
 
 const os = authed;
 
@@ -118,7 +118,11 @@ async function runImport(
     throw new ORPCError("FORBIDDEN");
 }
 
-/** Carries out a planned run inside the caller's transaction. Classroom and CSV imports write the same way. */
+/**
+ * Carries out a planned run inside the caller's transaction, a few statements per kind of op however
+ * many rows there are (issue 554). Classroom and CSV imports write the same way. Kinds run in an order
+ * that puts every row before the ops that need it: people and classes, then members, line items, grades.
+ */
 async function runOps(
   tx: SchoolDb,
   w: { schoolId: string; actorId: PersonId },
@@ -126,8 +130,68 @@ async function runOps(
   source: "csv" | "classroom",
 ) {
   const { schoolId } = w;
+  const of = <K extends RecordOp["op"]>(op: K) =>
+    ops.filter((o): o is Extract<RecordOp, { op: K }> => o.op === op);
+  const refs: (typeof t.importRef.$inferInsert)[] = [];
   const ref = (kind: "person" | "section" | "lineItem", sourceId: string, recordId: string) =>
-    tx.insert(t.importRef).values({ schoolId, kind, source, sourceId, recordId });
+    refs.push({ schoolId, kind, source, sourceId, recordId });
+
+  const people = [
+    ...of("createStaff").map((o) => {
+      const id = PersonId.parse(`p-${randomUUID()}`);
+      const { phone, title, ...person } = o.person;
+      ref("person", o.sourceId, id);
+      // No role until the principal gives one on the Permissions page (issue 284).
+      return { id, schoolId, ...person, phone: phone ?? null, title: title ?? null, roles: [] };
+    }),
+    ...of("createStudent").map((o) => {
+      ref("person", o.sourceId, o.id);
+      return { id: o.id, schoolId, ...o.person, roles: ["student" as const] };
+    }),
+  ];
+  await inBatches(people, (batch) =>
+    tx.insert(t.person).values(batch.map((p) => ({ ...p, importedAt: imported }))),
+  );
+  /* oxlint-disable no-await-in-loop -- an update per changed staff member or class (each sets its own
+     columns) and a save per assignment (with the gradebook's checks): never one per grade or student */
+  for (const o of of("updateStaff")) {
+    await tx
+      .update(t.person)
+      .set({ ...o.set, importedAt: imported })
+      .where(eq(t.person.id, o.id));
+    if (o.link) ref("person", o.link.sourceId, o.id);
+  }
+  const sections = of("createSection").map((o) => {
+    const id = SectionId.parse(`section-${randomUUID()}`);
+    ref("section", o.sourceId, id);
+    return { o, id };
+  });
+  await inBatches(sections, (batch) =>
+    tx.insert(t.section).values(batch.map(({ o, id }) => ({ id, schoolId, ...o.section }))),
+  );
+  const updated = of("updateSection");
+  for (const o of updated)
+    if (Object.keys(o.set).length)
+      await tx.update(t.section).set(o.set).where(eq(t.section.id, o.id));
+  const members = [
+    ...sections.flatMap(({ o, id }) =>
+      o.teacherId ? [{ sectionId: id, personId: o.teacherId, kind: "teacher" as const }] : [],
+    ),
+    ...of("enrol").map((o) => ({
+      sectionId: o.sectionId,
+      personId: o.studentId,
+      kind: "student" as const,
+      startsOn: o.startsOn,
+    })),
+  ];
+  await inBatches(members, (batch) => tx.insert(t.sectionMember).values(batch));
+  const teachers = updated.flatMap((o) =>
+    o.teacherId ? [{ sectionId: o.id, personId: o.teacherId, kind: "teacher" as const }] : [],
+  );
+  await inBatches(teachers, (batch) =>
+    tx.insert(t.sectionMember).values(batch).onConflictDoNothing(),
+  );
+
   const itemIds = new Map(
     (
       await tx
@@ -136,102 +200,36 @@ async function runOps(
         .where(and(eq(t.importRef.kind, "lineItem"), eq(t.importRef.source, source)))
     ).map((r) => [r.sourceId, r.recordId]),
   );
-  /* oxlint-disable no-await-in-loop -- ops run in order, one query or more each: batch them with a gradeMany, issue 554 */
-  for (const o of ops) {
-    switch (o.op) {
-      case "createStaff": {
-        const id = PersonId.parse(`p-${randomUUID()}`);
-        const { phone, title, ...person } = o.person;
-        await tx.insert(t.person).values({
-          id,
-          schoolId,
-          ...person,
-          phone: phone ?? null,
-          title: title ?? null,
-          // No role until the principal gives one on the Permissions page (issue 284).
-          roles: [],
-          importedAt: imported,
-        });
-        await ref("person", o.sourceId, id);
-        break;
-      }
-      case "createStudent":
-        await tx
-          .insert(t.person)
-          .values({ id: o.id, schoolId, ...o.person, roles: ["student"], importedAt: imported });
-        await ref("person", o.sourceId, o.id);
-        break;
-      case "updateStaff":
-        await tx
-          .update(t.person)
-          .set({ ...o.set, importedAt: imported })
-          .where(eq(t.person.id, o.id));
-        if (o.link) {
-          await ref("person", o.link.sourceId, o.id);
-        }
-        break;
-      case "createSection": {
-        const id = SectionId.parse(`section-${randomUUID()}`);
-        await tx.insert(t.section).values({ id, schoolId, ...o.section });
-        if (o.teacherId)
-          await tx
-            .insert(t.sectionMember)
-            .values({ sectionId: id, personId: o.teacherId, kind: "teacher" });
-        await ref("section", o.sourceId, id);
-        break;
-      }
-      case "updateSection":
-        if (Object.keys(o.set).length)
-          await tx.update(t.section).set(o.set).where(eq(t.section.id, o.id));
-        if (o.teacherId)
-          await tx
-            .insert(t.sectionMember)
-            .values({ sectionId: o.id, personId: o.teacherId, kind: "teacher" })
-            .onConflictDoNothing();
-        break;
-      case "enrol":
-        await tx.insert(t.sectionMember).values({
-          sectionId: o.sectionId,
-          personId: o.studentId,
-          kind: "student",
-          startsOn: o.startsOn,
-        });
-        break;
-      // Grades go through the gradebook's own functions (ADR 0005), so each grade is audited.
-      case "saveLineItem": {
-        const row = await saveLineItem(
-          tx,
-          schoolId,
-          { ...o.item, ...(o.id ? { id: o.id } : {}), kind: "homework" },
-          {
-            assignedAt: `${o.item.dueAt.slice(0, 10)}T08:00:00`,
-            source: "import",
-            posted: true,
-          },
-        );
-        if (!o.id) {
-          await ref("lineItem", o.sourceId, row.id);
-          itemIds.set(o.sourceId, row.id);
-        }
-        break;
-      }
-      case "grade": {
-        const lineItemId = itemIds.get(o.lineItemSourceId);
-        if (!lineItemId) throw new ORPCError("INTERNAL_SERVER_ERROR");
-        await grade(tx, {
-          schoolId,
-          actorId: w.actorId,
-          lineItemId,
-          studentId: o.studentId,
-          edit: { score: o.score, ...(o.comment ? { comment: o.comment } : {}) },
-          importedFrom: source,
-          ...(o.readOnly ? { readOnly: o.readOnly } : {}),
-        });
-        break;
-      }
+  // Line items go through the gradebook's own functions (ADR 0005).
+  for (const o of of("saveLineItem")) {
+    const row = await saveLineItem(
+      tx,
+      schoolId,
+      { ...o.item, ...(o.id ? { id: o.id } : {}), kind: "homework" },
+      { assignedAt: `${o.item.dueAt.slice(0, 10)}T08:00:00`, source: "import", posted: true },
+    );
+    if (!o.id) {
+      ref("lineItem", o.sourceId, row.id);
+      itemIds.set(o.sourceId, row.id);
     }
   }
   /* oxlint-enable no-await-in-loop */
+  await inBatches(refs, (batch) => tx.insert(t.importRef).values(batch));
+  // Grades too, so each one is audited.
+  await gradeMany(
+    tx,
+    { ...w, importedFrom: source },
+    of("grade").map((o) => {
+      const lineItemId = itemIds.get(o.lineItemSourceId);
+      if (!lineItemId) throw new ORPCError("INTERNAL_SERVER_ERROR");
+      return {
+        lineItemId,
+        studentId: o.studentId,
+        edit: { score: o.score, ...(o.comment ? { comment: o.comment } : {}) },
+        ...(o.readOnly ? { readOnly: o.readOnly } : {}),
+      };
+    }),
+  );
 }
 
 /** A Classroom problem is the answer the screen shows; anything else is a real error. */

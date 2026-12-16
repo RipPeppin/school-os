@@ -1,4 +1,5 @@
 export { manifest } from "./manifest.ts";
+export { preloadAssignments, preloadClass } from "./hooks.ts";
 export { AnnouncementsPage } from "./pages/announcements.tsx";
 export { AssignmentsPage } from "./pages/assignments.tsx";
 export { GradePage } from "./pages/grade.tsx";

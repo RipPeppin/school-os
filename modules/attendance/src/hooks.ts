@@ -1,12 +1,19 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AttendanceStatus } from "@school-os/contract";
-import { useApi, usePendingChanges } from "@school-os/contract/react";
+import { useApi, usePendingChanges, type ApiCache } from "@school-os/contract/react";
 import { z } from "zod";
 
 export function useSectionAttendance(sectionId: string) {
   const api = useApi();
   return useQuery(api.attendance.sectionToday.queryOptions({ input: { sectionId } }));
+}
+
+/** Starts the register's fetch when a link to it is hovered or tapped; Query skips it while fresh. */
+export function preloadAttendance({ api, queryClient }: ApiCache, sectionId: string) {
+  void queryClient.prefetchQuery(
+    api.attendance.sectionToday.queryOptions({ input: { sectionId } }),
+  );
 }
 
 type Marks = Record<string, AttendanceStatus>;

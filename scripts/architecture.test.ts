@@ -212,7 +212,7 @@ const routesIn = (source: string) => [
   ...[...source.matchAll(/getParentRoute: \(\) => (\w+),\s*path: "([^"]+)"/g)].map(
     ([, parent, path = ""]) => (parent === "classRoute" ? `/classes/$sectionId${path}` : path),
   ),
-  ...[...source.matchAll(/\bclassTab\("([^"]+)"/g)].map(([, path]) =>
+  ...[...source.matchAll(/\bclassTab\(\s*"([^"]+)"/g)].map(([, path]) =>
     path === "/" ? "/classes/$sectionId" : `/classes/$sectionId${path}`,
   ),
 ];

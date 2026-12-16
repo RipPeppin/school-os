@@ -365,9 +365,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
           // The outbox: notices commit with the change, so a crash before they are queued, or a
           // resend that replays the saved answer, still leaves them for the recovery sweep.
           if (run.response.ok && sender) {
-            for (const notice of notices)
-              // oxlint-disable-next-line no-await-in-loop -- one query per notice, issue 554
-              stored.push(...(await sender.store({ ...school, db: tx }, notice)));
+            stored.push(...(await sender.store({ ...school, db: tx }, notices)));
             storedInTransaction = true;
           }
           return run.response;
@@ -394,9 +392,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     // A queue that is down must not fail a change that committed: the sweep queues them later.
     try {
       if (sender) {
-        if (!storedInTransaction)
-          // oxlint-disable-next-line no-await-in-loop -- one query per notice, issue 554
-          for (const notice of notices) stored.push(...(await sender.store(school, notice)));
+        if (!storedInTransaction) stored.push(...(await sender.store(school, notices)));
         await sender.enqueue(school, stored);
       }
       if (tellHost) await alert?.(school.schoolId);
