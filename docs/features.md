@@ -286,7 +286,7 @@ Messages are not a chat server. There is no student-to-student chat. Staff chat 
 | Announcements | Staff post a notice to a class, a grade or the whole school, with an email copy. This replaces a separate mass-email tool. | all | Canvas, School Pro, Classroom | pilot | Working |
 | Draft and schedule | Staff save a draft or choose when a notice goes out. | T, A | Classroom | beta | Planned |
 | Read tracking | The sender sees who has read a notice. | T, A | Classroom (paid) | beta | Planned |
-| Staff announcements | Notices only staff see: all staff or one of the school's staff groups (#492). The weekly memo as items is #470. | T, A | new | beta | Working |
+| Staff announcements | Notices only staff see: all staff or one of the school's staff groups (#492). Teachers see them on Home; the sender sees who has read one and reminds only the rest (#470). The weekly memo as items is #481. | T, A | new | beta | Working |
 
 ### calendar
 

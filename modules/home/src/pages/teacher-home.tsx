@@ -1,4 +1,4 @@
-import { errorKind, mayInClass, type Section } from "@school-os/contract";
+import { errorKind, isStaffNotice, mayInClass, type Section } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -11,9 +11,10 @@ import { statusIcon } from "@school-os/ui/lib/icons";
 import { clock, firstName, greetingKey, longDate, relativeDay } from "@school-os/ui/lib/format";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { StaffLinks } from "../widgets/staff-links.tsx";
+import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { useMe, useTeacherHome } from "../hooks.ts";
+import { useAnnouncements, useMe, useTeacherHome } from "../hooks.ts";
 
 /**
  * A teacher's day starts with attendance, then grading. Today's classes come
@@ -25,6 +26,7 @@ export function TeacherHome() {
   const home = useTeacherHome();
   const data = home.data;
   const error = home.isError && <QueryError kind={errorKind(home.error)} onRetry={home.refetch} />;
+  const announcements = useAnnouncements();
   // Only the first class still waiting for attendance gets the loud status.
   const mayTake = (s: Section) => mayInClass(me.person, s, "takeAttendance");
   const nextToTake = data?.today.find((c) => !c.taken && mayTake(c.section))?.section;
@@ -93,6 +95,19 @@ export function TeacherHome() {
           </PageSection>
         </div>
         <div className="flex flex-col gap-8">
+          <PageSection title={t("home.teacher.staffNotices")}>
+            {announcements.data ? (
+              <AnnouncementList
+                // Class notices are the teacher's own posts; staff notices are sent to them (issue 470).
+                items={announcements.data.filter((a) => isStaffNotice(a.audience))}
+                today={me.today}
+              />
+            ) : announcements.isError ? (
+              <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
+            ) : (
+              <ListSkeleton rows={2} />
+            )}
+          </PageSection>
           <PageSection title={t("home.teacher.messages")}>
             {!data ? (
               error || <ListSkeleton rows={2} />

@@ -44,6 +44,8 @@ export type AnnouncementAudience = z.infer<typeof AnnouncementAudience>;
 export type Announcement = z.infer<typeof Announcement>;
 export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 
+const Reader = Person.pick({ id: true, givenName: true, familyName: true, arabicName: true });
+
 const AnnouncementInput = z.object({
   title: z.string().trim().min(1).max(120),
   body: z.string().trim().min(1).max(5000),
@@ -103,6 +105,36 @@ export const announcementsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(AnnouncementInput.extend({ id }))
     .output(AnnouncementCard),
+  /** A staff member opened a staff notice meant for them (issue 470). Family notices keep no read marks. */
+  markRead: api
+    .route({
+      method: "POST",
+      path: "/announcements/{id}/read",
+      summary: "Mark a staff notice as read by the signed-in staff member",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ id }))
+    .output(z.object({ ok: z.boolean() })),
+  /** Who a staff notice reaches today and who of them has opened it. The author or the principal. */
+  readers: api
+    .route({
+      method: "GET",
+      path: "/announcements/{id}/readers",
+      summary: "Who has and hasn't read a staff notice. Its author, or who may change any notice",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id }))
+    .output(z.object({ read: z.array(Reader), unread: z.array(Reader) })),
+  /** Sends the notice again, by inbox, email and push, to only the staff who haven't read it. */
+  remind: api
+    .route({
+      method: "POST",
+      path: "/announcements/{id}/remind",
+      summary: "Send a staff notice again to the staff who haven't read it",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id }))
+    .output(z.object({ reminded: z.number().int() })),
   /** The author, or the principal, takes a notice down. */
   delete: api
     .route({ method: "DELETE", path: "/announcements/{id}", summary: "Delete an announcement" })

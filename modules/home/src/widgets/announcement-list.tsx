@@ -1,4 +1,4 @@
-import { type AnnouncementCard, canChangeAnnouncement } from "@school-os/contract";
+import { type AnnouncementCard, canChangeAnnouncement, isStaffNotice } from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -15,7 +15,13 @@ import { toast } from "@school-os/ui/components/toast";
 import { gradeName, personName, relativeDay } from "@school-os/ui/lib/format";
 import { messageIcon } from "@school-os/ui/lib/icons";
 
-import { useDeleteAnnouncement, useMe } from "../hooks.ts";
+import {
+  useAnnouncementReaders,
+  useDeleteAnnouncement,
+  useMarkAnnouncementRead,
+  useMe,
+  useRemindAnnouncement,
+} from "../hooks.ts";
 import { AnnouncementDialog } from "./announcement-form.tsx";
 
 /**
@@ -38,6 +44,7 @@ export function AnnouncementList({
   const { t } = useTranslation();
   const me = useMe();
   const remove = useDeleteAnnouncement();
+  const markRead = useMarkAnnouncementRead();
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<AnnouncementCard | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -77,6 +84,11 @@ export function AnnouncementList({
       .join(" · ");
   };
   const show = (id: string | null) => {
+    const shown = items.find((a) => a.id === id);
+    // Opening a staff notice tells its sender this person has seen it (issue 470).
+    // shortcut: reading it in the inbox or email marks nothing; mark from the inbox once it links here.
+    if (shown && isStaffNotice(shown.audience) && shown.authorId !== me.person.id)
+      markRead.mutate({ id: shown.id });
     setOpenId(id);
     setConfirming(false);
     remove.reset();
@@ -133,6 +145,9 @@ export function AnnouncementList({
               <p dir="auto" className="whitespace-pre-line">
                 {open.body}
               </p>
+              {isStaffNotice(open.audience) && canChangeAnnouncement(me.person, open) && (
+                <ReadMarks id={open.id} />
+              )}
               {canChangeAnnouncement(me.person, open) &&
                 (confirming ? (
                   <DialogFooter className="flex-wrap items-center">
@@ -188,5 +203,51 @@ export function AnnouncementList({
         />
       )}
     </>
+  );
+}
+
+/** The sender of a staff notice sees who has read it, and reminds only those who haven't. */
+function ReadMarks({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const readers = useAnnouncementReaders(id);
+  const remind = useRemindAnnouncement();
+  if (readers.isError) return <ErrorText>{t("announcements.readersError")}</ErrorText>;
+  if (!readers.data) return null;
+  const { read, unread } = readers.data;
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3 text-sm">
+      <p>{t("announcements.readOf", { read: read.length, count: read.length + unread.length })}</p>
+      {unread.length > 0 && (
+        <>
+          <details>
+            <summary className="cursor-pointer py-1 font-medium">
+              {t("announcements.notReadYet", { count: unread.length })}
+            </summary>
+            <ul className="flex flex-col gap-1 ps-4 text-muted-foreground">
+              {unread.map((p) => (
+                <li key={p.id}>
+                  <bdi>{personName(p)}</bdi>
+                </li>
+              ))}
+            </ul>
+          </details>
+          {remind.isError && <ErrorText>{t("announcements.notReminded")}</ErrorText>}
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            disabled={remind.isPending}
+            onClick={() =>
+              remind.mutate(
+                { id },
+                { onSuccess: () => toast.add({ title: t("announcements.reminded") }) },
+              )
+            }
+          >
+            {remind.isPending ? t("announcements.reminding") : t("announcements.remind")}
+          </Button>
+        </>
+      )}
+    </div>
   );
 }

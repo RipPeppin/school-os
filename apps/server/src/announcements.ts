@@ -8,6 +8,7 @@ import {
   canAnnounce,
   canChangeAnnouncement,
   canMarkUrgent,
+  isStaffNotice,
   postedAs,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
@@ -119,6 +120,20 @@ async function changeable(context: SignedIn, id: string) {
   if (!row) throw new ORPCError("NOT_FOUND");
   if (!canChangeAnnouncement(actor, row)) throw new ORPCError("FORBIDDEN");
   return { actor, row };
+}
+
+/** A staff notice's sender sees who it reaches today, minus themselves, and who of them opened it. */
+async function readMarks(context: SignedIn, id: string) {
+  const { row } = await changeable(context, id);
+  if (!isStaffNotice(row.audience)) throw new ORPCError("NOT_FOUND");
+  const { staff } = await recipients(context.db, row.audience, context.today);
+  const reached = staff.filter((p) => p !== row.authorId);
+  const marks = await context.db
+    .select({ personId: t.announcementRead.personId })
+    .from(t.announcementRead)
+    .where(eq(t.announcementRead.announcementId, row.id));
+  const read = new Set(marks.map((m) => m.personId));
+  return { row, reached, read };
 }
 
 async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[]) {
@@ -290,7 +305,52 @@ export const announcements = {
       })
       .where(eq(t.announcement.id, row.id))
       .returning();
+    // A read mark is for the text someone read: after a correction, everyone counts as unread again.
+    await context.db
+      .delete(t.announcementRead)
+      .where(eq(t.announcementRead.announcementId, row.id));
     return mustExist((await cards(context.db, [mustExist(updated)]))[0]);
+  }),
+  markRead: os.announcements.markRead.handler(async ({ context, input }) => {
+    const { db } = context;
+    const [row] = await db.select().from(t.announcement).where(eq(t.announcement.id, input.id));
+    // Only a staff notice this person receives today; anything else is as if it weren't there.
+    if (
+      !row ||
+      !isStaffNotice(row.audience) ||
+      !(await recipients(db, row.audience, context.today)).staff.includes(context.viewer.id)
+    )
+      throw new ORPCError("NOT_FOUND");
+    await db
+      .insert(t.announcementRead)
+      .values({ announcementId: row.id, personId: context.viewer.id, readAt: await stamp(db) })
+      .onConflictDoNothing();
+    return { ok: true };
+  }),
+  readers: os.announcements.readers.handler(async ({ context, input }) => {
+    const { reached, read } = await readMarks(context, input.id);
+    const people = await peopleById(context.db, reached);
+    const named = (ids: PersonId[]) =>
+      ids
+        .flatMap((id) => people.get(id) ?? [])
+        .map((p) => ({
+          id: p.id,
+          givenName: p.givenName,
+          familyName: p.familyName,
+          ...(p.arabicName && { arabicName: p.arabicName }),
+        }))
+        .sort((a, b) => a.familyName.localeCompare(b.familyName));
+    return {
+      read: named(reached.filter((p) => read.has(p))),
+      unread: named(reached.filter((p) => !read.has(p))),
+    };
+  }),
+  remind: os.announcements.remind.handler(async ({ context, input }) => {
+    const { row, reached, read } = await readMarks(context, input.id);
+    const unread = reached.filter((p) => !read.has(p));
+    if (unread.length > 0)
+      await context.notify?.({ title: row.title, body: row.body, people: unread });
+    return { reminded: unread.length };
   }),
   delete: os.announcements.delete.handler(async ({ context, input }) => {
     const { row } = await changeable(context, input.id);

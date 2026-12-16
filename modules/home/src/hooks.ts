@@ -89,9 +89,10 @@ export function useAnnouncementGroups(enabled: boolean) {
 function useRefreshAnnouncements() {
   const api = useApi();
   const queryClient = useQueryClient();
+  // Every announcements query (an edit also clears read marks) and the home screens that show them.
   return () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: api.announcements.list.key() }),
+      queryClient.invalidateQueries({ queryKey: api.announcements.key() }),
       queryClient.invalidateQueries({ queryKey: api.home.key() }),
     ]);
 }
@@ -112,9 +113,35 @@ export function useUpdateAnnouncement() {
 
 export function useDeleteAnnouncement() {
   const api = useApi();
+  const queryClient = useQueryClient();
+  // Not its read marks: the open dialog would refetch a notice that is gone (404).
   return useMutation(
-    api.announcements.delete.mutationOptions({ onSuccess: useRefreshAnnouncements() }),
+    api.announcements.delete.mutationOptions({
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: api.announcements.list.key() }),
+          queryClient.invalidateQueries({ queryKey: api.home.key() }),
+        ]),
+    }),
   );
+}
+
+/** Marks a staff notice read when its reader opens it (issue 470). */
+export function useMarkAnnouncementRead() {
+  const api = useApi();
+  return useMutation(api.announcements.markRead.mutationOptions());
+}
+
+/** Who has and hasn't read a staff notice; only its sender asks. */
+export function useAnnouncementReaders(id: string) {
+  const api = useApi();
+  return useQuery(api.announcements.readers.queryOptions({ input: { id } }));
+}
+
+/** Sends a staff notice again to only those who haven't read it. */
+export function useRemindAnnouncement() {
+  const api = useApi();
+  return useMutation(api.announcements.remind.mutationOptions());
 }
 
 /** One assignment with a student's work and (posted) result; the signed-in student by default. */

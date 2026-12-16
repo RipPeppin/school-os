@@ -344,6 +344,13 @@
       "when": 1797461734552,
       "tag": "0048_group_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797463215430,
+      "tag": "0049_announcement_read",
+      "breakpoints": true
     }
   ]
 }

@@ -221,6 +221,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.update": (c) =>
       c.announcements.update({ id: A.announcement, title: "x", body: "y" }),
     "announcements.delete": (c) => c.announcements.delete({ id: A.announcement }),
+    "announcements.markRead": (c) => c.announcements.markRead({ id: A.announcement }),
+    "announcements.readers": (c) => c.announcements.readers({ id: A.announcement }),
+    "announcements.remind": (c) => c.announcements.remind({ id: A.announcement }),
     "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.otherSections": (c) => c.calendar.otherSections(),
@@ -1428,6 +1431,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.update": (f) =>
       as(DEMO.teacher).announcements.update({ id: f.announcement, title: "x", body: "y" }),
     "announcements.delete": (f) => as(DEMO.teacher).announcements.delete({ id: f.announcement }),
+    // The fixture's notice is for families, so it keeps no read marks for anyone.
+    "announcements.markRead": (f) => as(DEMO.parent).announcements.markRead({ id: f.announcement }),
+    "announcements.readers": (f) => as(DEMO.teacher).announcements.readers({ id: f.announcement }),
+    "announcements.remind": (f) => as(DEMO.teacher).announcements.remind({ id: f.announcement }),
     "calendar.events": "self-scoped",
     "calendar.sections": "self-scoped",
     "calendar.otherSections": () => as(DEMO.parent).calendar.otherSections(),
@@ -1744,6 +1751,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.create": "not-logged",
     "announcements.update": "not-logged",
     "announcements.delete": "not-logged",
+    "announcements.markRead": "self",
+    "announcements.readers": "read",
+    "announcements.remind": "not-logged",
     "calendar.events": "read",
     "calendar.sections": "read",
     "calendar.otherSections": "read",

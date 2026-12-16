@@ -163,6 +163,19 @@ describePostgres("groups on PostgreSQL", () => {
     expect(await ids(DEMO.homeroomTeacher)).toContain(toStaff.id);
     for (const id of [DEMO.parent, DEMO.studentK5, DEMO.teacher])
       expect(await ids(id)).not.toContain(toStaff.id);
+    // A group's staff notice keeps read marks for its staff alone (issue 470).
+    expect(await as(DEMO.homeroomTeacher).announcements.markRead({ id: toStaff.id })).toEqual({
+      ok: true,
+    });
+    expect(await code(as(DEMO.teacher).announcements.markRead({ id: toStaff.id }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await code(as(DEMO.parent).announcements.markRead({ id: toFamilies.id }))).toBe(
+      "NOT_FOUND",
+    );
+    const marks = await office.announcements.readers({ id: toStaff.id });
+    expect(marks.read.map((p) => p.id)).toEqual([DEMO.homeroomTeacher]);
+    expect(marks.unread).toEqual([]);
 
     // A child who leaves the group takes their family out of its notices.
     const { schoolId: _, ...group } = reading;
