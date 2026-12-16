@@ -27,10 +27,6 @@ export function TeacherHome() {
   const data = home.data;
   const error = home.isError && <QueryError kind={errorKind(home.error)} onRetry={home.refetch} />;
   const announcements = useAnnouncements();
-  // Class notices are the teacher's own posts; staff notices are the ones sent to them (issue 470).
-  const staffNotices = (announcements.data ?? []).filter(
-    (a) => a.audience.scope === "staff" || a.audience.scope === "staffGroup",
-  );
   // Only the first class still waiting for attendance gets the loud status.
   const mayTake = (s: Section) => mayInClass(me.person, s, "takeAttendance");
   const nextToTake = data?.today.find((c) => !c.taken && mayTake(c.section))?.section;
@@ -101,7 +97,13 @@ export function TeacherHome() {
         <div className="flex flex-col gap-8">
           <PageSection title={t("home.teacher.staffNotices")}>
             {announcements.data ? (
-              <AnnouncementList items={staffNotices} today={me.today} />
+              <AnnouncementList
+                // Class notices are the teacher's own posts; staff notices are sent to them (issue 470).
+                items={announcements.data.filter(
+                  (a) => a.audience.scope === "staff" || a.audience.scope === "staffGroup",
+                )}
+                today={me.today}
+              />
             ) : announcements.isError ? (
               <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
             ) : (
