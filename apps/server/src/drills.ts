@@ -1,9 +1,10 @@
 // The safety drills and training log (issue 485). Who may record and read it is the school's choice: the
 // `recordDrills` ability, Principal only until the school gives it to another role.
 import { randomUUID } from "node:crypto";
+import { ORPCError } from "@orpc/server";
 import { desc, sql } from "drizzle-orm";
 import { authed, can } from "./access.ts";
-import { school } from "./clock.ts";
+import { school, schoolToday } from "./clock.ts";
 import { schoolSchema as t } from "./db/index.ts";
 
 const os = authed;
@@ -30,6 +31,8 @@ export const drills = {
   record: os.drills.record.handler(async ({ context, input }) => {
     can.recordDrills(context.viewer);
     const { db, schoolId, viewer } = context;
+    // The log records what happened: a drill can't be held later than today.
+    if (input.heldOn > (await schoolToday(db))) throw new ORPCError("BAD_REQUEST");
     const [row] = await db.transaction(async (tx) => {
       // A kind the school doesn't have yet joins its list, so the next drill can pick it.
       await tx

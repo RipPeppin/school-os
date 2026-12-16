@@ -132,7 +132,7 @@ function RecordForm({ kinds, today }: { kinds: string[]; today: string }) {
               <Input id={`${ids}-newKind`} name="newKind" dir="auto" required maxLength={60} />
             </Field>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor={`${ids}-heldOn`}>{t("drills.form.date")}</FieldLabel>
               <Input

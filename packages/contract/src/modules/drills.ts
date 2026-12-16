@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
 import { IsoDateTime, SchoolScoped } from "../record.ts";
 import { PersonId } from "../schemas.ts";
@@ -52,7 +53,7 @@ export const drillsProcedures = {
       path: "/drills",
       summary: "Record a drill or training; a kind the school doesn't have yet joins its list",
     })
-    .errors({ FORBIDDEN: {} })
+    .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(NewDrill)
     .output(Drill),
 };

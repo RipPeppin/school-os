@@ -211,6 +211,10 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     expect(kinds).toEqual(["fire", "lockdown", "weather", "training", "Bus evacuation"]);
     expect(drills.map((d) => d.heldOn)).toEqual(["2026-12-03", "2026-12-02", "2026-12-01"]);
     expect(await code(principal.drills.record({ ...drill, minutes: 0 }))).toBe("BAD_REQUEST");
+    // FAKE_SCHOOL_NOW is in December 2026: a drill next year hasn't happened.
+    expect(await code(principal.drills.record({ ...drill, heldOn: "2027-06-01" }))).toBe(
+      "BAD_REQUEST",
+    );
   });
 
   it("webhooks: Principal only, a private address only when allowed, signed, sealed and logged", async () => {
