@@ -27,6 +27,7 @@ export const shell = {
     cover: "التغطية",
     webhooks: "الويب هوك",
     feedback: "الملاحظات الواردة",
+    drills: "التمارين والتدريبات",
     unread_zero: "لا رسائل غير مقروءة",
     unread_one: "رسالة واحدة غير مقروءة",
     unread_two: "رسالتان غير مقروءتين",

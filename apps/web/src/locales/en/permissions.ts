@@ -121,6 +121,7 @@ export const permissions = {
     shareLinks: "Add links to forms and folders on the staff home page",
     runSurveys: "Send surveys and read their results",
     manageLunch: "Set lunch menus and see orders",
+    recordDrills: "Record safety drills and staff training",
   },
   throughGroup: "from the group {{group}}",
   groups: "Groups",

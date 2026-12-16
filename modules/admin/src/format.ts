@@ -15,6 +15,11 @@ export function useFormat() {
       new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }).format(
         parse(iso),
       ),
+    /** "Dec 9, 2026" */
+    date: (iso: string) =>
+      new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" }).format(
+        parse(iso),
+      ),
     time: (iso: string) =>
       new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(parse(iso)),
     /** The Arabic spelling in Arabic when the school has one. */

@@ -251,3 +251,18 @@ export function useSetFeedbackStatus() {
     }),
   );
 }
+
+export function useDrills(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.drills.list.queryOptions(), enabled });
+}
+
+export function useRecordDrill() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.record.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}

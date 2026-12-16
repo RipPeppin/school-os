@@ -203,6 +203,10 @@ function changed<T extends object>(
 export const editedHere = (r: Result | undefined) =>
   r?.score !== null && r?.score !== undefined && (!r.imported || r.score !== r.imported.score);
 
+/** The first day of the school year holding `today`: 1 August (a US school year). */
+export const schoolYearStart = (today: string) =>
+  `${Number(today.slice(0, 4)) - (today.slice(5) < "08-01" ? 1 : 0)}-08-01`;
+
 /**
  * Where a grade due on `due` lands. The school has no school-year record, so the year is 1 August to
  * 31 July (a US school year), and only grading periods that overlap the year holding today count.
@@ -212,8 +216,8 @@ export function gradeWindow(
   state: Pick<RecordsState, "today" | "gradingPeriods">,
   due: string,
 ): "outsideYear" | { closed: boolean } {
-  const y = Number(state.today.slice(0, 4)) - (state.today.slice(5) < "08-01" ? 1 : 0);
-  const [start, end] = [`${y}-08-01`, `${y + 1}-07-31`];
+  const start = schoolYearStart(state.today);
+  const end = `${Number(start.slice(0, 4)) + 1}-07-31`;
   const period = state.gradingPeriods.find(
     (p) => p.startsOn <= end && p.endsOn >= start && p.startsOn <= due && due <= p.endsOn,
   );

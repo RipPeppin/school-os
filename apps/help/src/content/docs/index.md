@@ -9,6 +9,6 @@ Find your role, then the question you have.
 - **Student:** [See your grades](/see-grades/), [use units](/units/), [answer a discussion](/discussions/), [put due dates in your calendar](/add-to-your-calendar/)
 - **Teacher:** [Take attendance](/take-attendance/), [enter grades](/enter-grades/), [give a quiz](/quizzes/), [grade with a rubric](/rubrics/), [start a discussion](/discussions/), [build units](/units/), [send messages](/messages/), [offer conference times](/book-a-conference/), [track a project](/projects/), [order lunch](/order-lunch/)
 - **Office:** [Import students and families](/import-students/), [let a substitute take a class](/arrange-cover/), [set lunch menus](/order-lunch/)
-- **Principal:** [Send an emergency alert](/send-emergency-alert/), [let a substitute take a class](/arrange-cover/), [send class lists to learning tools](/export-rosters/), [change staff permissions](/staff-permissions/), [send events to other systems](/webhooks/), [read feedback](/read-feedback/), [send a survey](/surveys/)
+- **Principal:** [Send an emergency alert](/send-emergency-alert/), [let a substitute take a class](/arrange-cover/), [send class lists to learning tools](/export-rosters/), [change staff permissions](/staff-permissions/), [send events to other systems](/webhooks/), [read feedback](/read-feedback/), [send a survey](/surveys/), [record drills and training](/record-drills/)
 
 New to school-os? Start with [Getting started](/getting-started/).

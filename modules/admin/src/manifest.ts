@@ -3,6 +3,7 @@ import {
   FileUpIcon,
   MessagesSquareIcon,
   ShieldCheckIcon,
+  SirenIcon,
   UserRoundCheckIcon,
   WebhookIcon,
 } from "lucide-react";
@@ -21,6 +22,7 @@ export const manifest = {
     { path: "/webhooks", title: "Webhooks" },
     { path: "/feedback", title: "Feedback received" },
     { path: "/alerts", title: "Emergency alert", helpSlug: "send-emergency-alert" },
+    { path: "/drills", title: "Drills and training", helpSlug: "record-drills" },
   ],
   nav: [
     {
@@ -64,6 +66,13 @@ export const manifest = {
       icon: MessagesSquareIcon,
       helpSlug: "read-feedback",
       visible: (p) => holds(p, "readFeedback"),
+    },
+    {
+      to: "/drills",
+      labelKey: "nav.drills",
+      icon: SirenIcon,
+      helpSlug: "record-drills",
+      visible: (p) => holds(p, "recordDrills"),
     },
   ],
   permissions: ["people.write", "people.read", "admin.permissions", "alerts.send"],

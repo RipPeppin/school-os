@@ -505,6 +505,7 @@ A board for staff work, such as events, trips, accreditation and fundraising. Th
 |---|---|---|---|---|---|
 | Staff details and contracts | Staff contact details, contracts and documents in one place. | A | School Pro | beta | Planned |
 | Certifications and background checks | Tracks each staff member's certifications and background checks, with expiry reminders, for accreditation. | A | new | beta | Planned |
+| Safety drills and training log | Records each fire, lockdown, severe weather drill and staff training (kind, date, time, who ran it, minutes, notes) and counts each kind this school year, for the principal and accreditation or state reports ([#485](https://github.com/Today20092/school-os/issues/485)). Drill kinds are a school list that recording a new kind adds to; who may record is the `recordDrills` ability. Staff attendance, follow-up actions and who-missed reports come next. | A | new | pilot | Working |
 
 ### Later, smaller modules
 

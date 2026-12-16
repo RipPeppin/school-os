@@ -1,0 +1,40 @@
+export const drills = {
+  title: "Drills and training",
+  description:
+    "Record each safety drill and staff training the school holds, for the principal and for accreditation or state reports.",
+  notAllowed: "Only staff whose role includes recording drills can open this page.",
+  kind: {
+    fire: "Fire drill",
+    lockdown: "Lockdown or active assailant drill",
+    weather: "Severe weather drill",
+    training: "Staff training",
+  },
+  form: {
+    title: "Record a drill or training",
+    kind: "Kind",
+    newKind: "Another kind…",
+    newKindName: "Name of the new kind",
+    date: "Date",
+    time: "Start time",
+    ledBy: "Run by",
+    minutes: "Minutes it took",
+    notes: "Notes (optional)",
+    save: "Record",
+    saving: "Recording…",
+    saved: "{{kind}} recorded",
+    failed: "That wasn't recorded. Check the details and try again.",
+  },
+  year: {
+    title: "This school year",
+    none: "No drills or training recorded this school year yet.",
+    held_one: "1 held",
+    held_other: "{{count}} held",
+  },
+  log: {
+    title: "All drills and training",
+    none: "Nothing recorded yet.",
+    when_one: "{{date}}, {{time}}, 1 minute",
+    when_other: "{{date}}, {{time}}, {{count}} minutes",
+    ledBy: "Run by",
+  },
+};
