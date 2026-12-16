@@ -4,10 +4,10 @@
 // suites, these need PostgreSQL: wrap a file's tests in `describeServer`, which skips with SKIP_DB_TESTS=1.
 // The helpers below find things by what a person sees (text, labels, button names), not by markup.
 import { type ApiClient } from "@school-os/contract";
-import { ApiProvider } from "@school-os/contract/react";
+import { ApiProvider, createApiUtils } from "@school-os/contract/react";
 import { Toaster } from "@school-os/ui/components/toast";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
@@ -18,7 +18,7 @@ import { createServerClient } from "../lib/api-client.ts";
 import { shownOnScreens } from "../lib/device.ts";
 import type { OfflineQueue } from "../lib/offline-queue.ts";
 import i18n from "../lib/i18n.ts";
-import { router as appRouter } from "../router.tsx";
+import { createAppRouter } from "../router.tsx";
 
 /** The fake school's people these tests view as (DEMO in packages/fake-data, which the app never imports). */
 export const DEMO = {
@@ -119,10 +119,10 @@ export async function renderApp(
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (sent) sent.refresh = () => shownOnScreens(queryClient.invalidateQueries());
-  const router = createRouter({
-    ...appRouter.options,
-    history: createMemoryHistory({ initialEntries: [path] }),
-  });
+  const router = createAppRouter(
+    { api: createApiUtils(client), queryClient },
+    createMemoryHistory({ initialEntries: [path] }),
+  );
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -143,7 +143,7 @@ export async function renderApp(
       </I18nextProvider>,
     ),
   );
-  return { router, client };
+  return { router, client, queryClient };
 }
 
 /** Retries `find` while the screen loads and settles, until it returns something. */

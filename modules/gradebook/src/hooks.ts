@@ -1,7 +1,7 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useApi } from "@school-os/contract/react";
-import type { ApiClient } from "@school-os/contract";
+import { useApi, type ApiCache } from "@school-os/contract/react";
+import { periodOn, type ApiClient } from "@school-os/contract";
 
 type SetResultInput = Parameters<ApiClient["gradebook"]["setResult"]>[0];
 
@@ -9,6 +9,16 @@ type SetResultInput = Parameters<ApiClient["gradebook"]["setResult"]>[0];
 export function useMe() {
   const api = useApi();
   return useSuspenseQuery(api.core.me.queryOptions()).data;
+}
+
+/** Starts the gradebook's fetch for today's period, the one the tab opens on, once we know who is signed in. */
+export function preloadGradebook({ api, queryClient }: ApiCache, sectionId: string) {
+  const me = queryClient.getQueryData(api.core.me.queryKey());
+  if (!me) return;
+  const gradingPeriodId = periodOn(me.school.gradingPeriods, me.today)?.id ?? "";
+  void queryClient.prefetchQuery(
+    api.gradebook.section.queryOptions({ input: { sectionId, gradingPeriodId } }),
+  );
 }
 
 /** A class's gradebook for one grading period; today's when none is given. */

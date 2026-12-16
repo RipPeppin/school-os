@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useApi } from "@school-os/contract/react";
+import { useApi, type ApiCache } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
 export function useMe() {
@@ -52,6 +52,20 @@ export function useClassAnnouncements(sectionId: string) {
         list.filter((a) => a.audience.scope === "section" && a.audience.sectionId === sectionId),
     }),
   );
+}
+
+/** Starts what every class tab shows (the class and its people) when a link into it is hovered or tapped. */
+export function preloadClass({ api, queryClient }: ApiCache, sectionId: string) {
+  void queryClient.prefetchQuery(api.core.sections.queryOptions({ input: {} }));
+  void queryClient.prefetchQuery({
+    ...api.core.roster.queryOptions({ input: { sectionId } }),
+    retry: false,
+  });
+}
+
+/** Starts the Assignments tab's fetch when a link to it is hovered or tapped. */
+export function preloadAssignments({ api, queryClient }: ApiCache, sectionId: string) {
+  void queryClient.prefetchQuery(api.assignments.list.queryOptions({ input: { sectionId } }));
 }
 
 /** A class's assignments, newest due first, with how many turned each in, and its categories. */
