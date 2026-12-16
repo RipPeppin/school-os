@@ -30,6 +30,8 @@ const base = new URL(
 );
 const dbUrl = (name: string) => Object.assign(new URL(base), { pathname: `/${name}` }).href;
 const SCHOOL_DB = "school_os_load";
+/** The harness's own connections, left out of the school's connection count. */
+const HARNESS = "school-os-load";
 const env = {
   ...process.env,
   NODE_ENV: "development",
@@ -53,7 +55,7 @@ if (seeded.status !== 0) {
   );
   process.exit(1);
 }
-const school = new Client({ connectionString: dbUrl(SCHOOL_DB) });
+const school = new Client({ connectionString: dbUrl(SCHOOL_DB), application_name: HARNESS });
 await school.connect();
 // Copies of each student, in the same classes, so classes and the school reach real sizes.
 await school.query(
@@ -176,7 +178,10 @@ const mib = (usage: string) => {
 };
 
 /** Samples PostgreSQL's memory and the school's connections until `stop`, keeping the peaks. */
-function watchDatabase() {
+async function watchDatabase() {
+  // Its own connection, so polling never overlaps the scenario's own queries on `school`.
+  const watcher = new Client({ connectionString: dbUrl(SCHOOL_DB), application_name: HARNESS });
+  await watcher.connect();
   const done = new AbortController();
   const peak = { dbMiB: null as number | null, connections: 0 };
   const docker = (async () => {
@@ -196,9 +201,9 @@ function watchDatabase() {
   })();
   const connections = (async () => {
     while (!done.signal.aborted) {
-      const { rows } = await school.query<{ n: number }>(
-        "select count(*)::int as n from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()",
-        [SCHOOL_DB],
+      const { rows } = await watcher.query<{ n: number }>(
+        "select count(*)::int as n from pg_stat_activity where datname = $1 and application_name <> $2",
+        [SCHOOL_DB, HARNESS],
       );
       peak.connections = Math.max(peak.connections, rows[0]?.n ?? 0);
       await new Promise((r) => setTimeout(r, 50));
@@ -207,6 +212,7 @@ function watchDatabase() {
   return async () => {
     done.abort();
     await Promise.all([docker, connections]);
+    await watcher.end();
     return peak;
   };
 }
@@ -273,7 +279,7 @@ async function scenario(
   try {
     const run = await prepare(server.url);
     samples = [];
-    const stop = watchDatabase();
+    const stop = await watchDatabase();
     const problems = await run(server.url);
     const peak = await stop();
     const appMiB = await server.peakMiB();
