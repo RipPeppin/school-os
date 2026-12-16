@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom-server
 import { personName } from "@school-os/ui/lib/format";
+import { act } from "react";
 import { expect, it } from "vitest";
 import {
   click,
@@ -93,5 +94,30 @@ describeServer("grading one assignment", () => {
     await waitFor(() => !queryText("has their own due date"), "the class's date to return");
     queue = await school.client.assignments.queue({ assignmentId });
     expect(queue.entries[0]?.dueAt).toBe(queue.assignment.lineItem.dueAt);
+  });
+
+  // The old window listeners kept stepping and saving under the Edit dialog (issue 472).
+  it("moves with Alt+Down, and its shortcuts pause while a dialog is open", async () => {
+    const { school, sectionId, assignmentId } = await teacherClass();
+    const { entries } = await school.client.assignments.queue({ assignmentId });
+    await renderApp(`/classes/${sectionId}/assignments/${assignmentId}`, school);
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, ...init }),
+        );
+      });
+
+    await findText(`1 / ${entries.length}`);
+    await press({ key: "ArrowDown", code: "ArrowDown", altKey: true });
+    await findText(`2 / ${entries.length}`);
+
+    await click(await findButton("Edit"));
+    await waitFor(() => document.querySelector("[role=dialog]"), "the dialog to open");
+    await press({ key: "ArrowDown", code: "ArrowDown", altKey: true });
+    await press({ key: "Enter", code: "Enter", ctrlKey: true });
+    expect(queryText(`2 / ${entries.length}`)).toBe(true);
+    const after = await school.client.assignments.queue({ assignmentId });
+    expect(after.entries[1]?.result).toEqual(entries[1]?.result);
   });
 });

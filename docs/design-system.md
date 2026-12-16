@@ -139,6 +139,21 @@ Add a shadcn component from the repo root: `pnpm ui:add <name>`. It lands in `pa
 
 Follow the shadcn rules: `gap-*` not `space-*`, full Card composition, `FieldGroup` + `Field` for forms, `Empty` for empty states, `Skeleton` for loading, icons in buttons with `data-icon`, `render` (UI SDK) for custom triggers.
 
+## Keyboard shortcuts
+
+Register every shortcut with `useShortcut` from `@school-os/ui/lib/shortcuts` (UI SDK's shortcuts, [research](research/2026-12-15-keyboard-shortcuts-and-command-palette.md)). It matches letters by physical key, so Ctrl+B works on an Arabic layout. It pauses page shortcuts while a dialog is open, and `shortcuts.list()` lists them for a help sheet. A test refuses a `keydown` listener on `window` or `document`. Keys inside one focused widget, such as grid cells or the editor, use that widget's own `onKeyDown`.
+
+```tsx
+useShortcut("alt+arrowdown", () => move(1), { description: t("work.next") });
+useShortcut(readOnly ? null : "mod+enter", save, { description: t("work.saveNext") });
+```
+
+- Give each shortcut a `description` through `t()`, in English and Arabic. Pass `null` as the keys to turn it off.
+- Write `mod` for Command on a Mac and Ctrl elsewhere.
+- Don't use Ctrl+Shift or Alt+Shift: Windows switches the keyboard layout with them, and Arabic-English typists press them all the time.
+- No plain-letter shortcuts yet. They come with a switch that turns single-key shortcuts off (WCAG 2.2 SC 2.1.4).
+- Every shortcut needs a visible button or menu route that does the same thing. The shortcut is only a faster way.
+
 ## Theme
 
 System/Light/Dark. An inline script in [`apps/web/index.html`](../apps/web/index.html) resolves it before first paint (no flash), sets `.dark` and `color-scheme` on `<html>`, and exposes `window.__theme`. The choice is stored in `localStorage.theme`; no stored value means System. React reads it with `useTheme()` from `@school-os/ui/hooks/use-theme`. Do not add another theme provider, per-page theme scripts, or a pinned `class="light"`.
