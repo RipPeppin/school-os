@@ -128,7 +128,7 @@ export const drills = {
       const [old] = await tx
         .select({ kind: t.drill.kind })
         .from(t.drill)
-        .where(eq(t.drill.id, drillId));
+        .where(and(eq(t.drill.id, drillId), kept));
       // Only a new kind joins the list: fixing a drill of a removed kind mustn't bring it back.
       if (old && old.kind !== fields.kind) await addKind(tx, fields.kind);
       return tx

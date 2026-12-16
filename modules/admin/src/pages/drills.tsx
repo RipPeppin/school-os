@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   errorKind,
   hasRole,
@@ -362,14 +362,26 @@ function LoggedDrill({
   // Each Change and Remove button names the drill it acts on.
   const which = `${id}-kind ${id}-when`;
   const [mode, setMode] = useState<"view" | "change" | "remove">("view");
+  const box = useRef<HTMLLIElement>(null);
+  const opened = useRef<"change" | "remove" | null>(null);
+  const open = (next: "change" | "remove") => {
+    opened.current = next;
+    setMode(next);
+  };
+  // Keyboard focus follows the form or question that opens, and goes back to its button when it closes.
+  useEffect(() => {
+    const first = (selector: string) => box.current?.querySelector<HTMLElement>(selector);
+    if (mode !== "view") (first("[data-focus]") ?? first("button"))?.focus();
+    else if (opened.current) document.getElementById(`${id}-${opened.current}`)?.focus();
+  }, [mode, id]);
   if (mode === "change")
     return (
-      <li>
+      <li ref={box}>
         <DrillForm kinds={kinds} today={today} drill={d} onDone={() => setMode("view")} />
       </li>
     );
   return (
-    <li className="flex flex-col gap-1 rounded-xl border bg-card p-4">
+    <li ref={box} className="flex flex-col gap-1 rounded-xl border bg-card p-4">
       <p id={`${id}-kind`} className="font-medium" dir="auto">
         {kindName(d.kind)}
       </p>
@@ -394,6 +406,7 @@ function LoggedDrill({
           <p>{t("drills.log.removeConfirm")}</p>
           <div className="flex flex-wrap gap-2">
             <Button
+              data-focus
               variant="danger"
               size="sm"
               disabled={remove.isPending}
@@ -419,16 +432,18 @@ function LoggedDrill({
           <Button
             variant="outline"
             size="sm"
+            id={`${id}-change`}
             aria-describedby={which}
-            onClick={() => setMode("change")}
+            onClick={() => open("change")}
           >
             {t("drills.log.change")}
           </Button>
           <Button
             variant="outline"
             size="sm"
+            id={`${id}-remove`}
             aria-describedby={which}
-            onClick={() => setMode("remove")}
+            onClick={() => open("remove")}
           >
             {t("drills.log.remove")}
           </Button>
@@ -680,22 +695,28 @@ function KindsSetting({ kinds }: { kinds: string[] }) {
   );
 }
 
-function KindRow({ kind }: { kind: string }) {
+export function KindRow({ kind }: { kind: string }) {
   const { t } = useTranslation();
   const id = useId();
   const kindName = useKindName();
   const rename = useRenameDrillKind();
   const remove = useRemoveDrillKind();
   const [renaming, setRenaming] = useState(false);
+  const opened = useRef(false);
   const name = kindName(kind);
+  useEffect(() => {
+    if (renaming) document.getElementById(id)?.focus();
+    else if (opened.current) document.getElementById(`${id}-rename`)?.focus();
+  }, [renaming, id]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (rename.isPending) return;
-    const to = new FormData(e.currentTarget).get("to");
-    rename.mutate(
-      { kind, to: typeof to === "string" ? to : "" },
-      { onSuccess: () => setRenaming(false) },
-    );
+    const value = new FormData(e.currentTarget).get("to");
+    const to = typeof value === "string" ? value.trim() : "";
+    // The box starts with the name in the viewer's language: saving it unchanged would replace a
+    // translated starter kind with that text for everyone.
+    if (to === name) return setRenaming(false);
+    rename.mutate({ kind, to }, { onSuccess: () => setRenaming(false) });
   }
   if (renaming)
     return (
@@ -724,8 +745,12 @@ function KindRow({ kind }: { kind: string }) {
         <Button
           variant="outline"
           size="sm"
+          id={`${id}-rename`}
           aria-label={t("drills.kinds.renameLabel", { kind: name })}
-          onClick={() => setRenaming(true)}
+          onClick={() => {
+            opened.current = true;
+            setRenaming(true);
+          }}
         >
           {t("drills.kinds.rename")}
         </Button>

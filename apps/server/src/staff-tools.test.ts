@@ -357,6 +357,11 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     expect((await teacher.drills.mine()).drills.map((d) => d.id)).not.toContain(drillId);
     expect(await code(principal.drills.remove({ drillId }))).toBe("NOT_FOUND");
     expect(await code(principal.drills.change({ ...drill, drillId }))).toBe("NOT_FOUND");
+    // A refused change doesn't add its new kind either.
+    expect(await code(principal.drills.change({ ...drill, drillId, kind: "Earthquake" }))).toBe(
+      "NOT_FOUND",
+    );
+    expect((await principal.drills.list()).kinds).not.toContain("Earthquake");
     expect(
       await code(teacher.drills.mark({ drillId, personId: DEMO.teacher, present: false })),
     ).toBe("NOT_FOUND");
