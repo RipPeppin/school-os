@@ -101,6 +101,20 @@ async function groupsForPosting(db: SchoolDb, person: Viewer, audience: Announce
     : [];
 }
 
+/**
+ * Does the viewer get this staff notice today? The rule `recipients` applies, worked out for this
+ * one person as the list does (issue 613), so it never reads every staff member.
+ */
+async function getsStaffNotice(v: Viewing, a: AnnouncementAudience) {
+  if (isStaffAudience(a)) {
+    const mine = await staffAudiencesOf(v.db, v.viewer);
+    return a.scope === "staff" ? mine.staff : mine.groupIds.includes(a.groupId);
+  }
+  return a.scope === "group" && a.to === "staff"
+    ? (await groupAudiencesOf(v)).staff.includes(a.groupId)
+    : false;
+}
+
 async function postable(
   db: SchoolDb,
   person: Viewer,
@@ -349,11 +363,7 @@ export const announcements = {
     const { db } = context;
     const [row] = await db.select().from(t.announcement).where(eq(t.announcement.id, input.id));
     // Only a staff notice this person receives today; anything else is as if it weren't there.
-    if (
-      !row ||
-      !isStaffNotice(row.audience) ||
-      !(await recipients(db, row.audience, context.today)).staff.includes(context.viewer.id)
-    )
+    if (!row || !isStaffNotice(row.audience) || !(await getsStaffNotice(context, row.audience)))
       throw new ORPCError("NOT_FOUND");
     await db
       .insert(t.announcementRead)

@@ -327,6 +327,10 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await ids(DEMO.homeroomTeacher)).not.toContain(toGroup.id);
     expect((await outsider.core.inbox()).map((n) => n.title)).not.toContain("Exam proctoring");
     expect(await ids(DEMO.parent)).not.toContain(toGroup.id);
+    // Only the group's members mark it read (issue 613).
+    expect(await teacher.announcements.markRead({ id: toGroup.id })).toEqual({ ok: true });
+    for (const id of [DEMO.homeroomTeacher, DEMO.parent])
+      expect(await code(as(id).announcements.markRead({ id: toGroup.id }))).toBe("NOT_FOUND");
     // Starting to teach the grade today brings the notice; a class that has ended does not.
     const membership = { sectionId: section.id, personId: DEMO.homeroomTeacher };
     await db
@@ -334,6 +338,7 @@ describePostgres("communication on PostgreSQL", () => {
       .values({ ...membership, kind: "teacher", startsOn: "2026-12-01" });
     try {
       expect(await ids(DEMO.homeroomTeacher)).toContain(toGroup.id);
+      expect(await outsider.announcements.markRead({ id: toGroup.id })).toEqual({ ok: true });
       expect((await principal.announcements.reach({ audience })).staff).toBe(before.staff + 1);
       await db
         .update(t.sectionMember)

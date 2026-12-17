@@ -30,6 +30,9 @@ import {
 } from "../hooks.ts";
 import { AnnouncementDialog } from "./announcement-form.tsx";
 
+/** The staff notices marked read in this tab, so opening one again doesn't ask the server. */
+const marked = new Set<string>();
+
 /**
  * Newest first, cut to two lines. Each opens in full in a dialog, where its author can edit or
  * delete it. Each card says who sent it and to whom, so a family knows whether it's theirs and who
@@ -105,8 +108,14 @@ export function AnnouncementList({
     const shown = items.find((a) => a.id === id);
     // Opening a staff notice tells its sender this person has seen it (issue 470).
     // shortcut: reading it in the inbox or email marks nothing; mark from the inbox once it links here.
-    if (shown && isStaffNotice(shown.audience) && shown.authorId !== me.person.id)
-      markRead.mutate({ id: shown.id });
+    if (shown && isStaffNotice(shown.audience) && shown.authorId !== me.person.id) {
+      // Once per person and version: an edit clears read marks, so it is marked again (issue 613).
+      const mark = `${me.person.id} ${shown.id} ${shown.editedAt ?? ""}`;
+      if (!marked.has(mark)) {
+        marked.add(mark);
+        markRead.mutate({ id: shown.id }, { onError: () => marked.delete(mark) });
+      }
+    }
     setOpenId(id);
     setConfirming(false);
     remove.reset();
