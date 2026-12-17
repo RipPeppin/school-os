@@ -2,7 +2,7 @@ import type { LunchOption } from "@school-os/contract";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-/** Days, times and prices in the active language, with Western digits like the calendar. */
+/** Times and prices in the active language, with Western digits like the calendar. */
 export function useLunchFormat() {
   const { i18n } = useTranslation();
   const lang = i18n.language;
