@@ -561,6 +561,10 @@ export function seesEvent(
 export const isStaff = (person: Pick<PersonRow, "roles">) =>
   hasRole(person, "teacher") || hasRole(person, "admin");
 
+const GROUP_STAFF_ROLES = ["teacher", "admin"] as const;
+/** The roles that give someone a place in a group by role alone (groupPlace), for SQL filters. */
+export const GROUP_ROLES = ["student", ...GROUP_STAFF_ROLES] as const;
+
 /**
  * Where someone can be in a group that isn't a class (issue 483): students as its members; staff, by
  * role or in a staff group filled by hand (`namedInGroups`), to own and run it.
@@ -571,7 +575,7 @@ export const groupPlace = (
 ): "student" | "staff" | undefined =>
   hasRole(person, "student")
     ? "student"
-    : hasRole(person, "teacher") || hasRole(person, "admin") || inStaffGroups.has(person.id)
+    : GROUP_STAFF_ROLES.some((r) => hasRole(person, r)) || inStaffGroups.has(person.id)
       ? "staff"
       : undefined;
 

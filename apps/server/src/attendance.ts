@@ -18,11 +18,12 @@ import {
   type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
-import { can, mustExist, authed, present, type SignedIn } from "./access.ts";
+import { can, mustExist, authed, type SignedIn } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { settingsOf, toGroup } from "./groups.ts";
 import { noticeText } from "./notice-text.ts";
 import { studentsOn as enrolledOn } from "./core.ts";
 
@@ -87,14 +88,11 @@ async function checkMarks(
 async function groupRegister(context: SignedIn, groupId: string) {
   const { db, schoolId } = context;
   const [row] = await db.select().from(t.studentGroup).where(eq(t.studentGroup.id, groupId));
-  const [settings] = await db
-    .select({ on: t.school.groupAttendance })
-    .from(t.school)
-    .where(eq(t.school.id, schoolId));
   if (!row) throw new ORPCError("NOT_FOUND");
-  const group = StudentGroup.parse({ ...present(row), schedule: row.schedule });
+  const group = toGroup(row);
   can.takeGroupRegister(context.viewer, group);
-  if (!group.takesAttendance || !settings?.on) throw new ORPCError("NOT_FOUND");
+  if (!group.takesAttendance || !(await settingsOf(db, schoolId)).attendance)
+    throw new ORPCError("NOT_FOUND");
   return group;
 }
 

@@ -17,7 +17,7 @@ import {
   type SignedIn,
   type Viewer,
   type Viewing,
-  childrenOf,
+  factsOf,
   type StaffAudience,
   staffAudiencesOf,
   staffReached,
@@ -76,7 +76,7 @@ export async function recipients(db: SchoolDb, a: AnnouncementAudience, today: s
 async function groupAudiencesOf(v: Viewing, studentId?: PersonId) {
   const me = v.viewer.id;
   const kids = new Set<PersonId>(
-    studentId ? [studentId] : [me, ...(await childrenOf(v.db, me)).map((k) => k.id)],
+    studentId ? [studentId] : [me, ...(await factsOf(v)).children.map((c) => c.studentId)],
   );
   const rows = await v.db
     .select({

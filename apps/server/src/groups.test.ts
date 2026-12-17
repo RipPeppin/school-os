@@ -77,6 +77,25 @@ describePostgres("groups on PostgreSQL", () => {
     expect(family.groups[0]?.studentIds).toEqual([otherChild]);
     expect(family.people.map((p) => p.id)).not.toContain(DEMO.studentK5);
     expect(family.people.some((p) => "email" in p || "phone" in p)).toBe(false);
+
+    // A manager picks from every student and staff member, by role or by staff group, and no one else.
+    const principal = as(DEMO.principal);
+    const byHand = await principal.core.saveGroup({
+      name: "Front desk",
+      members: { kind: "people", personIds: [PersonId.parse(DEMO.billing)] },
+      roles: [],
+    });
+    const pickable = data.people
+      .filter(
+        (p) =>
+          p.id === DEMO.billing ||
+          p.roles.some((r) => r === "student" || r === "teacher" || r === "admin"),
+      )
+      .map((p) => p.id)
+      .sort();
+    const managed = await principal.groups.list();
+    await principal.core.deleteGroup({ groupId: byHand.id });
+    expect(managed.people.map((p) => p.id).sort()).toEqual(pickable);
   });
 
   it("puts a group's meetings on its members', their families' and its staff's calendars (issue 510)", async () => {
@@ -326,6 +345,24 @@ describePostgres("groups on PostgreSQL", () => {
     expect(
       await code(coach.attendance.takeGroup({ groupId: soccer.id, date: today.date, entries })),
     ).toBe("BAD_REQUEST");
+
+    // The calendar and the register agree on which days a group meets (issue 614).
+    const shift = (n: number) =>
+      new Date(Date.parse(`${today.date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    for (const schedule of [
+      { days: [weekday], startsAt: 900, endsAt: 960 },
+      { days: [otherDay], startsAt: 900, endsAt: 960 },
+      { days: [weekday], startsAt: 900, endsAt: 960, startsOn: shift(1) },
+      { days: [weekday], startsAt: 900, endsAt: 960, endsOn: shift(-1) },
+      { days: [weekday], startsAt: 900, endsAt: 960, startsOn: today.date, endsOn: today.date },
+    ]) {
+      await principal.groups.save({ ...edit, schedule });
+      const { meets } = await coach.attendance.groupToday({ groupId: soccer.id });
+      const onCalendar = (await coach.calendar.events({ from: today.date, to: today.date })).some(
+        (e) => e.id.startsWith(`group-meeting-${soccer.id}-`),
+      );
+      expect({ schedule, onCalendar }).toEqual({ schedule, onCalendar: meets });
+    }
 
     // Turning the school off closes every group's register.
     await principal.groups.allowAttendance({ allowed: false });
