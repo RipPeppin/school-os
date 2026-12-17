@@ -54,7 +54,12 @@ export function useSaveGroup() {
   const queryClient = useQueryClient();
   return useMutation(
     api.core.saveGroup.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+      // The announcement form lists staff groups too.
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: api.core.key() }),
+          queryClient.invalidateQueries({ queryKey: api.announcements.staffGroups.key() }),
+        ]),
     }),
   );
 }
@@ -64,7 +69,12 @@ export function useDeleteGroup() {
   const queryClient = useQueryClient();
   return useMutation(
     api.core.deleteGroup.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.key() }),
+      // The announcement form lists staff groups too.
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: api.core.key() }),
+          queryClient.invalidateQueries({ queryKey: api.announcements.staffGroups.key() }),
+        ]),
     }),
   );
 }
