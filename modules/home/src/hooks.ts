@@ -222,3 +222,35 @@ export function usePinLink() {
     }),
   );
 }
+
+/** One week's memo as the signed-in person may see it (issue 481). */
+export function useMemoWeek(weekOf: string | undefined) {
+  const api = useApi();
+  return useQuery(api.memo.week.queryOptions({ input: { weekOf } }));
+}
+
+function useRefreshMemo() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: api.memo.key() });
+}
+
+export function useAddMemoItem() {
+  const api = useApi();
+  return useMutation(api.memo.add.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+export function useEditMemoItem() {
+  const api = useApi();
+  return useMutation(api.memo.edit.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+export function useReviewMemoItem() {
+  const api = useApi();
+  return useMutation(api.memo.review.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+export function usePublishMemo() {
+  const api = useApi();
+  return useMutation(api.memo.publish.mutationOptions({ onSuccess: useRefreshMemo() }));
+}

@@ -29,6 +29,10 @@ export const SCHOOL_ABILITIES = [
   "keepRegister",
   /** Change or remove notices other people posted. */
   "changeAnnouncements",
+  /** Add items to the weekly memo, for review (issue 481). */
+  "contributeToMemo",
+  /** Approve, change, send back and publish the weekly memo's items. */
+  "reviewMemo",
   /** Open other people's threads, with a recorded reason. */
   "overseeMessages",
   "grantCover",

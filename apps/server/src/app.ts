@@ -23,6 +23,7 @@ import { surveys } from "./surveys.ts";
 import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
 import { announcements } from "./announcements.ts";
+import { memo } from "./memo.ts";
 import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
 import { messaging } from "./messaging.ts";
 import { discussions } from "./discussions.ts";
@@ -86,6 +87,7 @@ export const router = {
   home,
   links,
   surveys,
+  memo,
 };
 
 let notifications: Notifications | undefined;

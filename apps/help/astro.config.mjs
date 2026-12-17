@@ -74,6 +74,7 @@ export default defineConfig({
           items: [
             "import-students",
             "send-emergency-alert",
+            "weekly-memo",
             "export-rosters",
             "projects",
             "staff-permissions",

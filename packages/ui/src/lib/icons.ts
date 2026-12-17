@@ -14,6 +14,10 @@ import {
   SparklesIcon,
   UserCheckIcon,
   BusIcon,
+  BellIcon,
+  LibraryIcon,
+  NewspaperIcon,
+  TrophyIcon,
   CalendarDaysIcon,
   CheckIcon,
   CircleAlertIcon,
@@ -108,4 +112,13 @@ export const messageIcon = {
   announcement: MegaphoneIcon,
   urgent: SirenIcon,
   message: MessageSquareIcon,
+} as const satisfies Record<string, LucideIcon>;
+
+/** Weekly memo categories (MemoCategory in the contract). Neutral, like every category. */
+export const memoCategoryIcon = {
+  general: NewspaperIcon,
+  academics: LibraryIcon,
+  events: CalendarDaysIcon,
+  athletics: TrophyIcon,
+  reminders: BellIcon,
 } as const satisfies Record<string, LucideIcon>;
