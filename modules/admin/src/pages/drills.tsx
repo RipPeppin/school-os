@@ -422,15 +422,14 @@ function LoggedDrill({
               disabled={remove.isPending}
               onClick={(e) => {
                 const section = e.currentTarget.closest("section");
-                remove.mutate(
-                  { drillId: d.id },
-                  {
-                    onSuccess: () => {
-                      toast.success(t("drills.log.removed"));
-                      focusHeading(section);
-                    },
-                    onError: () => toast.error(t("drills.log.removeFailed")),
+                // mutateAsync, not mutate's callbacks: the reload can unmount this row first, and those
+                // then never run.
+                remove.mutateAsync({ drillId: d.id }).then(
+                  () => {
+                    toast.success(t("drills.log.removed"));
+                    focusHeading(section);
                   },
+                  () => toast.error(t("drills.log.removeFailed")),
                 );
               }}
             >
@@ -731,16 +730,16 @@ export function KindRow({ kind }: { kind: string }) {
     // translated starter kind with that text for everyone.
     if (to === name) return setRenaming(false);
     const section = e.currentTarget.closest("section");
-    rename.mutate(
-      { kind, to },
-      {
-        onSuccess: () => {
-          toast.success(t("drills.kinds.renamed", { kind: to }));
-          setRenaming(false);
-          // The renamed row is a new row, so focus can't go back to its button.
-          focusHeading(section);
-        },
+    // mutateAsync, as in removing: the reload replaces this row before mutate's callbacks would run.
+    rename.mutateAsync({ kind, to }).then(
+      () => {
+        toast.success(t("drills.kinds.renamed", { kind: to }));
+        setRenaming(false);
+        // The renamed row is a new row, so focus can't go back to its button.
+        focusHeading(section);
       },
+      // The form shows rename.isError.
+      () => {},
     );
   }
   if (renaming)
@@ -786,15 +785,12 @@ export function KindRow({ kind }: { kind: string }) {
           disabled={remove.isPending}
           onClick={(e) => {
             const section = e.currentTarget.closest("section");
-            remove.mutate(
-              { kind },
-              {
-                onSuccess: () => {
-                  toast.success(t("drills.kinds.removed", { kind: name }));
-                  focusHeading(section);
-                },
-                onError: () => toast.error(t("drills.kinds.failed")),
+            remove.mutateAsync({ kind }).then(
+              () => {
+                toast.success(t("drills.kinds.removed", { kind: name }));
+                focusHeading(section);
               },
+              () => toast.error(t("drills.kinds.failed")),
             );
           }}
         >

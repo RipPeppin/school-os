@@ -6,10 +6,14 @@ import { initReactI18next } from "react-i18next";
 import { beforeAll, expect, it, vi } from "vitest";
 import { KindRow } from "./drills.tsx";
 
-const rename = { isPending: false, isError: false, mutate: vi.fn<(input: unknown) => void>() };
+const rename = {
+  isPending: false,
+  isError: false,
+  mutateAsync: vi.fn<(input: unknown) => Promise<void>>(async () => {}),
+};
 vi.mock("../hooks.ts", () => ({
   useRenameDrillKind: () => rename,
-  useRemoveDrillKind: () => ({ isPending: false, mutate: vi.fn<() => void>() }),
+  useRemoveDrillKind: () => ({ isPending: false, mutateAsync: vi.fn<() => Promise<void>>() }),
 }));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -29,17 +33,14 @@ it("renames a kind only when the name changed, and keeps keyboard focus in place
   expect(document.activeElement).toBe(box);
   // Saved unchanged: the translated name must not replace the starter kind for everyone.
   await act(async () => container.querySelector("form")?.requestSubmit());
-  expect(rename.mutate).not.toHaveBeenCalled();
+  expect(rename.mutateAsync).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(renameButton());
 
   await act(async () => renameButton()?.click());
   const input = container.querySelector("input");
   if (input) input.value = "Intruder drill";
   await act(async () => container.querySelector("form")?.requestSubmit());
-  expect(rename.mutate).toHaveBeenCalledWith(
-    { kind: "lockdown", to: "Intruder drill" },
-    expect.anything(),
-  );
+  expect(rename.mutateAsync).toHaveBeenCalledWith({ kind: "lockdown", to: "Intruder drill" });
   await act(async () => root.unmount());
   container.remove();
 });
