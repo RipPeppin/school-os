@@ -113,7 +113,8 @@ export function AnnouncementList({
       const mark = `${me.person.id} ${shown.id} ${shown.editedAt ?? ""}`;
       if (!marked.has(mark)) {
         marked.add(mark);
-        markRead.mutate({ id: shown.id }, { onError: () => marked.delete(mark) });
+        // mutateAsync, not mutate's onError, which is dropped once another notice is opened.
+        markRead.mutateAsync({ id: shown.id }).catch(() => marked.delete(mark));
       }
     }
     setOpenId(id);
