@@ -270,7 +270,9 @@ function DrillForm({
             defaultValue={drill?.notes ?? ""}
           />
         </Field>
-        {save.isError && <ErrorText>{t("drills.form.failed")}</ErrorText>}
+        {save.isError && (
+          <ErrorText>{t(drill ? "drills.form.changeFailed" : "drills.form.failed")}</ErrorText>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending}>
             {drill
@@ -342,6 +344,14 @@ function DrillLog({
   );
 }
 
+/** After a removed row leaves, keeps keyboard focus in its section instead of dropping it to the page. */
+function focusHeading(section: Element | null) {
+  const heading = section?.querySelector("h2");
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus();
+}
+
 /** One drill in the log: its details and register, or the form that fixes it. */
 function LoggedDrill({
   drill: d,
@@ -410,15 +420,19 @@ function LoggedDrill({
               variant="danger"
               size="sm"
               disabled={remove.isPending}
-              onClick={() =>
+              onClick={(e) => {
+                const section = e.currentTarget.closest("section");
                 remove.mutate(
                   { drillId: d.id },
                   {
-                    onSuccess: () => toast.success(t("drills.log.removed")),
+                    onSuccess: () => {
+                      toast.success(t("drills.log.removed"));
+                      focusHeading(section);
+                    },
                     onError: () => toast.error(t("drills.log.removeFailed")),
                   },
-                )
-              }
+                );
+              }}
             >
               {t("drills.log.removeYes")}
             </Button>
@@ -759,15 +773,19 @@ export function KindRow({ kind }: { kind: string }) {
           size="sm"
           aria-label={t("drills.kinds.removeLabel", { kind: name })}
           disabled={remove.isPending}
-          onClick={() =>
+          onClick={(e) => {
+            const section = e.currentTarget.closest("section");
             remove.mutate(
               { kind },
               {
-                onSuccess: () => toast.success(t("drills.kinds.removed", { kind: name })),
+                onSuccess: () => {
+                  toast.success(t("drills.kinds.removed", { kind: name }));
+                  focusHeading(section);
+                },
                 onError: () => toast.error(t("drills.kinds.failed")),
               },
-            )
-          }
+            );
+          }}
         >
           {t("drills.kinds.remove")}
         </Button>

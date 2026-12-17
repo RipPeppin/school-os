@@ -2851,6 +2851,8 @@ test("drill fixes: the principal changes and removes a drill, and renames and re
   // Removing the kind takes it off the list; the drill keeps it.
   await kinds.getByRole("button", { name: `Remove ${renamed}` }).click();
   await expect(toast(page, `${renamed} removed from the list`)).toBeVisible();
+  // Keyboard focus stays in the section, not back at the top of the page.
+  await expect(kinds.getByRole("heading", { name: "Kinds of drill and training" })).toBeFocused();
   await expect(kinds.getByText(renamed)).toHaveCount(0);
   await expect(entry).toContainText(renamed);
 
@@ -2859,6 +2861,7 @@ test("drill fixes: the principal changes and removes a drill, and renames and re
   await entry.getByRole("button", { name: "Remove drill" }).click();
   await expect(toast(page, "Drill removed")).toBeVisible();
   await expect(entry).toHaveCount(0);
+  await expect(log.getByRole("heading", { name: "All drills and training" })).toBeFocused();
 });
 
 test.describe("role isolation", () => {

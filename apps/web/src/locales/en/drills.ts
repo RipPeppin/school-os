@@ -25,6 +25,7 @@ export const drills = {
     saving: "Recording…",
     saved: "{{kind}} recorded",
     failed: "That wasn't recorded. Check the details and try again.",
+    changeFailed: "The changes weren't saved. Check the details and try again.",
     saveChanges: "Save changes",
     cancel: "Cancel",
     changed: "Changes saved",
