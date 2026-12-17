@@ -97,6 +97,7 @@ export const drills = {
     save: "حفظ الاسم",
     remove: "حذف",
     removeLabel: "حذف {{kind}}",
+    renamed: "أُعيدت التسمية إلى {{kind}}",
     removed: "حُذف {{kind}} من القائمة",
     failed: "لم يُحفظ. حاول مرة أخرى.",
   },

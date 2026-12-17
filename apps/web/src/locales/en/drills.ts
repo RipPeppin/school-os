@@ -90,6 +90,7 @@ export const drills = {
     save: "Save name",
     remove: "Remove",
     removeLabel: "Remove {{kind}}",
+    renamed: "Renamed to {{kind}}",
     removed: "{{kind}} removed from the list",
     failed: "That wasn't saved. Try again.",
   },

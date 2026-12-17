@@ -730,7 +730,18 @@ export function KindRow({ kind }: { kind: string }) {
     // The box starts with the name in the viewer's language: saving it unchanged would replace a
     // translated starter kind with that text for everyone.
     if (to === name) return setRenaming(false);
-    rename.mutate({ kind, to }, { onSuccess: () => setRenaming(false) });
+    const section = e.currentTarget.closest("section");
+    rename.mutate(
+      { kind, to },
+      {
+        onSuccess: () => {
+          toast.success(t("drills.kinds.renamed", { kind: to }));
+          setRenaming(false);
+          // The renamed row is a new row, so focus can't go back to its button.
+          focusHeading(section);
+        },
+      },
+    );
   }
   if (renaming)
     return (

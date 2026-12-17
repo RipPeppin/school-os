@@ -2845,6 +2845,8 @@ test("drill fixes: the principal changes and removes a drill, and renames and re
   await kinds.getByRole("button", { name: `Rename ${kind}` }).click();
   await kinds.getByLabel(`New name for ${kind}`).fill(renamed);
   await kinds.getByRole("button", { name: "Save name" }).click();
+  await expect(toast(page, `Renamed to ${renamed}`)).toBeVisible();
+  await expect(kinds.getByRole("heading", { name: "Kinds of drill and training" })).toBeFocused();
   await expect(kinds.getByRole("button", { name: `Rename ${renamed}` })).toBeVisible();
   await expect(entry).toContainText(renamed);
 
