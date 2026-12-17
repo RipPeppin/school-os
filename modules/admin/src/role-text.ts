@@ -23,6 +23,8 @@ export const ABILITY_AREAS = {
     "readNotices",
     "sendAnnouncements",
     "changeAnnouncements",
+    "contributeToMemo",
+    "reviewMemo",
     "sendAlerts",
     "shareLinks",
     "runSurveys",

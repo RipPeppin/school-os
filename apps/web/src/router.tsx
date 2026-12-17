@@ -108,6 +108,13 @@ const workRoute = createRoute({
   }),
 });
 
+// The weekly memo (issue 481): each reader's items, and the review queue for those who review.
+const memoRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/memo",
+  component: lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage"),
+});
+
 const classesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes",
@@ -354,6 +361,7 @@ const discussionsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   workRoute,
+  memoRoute,
   classesRoute,
   calendarRoute,
   conferencesRoute,

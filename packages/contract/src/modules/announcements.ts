@@ -79,7 +79,8 @@ export const announcementsProcedures = {
     .route({
       method: "GET",
       path: "/announcements/staff-groups",
-      summary: "The school's staff groups an announcement can go to. Needs sendAnnouncements",
+      summary:
+        "The school's staff groups an announcement or memo item can go to. Needs sendAnnouncements or a memo ability",
     })
     .errors({ FORBIDDEN: {} })
     .output(z.array(z.object({ id: z.string(), name: z.string() }))),

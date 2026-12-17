@@ -351,6 +351,13 @@
       "when": 1797463215430,
       "tag": "0049_announcement_read",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797464634424,
+      "tag": "0050_memo_item",
+      "breakpoints": true
     }
   ]
 }

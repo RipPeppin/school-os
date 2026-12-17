@@ -444,6 +444,130 @@ test.describe("announcements on Home", () => {
   });
 });
 
+test("weekly memo: a contributor adds items, the principal sends one back, approves, publishes and corrects, a parent sees only theirs", async ({
+  page,
+}) => {
+  const forFamilies = "Journey: grade 7 uniforms";
+  const forStaff = "Journey: exam proctoring rota";
+  await start(page, "staff-principal");
+
+  // Principal: lets a new staff member contribute to the memo (beyond the usual limits, so "Save anyway").
+  await go(page, "/permissions");
+  await page.getByRole("button", { name: "New role" }).click();
+  const editor = page.getByRole("dialog", { name: "New role" });
+  await editor.getByLabel("Role name").fill("Journey memo contributor");
+  await editor.getByLabel("Add items to the weekly memo").check();
+  await editor.getByRole("button", { name: "Save anyway" }).click();
+  await expect(editor).toHaveCount(0);
+  await page.getByRole("button", { name: "Give a role to Yusuf Nasser" }).click();
+  const giving = page.getByRole("dialog", { name: "Give a role to Yusuf Nasser" });
+  await giving.getByRole("combobox", { name: "Role" }).click();
+  await page.getByRole("option", { name: "Journey memo contributor" }).click();
+  await giving.getByRole("button", { name: "Give a role" }).click();
+  await expect(giving).toHaveCount(0);
+
+  // Contributor: adds one item for grade 7 families and one for staff; both wait for review.
+  await viewAs(page, "Yusuf");
+  await go(page, "/memo");
+  for (const [heading, audience] of [
+    [forFamilies, "Grade 7 families"],
+    [forStaff, "All staff"],
+  ] as const) {
+    await page.getByRole("button", { name: "Add item" }).click();
+    const item = page.getByRole("dialog", { name: "Add an item" });
+    await item.getByLabel("Heading").fill(heading);
+    await item.getByLabel("Text").fill("Details in the office.");
+    await item.getByRole("combobox", { name: "For" }).click();
+    await page.getByRole("option", { name: audience, exact: true }).click();
+    await item.getByRole("button", { name: "Send for review" }).click();
+    await expect(toast(page, "Sent for review.")).toBeVisible();
+    await expect(item).toHaveCount(0);
+  }
+
+  // Principal: sends the staff item back with a note.
+  const note = "Add the room numbers.";
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: forStaff })
+    .getByRole("button", { name: "Send back" })
+    .click();
+  const sendBack = page.getByRole("dialog", { name: "Send back to Yusuf Nasser" });
+  await sendBack.getByLabel("What should change?").fill(note);
+  await sendBack.getByRole("button", { name: "Send back" }).click();
+  await expect(toast(page, "Sent back.")).toBeVisible();
+
+  // Contributor: reads the note, changes the item and sends it again.
+  await viewAs(page, "Yusuf");
+  await go(page, "/memo");
+  const returned = page.getByRole("listitem").filter({ hasText: forStaff });
+  await expect(returned.getByText(note)).toBeVisible();
+  await returned.getByRole("button", { name: "Edit" }).click();
+  const fixing = page.getByRole("dialog", { name: "Edit item" });
+  await fixing.getByLabel("Text").fill("Rooms 4 and 5. Details in the office.");
+  await fixing.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Saved.")).toBeVisible();
+  await expect(returned.getByText("Waiting for review")).toBeVisible();
+
+  // Principal: approves both and publishes.
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  for (const heading of [forFamilies, forStaff]) {
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: heading })
+      .getByRole("button", { name: "Approve" })
+      .click();
+    await expect(toast(page, "Approved.").first()).toBeVisible();
+  }
+  // Principal: adds an item of her own and moves it to next week, so it stays out of this memo.
+  const later = "Journey: trip forms";
+  await page.getByRole("button", { name: "Add item" }).click();
+  const own = page.getByRole("dialog", { name: "Add an item" });
+  await own.getByLabel("Heading").fill(later);
+  await own.getByLabel("Text").fill("Due next Friday.");
+  await own.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Added to the memo.")).toBeVisible();
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: later })
+    .getByRole("button", { name: "Move to next week" })
+    .click();
+  await expect(toast(page, "Moved to next week.")).toBeVisible();
+  await page.getByRole("button", { name: "Next week", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: later })).toBeVisible();
+  await page.getByRole("button", { name: "Previous week", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: later })).toHaveCount(0);
+  await page.getByRole("button", { name: "Publish 2 items" }).click();
+  await expect(toast(page, "2 items published.")).toBeVisible();
+
+  // Parent of a grade 7 student: sees the family item, never the staff one.
+  await viewAs(page, parent);
+  await go(page, "/memo");
+  await expect(page.getByRole("main").getByText(forFamilies)).toBeVisible();
+  await expect(page.getByRole("main").getByText(forStaff)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("Updated")).toHaveCount(0);
+
+  // Principal: corrects the published family item; the parent sees it marked Updated.
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  await page
+    .getByRole("article")
+    .filter({ hasText: forFamilies })
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const correcting = page.getByRole("dialog", { name: "Edit item" });
+  await correcting.getByLabel("Text").fill("Details in the office, from Monday.");
+  await correcting.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Saved.")).toBeVisible();
+  await viewAs(page, parent);
+  await go(page, "/memo");
+  const corrected = page.getByRole("article").filter({ hasText: forFamilies });
+  await expect(corrected.getByText("from Monday.")).toBeVisible();
+  await expect(corrected.getByText(/Updated/)).toBeVisible();
+});
+
 test("teaching: quiz and unit built, the student takes the quiz, the parent books and cancels a conference", async ({
   page,
 }) => {

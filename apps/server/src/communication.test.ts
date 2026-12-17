@@ -2,7 +2,13 @@
 // calendar with its iCal feeds (#36), served from PostgreSQL, and refusing what docs/privacy.md
 // forbids. The seeded school's answers are snapshots (see server.test.ts).
 import { ORPCError } from "@orpc/client";
-import { type ApiClient, isSchoolEvent, type PersonId, SectionId } from "@school-os/contract";
+import {
+  type ApiClient,
+  isSchoolEvent,
+  type MemoAudience,
+  type PersonId,
+  SectionId,
+} from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -422,6 +428,109 @@ describePostgres("communication on PostgreSQL", () => {
         .from(t.announcementRead)
         .where(eq(t.announcementRead.announcementId, notice.id)),
     ).toEqual([]);
+  });
+
+  it("runs the weekly memo through review, and each reader gets only their items (issue 481)", async () => {
+    const principal = as(DEMO.principal);
+    const coach = as(DEMO.homeroomTeacher);
+    const week = "2026-12-07";
+    const titles = async (id: string, weekOf = week) =>
+      (await as(id).memo.week({ weekOf })).items.map((i) => i.heading).toSorted();
+    const inbox = async (id: string) => (await as(id).core.inbox()).map((n) => n.title);
+    const grade = (await as(DEMO.parent).core.me()).students.find(
+      (s) => s.id === DEMO.student612,
+    )!.gradeLevel!;
+    const item = (heading: string, audience: MemoAudience) => ({
+      weekOf: "2026-12-09",
+      heading,
+      body: "Text.",
+      category: "general" as const,
+      audience,
+    });
+
+    // Only staff the school names contribute.
+    for (const id of [DEMO.teacher, DEMO.parent, DEMO.student612])
+      expect(await code(as(id).memo.add(item("x", { scope: "school" })))).toBe("FORBIDDEN");
+    const role = await principal.core.saveRole({
+      name: "Memo contributor",
+      abilities: ["contributeToMemo"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({
+      roleId: role.id,
+      personId: DEMO.homeroomTeacher,
+      scope: { kind: "school" },
+    });
+    expect(await coach.memo.week({})).toMatchObject({ mayContribute: true, mayReview: false });
+    const uniforms = await coach.memo.add(item("Uniforms", { scope: "grade", gradeLevel: grade }));
+    const rota = await coach.memo.add(item("Exam rota", { scope: "staff" }));
+    expect(uniforms).toMatchObject({ weekOf: week, status: "submitted" });
+
+    // Before publishing, items reach only their author and the reviewer.
+    expect(await titles(DEMO.homeroomTeacher)).toEqual(["Exam rota", "Uniforms"]);
+    for (const id of [DEMO.teacher, DEMO.parent, DEMO.student612])
+      expect(await titles(id)).toEqual([]);
+    expect(await titles(DEMO.principal)).toEqual(["Exam rota", "Uniforms"]);
+
+    // Only a reviewer reviews; the author can't approve their own item.
+    const approve = { kind: "approve" as const };
+    expect(await code(coach.memo.review({ id: uniforms.id, decision: approve }))).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.teacher).memo.review({ id: uniforms.id, decision: approve }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(
+      await code(
+        as(DEMO.teacher).memo.edit({ id: uniforms.id, ...item("x", { scope: "school" }) }),
+      ),
+    ).toBe("NOT_FOUND");
+    const sentBack = await principal.memo.review({
+      id: rota.id,
+      decision: { kind: "sendBack", note: "Add the room numbers." },
+    });
+    expect(sentBack).toMatchObject({ status: "returned", note: "Add the room numbers." });
+    const fixed = await coach.memo.edit({
+      id: rota.id,
+      ...item("Exam rota, rooms 4 and 5", { scope: "staff" }),
+    });
+    expect(fixed.status).toBe("submitted");
+    await principal.memo.review({ id: uniforms.id, decision: approve });
+    const moved = await principal.memo.review({ id: rota.id, decision: { kind: "nextWeek" } });
+    expect(moved.weekOf).toBe("2026-12-14");
+    // Approved means the author can no longer change it unreviewed.
+    expect(
+      await code(coach.memo.edit({ id: uniforms.id, ...item("x", { scope: "school" }) })),
+    ).toBe("FORBIDDEN");
+
+    // Publishing sends the approved items; each reader sees only theirs, without a review note.
+    expect(await principal.memo.publish({ weekOf: week })).toEqual({ published: 1 });
+    for (const id of [DEMO.parent, DEMO.student612]) expect(await titles(id)).toEqual(["Uniforms"]);
+    expect(await titles(DEMO.studentK5)).toEqual([]);
+    expect(await inbox(DEMO.parent)).toContain(`Memo, week of ${week}`);
+    expect(await inbox(DEMO.teacher)).not.toContain(`Memo, week of ${week}`);
+    await principal.memo.review({ id: rota.id, decision: approve });
+    expect(await principal.memo.publish({ weekOf: "2026-12-14" })).toEqual({ published: 1 });
+    expect(await titles(DEMO.teacher, "2026-12-14")).toEqual(["Exam rota, rooms 4 and 5"]);
+    expect(await titles(DEMO.parent, "2026-12-14")).toEqual([]);
+    expect(
+      (await as(DEMO.teacher).memo.week({ weekOf: "2026-12-14" })).items[0],
+    ).not.toHaveProperty("note");
+
+    // A published item changes only through a reviewer, and then shows as updated.
+    expect(await code(principal.memo.review({ id: uniforms.id, decision: approve }))).toBe(
+      "FORBIDDEN",
+    );
+    const corrected = await principal.memo.edit({
+      id: uniforms.id,
+      ...item("Uniforms from Monday", { scope: "grade", gradeLevel: grade }),
+    });
+    expect(corrected).toMatchObject({ status: "published", editedAt: expect.any(String) });
+
+    // Taking the role away ends the author's changes, even to an item still in the queue.
+    const late = await coach.memo.add(item("Late item", { scope: "school" }));
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.homeroomTeacher });
+    expect(await code(coach.memo.edit({ id: late.id, ...item("y", { scope: "school" }) }))).toBe(
+      "FORBIDDEN",
+    );
   });
 
   it("starts one thread per household, so a separate-household guardian is alone with the teacher", async () => {

@@ -11,6 +11,7 @@ import { work } from "./en/work.ts";
 import { grades } from "./en/grades.ts";
 import { attendance } from "./en/attendance.ts";
 import { announcements } from "./en/announcements.ts";
+import { memo } from "./en/memo.ts";
 import { messages } from "./en/messages.ts";
 import { projects } from "./en/projects.ts";
 import { groups } from "./en/groups.ts";
@@ -41,6 +42,7 @@ export const en = {
   grades,
   attendance,
   announcements,
+  memo,
   messages,
   projects,
   groups,

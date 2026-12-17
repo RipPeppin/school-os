@@ -27,6 +27,7 @@ describe("menus by role (#26)", () => {
   it("shows each role only its own entries", () => {
     expect(menu(person("parent"))).toEqual([
       "home",
+      "memo",
       "grades",
       "units",
       "messages",
@@ -37,6 +38,7 @@ describe("menus by role (#26)", () => {
     ]);
     expect(menu(person("student"))).toEqual([
       "home",
+      "memo",
       "grades",
       "units",
       "discussions",
@@ -45,6 +47,7 @@ describe("menus by role (#26)", () => {
     ]);
     expect(menu(person("teacher"))).toEqual([
       "home",
+      "memo",
       "classes",
       "groups",
       "messages",
@@ -56,6 +59,7 @@ describe("menus by role (#26)", () => {
     ]);
     expect(menu(person("admin", ["principal"]))).toEqual([
       "home",
+      "memo",
       "groups",
       "messages",
       "calendar",
@@ -72,6 +76,7 @@ describe("menus by role (#26)", () => {
     ]);
     expect(menu(person("admin", ["office"]))).toEqual([
       "home",
+      "memo",
       "groups",
       "messages",
       "calendar",
@@ -83,6 +88,7 @@ describe("menus by role (#26)", () => {
     ]);
     expect(menu(person("admin", ["billing"]))).toEqual([
       "home",
+      "memo",
       "groups",
       "calendar",
       "lunch",
@@ -94,6 +100,7 @@ describe("menus by role (#26)", () => {
   it("shows a teacher who is also a parent both menus, once each (issue 119)", () => {
     expect(menu(person(["teacher", "parent"]))).toEqual([
       "home",
+      "memo",
       "classes",
       "groups",
       "grades",

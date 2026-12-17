@@ -41,6 +41,7 @@ const exported = [
   t.dueDate,
   t.calendarEvent,
   t.announcement,
+  t.memoItem,
   t.unit,
   t.syllabus,
   t.rubric,
