@@ -36,6 +36,8 @@ export const SCHOOL_ABILITIES = [
   "postStaffChannel",
   /** Make new Staff Hub channels. */
   "createStaffChannels",
+  /** Moderate joined channels and redact a reported message when also an independent reviewer. */
+  "moderateStaffChat",
   /** Change or remove notices other people posted. */
   "changeAnnouncements",
   /** Add items to the weekly memo, for review (issue 481). */

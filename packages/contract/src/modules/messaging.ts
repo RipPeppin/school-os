@@ -38,6 +38,7 @@ export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true 
   unread: z.boolean(),
   starred: z.boolean(),
   archived: z.boolean(),
+  hasOlder: z.boolean().optional(),
 });
 
 /** A class the signed-in person may write about. Families are reached through their child. */
@@ -49,7 +50,44 @@ export const RecipientClass = z.object({
 export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
 export type RecipientClass = z.infer<typeof RecipientClass>;
 
+const cursor = z.object({ id, sentAt: IsoDateTime });
+const inboxCursor = cursor.extend({ starred: z.boolean().optional() });
+export type MessageCursor = z.infer<typeof inboxCursor>;
+export const messageFolders = ["inbox", "unread", "starred", "sent", "archived"] as const;
+const inboxFilter = z.object({
+  before: inboxCursor.optional(),
+  phrase: z.string().trim().max(200).optional(),
+  folder: z.enum(messageFolders).optional(),
+  sectionId: SectionId.optional(),
+});
+export type MessageFilter = z.infer<typeof inboxFilter>;
+
 export const messagingProcedures = {
+  inbox: api
+    .route({
+      method: "POST",
+      path: "/me/threads/inbox",
+      summary:
+        "One page of my household conversations. Search the full history, including older messages.",
+    })
+    .input(inboxFilter)
+    .output(
+      z.object({
+        items: z.array(ThreadWithPeople),
+        next: inboxCursor.nullable(),
+        unread: z.int(),
+        classes: z.array(z.object({ id: SectionId, name: z.string() })),
+      }),
+    ),
+  history: api
+    .route({
+      method: "POST",
+      path: "/me/threads/{threadId}/history",
+      summary: "One page of messages in a household conversation I belong to.",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ threadId: id, before: cursor.optional() }))
+    .output(ThreadWithPeople),
   threads: api
     .route({
       method: "GET",
@@ -109,6 +147,12 @@ export const messagingProcedures = {
       summary: "Open someone else's thread with a reason, which the audit log records",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-    .input(z.object({ threadId: id, reason: z.string().trim().min(3).max(500) }))
+    .input(
+      z.object({
+        threadId: id,
+        reason: z.string().trim().min(3).max(500),
+        before: cursor.optional(),
+      }),
+    )
     .output(ThreadWithPeople),
 };

@@ -6,6 +6,7 @@ import { manifest as calendar } from "@school-os/module-calendar";
 import { manifest as home } from "@school-os/module-home";
 import { manifest as gradebook } from "@school-os/module-gradebook";
 import { manifest as messages } from "@school-os/module-messages";
+import { manifest as staffHub } from "@school-os/module-staff-hub";
 import { manifest as projects } from "@school-os/module-projects";
 import { manifest as roster } from "@school-os/module-roster";
 import { manifest as discussions } from "@school-os/module-discussions";
@@ -27,6 +28,7 @@ export const manifests: ModuleManifest[] = [
   rubrics,
   attendance,
   messages,
+  staffHub,
   calendar,
   cafeteria,
   projects,

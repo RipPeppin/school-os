@@ -40,6 +40,59 @@ export async function seed({
       .values(gradingPeriods.map((p) => ({ ...p, schoolId: school.id })));
     await tx.insert(t.person).values(data.people);
     await addStarterRoles(tx, school.id);
+    await tx.insert(t.staffGroup).values({
+      id: "demo-grade-six",
+      schoolId: school.id,
+      name: "Grade 6 team",
+      members: { kind: "gradeTeachers", gradeLevels: [6] },
+      roles: [],
+    });
+    const staffExamples = [
+      {
+        id: "cover",
+        channelId: "group:demo-grade-six",
+        title: "Lunch duty",
+        authorId: DEMO.teacher,
+        body: "Could someone cover the courtyard on Thursday? I can take Friday instead.",
+      },
+      {
+        id: "library",
+        channelId: "staff",
+        title: "Library returns",
+        authorId: DEMO.office,
+        body: "Please bring the reading boxes to the library before lunch.",
+      },
+    ];
+    for (const [i, example] of staffExamples.entries()) {
+      const sentAt = `2026-12-09T1${i + 2}:15:00.000Z`;
+      const topicId = `demo-${example.id}`;
+      await tx.insert(t.hubTopic).values({
+        id: topicId,
+        schoolId: school.id,
+        channelId: example.channelId,
+        title: example.title,
+        createdAt: sentAt,
+        lastAt: sentAt,
+        createdBy: example.authorId,
+      });
+      const [row] = await tx
+        .insert(t.hubMessage)
+        .values({
+          id: `demo-message-${example.id}`,
+          topicId,
+          authorId: example.authorId,
+          senderId: example.authorId,
+          clientId: example.id,
+          sentAt,
+          body: example.body,
+        })
+        .returning();
+      if (row)
+        await tx
+          .update(t.hubTopic)
+          .set({ lastSeq: row.seq })
+          .where(sql`${t.hubTopic.id} = ${topicId}`);
+    }
     await tx.insert(t.roleGrant).values(
       data.people.flatMap((p) =>
         p.access.map((a) => ({

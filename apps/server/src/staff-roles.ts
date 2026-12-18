@@ -99,12 +99,21 @@ async function checkGroup(
 const grantOf = (roleId: string, personId: PersonId) =>
   and(eq(t.roleGrant.roleId, roleId), eq(t.roleGrant.personId, personId));
 
+/** Commit membership-dependent access changes under the same role locks as the grant.
+ * A removal followed by a reappointment must still revoke outstanding invitations. */
+function changeAccess<T>(context: SignedIn, write: Parameters<typeof audit.change<T>>[1]) {
+  return audit.change(context.db, async (tx) => {
+    const result = await write(tx);
+    if (result.audit) await context.schoolWideChanged?.(tx);
+    return result;
+  });
+}
+
 export const staffRoles = {
   saveRole: os.core.saveRole.handler(async ({ context, input }) => {
-    context.schoolWideChanged?.();
-    const { db, schoolId } = context;
+    const { schoolId } = context;
     can.setPermissions(context.viewer);
-    return audit.change(db, async (tx) => {
+    return changeAccess(context, async (tx) => {
       const { roles, actor, roleOf } = await locked(tx, context);
       const before = input.id === undefined ? undefined : roleOf(input.id);
       const abilities = before?.full ? [] : withNeeded(input.abilities).sort();
@@ -158,10 +167,9 @@ export const staffRoles = {
   }),
 
   deleteRole: os.core.deleteRole.handler(async ({ context, input }) => {
-    context.schoolWideChanged?.();
-    const { db, schoolId } = context;
+    const { schoolId } = context;
     can.setPermissions(context.viewer);
-    return audit.change(db, async (tx) => {
+    return changeAccess(context, async (tx) => {
       const { actor, roleOf } = await locked(tx, context);
       const role = roleOf(input.roleId);
       if (role.full) throw refuse("This role keeps the school from locking itself out.");
@@ -188,10 +196,9 @@ export const staffRoles = {
   }),
 
   saveGroup: os.core.saveGroup.handler(async ({ context, input }) => {
-    context.schoolWideChanged?.();
-    const { db, schoolId } = context;
+    const { schoolId } = context;
     can.setPermissions(context.viewer);
-    return audit.change(db, async (tx) => {
+    return changeAccess(context, async (tx) => {
       const lock = await locked(tx, context);
       const groups = await tx.select(GROUP).from(t.staffGroup);
       const before = groups.find((g) => g.id === input.id);
@@ -245,10 +252,9 @@ export const staffRoles = {
   }),
 
   deleteGroup: os.core.deleteGroup.handler(async ({ context, input }) => {
-    context.schoolWideChanged?.();
-    const { db, schoolId } = context;
+    const { schoolId } = context;
     can.setPermissions(context.viewer);
-    return audit.change(db, async (tx) => {
+    return changeAccess(context, async (tx) => {
       const lock = await locked(tx, context);
       const [before] = await tx
         .select(GROUP)
@@ -271,10 +277,10 @@ export const staffRoles = {
   }),
 
   giveRole: os.core.giveRole.handler(async ({ context, input }) => {
-    const { db, schoolId } = context;
+    const { schoolId } = context;
     const { personId, scope } = input;
     can.setPermissions(context.viewer);
-    return audit.change(db, async (tx) => {
+    return changeAccess(context, async (tx) => {
       const { actor, roleOf } = await locked(tx, context);
       const role = roleOf(input.roleId);
       if (!mayChangeAccessOf(actor, personId)) throw new ORPCError("FORBIDDEN");
@@ -320,10 +326,10 @@ export const staffRoles = {
   }),
 
   takeRole: os.core.takeRole.handler(async ({ context, input }) => {
-    const { db, schoolId } = context;
+    const { schoolId } = context;
     const { personId } = input;
     can.setPermissions(context.viewer);
-    return audit.change(db, async (tx) => {
+    return changeAccess(context, async (tx) => {
       const { actor, roleOf } = await locked(tx, context);
       const role = roleOf(input.roleId);
       if (!mayChangeAccessOf(actor, personId)) throw new ORPCError("FORBIDDEN");

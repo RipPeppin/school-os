@@ -23,6 +23,8 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | A group's attendance (#511), off until the school and the group turn it on; kept apart from the daily register, with no notice to families | Through the school's export | Through the school's export | No | Groups they run | No | No |
 | Messages | Threads they are in; others need a recorded reason | Same as Principal | Threads they are in | Threads they are in | Threads they are in | Threads they are in |
 | Staff notices (#566): post to all staff, any staff group or a group's staff (`postAllStaff`); a staff group's notices and channel only while in that group (`postStaffChannel`, the starting Department head role); make Staff Hub channels (`createStaffChannels`). Being in a group gives none of these; starting and replying to topics is not publishing | All | All staff and any group | No | No, unless the school gives them a role | No | No |
+| Staff Hub conversations ([#398](https://github.com/Today20092/school-os/issues/398)) | Joined conversations only | Joined conversations only | Joined conversations only | Joined conversations only | No | No |
+| Moderate joined channels (`moderateStaffChat`). A creator can manage their own channel while they hold creation rights. A report requires an independent reviewer with `overseeMessages` and a recorded reason. Redaction from a case also requires moderation. | Yes, including case export with a recorded reason and legal holds | Review only | No | Only by explicit grant | No | No |
 | Emergency alerts (#23) | Send | No | No | No | Receive | No |
 | Safety drills and training log (#485): kind, date, time, who ran it, minutes, notes, who recorded it. No student data | Yes | No, unless the school gives the role `recordDrills` | Same as Office | Same as Office | No | No |
 | Student import (#22) | Yes | Yes | No | No | No | No |
@@ -91,6 +93,19 @@ Unsent attendance marks stay in the teacher's browser (`localStorage`, per class
 The service worker (`apps/web/sw.js`, #450) caches only the app's static files: the page, its scripts, styles, fonts and icons, the same for every person. API, sign-in and file responses never pass through it, so they keep `private, no-store` and nothing personal lands in its cache (`apps/web/e2e/server.offline-shell.e2e.ts`).
 
 Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218). Adding or changing a shared calendar event writes `calendarEvent.saved`, and deleting one `calendarEvent.deleted` (issue 360).
+
+### Staff conversations
+
+Staff Hub is for work between current staff. Students and guardians cannot look up staff through it. A principal can moderate a channel they belong to. That grant does not make them a participant in every conversation. A channel member count can be larger than the audience for an older topic.
+
+- The server checks membership and the history window on reads, searches, links, downloads and delivery. “Since joining” uses database order so that a new member cannot see an earlier post with the same timestamp. A split keeps the original history window. A merge requires the same readers. A narrower move can remove access. Inviting someone to see earlier work requires confirmation. A link alone never grants access.
+- On departure, the school removes private channel invitations and cancels the departing person's scheduled sends. Messages scheduled to that person stop for the sender to review. Giving the person a staff role again does not reinstate those invitations or release the stopped sends. A device that is offline cannot receive a revocation until it reconnects.
+- A report lets an independent reviewer with `overseeMessages` inspect that case for a recorded reason. The author, sender and anyone who reported the message cannot review it. Case redaction also requires `moderateStaffChat`. Readers see a removal marker. Reviewers can inspect prior text and the reactions recorded at the time of the report.
+- Only a principal can place or release a hold. Case export requires principal access, `exportRecords` and a reason. It excludes the complaint, reporter identity, file storage keys and ballots. Audit entries record the action, actor, target and reason. Keep conversation text out of reasons. The [retention rules](#retention) give messages two school years and media its own period. The general purge job is pending. A hold or an open access request blocks purging.
+- In an anonymous poll, readers and the organiser get totals only after voting closes and the minimum turnout is met. The higher of the original and current school minimum applies. The server stores voters separately from ballots, with a link so each person can see their own vote and change it when allowed. Someone with database access could join the two. For feedback that must be stored without a link to a person, use [Surveys](#surveys).
+- On a shared browser, turn on shared device mode to stop saving Staff Hub drafts and require a connection to send. Sign-out clears local drafts, unsent changes and cached answers. Session expiry clears the displayed data and keeps unsent work for the same account to recover after signing back in.
+
+See the [staff verification record](communications/staff-verification.md) and [server checks](../apps/server/src/staff-hub.test.ts).
 
 ### Surveys
 

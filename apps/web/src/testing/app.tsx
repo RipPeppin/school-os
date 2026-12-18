@@ -36,6 +36,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 type Server = { fetch: (request: Request) => Response | Promise<Response> };
 let server: Server | undefined;
+const inFlight = new Set<Promise<Response>>();
 if (process.env["CONTROL_DATABASE_URL"]) {
   const dbs = suiteDatabases("web");
   let closeAll = async () => {};
@@ -49,6 +50,9 @@ if (process.env["CONTROL_DATABASE_URL"]) {
     await seed({ hostname: "localhost", databaseUrl: dbs.url("school") });
   }, 120_000);
   afterAll(async () => {
+    // Unmount cancels the browser request, but the in-process handler may still be
+    // finishing its SQL. In particular, live Staff Hub reads overlap navigation.
+    await Promise.allSettled(inFlight);
     await closeAll();
     await dbs.drop();
   }, 60_000);
@@ -95,9 +99,15 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
         { status: 403 },
       );
     if (cookie) request.headers.set("cookie", cookie);
-    const response = await server.fetch(request);
-    cookie = cookieOf(response) || cookie;
-    return response;
+    const response = Promise.resolve(server.fetch(request));
+    inFlight.add(response);
+    try {
+      const received = await response;
+      cookie = cookieOf(received) || cookie;
+      return received;
+    } finally {
+      inFlight.delete(response);
+    }
   };
   // A queued change was saved: renderApp refreshes the screens, as main.tsx does.
   const sent = { refresh: async (): Promise<unknown> => undefined };

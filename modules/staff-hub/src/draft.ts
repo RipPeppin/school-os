@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  hubAddress,
+  hubSend,
+  newRequestId,
+  type HubAddress,
+  type HubTarget,
+} from "@school-os/contract";
+import { deviceStorage, draftKeys, readDraft, saveDraft } from "@school-os/ui/lib/drafts";
+import { z } from "zod";
+
+const Draft = hubSend.omit({ target: true, senderId: true }).extend({
+  body: z.string().max(8000),
+  title: z.string().max(120),
+  audience: z.string(),
+});
+type Draft = z.infer<typeof Draft>;
+const blank = (audience: string): Draft => ({
+  body: "",
+  files: [],
+  mentions: [],
+  everyone: false,
+  silent: false,
+  poll: null,
+  scheduledAt: null,
+  quote: null,
+  title: "",
+  clientId: newRequestId(),
+  audience,
+});
+export function draftKey(target: HubAddress): string {
+  switch (target.kind) {
+    case "channel":
+      return "hub:channel:" + target.channelId;
+    case "direct":
+      return "hub:direct:" + JSON.stringify(target.recipients.toSorted());
+    case "topic":
+      return "hub:topic:" + target.topicId;
+    default:
+      return target satisfies never;
+  }
+}
+export function savedAddresses() {
+  const storage = deviceStorage();
+  return draftKeys(storage, "hub:").flatMap((key) => {
+    const [, kind, ...rest] = key.split(":");
+    const id = rest.join(":");
+    try {
+      const parsed = hubAddress.safeParse(
+        kind === "direct"
+          ? { kind, recipients: JSON.parse(id) }
+          : kind === "topic"
+            ? { kind, topicId: id }
+            : { kind, channelId: id },
+      );
+      if (parsed.success) return [parsed.data];
+    } catch {
+      /* Remove an invalid or truncated browser key. */
+    }
+    saveDraft(storage, key, "");
+    return [];
+  });
+}
+export function forgetDraft(target: HubAddress) {
+  saveDraft(deviceStorage(), draftKey(target), "");
+}
+
+// This switch follows the same account and sign-out boundary as drafts. Keep the flag outside
+// the hub: address namespace so it never becomes a recipient in a draft-access check.
+const privateKey = "staff-session-only";
+export const sessionOnly = () => readDraft(deviceStorage(), privateKey) === "1";
+const storageEvent = "staff-hub-storage";
+function subscribe(listener: (event: Event) => void) {
+  window.addEventListener(storageEvent, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(storageEvent, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+export const useSessionOnly = () => useSyncExternalStore(subscribe, sessionOnly);
+export function setSessionOnly(active: boolean) {
+  const storage = deviceStorage();
+  saveDraft(storage, privateKey, active ? "1" : "");
+  if (sessionOnly() !== active) return false;
+  if (active) savedAddresses().forEach(forgetDraft);
+  window.dispatchEvent(new Event(storageEvent));
+  return !active || !savedAddresses().length;
+}
+const decode = (value: string, audience: string): Draft => {
+  if (value) {
+    try {
+      const parsed = Draft.safeParse(JSON.parse(value));
+      if (parsed.success) return parsed.data;
+    } catch {
+      /* Ignore damaged browser storage. */
+    }
+  }
+  return blank(audience);
+};
+export function discardReply(topicId: string) {
+  saveDraft(deviceStorage(), "hub:topic:" + topicId, "");
+}
+
+/** An accepted send can outlive its composer, including a retry after a reload.
+ * A teacher may already have started the next reply at that address. */
+export function finishStaffDraft(input: unknown) {
+  const parsed = hubSend.safeParse(input);
+  if (!parsed.success) return;
+  const { target, clientId } = parsed.data;
+  const value = readDraft(deviceStorage(), draftKey(target));
+  if (value && decode(value, "").clientId === clientId) forgetDraft(target);
+  window.dispatchEvent(new CustomEvent(storageEvent, { detail: clientId }));
+}
+
+/** Mount once for a particular destination. Compare with the last save before writing in case
+ * another tab is also editing. Keep the original audience until a change is confirmed. */
+export function useComposerDraft(target: HubTarget) {
+  const key = draftKey(target);
+  const temporary = useSessionOnly();
+  const audience = target.kind === "direct" ? "" : target.audience;
+  const [initial] = useState(() => (temporary ? "" : readDraft(deviceStorage(), key)));
+  const written = useRef(initial);
+  const [draft, set] = useState(() => decode(initial, audience));
+  const latest = useRef(draft);
+  const [conflict, flag] = useState(false);
+  const [volatile, warn] = useState(false);
+  const restore = useCallback(() => {
+    written.current = sessionOnly() ? "" : readDraft(deviceStorage(), key);
+    latest.current = decode(written.current, audience);
+    set(latest.current);
+    flag(false);
+    warn(false);
+  }, [key, audience]);
+  useEffect(
+    () =>
+      subscribe((event) => {
+        if (event instanceof CustomEvent && event.detail === latest.current.clientId) {
+          restore();
+          return;
+        }
+        if (sessionOnly()) {
+          written.current = "";
+          flag(false);
+          warn(false);
+          return;
+        }
+        flag(written.current !== readDraft(deviceStorage(), key));
+      }),
+    [key, restore],
+  );
+  function save(next: Draft, force = false) {
+    latest.current = next;
+    set(next);
+    if (sessionOnly()) return;
+    const storage = deviceStorage();
+    if (!force && written.current !== readDraft(storage, key)) {
+      flag(true);
+      return;
+    }
+    const text =
+      next.body ||
+      next.title ||
+      next.quote ||
+      next.files.length ||
+      next.poll ||
+      next.mentions.length ||
+      next.everyone ||
+      next.scheduledAt
+        ? JSON.stringify(next)
+        : "";
+    saveDraft(storage, key, text);
+    written.current = readDraft(storage, key);
+    warn(text !== written.current);
+    flag(false);
+  }
+  const change = (update: Partial<Draft> | ((v: Draft) => Partial<Draft>)) => {
+    const current = latest.current;
+    save({
+      ...current,
+      ...(typeof update === "function" ? update(current) : update),
+      clientId: newRequestId(),
+    });
+  };
+  const choose = (local: boolean) => {
+    if (local) save(latest.current, true);
+    else restore();
+  };
+  return {
+    draft,
+    change,
+    conflict,
+    choose,
+    volatile,
+    temporary,
+    changed: draft.audience !== audience,
+    confirm: () => change({ audience }),
+  };
+}

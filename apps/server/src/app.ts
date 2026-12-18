@@ -26,6 +26,9 @@ import { announcements } from "./announcements.ts";
 import { memo } from "./memo.ts";
 import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
 import { messaging } from "./messaging.ts";
+import { staffHub } from "./staff-hub/index.ts";
+import { changed as staffChanged, wakeStaff } from "./staff-hub/live.ts";
+import { mayReadUpload, policyOf, reconcileMembership, stamp } from "./staff-hub/access.ts";
 import { discussions } from "./discussions.ts";
 import { quizzes } from "./quizzes.ts";
 import { conferences } from "./conferences.ts";
@@ -42,7 +45,7 @@ import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
 import { and, eq, lt, sql } from "drizzle-orm";
-import { MAX_IMPORT_BYTES, type PersonId, SafePath } from "@school-os/contract";
+import { MAX_IMPORT_BYTES, type PersonId, SafePath, usesStaffHub } from "@school-os/contract";
 import {
   controlDb,
   schoolForHost,
@@ -57,6 +60,9 @@ import {
   FileRejected,
   type FileStorage,
   MAX_FILE_BYTES,
+  matchesUploadType,
+  OutsideFile,
+  requestedBytes,
 } from "./storage.ts";
 import { publicOrigin } from "./origin.ts";
 
@@ -66,6 +72,7 @@ export const router = {
   announcements,
   calendar,
   messaging,
+  staffHub,
   assignments,
   attendance,
   gradebook,
@@ -131,6 +138,7 @@ app.use("*", async (c, next) => {
       // The UI library sets style attributes and injects style tags.
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
+      "media-src 'self' blob:",
       "font-src 'self' data:",
       "object-src 'none'",
       "base-uri 'self'",
@@ -140,7 +148,7 @@ app.use("*", async (c, next) => {
   );
   c.header(
     "permissions-policy",
-    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+    "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()",
   );
 });
 
@@ -276,8 +284,14 @@ app.post("/files", async (c) => {
     .select()
     .from(schoolSchema.person)
     .where(eq(schoolSchema.person.id, personId));
-  if (!person || !can.uploadFile(person))
+  const staffFile = c.req.header("x-staff-hub") === "1";
+  if (!person || person.disabled || !can.uploadFile(person))
     return c.json({ message: "Your role doesn't upload files." }, 403);
+  if (staffFile) {
+    const [actor] = await withAccess(school.db, [person]);
+    if (!actor || !usesStaffHub(actor) || !(await policyOf(school.db)).enabled)
+      return c.json({ message: "No access." }, 403);
+  }
   // Counted per school and person, so a loop of uploads can't fill the host's disk.
   if (!uploads(`${school.schoolId} ${personId}`)) return tooMany(c);
   // The request body is the file itself, streamed to storage; storage checks its real type and size.
@@ -287,7 +301,17 @@ app.post("/files", async (c) => {
     c.json({ message: "That file is too large or of a type the school doesn't accept." }, 400);
   if (!body || !ALLOWED_TYPES.has(type)) return refused();
   try {
-    return c.json(await storage().put(school.schoolId, { type, body }), 201);
+    const stored = await storage().put(school.schoolId, { type, body });
+    if (staffFile) {
+      if (!matchesUploadType(stored.key, type)) {
+        await storage().remove(school.schoolId, stored.key);
+        return refused();
+      }
+      await school.db
+        .insert(schoolSchema.hubUpload)
+        .values({ key: stored.key, personId, type, at: stamp() });
+    }
+    return c.json(stored, 201);
   } catch (error) {
     if (error instanceof FileRejected) return refused();
     throw error;
@@ -303,21 +327,48 @@ app.get("/files/:key", async (c) => {
     school.db,
     await school.db.select().from(schoolSchema.person).where(eq(schoolSchema.person.id, personId)),
   );
-  if (
-    !person ||
-    !(await can.readFile(
-      { db: school.db, viewer: person, today: await schoolToday(school.db) },
-      c.req.param("key"),
-    ))
-  )
-    return c.json({ message: "No such file." }, 404);
-  const file = await storage().get(school.schoolId, c.req.param("key"));
-  if (!file) return c.json({ message: "No such file." }, 404);
+  const key = c.req.param("key");
+  const absent = () => c.json({ message: "No such file." }, 404);
+  if (!person || person.disabled) return absent();
+  const viewer = {
+    db: school.db,
+    viewer: person,
+    today: await schoolToday(school.db),
+    schoolId: school.schoolId,
+  };
+  const [staffFile] = await school.db
+    .select({ key: schoolSchema.hubUpload.key })
+    .from(schoolSchema.hubUpload)
+    .where(eq(schoolSchema.hubUpload.key, key));
+  // A key from a staff chat never becomes public through an assignment referencing that key.
+  if (!(staffFile ? await mayReadUpload(viewer, key) : await can.readFile(viewer, key)))
+    return absent();
+  const range =
+    staffFile && !c.req.header("if-range") ? requestedBytes(c.req.header("range")) : undefined;
+  const file = await storage()
+    .get(school.schoolId, key, range)
+    .catch((error: unknown) => {
+      if (!(error instanceof OutsideFile)) throw error;
+      return new Response(null, {
+        status: 416,
+        headers: {
+          "cache-control": "private, no-store",
+          ...(error.size !== undefined && { "content-range": `bytes */${error.size}` }),
+        },
+      });
+    });
+  if (!file) return absent();
+  if (file instanceof Response) return file;
   return new Response(file.body, {
+    status: file.contentRange ? 206 : 200,
     headers: {
+      ...(staffFile && { "accept-ranges": "bytes" }),
+      ...(file.contentRange && { "content-range": file.contentRange }),
       "content-type": file.type,
       "content-length": String(file.size),
-      "content-disposition": "attachment",
+      "cache-control": "private, no-store",
+      "content-disposition":
+        staffFile && /^(image|audio|video)\//.test(file.type) ? "inline" : "attachment",
       "x-content-type-options": "nosniff",
     },
   });
@@ -335,6 +386,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     let storedInTransaction = false;
     let tellHost = false;
     let schoolWideChanged = false;
+    const changedStaff = new Set<PersonId>();
     // Saved after the request, outside its transaction: a failed change rolls back, its incident stays.
     const faults: ServerFault[] = [];
     const context: Context = {
@@ -344,7 +396,14 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       notify: sender && (async (notice) => void notices.push(notice)),
       tellHost: alert && (async () => void (tellHost = true)),
       recordFault: (fault) => faults.push(fault),
-      schoolWideChanged: () => void (schoolWideChanged = true),
+      schoolWideChanged: async (tx) => {
+        // A client switching workers must see the same revision and notice changed rosters.
+        await staffChanged({ db: tx }, await reconcileMembership(tx));
+        schoolWideChanged = true;
+      },
+      staffChanged: (people) => {
+        for (const id of people) changedStaff.add(id);
+      },
       googleToken: () => googleToken(school, c.req.raw.headers),
     };
     const caller = context.viewerId
@@ -357,7 +416,10 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     let response: Response;
     // A saved survey answer would keep who sent it with a hash of what they answered (issue 484).
     const anonymous = /\/surveys\/(?:[^/]+\/)?answer\/*$/.test(new URL(c.req.url).pathname);
-    if (!key || !context.viewerId || c.req.method !== "POST" || anonymous) {
+    // Hub requests recheck current membership even on replay. The sender's client ID is
+    // committed with the message. Never retain a private read or ballot in the replay cache.
+    const hub = /^\/(?:rpc\/staffHub|api\/staff-hub)\//.test(new URL(c.req.url).pathname);
+    if (!key || !context.viewerId || c.req.method !== "POST" || anonymous || hub) {
       const handled = await handler.handle(c.req.raw, { prefix, context });
       if (!handled.matched) return next();
       response = c.newResponse(handled.response.body, handled.response);
@@ -386,6 +448,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     }
     // After the commit, so no request can cache the rows from before it (access.ts: schoolWide).
     if (schoolWideChanged) forgetSchoolWide(school.schoolId);
+    if (response.ok) wakeStaff(school.schoolId, schoolWideChanged ? undefined : changedStaff);
     for (const fault of faults) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- a request has at most a fault or two, each saved on its own

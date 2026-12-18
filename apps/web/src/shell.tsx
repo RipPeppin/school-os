@@ -1,10 +1,11 @@
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { onlineManager } from "@tanstack/react-query";
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { navFor, schoolLanguage } from "@school-os/contract";
+import { navFor, schoolLanguage, usesStaffHub } from "@school-os/contract";
+import { ReadingTopic, StaffStatus, useStaffLive } from "@school-os/module-staff-hub";
 import { useUnreadCount } from "@school-os/module-messages";
-import { CloudOffIcon } from "lucide-react";
+import { CloudOffIcon, SquarePenIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { AppShell } from "@school-os/ui/components/app-shell";
 import { MeadowLoader, MeadowLogo } from "@school-os/ui/components/meadow";
@@ -39,6 +40,8 @@ import type { RefusedChange } from "./lib/offline-queue.ts";
 import i18next, { storedLanguage } from "./lib/i18n.ts";
 import { manifests } from "./menu.ts";
 
+const QuickMessage = lazy(() => import("@school-os/module-staff-hub/pages/quick-message.tsx"));
+
 export function Shell() {
   return (
     <Suspense fallback={<StartFallback />}>
@@ -70,12 +73,81 @@ function Frame() {
   return me.person.roles.length ? <Menu me={me} /> : <NoAccess person={me.person} />;
 }
 
+// Only the foreground tab interrupts the reader. Collapse a burst into one safe
+// notification. The name, text and attachment never enter a global toast.
+function useStaffAlerts(
+  status: ReturnType<typeof useStaffLive>["status"],
+  watch: string | undefined,
+  message: string | undefined,
+) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const seen = useRef<{ alert: number; reminder: string } | null>(null);
+  useEffect(() => {
+    if (!status) {
+      seen.current = null;
+      return undefined;
+    }
+    const last = seen.current;
+    // Reading, muting or losing a conversation must never announce the older alert underneath.
+    const current = {
+      alert: Math.max(last?.alert ?? 0, status.latest?.seq ?? 0),
+      reminder:
+        (status.reminder?.at ?? "") > (last?.reminder ?? "")
+          ? (status.reminder?.at ?? "")
+          : (last?.reminder ?? ""),
+    };
+    if (!last) {
+      seen.current = current;
+      return undefined;
+    }
+    const reminder = !!current.reminder && last.reminder !== current.reminder;
+    const next = reminder ? status.reminder : current.alert !== last.alert ? status.latest : null;
+    if (
+      !next ||
+      next.topicId === watch ||
+      next.messageId === message ||
+      document.visibilityState !== "visible"
+    ) {
+      seen.current = current;
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      seen.current = current;
+      if (document.visibilityState === "visible")
+        toast.add({
+          title: reminder
+            ? t("staffHub.newReminder")
+            : t("staffHub.newAttention", { n: status.alerts }),
+          action: {
+            label: t("staffHub.openMessage"),
+            onAction: () =>
+              void navigate({ to: "/staff-hub", search: { message: next.messageId } }),
+          },
+        });
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [status, watch, message, navigate, t]);
+}
+
 function Menu({ me }: { me: ReturnType<typeof useMe> }) {
   const { t, i18n } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const unread = useUnreadCount().data?.count ?? 0;
+  const staff = usesStaffHub(me.person);
+  const search = useRouterState({ select: (state) => state.location.search });
+  const [reading, setReading] = useState<string>();
+  const watching = pathname === "/staff-hub" ? (reading ?? search.topic) : undefined;
+  const { status: live, reconnecting } = useStaffLive(staff, watching);
+  useStaffAlerts(live, watching, search.message);
+  const [composing, setComposing] = useState(false);
   const items = navFor(manifests, me.person).map((item) => {
-    const count = item.badge === "unread-messages" ? unread : 0;
+    const count =
+      item.badge === "unread-messages"
+        ? unread
+        : item.badge === "unread-staff"
+          ? (live?.unread ?? 0)
+          : 0;
     return {
       label: t(item.labelKey),
       href: item.to,
@@ -101,6 +173,24 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       renderLink={(item) => <Link to={item.href} />}
       headerActions={
         <>
+          {staff && live?.enabled !== false && pathname !== "/staff-hub" && (
+            <>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={t("staffHub.newStaff")}
+                title={t("staffHub.newStaff")}
+                onClick={() => setComposing(true)}
+              >
+                <SquarePenIcon aria-hidden />
+              </Button>
+              {composing && (
+                <Suspense fallback={<FullPageSpinner />}>
+                  <QuickMessage context={pathname} close={() => setComposing(false)} />
+                </Suspense>
+              )}
+            </>
+          )}
           <CommandPalette goTo={items} />
           <HelpButton onShortcuts={showShortcuts} />
           <FeedbackButton />
@@ -125,13 +215,26 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       menuLabel={t("common.menu")}
     >
       {/* Pages not yet on the Page component get its gutters here. */}
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+      <div
+        className={
+          pathname === "/staff-hub"
+            ? "flex h-[calc(100dvh-3.5rem)] min-h-80 flex-col"
+            : "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8"
+        }
+      >
         <OfflineNotice />
         <RefusedBanner />
         <UnsentBanner />
-        <Suspense fallback={<FullPageSpinner />}>
-          <Outlet />
-        </Suspense>
+        {reconnecting && pathname === "/staff-hub" && (
+          <output className="bg-muted px-4 py-1 text-sm">{t("staffHub.offlineLive")}</output>
+        )}
+        <ReadingTopic value={setReading}>
+          <StaffStatus value={live}>
+            <Suspense fallback={<FullPageSpinner />}>
+              <Outlet />
+            </Suspense>
+          </StaffStatus>
+        </ReadingTopic>
       </div>
       <ShortcutSheet
         {...sheet}
@@ -161,26 +264,33 @@ function RefusedBanner() {
   const { t } = useTranslation();
   const refused = useRefusedChanges();
   if (!refused.length) return null;
+  const recoverable = refused.some((r) => r.change.input !== null);
   return (
     <Alert variant="destructive" className="mb-4">
       <statusIcon.destructive aria-hidden />
-      <AlertTitle>{t("offline.refusedTitle")}</AlertTitle>
+      <AlertTitle>
+        {recoverable ? t("offline.refusedTitle") : t("offline.accessChanged")}
+      </AlertTitle>
       <AlertDescription>
-        <p>{t("offline.refusedDescription")}</p>
+        {recoverable && <p>{t("offline.refusedDescription")}</p>}
         <ul className="mt-2 flex flex-col gap-3">
           {refused.map((r) => (
             <li key={r.change.key} className="flex flex-col gap-2">
               <span>
                 <span className="font-medium">{changeLabel(r.change.path)}</span>:{" "}
-                {t(`errors.${r.kind}`)}
+                {r.change.input === null ? t("offline.retryStopped") : t(`errors.${r.kind}`)}
               </span>
               <span className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => retryRefused(r.change.key)}>
-                  {t("offline.retry")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => void copyRefusal(r)}>
-                  {t("offline.copy")}
-                </Button>
+                {r.change.input !== null && (
+                  <>
+                    <Button size="sm" variant="outline" onClick={() => retryRefused(r.change.key)}>
+                      {t("offline.retry")}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void copyRefusal(r)}>
+                      {t("offline.copy")}
+                    </Button>
+                  </>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => dismissRefused(r.change.key)}>
                   {t("offline.dismiss")}
                 </Button>
@@ -204,6 +314,7 @@ function changeLabel(path: string) {
     case "assignments.grade":
       return i18next.t("offline.what.grade");
     case "messaging.send":
+    case "staffHub.send":
       return i18next.t("offline.what.message");
     case "core.setLanguage":
       return i18next.t("offline.what.language");

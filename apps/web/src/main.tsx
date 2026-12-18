@@ -73,12 +73,16 @@ startOfflineQueue(queue);
 const router = createAppRouter({ api: createApiUtils(client), queryClient });
 // The server's file storage.
 const files = {
-  upload: async (file: File) => {
+  upload: async (file: File, options?: { staffHub: boolean; signal: AbortSignal }) => {
     // The body is the file itself, so the server can stream it instead of parsing a form.
     const res = await fetch("/files", {
       method: "POST",
       body: file,
-      headers: { "content-type": file.type || "application/octet-stream" },
+      headers: {
+        "content-type": file.type || "application/octet-stream",
+        ...(options?.staffHub && { "x-staff-hub": "1" }),
+      },
+      signal: options?.signal ?? null,
       credentials: "include",
     });
     const json: unknown = await res.json();
@@ -126,7 +130,8 @@ createRoot(root, {
       <RootErrorBoundary>
         <ApiProvider client={client} files={files} pending={pendingChanges}>
           <QueryClientProvider client={queryClient}>
-            <Toaster>
+            {/* Leave room for the chat's reply controls without subscribing the app root to navigation. */}
+            <Toaster className="[body:has([data-staff-hub])_&]:bottom-[min(21rem,45dvh)]">
               <RouterProvider router={router} />
             </Toaster>
           </QueryClientProvider>

@@ -1,6 +1,7 @@
 // The app shell's own strings. Module and screen strings go in their own file here (ADR 0011).
 export const shell = {
   common: {
+    close: "Close",
     skipToContent: "Skip to content",
     menu: "Menu",
     toggleMenu: "Show or hide the menu",
@@ -16,6 +17,7 @@ export const shell = {
     classes: "Classes",
     grades: "Grades",
     messages: "Messages",
+    staffHub: "Staff Hub",
     calendar: "Calendar",
     conferences: "Conferences",
     lunch: "Lunch",
@@ -163,6 +165,9 @@ export const shell = {
     description_other:
       "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
     refusedTitle: "Some changes were not saved",
+    accessChanged: "Your access changed",
+    retryStopped:
+      "We cleared the local copy and stopped retrying. A message already received by the school stays sent.",
     refusedDescription:
       "When the connection came back, the school system refused these changes, so they were not saved. Try again, or copy the details and make the change another way.",
     dismiss: "Dismiss",

@@ -36,8 +36,10 @@ export type Context = {
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
   /** Queues the host's email about new feedback, once the request commits; unset where none is configured. */
   tellHost?: (() => Promise<unknown>) | undefined;
-  /** Call after changing staff roles or groups: the school's cached reads are dropped once the request commits. */
-  schoolWideChanged?: (() => void) | undefined;
+  /** Apply dependent access changes in the role transaction, then drop cached reads after commit. */
+  schoolWideChanged?: ((tx: SchoolDb) => Promise<void>) | undefined;
+  /** Invalidate active Staff Hub views only once a change commits. */
+  staffChanged?: ((people: PersonId[]) => void) | undefined;
   /** Keeps an unexpected error for the incident list, saved once the request is over; unset in some tests. */
   recordFault?: ((fault: ServerFault) => unknown) | undefined;
   /** The signed-in person's Google token for the Classroom import (auth.ts: googleToken); unset in tests. */
@@ -141,7 +143,7 @@ export async function membersOf(
           .where(
             and(
               eq(t.sectionMember.kind, "teacher"),
-              inArray(t.sectionMember.personId, teachers),
+              sql`${t.sectionMember.personId} = any(${sql.param(teachers)}::text[])`,
               soon
                 ? or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today))
                 : memberOn(today),
@@ -209,7 +211,11 @@ export async function staffAudiencesOf(db: SchoolDb, person: Pick<Person, "id" |
 export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   db: Pick<SchoolDb, "select">,
   people: P[],
-  options: { soon?: boolean; hot?: Pick<SchoolWide, "roles" | "groups"> } = {},
+  options: {
+    soon?: boolean;
+    hot?: Pick<SchoolWide, "roles" | "groups">;
+    memberships?: ReadonlyMap<string, ReadonlySet<PersonId>>;
+  } = {},
 ): Promise<(P & { access: Access[] })[]> {
   if (people.length === 0) return [];
   const roles =
@@ -218,14 +224,9 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   const own = await db
     .select()
     .from(t.roleGrant)
-    .where(
-      inArray(
-        t.roleGrant.personId,
-        people.map((p) => p.id),
-      ),
-    );
+    .where(sql`${t.roleGrant.personId} = any(${sql.param(people.map((p) => p.id))}::text[])`);
   const groups = options.hot?.groups ?? (await db.select().from(t.staffGroup));
-  const members = await membersOf(db, groups, people, options);
+  const members = options.memberships ?? (await membersOf(db, groups, people, options));
   const grants = [
     ...own,
     ...groups.flatMap((g) =>
@@ -458,7 +459,18 @@ export async function linkedFileKeys(db: SchoolDb) {
       i.kind === "attachment" && i.attachment.kind === "file" ? [i.attachment.key] : [],
     ),
   );
+  // A held or redacted original still belongs to the record. Scheduled sends keep uploads alive too.
+  const hubFiles = await db
+    .select({ key: t.hubUpload.key })
+    .from(t.hubUpload)
+    .where(sql`${t.hubUpload.messageId} is not null`);
+  const scheduled = await db
+    .select({ send: t.hubScheduled.send })
+    .from(t.hubScheduled)
+    .where(sql`${t.hubScheduled.send} is not null`);
   return new Set([
+    ...hubFiles.map((file) => file.key),
+    ...scheduled.flatMap((row) => row.send?.files.map((file) => file.key) ?? []),
     ...rows.flatMap((r) => r.attachments.flatMap((a) => (a.kind === "file" ? [a.key] : []))),
     ...unitFiles,
   ]);

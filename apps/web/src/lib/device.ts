@@ -62,6 +62,9 @@ export const useUnsentCount = () => usePending().length;
 export const pendingChanges: PendingChanges = {
   subscribe,
   get: () => queue?.pending() ?? noChanges,
+  cancel: (key) => queue?.cancel(key),
+  retry: () => void queue?.flush(),
+  retained: (path) => queue?.retained(path) ?? [],
 };
 
 const noRefusals: readonly RefusedChange[] = [];

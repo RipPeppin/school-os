@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { errorKind, hasRole, holds } from "@school-os/contract";
+import { errorKind, hasRole, holds, messageFolders, type SectionId } from "@school-os/contract";
 import { InboxIcon, PencilIcon, SearchIcon, StarIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ThreadWithPeople } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
@@ -18,8 +18,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { messageIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
-import { FOLDERS, filterThreads, threadClasses, type Folder } from "../filter.ts";
-import { useMe, useRecipients, useThreads } from "../hooks.ts";
+import { useMe, useRecipients, useThread, useThreads } from "../hooks.ts";
 import { Compose } from "./compose.tsx";
 import { Conversation } from "./conversation.tsx";
 import { Oversee } from "./oversee.tsx";
@@ -39,20 +38,35 @@ export function InboxPage({
   const { t } = useTranslation();
   const me = useMe();
   const meId = me.person.id;
-  const [folder, setFolder] = useState<Folder>("inbox");
-  const [sectionId, setSectionId] = useState("");
+  const [folder, setFolder] = useState<(typeof messageFolders)[number]>("inbox");
+  const [choice, setSectionId] = useState<SectionId>();
   const [q, setQ] = useState("");
-  const threads = useThreads();
+  const [phrase, search] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => search(q.trim()), 200);
+    return () => clearTimeout(timer);
+  }, [q]);
+  // The shell already observes this page. Keep the class picker mounted as searches load.
+  const current = useThreads().data?.pages[0]?.classes;
+  const sectionId =
+    current && (current.length < 2 || !current.some((c) => c.id === choice)) ? undefined : choice;
+  const threads = useThreads({ phrase, folder, sectionId });
+  const classes = threads.data?.pages[0]?.classes ?? current;
+  const showClassFilter = !hasRole(me.person, "parent") && classes && classes.length > 1;
+  const selected = useThread(compose ? undefined : threadId);
   const recipients = useRecipients();
-  const all = threads.data ?? [];
-  const shown = filterThreads(all, { folder, sectionId: sectionId || undefined, q, meId });
-  const classes = threadClasses(all);
-  // Parents have a few threads, so the class filter would only add noise.
-  const showClassFilter = !hasRole(me.person, "parent") && classes.length > 1;
+  const shown = threads.isSuccess
+    ? [
+        ...new Map(
+          threads.data.pages.flatMap((page) => page.items).map((item) => [item.id, item]),
+        ).values(),
+      ]
+    : [];
   const canWrite = (recipients.data?.length ?? 0) > 0;
   // Principal and Office may open others' threads with a reason; the server checks it again.
   const canOversee = holds(me.person, "overseeMessages");
-  const open = all.find((th) => th.id === threadId);
+  const open = selected.isSuccess ? selected.data : undefined;
+  const absent = selected.isError && errorKind(selected.error) === "notFound";
   const detailOpen = compose || !!threadId;
   // Below md (no sidebar beside the page) an open chat fills the screen, like any messaging app.
   const chatOpen = !compose && !!open;
@@ -80,8 +94,8 @@ export function InboxPage({
             {showClassFilter && (
               <LabeledSelect
                 label={t("messages.class")}
-                value={sectionId}
-                onChange={setSectionId}
+                value={sectionId ?? ""}
+                onChange={(id) => setSectionId(classes.find((c) => c.id === id)?.id)}
                 options={[
                   { value: "", label: t("messages.allClasses") },
                   ...classes.map((c) => ({ value: c.id, label: c.name })),
@@ -91,8 +105,8 @@ export function InboxPage({
             <LabeledSelect
               label={t("messages.show")}
               value={folder}
-              onChange={(v) => setFolder(FOLDERS.find((f) => f === v) ?? "inbox")}
-              options={FOLDERS.map((f) => ({ value: f, label: t(`messages.folders.${f}`) }))}
+              onChange={(v) => setFolder(messageFolders.find((f) => f === v) ?? "inbox")}
+              options={messageFolders.map((f) => ({ value: f, label: t(`messages.folders.${f}`) }))}
             />
           </div>
           <InputGroup>
@@ -101,6 +115,7 @@ export function InboxPage({
             </InputGroupAddon>
             <InputGroupInput
               type="search"
+              maxLength={200}
               aria-label={t("messages.search")}
               placeholder={t("messages.search")}
               value={q}
@@ -164,16 +179,42 @@ export function InboxPage({
                 ))}
             </div>
           )}
+          {threads.hasNextPage && (
+            <Button
+              variant="outline"
+              className="w-full"
+              disabled={threads.isFetchingNextPage}
+              onClick={() => void threads.fetchNextPage()}
+            >
+              {t("messages.olderConversations")}
+            </Button>
+          )}
         </section>
 
         <div className={cn("min-w-0 lg:sticky lg:top-20", !detailOpen && "max-lg:hidden")}>
           {compose ? (
-            <Compose classes={recipients.data ?? []} />
+            recipients.isPending ? (
+              <Skeleton className="h-48 rounded-xl" />
+            ) : recipients.isError ? (
+              <>
+                <BackLink />
+                <QueryError kind={errorKind(recipients.error)} onRetry={recipients.refetch} />
+              </>
+            ) : (
+              <Compose classes={recipients.data} />
+            )
           ) : open ? (
             <Conversation key={open.id} thread={open} />
-          ) : threadId && threads.data && canOversee ? (
+          ) : threadId && selected.isPending ? (
+            <Skeleton className="h-48 rounded-xl" />
+          ) : threadId && selected.isError && !absent ? (
+            <>
+              <BackLink />
+              <QueryError kind={errorKind(selected.error)} onRetry={selected.refetch} />
+            </>
+          ) : threadId && absent && canOversee ? (
             <Oversee key={threadId} threadId={threadId} />
-          ) : threadId && threads.data ? (
+          ) : threadId && absent ? (
             <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
               <BackLink />
               <p role="alert">{t("messages.notFound")}</p>
@@ -241,7 +282,7 @@ function ThreadRow({
           {last && (
             <span className="truncate text-sm text-muted-foreground">
               {last.authorId === meId && `${t("messages.youPrefix")} `}
-              <bdi>{last.body}</bdi>
+              <bdi dir="auto">{last.body}</bdi>
             </span>
           )}
           {(th.sectionName || th.starred || th.messages.length > 1) && (

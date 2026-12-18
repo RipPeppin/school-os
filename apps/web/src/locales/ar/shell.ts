@@ -1,6 +1,7 @@
 // The app shell's own strings. Module and screen strings go in their own file here (ADR 0011).
 export const shell = {
   common: {
+    close: "إغلاق",
     skipToContent: "انتقل إلى المحتوى",
     menu: "القائمة",
     toggleMenu: "إظهار القائمة أو إخفاؤها",
@@ -16,6 +17,7 @@ export const shell = {
     classes: "الفصول",
     grades: "الدرجات",
     messages: "الرسائل",
+    staffHub: "ملتقى الموظفين",
     calendar: "التقويم",
     conferences: "لقاءات أولياء الأمور",
     lunch: "الغداء",
@@ -171,6 +173,9 @@ export const shell = {
     description_many: "سيُرسَل {{count}} تغييرًا عند عودة الاتصال. أبقِ هذه الصفحة مفتوحة أو عد إليها.",
     description_other: "سيُرسَل {{count}} تغيير عند عودة الاتصال. أبقِ هذه الصفحة مفتوحة أو عد إليها.",
     refusedTitle: "لم تُحفَظ بعض التغييرات",
+    accessChanged: "تغيّرت صلاحياتك",
+    retryStopped:
+      "حذفنا النسخة من جهازك وأوقفنا إعادة المحاولة. إذا كانت الرسالة قد وصلت إلى المدرسة فستبقى مُرسلة.",
     refusedDescription:
       "عند عودة الاتصال، رفض نظام المدرسة هذه التغييرات، فلم تُحفَظ. حاول مرة أخرى، أو انسخ التفاصيل وأجرِ التغيير بطريقة أخرى.",
     dismiss: "إغلاق",

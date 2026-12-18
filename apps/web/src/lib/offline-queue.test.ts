@@ -27,6 +27,85 @@ const owned = (options: Parameters<typeof createOfflineQueue>[0]) => {
 };
 
 describe("offline queue", () => {
+  it("erases inaccessible staff content from pending and refused changes, even during a retry", async () => {
+    const storage = memory();
+    let online = false;
+    const queue = owned({
+      storage,
+      lock: (run) => run(),
+      send: (change) =>
+        online && change.path === "staffHub.send" ? Promise.reject(answered(409)) : offline(),
+    });
+    await queue.call("staffHub.send", "private conflict");
+    online = true;
+    await queue.flush();
+    online = false;
+    await queue.call("staffHub.send", "private pending");
+    await queue.call("attendance.take", "register");
+    await queue.flush();
+    const retained = queue.retained("staffHub.send");
+    expect(retained).toHaveLength(2);
+    queue.setOwner("teacher-2");
+    for (const item of retained) item.revoke();
+    queue.setOwner("teacher-1");
+    expect(queue.retained("staffHub.send")).toHaveLength(2);
+    online = true;
+    const flushing = queue.flush();
+    for (const item of retained) item.revoke();
+    await flushing;
+    expect(queue.refused().map((r) => [r.kind, r.change.input])).toEqual([
+      ["forbidden", null],
+      ["forbidden", null],
+    ]);
+    expect(queue.pending().map((c) => c.input)).toEqual(["register"]);
+    expect(storage.getItem(QUEUE_KEY)).not.toContain("private");
+    expect(storage.getItem(REFUSED_KEY)).not.toContain("private");
+  });
+
+  it.each([403, 404])(
+    "wipes a queued reply after the destination revokes access (%s)",
+    async (status) => {
+      let online = false;
+      const queue = owned({
+        storage: memory(),
+        send: () => (online ? Promise.reject(answered(status)) : offline()),
+      });
+      await queue.call("staffHub.send", {
+        clientId: "lost",
+        body: "Private",
+        quote: { passage: "Private" },
+      });
+      online = true;
+      await queue.flush();
+      expect(queue.pending()).toEqual([]);
+      const notice = queue.refused()[0]!;
+      expect(notice.change.input).toBeNull();
+      queue.retryRefused(notice.change.key);
+      expect(queue.pending()).toEqual([]);
+      queue.dismissRefused(notice.change.key);
+      expect(queue.refused()).toEqual([]);
+    },
+  );
+  it("cancels only the signer's pending staff sends and stops after an audience conflict", async () => {
+    let online = false;
+    const queue = owned({
+      storage: memory(),
+      send: () => (online ? Promise.reject(answered(409)) : offline()),
+    });
+    await queue.call("staffHub.send", { clientId: "first" });
+    const key = queue.pending()[0]!.key;
+    queue.setOwner("teacher-2");
+    queue.cancel(key);
+    queue.setOwner("teacher-1");
+    expect(queue.pending()).toHaveLength(1);
+    queue.cancel(key);
+    expect(queue.pending()).toHaveLength(0);
+    await queue.call("staffHub.send", { clientId: "second" });
+    online = true;
+    await queue.flush();
+    expect(queue.pending()).toHaveLength(0);
+    expect(queue.refused()[0]?.change.input).toEqual({ clientId: "second" });
+  });
   it("keeps a change made offline, even across a refresh, and sends it once the connection returns", async () => {
     const storage = memory();
     const sent: QueuedChange[] = [];

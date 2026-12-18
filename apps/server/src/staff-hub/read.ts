@@ -1,0 +1,692 @@
+import { hubPlain } from "@school-os/contract/staff-text";
+import {
+  schoolInstant,
+  type HubAddress,
+  type HubFilter,
+  type HubHistory,
+  type HubMessage,
+  type HubTopic,
+  type PersonId,
+} from "@school-os/contract";
+import {
+  and,
+  arrayContains,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { now } from "../clock.ts";
+import { typingIn } from "./typing.ts";
+import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
+import {
+  type HubDirectory,
+  audience,
+  missing,
+  moveChannels,
+  readableMessage,
+  stamp,
+  visible,
+  type MessageRow,
+  type TopicRow,
+} from "./access.ts";
+
+const {
+  hubTopic: h,
+  hubMessage: m,
+  hubMark: mark,
+  hubState: s,
+  hubAlert: alert,
+  hubResolution: resolution,
+} = t;
+const PAGE = 40;
+/** A deadline can pass without any write waking the open screens. Return one timer per page. */
+function refreshAfter(d: HubDirectory, rows: { topic: TopicRow; row: MessageRow }[]) {
+  const current = Date.parse(d.now);
+  let next = Infinity;
+  for (const { topic, row } of rows) {
+    const state = audience(d, topic);
+    if (state.end && !topic.resolvedAt && Date.parse(state.end) > current)
+      next = Math.min(next, Date.parse(state.end));
+    if (row.poll?.closesAt && !row.closed && Date.parse(row.poll.closesAt) > current)
+      next = Math.min(next, Date.parse(row.poll.closesAt));
+    if (row.senderId === d.viewerId) {
+      const expires = Date.parse(row.sentAt) + d.policy.editMinutes * 60000;
+      if (expires > current) next = Math.min(next, expires);
+    }
+  }
+  return next === Infinity ? null : Math.min(next - current + 50, 86400000);
+}
+
+const viewerState = (user: PersonId) => and(eq(s.topicId, h.id), eq(s.personId, user));
+const isUnread = (d: HubDirectory) =>
+  and(
+    eq(m.topicId, h.id),
+    gt(m.seq, sql`coalesce(${s.readSeq},0)`),
+    ne(m.senderId, d.viewerId),
+    readableMessage(d),
+  );
+const hasUnread = (d: HubDirectory) =>
+  and(
+    gt(h.lastSeq, sql`coalesce(${s.readSeq},0)`),
+    sql`exists(select 1 from ${m} where ${isUnread(d)})`,
+  );
+const countUnread = (d: HubDirectory) =>
+  sql<number>`(select count(*)::int from ${m} where ${isUnread(d)})`;
+
+export const editable = (d: HubDirectory, topic: TopicRow, row: MessageRow) =>
+  !row.deleted &&
+  row.senderId === d.viewerId &&
+  audience(d, topic).canReply &&
+  d.policy.editMinutes > 0 &&
+  now().getTime() - Date.parse(row.sentAt) < d.policy.editMinutes * 60_000;
+
+export const pollClosed = (row: MessageRow) =>
+  row.closed || !!(row.poll?.closesAt && row.poll.closesAt <= stamp());
+
+type Vote = { personId: PersonId; choices: number[] };
+function byMessage<T extends { messageId: string }>(rows: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.messageId);
+    if (group) group.push(row);
+    else groups.set(row.messageId, [row]);
+  }
+  return groups;
+}
+function pollView(
+  d: HubDirectory,
+  row: MessageRow,
+  votes: Vote[],
+  locked: boolean,
+): HubMessage["poll"] {
+  if (!row.poll || row.deleted) return null;
+  const { eligible, minimum: atCreation, ...poll } = row.poll;
+  const minimum = Math.max(atCreation ?? 0, d.policy.anonymousMinimum);
+  const closed = pollClosed(row);
+  const mine = votes.find((v) => v.personId === d.viewerId)?.choices ?? [];
+  const results = poll.anonymous
+    ? closed && votes.length >= minimum
+    : poll.results === "organiser"
+      ? row.authorId === d.viewerId
+      : closed || poll.results === "immediate" || (poll.results === "voted" && mine.length > 0);
+  const tallies = results
+    ? poll.options.map((_, i) => {
+        const answers = votes.filter((v) => v.choices.includes(i));
+        return {
+          total: answers.length,
+          voters: poll.anonymous ? [] : answers.map((v) => v.personId),
+        };
+      })
+    : null;
+  return {
+    ...poll,
+    closed,
+    minimum,
+    mine,
+    tallies,
+    mayVote:
+      !closed && !locked && eligible.includes(d.viewerId) && (mine.length === 0 || poll.changes),
+  };
+}
+
+/** Hydrate one bounded page with set queries, independent of how many cards or quotes it has. */
+async function cards(
+  db: SchoolDb,
+  d: HubDirectory,
+  pairs: { row: MessageRow; topic: TopicRow }[],
+): Promise<HubMessage[]> {
+  if (!pairs.length) return [];
+  const ids = pairs.map((p) => p.row.id);
+  const sourcesNeeded = pairs.flatMap(({ row }) => row.forwardedFrom ?? row.quote?.messageId ?? []);
+  const pollIds = pairs.flatMap((p) => (p.row.poll ? p.row.id : []));
+  const marks = byMessage(await db.select().from(mark).where(inArray(mark.messageId, ids)));
+  // The sender and destination may still see a forward after a transfer. A reader
+  // without access to its original gets only a marker, never its text or id.
+  const sources = new Map(
+    sourcesNeeded.length
+      ? (
+          await db
+            .select({
+              id: m.id,
+              body: m.body,
+              topicId: m.topicId,
+              authorId: m.authorId,
+              editedAt: m.editedAt,
+            })
+            .from(m)
+            .innerJoin(h, eq(h.id, m.topicId))
+            .where(and(inArray(m.id, sourcesNeeded), eq(m.deleted, false), visible(d)))
+        ).map((v) => [v.id, v])
+      : [],
+  );
+  const b = t.hubBallot;
+  const voter = t.hubVoter;
+  const votes = byMessage(
+    pollIds.length
+      ? await db
+          .select({ messageId: b.messageId, personId: voter.personId, choices: b.choices })
+          .from(b)
+          .innerJoin(voter, eq(b.id, voter.ballotId))
+          .where(inArray(b.messageId, pollIds))
+      : [],
+  );
+  return pairs.map(({ row, topic }) => {
+    const all = marks.get(row.id) ?? [];
+    const mine = all.find((v) => v.personId === d.viewerId);
+    const reactions = new Map<string, { emoji: string; count: number; mine: boolean }>();
+    for (const rowMark of all)
+      for (const emoji of rowMark.reactions) {
+        const r = reactions.get(emoji) ?? { emoji, count: 0, mine: false };
+        r.count++;
+        if (rowMark.personId === d.viewerId) r.mine = true;
+        reactions.set(emoji, r);
+      }
+    const source = row.quote && sources.get(row.quote.messageId);
+    const quote =
+      source &&
+      row.quote &&
+      source.topicId === row.topicId &&
+      hubPlain(source.body).includes(row.quote.passage)
+        ? { ...row.quote, authorId: source.authorId }
+        : null;
+    const rights = audience(d, topic);
+    const original = row.forwardedFrom ? sources.get(row.forwardedFrom) : undefined;
+    const deleted = row.deleted || (!!row.forwardedFrom && !original);
+    const own = editable(d, topic, row);
+    return {
+      id: row.id,
+      seq: row.seq,
+      topicId: row.topicId,
+      authorId: deleted ? row.senderId : row.authorId,
+      sentAt: row.sentAt,
+      body: deleted ? "" : (original?.body ?? row.body),
+      files: deleted ? [] : row.files,
+      mentions: deleted ? [] : row.mentions,
+      everyone: !deleted && row.everyone,
+      quote: deleted ? null : quote,
+      forwardedBy: !deleted && original ? row.senderId : null,
+      originalId: deleted ? null : (original?.id ?? null),
+      editedAt: deleted ? null : (original?.editedAt ?? row.editedAt),
+      deleted,
+      pinned: !deleted && row.pinned,
+      reactions: deleted ? [] : [...reactions.values()],
+      saved: !deleted && !!mine?.saved,
+      reminder: deleted ? null : (mine?.reminder ?? null),
+      poll: pollView(
+        d,
+        row,
+        (votes.get(row.id) ?? []).filter((v) => v.choices.length > 0),
+        topic.locked || !!rights.channel?.archived,
+      ),
+      canReact: !deleted && !topic.locked && !rights.channel?.archived,
+      canEdit: own && !row.forwardedFrom,
+      canDelete:
+        !deleted && !topic.locked && !rights.channel?.archived && (own || rights.canModerate),
+    };
+  });
+}
+
+type Summary = { topic: TopicRow; state: typeof s.$inferSelect | null; unread: number };
+function describe(
+  d: HubDirectory,
+  { topic, state, unread }: Summary,
+  latest: HubMessage | null,
+): HubTopic {
+  const a = audience(d, topic);
+  return {
+    id: topic.id,
+    title: topic.title,
+    channelId: topic.channelId,
+    createdBy: topic.createdBy,
+    participants:
+      a.channel && a.participants.length === a.channel.members.length ? [] : a.participants,
+    audience: a.token,
+    canReply: a.canReply,
+    canManage: a.canManage,
+    canModerate: a.canModerate,
+    resolvedAt: a.resolvedAt,
+    resolvedBy: topic.resolvedBy,
+    summary: topic.summary,
+    closesAt: topic.closesAt,
+    locked: topic.locked,
+    pinned: topic.pinned,
+    personalPin: state?.pinned ?? false,
+    muted: state?.muted ?? false,
+    following: state?.following ?? false,
+    readSeq: state?.readSeq ?? 0,
+    unread,
+    related: [],
+    latest,
+  };
+}
+
+function resolved(d: HubDirectory) {
+  const idle = d.channels.flatMap((c) =>
+    c.idleDays
+      ? [
+          and(
+            eq(h.channelId, c.id),
+            sql`${h.lastAt} <= ${new Date(now().getTime() - c.idleDays * 86400000).toISOString()}`,
+          ),
+        ]
+      : [],
+  );
+  return or(isNotNull(h.resolvedAt), sql`${h.closesAt} <= ${stamp()}`, ...idle);
+}
+
+function topicWhere(d: HubDirectory, f: HubFilter) {
+  return and(
+    visible(d),
+    f.channelId ? eq(h.channelId, f.channelId) : undefined,
+    f.topicId ? eq(h.id, f.topicId) : undefined,
+    f.filter === "direct" ? isNull(h.channelId) : undefined,
+    f.filter === "followed" ? eq(s.following, true) : undefined,
+    f.filter === "resolved" ? resolved(d) : undefined,
+  );
+}
+
+export async function inbox(db: SchoolDb, d: HubDirectory, f: HubFilter) {
+  // A pin is a property of the whole inbox. Resolve the two-part cursor before
+  // fetching bodies, counting unread messages or loading attachments for a page.
+  const pin = sql<boolean>`(${h.pinned} or coalesce(${s.pinned},false))`;
+  const candidates = db
+    .select({ id: h.id, last: h.lastSeq, pin: pin.as("pin") })
+    .from(h)
+    .leftJoin(s, viewerState(d.viewerId))
+    .where(
+      and(
+        topicWhere(d, f),
+        gt(h.lastSeq, 0),
+        f.before
+          ? sql`(${pin}, ${h.lastSeq}) < (${f.beforePinned ?? false}::boolean, ${f.before}::int)`
+          : undefined,
+        f.phrase ? matchesSummary(f.phrase, h.title) : undefined,
+        f.filter === "unread" ? hasUnread(d) : undefined,
+        f.filter === "pins" ? or(eq(h.pinned, true), eq(s.pinned, true)) : undefined,
+        !f.filter || f.filter === "all" ? sql`not coalesce(${resolved(d)},false)` : undefined,
+      ),
+    )
+    .orderBy(desc(pin), desc(h.lastSeq))
+    .limit(PAGE + 1)
+    .as("candidates");
+  const rows = await db
+    .select({ topic: h, state: s, row: m, unread: countUnread(d) })
+    .from(candidates)
+    .innerJoin(h, eq(h.id, candidates.id))
+    .innerJoin(m, and(eq(m.seq, candidates.last), eq(m.topicId, h.id)))
+    .leftJoin(s, viewerState(d.viewerId))
+    .orderBy(desc(candidates.pin), desc(candidates.last));
+  const page = rows.slice(0, PAGE);
+  const latest = await cards(db, d, page);
+  return {
+    refreshAfter: refreshAfter(d, page),
+    topics: page.map((r, i) => describe(d, r, latest[i] ?? null)),
+    more: rows.length > PAGE,
+  };
+}
+
+function matchesSummary(
+  terms: string,
+  field: typeof resolution.summary | typeof h.summary | typeof h.title | SQL,
+) {
+  return sql`position(lower(translate(${terms}::text,'أإآٱىيـًٌٍَُِّْ','اااايي')) in
+    lower(translate(${field},'أإآٱىيـًٌٍَُِّْ','اااايي'))) > 0`;
+}
+
+// Fetch one authorised page per source before merging by unique sequence. Unioning
+// every matching id first made a common word materialise millions of rows per keystroke.
+function textSearch(words: string) {
+  const phrase = sql`translate(${words}::text,'أإآٱىيـًٌٍَُِّْ','اااايي')`;
+  return sql`to_tsvector('simple',translate(${m.body},'أإآٱىيـًٌٍَُِّْ','اااايي'))
+    @@ phraseto_tsquery('simple',${phrase})`;
+}
+function topicSearch(words: string) {
+  return and(
+    eq(m.seq, h.lastSeq),
+    or(
+      matchesSummary(words, h.title),
+      matchesSummary(words, h.summary),
+      sql`exists(select 1 from ${resolution} where ${resolution.topicId}=${h.id} and ${matchesSummary(words, resolution.summary)})`,
+    ),
+  );
+}
+function mediaSearch(words: string) {
+  // Only user-visible text is searched. File storage keys and poll eligibility are private.
+  return and(
+    sql`(jsonb_array_length(${m.files})>0 or ${m.poll} is not null)`,
+    or(
+      matchesSummary(words, sql`${m.poll}->>'question'`),
+      sql`exists(select 1 from jsonb_array_elements_text(${m.poll}->'options') answer
+        where ${matchesSummary(words, sql`answer`)})`,
+      sql`exists(select 1 from jsonb_array_elements(${m.files}) file
+        where ${matchesSummary(words, sql`file->>'name'`)} or ${matchesSummary(words, sql`file->>'caption'`)})`,
+    ),
+  );
+}
+
+function matching(f: HubFilter, d: HubDirectory) {
+  const me = d.viewerId;
+  const wanted = f.file;
+  const tomorrow = f.until
+    ? new Date(Date.parse(f.until) + 86400000).toISOString().slice(0, 10)
+    : undefined;
+  const types = {
+    image: "image/",
+    voice: "audio/",
+    video: "video/",
+    document: "^(application|text)/",
+  };
+  return and(
+    topicWhere(d, f),
+    f.filter === "unread" || f.filter === "alerts" ? isUnread(d) : readableMessage(d),
+    f.before ? lt(m.seq, f.before) : undefined,
+    f.authorId ? eq(m.authorId, f.authorId) : undefined,
+    f.from ? gte(m.sentAt, schoolInstant(f.from, d.timeZone)) : undefined,
+    tomorrow ? lt(m.sentAt, schoolInstant(tomorrow, d.timeZone)) : undefined,
+    wanted === "poll"
+      ? isNotNull(m.poll)
+      : wanted === "link"
+        ? sql`${m.body} ~* '(https?://|/(staff-hub[?]|classes/))'`
+        : wanted === "any"
+          ? sql`jsonb_array_length(${m.files})>0`
+          : wanted
+            ? sql`jsonb_array_length(${m.files})>0 and exists(select 1 from jsonb_array_elements(${m.files}) a where a->>'type' ~ ${types[wanted]})`
+            : undefined,
+    f.filter === "saved" ? eq(mark.saved, true) : undefined,
+    f.filter === "reminders" ? isNotNull(mark.reminder) : undefined,
+    f.filter === "pins" ? eq(m.pinned, true) : undefined,
+    f.filter === "mentions" ? arrayContains(m.mentions, [me]) : undefined,
+    f.filter === "groups" ? eq(m.everyone, true) : undefined,
+    f.filter === "alerts" ? isNotNull(alert.kind) : undefined,
+    f.filter === "replies"
+      ? sql`exists(select 1 from ${m} original where original.id=${m.quote}->>'messageId'
+      and original.author_id=${me} and original.topic_id=${m.topicId} and not original.deleted)`
+      : undefined,
+  );
+}
+
+export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
+  const words = f.phrase?.replace(/^"|"$/g, "").trim();
+  const decision = words
+    ? sql<string | null>`case when ${m.seq}=${h.lastSeq} then
+    case when ${matchesSummary(words, h.summary)} then ${h.summary}
+      else (select ${resolution.summary} from ${resolution} where ${resolution.topicId}=${h.id} and ${matchesSummary(words, resolution.summary)}
+        order by ${resolution.id} desc limit 1) end end`
+    : sql<null>`null`;
+  const scope = matching(f, d);
+  const find = (extra?: SQL) =>
+    db
+      .select({ topic: h, row: m, decision })
+      .from(m)
+      .innerJoin(h, eq(h.id, m.topicId))
+      .leftJoin(s, viewerState(d.viewerId))
+      .leftJoin(mark, and(eq(mark.messageId, m.id), eq(mark.personId, d.viewerId)))
+      .leftJoin(alert, and(eq(alert.messageId, m.id), eq(alert.personId, d.viewerId)))
+      .where(and(scope, extra))
+      .orderBy(desc(m.seq))
+      .limit(PAGE + 1);
+  const matches = words
+    ? (
+        await Promise.all([
+          find(textSearch(words)),
+          find(topicSearch(words)),
+          find(mediaSearch(words)),
+        ])
+      ).flat()
+    : await find();
+  const rows = words
+    ? [...new Map(matches.map((hit) => [hit.row.seq, hit])).values()].toSorted(
+        (a, b) => b.row.seq - a.row.seq,
+      )
+    : matches;
+  const page = rows.slice(0, PAGE);
+  const messages = await cards(db, d, page);
+  return {
+    refreshAfter: refreshAfter(d, page),
+    more: rows.length > PAGE,
+    items: page.map(({ topic }, i) => {
+      const a = audience(d, topic);
+      return {
+        title: topic.title,
+        decision: page[i]?.decision ?? null,
+        channelId: topic.channelId,
+        participants:
+          a.channel && a.participants.length === a.channel.members.length ? [] : a.participants,
+        audience: a.token,
+        canReply: a.canReply,
+        message: messages[i] ?? missing(),
+      };
+    }),
+  };
+}
+
+/** A device sends only addresses. Neither locally saved text nor private filenames cross here. */
+export async function destinations(db: SchoolDb, d: HubDirectory, addresses: HubAddress[]) {
+  const ids = addresses.flatMap((a) => (a.kind === "topic" ? [a.topicId] : []));
+  const topics = new Map(
+    (ids.length
+      ? await db
+          .select({
+            id: h.id,
+            title: h.title,
+            channelId: h.channelId,
+            participants: h.participants,
+          })
+          .from(h)
+          .where(and(visible(d), inArray(h.id, ids)))
+      : []
+    ).map((row) => [row.id, row]),
+  );
+  const channels = new Set(d.channels.filter((c) => c.joined).map((c) => c.id));
+  const contacts = new Set(d.people.filter((p) => p.acceptDirect).map((p) => p.id));
+  return addresses.flatMap(
+    (
+      address,
+      index,
+    ): { index: number; title: string; channelId: string | null; participants: PersonId[] }[] => {
+      switch (address.kind) {
+        case "topic": {
+          const row = topics.get(address.topicId);
+          return row
+            ? [
+                {
+                  index,
+                  title: row.title,
+                  channelId: row.channelId,
+                  participants: row.participants,
+                },
+              ]
+            : [];
+        }
+        case "channel":
+          return channels.has(address.channelId)
+            ? [{ index, title: "", channelId: address.channelId, participants: [] }]
+            : [];
+        case "direct":
+          return d.preferences.acceptDirect && address.recipients.every((id) => contacts.has(id))
+            ? [{ index, title: "", channelId: null, participants: address.recipients }]
+            : [];
+        default:
+          return address satisfies never;
+      }
+    },
+  );
+}
+
+export async function resolutions(
+  db: SchoolDb,
+  d: HubDirectory,
+  f: { topicId: string; before?: number | undefined },
+) {
+  const rows = await db
+    .select({
+      id: resolution.id,
+      resolvedAt: resolution.resolvedAt,
+      resolvedBy: resolution.resolvedBy,
+      summary: resolution.summary,
+      reopenedAt: resolution.reopenedAt,
+      reopenedBy: resolution.reopenedBy,
+    })
+    .from(resolution)
+    .innerJoin(h, eq(h.id, resolution.topicId))
+    .where(and(visible(d), eq(h.id, f.topicId), f.before ? lt(resolution.id, f.before) : undefined))
+    .orderBy(desc(resolution.id))
+    .limit(PAGE + 1);
+  return { more: rows.length > PAGE, items: rows.slice(0, PAGE) };
+}
+
+export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
+  // Resolve an exact message after a split, move or merge, without trusting the old topic ID.
+  const [anchor] = f.anchor
+    ? await db
+        .select({ seq: m.seq, id: h.id })
+        .from(m)
+        .innerJoin(h, eq(h.id, m.topicId))
+        .where(and(eq(m.id, f.anchor), visible(d)))
+    : [];
+  if (f.anchor && !anchor) missing();
+  const requested = anchor?.id ?? f.topicId ?? missing();
+  // An old topic ID confers no access at the destination.
+  const current = anchor
+    ? eq(h.id, requested)
+    : sql`${h.id}=coalesce((select merged_into from hub_topic where id=${requested}),${requested})`;
+  const [summary] = await db
+    .select({ topic: h, state: s, unread: countUnread(d) })
+    .from(h)
+    .leftJoin(s, viewerState(d.viewerId))
+    .where(and(current, visible(d)));
+  if (!summary) missing();
+  const { topic } = summary;
+  const id = topic.id;
+  const same = eq(m.topicId, id);
+  const seq = summary.state?.readSeq ?? 0;
+  const [jump] =
+    f.day || f.firstUnread
+      ? await db
+          .select({ seq: m.seq })
+          .from(m)
+          .where(
+            and(
+              same,
+              f.day
+                ? sql`${m.sentAt}::timestamptz >= (${f.day}::date::timestamp at time zone ${d.timeZone})`
+                : and(gt(m.seq, seq), ne(m.senderId, d.viewerId), readableMessage(d)),
+            ),
+          )
+          .orderBy(asc(m.seq))
+          .limit(1)
+      : [];
+  const center = anchor?.seq ?? jump?.seq;
+  const cursor = f.before ?? f.after;
+  const surrounding =
+    center && !cursor
+      ? await db
+          .select({ seq: m.seq })
+          .from(m)
+          .where(and(same, lt(m.seq, center)))
+          .orderBy(desc(m.seq))
+          .limit(10)
+      : [];
+  const start = f.after ? f.after + 1 : cursor ? undefined : (surrounding.at(-1)?.seq ?? center);
+  const rows = await db
+    .select()
+    .from(m)
+    .where(
+      and(same, start ? gte(m.seq, start) : undefined, f.before ? lt(m.seq, f.before) : undefined),
+    )
+    .orderBy(start ? asc(m.seq) : desc(m.seq))
+    .limit(PAGE + 1);
+  const page = rows.slice(0, PAGE);
+  if (!start) page.reverse();
+  const pairs = page.map((row) => ({ topic, row }));
+  const messages = await cards(db, d, pairs);
+  const view = describe(d, summary, messages.at(-1) ?? null);
+  if (topic.related.length)
+    view.related = await db
+      .select({ id: h.id, title: h.title })
+      .from(h)
+      .where(and(visible(d), inArray(h.id, topic.related)));
+  const [first] = await db.select({ seq: m.seq }).from(m).where(same).orderBy(asc(m.seq)).limit(1);
+  const rights = audience(d, topic);
+  const typing = typingIn(topic.schoolId, id, d.viewerId, rights.participants);
+  return {
+    refreshAfter: refreshAfter(d, pairs),
+    topic: view,
+    moveAudiences: moveChannels(d, topic, rights).map((channel) => channel.audience),
+    messages,
+    focus: center ?? null,
+    older: (first?.seq ?? 0) < (messages[0]?.seq ?? 0),
+    newer: topic.lastSeq > (messages.at(-1)?.seq ?? topic.lastSeq),
+    typing,
+  };
+}
+
+export async function badges(db: SchoolDb, d: HubDirectory) {
+  const id = d.viewerId;
+  const muted = d.preferences.mutedChannels;
+  const allowed = and(
+    visible(d),
+    sql`coalesce(${s.muted},false)=false`,
+    muted.length
+      ? or(isNull(h.channelId), eq(s.following, true), sql`not (${inArray(h.channelId, muted)})`)
+      : undefined,
+  );
+  const [count] = await db
+    .select({ unread: sql<number>`count(*)::int` })
+    .from(h)
+    .leftJoin(s, viewerState(id))
+    .where(and(allowed, hasUnread(d)));
+  // Start with this viewer's alerts instead of scanning unread messages across the school.
+  const [latest] = await db
+    .select({
+      count: sql<number>`count(*) over()::int`,
+      seq: m.seq,
+      messageId: m.id,
+      topicId: h.id,
+      kind: alert.kind,
+    })
+    .from(alert)
+    .innerJoin(m, eq(m.id, alert.messageId))
+    .innerJoin(h, eq(h.id, m.topicId))
+    .leftJoin(s, viewerState(id))
+    .where(and(eq(alert.personId, id), allowed, isUnread(d)))
+    .orderBy(desc(m.seq))
+    .limit(1);
+  const [reminder] = await db
+    .select({
+      count: sql<number>`count(*) over()::int`,
+      at: mark.reminder,
+      messageId: m.id,
+      topicId: h.id,
+    })
+    .from(mark)
+    .innerJoin(m, eq(m.id, mark.messageId))
+    .innerJoin(h, eq(h.id, m.topicId))
+    .where(
+      and(eq(mark.personId, id), visible(d), readableMessage(d), sql`${mark.reminder}<=${stamp()}`),
+    )
+    .orderBy(desc(mark.reminder))
+    .limit(1);
+  const newest = latest
+    ? { seq: latest.seq, messageId: latest.messageId, topicId: latest.topicId, kind: latest.kind }
+    : null;
+  return {
+    unread: count?.unread ?? 0,
+    alerts: latest?.count ?? 0,
+    latest: newest,
+    reminders: reminder?.count ?? 0,
+    reminder: reminder?.at
+      ? { at: reminder.at, messageId: reminder.messageId, topicId: reminder.topicId }
+      : null,
+  };
+}

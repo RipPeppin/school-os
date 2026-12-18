@@ -25,6 +25,7 @@ export const ABILITY_AREAS = {
     "postAllStaff",
     "postStaffChannel",
     "createStaffChannels",
+    "moderateStaffChat",
     "changeAnnouncements",
     "contributeToMemo",
     "reviewMemo",

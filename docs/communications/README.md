@@ -4,7 +4,9 @@ Approved product direction, 17 December 2026. [Delivery board #398](https://gith
 
 A teacher should be able to ask the right colleagues for lunch cover, put the phone away, return to the answer and mark the decision resolved. A parent should reach the right person without knowing the organisation chart. Neither should need to monitor every channel or run an AI assistant.
 
-The numbered ranges below trace the twelve decision rounds. They describe intended behaviour. At the baseline (05171f03), staff can start household conversations, participants can reply and organise their inbox, and authorised staff can publish notices, track staff reads, remind and review weekly memo items. Projects, classroom discussions, surveys and notification delivery already exist. Protect those journeys. The new Staff Hub, inline polls and expanded contact rules are planned. A closed notice ticket (#470) did not deliver channels.
+**Staff messaging.** Open **Staff Hub** for channels, topics, direct chats and inline polls. Use **Messages** to reach a household and **Announcements** for an official notice. The [layout comparison](../research/2026-12-18-staff-chat.md) explains the inbox default. The [staff verification record](staff-verification.md) covers access, delivery, review, performance and the remaining checks before a pilot.
+
+The numbered ranges below trace the twelve decision rounds. They describe the full plan. The staff milestone leaves [#398](https://github.com/Today20092/school-os/issues/398) open for the remaining communications work, including expanded family contacts, integrations and automation.
 
 ## Where communication belongs (Q1–12)
 

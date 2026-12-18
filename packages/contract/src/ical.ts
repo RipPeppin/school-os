@@ -11,8 +11,8 @@ export type FeedEvent = {
   cancelled?: boolean;
 };
 
-/** Converts a school-local wall time to UTC, "20261209T130000Z", using the IANA zone. */
-export function toUtc(local: string, timeZone: string) {
+/** Resolve a wall time using the school's IANA zone, including changes of offset. */
+export function schoolInstant(local: string, timeZone: string) {
   const [d = "", t = "00:00:00"] = local.split("T");
   const [y = Number.NaN, mo = Number.NaN, da] = d.split("-").map(Number);
   const [h, mi, s = 0] = t.split(":").map(Number);
@@ -54,8 +54,11 @@ export function toUtc(local: string, timeZone: string) {
     .filter((o) => offset(guess - o) === o)
     .map((o) => guess - o);
   const utc = fits.length ? Math.min(...fits) : guess - before;
-  return new Date(utc)
-    .toISOString()
+  return new Date(utc).toISOString();
+}
+
+export function toUtc(local: string, timeZone: string) {
+  return schoolInstant(local, timeZone)
     .replace(/[-:]/g, "")
     .replace(/\.\d{3}/, "");
 }

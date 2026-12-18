@@ -14,6 +14,7 @@ import {
   schoolById,
 } from "./db/index.ts";
 import { tellHost } from "./feedback.ts";
+import { deliverDue } from "./staff-hub/scheduled.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
 import { devPrint, errorKind, log } from "./log.ts";
 import {
@@ -118,6 +119,27 @@ const sweep = () =>
   );
 sweep();
 setInterval(sweep, RECOVER_EVERY_MS).unref();
+
+// A due send is claimed in the school database. Limit concurrent pools on multi-school hosts.
+async function deliverStaffMessages() {
+  for (const { id } of await controlDb
+    .select({ id: controlSchema.school.id })
+    .from(controlSchema.school)) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- open only one school's pool at a time
+      await deliverDue(await schoolById(id));
+    } catch (error) {
+      log.error("scheduled message delivery failed", { schoolId: id, error: errorKind(error) });
+    }
+  }
+}
+const sweepStaff = () =>
+  void deliverStaffMessages().catch((error: unknown) =>
+    log.error("scheduled message sweep failed", { error: errorKind(error) }),
+  );
+sweepStaff();
+const staffTimer = setInterval(sweepStaff, 30_000);
+staffTimer.unref();
 // The built web app (the Docker image sets WEB_ROOT). Hashed assets cache for a year; every other
 // path that isn't a file gets index.html, so deep links load the app.
 if (config.WEB_ROOT) {
@@ -160,6 +182,7 @@ let stopping = false;
 async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
+  clearInterval(staffTimer);
   log.info("school-os server stopping", { signal });
   startDraining();
   setTimeout(() => {

@@ -1,0 +1,1221 @@
+import { hubTitle } from "@school-os/contract/staff-text";
+import { type HubSend, type HubTarget, type HubPoll, PersonId } from "@school-os/contract";
+import { DEMO } from "@school-os/fake-data";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+
+describePostgres("Staff Hub on PostgreSQL", () => {
+  const dbs = suiteDatabases("staffhub");
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  let clock: typeof import("./clock.ts");
+  let deliverDue: typeof import("./staff-hub/scheduled.ts").deliverDue;
+  let schoolId: string;
+  const db = () => index.schoolDb(dbs.url("a"));
+  const as = serverAs(() => app);
+  const sara = as(DEMO.teacher).staffHub;
+  const imranId = PersonId.parse("staff-science");
+  const imran = as(imranId).staffHub;
+  const head = as(DEMO.principal).staffHub;
+  const outside = as(DEMO.homeroomTeacher).staffHub;
+  const send = (
+    senderId: PersonId,
+    target: HubTarget,
+    body: string,
+    extra: Partial<HubSend> = {},
+  ): HubSend => ({
+    clientId: crypto.randomUUID(),
+    senderId,
+    target,
+    body,
+    files: [],
+    poll: null,
+    quote: null,
+    mentions: [],
+    everyone: false,
+    silent: false,
+    scheduledAt: null,
+    ...extra,
+  });
+  const grade = async (): Promise<HubTarget> => {
+    const ch = (await sara.directory()).channels.find((c) => c.id === "group:demo-grade-six")!;
+    return { kind: "channel", channelId: ch.id, title: "", audience: ch.audience };
+  };
+  const reply = async (topicId: string): Promise<HubTarget> => ({
+    kind: "topic",
+    topicId,
+    audience: (await sara.history({ topicId })).topic.audience,
+  });
+  const refused = (p: Promise<unknown>, code = "FORBIDDEN") =>
+    expect(p).rejects.toMatchObject({ code });
+  beforeAll(async () => {
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+    clock = await import("./clock.ts");
+    clock.setNow(FAKE_SCHOOL_NOW);
+    index = await import("./db/index.ts");
+    ({ app } = await import("./app.ts"));
+    ({ deliverDue } = await import("./staff-hub/scheduled.ts"));
+    const { seed } = await import("./db/seed.ts");
+    schoolId = (await seed({ databaseUrl: dbs.url("a") })).school.id;
+  }, 120_000);
+  afterAll(async () => {
+    await index.closeAll();
+    await dbs.drop();
+  }, 60000);
+  it("uses live grade groups, shows only professional identity and excludes families, including on direct links", async () => {
+    const d = await sara.directory();
+    expect(d.people.find((p) => p.id === DEMO.teacher)).not.toHaveProperty("email");
+    expect(d.people.some((p) => p.id === DEMO.parent)).toBe(false);
+    expect((await grade()).kind).toBe("channel");
+    expect(d.channels.find((c) => c.name === "Grade 6 team")?.members).toContain(imranId);
+    for (const id of [DEMO.student612, DEMO.parent, DEMO.newStaff]) {
+      await refused(as(id).staffHub.directory());
+      await refused(as(id).staffHub.history({ topicId: "demo-cover" }));
+    }
+    for (const client of [head, outside]) {
+      expect((await client.directory()).channels.map((c) => c.name)).not.toContain("Grade 6 team");
+      await refused(client.history({ anchor: "demo-message-cover" }), "NOT_FOUND");
+      expect((await client.activity({ phrase: "courtyard" })).items).toEqual([]);
+    }
+    expect((await sara.activity({ phrase: "courtyard" })).items[0]?.message.id).toBe(
+      "demo-message-cover",
+    );
+    expect((await as(DEMO.teacher).messaging.threads()).some((t) => t.id === "demo-cover")).toBe(
+      false,
+    );
+  });
+
+  it("lets colleagues change availability together without blocking each other's profile updates", async () => {
+    const clients = [sara, imran, head, outside, as(DEMO.office).staffHub];
+    const profiles = await Promise.all(
+      clients.map(async (client) => {
+        const { viewerId, preferences } = await client.directory();
+        return { client, viewerId, preferences };
+      }),
+    );
+    try {
+      const results = await Promise.allSettled(
+        profiles.map(({ client, preferences }) =>
+          client.preferences({ ...preferences, available: "busy" }),
+        ),
+      );
+      expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+      const { people } = await sara.directory();
+      for (const { viewerId } of profiles) {
+        expect(people.find((p) => p.id === viewerId)?.available).toBe("busy");
+      }
+    } finally {
+      await Promise.all(profiles.map(({ client, preferences }) => client.preferences(preferences)));
+    }
+  });
+
+  it("resends after acceptance exactly once, protects recipients and wakes a waiting tab", async () => {
+    const first = send(DEMO.teacher, await grade(), "Cover the east wing?\nI have a meeting.", {
+      mentions: [imranId],
+    });
+    const before = await imran.pulse({ after: "", wait: false });
+    const listening = imran.pulse({ after: before.version, wait: true });
+    const [a, b] = await Promise.all([sara.send(first), sara.send(first)]);
+    expect(a).toEqual(b);
+    const after = await listening;
+    if (before.kind !== "updated" || after.kind !== "updated")
+      throw new Error("Missed live update");
+    expect(after.alerts).toBe(before.alerts + 1);
+    await refused(sara.send({ ...first, body: "changed" }), "CONFLICT");
+    await refused(imran.send(first));
+    const topicId = a.topicId!;
+    const initial = await imran.history({ topicId });
+    expect(initial.topic.title).toBe("Cover the east wing?");
+    expect(initial.messages).toHaveLength(1);
+    expect(initial.topic.unread).toBe(1);
+    const destination = await reply(topicId);
+    await refused(sara.send(send(DEMO.teacher, destination, "broad", { everyone: true })));
+    await refused(sara.send(send(DEMO.teacher, destination, "wrong", { mentions: [DEMO.parent] })));
+    await refused(outside.send(send(DEMO.homeroomTeacher, destination, "intrusion")), "NOT_FOUND");
+    await imran.state({ topicId, action: { kind: "read", through: initial.messages[0]!.seq } });
+    expect((await imran.history({ topicId })).topic.unread).toBe(0);
+    const quote = { messageId: a.messageId!, passage: "east wing" };
+    await imran.send(send(imranId, destination, "Yes, I can.", { quote }));
+    expect((await sara.history({ topicId })).messages[1]?.quote?.passage).toBe("east wing");
+    await refused(
+      sara.send(
+        send(DEMO.teacher, destination, "fake", { quote: { ...quote, passage: "west wing" } }),
+      ),
+      "NOT_FOUND",
+    );
+    await sara.organise({ topicId, action: { kind: "resolve", summary: "Covered." } });
+    await refused(imran.send(send(imranId, destination, "uninvited")));
+    await imran.act({
+      messageId: a.messageId!,
+      action: { kind: "react", active: true, emoji: "👍🏾" },
+    });
+    expect((await sara.history({ anchor: a.messageId! })).messages[0]?.reactions[0]?.count).toBe(1);
+    await imran.act({
+      messageId: a.messageId!,
+      action: { kind: "react", active: false, emoji: "👍🏾" },
+    });
+    expect((await imran.inbox({ filter: "resolved" })).topics.map((t) => t.id)).toContain(topicId);
+    await sara.organise({ topicId, action: { kind: "reopen" } });
+    await imran.send(send(imranId, destination, "Thanks"));
+    expect((await sara.history({ topicId })).messages).toHaveLength(3);
+  });
+
+  it("keeps a direct chat continuous, refuses outsiders and declined contact, including queued retries", async () => {
+    const a = await sara.send(
+      send(DEMO.teacher, { kind: "direct", recipients: [imranId] }, "Secret planning"),
+    );
+    const b = await imran.send(
+      send(imranId, { kind: "direct", recipients: [DEMO.teacher] }, "Same chat"),
+    );
+    expect(b.topicId).toBe(a.topicId);
+    const target = await reply(a.topicId!);
+    await refused(head.history({ topicId: a.topicId! }), "NOT_FOUND");
+    await refused(
+      sara.send(send(DEMO.teacher, { kind: "direct", recipients: [DEMO.parent] }, "No")),
+    );
+    const { preferences } = await imran.directory();
+    const deferred = send(DEMO.teacher, target, "Deferred until after lunch", {
+      scheduledAt: "2026-12-09T15:10:00.000Z",
+    });
+    await sara.send(deferred);
+    await imran.preferences({ ...preferences, acceptDirect: false });
+    try {
+      await refused(sara.send(send(DEMO.teacher, target, "try")));
+      await refused(
+        sara.send(send(DEMO.teacher, { kind: "direct", recipients: [imranId, DEMO.office] }, "no")),
+      );
+    } finally {
+      await imran.preferences(preferences);
+    }
+    expect((await sara.scheduled()).items).toMatchObject([{ kind: "scheduled", failed: true }]);
+    await sara.reschedule({ clientId: deferred.clientId, at: null, body: "" });
+  });
+
+  it("publishes anonymous totals only after close and at the safe threshold, with no names", async () => {
+    const channel = (await head.directory()).channels.find((c) => c.id === "staff")!;
+    const poll: HubPoll = {
+      question: "Lunch?",
+      mode: "one",
+      options: ["Rice", "Soup"],
+      anonymous: true,
+      changes: true,
+      suggestions: false,
+      results: "immediate",
+      eligible: [],
+      closesAt: null,
+    };
+    const { messageId } = await head.send(
+      send(
+        DEMO.principal,
+        { kind: "channel", channelId: "staff", title: "", audience: channel.audience },
+        "",
+        { poll },
+      ),
+    );
+    const read = async () => (await head.history({ anchor: messageId! })).messages[0]!.poll;
+    const vote = (id: PersonId) =>
+      as(id).staffHub.act({ messageId: messageId!, action: { kind: "vote", choices: [0] } });
+    await Promise.all([
+      vote(DEMO.teacher),
+      vote(DEMO.teacher),
+      vote(imranId),
+      vote(DEMO.office),
+      vote(DEMO.principal),
+      vote(DEMO.homeroomTeacher),
+    ]);
+    expect((await read())?.tallies).toBeNull();
+    await head.act({
+      messageId: messageId!,
+      action: { kind: "closePoll", closed: true, closesAt: null },
+    });
+    expect((await read())?.tallies).toEqual([
+      { total: 5, voters: [] },
+      { total: 0, voters: [] },
+    ]);
+    await refused(
+      head.act({
+        messageId: messageId!,
+        action: { kind: "closePoll", closed: false, closesAt: null },
+      }),
+    );
+    await refused(vote(DEMO.teacher));
+  });
+
+  it("rechecks deferred delivery, and cancels without sending", async () => {
+    const draft = send(DEMO.teacher, await grade(), "Scheduled test", {
+      scheduledAt: "2026-12-09T15:02:00.000Z",
+    });
+    const second = { ...draft, clientId: crypto.randomUUID() };
+    await sara.send(draft);
+    await sara.send(second);
+    await sara.reschedule({ clientId: second.clientId, at: null, body: "" });
+    expect(await deliverDue({ schoolId, db: db() })).toBe(0);
+    clock.setNow("2026-12-09T15:02:01Z");
+    try {
+      await Promise.all([deliverDue({ schoolId, db: db() }), deliverDue({ schoolId, db: db() })]);
+      expect((await sara.activity({ phrase: "Scheduled test" })).items).toHaveLength(1);
+      expect((await sara.scheduled()).items).toHaveLength(0);
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
+  it("keeps a scheduled poll open at delivery, including after an edit", async () => {
+    const closesAt = "2026-12-09T15:04:00.000Z";
+    const poll: HubPoll = {
+      question: "When should we meet?",
+      mode: "one",
+      options: ["Lunch", "After class"],
+      anonymous: false,
+      changes: true,
+      suggestions: false,
+      results: "immediate",
+      eligible: [],
+      closesAt,
+    };
+    const draft = send(DEMO.teacher, await grade(), "", {
+      poll,
+      scheduledAt: "2026-12-09T15:02:00.000Z",
+    });
+    await refused(sara.send({ ...draft, scheduledAt: closesAt }), "BAD_REQUEST");
+    await sara.send(draft);
+    const clientId = draft.clientId;
+    await refused(
+      sara.reschedule({ clientId, at: "2026-12-09T15:05:00.000Z", body: "" }),
+      "BAD_REQUEST",
+    );
+    expect((await sara.scheduled()).items).toMatchObject([
+      { send: { scheduledAt: draft.scheduledAt } },
+    ]);
+    await sara.reschedule({ clientId, at: null, body: "" });
+  });
+
+  it("pages equal delivery times without gaps, including when the cursor message was cancelled", async () => {
+    const target = await grade();
+    const at = "2026-12-09T15:40:00.000Z";
+    const drafts = Array.from({ length: 21 }, (_, n) =>
+      send(DEMO.teacher, target, `Scheduled pagination ${n}`, { scheduledAt: at }),
+    );
+    await Promise.all(drafts.map((draft) => sara.send(draft)));
+    const first = await sara.scheduled();
+    try {
+      expect(first.items).toHaveLength(20);
+      expect(first.next?.at).toBe(at);
+      await sara.reschedule({ clientId: first.next!.clientId, at: null, body: "" });
+      const second = await sara.scheduled({ after: first.next! });
+      expect(second.next).toBeNull();
+      const ids = [...first.items, ...second.items].map((row) =>
+        row.kind === "scheduled" ? row.send.clientId : row.clientId,
+      );
+      expect(ids).toEqual(drafts.map((draft) => draft.clientId).toSorted());
+      expect((await imran.scheduled()).items).toEqual([]);
+    } finally {
+      await Promise.all(
+        drafts
+          .filter((draft) => draft.clientId !== first.next?.clientId)
+          .map(({ clientId }) => sara.reschedule({ clientId, at: null, body: "" })),
+      );
+    }
+  });
+
+  const settings = {
+    purpose: "Organise the lunch break",
+    history: "all",
+    since: null,
+    start: "members",
+    reply: "members",
+    archived: false,
+    idleDays: 0,
+  } as const;
+  const makeGroup = async (name: string, members: PersonId[]) => {
+    const { id } = await head.channel({ kind: "create", name, mode: "managed", members, settings });
+    return (await head.directory()).channels.find((row) => row.id === id)!;
+  };
+  const toChannel = ({ id, audience }: { id: string; audience: string }): HubTarget => ({
+    kind: "channel",
+    channelId: id,
+    audience,
+    title: "",
+  });
+  it("preserves decisions and old links after a split, merge and narrower move", async () => {
+    const group = await makeGroup("Duty moderators", [DEMO.teacher, imranId]);
+    const smaller = await makeGroup("Gate pair", [DEMO.teacher]);
+    const all = (await head.directory()).channels.find((ch) => ch.id === "staff")!;
+    const first = await head.send(send(DEMO.principal, toChannel(group), "Gate opening"));
+    const topicId = first.topicId!;
+    const destination = await reply(topicId);
+    const second = await sara.send(
+      send(DEMO.teacher, destination, "Ask reception about the keys."),
+    );
+    await refused(sara.organise({ topicId, action: { kind: "lock", locked: true } }));
+    await head.organise({ topicId, action: { kind: "rename", title: "Opening the gates" } });
+    await head.organise({ topicId, action: { kind: "lock", locked: true } });
+    await refused(sara.send(send(DEMO.teacher, destination, "Reply while locked")));
+    await head.organise({ topicId, action: { kind: "lock", locked: false } });
+    await refused(
+      head.organise({
+        topicId,
+        action: { kind: "split", title: "Empty", messageId: first.messageId! },
+      }),
+      "BAD_REQUEST",
+    );
+    const split = await head.organise({
+      topicId,
+      action: { kind: "split", title: "Keys", messageId: second.messageId! },
+    });
+    const anchor = { anchor: second.messageId! };
+    expect((await sara.history(anchor)).topic.id).toBe(split.topicId);
+    await head.organise({
+      ...split,
+      action: { kind: "resolve", summary: "East keys go to reception." },
+    });
+    await head.organise({ ...split, action: { kind: "reopen" } });
+    await head.organise({ ...split, action: { kind: "merge", into: topicId } });
+    expect((await sara.history(split)).topic.id).toBe(topicId);
+    expect((await imran.history(anchor)).messages).toHaveLength(2);
+    expect((await sara.resolutions({ topicId })).items[0]).toMatchObject({
+      resolvedBy: DEMO.principal,
+      reopenedBy: DEMO.principal,
+      summary: "East keys go to reception.",
+    });
+    expect((await imran.activity({ phrase: "East keys" })).items[0]?.decision).toBe(
+      "East keys go to reception.",
+    );
+    await refused(
+      head.organise({
+        topicId,
+        action: { kind: "move", channelId: all.id, audience: all.audience },
+      }),
+    );
+    await head.organise({
+      topicId,
+      action: { kind: "move", channelId: smaller.id, audience: smaller.audience },
+    });
+    expect((await sara.history(anchor)).topic.channelId).toBe(smaller.id);
+    await refused(imran.history(anchor), "NOT_FOUND");
+    await refused(imran.history(split), "NOT_FOUND");
+    expect((await imran.resolutions({ topicId })).items).toEqual([]);
+    expect((await imran.activity({ phrase: "East keys" })).items).toEqual([]);
+  });
+  it("checks every destination reader in the move preview and again on submit", async () => {
+    const source = await makeGroup("Cover team", [DEMO.teacher, imranId]);
+    const channel = await head.channel({
+      kind: "create",
+      name: "Break duty",
+      mode: "open",
+      members: [],
+      settings: { ...settings, history: "joining" },
+    });
+    const destination = async () =>
+      (await head.directory()).channels.find((c) => c.id === channel.id)!;
+    const post = async (body: string) =>
+      (await head.send(send(DEMO.principal, toChannel(source), body))).topicId!;
+    const first = await post("Call the office");
+    const before = await destination();
+    expect((await head.history({ topicId: first })).moveAudiences).toContain(before.audience);
+    await sara.channel({ kind: "join", channelId: channel.id, join: true });
+    const current = await destination();
+    const move = (topicId: string, audience: string) =>
+      head.organise({
+        topicId,
+        action: { kind: "move", channelId: channel.id, audience },
+      });
+    await refused(move(first, before.audience));
+    await refused(move(first, current.audience));
+    expect((await head.history({ topicId: first })).moveAudiences).not.toContain(current.audience);
+    const second = await post("Hand over the keys");
+    expect((await head.history({ topicId: second })).moveAudiences).toContain(current.audience);
+    await move(second, current.audience);
+    expect((await sara.history({ topicId: second })).topic.channelId).toBe(channel.id);
+    await refused(imran.history({ topicId: second }), "NOT_FOUND");
+  });
+
+  it("keeps the original history window when a moderator splits or merges replies", async () => {
+    const { id } = await head.channel({
+      kind: "create",
+      name: "Cover log",
+      mode: "open",
+      members: [],
+      settings: { ...settings, history: "joining" },
+    });
+    const target = async () =>
+      toChannel((await head.directory()).channels.find((row) => row.id === id)!);
+    const first = await head.send(send(DEMO.principal, await target(), "Earlier private rota"));
+    const topicId = first.topicId!;
+    try {
+      // An admission can share the first post's timestamp, even on a second server.
+      await sara.channel({ kind: "join", channelId: id, join: true });
+      await refused(sara.history({ topicId }), "NOT_FOUND");
+      const publicTopic = await head.send(send(DEMO.principal, await target(), "Shared welcome"));
+      expect((await sara.history({ topicId: publicTopic.topicId! })).messages).toHaveLength(1);
+      clock.setNow("2026-12-09T15:02:00Z");
+      const { topic } = await head.history({ topicId });
+      const later = await head.send(
+        send(
+          DEMO.principal,
+          { kind: "topic", topicId, audience: topic.audience },
+          "Original rota detail",
+        ),
+      );
+      const anchor = { anchor: later.messageId! };
+      await refused(sara.history(anchor), "NOT_FOUND");
+      const split = await head.organise({
+        topicId,
+        action: { kind: "split", messageId: later.messageId!, title: "Earlier team only" },
+      });
+      await refused(sara.history(anchor), "NOT_FOUND");
+      expect((await sara.activity({ phrase: "Original rota detail" })).items).toEqual([]);
+      const open = await head.send(send(DEMO.principal, await target(), "Shared rota update"));
+      await refused(
+        head.organise({ topicId: split.topicId, action: { kind: "merge", into: open.topicId! } }),
+      );
+      expect((await sara.history({ topicId: open.topicId! })).messages).toHaveLength(1);
+      expect((await head.history(anchor)).topic.id).toBe(split.topicId);
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
+  it("changes the academic-year history window at local midnight and preserves unrestricted records", async () => {
+    const { id } = await head.channel({
+      kind: "create",
+      name: "Academic year rota",
+      mode: "managed",
+      members: [DEMO.teacher],
+      settings: { ...settings, history: "year" },
+    });
+    const annual = (await head.directory()).channels.find((row) => row.id === id)!;
+    const ongoing = await makeGroup("Year-round rota", [DEMO.teacher]);
+    try {
+      clock.setNow("2027-08-01T03:59:59Z");
+      const old = await head.send(send(DEMO.principal, toChannel(annual), "End of July schedule"));
+      const keep = await head.send(send(DEMO.principal, toChannel(ongoing), "Always visible rota"));
+      expect((await sara.history({ anchor: old.messageId! })).messages).toHaveLength(1);
+      clock.setNow("2027-08-01T04:00:00Z");
+      await refused(sara.history({ anchor: old.messageId! }), "NOT_FOUND");
+      expect((await sara.activity({ phrase: "End of July schedule" })).items).toEqual([]);
+      expect((await sara.inbox({ channelId: id })).topics).toEqual([]);
+      await refused(
+        sara.send(send(DEMO.teacher, toChannel(annual), "Queued last year")),
+        "CONFLICT",
+      );
+      expect((await sara.history({ anchor: keep.messageId! })).messages).toHaveLength(1);
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
+  it("enforces channel join dates on topics, replies and lookups, even after a member leaves and rejoins", async () => {
+    await refused(
+      sara.channel({ kind: "create", name: "No grant", mode: "managed", members: [], settings }),
+    );
+    const { id } = await head.channel({
+      kind: "create",
+      name: "Volunteer club",
+      mode: "open",
+      members: [],
+      settings: { ...settings, history: "joining" },
+    });
+    const owner = async () => (await head.directory()).channels.find((row) => row.id === id)!;
+    const member = async () => (await sara.directory()).channels.find((row) => row.id === id)!;
+    expect((await owner()).canLeave).toBe(false);
+    expect(await member()).toMatchObject({ joined: false, members: [], audience: "" });
+    const old = await head.send(
+      send(DEMO.principal, toChannel(await owner()), "Volunteer archive"),
+    );
+    const join = (value: boolean) => sara.channel({ kind: "join", channelId: id, join: value });
+    try {
+      clock.setNow("2026-12-09T15:01:00Z");
+      await join(true);
+      expect((await member()).canLeave).toBe(true);
+      const recent = await head.send(
+        send(DEMO.principal, toChannel(await owner()), "Volunteer list"),
+      );
+      const target = await reply(recent.topicId!);
+      const unsent = send(DEMO.teacher, target, "Private volunteer details", {
+        scheduledAt: "2026-12-09T15:03:00.000Z",
+      });
+      await sara.send(unsent);
+      const address = { kind: "topic" as const, topicId: recent.topicId! };
+      expect((await sara.destinations({ addresses: [address] }))[0]?.title).toBe("Volunteer list");
+      await refused(sara.history({ anchor: old.messageId! }), "NOT_FOUND");
+      expect((await sara.activity({ channelId: id })).items.map((row) => row.message.body)).toEqual(
+        ["Volunteer list"],
+      );
+      await join(false);
+      expect(
+        await sara.destinations({ addresses: [address, { kind: "channel", channelId: id }] }),
+      ).toEqual([]);
+      expect((await sara.scheduled()).items).toEqual([
+        { kind: "unavailable", clientId: unsent.clientId },
+      ]);
+      await refused(
+        sara.reschedule({
+          clientId: unsent.clientId,
+          at: "2026-12-16T12:00:00.000Z",
+          body: "Edited after removal",
+        }),
+        "NOT_FOUND",
+      );
+      await refused(sara.send(send(DEMO.teacher, target, "queued reply")), "NOT_FOUND");
+      clock.setNow("2026-12-09T15:02:00Z");
+      await join(true);
+      expect((await sara.inbox({ channelId: id })).topics).toEqual([]);
+      await refused(sara.history({ anchor: recent.messageId! }), "NOT_FOUND");
+      clock.setNow("2026-12-09T15:04:00Z");
+      const before = await sara.pulse({ after: "", wait: false });
+      await deliverDue({ schoolId, db: db() });
+      const after = await sara.pulse({ after: before.version, wait: false });
+      expect(after.version).not.toBe(before.version);
+      expect((await head.activity({ phrase: "Private volunteer details" })).items).toEqual([]);
+      await sara.reschedule({ clientId: unsent.clientId, at: null, body: "" });
+      expect((await sara.scheduled()).items).toEqual([]);
+      const widen = {
+        kind: "configure" as const,
+        channelId: id,
+        settings: { ...settings, archived: true },
+        audience: (await owner()).audience,
+      };
+      await refused(head.channel({ ...widen, discloseHistory: false }));
+      await head.channel({ ...widen, discloseHistory: true });
+      expect((await member()).canStart).toBe(false);
+      expect((await sara.history({ anchor: old.messageId! })).topic.canReply).toBe(false);
+      await refused(sara.send(send(DEMO.teacher, toChannel(await member()), "Start in archive")));
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+  it("enforces scheduled and inactivity closures and permits explicit reopening only", async () => {
+    const channel = await makeGroup("Timed duty", [DEMO.teacher]);
+    await head.channel({
+      kind: "configure",
+      channelId: channel.id,
+      settings: { ...settings, idleDays: 2 },
+      audience: channel.audience,
+      discloseHistory: false,
+    });
+    const current = (await head.directory()).channels.find((row) => row.id === channel.id)!;
+    const receipt = await head.send(send(DEMO.principal, toChannel(current), "Schedule and idle"));
+    const topicId = receipt.topicId!;
+    const target = await reply(topicId);
+    const closesAt = "2026-12-09T15:30:00.000Z";
+    try {
+      await head.organise({ topicId, action: { kind: "closeAt", closesAt } });
+      expect((await sara.history({ topicId })).topic.canReply).toBe(true);
+      clock.setNow(closesAt);
+      expect((await sara.history({ topicId })).topic).toMatchObject({
+        resolvedAt: closesAt,
+        canReply: false,
+      });
+      await refused(sara.send(send(DEMO.teacher, target, "Late")));
+      await head.organise({ topicId, action: { kind: "reopen" } });
+      await sara.send(send(DEMO.teacher, target, "Accepted"));
+      clock.setNow("2026-12-11T15:31:00Z");
+      expect((await sara.inbox({ channelId: channel.id })).topics).toHaveLength(0);
+      expect((await sara.inbox({ channelId: channel.id, filter: "resolved" })).topics).toHaveLength(
+        1,
+      );
+      await refused(sara.send(send(DEMO.teacher, target, "Inactive")));
+      await head.organise({ topicId, action: { kind: "reopen" } });
+      expect((await sara.resolutions({ topicId })).items.map((r) => r.resolvedBy)).toEqual([
+        null,
+        null,
+      ]);
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
+  it("requires a separate grant to moderate and keeps reasoned exceptional access within the reported message", async () => {
+    const office = as(DEMO.office).staffHub;
+    const member = (await office.directory()).channels.find((row) => row.id === "staff")!;
+    expect(member).toMatchObject({ canPublish: true, canManage: false });
+    const body = "Original handoff under review";
+    const post = await sara.send(send(DEMO.teacher, await grade(), body));
+    const messageId = post.messageId!;
+    const topicId = post.topicId!;
+    const edit = { kind: "edit" as const, body: "Changed handoff details", editedAt: null };
+    await sara.act({ messageId, action: edit });
+    await refused(sara.act({ messageId, action: edit }), "CONFLICT");
+    await refused(
+      sara.act({ messageId, action: { kind: "report", reason: "Review my own message" } }),
+    );
+    const review = { messageId, reason: "Check the reported location", purpose: "review" as const };
+    await refused(head.inspect(review), "NOT_FOUND");
+    await imran.act({
+      messageId,
+      action: { kind: "report", reason: "Location differs from the register" },
+    });
+    const r = (await head.reports()).items.find((item) => item.messageId === messageId)!;
+    const hold = {
+      reportId: r.id,
+      decision: "hold" as const,
+      reason: "Keep the original while the review is open",
+    };
+    await refused(imran.reports());
+    await refused(office.history({ topicId }), "NOT_FOUND");
+    expect((await office.inspect(review)).revisions.map((v) => v.body)).toEqual([body]);
+    await refused(office.inspect({ ...review, purpose: "export" }));
+    await refused(office.review(hold));
+    await refused(office.review({ ...hold, decision: "redact" }));
+    await head.review(hold);
+    const record = await head.inspect({ ...review, purpose: "export" });
+    expect(record).toMatchObject({ held: true, body: edit.body, revisions: [{ body }] });
+    expect(record).not.toHaveProperty("reporter");
+    await head.review({ ...hold, decision: "redact", reason: "Remove the inaccurate location" });
+    const removed = (await sara.history({ topicId })).messages[0]!;
+    expect(removed).toMatchObject({ deleted: true, body: "", files: [], quote: null });
+    expect((await sara.activity({ phrase: "Changed handoff details" })).items).toEqual([]);
+    expect((await head.inspect(review)).revisions.map((v) => v.body)).toEqual([body, edit.body]);
+    await head.review({ ...hold, decision: "release", reason: "Review complete" });
+    await refused(head.inspect(review), "NOT_FOUND");
+    const audit = index.schoolSchema.hubAudit;
+    const log = await db()
+      .select()
+      .from(audit)
+      .where(sql`${audit.target} in (${r.id},${messageId})`);
+    expect(log.map((l) => l.action)).toEqual(
+      expect.arrayContaining([
+        "report",
+        "edit",
+        "review",
+        "export",
+        "review.hold",
+        "review.redact",
+        "review.release",
+      ]),
+    );
+    expect(JSON.stringify(log)).not.toContain(body);
+    expect(JSON.stringify(log)).not.toContain(edit.body);
+    expect(log.find((l) => l.action === "export")?.reason).toBe(review.reason);
+  });
+  it("routes a report about the principal to an independent reviewer and denies both participants self-review", async () => {
+    const office = as(DEMO.office).staffHub;
+    const all = (await head.directory()).channels.find((row) => row.id === "staff")!;
+    const { messageId } = await head.send(send(DEMO.principal, toChannel(all), "Manager update"));
+    await sara.act({
+      messageId: messageId!,
+      action: { kind: "report", reason: "Refer to the alternate reviewer" },
+    });
+    const report = (await office.reports()).items.find((r) => r.messageId === messageId)!;
+    expect(report).toBeDefined();
+    expect((await head.reports()).items.map((r) => r.messageId)).not.toContain(messageId);
+    const check = {
+      messageId: messageId!,
+      purpose: "review" as const,
+      reason: "Check for an independent reviewer",
+    };
+    await refused(head.inspect(check), "NOT_FOUND");
+    await refused(head.inspect({ ...check, purpose: "export" }), "NOT_FOUND");
+    await refused(
+      head.review({ reportId: report.id, decision: "dismiss", reason: "Self-review" }),
+      "NOT_FOUND",
+    );
+    expect((await office.inspect(check)).body).toBe("Manager update");
+    await office.review({
+      reportId: report.id,
+      decision: "dismiss",
+      reason: "No further action required",
+    });
+    const other = await sara.send(send(DEMO.teacher, await grade(), "Test another reviewer"));
+    await imran.act({
+      messageId: other.messageId!,
+      action: { kind: "report", reason: "A second report" },
+    });
+    const someoneElse = (await head.reports()).items.find((r) => r.messageId === other.messageId);
+    expect(someoneElse?.id).toBeDefined();
+    await refused(office.inspect({ ...check, messageId: "demo-message-cover" }), "NOT_FOUND");
+  });
+
+  it("checks every item in a forward, including after delivery and changes to either audience", async () => {
+    const policy = (await head.directory()).policy;
+    const origin = await makeGroup("Duty coordinators", [DEMO.teacher, imranId]);
+    const target = await makeGroup("Duty handover", [DEMO.teacher, imranId]);
+    const team = await sara.send(
+      send(DEMO.teacher, toChannel(origin), "Collect the keys with Sara"),
+    );
+    const extra = await imran.send(
+      send(imranId, await reply(team.topicId!), "Leave them in the office"),
+    );
+    const dest = await sara.send(send(DEMO.teacher, toChannel(target), "Handover notes"));
+    const targetId = dest.topicId!;
+    const forwarded = {
+      clientId: crypto.randomUUID(),
+      topicId: targetId,
+      audience: target.audience,
+      messageIds: [extra.messageId!, team.messageId!],
+    };
+    await refused(sara.forward(forwarded));
+    await head.policy({ ...policy, allowForward: true });
+    try {
+      const direct = await sara.send(
+        send(DEMO.teacher, { kind: "direct", recipients: [imranId] }, "Keep my number private."),
+      );
+      await refused(
+        sara.forward({ ...forwarded, messageIds: [team.messageId!, direct.messageId!] }),
+      );
+      const main = await sara.history({ topicId: "demo-cover" });
+      await refused(
+        sara.forward({ ...forwarded, topicId: "demo-cover", audience: main.topic.audience }),
+      );
+      await sara.forward(forwarded);
+      await sara.forward(forwarded);
+      const read = async () => (await imran.history({ topicId: targetId })).messages;
+      const rows = await read();
+      expect(rows).toHaveLength(3);
+      expect(rows[1]).toMatchObject({
+        originalId: team.messageId,
+        authorId: DEMO.teacher,
+        forwardedBy: DEMO.teacher,
+        canEdit: false,
+      });
+      expect(rows[2]).toMatchObject({
+        originalId: extra.messageId,
+        authorId: imranId,
+        forwardedBy: DEMO.teacher,
+        body: "Leave them in the office",
+      });
+      const copy = rows[1]!;
+      const original = team.messageId!;
+      await refused(
+        sara.act({
+          messageId: copy.id,
+          action: { kind: "edit", editedAt: null, body: "A fabricated instruction" },
+        }),
+      );
+      await sara.act({
+        messageId: original,
+        action: { kind: "edit", editedAt: null, body: "Pick up the corrected list" },
+      });
+      expect((await read())[1]?.body).toBe("Pick up the corrected list");
+      const mine = { topicId: targetId, authorId: DEMO.teacher };
+      await imran.act({ messageId: copy.id, action: { kind: "save", saved: true } });
+      await imran.act({
+        messageId: copy.id,
+        action: { kind: "remind", at: "2026-12-09T15:01:00.000Z" },
+      });
+      clock.setNow("2026-12-09T15:02:00Z");
+      expect((await imran.activity(mine)).items).toHaveLength(2);
+      expect((await imran.history({ topicId: targetId })).topic.unread).toBe(3);
+      expect(await imran.pulse({ after: "", wait: false })).toMatchObject({
+        reminder: { messageId: copy.id },
+      });
+      await head.channel({
+        kind: "members",
+        channelId: origin.id,
+        members: [DEMO.principal, DEMO.teacher],
+        audience: origin.audience,
+        discloseHistory: false,
+      });
+      const hidden = await read();
+      expect(hidden[1]).toMatchObject({
+        originalId: null,
+        body: "",
+        deleted: true,
+        canReact: false,
+      });
+      expect(JSON.stringify(hidden)).not.toContain(original);
+      expect((await imran.activity(mine)).items.map((i) => i.message.id)).toEqual([dest.messageId]);
+      expect((await imran.activity({ topicId: targetId, filter: "saved" })).items).toEqual([]);
+      expect((await imran.history({ topicId: targetId })).topic.unread).toBe(1);
+      expect(await imran.pulse({ after: "", wait: false })).toMatchObject({
+        reminder: null,
+        reminders: 0,
+      });
+      expect((await imran.activity({ phrase: "corrected list" })).items).toEqual([]);
+      await refused(
+        imran.act({ messageId: copy.id, action: { kind: "react", emoji: "👍", active: true } }),
+        "NOT_FOUND",
+      );
+      await refused(imran.forward({ ...forwarded, clientId: crypto.randomUUID() }), "NOT_FOUND");
+      await refused(sara.forward({ ...forwarded, clientId: crypto.randomUUID() }));
+      await sara.act({ messageId: original, action: { kind: "delete", reason: "Old plan" } });
+      expect((await sara.history({ topicId: targetId })).messages[1]).toMatchObject({
+        body: "",
+        deleted: true,
+      });
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await head.policy(policy);
+    }
+  });
+
+  it("keeps the complaint out of the list and export, captures reactions, and prevents review through a second report", async () => {
+    const office = as(DEMO.office).staffHub;
+    const shared = await makeGroup("Report review", [DEMO.teacher, imranId, DEMO.office]);
+    const post = await sara.send(send(DEMO.teacher, toChannel(shared), "Review the room number."));
+    const messageId = post.messageId!;
+    const concern = "The room number needs checking";
+    const report = { messageId, action: { kind: "report" as const, reason: concern } };
+    await head.act({ messageId, action: { kind: "react", emoji: "🙏", active: true } });
+    await imran.act(report);
+    await imran.act(report);
+    await head.act({ messageId, action: { kind: "react", emoji: "🙏", active: false } });
+    const cases = (await head.reports()).items.filter((r) => r.messageId === messageId);
+    expect(cases).toHaveLength(1);
+    expect(cases[0]).not.toHaveProperty("reporter");
+    expect(cases[0]).not.toHaveProperty("reason");
+    const check = {
+      messageId,
+      reportId: cases[0]!.id,
+      reason: "Read this particular case",
+      purpose: "review" as const,
+    };
+    const record = await head.inspect(check);
+    expect(record).toMatchObject({
+      concern,
+      reactions: [{ personId: DEMO.principal, emoji: "🙏" }],
+    });
+    expect((await head.inspect({ ...check, purpose: "export" })).concern).toBeNull();
+    await refused(head.inspect({ ...check, reportId: crypto.randomUUID() }), "NOT_FOUND");
+    await office.act(report);
+    expect((await office.reports()).items.some((r) => r.messageId === messageId)).toBe(false);
+    await refused(office.inspect(check), "NOT_FOUND");
+    await refused(
+      office.review({
+        reportId: check.reportId,
+        decision: "dismiss",
+        reason: "Can't judge my own report",
+      }),
+      "NOT_FOUND",
+    );
+  });
+
+  it("orders personal and shared pins across pages without dropping newer topics after an old pin", async () => {
+    const channel = (await head.directory()).channels.find((ch) => ch.kind === "staff")!;
+    const target: HubTarget = {
+      kind: "channel",
+      channelId: channel.id,
+      title: "",
+      audience: channel.audience,
+    };
+    const ids: string[] = [];
+    for (let i = 0; i < 43; i++) {
+      const { topicId } = await head.send(send(DEMO.principal, target, "Rota page " + i));
+      ids.push(topicId!);
+    }
+    await head.organise({ topicId: ids[0]!, action: { kind: "pin", pinned: true } });
+    await sara.state({ topicId: ids[1]!, action: { kind: "pin", active: true } });
+    const scope = { phrase: "Rota page", channelId: channel.id };
+    const first = await sara.inbox(scope);
+    expect(first.more).toBe(true);
+    expect(first.topics.slice(0, 2).map((t) => t.id)).toEqual([ids[1], ids[0]]);
+    const second = await sara.inbox({
+      ...scope,
+      before: first.topics.at(-1)!.latest!.seq,
+      beforePinned: false,
+    });
+    expect(second.more).toBe(false);
+    expect([...first.topics, ...second.topics].map((t) => t.id)).toEqual([
+      ids[1],
+      ids[0],
+      ...ids.slice(2).reverse(),
+    ]);
+    const afterPin = await sara.inbox({
+      ...scope,
+      before: first.topics[0]!.latest!.seq,
+      beforePinned: true,
+    });
+    expect(afterPin.topics.slice(0, 2).map((t) => t.id)).toEqual([ids[0], ids[42]]);
+    expect((await imran.inbox(scope)).topics.slice(0, 2).map((t) => t.id)).toEqual([
+      ids[0],
+      ids[42],
+    ]);
+  }, 30000);
+
+  it("shows typing only to the active audience, forgets it after a disconnect and honours the sender's choice", async () => {
+    const topicId = "demo-cover";
+    const begin = () => sara.state({ topicId, action: { kind: "typing", active: true } });
+    const { preferences } = await sara.directory();
+    const old = await imran.pulse({ after: "", wait: false });
+    try {
+      await begin();
+      expect((await imran.history({ topicId })).typing).toEqual([DEMO.teacher]);
+      expect((await sara.history({ topicId })).typing).toEqual([]);
+      expect((await imran.pulse({ after: "", wait: false })).version).toBe(old.version);
+      await refused(
+        outside.state({ topicId, action: { kind: "typing", active: true } }),
+        "NOT_FOUND",
+      );
+      clock.setNow("2026-12-09T15:00:06Z");
+      expect((await imran.history({ topicId })).typing).toEqual([]);
+      await begin();
+      await sara.send(send(DEMO.teacher, await reply(topicId), "Typing finished"));
+      expect((await imran.history({ topicId })).typing).toEqual([]);
+      await sara.preferences({ ...preferences, typing: false, available: "busy" });
+      await refused(begin());
+      expect((await imran.directory()).people.find((p) => p.id === DEMO.teacher)?.available).toBe(
+        "busy",
+      );
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await sara.preferences(preferences);
+    }
+  });
+
+  it("distinguishes groups, direct mentions, quoted replies and follows while keeping routine posts quiet", async () => {
+    const room = await makeGroup("Attention committee", [DEMO.teacher, imranId]);
+    const root = await head.send(
+      send(DEMO.principal, toChannel(room), "Group announcement", { everyone: true }),
+    );
+    const topicId = root.topicId!;
+    const destination = await reply(topicId);
+    const status = async () => {
+      const s = await sara.pulse({ after: "", wait: false });
+      if (s.kind !== "updated") throw new Error("Expected updated status");
+      return s;
+    };
+    const initial = await status();
+    expect(initial.latest?.kind).toBe("group");
+    await head.send(send(DEMO.principal, destination, "No interruptions"));
+    await head.send(
+      send(DEMO.principal, destination, "Read when convenient", {
+        mentions: [DEMO.teacher],
+        silent: true,
+      }),
+    );
+    expect((await status()).alerts).toBe(initial.alerts);
+    const combined = await head.send(
+      send(DEMO.principal, destination, "Read the duty note", {
+        mentions: [DEMO.teacher, DEMO.teacher],
+        everyone: true,
+      }),
+    );
+    const after = await status();
+    expect(after.alerts).toBe(initial.alerts + 1);
+    expect(after.latest).toMatchObject({ kind: "mention", messageId: combined.messageId });
+    const filter = async (view: "alerts" | "groups" | "mentions" | "replies") =>
+      (await sara.activity({ filter: view, topicId })).items.map((i) => i.message.body);
+    expect(await filter("alerts")).toEqual(["Read the duty note", "Group announcement"]);
+    expect(await filter("groups")).toEqual(["Read the duty note", "Group announcement"]);
+    expect(await filter("mentions")).toEqual(["Read the duty note", "Read when convenient"]);
+    const response = await sara.send(send(DEMO.teacher, destination, "Please use gate one."));
+    await head.send(
+      send(DEMO.principal, destination, "Will do.", {
+        quote: { messageId: response.messageId!, passage: "gate one" },
+      }),
+    );
+    expect((await status()).latest?.kind).toBe("reply");
+    expect(await filter("replies")).toEqual(["Will do."]);
+    await sara.state({ topicId, action: { kind: "mute", active: true } });
+    await head.send(send(DEMO.principal, destination, "Muted", { mentions: [DEMO.teacher] }));
+    expect((await status()).latest?.topicId).not.toBe(topicId);
+    const { preferences } = await sara.directory();
+    try {
+      await sara.preferences({ ...preferences, mutedChannels: [room.id] });
+      await sara.state({ topicId, action: { kind: "follow", active: true } });
+      await head.send(send(DEMO.principal, destination, "Followed despite channel mute"));
+      expect((await status()).latest).toMatchObject({ kind: "follow", topicId });
+    } finally {
+      await sara.preferences(preferences);
+    }
+  });
+
+  it("keeps lesson, overnight, snoozed and holiday messages readable without interruptions", async () => {
+    const { preferences, policy } = await sara.directory();
+    const topicId = "demo-cover";
+    const dest = await reply(topicId);
+    const note = (text: string) =>
+      imran.send(send(imranId, dest, text, { mentions: [DEMO.teacher] }));
+    try {
+      clock.setNow("2026-12-09T13:15:00Z"); // Wednesday 08:15 in New York
+      await sara.preferences({ ...preferences, pauseInClass: true });
+      await note("Duty notice in class");
+      clock.setNow("2026-12-09T21:30:00Z");
+      await note("Duty notice after class");
+      await sara.preferences({ ...preferences, snoozeUntil: "2026-12-09T22:00:00.000Z" });
+      await note("Duty notice during a pause");
+      await head.policy({ ...policy, holidays: ["2026-12-09"] });
+      clock.setNow("2026-12-09T22:30:00Z");
+      await note("Duty notice during a holiday");
+      await head.policy(policy);
+      await sara.preferences({ ...preferences, quietFrom: "21:00", quietTo: "07:00" });
+      clock.setNow("2026-12-10T03:00:00Z");
+      await note("Duty notice overnight");
+      clock.setNow("2026-12-10T12:00:00Z");
+      await note("Duty notice at opening");
+      const scope = { topicId, phrase: "Duty notice" };
+      expect((await sara.activity({ ...scope, filter: "mentions" })).items).toHaveLength(6);
+      expect(
+        (await sara.activity({ ...scope, filter: "alerts" })).items.map((i) => i.message.body),
+      ).toEqual(["Duty notice at opening", "Duty notice after class"]);
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await sara.preferences(preferences);
+      await head.policy(policy);
+    }
+  });
+
+  it("applies eligibility, suggestions, withdrawals, result timing and locked ballots on the server", async () => {
+    const room = await makeGroup("Vote timing", [
+      DEMO.teacher,
+      imranId,
+      DEMO.homeroomTeacher,
+      DEMO.office,
+    ]);
+    const poll: HubPoll = {
+      question: "Which table?",
+      options: ["By the door", "By the window"],
+      mode: "one",
+      changes: true,
+      anonymous: false,
+      suggestions: true,
+      results: "voted",
+      eligible: [DEMO.teacher, imranId],
+      closesAt: null,
+    };
+    const post = async (extra: Partial<HubPoll>) =>
+      (await head.send(send(DEMO.principal, toChannel(room), "", { poll: { ...poll, ...extra } })))
+        .messageId!;
+    const id = await post({});
+    const see = async (client: typeof sara, anchor = id) =>
+      (await client.history({ anchor })).messages.find((m) => m.id === anchor)!.poll!;
+    const vote = (client: typeof sara, choices: number[], messageId = id) =>
+      client.act({ messageId, action: { kind: "vote", choices } });
+    const suggest = (client: typeof sara, option: string) =>
+      client.act({ messageId: id, action: { kind: "suggest", option } });
+    expect((await see(sara)).tallies).toBeNull();
+    expect((await see(head)).mayVote).toBe(false);
+    await refused(vote(head, [0]));
+    await refused(suggest(head, "Desk"));
+    await refused(vote(sara, [1, 0]), "BAD_REQUEST");
+    await refused(vote(sara, [0, 0]), "BAD_REQUEST");
+    await refused(suggest(sara, "BY THE DOOR"), "BAD_REQUEST");
+    await vote(imran, [0]);
+    await suggest(sara, "By the wall");
+    expect((await see(sara)).options).toEqual(["By the door", "By the window", "By the wall"]);
+    expect((await see(sara)).tallies).toBeNull();
+    await vote(sara, [2]);
+    expect((await see(sara)).tallies?.map((o) => o.total)).toEqual([1, 0, 1]);
+    await vote(sara, []);
+    expect((await see(sara)).tallies).toBeNull();
+    await refused(
+      sara.act({ messageId: id, action: { kind: "closePoll", closed: true, closesAt: null } }),
+    );
+    await head.act({ messageId: id, action: { kind: "closePoll", closed: true, closesAt: null } });
+    expect((await see(sara)).tallies?.map((o) => o.total)).toEqual([1, 0, 0]);
+    await refused(suggest(imran, "More"));
+    await head.act({
+      messageId: id,
+      action: { kind: "closePoll", closed: false, closesAt: "2026-12-10T15:00:00.000Z" },
+    });
+    await vote(sara, [1]);
+    const fixed = await post({
+      mode: "yesNoMaybe",
+      options: ["Yes", "No", "Maybe"],
+      changes: false,
+      results: "organiser",
+    });
+    await vote(sara, [2], fixed);
+    await vote(sara, [2], fixed);
+    await refused(vote(sara, [], fixed), "CONFLICT");
+    await refused(vote(sara, [1], fixed), "CONFLICT");
+    expect((await see(sara, fixed)).tallies).toBeNull();
+    expect((await see(head, fixed)).tallies?.[2]).toEqual({ total: 1, voters: [DEMO.teacher] });
+    await refused(post({ anonymous: true }), "BAD_REQUEST");
+    const secret = await post({
+      anonymous: true,
+      eligible: [],
+      mode: "many",
+      results: "immediate",
+    });
+    await vote(sara, [1, 0], secret);
+    await vote(imran, [0], secret);
+    await head.act({
+      messageId: secret,
+      action: { kind: "closePoll", closed: true, closesAt: null },
+    });
+    const small = await see(head, secret);
+    expect(small).toMatchObject({
+      closed: true,
+      results: "closed",
+      tallies: null,
+      suggestions: false,
+    });
+    expect(small).not.toHaveProperty("eligible");
+    await refused(
+      head.act({ messageId: secret, action: { kind: "closePoll", closed: false, closesAt: null } }),
+    );
+  });
+
+  it("does not restore a departed member's private invitations or old deliveries on rehiring", async () => {
+    const personId = DEMO.newStaff;
+    const core = as(DEMO.principal).core;
+    const employee = as(personId).staffHub;
+    const role = { roleId: "role-office", personId };
+    const hire = () => core.giveRole({ ...role, scope: { kind: "school" } });
+    await hire();
+    const committee = await makeGroup("Private interview rota", [personId]);
+    const post = await head.send(
+      send(DEMO.principal, toChannel(committee), "Prepare interview notes"),
+    );
+    const anchor = { anchor: post.messageId! };
+    expect((await employee.history(anchor)).messages).toHaveLength(1);
+    const scheduledAt = "2026-12-09T15:20:00.000Z";
+    const pending = send(
+      personId,
+      { kind: "direct", recipients: [DEMO.principal] },
+      "Old job handover",
+      { scheduledAt },
+    );
+    await employee.send(pending);
+    const incoming = send(
+      DEMO.principal,
+      { kind: "direct", recipients: [personId] },
+      "A message for the former team",
+      { scheduledAt },
+    );
+    await head.send(incoming);
+    const before = await sara.pulse({ after: "", wait: false });
+    await core.takeRole(role);
+    expect((await sara.pulse({ after: before.version, wait: false })).version).not.toBe(
+      before.version,
+    );
+    await refused(employee.directory());
+    await hire();
+    try {
+      clock.setNow("2026-12-09T15:21:00Z");
+      await deliverDue({ schoolId, db: db() });
+      expect((await head.activity({ phrase: pending.body })).items).toHaveLength(0);
+      expect((await employee.directory()).channels.map((row) => row.id)).not.toContain(
+        committee.id,
+      );
+      await refused(employee.history(anchor), "NOT_FOUND");
+      expect((await employee.scheduled()).items).toHaveLength(0);
+      expect((await employee.activity({ phrase: incoming.body })).items).toHaveLength(0);
+      expect((await head.scheduled()).items).toMatchObject([{ kind: "scheduled", failed: true }]);
+      await head.reschedule({ clientId: incoming.clientId, at: null, body: "" });
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await core.takeRole(role);
+    }
+  });
+
+  it("denies search, links, writes and counts immediately after a grade transfer", async () => {
+    const sm = index.schoolSchema.sectionMember;
+    const where = and(
+      eq(sm.personId, imranId),
+      eq(sm.kind, "teacher"),
+      sql`${sm.sectionId} in (select id from section where grade_level=6)`,
+    );
+    const target = await reply("demo-cover");
+    await db().update(sm).set({ endsOn: "2026-12-08" }).where(where);
+    try {
+      expect((await imran.activity({ phrase: "courtyard" })).items).toEqual([]);
+      expect((await imran.inbox({})).topics.map((t) => t.id)).not.toContain("demo-cover");
+      await refused(imran.history({ anchor: "demo-message-cover" }), "NOT_FOUND");
+      await refused(imran.send(send(imranId, target, "No")), "NOT_FOUND");
+      await refused(sara.send(send(DEMO.teacher, target, "Changed audience")), "CONFLICT");
+    } finally {
+      await db().update(sm).set({ endsOn: null }).where(where);
+    }
+  });
+});
+
+it("shortens at a sentence or word without breaking a surrogate pair", () => {
+  expect(hubTitle("Lunch duty? Please help.")).toBe("Lunch duty?");
+  expect(hubTitle("word ".repeat(30)).length).toBeLessThanOrEqual(80);
+  expect(hubTitle("😃".repeat(64))).not.toMatch(/[\uD800-\uDBFF]…/u);
+});

@@ -15,7 +15,10 @@ export type ApiCache = { api: ApiUtils; queryClient: QueryClient };
 
 /** The school's file storage (POST /files on the server). */
 export type FileStore = {
-  upload: (file: File) => Promise<{ key: string }>;
+  upload: (
+    file: File,
+    options?: { staffHub: boolean; signal: AbortSignal },
+  ) => Promise<{ key: string }>;
   /** Where a stored file downloads from; undefined when there is nowhere to fetch it (tests). */
   url: (key: string) => string | undefined;
 };
@@ -30,7 +33,10 @@ const noStorage: FileStore = {
 export type PendingChanges = {
   subscribe: (onChange: () => void) => () => void;
   /** The same array until it changes. */
-  get: () => readonly { path: string; input: unknown }[];
+  get: () => readonly { key?: string; path: string; input: unknown }[];
+  cancel?: (key: string) => void;
+  retry?: () => void;
+  retained?: (path: string) => readonly { input: unknown; revoke: () => void }[];
 };
 const noChanges: readonly { path: string; input: unknown }[] = [];
 const nothingPending: PendingChanges = { subscribe: () => () => {}, get: () => noChanges };
@@ -77,6 +83,11 @@ export function useFiles(): FileStore {
   return useApiContext().files;
 }
 
+/** Module access checks include refused changes that could still be copied or retried. */
+export function useRetainedChanges() {
+  return useApiContext().pending.retained;
+}
+
 /**
  * For module data hooks only: the inputs of changes to `path` (such as "attendance.take") saved on
  * this device and not yet sent, so a screen keeps showing them until the server has them. Unknown
@@ -86,6 +97,21 @@ export function usePendingChanges(path: string): readonly unknown[] {
   const { pending } = useApiContext();
   const changes = useSyncExternalStore(pending.subscribe, pending.get, pending.get);
   return changes.flatMap((c) => (c.path === path ? [c.input] : []));
+}
+
+/** Keep the queue key outside the message payload so another tab can cancel a waiting retry. */
+export function useOutbox(path: string) {
+  const { pending } = useApiContext();
+  const changes = useSyncExternalStore(pending.subscribe, pending.get, pending.get);
+  return changes
+    .filter((c) => c.path === path)
+    .map(({ key, input }) => ({
+      input,
+      cancel: () => {
+        if (key) pending.cancel?.(key);
+      },
+      retry: () => pending.retry?.(),
+    }));
 }
 
 export { FRESH_FOR, type QueryScope, refresh, setFreshness } from "./freshness.ts";

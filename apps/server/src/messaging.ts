@@ -1,7 +1,13 @@
 // Messages (loop 3 of the pilot, issue 131), served from PostgreSQL. The rules are
 // docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
-import { type PersonId, type SectionId, type ThreadWithPeople } from "@school-os/contract";
+import {
+  type MessageCursor,
+  type MessageFilter,
+  type PersonId,
+  type SectionId,
+  type ThreadWithPeople,
+} from "@school-os/contract";
 import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from "drizzle-orm";
 import { can, mustExist, authed, type SignedIn, type Viewer } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -11,9 +17,10 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 
 const os = authed;
-/** The newest conversations the inbox lists, and the newest messages each one carries. */
+/** Home uses the original bounded list. The inbox and conversation use keyset pages. */
 const THREAD_LIMIT = 100;
 const MESSAGE_LIMIT = 200;
+const PAGE_SIZE = 50;
 type PersonRow = typeof t.person.$inferSelect;
 
 /** Unread when someone else wrote since the person last opened it, or they marked it unread. */
@@ -32,6 +39,8 @@ async function threadViews(
   db: SchoolDb,
   ids: string[],
   personId: string,
+  limit = MESSAGE_LIMIT,
+  before?: MessageCursor,
 ): Promise<ThreadWithPeople[]> {
   if (ids.length === 0) return [];
   const newest = db
@@ -42,22 +51,27 @@ async function threadViews(
       ),
     })
     .from(t.message)
-    .where(inArray(t.message.threadId, ids))
+    .where(
+      and(
+        inArray(t.message.threadId, ids),
+        before
+          ? sql`(${t.message.sentAt},${t.message.id}) < (${before.sentAt},${before.id})`
+          : undefined,
+      ),
+    )
     .as("newest");
-  const [threads, participants, messages] = await Promise.all([
-    db.select().from(t.messageThread).where(inArray(t.messageThread.id, ids)),
-    db
-      .select()
-      .from(t.threadParticipant)
-      .where(inArray(t.threadParticipant.threadId, ids))
-      .orderBy(asc(t.threadParticipant.position)),
-    // shortcut: each thread carries its newest MESSAGE_LIMIT messages; add paging when one runs longer.
-    db
-      .select()
-      .from(newest)
-      .where(lte(newest.n, MESSAGE_LIMIT))
-      .orderBy(asc(newest.sentAt), asc(newest.id)),
-  ]);
+  // Oversight supplies a transaction. Its three reads share one PostgreSQL client.
+  const threads = await db.select().from(t.messageThread).where(inArray(t.messageThread.id, ids));
+  const participants = await db
+    .select()
+    .from(t.threadParticipant)
+    .where(inArray(t.threadParticipant.threadId, ids))
+    .orderBy(asc(t.threadParticipant.position));
+  const messages = await db
+    .select()
+    .from(newest)
+    .where(lte(newest.n, limit + 1))
+    .orderBy(asc(newest.sentAt), asc(newest.id));
   const people = await peopleById(db, [...new Set(participants.map((p) => p.personId))]);
   const sectionIds = threads.flatMap((th) => th.sectionId ?? []);
   const sections = sectionIds.length
@@ -66,8 +80,9 @@ async function threadViews(
   return ids.map((id) => {
     const { studentId, sectionId, ...th } = mustExist(threads.find((x) => x.id === id));
     const ps = participants.filter((p) => p.threadId === id);
-    const ms = messages
-      .filter((m) => m.threadId === id)
+    const loaded = messages.filter((m) => m.threadId === id);
+    const ms = loaded
+      .slice(-limit)
       .map((m) => ({ id: m.id, authorId: m.authorId, body: m.body, sentAt: m.sentAt }));
     const mine = ps.find((p) => p.personId === personId);
     const sectionName = sections.find((s) => s.id === sectionId)?.courseName;
@@ -81,6 +96,7 @@ async function threadViews(
         return row ? [toPerson(row)] : [];
       }),
       messages: ms,
+      ...(loaded.length > limit && { hasOlder: true }),
       readAt: Object.fromEntries(
         ps.flatMap((p) => (p.readAt === null ? [] : [[p.personId, p.readAt]])),
       ),
@@ -268,7 +284,6 @@ export async function threadsOf(context: SignedIn) {
     .where(eq(t.threadParticipant.personId, me.id))
     .groupBy(t.threadParticipant.threadId)
     .orderBy(sql`max(${t.message.sentAt}) desc`, asc(t.threadParticipant.threadId))
-    // shortcut: older conversations can't be reached; add paging when a school needs them.
     .limit(THREAD_LIMIT);
   return threadViews(
     db,
@@ -277,7 +292,94 @@ export async function threadsOf(context: SignedIn) {
   );
 }
 
+/** Choose the current member's folder, class and search results before paging. The
+ * newest message determines unread state. A match or a sent reply can be years older. */
+async function householdInbox(
+  { db, viewer }: SignedIn,
+  { before, phrase, folder = "inbox", sectionId }: MessageFilter,
+) {
+  const { threadParticipant: p, message: m, messageThread: th, person, section } = t;
+  const member = eq(p.personId, viewer.id);
+  const last = eq(
+    m.id,
+    sql`(select recent.id from ${m} recent where recent.thread_id=${p.threadId}
+    order by recent.sent_at desc,recent.id desc limit 1)`,
+  );
+  const unread = sql`case when ${p.readAt} is null then ${m.authorId}<>${viewer.id} else ${p.readAt}<${m.sentAt} end`;
+  const inFolder = {
+    inbox: eq(p.archived, false),
+    unread: and(eq(p.archived, false), unread),
+    archived: eq(p.archived, true),
+    starred: eq(p.starred, true),
+    sent: sql`exists(select 1 from ${m} sent where sent.thread_id=${p.threadId} and sent.author_id=${viewer.id})`,
+  }[folder];
+  const contains = phrase
+    ? sql`(position(lower(${phrase}) in lower(${th.subject}))>0
+    or exists(select 1 from ${m} entry where entry.thread_id=${p.threadId} and position(lower(${phrase}) in lower(entry.body))>0)
+    or exists(select 1 from ${p} member join ${person} family on family.id=member.person_id
+      where member.thread_id=${p.threadId} and position(lower(${phrase}) in
+      lower(concat_ws(' ',family.given_name,family.family_name,family.arabic_name)))>0))`
+    : undefined;
+  // An ID is only a position. Starred items precede the rest, even across timestamp ties.
+  const cursor = before
+    ? sql`(${p.starred},${m.sentAt},${p.threadId}) <
+    (${before.starred ?? false}::boolean,${before.sentAt},${before.id})`
+    : undefined;
+  const [rows, counts, classes] = await Promise.all([
+    db
+      .select({ id: p.threadId, sentAt: m.sentAt, starred: p.starred })
+      .from(p)
+      .innerJoin(m, last)
+      .innerJoin(th, eq(th.id, p.threadId))
+      .where(
+        and(
+          member,
+          inFolder,
+          sectionId ? eq(th.sectionId, sectionId) : undefined,
+          contains,
+          cursor,
+        ),
+      )
+      .orderBy(desc(p.starred), desc(m.sentAt), desc(p.threadId))
+      .limit(PAGE_SIZE + 1),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(p)
+      .innerJoin(m, last)
+      .where(and(member, eq(p.archived, false), unread)),
+    db
+      .select({ id: section.id, name: section.courseName })
+      .from(p)
+      .innerJoin(th, eq(th.id, p.threadId))
+      .innerJoin(section, eq(section.id, th.sectionId))
+      .where(member)
+      .groupBy(section.id)
+      .orderBy(asc(section.courseName), asc(section.id)),
+  ]);
+  const page = rows.slice(0, PAGE_SIZE);
+  const items = await threadViews(
+    db,
+    page.map((row) => row.id),
+    viewer.id,
+    1,
+  );
+  return {
+    items,
+    classes,
+    next: rows.length > PAGE_SIZE ? (page.at(-1) ?? null) : null,
+    unread: counts[0]?.total ?? 0,
+  };
+}
+
 export const messaging = {
+  inbox: os.messaging.inbox.handler(({ context, input }) => householdInbox(context, input)),
+  history: os.messaging.history.handler(async ({ context, input }) => {
+    const { db, viewer } = context;
+    await ownThread(db, input.threadId, viewer.id);
+    return mustExist(
+      (await threadViews(db, [input.threadId], viewer.id, PAGE_SIZE, input.before))[0],
+    );
+  }),
   threads: os.messaging.threads.handler(({ context }) => threadsOf(context)),
   recipients: os.messaging.recipients.handler(async ({ context }) =>
     recipients(context.db, context.viewer, context.today),
@@ -370,7 +472,7 @@ export const messaging = {
     if (!thread) throw new ORPCError("NOT_FOUND");
     // The entry commits with the read, so no one sees a thread without it being logged.
     return audit.change(db, async (tx) => ({
-      result: mustExist((await threadViews(tx, [thread.id], me.id))[0]),
+      result: mustExist((await threadViews(tx, [thread.id], me.id, PAGE_SIZE, input.before))[0]),
       audit: {
         schoolId,
         actorId: me.id,

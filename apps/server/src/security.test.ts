@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/client";
 import { Procedure } from "@orpc/server";
 import {
   DEFAULT_GROUP_KINDS,
+  hubDefaults,
   AuditEntry,
   IMPORT_COLUMNS,
   PersonId,
@@ -126,7 +127,69 @@ describePostgres("forbidden calls on PostgreSQL", () => {
 
   // One call per served procedure. A procedure added to the router without an entry here fails the
   // first test: write its forbidden cases below too.
+  // Each of these calls must also refuse a signed-in guardian. Keep valid arguments so a bad
+  // request cannot be mistaken for protection of a staff record.
+  const staffCalls: Record<string, (c: ApiClient) => Promise<unknown>> = {
+    "staffHub.directory": (c) => c.staffHub.directory(),
+    "staffHub.policy": (c) =>
+      c.staffHub.policy({
+        enabled: true,
+        editMinutes: 20,
+        holidays: [],
+        anonymousMinimum: 5,
+        allowForward: false,
+      }),
+    "staffHub.preferences": (c) => c.staffHub.preferences(hubDefaults),
+    "staffHub.channel": (c) => c.staffHub.channel({ kind: "join", channelId: "staff", join: true }),
+    "staffHub.inbox": (c) => c.staffHub.inbox({}),
+    "staffHub.activity": (c) => c.staffHub.activity({ phrase: "courtyard" }),
+    "staffHub.destinations": (c) =>
+      c.staffHub.destinations({ addresses: [{ kind: "topic", topicId: "demo-cover" }] }),
+    "staffHub.history": (c) => c.staffHub.history({ topicId: "demo-cover" }),
+    "staffHub.resolutions": (c) => c.staffHub.resolutions({ topicId: "demo-cover" }),
+    "staffHub.send": (c) =>
+      c.staffHub.send({
+        senderId: DEMO.teacher,
+        clientId: crypto.randomUUID(),
+        body: "Test",
+        target: { kind: "direct", recipients: [DEMO.office] },
+        poll: null,
+        quote: null,
+        files: [],
+        mentions: [],
+        everyone: false,
+        silent: false,
+        scheduledAt: null,
+      }),
+    "staffHub.organise": (c) =>
+      c.staffHub.organise({ topicId: "demo-cover", action: { kind: "reopen" } }),
+    "staffHub.act": (c) =>
+      c.staffHub.act({ messageId: "demo-message-cover", action: { kind: "save", saved: true } }),
+    "staffHub.state": (c) =>
+      c.staffHub.state({ topicId: "demo-cover", action: { kind: "unread" } }),
+    "staffHub.forward": (c) =>
+      c.staffHub.forward({
+        topicId: "demo-cover",
+        audience: "old",
+        messageIds: ["demo-message-cover"],
+        clientId: crypto.randomUUID(),
+      }),
+    "staffHub.scheduled": (c) => c.staffHub.scheduled(),
+    "staffHub.reschedule": (c) =>
+      c.staffHub.reschedule({ clientId: crypto.randomUUID(), body: "", at: null }),
+    "staffHub.reports": (c) => c.staffHub.reports(),
+    "staffHub.inspect": (c) =>
+      c.staffHub.inspect({
+        messageId: "demo-message-cover",
+        reason: "Investigate report",
+        purpose: "review",
+      }),
+    "staffHub.review": (c) =>
+      c.staffHub.review({ reportId: "unknown", reason: "Investigate report", decision: "dismiss" }),
+    "staffHub.pulse": (c) => c.staffHub.pulse({ after: "", wait: false }),
+  };
   const unauthenticated: Record<string, ((c: ApiClient) => Promise<unknown>) | "public"> = {
+    ...staffCalls,
     "core.me": (c) => c.core.me(),
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
@@ -264,6 +327,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.setFeedSettings": (c) =>
       c.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true }),
     "messaging.threads": (c) => c.messaging.threads(),
+    "messaging.inbox": (c) => c.messaging.inbox({}),
+    "messaging.history": (c) => c.messaging.history({ threadId: A.thread }),
     "messaging.recipients": (c) => c.messaging.recipients(),
     "messaging.start": (c) =>
       c.messaging.start({
@@ -1513,6 +1578,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         publicFeed: true,
       }),
     "messaging.threads": "self-scoped",
+    "messaging.inbox": "self-scoped",
+    "messaging.history": (f) => as(DEMO.office).messaging.history({ threadId: f.thread }),
+    ...Object.fromEntries(
+      Object.entries(staffCalls).map(([path, call]) => [path, () => call(as(DEMO.parent))]),
+    ),
     "messaging.recipients": "self-scoped",
     "messaging.start": (f) =>
       as(DEMO.teacher).messaging.start({
@@ -1822,6 +1892,30 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.saveSchoolEvent": "calendarEvent.saved",
     "calendar.deleteSchoolEvent": "calendarEvent.deleted",
     "messaging.threads": "read",
+    "messaging.inbox": "read",
+    "messaging.history": "read",
+    "staffHub.directory": "read",
+    "staffHub.pulse": "read",
+    "staffHub.inbox": "read",
+    "staffHub.destinations": "read",
+    "staffHub.history": "read",
+    "staffHub.resolutions": "read",
+    "staffHub.activity": "read",
+    "staffHub.scheduled": "read",
+    "staffHub.reports": "read",
+    "staffHub.send": "self",
+    "staffHub.state": "self",
+    "staffHub.preferences": "self",
+    "staffHub.reschedule": "self",
+    // Exceptional access, supervision and shared changes have their own restricted audit trail.
+    // The general school audit log must never include staff message content or review reasons.
+    "staffHub.channel": "not-logged",
+    "staffHub.policy": "not-logged",
+    "staffHub.organise": "not-logged",
+    "staffHub.act": "not-logged",
+    "staffHub.forward": "not-logged",
+    "staffHub.inspect": "not-logged",
+    "staffHub.review": "not-logged",
     "messaging.recipients": "read",
     "messaging.start": "self",
     "messaging.send": "self",
@@ -2531,7 +2625,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       },
       "core.saveGroup": {
         actor: DEMO.principal,
-        call: (c) => c.core.saveGroup({ ...spareGroup, name: "Grade 6 team" }),
+        call: (c) => c.core.saveGroup({ ...spareGroup, name: "Grade 6 audit team" }),
         subject: spareGroup.id,
       },
       "core.deleteGroup": {
