@@ -57,4 +57,17 @@ describeServer("teacher Home staff announcements", () => {
     await renderApp("/", DEMO.teacher);
     expect(queryText("Another class reminder")).toBe(false);
   });
+
+  it("shows an error instead of empty Home lists when the teacher data fails", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const home = new Proxy(school.client.home, {
+      get: (target, key) =>
+        key === "teacher" ? () => Promise.reject(new Error("offline")) : Reflect.get(target, key),
+    });
+    const broken = new Proxy(school.client, {
+      get: (target, key) => (key === "home" ? home : Reflect.get(target, key)),
+    });
+    await renderApp("/", { client: broken });
+    expect(await findText("Try again")).toBeTruthy();
+  });
 });

@@ -146,7 +146,17 @@ export function TeacherHome() {
           </PageSection>
           <StaffLinks />
           <PageSection title={t("home.comingUp")}>
+<<<<<<< HEAD
             {home.isError ? error : data ? <UpcomingEvents events={data.events} /> : <ListSkeleton />}
+=======
+            {home.isError ? (
+              error
+            ) : data ? (
+              <UpcomingEvents events={data.events} />
+            ) : (
+              <ListSkeleton />
+            )}
+>>>>>>> 756df52 (fix: surface teacher Home refetch errors)
           </PageSection>
         </div>
       </div>
