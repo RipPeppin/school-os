@@ -93,6 +93,14 @@ async function groupAudiencesOf(v: Viewing, studentId?: PersonId) {
   return { families: [...new Set([...runs, ...inIt])], staff: runs };
 }
 
+async function groupsForPosting(db: SchoolDb, person: Viewer, audience: AnnouncementAudience) {
+  return audience.scope === "staffGroup" &&
+    !holds(person, "postAllStaff") &&
+    holds(person, "postStaffChannel")
+    ? (await staffAudiencesOf(db, person)).groupIds
+    : [];
+}
+
 async function postable(
   db: SchoolDb,
   person: Viewer,
@@ -104,7 +112,9 @@ async function postable(
       ? (await sectionsWhere(db, [audience.sectionId], today))[0]
       : undefined;
   if (audience.scope === "section" && !section) throw new ORPCError("FORBIDDEN");
-  if (!canAnnounce(person, audience, section)) throw new ORPCError("FORBIDDEN");
+  // Membership matters only to those who publish to their own groups, so it is read only for them.
+  const mine = await groupsForPosting(db, person, audience);
+  if (!canAnnounce(person, audience, section, mine)) throw new ORPCError("FORBIDDEN");
   if (audience.scope === "staffGroup" || audience.scope === "group") {
     const table = audience.scope === "group" ? t.studentGroup : t.staffGroup;
     const [group] = await db
@@ -119,7 +129,10 @@ async function changeable(context: SignedIn, id: string) {
   const actor = context.viewer;
   const [row] = await context.db.select().from(t.announcement).where(eq(t.announcement.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
-  if (!canChangeAnnouncement(actor, row)) throw new ORPCError("FORBIDDEN");
+  // Historical notices outlive a group. Creation requires a live target, management
+  // requires a current grant. A dissolved group has no members to notify.
+  const mine = await groupsForPosting(context.db, actor, row.audience);
+  if (!canChangeAnnouncement(actor, row, mine)) throw new ORPCError("FORBIDDEN");
   return { actor, row };
 }
 
@@ -252,19 +265,22 @@ export const announcements = {
   staffGroups: os.announcements.staffGroups.handler(async ({ context }) => {
     const v = context.viewer;
     // Memo contributors pick a staff group too (issue 481).
-    if (
-      !canAnnounce(v, { scope: "staff" }) &&
-      !holds(v, "contributeToMemo") &&
-      !holds(v, "reviewMemo")
-    )
-      throw new ORPCError("FORBIDDEN");
-    return context.db
+    const every =
+      holds(v, "postAllStaff") || holds(v, "contributeToMemo") || holds(v, "reviewMemo");
+    if (!every && !holds(v, "postStaffChannel")) throw new ORPCError("FORBIDDEN");
+    const { groupIds } = await staffAudiencesOf(context.db, v);
+    const groups = await context.db
       .select({ id: t.staffGroup.id, name: t.staffGroup.name })
       .from(t.staffGroup)
       .orderBy(asc(t.staffGroup.name));
+    return groups
+      .map((g) => ({ ...g, member: groupIds.includes(g.id) }))
+      .filter((g) => every || g.member);
   }),
   groups: os.announcements.groups.handler(async ({ context }) => {
-    if (!canAnnounce(context.viewer, { scope: "staff" })) throw new ORPCError("FORBIDDEN");
+    const v = context.viewer;
+    if (!holds(v, "sendAnnouncements") && !holds(v, "postAllStaff"))
+      throw new ORPCError("FORBIDDEN");
     return context.db
       .select({ id: t.studentGroup.id, name: t.studentGroup.name })
       .from(t.studentGroup)

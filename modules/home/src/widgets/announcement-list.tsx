@@ -1,4 +1,9 @@
-import { type AnnouncementCard, canChangeAnnouncement, isStaffNotice } from "@school-os/contract";
+import {
+  type AnnouncementCard,
+  canChangeAnnouncement,
+  isStaffNotice,
+  holds,
+} from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -21,6 +26,7 @@ import {
   useMarkAnnouncementRead,
   useMe,
   useRemindAnnouncement,
+  useStaffGroups,
 } from "../hooks.ts";
 import { AnnouncementDialog } from "./announcement-form.tsx";
 
@@ -49,6 +55,18 @@ export function AnnouncementList({
   const [editing, setEditing] = useState<AnnouncementCard | null>(null);
   const [confirming, setConfirming] = useState(false);
   const open = items.find((a) => a.id === openId) ?? null;
+  const groups = useStaffGroups(
+    open?.audience.scope === "staffGroup" &&
+      holds(me.person, "postStaffChannel") &&
+      !holds(me.person, "postAllStaff"),
+  );
+  const mayChange =
+    open &&
+    canChangeAnnouncement(
+      me.person,
+      open,
+      groups.isSuccess ? groups.data.filter((g) => g.member).map((g) => g.id) : [],
+    );
   const meta = (a: AnnouncementCard) => {
     const from = a.postedAs ? t(`announcements.${a.postedAs}`) : personName(a.author);
     const to =
@@ -145,10 +163,8 @@ export function AnnouncementList({
               <p dir="auto" className="whitespace-pre-line">
                 {open.body}
               </p>
-              {isStaffNotice(open.audience) && canChangeAnnouncement(me.person, open) && (
-                <ReadMarks id={open.id} />
-              )}
-              {canChangeAnnouncement(me.person, open) &&
+              {isStaffNotice(open.audience) && mayChange && <ReadMarks id={open.id} />}
+              {mayChange &&
                 (confirming ? (
                   <DialogFooter className="flex-wrap items-center">
                     <p className="me-auto text-sm">{t("announcements.deleteWarning")}</p>

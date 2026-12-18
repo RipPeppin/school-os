@@ -36,6 +36,7 @@ describe("starter roles", () => {
       "sendAnnouncements",
       "startConversations",
       "readNotices",
+      "postAllStaff",
       "keepRegister",
       "overseeMessages",
       "grantCover",
@@ -50,6 +51,7 @@ describe("starter roles", () => {
       "takeAttendance",
       "viewAssignments",
     ]);
+    expect(starterAccess("head").abilities).toEqual(["postStaffChannel"]);
   });
 
   it("warn about what only a Principal has in the privacy table", () => {

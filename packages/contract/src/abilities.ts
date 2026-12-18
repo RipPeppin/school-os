@@ -15,7 +15,7 @@ export const CLASS_ABILITIES = [
   "viewWork",
   /** Set and grade work. */
   "changeGrades",
-  /** Post notices; school-wide holders may also mark them urgent. */
+  /** Post notices to families: a class, a grade or the school; school-wide holders may mark them urgent. */
   "sendAnnouncements",
   /** Start conversations with families. */
   "startConversations",
@@ -27,6 +27,15 @@ export const SCHOOL_ABILITIES = [
   "readNotices",
   /** The daily register: absences, corrections and its export. */
   "keepRegister",
+  /** Publish official notices to all staff, every staff group and a group's staff (issue 566). */
+  "postAllStaff",
+  /**
+   * Publish official notices to the staff groups this person is in, and in Staff Hub to those
+   * groups' channels. Starting and replying to topics in a channel needs no ability, only membership.
+   */
+  "postStaffChannel",
+  /** Make new Staff Hub channels. */
+  "createStaffChannels",
   /** Change or remove notices other people posted. */
   "changeAnnouncements",
   /** Add items to the weekly memo, for review (issue 481). */
@@ -66,7 +75,7 @@ export const SCHOOL_ABILITIES = [
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);
 export type Ability = z.infer<typeof Ability>;
 
-export type StarterKey = AdminPermission | "assistant";
+export type StarterKey = AdminPermission | "assistant" | "head";
 
 /** The roles every school starts with. A school can rename or copy them; only Principal's abilities are fixed. */
 export const STARTER_ROLES = {
@@ -83,6 +92,7 @@ export const STARTER_ROLES = {
       "sendAnnouncements",
       "startConversations",
       "readNotices",
+      "postAllStaff",
       "keepRegister",
       "overseeMessages",
       "grantCover",
@@ -100,6 +110,8 @@ export const STARTER_ROLES = {
     // No grades and no family messages until the school ticks them (issue 383).
     abilities: ["viewStudents", "takeAttendance", "viewAssignments"],
   },
+  // A department or division head posts to their own staff groups; nobody holds it until the school gives it (issue 566).
+  head: { id: "role-head", name: "Department head", full: false, abilities: ["postStaffChannel"] },
 } as const satisfies Record<
   StarterKey,
   { id: string; name: string; full: boolean; abilities: Ability[] }
@@ -174,7 +186,7 @@ export const starterAccess = (key: StarterKey): Access => {
 
 /** Which starter role this is, while it still has its first name: screens translate that name. */
 export const starterKey = (role: { id: string; name: string }) =>
-  (["principal", "office", "billing", "assistant"] as const).find(
+  (["principal", "office", "billing", "assistant", "head"] as const).find(
     (key) => STARTER_ROLES[key].id === role.id && STARTER_ROLES[key].name === role.name,
   );
 

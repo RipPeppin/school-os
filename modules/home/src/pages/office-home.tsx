@@ -19,6 +19,7 @@ import {
 } from "@school-os/ui/lib/format";
 import {
   canAnnounce,
+  mayPostToStaff,
   errorKind,
   holds,
   mayInClass,
@@ -276,7 +277,11 @@ function SchoolNews({ className }: { className?: string }) {
     <div className={cn("grid grid-cols-1 content-start gap-8", className)}>
       <PageSection
         title={t("home.announcements")}
-        actions={canAnnounce(me.person, { scope: "school" }) && <NewAnnouncementButton />}
+        actions={
+          (canAnnounce(me.person, { scope: "school" }) || mayPostToStaff(me.person)) && (
+            <NewAnnouncementButton />
+          )
+        }
       >
         {announcements.data ? (
           <AnnouncementList items={announcements.data} today={me.today} />

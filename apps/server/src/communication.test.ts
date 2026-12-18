@@ -3,11 +3,13 @@
 // forbids. The seeded school's answers are snapshots (see server.test.ts).
 import { ORPCError } from "@orpc/client";
 import {
+  type AnnouncementAudience,
   type ApiClient,
   isSchoolEvent,
   type MemoAudience,
   type PersonId,
   SectionId,
+  STARTER_ROLES,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
@@ -306,10 +308,9 @@ describePostgres("communication on PostgreSQL", () => {
       members: { kind: "gradeTeachers", gradeLevels: [grade] },
       roles: [],
     });
-    expect(await principal.announcements.staffGroups()).toContainEqual({
-      id: group.id,
-      name: group.name,
-    });
+    expect(await principal.announcements.staffGroups()).toContainEqual(
+      expect.objectContaining({ id: group.id, name: group.name }),
+    );
     const audience = { scope: "staffGroup" as const, groupId: group.id };
     const before = await principal.announcements.reach({ audience });
     expect(before.families).toBe(0);
@@ -355,9 +356,126 @@ describePostgres("communication on PostgreSQL", () => {
     }
     // A deleted group's notice reaches nobody new and can't be posted to.
     await principal.core.deleteGroup({ groupId: group.id });
+    const historical = { id: toGroup.id };
+    expect(await principal.announcements.readers(historical)).toEqual({ read: [], unread: [] });
+    expect(await principal.announcements.remind(historical)).toEqual({ reminded: 0 });
+    expect(
+      (await principal.announcements.update({ ...historical, title: "Old rota", body: "Archived" }))
+        .title,
+    ).toBe("Old rota");
+    expect(await principal.announcements.delete(historical)).toEqual({ ok: true });
     expect(await code(principal.announcements.create({ title: "x", body: "y", audience }))).toBe(
       "NOT_FOUND",
     );
+  });
+
+  it("posts to staff only as the school grants: all staff, or a head's own groups (issue 566)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const principal = as(DEMO.principal);
+    const office = as(DEMO.office);
+    const head = as(DEMO.teacher);
+    const member = as(DEMO.homeroomTeacher);
+    const post = (who: ApiClient, audience: AnnouncementAudience, urgent = false) =>
+      code(who.announcements.create({ title: "Dept meeting", body: "Room 4.", audience, urgent }));
+    const people = (...personIds: PersonId[]) => ({ kind: "people" as const, personIds });
+    const science = await principal.core.saveGroup({
+      name: "Science department",
+      members: people(DEMO.teacher, DEMO.homeroomTeacher),
+      roles: [],
+    });
+    const maths = await principal.core.saveGroup({
+      name: "Maths department",
+      members: people(DEMO.homeroomTeacher),
+      roles: [],
+    });
+    const toScience = { scope: "staffGroup" as const, groupId: science.id };
+    const toMaths = { scope: "staffGroup" as const, groupId: maths.id };
+    const [club] = await db.select({ id: t.studentGroup.id }).from(t.studentGroup).limit(1);
+    const toClubStaff = { scope: "group" as const, groupId: club!.id, to: "staff" as const };
+
+    // Being in a group gives no right to publish to it; only the school's grant does.
+    expect(await post(member, toScience)).toBe("FORBIDDEN");
+    expect(await code(member.announcements.staffGroups())).toBe("FORBIDDEN");
+
+    // A new school's Department head role posts to the head's own groups, nowhere else.
+    await principal.core.giveRole({
+      roleId: STARTER_ROLES.head.id,
+      personId: DEMO.teacher,
+      scope: { kind: "school" },
+    });
+    try {
+      expect(await head.announcements.staffGroups()).toEqual([
+        { id: science.id, name: science.name, member: true },
+      ]);
+      expect((await head.announcements.reach({ audience: toScience })).staff).toBe(2);
+      for (const audience of [
+        toMaths,
+        { scope: "staff" as const },
+        { scope: "school" as const },
+        toClubStaff,
+      ]) {
+        expect(await post(head, audience)).toBe("FORBIDDEN");
+        expect(await code(head.announcements.reach({ audience }))).toBe("FORBIDDEN");
+      }
+      expect(await code(head.announcements.groups())).toBe("FORBIDDEN");
+      // Urgent stays with those who send to families school-wide.
+      expect(await post(head, toScience, true)).toBe("FORBIDDEN");
+      const { id } = await head.announcements.create({
+        title: "Dept meeting",
+        body: "Room 4.",
+        audience: toScience,
+      });
+      const correction = { id, title: "Correction", body: "Room 5." };
+      const cannotManage = async () => {
+        expect(await code(head.announcements.update(correction))).toBe("FORBIDDEN");
+        expect(await code(head.announcements.readers({ id }))).toBe("FORBIDDEN");
+        expect(await code(head.announcements.remind({ id }))).toBe("FORBIDDEN");
+        expect(await code(head.announcements.delete({ id }))).toBe("FORBIDDEN");
+        expect((await member.announcements.list({})).find((row) => row.id === id)?.body).toBe(
+          "Room 4.",
+        );
+      };
+      expect((await member.announcements.list({})).map((a) => a.title)).toContain("Dept meeting");
+
+      // Leaving the group ends the right at once; the role alone posts nowhere.
+      await principal.core.saveGroup({ ...science, members: people(DEMO.homeroomTeacher) });
+      expect(await post(head, toScience)).toBe("FORBIDDEN");
+      expect(await head.announcements.staffGroups()).toEqual([]);
+      await cannotManage();
+      // The author regains membership but loses the grant. The old link still confers no rights.
+      await principal.core.saveGroup(science);
+      await principal.core.takeRole({ roleId: STARTER_ROLES.head.id, personId: DEMO.teacher });
+      await cannotManage();
+      await principal.core.giveRole({
+        roleId: STARTER_ROLES.head.id,
+        personId: DEMO.teacher,
+        scope: { kind: "school" },
+      });
+      expect(await code(head.announcements.update(correction))).toBe("ok");
+    } finally {
+      await principal.core.takeRole({ roleId: STARTER_ROLES.head.id, personId: DEMO.teacher });
+    }
+    expect(await post(head, toScience)).toBe("FORBIDDEN");
+
+    // Office posts to all staff and any group by default; without the grant it keeps families only.
+    expect(await post(office, toMaths)).toBe("ok");
+    const role = { ...STARTER_ROLES.office, abilities: [...STARTER_ROLES.office.abilities] };
+    await principal.core.saveRole({
+      id: role.id,
+      name: role.name,
+      abilities: role.abilities.filter((a) => a !== "postAllStaff"),
+    });
+    try {
+      for (const audience of [{ scope: "staff" as const }, toMaths, toClubStaff])
+        expect(await post(office, audience)).toBe("FORBIDDEN");
+      expect(await post(office, { scope: "school" })).toBe("ok");
+      expect(await code(office.announcements.groups())).toBe("ok");
+    } finally {
+      await principal.core.saveRole({ id: role.id, name: role.name, abilities: role.abilities });
+    }
+    await principal.core.deleteGroup({ groupId: science.id });
+    await principal.core.deleteGroup({ groupId: maths.id });
   });
 
   it("shows a staff notice's sender who has read it, and reminds only the rest (issue 470)", async () => {
