@@ -132,7 +132,7 @@ The core is what every school gets and no school turns off. Every module depends
 | Live on screen | A new message or notice appears on an open page at once, through the sync engine or a server push. Every notice is a row in the database. | all | Canvas | pilot | Planned |
 | Notification settings | Each person chooses, per kind of notice, to get it now, in a daily summary or not at all. | all | Canvas | beta | Planned |
 
-Build or reuse: Novu (MIT core, enterprise parts under another licence) could supply the inbox, daily summaries and settings. Compare it with a small built-in version once the stack is chosen. Research: [`research/2026-12-08-school-os-messaging-and-notifications.md`](research/2026-12-08-school-os-messaging-and-notifications.md).
+Core delivers notifications through the built-in service (#27). See [delivery research](research/2026-12-08-notifications-novu-vs-built-in.md).
 
 ### Privacy and data rules
 
@@ -198,7 +198,8 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | `discussions` | `courses` | later |
 | `microsoft-365` | core | later |
 | `sms-whatsapp` | core | later |
-| `zulip` | core | later |
+| Staff Hub | core | planned |
+| `zulip` (optional connector) | core | later |
 | `projects` | `calendar` | beta or later (not decided) |
 | `staff-records` | core | beta |
 | `volunteers`, `library`, `cafeteria` | core | later |
@@ -269,15 +270,15 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
-| Parent and teacher conversations | A parent and a teacher write to each other, one family per conversation. | P, T | Canvas | pilot | Working |
+| Parent and teacher conversations | Staff start a conversation with one household. Guardians can reply. Parent initiation is planned. | P, T | Canvas | pilot | Working |
 | Office and family conversations | The office writes to a family, one family per conversation. | A, P | School Pro | pilot | Working |
-| Office can see | The office can read teacher and parent conversations, so the school has one record of contact. | A | new | pilot | Working |
-| Quiet hours | A teacher's message sent late at night reaches the parent in the morning, unless the office marks it urgent. | T, P | new | beta | Planned |
-| Student and teacher messages | Students in grades 6–12 write to their teacher. | 612, T | Canvas | beta | Planned |
+| Office can see | Authorised staff can review teacher and guardian conversations with a recorded reason and audit entry. | A | new | pilot | Working |
+| Quiet hours | Defer routine alerts under school and personal schedules. | T, P | new | beta | Planned |
+| Student and teacher messages | Schools choose eligible students and teachers, starting with grades 6–12. | 612, T | Canvas | beta | Planned |
 | Reply by email | A parent replies to a message from their email. | P | Canvas | beta | Planned |
 | Translate button | A reader translates a message into their own language. Arabic first. | P, T | new | beta | Planned |
 
-Messages are not a chat server. There is no student-to-student chat. Staff chat lives in Zulip (the `zulip` module).
+No unrestricted peer messaging. See the [communications plan](communications/README.md) for supervised discussion and separate staff channels.
 
 ### announcements
 
@@ -482,7 +483,7 @@ Florida and scholarship reports. What each report must contain is in the roles n
 
 ### zulip
 
-Staff chat stays in Zulip. This module connects the two.
+Staff Hub is the planned built-in workspace. These optional connector ideas are for schools already using Zulip (#28).
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
