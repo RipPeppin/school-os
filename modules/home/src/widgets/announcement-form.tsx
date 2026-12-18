@@ -115,7 +115,8 @@ export function AnnouncementDialog({
     ...otherGroups,
     ...staffItems,
   ];
-  const choice = picked ?? items[0]?.value;
+  // Groups load independently. Neither a late response nor a changed grant can choose recipients.
+  const choice = items.find((item) => item.value === picked)?.value;
   const audience: AnnouncementAudience | undefined =
     editing?.audience ?? fixed ?? (choice === undefined ? undefined : chosenAudience(choice));
   const forStaff =
@@ -143,6 +144,7 @@ export function AnnouncementDialog({
         setTitle("");
         setBody("");
         setUrgent(false);
+        setChoice(undefined);
       }
       onOpenChange(false);
     };
@@ -178,7 +180,7 @@ export function AnnouncementDialog({
                 disabled={items.length === 0}
               >
                 <SelectTrigger id="announcement-audience" className="w-full">
-                  <SelectValue />
+                  <SelectValue placeholder={t("announcements.pickAudience")} />
                 </SelectTrigger>
                 <SelectContent>
                   {toFamilies && (

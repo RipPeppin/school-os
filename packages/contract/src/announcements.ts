@@ -47,11 +47,18 @@ export const mayPostToStaff = (person: Poster) =>
 /** Only the office may mark a notice urgent; emergency texts go through Alerts. */
 export const canMarkUrgent = (person: Poster) => holds(person, "sendAnnouncements");
 
-/** The author changes or removes their own notice; the principal may remove any. */
+/** The screen has only notices this viewer receives. The server also rechecks current membership. */
 export function canChangeAnnouncement(
   person: Poster,
-  announcement: Pick<Announcement, "authorId">,
+  announcement: Pick<Announcement, "authorId" | "audience">,
 ) {
+  if (
+    isStaffNotice(announcement.audience) &&
+    !(announcement.audience.scope === "staffGroup"
+      ? mayPostToStaff(person)
+      : holds(person, "postAllStaff"))
+  )
+    return false;
   return announcement.authorId === person.id || holds(person, "changeAnnouncements");
 }
 

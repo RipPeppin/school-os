@@ -17,6 +17,7 @@ export const announcements = {
   edited: "edited",
   noAudience: "You're not in a staff group you can post to yet.",
   sendTo: "Send to",
+  pickAudience: "Choose who will receive this",
   title: "Title",
   message: "Message",
   urgentHint: "Shown at the top in red. For texts to every family, use Emergency alert.",

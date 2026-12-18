@@ -443,6 +443,72 @@ test.describe("announcements on Home", () => {
     await expect(page.getByRole("button", { name: new RegExp(title) })).toHaveCount(0);
   });
 
+  test("a group gives its posting role to a teacher until the principal takes it away (issue 566)", async ({
+    page,
+  }) => {
+    const role = "Journey publishing team";
+    const group = "Journey planning committee";
+    await start(page, "staff-principal");
+    await go(page, "/permissions");
+    await page.getByRole("button", { name: "New role", exact: true }).click();
+    const roleForm = page.getByRole("dialog", { name: "New role" });
+    await roleForm.getByLabel("Role name").fill(role);
+    for (const label of [
+      /^Post notices to all staff/,
+      /^Post notices to their own/,
+      /^Create staff channels/,
+    ])
+      await roleForm.getByRole("checkbox", { name: label }).check();
+    await roleForm.getByRole("button", { name: "Save anyway" }).click();
+    await expect(roleForm).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit " + role, exact: true }).click();
+    const saved = page.getByRole("dialog", { name: "Edit " + role });
+    for (const label of [
+      /^Post notices to all staff/,
+      /^Post notices to their own/,
+      /^Create staff channels/,
+    ])
+      await expect(saved.getByRole("checkbox", { name: label })).toBeChecked();
+    await saved.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "New group", exact: true }).click();
+    const add = page.getByRole("dialog", { name: "New group" });
+    await add.getByLabel("Group name").fill(group);
+    await add.getByRole("checkbox", { name: /^Sara Mansour / }).check();
+    await add.getByRole("checkbox", { name: role, exact: true }).check();
+    await add.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(add).toHaveCount(0);
+
+    await viewAs(page, teacher);
+    const notices = page.getByRole("region", { name: "Staff notices" });
+    await notices.getByRole("button", { name: "New announcement" }).click();
+    const form = page.getByRole("dialog", { name: "New announcement" });
+    const audience = form.getByRole("combobox", { name: "Send to" });
+    await form.getByLabel("Title").fill("Journey faculty meeting");
+    await form.getByLabel("Message").fill("Meet in the library.");
+    await expect(audience).toHaveText("Choose who will receive this");
+    await expect(form.getByRole("button", { name: "Post" })).toBeDisabled();
+    await audience.click();
+    await expect(page.getByRole("option", { name: "Whole school", exact: true })).toHaveCount(0);
+    await page.getByRole("option", { name: "All staff", exact: true }).click();
+    await expect(form.getByText(/staff members will see this in the app/)).toBeVisible();
+    await form.getByRole("button", { name: "Post" }).click();
+    await expect(toast(page, "Posted")).toBeVisible();
+
+    await viewAs(page, principal);
+    await go(page, "/permissions");
+    await page.getByRole("button", { name: "Edit " + group, exact: true }).click();
+    const edit = page.getByRole("dialog", { name: "Edit " + group });
+    await edit.getByRole("checkbox", { name: role, exact: true }).uncheck();
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await viewAs(page, teacher);
+    await notices.getByRole("button", { name: /Journey faculty meeting/ }).click();
+    const notice = page.getByRole("dialog", { name: "Journey faculty meeting" });
+    await expect(notice).toBeVisible();
+    await expect(notice.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await expect(notices.getByRole("button", { name: "New announcement" })).toHaveCount(0);
+  });
+
   test("department head: the principal gives the role, the head posts only to their own group, a member reads it (issue 566)", async ({
     page,
   }) => {

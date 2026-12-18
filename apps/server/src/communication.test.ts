@@ -413,13 +413,38 @@ describePostgres("communication on PostgreSQL", () => {
       expect(await code(head.announcements.groups())).toBe("FORBIDDEN");
       // Urgent stays with those who send to families school-wide.
       expect(await post(head, toScience, true)).toBe("FORBIDDEN");
-      expect(await post(head, toScience)).toBe("ok");
+      const { id } = await head.announcements.create({
+        title: "Dept meeting",
+        body: "Room 4.",
+        audience: toScience,
+      });
+      const correction = { id, title: "Correction", body: "Room 5." };
+      const cannotManage = async () => {
+        expect(await code(head.announcements.update(correction))).toBe("FORBIDDEN");
+        expect(await code(head.announcements.readers({ id }))).toBe("FORBIDDEN");
+        expect(await code(head.announcements.remind({ id }))).toBe("FORBIDDEN");
+        expect(await code(head.announcements.delete({ id }))).toBe("FORBIDDEN");
+        expect((await member.announcements.list({})).find((row) => row.id === id)?.body).toBe(
+          "Room 4.",
+        );
+      };
       expect((await member.announcements.list({})).map((a) => a.title)).toContain("Dept meeting");
 
       // Leaving the group ends the right at once; the role alone posts nowhere.
       await principal.core.saveGroup({ ...science, members: people(DEMO.homeroomTeacher) });
       expect(await post(head, toScience)).toBe("FORBIDDEN");
       expect(await head.announcements.staffGroups()).toEqual([]);
+      await cannotManage();
+      // The author regains membership but loses the grant. The old link still confers no rights.
+      await principal.core.saveGroup(science);
+      await principal.core.takeRole({ roleId: STARTER_ROLES.head.id, personId: DEMO.teacher });
+      await cannotManage();
+      await principal.core.giveRole({
+        roleId: STARTER_ROLES.head.id,
+        personId: DEMO.teacher,
+        scope: { kind: "school" },
+      });
+      expect(await code(head.announcements.update(correction))).toBe("ok");
     } finally {
       await principal.core.takeRole({ roleId: STARTER_ROLES.head.id, personId: DEMO.teacher });
     }

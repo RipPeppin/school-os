@@ -125,6 +125,9 @@ async function changeable(context: SignedIn, id: string) {
   const [row] = await context.db.select().from(t.announcement).where(eq(t.announcement.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
   if (!canChangeAnnouncement(actor, row)) throw new ORPCError("FORBIDDEN");
+  // Authorship is historical. Editing, resending, or listing today's readers of a staff
+  // notice still requires today's posting grant and (for department heads) membership.
+  if (isStaffNotice(row.audience)) await postable(context.db, actor, row.audience, context.today);
   return { actor, row };
 }
 
