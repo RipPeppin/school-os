@@ -311,6 +311,7 @@ export async function directory(c: HubRequest, allowDisabled = false): Promise<H
     canExport: canConfigure && holds(actor, "exportRecords"),
     channelMembers,
     timeZone,
+    today,
     now: stamp(),
     joining,
     reviewers: staff

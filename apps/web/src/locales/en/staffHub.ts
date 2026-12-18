@@ -412,6 +412,7 @@ export const staffHub = {
   historyAll: "All available history",
   historyJoining: "Since joining",
   historyDate: "From a date",
+  historyFuture: "Choose today or an earlier date in the school’s time zone.",
   editChannel: "Edit channel",
   editMembers: "Manage members",
   whoCanJoin: "Who can join",
@@ -450,6 +451,8 @@ export const staffHub = {
   addDate: "Add date",
   failed: "Couldn’t send. Check recipients and schedule again.",
   cancelSchedule: "Cancel scheduled send",
+  scheduledUnavailable:
+    "The conversation or quote is no longer available. Cancel this send and start a new message.",
   noPending: "No messages waiting to send",
   invalidPrefs: "Check the quiet hours and emoji. Enter both times or clear both.",
   reviewReason:

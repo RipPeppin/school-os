@@ -139,17 +139,8 @@ function pollView(
   };
 }
 
-/** Hydrate one bounded page with set queries, independent of how many cards or quotes it has. */
-async function cards(
-  db: SchoolDb,
-  d: HubDirectory,
-  pairs: { row: MessageRow; topic: TopicRow }[],
-): Promise<HubMessage[]> {
-  if (!pairs.length) return [];
-  const ids = pairs.map((p) => p.row.id);
-  const sourcesNeeded = pairs.flatMap(({ row }) => row.forwardedFrom ?? row.quote?.messageId ?? []);
-  const pollIds = pairs.flatMap((p) => (p.row.poll ? p.row.id : []));
-  const marks = byMessage(await db.select().from(mark).where(inArray(mark.messageId, ids)));
+// Quoted or forwarded content must be checked on every read, including the outbox.
+export async function references(db: SchoolDb, d: HubDirectory, sourcesNeeded: string[]) {
   // The sender and destination may still see a forward after a transfer. A reader
   // without access to its original gets only a marker, never its text or id.
   const sources = new Map(
@@ -169,6 +160,32 @@ async function cards(
         ).map((v) => [v.id, v])
       : [],
   );
+  return {
+    original: (id: string) => sources.get(id),
+    quote(topicId: string, quote: MessageRow["quote"]) {
+      const source = quote && sources.get(quote.messageId);
+      return source &&
+        quote &&
+        source.topicId === topicId &&
+        hubPlain(source.body).includes(quote.passage)
+        ? { ...quote, authorId: source.authorId }
+        : null;
+    },
+  };
+}
+
+/** Hydrate one bounded page with set queries, independent of how many cards or quotes it has. */
+async function cards(
+  db: SchoolDb,
+  d: HubDirectory,
+  pairs: { row: MessageRow; topic: TopicRow }[],
+): Promise<HubMessage[]> {
+  if (!pairs.length) return [];
+  const ids = pairs.map((p) => p.row.id);
+  const sourcesNeeded = pairs.flatMap(({ row }) => row.forwardedFrom ?? row.quote?.messageId ?? []);
+  const pollIds = pairs.flatMap((p) => (p.row.poll ? p.row.id : []));
+  const marks = byMessage(await db.select().from(mark).where(inArray(mark.messageId, ids)));
+  const sources = await references(db, d, sourcesNeeded);
   const b = t.hubBallot;
   const voter = t.hubVoter;
   const votes = byMessage(
@@ -191,16 +208,8 @@ async function cards(
         if (rowMark.personId === d.viewerId) r.mine = true;
         reactions.set(emoji, r);
       }
-    const source = row.quote && sources.get(row.quote.messageId);
-    const quote =
-      source &&
-      row.quote &&
-      source.topicId === row.topicId &&
-      hubPlain(source.body).includes(row.quote.passage)
-        ? { ...row.quote, authorId: source.authorId }
-        : null;
     const rights = audience(d, topic);
-    const original = row.forwardedFrom ? sources.get(row.forwardedFrom) : undefined;
+    const original = row.forwardedFrom ? sources.original(row.forwardedFrom) : undefined;
     const deleted = row.deleted || (!!row.forwardedFrom && !original);
     const own = editable(d, topic, row);
     return {
@@ -213,7 +222,7 @@ async function cards(
       files: deleted ? [] : row.files,
       mentions: deleted ? [] : row.mentions,
       everyone: !deleted && row.everyone,
-      quote: deleted ? null : quote,
+      quote: deleted ? null : sources.quote(row.topicId, row.quote),
       forwardedBy: !deleted && original ? row.senderId : null,
       originalId: deleted ? null : (original?.id ?? null),
       editedAt: deleted ? null : (original?.editedAt ?? row.editedAt),
@@ -350,9 +359,15 @@ function textSearch(words: string) {
   return sql`to_tsvector('simple',translate(${m.body},'أإآٱىيـًٌٍَُِّْ','اااايي'))
     @@ phraseto_tsquery('simple',${phrase})`;
 }
-function topicSearch(words: string) {
+function topicSearch(words: string, d: HubDirectory) {
   return and(
-    eq(m.seq, h.lastSeq),
+    // Anchor a decision once, even when the last reply is a removal marker or
+    // a forward whose original is no longer visible to this particular reader.
+    eq(
+      m.seq,
+      sql`(select ${m.seq} from ${m} where ${m.topicId}=${h.id}
+      and ${readableMessage(d)} order by ${m.seq} desc limit 1)`,
+    ),
     or(
       matchesSummary(words, h.title),
       matchesSummary(words, h.summary),
@@ -418,15 +433,14 @@ function matching(f: HubFilter, d: HubDirectory) {
 export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
   const words = f.phrase?.replace(/^"|"$/g, "").trim();
   const decision = words
-    ? sql<string | null>`case when ${m.seq}=${h.lastSeq} then
-    case when ${matchesSummary(words, h.summary)} then ${h.summary}
+    ? sql<string | null>`case when ${matchesSummary(words, h.summary)} then ${h.summary}
       else (select ${resolution.summary} from ${resolution} where ${resolution.topicId}=${h.id} and ${matchesSummary(words, resolution.summary)}
-        order by ${resolution.id} desc limit 1) end end`
+        order by ${resolution.id} desc limit 1) end`
     : sql<null>`null`;
   const scope = matching(f, d);
-  const find = (extra?: SQL) =>
+  const find = (extra?: SQL, summary: SQL<string | null> = sql`null`) =>
     db
-      .select({ topic: h, row: m, decision })
+      .select({ topic: h, row: m, decision: summary })
       .from(m)
       .innerJoin(h, eq(h.id, m.topicId))
       .leftJoin(s, viewerState(d.viewerId))
@@ -439,8 +453,9 @@ export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
     ? (
         await Promise.all([
           find(textSearch(words)),
-          find(topicSearch(words)),
           find(mediaSearch(words)),
+          // Keep the decision when a message also matches by body or file.
+          find(topicSearch(words, d), decision),
         ])
       ).flat()
     : await find();
@@ -473,6 +488,11 @@ export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
 /** A device sends only addresses. Neither locally saved text nor private filenames cross here. */
 export async function destinations(db: SchoolDb, d: HubDirectory, addresses: HubAddress[]) {
   const ids = addresses.flatMap((a) => (a.kind === "topic" ? [a.topicId] : []));
+  const sources = await references(
+    db,
+    d,
+    addresses.flatMap((a) => (a.kind === "topic" && a.source ? [a.source.messageId] : [])),
+  );
   const topics = new Map(
     (ids.length
       ? await db
@@ -493,10 +513,21 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
     (
       address,
       index,
-    ): { index: number; title: string; channelId: string | null; participants: PersonId[] }[] => {
+    ): {
+      index: number;
+      title: string;
+      channelId: string | null;
+      participants: PersonId[];
+      quoteChanged?: boolean;
+    }[] => {
       switch (address.kind) {
         case "topic": {
           const row = topics.get(address.topicId);
+          const source = address.source && sources.original(address.source.messageId);
+          const changed =
+            address.source &&
+            (source?.topicId !== address.topicId ||
+              source.editedAt !== (address.source.sourceEditedAt ?? null));
           return row
             ? [
                 {
@@ -504,6 +535,7 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
                   title: row.title,
                   channelId: row.channelId,
                   participants: row.participants,
+                  ...(changed ? { quoteChanged: true } : {}),
                 },
               ]
             : [];

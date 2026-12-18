@@ -128,6 +128,7 @@ CREATE TABLE "hub_topic" (
 	"participants" text[] DEFAULT '{}' NOT NULL,
 	"direct_key" text,
 	"title" text NOT NULL,
+	"title_source" text,
 	"created_by" text NOT NULL,
 	"created_at" text NOT NULL,
 	"opened" serial NOT NULL,

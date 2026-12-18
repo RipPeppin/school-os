@@ -113,6 +113,7 @@ async function destination(
   c: SignedIn,
   input: HubSend,
   checked: Awaited<ReturnType<typeof validate>>,
+  messageId: string,
 ) {
   if (checked.topic) return checked.topic;
   const { target } = input;
@@ -130,6 +131,7 @@ async function destination(
       id: crypto.randomUUID(),
       schoolId: c.schoolId,
       title,
+      titleSource: target.kind === "channel" && !target.title ? messageId : null,
       createdAt: at,
       lastAt: at,
       createdBy: c.viewer.id,
@@ -283,7 +285,7 @@ export async function send(c: SignedIn, d: HubDirectory, input: HubSend, deliver
     await changed(c, [d.viewerId]);
     return { topicId: null, messageId: null, scheduled: true };
   }
-  const topic = await destination(c, input, checked);
+  const topic = await destination(c, input, checked, id);
   if (input.target.kind !== "channel" && !audience(d, topic).canReply) deny();
   const sentAt = stamp();
   const [row] = await db

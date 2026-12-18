@@ -4,7 +4,7 @@ import { schoolSchema as t } from "../db/index.ts";
 import { audit, change, deny, directory, guard, ok, stopDirectDeliveries } from "./access.ts";
 import { changed, pulse } from "./live.ts";
 import { act, forward, inspect, reports, review } from "./messages.ts";
-import { activity, destinations, history, inbox, resolutions } from "./read.ts";
+import { activity, destinations, history, inbox, references, resolutions } from "./read.ts";
 import { reschedule, send } from "./send.ts";
 import { channel, organise, updateState } from "./topics.ts";
 
@@ -122,9 +122,16 @@ export const staffHub = {
         )
       ).map((v) => [v.index, v.title]),
     );
+    const sources = await references(
+      c.db,
+      d,
+      pending.flatMap((row) => row.send.quote?.messageId ?? []),
+    );
     const items = pending.map((row, index) => {
+      const { target, quote } = row.send;
       const title = visible.get(index);
-      return title === undefined
+      return title === undefined ||
+        (quote && (target.kind !== "topic" || !sources.quote(target.topicId, quote)))
         ? { kind: "unavailable" as const, clientId: row.send.clientId }
         : { kind: "scheduled" as const, ...row, title };
     });

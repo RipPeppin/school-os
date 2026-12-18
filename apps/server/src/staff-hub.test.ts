@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { hubTitle } from "@school-os/contract/staff-text";
 import { type HubSend, type HubTarget, type HubPoll, PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
@@ -262,6 +265,45 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     }
   });
 
+  it("withholds a scheduled quote when its source changes or is removed, and still lets the author cancel", async () => {
+    const passage = "Hand over the west gate key.";
+    const source = await sara.send(send(DEMO.teacher, await grade(), passage));
+    const messageId = source.messageId!;
+    const draft = send(imranId, await reply(source.topicId!), "I can cover this.", {
+      quote: { messageId, passage },
+      scheduledAt: "2026-12-09T15:20:00.000Z",
+    });
+    await imran.send(draft);
+    const { clientId } = draft;
+    try {
+      const addresses = [
+        {
+          kind: "topic" as const,
+          topicId: source.topicId!,
+          source: { messageId, sourceEditedAt: null },
+        },
+      ];
+      expect((await imran.destinations({ addresses }))[0]?.quoteChanged).toBeUndefined();
+      expect((await imran.scheduled()).items).toMatchObject([{ send: { quote: draft.quote } }]);
+      await sara.act({
+        messageId,
+        action: { kind: "edit", editedAt: null, body: "Meet in the office." },
+      });
+      const hidden = [{ kind: "unavailable", clientId }];
+      expect((await imran.destinations({ addresses }))[0]?.quoteChanged).toBe(true);
+      expect((await imran.scheduled()).items).toEqual(hidden);
+      await sara.act({ messageId, action: { kind: "delete", reason: "Out of date" } });
+      expect((await imran.destinations({ addresses }))[0]?.quoteChanged).toBe(true);
+      expect((await imran.scheduled()).items).toEqual(hidden);
+      await refused(
+        imran.reschedule({ clientId, at: draft.scheduledAt, body: draft.body }),
+        "NOT_FOUND",
+      );
+    } finally {
+      await imran.reschedule({ clientId, at: null, body: "" });
+    }
+  });
+
   it("keeps a scheduled poll open at delivery, including after an edit", async () => {
     const closesAt = "2026-12-09T15:04:00.000Z";
     const poll: HubPoll = {
@@ -339,6 +381,105 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     audience,
     title: "",
   });
+  it("refuses a channel history cutoff after the current school day on creation and later changes", async () => {
+    const future = { ...settings, history: "date", since: "2026-12-10" } as const;
+    const create = { kind: "create", mode: "managed", name: "Early shift" } as const;
+    // Already Thursday in UTC, but still Wednesday in the fake school.
+    try {
+      clock.setNow("2026-12-10T04:59:59.999Z");
+      expect((await head.directory()).today).toBe("2026-12-09");
+      await refused(
+        head.channel({ ...create, members: [DEMO.teacher], settings: future }),
+        "BAD_REQUEST",
+      );
+      clock.setNow("2026-12-10T05:00:00.000Z");
+      expect((await head.directory()).today).toBe("2026-12-10");
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+    const { id } = await head.channel({
+      ...create,
+      members: [DEMO.teacher],
+      settings: { ...future, since: "2026-12-09" },
+    });
+    const channel = (await sara.directory()).channels.find((row) => row.id === id)!;
+    await refused(
+      head.channel({
+        kind: "configure",
+        channelId: id,
+        audience: channel.audience,
+        settings: future,
+        discloseHistory: true,
+      }),
+      "BAD_REQUEST",
+    );
+    const sent = await sara.send(send(DEMO.teacher, toChannel(channel), "Today’s shift"));
+    expect((await sara.history({ anchor: sent.messageId! })).topic.id).toBe(sent.topicId);
+  });
+
+  it("keeps a generated title tied to its source when an earlier topic merges into it", async () => {
+    const group = await makeGroup("Wednesday staff", [DEMO.teacher, imranId]);
+    const before = await head.send(send(DEMO.principal, toChannel(group), "Earlier rota"));
+    const body = "Meet at the western entrance";
+    const after = await sara.send(send(DEMO.teacher, toChannel(group), body));
+    const topicId = after.topicId!;
+    await head.organise({ topicId: before.topicId!, action: { kind: "merge", into: topicId } });
+    const view = () => imran.history({ topicId });
+    expect((await view()).topic.title).toBe(body);
+    await sara.act({
+      messageId: after.messageId!,
+      action: { kind: "edit", editedAt: null, body: "Meet near the piano" },
+    });
+    expect((await view()).topic.title).toBe("Meet near the piano");
+    await sara.act({
+      messageId: after.messageId!,
+      action: { kind: "delete", reason: "Cancelled" },
+    });
+    expect((await view()).topic.title).toBe("");
+    expect((await imran.activity({ phrase: "near the piano" })).items).toEqual([]);
+    expect((await imran.activity({ phrase: body })).items).toEqual([]);
+  });
+
+  it("drops the old automatic title if a split moves its source, but respects an explicit rename", async () => {
+    const group = await makeGroup("West shift", [DEMO.teacher]);
+    const first = await head.send(send(DEMO.principal, toChannel(group), "Morning duty"));
+    const later = await head.send(send(DEMO.principal, toChannel(group), "Afternoon duty"));
+    const topicId = later.topicId!;
+    await head.organise({ topicId: first.topicId!, action: { kind: "merge", into: topicId } });
+    const split = await head.organise({
+      topicId,
+      action: { kind: "split", messageId: later.messageId!, title: "Different shift" },
+    });
+    expect((await sara.history({ topicId })).topic.title).toBe("");
+    await head.organise({ ...split, action: { kind: "rename", title: "Afternoon duty" } });
+    await head.act({
+      messageId: later.messageId!,
+      action: { kind: "edit", editedAt: null, body: "See the office." },
+    });
+    expect((await sara.history(split)).topic.title).toBe("Afternoon duty");
+  });
+
+  it("finds a current and previous decision even when the latest message is removed", async () => {
+    const group = await makeGroup("Thursday staff", [DEMO.teacher, imranId]);
+    const first = await head.send(send(DEMO.principal, toChannel(group), "Morning rota"));
+    const topicId = first.topicId!;
+    const sent = await sara.send(
+      send(DEMO.teacher, await reply(topicId), "Superseded instructions"),
+    );
+    await sara.act({
+      messageId: sent.messageId!,
+      action: { kind: "delete", reason: "Old version" },
+    });
+    const summary = "Keep the north gate shut";
+    await head.organise({ topicId, action: { kind: "resolve", summary } });
+    const results = async () => (await imran.activity({ phrase: "north gate shut" })).items;
+    const expected = [{ decision: summary, message: { id: first.messageId } }];
+    expect(await results()).toMatchObject(expected);
+    await head.organise({ topicId, action: { kind: "reopen" } });
+    expect(await results()).toMatchObject(expected);
+    expect((await imran.activity({ phrase: "Superseded instructions" })).items).toEqual([]);
+  });
+
   it("preserves decisions and old links after a split, merge and narrower move", async () => {
     const group = await makeGroup("Duty moderators", [DEMO.teacher, imranId]);
     const smaller = await makeGroup("Gate pair", [DEMO.teacher]);
@@ -1212,6 +1353,64 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       await db().update(sm).set({ endsOn: null }).where(where);
     }
   });
+
+  it("restores staff history, including an admission after the last topic, and accepts new posts", async () => {
+    const admin = await import("./admin.ts");
+    const { id } = await head.channel({
+      kind: "create",
+      name: "Late starters",
+      mode: "managed",
+      members: [DEMO.teacher],
+      settings: { ...settings, history: "joining" },
+    });
+    const channel = async () => (await head.directory()).channels.find((c) => c.id === id)!;
+    const original = await head.send(
+      send(DEMO.principal, toChannel(await channel()), "Before admission"),
+    );
+    await head.channel({
+      kind: "members",
+      channelId: id,
+      members: [DEMO.principal, DEMO.teacher, imranId],
+      audience: (await channel()).audience,
+      discloseHistory: false,
+    });
+    const pending = send(
+      DEMO.teacher,
+      toChannel(await channel()),
+      "Early shift handover after recovery",
+      {
+        scheduledAt: "2026-12-09T15:12:00.000Z",
+      },
+    );
+    await sara.send(pending);
+    const dir = await mkdtemp(joinPath(tmpdir(), "staff-hub-restore-"));
+    try {
+      const { file } = (await admin.backup({ school: schoolId, dir })).schools[0]!;
+      await admin.restore({ file, yes: true });
+      const anchor = original.messageId!;
+      expect((await sara.history({ anchor })).topic.id).toBe(original.topicId);
+      await refused(imran.history({ anchor }), "NOT_FOUND");
+      const posted = await imran.send(
+        send(imranId, toChannel(await channel()), "First shift after restore"),
+      );
+      expect((await imran.history({ anchor: posted.messageId! })).topic.id).toBe(posted.topicId);
+      clock.setNow("2026-12-09T15:13:00.000Z");
+      await deliverDue({ schoolId, db: db() });
+      await deliverDue({ schoolId, db: db() });
+      expect((await imran.activity({ phrase: pending.body })).items).toHaveLength(1);
+      expect((await sara.scheduled()).items).toEqual([]);
+      await head.channel({
+        kind: "configure",
+        channelId: id,
+        audience: (await channel()).audience,
+        settings,
+        discloseHistory: true,
+      });
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 it("shortens at a sentence or word without breaking a surrogate pair", () => {

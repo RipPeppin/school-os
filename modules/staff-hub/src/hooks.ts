@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tansta
 import { createContext, useEffect, useRef, useState } from "react";
 import {
   errorKind,
-  hubAddress,
   hubSend,
   usesStaffHub,
   type ApiClient,
   type HubFilter,
   type HubHistory,
+  type HubSend,
+  type HubTarget,
 } from "@school-os/contract";
 import {
   refresh,
@@ -17,6 +18,8 @@ import {
   useRetainedChanges,
 } from "@school-os/contract/react";
 import {
+  draftAddress,
+  dropDraftQuote,
   finishStaffDraft,
   forgetDraft,
   savedAddresses,
@@ -41,7 +44,7 @@ type Update = Extract<Awaited<ReturnType<ApiClient["staffHub"]["pulse"]>>, { kin
 export const ReadingTopic = createContext<(topicId: string | undefined) => void>(() => undefined);
 export const StaffStatus = createContext<Update | undefined>(undefined);
 
-/** Recheck only destination IDs. No draft text, filenames or quotes leave the device. */
+/** Recheck destination and source IDs. No draft text, filenames or quotes leave the device. */
 async function checkDrafts(
   api: ReturnType<typeof useApi>["staffHub"],
   signal: AbortSignal,
@@ -50,10 +53,16 @@ async function checkDrafts(
   const local = savedAddresses().map((address) => ({
     address,
     revoke: () => forgetDraft(address),
+    onQuoteChange: () => dropDraftQuote(address),
   }));
   for (const { input, revoke } of retained?.("staffHub.send") ?? []) {
     const parsed = hubSend.safeParse(input);
-    if (parsed.success) local.push({ address: hubAddress.parse(parsed.data.target), revoke });
+    if (parsed.success)
+      local.push({
+        address: draftAddress(parsed.data.target, parsed.data.quote),
+        revoke,
+        onQuoteChange: revoke,
+      });
     else revoke();
   }
   const pages = Array.from({ length: Math.ceil(local.length / 250) }, (_, i) =>
@@ -65,8 +74,9 @@ async function checkDrafts(
       const rows = await api.destinations.call({ addresses }, { signal });
       signal.throwIfAborted();
       const visible = new Map(rows.map((r) => [r.index, r]));
-      return page.flatMap(({ address, revoke }, index) => {
+      return page.flatMap(({ address, revoke, onQuoteChange }, index) => {
         const row = visible.get(index);
+        if (row?.quoteChanged) onQuoteChange();
         if (row) return [{ ...row, address }];
         revoke();
         return [];
@@ -74,6 +84,21 @@ async function checkDrafts(
     }),
   );
   return results.flat();
+}
+/** Unsaved drafts have no entry for the background storage check. */
+export function useTemporaryQuoteChanged(target: HubTarget, quote: HubSend["quote"]) {
+  const api = useApi().staffHub;
+  const address = quote && draftAddress(target, quote);
+  return useQuery({
+    queryKey: [...api.destinations.key(), "temporary", address],
+    enabled: !!address,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      if (!address) return false;
+      const [row] = await api.destinations.call({ addresses: [address] }, { signal });
+      return !row || !!row.quoteChanged;
+    },
+  }).data;
 }
 export function useDraftList() {
   const api = useApi().staffHub;

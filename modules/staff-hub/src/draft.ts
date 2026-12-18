@@ -40,6 +40,12 @@ export function draftKey(target: HubAddress): string {
       return target satisfies never;
   }
 }
+/** Send only the original's identity and revision. A selection is part of a private draft. */
+export function draftAddress(target: HubAddress, quote: Draft["quote"]): HubAddress {
+  if (target.kind !== "topic" || !quote) return hubAddress.parse(target);
+  const { messageId, sourceEditedAt } = quote;
+  return { kind: "topic", topicId: target.topicId, source: { messageId, sourceEditedAt } };
+}
 export function savedAddresses() {
   const storage = deviceStorage();
   return draftKeys(storage, "hub:").flatMap((key) => {
@@ -53,7 +59,16 @@ export function savedAddresses() {
             ? { kind, topicId: id }
             : { kind, channelId: id },
       );
-      if (parsed.success) return [parsed.data];
+      if (parsed.success) {
+        const address = parsed.data;
+        if (address.kind !== "topic") return [address];
+        const text = readDraft(storage, key);
+        return [
+          text && text.includes('"messageId"')
+            ? draftAddress(address, decode(text, "").quote)
+            : address,
+        ];
+      }
     } catch {
       /* Remove an invalid or truncated browser key. */
     }
@@ -100,6 +115,36 @@ const decode = (value: string, audience: string): Draft => {
 };
 export function discardReply(topicId: string) {
   saveDraft(deviceStorage(), "hub:topic:" + topicId, "");
+}
+
+/** A reply may have changed while the access check was in flight. Only remove
+ * the stale quote, and never reuse a pending send's ID for the new draft. */
+export function dropDraftQuote(address: HubAddress) {
+  if (address.kind !== "topic" || !address.source) return;
+  const key = draftKey(address);
+  const storage = deviceStorage();
+  const current = decode(readDraft(storage, key), "");
+  if (
+    current.quote?.messageId !== address.source.messageId ||
+    current.quote.sourceEditedAt !== address.source.sourceEditedAt
+  )
+    return;
+  const next = { ...current, quote: null, clientId: newRequestId() };
+  saveDraft(storage, key, encode(next));
+  window.dispatchEvent(new CustomEvent(storageEvent, { detail: current.clientId }));
+}
+
+function encode(next: Draft) {
+  return next.body ||
+    next.title ||
+    next.quote ||
+    next.files.length ||
+    next.poll ||
+    next.mentions.length ||
+    next.everyone ||
+    next.scheduledAt
+    ? JSON.stringify(next)
+    : "";
 }
 
 /** An accepted send can outlive its composer, including a retry after a reload.
@@ -158,17 +203,7 @@ export function useComposerDraft(target: HubTarget) {
       flag(true);
       return;
     }
-    const text =
-      next.body ||
-      next.title ||
-      next.quote ||
-      next.files.length ||
-      next.poll ||
-      next.mentions.length ||
-      next.everyone ||
-      next.scheduledAt
-        ? JSON.stringify(next)
-        : "";
+    const text = encode(next);
     saveDraft(storage, key, text);
     written.current = readDraft(storage, key);
     warn(text !== written.current);

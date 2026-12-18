@@ -37,7 +37,14 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { cn } from "@school-os/ui/lib/utils";
 import { useComposerDraft } from "../draft.ts";
-import { useInbox, useRecords, useSettledPhrase, useSend, useTopicState } from "../hooks.ts";
+import {
+  useInbox,
+  useRecords,
+  useSettledPhrase,
+  useSend,
+  useTopicState,
+  useTemporaryQuoteChanged,
+} from "../hooks.ts";
 import { Media, MediaTools, useTransfers } from "./media.tsx";
 import { InsertLink } from "./insert-link.tsx";
 import { schoolLink } from "./rich-text.tsx";
@@ -123,6 +130,13 @@ export function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   const draft = useComposerDraft(target);
   const { draft: v, change } = draft;
+  const quoteChanged = useTemporaryQuoteChanged(
+    target,
+    draft.temporary || draft.volatile || draft.conflict ? v.quote : null,
+  );
+  useEffect(() => {
+    if (quoteChanged && v.quote) change({ quote: null });
+  }, [quoteChanged, v.quote, change]);
   const send = useSend();
   const state = useTopicState();
   const [panel, show] = useState<

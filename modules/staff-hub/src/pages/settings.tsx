@@ -328,7 +328,7 @@ function UnavailableMessage({ id }: { id: string }) {
   const action = useReschedule();
   return (
     <li className="space-y-2 py-3">
-      <p>{t("missing")}</p>
+      <p>{t("scheduledUnavailable")}</p>
       <Failure error={action.error} />
       <Button
         variant="destructive"

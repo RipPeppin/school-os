@@ -44,7 +44,7 @@ export async function channel(c: SignedIn, d: HubDirectory, a: HubChannelChange)
   if (
     (a.kind === "configure" || a.kind === "create") &&
     a.settings.history === "date" &&
-    !a.settings.since
+    (!a.settings.since || a.settings.since > c.today)
   )
     invalid();
   switch (a.kind) {
@@ -182,7 +182,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
       await update({ locked: a.locked });
       break;
     case "rename":
-      await update({ title: a.title });
+      await update({ title: a.title, titleSource: null });
       break;
     case "pin":
       if (!rights.canModerate) deny();
@@ -263,7 +263,18 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         .set({ topicId: result })
         .where(and(eq(m.topicId, id), gte(m.seq, first.seq)));
       await refreshLast(db, id);
-      await update({ related: [...topic.related, result] });
+      // A merge can put the title's source after the split point. Do not
+      // keep displaying text from a message that now has a separate audience.
+      const [movedTitle] = topic.titleSource
+        ? await db
+            .select({ id: m.id })
+            .from(m)
+            .where(and(eq(m.id, topic.titleSource), eq(m.topicId, result)))
+        : [];
+      await update({
+        related: [...topic.related, result],
+        ...(movedTitle ? { title: "", titleSource: null } : {}),
+      });
       break;
     }
     case "merge": {
@@ -284,7 +295,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         .where(eq(t.hubResolution.topicId, id));
       // Redirect every earlier link straight to the live topic, including repeated merges.
       await db.update(h).set({ mergedInto: other.id }).where(eq(h.mergedInto, id));
-      await update({ mergedInto: other.id, lastSeq: 0 });
+      await update({ mergedInto: other.id, lastSeq: 0, title: "", titleSource: null });
       await db
         .update(h)
         .set({

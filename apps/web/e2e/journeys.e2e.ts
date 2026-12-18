@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { ThreadWithPeople } from "@school-os/contract";
 import { signIn } from "./sign-in.ts";
 
 // The toast and the screen-reader announcer both show the text; strict mode needs just the toast.
@@ -911,21 +912,79 @@ test.describe("Staff Hub", () => {
     return dialog;
   }
 
-  test("a direct chat resumes privately, retries a document, records audio, and checks access before adding someone", async ({
+  test("a teacher pins, follows and mutes a topic, sets a reminder and jumps to a date", async ({
     page,
   }) => {
     await start(page, "staff-math");
+    await go(page, "/staff-hub?topic=demo-cover");
+    const post = page.getByRole("article").filter({ hasText: "Could someone cover the courtyard" });
+    const menu = button(page, "Conversation actions");
+    const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+    const change = async (name: string, next: string) => {
+      await menu.click();
+      await item(name).click();
+      await expect(item(name)).toHaveCount(0);
+      await menu.click();
+      await expect(item(next)).toBeVisible();
+      await page.keyboard.press("Escape");
+    };
+    const actions = post.getByRole("button", { name: /Message actions for/ });
+    await change("Pin for me", "Unpin for me");
+    await change("Follow", "Unfollow");
+    await actions.click();
+    await item("Remind me").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("input[type=datetime-local]").fill("2026-12-12T12:30");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const clock = post.locator('[aria-label="Remind me"]');
+    await expect(clock).toBeVisible();
+    await page.reload();
+    await expect(clock).toBeVisible();
+    await menu.click();
+    await expect(item("Unpin for me")).toBeVisible();
+    await expect(item("Unfollow")).toBeVisible();
+    await item("Mute").click();
+    await expect(item("Mute")).toHaveCount(0);
+    await menu.click();
+    await expect(item("Unmute")).toBeVisible();
+    await page.reload();
+    await menu.click();
+    await expect(item("Unmute")).toBeVisible();
+    await expect(item("Follow")).toBeVisible();
+    await item("Jump to date").click();
+    await dialog.locator("input[type=date]").fill("2026-12-09");
+    const jumped = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/rpc/staffHub/history") &&
+        !!r.request().postData()?.includes("2026-12-09"),
+    );
+    await dialog.getByRole("button", { name: "Jump", exact: true }).click();
+    expect((await jumped).ok()).toBe(true);
+    await expect(post).toBeInViewport();
+    await actions.click();
+    await item("Remove reminder").click();
+    await expect(clock).toHaveCount(0);
+    await change("Unmute", "Mute");
+    await change("Unpin for me", "Pin for me");
+  });
+
+  test("a direct chat resumes privately, retries a document, records audio, and checks access before adding someone", async ({
+    page,
+  }) => {
+    // Start from Imran. A parallel announcements journey creates a single-member
+    // group for Sara, which would be an eligible, narrower destination for her.
+    await start(page, "staff-science");
     await go(page, "/staff-hub");
     const modal = page.getByRole("dialog");
     const direct = async () => {
-      await compose(page, /Imran Siddiqui/, "imran");
+      await compose(page, /Sara Mansour/, "sara");
       await button(page, "Start a private chat").click();
       await expect(modal.locator("summary")).toContainText("2 people");
     };
     await direct();
     await box(page, "Message").fill("Please check the canteen rota.");
     await button(page, "Send").click();
-    const title = page.getByRole("heading", { name: "Imran Siddiqui" });
+    const title = page.getByRole("heading", { name: "Sara Mansour" });
     await expect(title).toBeVisible();
     const link = page.url();
     await button(page, "Back").first().click();
@@ -1856,6 +1915,19 @@ test.describe("Staff Hub", () => {
     await button(page, "More options").click();
     await page.getByRole("menuitem", { name: "New channel" }).click();
     await box(page, "Channel name").fill(channel);
+    const history = dialog.getByRole("combobox", { name: "History visible to new members" });
+    await history.click();
+    await page.getByRole("option", { name: "From a date" }).click();
+    const startDate = dialog.getByLabel("From date");
+    await startDate.fill("2026-12-10");
+    await expect(
+      dialog.getByText("Choose today or an earlier date in the school’s time zone."),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await startDate.fill("2026-12-09");
+    await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await history.click();
+    await page.getByRole("option", { name: "Since joining" }).click();
     await submit();
     await expect(button(page, "New topic")).toBeVisible();
     await go(page, "/staff-hub");
@@ -1921,6 +1993,100 @@ test.describe("Staff Hub", () => {
     await expect(outsider.getByText(/This conversation is unavailable/)).toBeVisible();
     await expect(outsider.getByText(second)).toHaveCount(0);
     await outsider.close();
+  });
+
+  test("removing a merged post clears its title, draft quote and scheduled quote but keeps a decision searchable", async ({
+    page,
+    browser,
+  }) => {
+    await start(page, "staff-principal");
+    const post = async (text: string) => {
+      await go(page, "/staff-hub");
+      await compose(page, /All staff/, "All staff");
+      await box(page, "Message").fill(text);
+      await button(page, "Send").click();
+      await expect(page.getByRole("heading", { name: text, exact: true })).toBeVisible();
+      return "/staff-hub" + new URL(page.url()).search;
+    };
+    const first = await post("Morning handover at the entrance");
+    const source = "Outdated route through the side entrance";
+    const newer = await post(source);
+    await go(page, first);
+    await button(page, "Conversation actions").click();
+    await page.getByRole("menuitem", { name: "Merge into a topic" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill(source);
+    await dialog.getByRole("combobox", { name: "Topic", exact: true }).click();
+    await page.getByRole("option", { name: source, exact: true }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator("article")).toHaveCount(2);
+    const colleague = await browser.newPage();
+    await start(colleague, "staff-math");
+    await go(colleague, newer);
+    const quote = colleague
+      .getByRole("article")
+      .filter({ hasText: source })
+      .getByRole("button", { name: "Quote", exact: true });
+    const reply = box(colleague, "Reply to " + source);
+    await quote.click();
+    await reply.fill("For the afternoon shift");
+    await button(colleague, "Delivery").click();
+    const panel = colleague.getByRole("dialog");
+    await panel.locator("input[type=datetime-local]").fill("2026-12-12T11:30");
+    await panel.getByRole("button", { name: "Done" }).click();
+    await button(colleague, "Schedule send").click();
+    await expect(reply).toHaveValue("");
+    // A queued send must stop on removal. A newer draft at the same address
+    // should keep the teacher's own words, without the removed passage.
+    const queued = "Wait for the new entrance plan";
+    await colleague.route("**/rpc/staffHub/send", (route) => route.abort("failed"));
+    await quote.click();
+    await reply.fill(queued);
+    await button(colleague, "Send").click();
+    await expect(button(colleague, "Outbox (1)")).toBeVisible();
+    await expect(reply).toHaveValue("");
+    await quote.click();
+    await expect(button(colleague, "Remove quote")).toBeVisible();
+    const text = "Keep this unsent reply";
+    await reply.fill(text);
+    const postToRemove = page.getByRole("article").filter({ hasText: source });
+    await postToRemove.getByRole("button", { name: /Message actions/ }).click();
+    await page.getByRole("menuitem", { name: "Remove message" }).click();
+    await box(page, "Reason").fill("Incorrect instructions");
+    await dialog.getByRole("button", { name: "Remove message" }).click();
+    await expect(colleague.getByRole("heading", { name: "Message removed" })).toBeVisible();
+    await expect(button(colleague, "Remove quote")).toHaveCount(0);
+    await expect(colleague.getByText(/We cleared the local copy/)).toBeVisible();
+    await expect(button(colleague, "Outbox (1)")).toHaveCount(0);
+    const storage = await colleague.evaluate(() => JSON.stringify(localStorage));
+    expect(storage).not.toContain(queued);
+    expect(storage).not.toContain(source);
+    await colleague.unroute("**/rpc/staffHub/send");
+    await colleague.reload();
+    const retained = box(colleague, "Reply to Message removed");
+    await expect(retained).toHaveValue(text);
+    await expect(colleague.getByText(queued)).toHaveCount(0);
+    await expect(colleague.getByText(source, { exact: true })).toHaveCount(0);
+    await expect(button(colleague, "Remove quote")).toHaveCount(0);
+    await retained.fill("");
+    await button(colleague, "More options").click();
+    await colleague.getByRole("menuitem", { name: "Pending and scheduled" }).click();
+    await expect(panel).toContainText("The conversation or quote is no longer available");
+    await button(colleague, "Cancel scheduled send").click();
+    await expect(panel).toContainText("No messages waiting to send");
+    await colleague.keyboard.press("Escape");
+    const decision = "Keep the new gate closed until noon";
+    await button(page, "Resolve").click();
+    await box(page, "Summary (optional)").fill(decision);
+    await dialog.getByRole("button", { name: "Resolve", exact: true }).click();
+    await expect(button(page, "Reopen")).toBeVisible();
+    await go(colleague, "/staff-hub");
+    const search = colleague.getByRole("searchbox", { name: "Search messages" });
+    await search.fill(source);
+    await expect(colleague.getByText("No messages found")).toBeVisible();
+    await search.fill(decision);
+    await expect(colleague.getByRole("listitem").filter({ hasText: decision })).toHaveCount(1);
+    await colleague.close();
   });
 
   test("a teacher checks the Grade 6 audience, mentions and shares a picture, and a colleague replies live", async ({
@@ -2111,6 +2277,70 @@ test.describe("Staff Hub", () => {
       true,
     );
   });
+});
+
+test("a guardian pages through older conversations and messages without losing a reply", async ({
+  page,
+}) => {
+  // Arrange enough generated history to cross both page boundaries. Use the
+  // same authenticated school endpoints as a teacher, then switch to the parent.
+  await start(page, "staff-math");
+  const headers = { origin: new URL(page.url()).origin };
+  const prefix = "Past assignment " + Date.now();
+  const subject = prefix + " journal";
+  const body = (number: number) => "Journal entry " + number;
+  const open = async (name: string) => {
+    const response = await page.request.post("/api/threads", {
+      headers,
+      data: {
+        sectionId: "section-36",
+        studentIds: ["student-demo-7"],
+        subject: name,
+        body: body(0),
+      },
+    });
+    await expect(response).toBeOK();
+    const [thread] = ThreadWithPeople.array().parse(await response.json());
+    if (!thread) throw new Error("Expected a generated household conversation");
+    return thread.id;
+  };
+  const id = await open(subject);
+  for (let n = 1; n <= 100; n++) {
+    const response = await page.request.post("/api/threads/" + id + "/messages", {
+      headers,
+      data: { body: body(n) },
+    });
+    await expect(response).toBeOK();
+  }
+  for (let n = 1; n <= 50; n++) await open(prefix + " part " + n);
+  await viewAs(page, parent);
+  await go(page, "/inbox");
+  await page.getByRole("searchbox", { name: "Search messages" }).fill(prefix);
+  const results = page.getByRole("link", { name: new RegExp(prefix) });
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await expect(results).toHaveCount(50);
+  await click("Load older conversations");
+  await expect(results).toHaveCount(51);
+  await page.getByRole("link", { name: new RegExp(subject) }).click();
+  const article = page.getByRole("article");
+  const entries = article.getByText(/^Journal entry \d+$/);
+  await expect(entries).toHaveCount(50);
+  const latest = await entries.allTextContents();
+  const reply = article.getByRole("textbox", { name: "Reply" });
+  await reply.fill("I found the original entry.");
+  await click("Older messages");
+  await expect(entries).toHaveCount(50);
+  const middle = await entries.allTextContents();
+  await click("Older messages");
+  await expect(entries).toHaveCount(1);
+  const all = [...latest, ...middle, ...(await entries.allTextContents())];
+  expect(all.toSorted()).toEqual(Array.from({ length: 101 }, (_, i) => body(i)).toSorted());
+  await click("Newer messages");
+  await expect(entries).toHaveText(middle);
+  await click("Older messages");
+  await click("Latest messages");
+  await expect(entries).toHaveText(latest);
+  await expect(reply).toHaveValue("I found the original entry.");
 });
 
 test.describe("role isolation", () => {

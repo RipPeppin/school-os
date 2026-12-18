@@ -3,6 +3,7 @@ import { HashIcon, PlusIcon } from "lucide-react";
 import { widensHistory } from "@school-os/contract";
 import type { HubChannel, HubChannelSettings, PersonId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel, FieldDescription } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Textarea } from "@school-os/ui/components/textarea";
@@ -218,6 +219,7 @@ export function Channel({ current: c, close, destination }: ChannelNav & { curre
     );
   }
   const wider = !!c && widensHistory(c, settings);
+  const future = settings.history === "date" && !!settings.since && settings.since > d.today;
   const submit = () => {
     const normalized = { ...settings, since: settings.history === "date" ? settings.since : null };
     action.mutate(
@@ -283,12 +285,19 @@ export function Channel({ current: c, close, destination }: ChannelNav & { curre
           ]}
         />
         {settings.history === "date" && (
-          <Input
-            aria-label={t("from")}
-            type="date"
-            value={settings.since ?? ""}
-            onChange={(e) => update({ since: e.target.value || null })}
-          />
+          <Field>
+            <FieldLabel htmlFor="history-since">{t("from")}</FieldLabel>
+            <Input
+              id="history-since"
+              type="date"
+              max={d.today}
+              aria-invalid={future}
+              aria-describedby={future ? "history-error" : undefined}
+              value={settings.since ?? ""}
+              onChange={(e) => update({ since: e.target.value || null })}
+            />
+            {future && <ErrorText id="history-error">{t("historyFuture")}</ErrorText>}
+          </Field>
         )}
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <Choice
@@ -334,7 +343,7 @@ export function Channel({ current: c, close, destination }: ChannelNav & { curre
           disabled={
             (wider && !confirm) ||
             (!c && !name.trim()) ||
-            (settings.history === "date" && !settings.since) ||
+            (settings.history === "date" && (!settings.since || future)) ||
             action.isPending
           }
           onClick={submit}

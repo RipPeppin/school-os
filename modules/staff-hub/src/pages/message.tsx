@@ -15,6 +15,7 @@ import {
   newRequestId,
   type HubAction,
   type HubMessage,
+  type HubSend,
   type HubTopic,
   type PersonId,
 } from "@school-os/contract";
@@ -309,7 +310,7 @@ export function Message({
 }: {
   message: HubMessage;
   topic?: HubTopic;
-  quote?: ((q: { passage: string; messageId: string }) => void) | undefined;
+  quote?: ((q: NonNullable<HubSend["quote"]>) => void) | undefined;
   passage?: string | undefined;
   jump: (messageId: string, from?: string, passage?: string) => void;
   open: (topicId: string) => void;
@@ -403,7 +404,7 @@ export function Message({
       .slice(0, 1000)
       .trim();
     selectedText.current = "";
-    if (passage) quote?.({ messageId: m.id, passage });
+    if (passage) quote?.({ messageId: m.id, passage, sourceEditedAt: m.editedAt });
   };
   const author = name(m.authorId);
   const canForward =

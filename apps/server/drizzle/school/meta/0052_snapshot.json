@@ -3724,6 +3724,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "title_source": {
+          "name": "title_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",

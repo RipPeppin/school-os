@@ -62,19 +62,10 @@ async function vote(db: SchoolDb, row: MessageRow, personId: PersonId, choices: 
 // A proposed title can contain the entire first message. Keep that derived copy in
 // step with author edits, and remove it on redaction without changing a renamed topic.
 async function reviseTitle(db: SchoolDb, row: MessageRow, replacement: string) {
-  const [first] = await db
-    .select({ seq: m.seq })
-    .from(m)
-    .where(eq(m.topicId, row.topicId))
-    .orderBy(asc(m.seq))
-    .limit(1);
-  if (row.seq !== first?.seq) return;
-  const was = hubTitle(row.body || row.poll?.question || row.files[0]?.name || "");
-  if (was)
-    await db
-      .update(h)
-      .set({ title: hubTitle(replacement) })
-      .where(and(eq(h.id, row.topicId), eq(h.title, was)));
+  await db
+    .update(h)
+    .set({ title: hubTitle(replacement), titleSource: replacement ? row.id : null })
+    .where(and(eq(h.id, row.topicId), eq(h.titleSource, row.id)));
 }
 
 async function redact(c: SignedIn, row: MessageRow, reason: string) {

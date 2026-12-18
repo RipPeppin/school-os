@@ -1332,6 +1332,8 @@ export const hubTopic = pgTable(
     participants: text().array().$type<PersonId[]>().notNull().default([]),
     directKey: text("direct_key").unique(),
     title: text().notNull(),
+    // Generated titles follow their source even when earlier messages are merged in.
+    titleSource: text("title_source"),
     createdBy: staffId("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     opened: serial().notNull(),

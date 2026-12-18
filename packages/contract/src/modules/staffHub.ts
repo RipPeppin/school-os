@@ -126,6 +126,7 @@ const directory = z.object({
   canRedact: z.boolean(),
   canExport: z.boolean(),
   timeZone: z.string(),
+  today: z.iso.date(),
   now: instant,
 });
 export type HubDirectory = z.infer<typeof directory>;
@@ -149,14 +150,18 @@ const pollView = poll.omit({ eligible: true }).extend({
   mine: z.array(z.number()),
   tallies: z.array(z.object({ total: z.int(), voters: ids })).nullable(),
 });
-const quote = z.object({ messageId: key, passage: z.string().trim().min(1).max(1000) });
+const quote = z.object({
+  messageId: key,
+  passage: z.string().trim().min(1).max(1000),
+  sourceEditedAt: instant.nullable().optional(),
+});
 const channelAddress = z.object({ kind: z.literal("channel"), channelId: key });
 const directAddress = z.object({ kind: z.literal("direct"), recipients: ids.min(1).max(30) });
 const topicAddress = z.object({ kind: z.literal("topic"), topicId: key });
 export const hubAddress = z.discriminatedUnion("kind", [
   channelAddress,
   directAddress,
-  topicAddress,
+  topicAddress.extend({ source: quote.omit({ passage: true }).optional() }),
 ]);
 export type HubAddress = z.infer<typeof hubAddress>;
 const target = z.discriminatedUnion("kind", [
@@ -467,6 +472,7 @@ export const staffHubProcedures = {
           title: z.string(),
           participants: ids,
           channelId: key.nullable(),
+          quoteChanged: z.boolean().optional(),
         }),
       ),
     ),
