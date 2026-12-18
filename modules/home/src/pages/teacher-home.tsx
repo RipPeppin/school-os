@@ -1,9 +1,4 @@
-import {
-  errorKind,
-  mayInClass,
-  mayPostToStaff,
-  type Section,
-} from "@school-os/contract";
+import { errorKind, mayInClass, mayPostToStaff, type Section } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -146,7 +141,13 @@ export function TeacherHome() {
           </PageSection>
           <StaffLinks />
           <PageSection title={t("home.comingUp")}>
-            {home.isError ? error : data ? <UpcomingEvents events={data.events} /> : <ListSkeleton />}
+            {home.isError ? (
+              error
+            ) : data ? (
+              <UpcomingEvents events={data.events} />
+            ) : (
+              <ListSkeleton />
+            )}
           </PageSection>
         </div>
       </div>
