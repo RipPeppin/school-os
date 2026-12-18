@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom-server
 import { expect, it } from "vitest";
-import { DEMO, describeServer, fakeSchool, findText, renderApp } from "../testing/app.tsx";
+import {
+  DEMO,
+  describeServer,
+  fakeSchool,
+  findText,
+  queryText,
+  renderApp,
+} from "../testing/app.tsx";
 
 describeServer("teacher Home staff announcements", () => {
   it("shows a group staff notice posted by the office", async () => {
@@ -30,5 +37,24 @@ describeServer("teacher Home staff announcements", () => {
 
     await renderApp("/", DEMO.teacher);
     expect(await findText("Class reminder")).toBeTruthy();
+  });
+
+  it("does not show another teacher's class notice", async () => {
+    const principal = fakeSchool(DEMO.principal);
+    const allSections = await principal.client.core.sections({});
+    const teacherOnly = fakeSchool(DEMO.teacher);
+    const own = await teacherOnly.client.core.sections({});
+    const ownIds = new Set(own.map((section) => section.id));
+    const other = allSections.find((section) => !ownIds.has(section.id));
+    if (!other) throw new Error("Expected another teacher's class");
+    await principal.client.announcements.create({
+      title: "Another class reminder",
+      body: "This belongs to a different teacher.",
+      urgent: false,
+      audience: { scope: "section", sectionId: other.id },
+    });
+
+    await renderApp("/", DEMO.teacher);
+    expect(queryText("Another class reminder")).toBe(false);
   });
 });

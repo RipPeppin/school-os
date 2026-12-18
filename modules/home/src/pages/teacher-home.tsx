@@ -1,6 +1,5 @@
 import {
   errorKind,
-  isStaffNotice,
   mayInClass,
   mayPostToStaff,
   type Section,
@@ -21,7 +20,7 @@ import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { useAnnouncements, useMe, useSections, useTeacherHome } from "../hooks.ts";
+import { useMe, useTeacherHome } from "../hooks.ts";
 
 /**
  * A teacher's day starts with attendance, then grading. Today's classes come
@@ -33,18 +32,6 @@ export function TeacherHome() {
   const home = useTeacherHome();
   const data = home.data;
   const error = home.isError && <QueryError kind={errorKind(home.error)} onRetry={home.refetch} />;
-  const announcements = useAnnouncements();
-  const sections = useSections();
-  const sectionIds = sections.data
-    ? new Set(sections.data.map((section) => section.id))
-    : new Set<string>();
-  const teacherAnnouncements =
-    announcements.data?.filter(
-      (announcement) =>
-        isStaffNotice(announcement.audience) ||
-        (announcement.audience.scope === "section" &&
-          sectionIds.has(announcement.audience.sectionId)),
-    ) ?? null;
   // Only the first class still waiting for attendance gets the loud status.
   const mayTake = (s: Section) => mayInClass(me.person, s, "takeAttendance");
   const nextToTake = data?.today.find((c) => !c.taken && mayTake(c.section))?.section;
@@ -58,7 +45,9 @@ export function TeacherHome() {
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex flex-col gap-8">
           <PageSection title={t("home.teacher.today")}>
-            {data ? (
+            {home.isError ? (
+              error
+            ) : data ? (
               <ul className="flex flex-col divide-y rounded-xl border bg-card">
                 {data.today.map(({ section: s, taken }) => (
                   <TodayClass
@@ -75,8 +64,10 @@ export function TeacherHome() {
             )}
           </PageSection>
           <PageSection title={t("home.teacher.toGrade")}>
-            {!data ? (
-              error || <ListSkeleton />
+            {home.isError ? (
+              error
+            ) : !data ? (
+              <ListSkeleton />
             ) : data.toGrade.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("home.teacher.nothingToGrade")}</p>
             ) : (
@@ -117,22 +108,19 @@ export function TeacherHome() {
             title={t("home.announcements")}
             actions={mayPostToStaff(me.person) && <NewAnnouncementButton />}
           >
-            {announcements.isError ? (
-              <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
-            ) : sections.isError ? (
-              <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />
-            ) : teacherAnnouncements && sections.data ? (
-              <AnnouncementList
-                items={teacherAnnouncements}
-                today={me.today}
-              />
+            {home.isError ? (
+              error
+            ) : data ? (
+              <AnnouncementList items={data.announcements} today={me.today} />
             ) : (
               <ListSkeleton rows={2} />
             )}
           </PageSection>
           <PageSection title={t("home.teacher.messages")}>
-            {!data ? (
-              error || <ListSkeleton rows={2} />
+            {home.isError ? (
+              error
+            ) : !data ? (
+              <ListSkeleton rows={2} />
             ) : data.unread.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("home.teacher.noNewMessages")}</p>
             ) : (
@@ -158,7 +146,7 @@ export function TeacherHome() {
           </PageSection>
           <StaffLinks />
           <PageSection title={t("home.comingUp")}>
-            {data ? <UpcomingEvents events={data.events} /> : error || <ListSkeleton />}
+            {home.isError ? error : data ? <UpcomingEvents events={data.events} /> : <ListSkeleton />}
           </PageSection>
         </div>
       </div>
