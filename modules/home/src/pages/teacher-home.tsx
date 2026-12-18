@@ -21,7 +21,7 @@ import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { useAnnouncements, useMe, useTeacherHome } from "../hooks.ts";
+import { useAnnouncements, useMe, useSections, useTeacherHome } from "../hooks.ts";
 
 /**
  * A teacher's day starts with attendance, then grading. Today's classes come
@@ -34,6 +34,17 @@ export function TeacherHome() {
   const data = home.data;
   const error = home.isError && <QueryError kind={errorKind(home.error)} onRetry={home.refetch} />;
   const announcements = useAnnouncements();
+  const sections = useSections();
+  const sectionIds = sections.data
+    ? new Set(sections.data.map((section) => section.id))
+    : new Set<string>();
+  const teacherAnnouncements =
+    announcements.data?.filter(
+      (announcement) =>
+        isStaffNotice(announcement.audience) ||
+        (announcement.audience.scope === "section" &&
+          sectionIds.has(announcement.audience.sectionId)),
+    ) ?? null;
   // Only the first class still waiting for attendance gets the loud status.
   const mayTake = (s: Section) => mayInClass(me.person, s, "takeAttendance");
   const nextToTake = data?.today.find((c) => !c.taken && mayTake(c.section))?.section;
@@ -103,18 +114,18 @@ export function TeacherHome() {
         </div>
         <div className="flex flex-col gap-8">
           <PageSection
-            title={t("home.teacher.staffNotices")}
-            // A department head, say, posts to their own staff groups from here (issue 566).
+            title={t("home.announcements")}
             actions={mayPostToStaff(me.person) && <NewAnnouncementButton />}
           >
-            {announcements.data ? (
+            {announcements.isError ? (
+              <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
+            ) : sections.isError ? (
+              <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />
+            ) : teacherAnnouncements && sections.data ? (
               <AnnouncementList
-                // Class notices are the teacher's own posts; staff notices are sent to them (issue 470).
-                items={announcements.data.filter((a) => isStaffNotice(a.audience))}
+                items={teacherAnnouncements}
                 today={me.today}
               />
-            ) : announcements.isError ? (
-              <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
             ) : (
               <ListSkeleton rows={2} />
             )}
