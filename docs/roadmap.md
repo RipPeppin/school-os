@@ -44,7 +44,7 @@ The last step of alpha. Agents check every task, not the owner: each feature has
 | 1 | `gradebook`, `assignments`, `courses` | Enter each grade once; weighted categories and the school's grading scale; grades by quarter; live grades for parents; simple class pages | Teachers enter grades twice |
 | 2 | Core: people, families and sign-in | Google sign-in for staff and students; email-link sign-in for parents; sibling switcher; a home screen for each role; import of students, families, classes and grades from School Pro, Classroom and CSV | Separate logins; no parent login in Classroom; retyping records |
 | 3 | `attendance` | Daily and class attendance; alerts to parents; the office's list of today's absences | Attendance in two places; the office phones parents |
-| 4 | `messaging`, `announcements` | Parent and teacher conversations the office can see; notices to a class, grade or school, by email and push | Notices split between email and WhatsApp |
+| 4 | `messaging`, `announcements` | Household conversations with audited, authorised oversight; notices to a class, grade or school, by email and push | Notices split between email and WhatsApp |
 | 5 | `calendar` | School and class calendars; a to-do list of due work; a calendar feed for Google Calendar | Nobody knows where to check for assignments and events |
 
 Also in the pilot: emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, the pilot school's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
@@ -117,7 +117,7 @@ Also in 1.0: agent-ready actions through an MCP server, "ask about my class", bu
 
 - **Learning tools:** more LTI 1.3 tools, course and quiz import and export, question banks, discussions, standards-based grading, group assignments.
 - **Google and Microsoft:** Google Classroom sync, Google Calendar push, the `microsoft-365` module, other sign-in providers.
-- **Messages:** the `sms-whatsapp` module for ordinary texts and WhatsApp, and the `zulip` module for staff chat.
+- **Messages:** the `sms-whatsapp` module for ordinary texts and WhatsApp, and an optional Zulip connector. [Staff Hub](communications/README.md) is the planned built-in staff workspace.
 - **Attendance:** pickup and early dismissal notices, if the school wants them.
 - **Staff work:** the `projects` board, if it is decided (it may come in beta instead).
 - **School-specific:** Hifdh page markup.

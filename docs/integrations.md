@@ -203,7 +203,7 @@ Most of these reach students through Clever or ClassLink rostering plus Google s
 | ParentSquare | School-to-family messaging | No | It would compete with `messaging`. If a school keeps it: OneRoster or CSV roster (unverified which formats it accepts for a small SIS) | not checked | later | medium |
 | Remind | Class messaging | No | SIS sync accepts OneRoster CSV, CSV, Clever or ClassLink ([Remind help](https://help.remind.com/hc/en-us/articles/360000336184-Manage-your-SIS-sync), fetch blocked) | none public | beta (OneRoster) | medium |
 | ClassDojo | Elementary class and family messaging | No | Rostering from an SIS ([ClassDojo help](https://help.classdojo.com/hc/en-us/articles/42698608734861-Rostering-Overview), fetch blocked; formats unverified) | none public | beta (OneRoster, unverified) | medium |
-| Zulip | Staff chat (proposed for the pilot school) | Yes | `zulip` module, [#28](https://github.com/Today20092/school-os/issues/28) | [API](https://zulip.com/api/) | later | high (the pilot school proposal) |
+| Zulip | Optional connector for schools already running Zulip | Yes | `zulip` module, [#28](https://github.com/Today20092/school-os/issues/28) | [API](https://zulip.com/api/) | later | optional ([built-in Staff Hub](communications/README.md)) |
 | Slack | Staff chat | No | Incoming webhooks or an automation app | [API](https://api.slack.com/) | later | low |
 | Microsoft Teams chat | Staff chat in Microsoft 365 | No | Graph or an automation app | [Graph Teams](https://learn.microsoft.com/en-us/graph/teams-concept-overview) | later | low |
 
