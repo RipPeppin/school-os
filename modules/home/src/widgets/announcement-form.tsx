@@ -291,7 +291,8 @@ export function AnnouncementDialog({
           <p className="text-sm font-medium" aria-live="polite">
             {editing
               ? t("announcements.editNote")
-              : reach.data &&
+              : audience &&
+                reach.data &&
                 (forStaff
                   ? t("announcements.reachStaff", { count: reach.data.staff })
                   : t("announcements.reach", { count: reach.data.families }))}

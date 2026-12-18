@@ -93,6 +93,14 @@ async function groupAudiencesOf(v: Viewing, studentId?: PersonId) {
   return { families: [...new Set([...runs, ...inIt])], staff: runs };
 }
 
+async function groupsForPosting(db: SchoolDb, person: Viewer, audience: AnnouncementAudience) {
+  return audience.scope === "staffGroup" &&
+    !holds(person, "postAllStaff") &&
+    holds(person, "postStaffChannel")
+    ? (await staffAudiencesOf(db, person)).groupIds
+    : [];
+}
+
 async function postable(
   db: SchoolDb,
   person: Viewer,
@@ -105,10 +113,7 @@ async function postable(
       : undefined;
   if (audience.scope === "section" && !section) throw new ORPCError("FORBIDDEN");
   // Membership matters only to those who publish to their own groups, so it is read only for them.
-  const mine =
-    audience.scope === "staffGroup" && !holds(person, "postAllStaff")
-      ? (await staffAudiencesOf(db, person)).groupIds
-      : [];
+  const mine = await groupsForPosting(db, person, audience);
   if (!canAnnounce(person, audience, section, mine)) throw new ORPCError("FORBIDDEN");
   if (audience.scope === "staffGroup" || audience.scope === "group") {
     const table = audience.scope === "group" ? t.studentGroup : t.staffGroup;
@@ -124,10 +129,10 @@ async function changeable(context: SignedIn, id: string) {
   const actor = context.viewer;
   const [row] = await context.db.select().from(t.announcement).where(eq(t.announcement.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
-  if (!canChangeAnnouncement(actor, row)) throw new ORPCError("FORBIDDEN");
-  // Authorship is historical. Editing, resending, or listing today's readers of a staff
-  // notice still requires today's posting grant and (for department heads) membership.
-  if (isStaffNotice(row.audience)) await postable(context.db, actor, row.audience, context.today);
+  // Historical notices outlive a group. Creation requires a live target, management
+  // requires a current grant. A dissolved group has no members to notify.
+  const mine = await groupsForPosting(context.db, actor, row.audience);
+  if (!canChangeAnnouncement(actor, row, mine)) throw new ORPCError("FORBIDDEN");
   return { actor, row };
 }
 

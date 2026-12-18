@@ -345,6 +345,19 @@ test.describe("announcements on Home", () => {
     // Principal: posts to all staff from Home.
     await page.getByRole("button", { name: "New announcement" }).click();
     const form = page.getByRole("dialog", { name: "New announcement" });
+    // Even a cached count for the whole school must never label an unaddressed draft.
+    await form.getByRole("combobox", { name: "Send to" }).click();
+    await page.getByRole("option", { name: "Whole school", exact: true }).click();
+    await expect(form.getByText(/families will see this/)).toBeVisible();
+    await form.getByLabel("Title").fill("Journey families");
+    await form.getByLabel("Message").fill("Classrooms open at eight.");
+    await form.getByRole("button", { name: "Post" }).click();
+    await expect(form).toHaveCount(0);
+    await page.getByRole("button", { name: "New announcement" }).click();
+    await expect(form.getByRole("combobox", { name: "Send to" })).toHaveText(
+      "Choose who will receive this",
+    );
+    await expect(form.getByText(/will see this/)).toHaveCount(0);
     await form.getByRole("combobox", { name: "Send to" }).click();
     await page.getByRole("option", { name: "All staff", exact: true }).click();
     await form.getByLabel("Title").fill(title);

@@ -356,6 +356,14 @@ describePostgres("communication on PostgreSQL", () => {
     }
     // A deleted group's notice reaches nobody new and can't be posted to.
     await principal.core.deleteGroup({ groupId: group.id });
+    const historical = { id: toGroup.id };
+    expect(await principal.announcements.readers(historical)).toEqual({ read: [], unread: [] });
+    expect(await principal.announcements.remind(historical)).toEqual({ reminded: 0 });
+    expect(
+      (await principal.announcements.update({ ...historical, title: "Old rota", body: "Archived" }))
+        .title,
+    ).toBe("Old rota");
+    expect(await principal.announcements.delete(historical)).toEqual({ ok: true });
     expect(await code(principal.announcements.create({ title: "x", body: "y", audience }))).toBe(
       "NOT_FOUND",
     );
