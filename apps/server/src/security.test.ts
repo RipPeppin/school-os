@@ -950,8 +950,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       ...(await read("0042_staff_links")).filter((s) => /^UPDATE/m.test(s)),
       // Office manages lunch (issue 487).
       ...(await read("0046_lunch_orders")).filter((s) => /^UPDATE/m.test(s)),
+      // Those who sent announcements keep posting to staff; the department head role (issue 566).
+      ...(await read("0051_staff_posting")),
     ];
-    expect(inserts).toHaveLength(7);
+    expect(inserts).toHaveLength(9);
     const state = async (tx: Pick<typeof db, "select">) => ({
       roles: (await tx.select().from(t.staffRole))
         .map((r) => ({ ...r, abilities: r.abilities.toSorted() }))

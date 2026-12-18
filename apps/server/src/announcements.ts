@@ -104,7 +104,12 @@ async function postable(
       ? (await sectionsWhere(db, [audience.sectionId], today))[0]
       : undefined;
   if (audience.scope === "section" && !section) throw new ORPCError("FORBIDDEN");
-  if (!canAnnounce(person, audience, section)) throw new ORPCError("FORBIDDEN");
+  // Membership matters only to those who publish to their own groups, so it is read only for them.
+  const mine =
+    audience.scope === "staffGroup" && !holds(person, "postAllStaff")
+      ? (await staffAudiencesOf(db, person)).groupIds
+      : [];
+  if (!canAnnounce(person, audience, section, mine)) throw new ORPCError("FORBIDDEN");
   if (audience.scope === "staffGroup" || audience.scope === "group") {
     const table = audience.scope === "group" ? t.studentGroup : t.staffGroup;
     const [group] = await db
@@ -252,19 +257,22 @@ export const announcements = {
   staffGroups: os.announcements.staffGroups.handler(async ({ context }) => {
     const v = context.viewer;
     // Memo contributors pick a staff group too (issue 481).
-    if (
-      !canAnnounce(v, { scope: "staff" }) &&
-      !holds(v, "contributeToMemo") &&
-      !holds(v, "reviewMemo")
-    )
-      throw new ORPCError("FORBIDDEN");
-    return context.db
+    const every =
+      holds(v, "postAllStaff") || holds(v, "contributeToMemo") || holds(v, "reviewMemo");
+    if (!every && !holds(v, "postStaffChannel")) throw new ORPCError("FORBIDDEN");
+    const { groupIds } = await staffAudiencesOf(context.db, v);
+    const groups = await context.db
       .select({ id: t.staffGroup.id, name: t.staffGroup.name })
       .from(t.staffGroup)
       .orderBy(asc(t.staffGroup.name));
+    return groups
+      .map((g) => ({ ...g, member: groupIds.includes(g.id) }))
+      .filter((g) => every || g.member);
   }),
   groups: os.announcements.groups.handler(async ({ context }) => {
-    if (!canAnnounce(context.viewer, { scope: "staff" })) throw new ORPCError("FORBIDDEN");
+    const v = context.viewer;
+    if (!holds(v, "sendAnnouncements") && !holds(v, "postAllStaff"))
+      throw new ORPCError("FORBIDDEN");
     return context.db
       .select({ id: t.studentGroup.id, name: t.studentGroup.name })
       .from(t.studentGroup)

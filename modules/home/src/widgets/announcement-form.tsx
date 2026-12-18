@@ -5,6 +5,7 @@ import {
   canAnnounce,
   canMarkUrgent,
   errorKind,
+  mayPostToStaff,
 } from "@school-os/contract";
 import { PlusIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -49,8 +50,9 @@ import {
 type Errors = { title?: string | undefined; body?: string | undefined };
 
 /**
- * Write or edit an announcement. A class notice comes with its audience; the office picks the
- * whole school, one grade, a group's families or staff, all staff or one staff group. The text is kept on the device until it is posted.
+ * Write or edit an announcement. A class notice comes with its audience; otherwise the poster picks
+ * from what the school lets them post to (issue 566): the whole school, one grade, a group's
+ * families or staff, all staff, or a staff group. The text is kept on the device until it is posted.
  */
 export function AnnouncementDialog({
   open,
@@ -69,32 +71,58 @@ export function AnnouncementDialog({
   const create = useCreateAnnouncement();
   const update = useUpdateAnnouncement();
   const save = editing ? update : create;
-  const [choice, setChoice] = useState("school");
+  const [picked, setChoice] = useState<string>();
   const draft = `announcement:${editing?.id ?? (fixed?.scope === "section" ? fixed.sectionId : "new")}`;
   const [title, setTitle, forgetTitle] = useDraft(`${draft}:title`, editing?.title);
   const [body, setBody, forgetBody] = useDraft(`${draft}:body`, editing?.body);
   const [urgent, setUrgent] = useState(editing?.urgent ?? false);
   const [errors, setErrors] = useState<Errors>({});
-  const grades = useGradeLevels(!fixed && !editing);
-  const toStaff = !!grades && canAnnounce(me.person, { scope: "staff" });
-  const groups = useStaffGroups(toStaff);
+  const choosing = !fixed && !editing;
+  const toFamilies = choosing && canAnnounce(me.person, { scope: "school" });
+  const toStaff = choosing && canAnnounce(me.person, { scope: "staff" });
+  const grades = useGradeLevels(toFamilies) ?? [];
+  const groups = useStaffGroups(choosing && mayPostToStaff(me.person));
   // A failed load shows an error under the picker, so leaving the groups out is not silent.
-  const staffGroups = groups.isSuccess ? groups.data : [];
-  const others = useAnnouncementGroups(toStaff);
+  const loaded = groups.isSuccess ? groups.data : [];
+  const mine = loaded.filter((g) => g.member).map((g) => g.id);
+  const staffGroups = loaded.filter((g) =>
+    canAnnounce(me.person, { scope: "staffGroup", groupId: g.id }, undefined, mine),
+  );
+  const others = useAnnouncementGroups(toFamilies || toStaff);
+  const halves = [
+    ...(toFamilies ? ["families" as const] : []),
+    ...(toStaff ? ["staff" as const] : []),
+  ];
   const otherGroups = (others.isSuccess ? others.data : []).flatMap((g) =>
-    (["families", "staff"] as const).map((to) => ({
+    halves.map((to) => ({
       value: `${to}-${g.id}`,
       label: t(to === "staff" ? "announcements.groupStaff" : "announcements.groupFamilies", {
         group: g.name,
       }),
     })),
   );
-  const audience: AnnouncementAudience = editing?.audience ?? fixed ?? chosenAudience(choice);
+  const staffItems = [
+    ...(toStaff ? [{ value: "staff", label: t("announcements.allStaff") }] : []),
+    ...staffGroups.map((g) => ({ value: `group-${g.id}`, label: g.name })),
+  ];
+  const items = [
+    ...(toFamilies
+      ? [
+          { value: "school", label: t("announcements.wholeSchool") },
+          ...grades.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
+        ]
+      : []),
+    ...otherGroups,
+    ...staffItems,
+  ];
+  const choice = picked ?? items[0]?.value;
+  const audience: AnnouncementAudience | undefined =
+    editing?.audience ?? fixed ?? (choice === undefined ? undefined : chosenAudience(choice));
   const forStaff =
-    audience.scope === "staff" ||
-    audience.scope === "staffGroup" ||
-    (audience.scope === "group" && audience.to === "staff");
-  const reach = useAnnouncementReach(editing ? null : audience);
+    audience?.scope === "staff" ||
+    audience?.scope === "staffGroup" ||
+    (audience?.scope === "group" && audience.to === "staff");
+  const reach = useAnnouncementReach(editing || !audience ? null : audience);
   const mayUrgent = canMarkUrgent(me.person) || editing?.urgent;
 
   const submit = (e: FormEvent) => {
@@ -105,6 +133,7 @@ export function AnnouncementDialog({
     setErrors(found);
     const first = Object.keys(found)[0];
     if (first) return document.getElementById(`announcement-${first}`)?.focus();
+    if (!audience) return;
     const done = (message: string) => () => {
       toast.add({ title: message });
       if (editing) {
@@ -137,35 +166,34 @@ export function AnnouncementDialog({
             <DialogTitle>{editing ? t("announcements.edit") : t("announcements.new")}</DialogTitle>
           </DialogHeader>
 
-          {grades && (
+          {choosing && (
             <div className="flex flex-col gap-1.5">
               <label htmlFor="announcement-audience" className="text-sm font-medium">
                 {t("announcements.sendTo")}
               </label>
               <Select
-                items={[
-                  { value: "school", label: t("announcements.wholeSchool") },
-                  ...grades.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
-                  ...otherGroups,
-                  ...(toStaff ? [{ value: "staff", label: t("announcements.allStaff") }] : []),
-                  ...staffGroups.map((g) => ({ value: `group-${g.id}`, label: g.name })),
-                ]}
-                value={choice}
-                onValueChange={(v) => setChoice(v ?? "school")}
+                items={items}
+                value={choice ?? null}
+                onValueChange={(v) => v && setChoice(v)}
+                disabled={items.length === 0}
               >
                 <SelectTrigger id="announcement-audience" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectGroup>
-                    {toStaff && <SelectLabel>{t("announcements.families")}</SelectLabel>}
-                    <SelectItem value="school">{t("announcements.wholeSchool")}</SelectItem>
-                    {grades.map((g) => (
-                      <SelectItem key={g} value={`grade-${g}`}>
-                        {gradeName(g)}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
+                  {toFamilies && (
+                    <SelectGroup>
+                      {staffItems.length > 0 && (
+                        <SelectLabel>{t("announcements.families")}</SelectLabel>
+                      )}
+                      <SelectItem value="school">{t("announcements.wholeSchool")}</SelectItem>
+                      {grades.map((g) => (
+                        <SelectItem key={g} value={`grade-${g}`}>
+                          {gradeName(g)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
                   {otherGroups.length > 0 && (
                     <SelectGroup>
                       <SelectLabel>{t("announcements.groups")}</SelectLabel>
@@ -176,19 +204,21 @@ export function AnnouncementDialog({
                       ))}
                     </SelectGroup>
                   )}
-                  {toStaff && (
+                  {staffItems.length > 0 && (
                     <SelectGroup>
                       <SelectLabel>{t("announcements.staff")}</SelectLabel>
-                      <SelectItem value="staff">{t("announcements.allStaff")}</SelectItem>
-                      {staffGroups.map((g) => (
-                        <SelectItem key={g.id} value={`group-${g.id}`}>
-                          {g.name}
+                      {staffItems.map((g) => (
+                        <SelectItem key={g.value} value={g.value}>
+                          {g.label}
                         </SelectItem>
                       ))}
                     </SelectGroup>
                   )}
                 </SelectContent>
               </Select>
+              {groups.isSuccess && items.length === 0 && (
+                <p className="text-sm text-muted-foreground">{t("announcements.noAudience")}</p>
+              )}
               {groups.isError && (
                 <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />
               )}
@@ -272,7 +302,7 @@ export function AnnouncementDialog({
             <Button variant="ghost" type="button" onClick={() => onOpenChange(false)}>
               {t("announcements.cancel")}
             </Button>
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || !audience}>
               {editing
                 ? save.isPending
                   ? t("announcements.saving")
@@ -316,7 +346,7 @@ function chosenAudience(choice: string): AnnouncementAudience {
   return { scope: "school" };
 }
 
-/** Grade levels the school teaches, for the office's audience choice. Null when not choosing. */
+/** Grade levels the school teaches, for the families audience choice. Null when not choosing. */
 function useGradeLevels(choosing: boolean) {
   const sections = useSections();
   if (!choosing) return null;

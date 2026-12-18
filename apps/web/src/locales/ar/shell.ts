@@ -44,6 +44,7 @@ export const shell = {
     office: "المكتب",
     billing: "الحسابات",
     assistant: "مساعد معلم",
+    head: "رئيس القسم",
     none: "بلا دور بعد",
   },
   noAccess: {

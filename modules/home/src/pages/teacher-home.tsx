@@ -1,4 +1,10 @@
-import { errorKind, isStaffNotice, mayInClass, type Section } from "@school-os/contract";
+import {
+  errorKind,
+  isStaffNotice,
+  mayInClass,
+  mayPostToStaff,
+  type Section,
+} from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -12,6 +18,7 @@ import { clock, firstName, greetingKey, longDate, relativeDay } from "@school-os
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { StaffLinks } from "../widgets/staff-links.tsx";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
+import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { useAnnouncements, useMe, useTeacherHome } from "../hooks.ts";
@@ -95,7 +102,11 @@ export function TeacherHome() {
           </PageSection>
         </div>
         <div className="flex flex-col gap-8">
-          <PageSection title={t("home.teacher.staffNotices")}>
+          <PageSection
+            title={t("home.teacher.staffNotices")}
+            // A department head, say, posts to their own staff groups from here (issue 566).
+            actions={mayPostToStaff(me.person) && <NewAnnouncementButton />}
+          >
             {announcements.data ? (
               <AnnouncementList
                 // Class notices are the teacher's own posts; staff notices are sent to them (issue 470).

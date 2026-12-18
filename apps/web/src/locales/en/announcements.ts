@@ -15,6 +15,7 @@ export const announcements = {
   removedGroupFamilies: "Families of a removed group",
   removedGroupStaff: "Staff of a removed group",
   edited: "edited",
+  noAudience: "You're not in a staff group you can post to yet.",
   sendTo: "Send to",
   title: "Title",
   message: "Message",

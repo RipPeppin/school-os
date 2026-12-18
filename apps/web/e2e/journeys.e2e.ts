@@ -442,6 +442,63 @@ test.describe("announcements on Home", () => {
     await expect(page.getByRole("region", { name: "Staff notices" })).toBeVisible();
     await expect(page.getByRole("button", { name: new RegExp(title) })).toHaveCount(0);
   });
+
+  test("department head: the principal gives the role, the head posts only to their own group, a member reads it (issue 566)", async ({
+    page,
+  }) => {
+    const group = "Journey: Science department";
+    const title = "Journey: science fair judges";
+    await start(page, "staff-principal");
+
+    // Principal: makes the department's staff group, then gives Sara the Department head role.
+    await go(page, "/permissions");
+    await page.getByRole("button", { name: "New group" }).click();
+    const groupForm = page.getByRole("dialog", { name: "New group" });
+    await groupForm.getByLabel("Group name").fill(group);
+    for (const name of [teacher, "Leila"])
+      await groupForm.getByRole("checkbox", { name: new RegExp(`^${name} `) }).check();
+    await groupForm.getByRole("button", { name: "Save" }).click();
+    await expect(groupForm).toHaveCount(0);
+    await page.getByRole("button", { name: "Give a role to Sara Mansour" }).click();
+    const giving = page.getByRole("dialog", { name: "Give a role to Sara Mansour" });
+    await giving.getByRole("combobox", { name: "Role" }).click();
+    await page.getByRole("option", { name: "Department head" }).click();
+    await giving.getByRole("button", { name: "Give a role" }).click();
+    await expect(giving).toHaveCount(0);
+
+    // Sara: posts from Staff notices on Home, offered only her own groups.
+    await viewAs(page, teacher);
+    const notices = page.getByRole("region", { name: "Staff notices" });
+    await notices.getByRole("button", { name: "New announcement" }).click();
+    const form = page.getByRole("dialog", { name: "New announcement" });
+    await form.getByRole("combobox", { name: "Send to" }).click();
+    await expect(page.getByRole("option", { name: "All staff" })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Whole school" })).toHaveCount(0);
+    await page.getByRole("option", { name: group, exact: true }).click();
+    await expect(form.getByText(/^2 staff members will see this in the app\.$/)).toBeVisible();
+    await form.getByLabel("Title").fill(title);
+    await form.getByLabel("Message").fill("Two judges per grade, please.");
+    await expect(form.getByLabel(/urgent/i)).toHaveCount(0);
+    await form.getByRole("button", { name: "Post" }).click();
+    await expect(toast(page, "Posted")).toBeVisible();
+
+    // Leila: a member reads it, and can't post to staff herself.
+    await viewAs(page, "Leila");
+    const hers = page.getByRole("region", { name: "Staff notices" });
+    await hers.getByRole("button", { name: new RegExp(title) }).click();
+    await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(hers.getByRole("button", { name: "New announcement" })).toHaveCount(0);
+
+    // Principal: takes the role back, so the other journeys see Sara as before.
+    await viewAs(page, principal);
+    await go(page, "/permissions");
+    await page.getByRole("button", { name: "Change Department head for Sara Mansour" }).click();
+    await page.getByRole("button", { name: "Take this role away" }).click();
+    await expect(
+      toast(page, "Saved. Sara Mansour sees the change on their next page."),
+    ).toBeVisible();
+  });
 });
 
 test("weekly memo: a contributor adds items, the principal sends one back, approves, publishes and corrects, a parent sees only theirs", async ({

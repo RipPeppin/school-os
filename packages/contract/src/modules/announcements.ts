@@ -74,27 +74,31 @@ export const announcementsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ audience: AnnouncementAudience }))
     .output(z.object({ families: z.number().int(), staff: z.number().int() })),
-  /** The school's staff groups, for the staff audience choice. Only those who post school-wide. */
+  /**
+   * The school's staff groups, for the staff audience choice, each saying whether the viewer is in it
+   * today. Those who post to all staff or work on the memo get every group; those who post only to
+   * their own groups get those (issue 566).
+   */
   staffGroups: api
     .route({
       method: "GET",
       path: "/announcements/staff-groups",
       summary:
-        "The school's staff groups an announcement or memo item can go to. Needs sendAnnouncements or a memo ability",
+        "The staff groups an announcement or memo item can go to. Needs postAllStaff, a memo ability, or postStaffChannel for the viewer's own groups",
     })
     .errors({ FORBIDDEN: {} })
-    .output(z.array(z.object({ id: z.string(), name: z.string() }))),
-  /** The school's groups that aren't classes, by name only, for the audience choice. Only those who post school-wide. */
+    .output(z.array(z.object({ id: z.string(), name: z.string(), member: z.boolean() }))),
+  /** The school's groups that aren't classes, by name only, for the audience choice: their families or their staff. */
   groups: api
     .route({
       method: "GET",
       path: "/announcements/groups",
       summary:
-        "The school's groups that aren't classes an announcement can go to, names only. Needs sendAnnouncements",
+        "The school's groups that aren't classes an announcement can go to, names only. Needs sendAnnouncements or postAllStaff school-wide",
     })
     .errors({ FORBIDDEN: {} })
     .output(z.array(z.object({ id: z.string(), name: z.string() }))),
-  /** A teacher posts to their own class; the principal and office to a grade, the school or staff (canAnnounce). */
+  /** A teacher posts to their own class; who posts to a grade, the school, all staff or a staff group is the school's grant (canAnnounce). */
   create: api
     .route({ method: "POST", path: "/announcements", summary: "Post an announcement" })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })

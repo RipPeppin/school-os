@@ -15,6 +15,7 @@ export const announcements = {
   removedGroupFamilies: "عائلات مجموعة محذوفة",
   removedGroupStaff: "موظفو مجموعة محذوفة",
   edited: "معدَّل",
+  noAudience: "لست بعد في مجموعة موظفين يمكنك النشر فيها.",
   sendTo: "إرسال إلى",
   title: "العنوان",
   message: "الرسالة",

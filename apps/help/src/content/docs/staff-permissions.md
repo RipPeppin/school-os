@@ -14,14 +14,17 @@ The principal can do this. Anyone with a role that manages roles can do it too.
 
 The change starts the next time the person opens a page. To change where a role counts, or to take the role away, tap **Change** next to it.
 
-## The four starting roles
+## The starting roles
 
 A **role** is a list of things someone can do. A school starts with these roles:
 
 - **Principal**: everything, including roles, emergency alerts and exports.
-- **Office**: students, attendance and messages. Can see grades but can't change them.
+- **Office**: students, attendance and messages, and notices to all staff. Can see grades but can't change them.
 - **Billing**: can see every announcement and calendar event. Never sees grades.
 - **Teaching assistant**: class lists, attendance and assignments. No grades and no messages with families. Give it only for the classes they help in.
+- **Department head**: posts notices to the staff groups they are in, such as their department. Nobody has it until you give it. Give it for the whole school.
+
+Being in a staff group lets someone read its notices, not post them. Who may post to all staff, post to their own groups, or make new staff channels are permissions you tick on a role.
 
 Teachers always have their own classes, and parents always have their own children. They need a role only for something more.
 
