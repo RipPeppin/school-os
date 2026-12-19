@@ -358,7 +358,24 @@ export function useSetPrintSettings() {
   const queryClient = useQueryClient();
   return useMutation(
     api.core.setPrintSettings.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.me.key() }),
+      // Applied to the cache at once, so "Saved" never shows over the old settings if the refresh fails.
+      onSuccess: (_, saved) => {
+        queryClient.setQueryData(
+          api.core.me.queryKey(),
+          (me) =>
+            me && {
+              ...me,
+              school: {
+                ...me.school,
+                print: {
+                  paperSize: saved.paperSize ?? me.school.print.paperSize,
+                  confidentialLine: saved.confidentialLine ?? me.school.print.confidentialLine,
+                },
+              },
+            },
+        );
+        return queryClient.invalidateQueries({ queryKey: api.core.me.key() });
+      },
     }),
   );
 }

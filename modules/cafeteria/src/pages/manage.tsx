@@ -55,6 +55,8 @@ export function LunchManagePage() {
   const lunch = useLunch();
   // No weeks until the menus load; the printout says it's still loading meanwhile.
   const lists = useLunchLists(lunch.isSuccess ? lunch.data.weeks : NO_WEEKS);
+  // The menus too: a refetch could add or drop a week.
+  const ready = lists.kind === "ready" && !lunch.isFetching;
   if (!holds(me.person, "manageLunch"))
     return (
       <Page width="narrow">
@@ -69,7 +71,7 @@ export function LunchManagePage() {
         description={t("lunch.manage.description")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {lunch.isSuccess && <PrintButton disabled={lists.kind !== "ready"} />}
+            {lunch.isSuccess && <PrintButton disabled={!ready} />}
             <Button variant="outline" render={<Link to="/lunch" />}>
               {t("lunch.manage.orderLink")}
             </Button>
@@ -108,7 +110,7 @@ export function LunchManagePage() {
           settings={me.school.print}
           personalData
         >
-          {lists.kind !== "ready" ? (
+          {lists.kind !== "ready" || !ready ? (
             // Ctrl+P before every list has loaded, or after one failed: say so, never print part of it.
             <p>
               {t(

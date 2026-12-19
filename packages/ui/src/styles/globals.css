@@ -54,6 +54,8 @@
     [data-print-report] {
       /* Set here too: the report inherits body's colour, which the dark theme makes near-white. */
       color: CanvasText;
+      --foreground: CanvasText;
+      --muted-foreground: CanvasText;
       --color-foreground: CanvasText;
       --color-muted-foreground: CanvasText;
       --color-border: GrayText;
@@ -65,6 +67,16 @@
     [data-print-report] :is(h2, h3) {
       break-after: avoid;
     }
+  }
+}
+
+/* Paper gets the page alone: no menu, top bar or footer (the weekly memo's Print, issue 481), also
+   for a screen with no print report, printed with Ctrl+P. */
+@media print {
+  [data-slot="sidebar"],
+  [data-slot="sidebar-inset"] > header,
+  [data-slot="sidebar-inset"] > footer {
+    display: none;
   }
 }
 
