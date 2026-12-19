@@ -78,6 +78,7 @@ The core is what every school gets and no school turns off. Every module depends
 | Upgrade test with restore | Each release is tested by restoring a backup of the previous version and upgrading it. | H | new | beta | Planned |
 | Help site | A separate docs website with how-to guides for each role. It also serves as the knowledge the in-app helper uses. | all | Canvas | beta | Planned |
 | Help from each screen | Each screen links to its "how do I…" help. | all | Canvas | beta | Working |
+| Command palette and shortcuts | Ctrl or Command+K opens a palette that goes to any menu screen and finds students and classes the person may see, in English and Arabic. `?` shows the shortcut sheet; g then a letter goes to a screen, and a setting turns single-key shortcuts off. | all | new | pilot | Working |
 | Contributor docs and runbooks | Guides for outside contributors and step-by-step runbooks for running a server, so the project does not depend on one person. The licence is AGPL-3.0; contribution sign-off and name protection are still open ([#12](https://github.com/Today20092/school-os/issues/12)). | H | new | beta | Planned |
 | Agent-ready actions | Everything a person can do on screen is also available to AI agents. People connect the agent they already use (ChatGPT, Claude or any other) to the school's MCP server, which follows the current MCP specification and sits on the app's own API. WebMCP or ui-sdk's agent bridge may come later (research: [`research/2026-12-08-laravel-rust-ui-sdk-oxc.md`](research/2026-12-08-laravel-rust-ui-sdk-oxc.md)). Tracked in [#30](https://github.com/Today20092/school-os/issues/30). | T, A, H | new | 1.0 | Planned |
 | Ask about my class | A teacher asks their agent "how is my class doing?", "what is working and what isn't?" or "who is falling behind?" and gets an answer built from the class's grades, rubric scores, missing work and attendance. | T, A | new | 1.0 | Planned |
@@ -120,6 +121,7 @@ The core is what every school gets and no school turns off. Every module depends
 | Enrolment | Puts students in sections and gives each section its teachers, including co-teachers. | A | Canvas, School Pro, Classroom | pilot | Planned |
 | New school year | Promotes students, archives last year's classes and copies courses forward. | A, H | School Pro, Classroom (copy class) | beta | Planned |
 | Archived classes | Past classes stay readable but cannot be changed. | T, A | Canvas, Classroom | beta | Planned |
+| Groups that aren't classes | Clubs, teams, committees and staff groups, with kinds the school names, renames and can mark private. A group can take attendance if the school wants it, and its meetings show on the calendar. | T, A | new | pilot | Working |
 
 ### Notifications
 
@@ -287,7 +289,8 @@ No unrestricted peer messaging. See the [communications plan](communications/REA
 | Announcements | Staff post a notice to a class, a grade or the whole school, with an email copy. This replaces a separate mass-email tool. | all | Canvas, School Pro, Classroom | pilot | Working |
 | Draft and schedule | Staff save a draft or choose when a notice goes out. | T, A | Classroom | beta | Planned |
 | Read tracking | The sender sees who has read a notice. | T, A | Classroom (paid) | beta | Planned |
-| Staff announcements | Notices only staff see: all staff or one of the school's staff groups (#492). Teachers see them on Home; the sender sees who has read one and reminds only the rest (#470). | T, A | new | beta | Working |
+| Staff announcements | Notices only staff see: all staff or one of the school's staff groups (#492). Teachers see them on Home; the sender sees who has read one and reminds only the rest (#470). Who may post to all staff or to a staff group is a permission the school grants. | T, A | new | beta | Working |
+| Announcements to a group | Staff send a notice to one group's families or its staff. | T, A | new | pilot | Working |
 | Weekly memo | One memo a week made of items, each for its own audience (all families, a grade's families, all staff or a staff group); every reader sees only their items and can print them. Staff the school names add items; a reviewer approves, edits, sends back with a note or moves each to next week, then publishes, and each reader gets a notice (#481). Dated items, reminders and scheduled publishing come later. | all | new | beta | Working |
 
 ### calendar
@@ -516,3 +519,4 @@ A board for staff work, such as events, trips, accreditation and fundraising. Th
 | `volunteers` | Parents sign up to volunteer for events. | P, A | School Pro | later | Planned |
 | `library` | Tracks library books and loans. | 612, A | new | later | Planned |
 | `cafeteria` | Lunch orders and balances. Lunch ordering is built (#487): weekly menus with a deadline and late orders, orders by families and staff, totals and a hand-out list with CSV; balances and payment come later. | P, A | new | later | Working |
+| `surveys` | Anonymous surveys for families, students or staff, optionally by grade (#484). Answers carry no name; results show only after the survey closes and only for groups of 5 or more. Who may send one is the school's `runSurveys` ability. | all | new | later | Working |
