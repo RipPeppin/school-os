@@ -837,6 +837,48 @@ test("palette search: a parent finds only their own child, in Arabic with haraka
   await expect(palette).toHaveCount(0);
 });
 
+test("survey rules: the principal sets the youngest grade, the survey form follows it, office can't change it (issue 516)", async ({
+  page,
+}) => {
+  await start(page, "staff-principal");
+  await go(page, "/surveys");
+  const rules = page.getByRole("region", { name: "School rules for surveys" });
+  const youngest = rules.getByRole("combobox", { name: "Youngest grade students can be asked in" });
+
+  /** Picks the youngest grade and saves the rules. */
+  async function setYoungest(option: string) {
+    await youngest.click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    await rules.getByRole("button", { name: "Save rules" }).click();
+    await expect(rules.getByText("Rules saved.")).toBeVisible();
+    await expect(rules.getByRole("button", { name: "Save rules" })).toHaveCount(0);
+  }
+
+  await setYoungest("Grade 9");
+  try {
+    // A student survey offers only grade 9 and up, and says why; families of younger students still can be asked.
+    await page.getByRole("button", { name: "New survey" }).click();
+    const form = page.getByRole("dialog", { name: "New survey" });
+    await form.getByRole("button", { name: "Students", exact: true }).click();
+    await expect(form.getByRole("button", { name: "Grade 9", exact: true })).toBeVisible();
+    await expect(form.getByRole("button", { name: "Grade 8", exact: true })).toHaveCount(0);
+    await expect(form.getByText("The school asks students from Grade 9 up.")).toBeVisible();
+    await form.getByRole("button", { name: "Families", exact: true }).click();
+    await expect(form.getByRole("button", { name: "Grade 1", exact: true })).toBeVisible();
+    await expect(form.getByText("The school asks students from Grade 9 up.")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(form).toBeHidden();
+  } finally {
+    // Back to any grade, so other journeys see the seeded school.
+    await setYoungest("Any grade");
+  }
+
+  // Office doesn't run surveys or hold full access: no rules to change.
+  await viewAs(page, office);
+  await go(page, "/surveys");
+  await expect(rules).toHaveCount(0);
+});
+
 test("drills: the principal records a drill and a new kind, office can't open the log", async ({
   page,
 }) => {
