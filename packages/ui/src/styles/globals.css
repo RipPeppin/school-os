@@ -37,6 +37,26 @@
   .no-transitions * {
     transition: none !important;
   }
+  /* A print-only report (data-print-report, a child of <body>) prints alone: the app and any
+     open sheet stay off the paper, and the text prints dark on white even in the dark theme. */
+  @media print {
+    /* An open sheet locks scrolling, which would cut the report to one page. */
+    :root:has(body > [data-print-report]),
+    body:has(> [data-print-report]) {
+      overflow: visible !important;
+      block-size: auto !important;
+      color-scheme: light !important; /* beats the dark theme rule in tokens.css, which is outside any layer */
+      background: Canvas;
+    }
+    body:has(> [data-print-report]) > :not([data-print-report]) {
+      display: none !important;
+    }
+    [data-print-report] {
+      --color-foreground: CanvasText;
+      --color-muted-foreground: CanvasText;
+      --color-border: GrayText;
+    }
+  }
 }
 
 @layer components {

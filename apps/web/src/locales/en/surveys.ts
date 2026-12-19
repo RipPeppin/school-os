@@ -42,6 +42,13 @@ export const surveys = {
   keptUntil: "Kept until {{date}}, then deleted. Download the counts to keep them.",
   csvWritten: "Written answers aren't exported",
   csvHidden: "Hidden: too few answered",
+  print: "Print",
+  printAnswer: "Answer",
+  printCount: "People",
+  printPercent: "Share",
+  percent: "{{percent}}%",
+  printWritten_one: "{{count}} person wrote an answer. Written answers aren't printed.",
+  printWritten_other: "{{count}} people wrote an answer. Written answers aren't printed.",
   agree: {
     stronglyDisagree: "Strongly disagree",
     disagree: "Disagree",

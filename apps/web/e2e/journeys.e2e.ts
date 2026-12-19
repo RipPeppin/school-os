@@ -805,7 +805,7 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await expect(card.getByRole("button", { name: /^Book / }).first()).toBeVisible();
 });
 
-test("survey: the principal sends a staff survey, five answer, and the counts download as CSV (issue 517)", async ({
+test("survey: the principal sends a staff survey, five answer, and the counts download as CSV and print (issues 517, 584)", async ({
   page,
 }) => {
   const title = "Journey: staff wellbeing";
@@ -877,6 +877,25 @@ test("survey: the principal sends a staff survey, five answer, and the counts do
   expect(file).toContain('"1","I feel supported.","Agree","5","100"');
   expect(file).toContain('"2","Anything else?","Written answers aren\'t exported","5",""');
   expect(file).not.toContain(secret);
+
+  // The printed report (issue 584): the same counts on paper, the app and the sheet left off.
+  await page.evaluate(() => {
+    window.print = () => document.body.setAttribute("data-printed", "");
+  });
+  await results.getByRole("button", { name: "Print" }).click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  const report = page.locator("[data-print-report]");
+  await expect(report.getByRole("heading", { name: title })).toBeVisible();
+  await expect(report.getByText("Staff · 5 of")).toBeVisible();
+  await expect(report.getByRole("row", { name: "Agree 5 100%", exact: true })).toBeVisible();
+  await expect(
+    report.getByText("5 people wrote an answer. Written answers aren't printed."),
+  ).toBeVisible();
+  await expect(report).not.toContainText(secret);
+  await expect(results).toBeHidden();
+  await expect(page.getByRole("main")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
 });
 
 test("palette search: the office finds a student and opens their class (issue 476)", async ({
