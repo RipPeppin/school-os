@@ -38,3 +38,24 @@ export function setFreshness(queryClient: QueryClient) {
 /** Marks the queries under these scopes stale and refetches the ones on screen. */
 export const refresh = (queryClient: QueryClient, scopes: readonly QueryScope[]) =>
   Promise.all(scopes.map((s) => queryClient.invalidateQueries({ queryKey: scopeKey(s) })));
+
+/**
+ * Refreshes like `refresh`, then says whether every query on screen under these scopes came
+ * back from the server since: none paused offline, failed or left from before. A printout is
+ * prepared only on `true` (issue 672).
+ */
+export async function refreshConfirmed(queryClient: QueryClient, scopes: readonly QueryScope[]) {
+  const asked = Date.now();
+  await refresh(queryClient, scopes).catch(() => undefined);
+  return scopes.every((s) =>
+    queryClient
+      .getQueryCache()
+      .findAll({ queryKey: scopeKey(s), type: "active" })
+      .every(
+        ({ state }) =>
+          state.status === "success" &&
+          state.fetchStatus === "idle" &&
+          state.dataUpdatedAt >= asked,
+      ),
+  );
+}

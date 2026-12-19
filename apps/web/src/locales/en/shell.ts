@@ -132,6 +132,8 @@ export const shell = {
     printed: "Printed {{date}}",
     pageOf: "Page {{page}} of {{pages}}",
     confidential: "Confidential: contains student information",
+    notFresh:
+      "Couldn't get the latest information, so nothing was printed. Check the connection and try again.",
     useButton:
       "To print this, use the Print button on the page. It gets the latest information first.",
     settingsLoading: "Getting the school's print settings. Close this and print again in a moment.",

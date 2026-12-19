@@ -799,6 +799,17 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
   await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
   await expect(print).toBeEnabled();
   await stubPrint(page);
+  // Offline when printing: nothing prints from what the page had, and the office is told why.
+  await page.context().setOffline(true);
+  await print.click();
+  await expect(
+    page.getByText("Couldn't get the latest information, so nothing was printed.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(page.locator("body[data-printed]")).toHaveCount(0);
+  await page.context().setOffline(false);
+  await expect(print).toBeEnabled();
   await print.click();
   await expect(page.locator("body[data-printed]")).toHaveCount(1);
   await page.emulateMedia({ media: "print" });

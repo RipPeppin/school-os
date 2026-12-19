@@ -119,4 +119,10 @@ export function useOutbox(path: string) {
     }));
 }
 
-export { FRESH_FOR, type QueryScope, refresh, setFreshness } from "./freshness.ts";
+export {
+  FRESH_FOR,
+  type QueryScope,
+  refresh,
+  refreshConfirmed,
+  setFreshness,
+} from "./freshness.ts";

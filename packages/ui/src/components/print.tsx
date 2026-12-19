@@ -2,6 +2,7 @@ import { PrinterIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { toast } from "@school-os/ui/components/toast";
 import { useShortcut } from "@school-os/ui/lib/shortcuts";
 import { Button } from "@school-os/ui/components/button";
 
@@ -129,7 +130,8 @@ const VERIFIED = "data-print-verified";
 
 /**
  * The one Print button, for a page header's actions (issue 672). It asks the server again for what
- * the printout shows (`refresh`), then prints, so paper never carries data older than the click:
+ * the printout shows (`refresh`) and prints only once all of it came back, so paper never carries
+ * data older than the click; offline or on a failure it says so and prints nothing:
  * a late order, a renamed meal or a changed school setting. Ctrl+P does the same while it's on
  * the page. `disabled` while the printout's data first loads.
  */
@@ -138,7 +140,8 @@ export function PrintButton({
   refresh,
 }: {
   disabled?: boolean;
-  refresh: () => Promise<unknown>;
+  /** Asks the server again for everything the printout shows; `true` once all of it came back. */
+  refresh: () => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -160,16 +163,20 @@ export function PrintButton({
     if (busy) return;
     setBusy(true);
     document.body.removeAttribute(VERIFIED);
-    // A failed refresh still prints: the printout then says what didn't load, never stale data.
-    await refresh().catch(() => undefined);
+    const fresh = await refresh().catch(() => false);
     // Wait for what the refresh found, such as a new week's list, up to ten seconds.
-    for (let waited = 0; !live.current.ready && waited < 10_000; waited += 50)
+    for (let waited = 0; fresh && !live.current.ready && waited < 10_000; waited += 50)
       await new Promise((next) => setTimeout(next, 50));
     // Let the refreshed data reach the page before the browser lays the printout out.
     await new Promise((next) => setTimeout(next, 50));
     // The person left this screen meanwhile: printing now would print another one.
     if (!live.current.mounted) return;
     setBusy(false);
+    // Offline, failed or still loading: nothing prints from what the page had before.
+    if (!fresh || !live.current.ready) {
+      toast.error(t("print.notFresh"));
+      return;
+    }
     document.body.setAttribute(VERIFIED, "");
     window.print();
   });
