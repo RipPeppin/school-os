@@ -70,7 +70,7 @@ Per file, stored MB and quality:
 
 First view on a slowed "phone" profile (10 Mb/s, 4x slower CPU) was 0.3 to 5.6 seconds across the prototypes. The slowest were PowerPoint and Word in the browser viewers (2.9 to 5.6 s), because the viewer code and the whole file load first. Video and range-read PDFs start in under a second, because only the start of the file is fetched.
 
-Details, settings and screenshots: [prototype A](../../prototypes/file-viewing/a/README.md), [prototype B](../../prototypes/file-viewing/b), [prototype C](../../prototypes/file-viewing/c/README.md).
+Details, settings and screenshots: [prototype A](../../prototypes/file-viewing/a/README.md), [prototype B](../../prototypes/file-viewing/b/README.md), [prototype C](../../prototypes/file-viewing/c/README.md).
 
 ### What each prototype taught
 
