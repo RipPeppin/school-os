@@ -94,7 +94,12 @@ export function MemoPage() {
               {t("memo.nextWeek")}
               <ChevronRightIcon data-icon="inline-end" className="rtl:rotate-180" aria-hidden />
             </Button>
-            <PrintButton disabled={print === "loading"} refresh={refreshForPrint} />
+            {/* Keyed by week: changing weeks cancels a print still waiting on its refresh. */}
+            <PrintButton
+              key={data.weekOf}
+              disabled={print === "loading"}
+              refresh={refreshForPrint}
+            />
             {data.mayContribute && (
               <Button size="sm" onClick={() => setEditing("new")}>
                 <PlusIcon data-icon="inline-start" aria-hidden />

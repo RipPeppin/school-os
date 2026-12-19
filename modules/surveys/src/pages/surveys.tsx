@@ -32,7 +32,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
-import { PrintButton } from "@school-os/ui/components/print";
+import { PrintButton, PrintDocument } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Sheet,
@@ -341,9 +341,7 @@ function ResultsSheet({
           <SheetDescription>{t("surveys.resultsNote", { min: s?.minGroup })}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
-          {data.isLoadingError && (
-            <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />
-          )}
+          {data.isError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
           {r?.kind === "open" && <p className="text-sm">{t("surveys.stillOpen")}</p>}
           {r?.kind === "tooFew" && (
             <p className="text-sm">
@@ -370,6 +368,13 @@ function ResultsSheet({
               </>
             )}
           </SheetFooter>
+        )}
+        {/* Without results to print, paper still carries only the report's note, never the app
+            behind the sheet with what it last showed (issue 672). */}
+        {s && r?.kind !== "shown" && (
+          <PrintDocument schoolName="" title={s.title} settings="loading">
+            {null}
+          </PrintDocument>
         )}
       </SheetContent>
     </Sheet>
