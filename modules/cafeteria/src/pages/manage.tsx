@@ -537,6 +537,12 @@ function PrintWeek({ rows: unsorted }: { rows: LunchListRow[] }) {
         <h2>{longDate(date)}</h2>
         <table>
           <thead>
+            {/* Repeats at the top of each page, so the caterer's later sheets still say the day. */}
+            <tr className="hidden print:table-row" aria-hidden>
+              <th colSpan={3} className="text-start">
+                {longDate(date)}
+              </th>
+            </tr>
             <tr>
               <th>{t("lunch.manage.meal")}</th>
               <th>{t("lunch.manage.caterer")}</th>
