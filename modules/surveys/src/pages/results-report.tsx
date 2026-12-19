@@ -47,10 +47,7 @@ export function ResultsReport({
         <p>{t("surveys.resultsNote", { min: s.minGroup })}</p>
         {s.questions.map((q, i) => (
           <Fragment key={i}>
-            <h2 dir="auto">
-              {i + 1}. {q.text}
-            </h2>
-            <Counts survey={s} question={q} result={results[i]} />
+            <Counts survey={s} question={q} number={i + 1} result={results[i]} />
           </Fragment>
         ))}
       </div>
@@ -61,15 +58,27 @@ export function ResultsReport({
 function Counts({
   survey: s,
   question: q,
+  number,
   result: r,
 }: {
   survey: RunSurvey;
   question: SurveyQuestion;
+  number: number;
   result: QuestionResult | undefined;
 }) {
   const { t } = useTranslation();
-  if (!r || r.kind === "hidden") return <p>{t("surveys.hidden", { min: s.minGroup })}</p>;
-  if (r.kind === "texts") return <p>{t("surveys.printWritten", { count: r.answered })}</p>;
+  const heading = `${number}. ${q.text}`;
+  if (!r || r.kind === "hidden" || r.kind === "texts")
+    return (
+      <>
+        <h2 dir="auto">{heading}</h2>
+        <p>
+          {!r || r.kind === "hidden"
+            ? t("surveys.hidden", { min: s.minGroup })
+            : t("surveys.printWritten", { count: r.answered })}
+        </p>
+      </>
+    );
   const labels =
     q.kind === "choice"
       ? q.options
@@ -77,6 +86,12 @@ function Counts({
   return (
     <table>
       <thead>
+        {/* The question heads its table, so a page the table runs onto still says which it is. */}
+        <tr>
+          <th colSpan={3} dir="auto" className="text-start text-base font-semibold">
+            {heading}
+          </th>
+        </tr>
         <tr>
           <th>{t("surveys.printAnswer")}</th>
           <th className="text-end">{t("surveys.printCount")}</th>

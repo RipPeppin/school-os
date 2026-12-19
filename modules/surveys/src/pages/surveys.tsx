@@ -46,7 +46,14 @@ import { toast } from "@school-os/ui/components/toast";
 import { downloadCsv } from "@school-os/ui/lib/csv";
 import { shortDate } from "@school-os/ui/lib/format";
 
-import { useAnswerSurvey, useCloseSurvey, useMe, useSurveyResults, useSurveys } from "../hooks.ts";
+import {
+  useAnswerSurvey,
+  useCloseSurvey,
+  useMe,
+  usePrintSettings,
+  useSurveyResults,
+  useSurveys,
+} from "../hooks.ts";
 import { resultsCsv } from "../csv.ts";
 import { useSurveyText } from "../text.ts";
 import { NewSurveySheet } from "./new-survey.tsx";
@@ -314,6 +321,7 @@ function ResultsSheet({
   const text = useSurveyText();
   const data = useSurveyResults(s?.id);
   const me = useMe().data;
+  const print = usePrintSettings();
   const r = data.data;
   const download = () => {
     if (!s || r?.kind !== "shown") return;
@@ -357,14 +365,14 @@ function ResultsSheet({
                 <Button variant="outline" onClick={download}>
                   {t("surveys.downloadCsv")}
                 </Button>
-                <PrintButton />
+                <PrintButton disabled={!print} />
               </>
             )}
           </SheetFooter>
         )}
         {s && me && r?.kind === "shown" && (
           <ResultsReport
-            school={me.school}
+            school={{ name: me.school.name, print: print ?? me.school.print }}
             survey={s}
             answered={r.answered}
             results={r.questions}

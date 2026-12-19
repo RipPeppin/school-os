@@ -423,7 +423,8 @@
     }
 
     @media print {
-      &:where(pre, table, blockquote, figure) {
+      /* A long table runs on across pages, row by row; its header repeats on each. */
+      &:where(pre, blockquote, figure, tr) {
         break-inside: avoid;
       }
       &:where(h1, h2, h3, h4) {

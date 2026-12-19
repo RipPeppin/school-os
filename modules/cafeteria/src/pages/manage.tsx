@@ -41,6 +41,7 @@ import {
   useLunchLists,
   useLunchSettings,
   useMe,
+  usePrintSettings,
   useSaveLunchSettings,
   useSaveLunchWeek,
 } from "../hooks.ts";
@@ -53,6 +54,7 @@ export function LunchManagePage() {
   const { t } = useTranslation();
   const me = useMe();
   const lunch = useLunch();
+  const print = usePrintSettings();
   // No weeks until the menus load; the printout says it's still loading meanwhile.
   // Only for someone who may see them: anyone else would just be refused.
   const lists = useLunchLists(
@@ -74,7 +76,7 @@ export function LunchManagePage() {
         description={t("lunch.manage.description")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {lunch.isSuccess && <PrintButton disabled={!ready} />}
+            {lunch.isSuccess && <PrintButton disabled={!ready || !print} />}
             <Button variant="outline" render={<Link to="/lunch" />}>
               {t("lunch.manage.orderLink")}
             </Button>
@@ -110,7 +112,7 @@ export function LunchManagePage() {
         <PrintDocument
           schoolName={me.school.name}
           title={t("lunch.manage.printTitle")}
-          settings={me.school.print}
+          settings={print ?? me.school.print}
           personalData
         >
           {lists.kind !== "ready" || !ready ? (

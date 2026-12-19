@@ -37,6 +37,7 @@ import {
   useAddMemoItem,
   useEditMemoItem,
   useMe,
+  usePrintSettings,
   useMemoWeek,
   usePublishMemo,
   useReviewMemoItem,
@@ -53,6 +54,7 @@ type Week = { weekOf: string; mayReview: boolean; mayContribute: boolean; gradeL
 export function MemoPage() {
   const { t } = useTranslation();
   const me = useMe();
+  const print = usePrintSettings();
   const [weekOf, setWeekOf] = useState<string>();
   const week = useMemoWeek(weekOf);
   const [editing, setEditing] = useState<MemoItem | "new" | null>(null);
@@ -90,7 +92,7 @@ export function MemoPage() {
               {t("memo.nextWeek")}
               <ChevronRightIcon data-icon="inline-end" className="rtl:rotate-180" aria-hidden />
             </Button>
-            <PrintButton />
+            <PrintButton disabled={!print} />
             {data.mayContribute && (
               <Button size="sm" onClick={() => setEditing("new")}>
                 <PlusIcon data-icon="inline-start" aria-hidden />
@@ -118,7 +120,7 @@ export function MemoPage() {
       />
 
       {/* On paper: what a reader gets, this week's published items, without the review tools. */}
-      <PrintDocument schoolName={me.school.name} title={title} settings={me.school.print}>
+      <PrintDocument schoolName={me.school.name} title={title} settings={print ?? me.school.print}>
         <PublishedMemo items={published} onEdit={undefined} titled={false} />
       </PrintDocument>
 
@@ -295,7 +297,7 @@ function PublishedMemo({
           .map((c) => {
             const Icon = memoCategoryIcon[c];
             return (
-              <section key={c} className="break-inside-avoid-page">
+              <section key={c}>
                 <h2 className="flex items-center gap-2">
                   <Icon className="size-5 text-muted-foreground" aria-hidden />
                   {t(`memo.categories.${c}`)}

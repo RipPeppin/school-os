@@ -7,6 +7,16 @@ export function useMe() {
   return useQuery(api.core.me.queryOptions());
 }
 
+/**
+ * The school's print settings, asked for again when a printable screen opens, since the
+ * principal may have changed them since (issue 672). `undefined` until that answer is in.
+ */
+export function usePrintSettings() {
+  const api = useApi();
+  const me = useQuery({ ...api.core.me.queryOptions(), refetchOnMount: "always" });
+  return me.isSuccess && me.fetchStatus === "idle" ? me.data.school.print : undefined;
+}
+
 /** Surveys to answer, and for staff who run surveys, every survey with its counts. */
 export function useSurveys() {
   const api = useApi();
