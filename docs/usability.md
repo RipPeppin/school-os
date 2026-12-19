@@ -25,6 +25,7 @@ Rows for the other tasks (role homes, attendance, grades, imports, alerts, expor
 | `parent-week` | Parent on a phone (Nadia) | Pick a child | That child's work due this week shows | 1 | 10 |
 | `student-todo` | Student (Abdur-Rahman) | Read the To do list, open the next item | The item's page opens | 1 | 10 |
 | `message-reply` | Teacher (Sara Mansour) | Open a new message from home, type a reply, send | The reply shows in the conversation | 3 | 30 |
+| `staff-cover` | Teacher (Sara Mansour) | Start a staff message from Home, find Grade 6, check the six names and ask for lunch cover | “Sent” appears and Home stays open | 6 | 30 |
 | `grading` | Teacher (Sara Mansour) | Open a class, its assignments, the quiz; then for each of 4 students type a score and save | "4 of 4 graded", without leaving the grading screen | 11 | 60 |
 
 The seconds are for a person. The check holds the automated run to the same limit, so a slow page load or a stuck screen fails it, but a machine is always faster, so the seconds still need a real person with a stopwatch. A typed entry counts as one interaction however long the text is.

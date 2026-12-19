@@ -102,6 +102,26 @@ After issue 449, 2026-12-16, same PC, run back to back with the baseline code (b
 
 No call failed, and peak memory didn't change (server about 280 MiB). A CPU profile of the burst showed the server busy 60 to 90% of the time, building queries and parsing results, so a pool above 8 did no better: fewer queries per request is what helps next.
 
+### Staff Hub load and access checks
+
+Run `pnpm db:up` and `pnpm load:staff`. The command seeds separate disposable databases, calls the authenticated procedures, and drops its databases on exit. Use `--small` for the first stage or `--roster` to exercise the largest directory with 10,000 posts. The full run adds 100, 1,000 and 5,000 learners to the demo school in stages. It includes three school years, 400 messages per topic, a mix of common and rare phrases, and one generated PDF reference per 250 messages. One fifth of the topics are outside the reader’s history window.
+
+Each stage checks that eight attempts to send the same post produce one copy, eight voters produce eight votes, older links enforce the history cutoff, and searching a caption finds its file while searching a storage key finds nothing. A second page of common results must move backwards without exposing a prior school year.
+
+On an idle host, `pnpm load:staff --budget` enforces local regression limits of 500 ms p95 per request, 1,500 ms p95 per eight-person burst and 128 KiB mean JSON per sample for this fixture. All runs check the process against 2 GiB. These limits allow headroom over the following Windows development run on 18 December 2026 with local PostgreSQL. They measure authenticated server work including JSON, without network transit, client rendering or file bytes.
+
+| Staff | Messages | Inbox | First unread | Old link | Rare search | Common search | Files | Send | 8 reconnects | 8 votes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 27 | 10,000 | 29 | 29 | 29 | 26 | 31 | 25 | 33 | 83 | 104 |
+| 117 | 200,000 | 37 | 32 | 30 | 48 | 48 | 26 | 40 | 63 | 124 |
+| 517 | 2,000,000 | 43 | 33 | 34 | 87 | 76 | 31 | 48 | 137 | 231 |
+
+Values are milliseconds at p95. There are 16 samples for individual reads and sends, eight for searches, file listings and badges, four reconnect bursts and three vote bursts. With this few samples, p95 is the slowest observation. The largest directory averaged 96,012 bytes. Process RSS peaked at 239 MiB excluding PostgreSQL. Read badges took 100 ms at p95 at the largest size.
+
+The load check also measures eight requests to recheck a full page of 250 queued replies after the quoted posts have disappeared. Every request must flag all 250 missing sources without reporting a delivery. The same latency and response size limits apply.
+
+With two million messages, collecting every matching ID before limiting the page took 7,728 ms for the common phrase (four samples) and 694 ms for the rare phrase (eight). Limiting each authorised source before combining the results and indexing messages with files or polls removed that full result sort. Compare the same phrases and data sizes on the same host when changing the query.
+
 ## The fake school
 
 `packages/fake-data` builds Cedar Hill Academy, a small K–12 school, from a fixed seed, so every run has the same people. `pnpm db:seed`, `pnpm dev` and the tests load it into PostgreSQL; the app never imports it. The school's "today" is **Wednesday, December 9, 2026**, in quarter 2.
@@ -117,8 +137,8 @@ No call failed, and peak memory didn't change (server about 280 MiB). A CPU prof
 | Daniel Toure            | `staff-homeroom-4` | 4th grade teacher with a child in 4th grade                                  |
 | Khadija Abdullah-Rahman | `staff-principal`  | Principal                                                                    |
 | Dina Kamal              | `staff-office`     | Office                                                                       |
-| Samir Latif             | `staff-billing`    | Billing: no messages                                                         |
-| Huda Karim              | `staff-assistant`  | Teaching assistant in Math 7 only: no grades, no messages                    |
+| Samir Latif             | `staff-billing`    | Billing, Staff Hub access, no household messages                             |
+| Huda Karim              | `staff-assistant`  | Math 7 assistant, Staff Hub access, no grades or household messages          |
 
 To open the app as someone without the menu, add `?as=<id>` to the address, for example `http://localhost:5173/?as=staff-principal`. It does what choosing them in View as does, and the choice stays after you remove it. It works only in development; a real school's build ignores it.
 

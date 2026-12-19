@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearDrafts,
   deviceStorage,
+  draftKeys,
   readDraft,
   saveDraft,
   setDraftOwner,
@@ -40,6 +41,19 @@ const broken = () => {
 };
 
 describe("drafts", () => {
+  it("lists only the current person's drafts in a requested area", () => {
+    const storage = memory();
+    setDraftOwner("staff-a");
+    saveDraft(storage, "hub:topic:a", "Lunch");
+    saveDraft(storage, "grade:a", "Excellent");
+    setDraftOwner("staff-b");
+    expect(draftKeys(storage, "hub:")).toEqual([]);
+    saveDraft(storage, "hub:topic:b", "Reading");
+    setDraftOwner("staff-a");
+    expect(draftKeys(storage, "hub:")).toEqual(["hub:topic:a"]);
+    setDraftOwner("");
+    expect(draftKeys(storage, "hub:")).toEqual([]);
+  });
   it("neither reads nor saves a draft until the owner is known", () => {
     const storage = memory();
     storage.setItem("school-os:draft::a", "someone's");

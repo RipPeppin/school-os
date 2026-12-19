@@ -13,7 +13,7 @@ export type ModuleNavItem = {
   /** Narrower than the module's roles, for example admins with one permission. Default: everyone in `roles`. */
   visible?: (person: Person) => boolean;
   /** Shows the module's unread count beside the label. */
-  badge?: "unread-messages";
+  badge?: "unread-messages" | "unread-staff";
   /** One lowercase letter: `g` then this letter goes here (issue 475). Unique across all manifests. */
   sequence?: string;
 };

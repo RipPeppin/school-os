@@ -35,6 +35,22 @@ export function saveDraft(storage: DraftStorage | undefined, key: string, text: 
   safely(() => (text ? storage.setItem(stored(key), text) : storage.removeItem(stored(key))));
 }
 
+/** Return only keys belonging to the current person, without exposing another account's text. */
+export function draftKeys(storage: DraftStorage | undefined, prefix: string): string[] {
+  if (!owner || !storage) return [];
+  return (
+    safely(() => {
+      const result: string[] = [];
+      const start = stored(prefix);
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key?.startsWith(start)) result.push(key.slice(start.length - prefix.length));
+      }
+      return result;
+    }) ?? []
+  );
+}
+
 export function clearDrafts(storage: DraftStorage) {
   safely(() => {
     const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));

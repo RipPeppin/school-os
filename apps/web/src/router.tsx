@@ -38,6 +38,10 @@ const CalendarPage = lazy(
   "CalendarPage",
 );
 const InboxPage = lazy(() => import("@school-os/module-messages/pages/inbox.tsx"), "InboxPage");
+const StaffHubPage = lazy(
+  () => import("@school-os/module-staff-hub/pages/staff-hub.tsx"),
+  "StaffHubPage",
+);
 const ImportPage = lazy(() => import("@school-os/module-admin/pages/import.tsx"), "ImportPage");
 const EmergencyAlertsPage = lazy(
   () => import("@school-os/module-admin/pages/alerts.tsx"),
@@ -194,6 +198,20 @@ const inboxRoute = createRoute({
   component: showing(InboxPage, function Inbox() {
     const { c, compose } = inboxRoute.useSearch();
     return <InboxPage threadId={c} compose={compose} />;
+  }),
+});
+
+const staffHubRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/staff-hub",
+  validateSearch: z.object({
+    topic: id,
+    message: id,
+    channel: id,
+    view: z.enum(["activity", "mentions", "alerts"]).optional().catch(undefined),
+  }),
+  component: showing(StaffHubPage, function Hub() {
+    return <StaffHubPage {...staffHubRoute.useSearch()} />;
   }),
 });
 
@@ -368,6 +386,7 @@ const routeTree = rootRoute.addChildren([
   lunchRoute,
   lunchManageRoute,
   inboxRoute,
+  staffHubRoute,
   projectsRoute,
   groupsRoute,
   surveysRoute,

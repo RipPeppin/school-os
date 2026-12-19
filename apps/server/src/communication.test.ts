@@ -7,6 +7,7 @@ import {
   type ApiClient,
   isSchoolEvent,
   type MemoAudience,
+  type MessageCursor,
   type PersonId,
   SectionId,
   STARTER_ROLES,
@@ -406,6 +407,7 @@ describePostgres("communication on PostgreSQL", () => {
     });
     try {
       expect(await head.announcements.staffGroups()).toEqual([
+        { id: "demo-grade-six", name: "Grade 6 team", member: true },
         { id: science.id, name: science.name, member: true },
       ]);
       expect((await head.announcements.reach({ audience: toScience })).staff).toBe(2);
@@ -441,7 +443,9 @@ describePostgres("communication on PostgreSQL", () => {
       // Leaving the group ends the right at once; the role alone posts nowhere.
       await principal.core.saveGroup({ ...science, members: people(DEMO.homeroomTeacher) });
       expect(await post(head, toScience)).toBe("FORBIDDEN");
-      expect(await head.announcements.staffGroups()).toEqual([]);
+      expect(await head.announcements.staffGroups()).toEqual([
+        { id: "demo-grade-six", name: "Grade 6 team", member: true },
+      ]);
       await cannotManage();
       // The author regains membership but loses the grant. The old link still confers no rights.
       await principal.core.saveGroup(science);
@@ -1100,5 +1104,122 @@ describePostgres("communication on PostgreSQL", () => {
       });
     expect(await meeting(parent)).toEqual([]);
     expect(await code(parent.conferences.cancel({ slotId }))).toBe("NOT_FOUND");
+  });
+  it("pages beyond 100 household threads and 200 simultaneous replies, rejecting outsider cursors", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const firstClass = data.sections[0]!;
+    const secondClass = data.sections[1]!;
+    const conversations = Array.from({ length: 113 }, (_, i) => ({
+      id: "page-" + String(i).padStart(3, "0"),
+      schoolId: data.school.id,
+      subject: "Archive exercise " + i,
+      sectionId: i === 0 ? firstClass.id : secondClass.id,
+    }));
+    const sentAt = "2026-11-30T14:05:30.000Z";
+    const target = "page-000";
+    await db.insert(t.messageThread).values(conversations);
+    await db.insert(t.threadParticipant).values(
+      conversations.flatMap((thread) =>
+        [DEMO.teacher, DEMO.parent].map((personId, position) => ({
+          personId,
+          position,
+          threadId: thread.id,
+        })),
+      ),
+    );
+    const messages = conversations.flatMap(({ id }) =>
+      Array.from({ length: id === target ? 225 : 1 }, (_, i) => ({
+        id: id + "-m" + String(i).padStart(3, "0"),
+        threadId: id,
+        authorId: id === target && i === 0 ? DEMO.parent : DEMO.teacher,
+        sentAt,
+        body: id === target && i === 0 ? "دفتر الحساب المفقود" : "Older conversation",
+      })),
+    );
+    await db.insert(t.message).values(messages);
+    const parent = as(DEMO.parent).messaging;
+    await parent.update({ threadId: target, starred: true });
+    await parent.update({ threadId: "page-001", starred: true });
+    let before: MessageCursor | undefined;
+    const found: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const page = await parent.inbox({ before, phrase: "archive exercise" });
+      expect(page.unread).toBeGreaterThanOrEqual(113);
+      expect(page.items.length).toBeLessThanOrEqual(50);
+      found.push(...page.items.map((item) => item.id));
+      if (!page.next) break;
+      before = page.next;
+    }
+    expect(found.toSorted()).toEqual(conversations.map((talk) => talk.id));
+    expect(found.slice(0, 3)).toEqual(["page-001", target, "page-112"]);
+    const match = await parent.inbox({ phrase: "الحساب المفقود" });
+    expect(match.items.map((thread) => thread.id)).toEqual([target]);
+    expect(match.items[0]).toMatchObject({ messageCount: 225 });
+    expect(match.items[0]?.messages).toHaveLength(1);
+    // Class choices do not disappear as search and folders narrow the visible rows.
+    expect(match.classes).toEqual(
+      expect.arrayContaining([
+        { id: firstClass.id, name: firstClass.courseName },
+        { id: secondClass.id, name: secondClass.courseName },
+      ]),
+    );
+    expect(new Set(match.classes.map((c) => c.id)).size).toBe(match.classes.length);
+    const named = await parent.inbox({ phrase: "SARA MANSOUR", sectionId: firstClass.id });
+    expect(named.items.map((thread) => thread.id)).toContain(target);
+    const child = data.people.find((p) => p.arabicName)!;
+    await db
+      .insert(t.threadParticipant)
+      .values({ threadId: target, personId: child.id, position: 2 });
+    expect((await parent.inbox({ phrase: child.arabicName! })).items.map((x) => x.id)).toContain(
+      target,
+    );
+    expect((await parent.inbox({ phrase: "No such generated phrase" })).items).toEqual([]);
+    expect(
+      (await parent.inbox({ phrase: "Archive exercise", sectionId: firstClass.id })).items.map(
+        (x) => x.id,
+      ),
+    ).toEqual([target]);
+    expect(
+      (await parent.inbox({ folder: "sent", phrase: "archive exercise" })).items.map((x) => x.id),
+    ).toEqual([target]);
+    // Save and archive an older conversation. A new page still starts with the remaining star.
+    await parent.update({ threadId: target, archived: true });
+    await parent.update({ threadId: "page-001", unread: false });
+    const inFolder = async (folder: "starred" | "archived" | "unread" | "inbox") =>
+      (await parent.inbox({ folder, phrase: "archive exercise" })).items.map((row) => row.id);
+    expect(await inFolder("starred")).toEqual(["page-001", target]);
+    expect(await inFolder("archived")).toEqual([target]);
+    expect((await inFolder("inbox")).slice(0, 2)).toEqual(["page-001", "page-112"]);
+    expect((await inFolder("unread"))[0]).toBe("page-112");
+    expect(
+      (await as(DEMO.teacher).messaging.inbox({ folder: "starred", phrase: "archive exercise" }))
+        .items,
+    ).toEqual([]);
+    const all: string[] = [];
+    before = undefined;
+    for (let i = 0; i < 6; i++) {
+      const page = await parent.history({ threadId: target, before });
+      all.unshift(...page.messages.map((message) => message.id));
+      if (!page.hasOlder) break;
+      const first = page.messages[0]!;
+      before = { id: first.id, sentAt: first.sentAt };
+    }
+    expect(all).toEqual(messages.filter((row) => row.threadId === target).map((row) => row.id));
+    expect((await as(DEMO.office).messaging.inbox({ phrase: "archive exercise" })).items).toEqual(
+      [],
+    );
+    expect(await code(as(DEMO.office).messaging.history({ threadId: target, before }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(
+      (
+        await as(DEMO.principal).messaging.oversee({
+          threadId: target,
+          before,
+          reason: "Investigating a reported older reply",
+        })
+      ).messages[0]?.body,
+    ).toBe("دفتر الحساب المفقود");
   });
 });

@@ -103,6 +103,7 @@ export const permissions = {
     postAllStaff: "Post notices to all staff and any staff group",
     postStaffChannel: "Post notices to their own staff groups and channels",
     createStaffChannels: "Create staff channels",
+    moderateStaffChat: "Moderate joined staff channels and redact messages under review",
     startConversations: "Start conversations with families",
     readNotices: "See every announcement and calendar event",
     keepRegister: "Record and correct absences",

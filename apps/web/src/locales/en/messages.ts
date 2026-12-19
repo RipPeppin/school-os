@@ -1,6 +1,11 @@
 export const messages = {
   title: "Messages",
   list: "Conversations",
+  olderConversations: "Load older conversations",
+  older: "Older messages",
+  newer: "Newer messages",
+  latest: "Latest messages",
+  loadingPage: "Loading messages…",
   compose: "New message",
   newMessage: "New message",
   class: "Class",

@@ -18,7 +18,7 @@ export function Oversee({ threadId }: { threadId: string }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [tried, setTried] = useState(false);
-  if (oversee.data) return <Conversation thread={oversee.data} overseen />;
+  if (oversee.data) return <Conversation thread={oversee.data} reason={oversee.variables.reason} />;
   const short = reason.trim().length < 3;
 
   return (

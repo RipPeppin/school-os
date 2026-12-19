@@ -1,6 +1,7 @@
 // The app shell's own strings. Module and screen strings go in their own file here (ADR 0011).
 export const shell = {
   common: {
+    close: "Close",
     skipToContent: "Skip to content",
     menu: "Menu",
     toggleMenu: "Show or hide the menu",
@@ -16,6 +17,7 @@ export const shell = {
     classes: "Classes",
     grades: "Grades",
     messages: "Messages",
+    staffHub: "Staff Hub",
     calendar: "Calendar",
     conferences: "Conferences",
     lunch: "Lunch",
@@ -146,6 +148,9 @@ export const shell = {
   errors: {
     privateEndpoint: "That address is on the school's own network.",
     takeWindowClosed: "Attendance can only be taken on the day itself.",
+    attachmentUnavailable: "An attachment is unavailable. Remove it and attach it again.",
+    topicMerged:
+      "This topic was merged. Review your reply in the combined conversation before sending.",
     unauthorized: "You're signed out. Sign in again.",
     forbidden: "You don't have permission to do that.",
     notFound: "We couldn't find that. It may have been deleted.",
@@ -163,6 +168,14 @@ export const shell = {
     description_other:
       "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
     refusedTitle: "Some changes were not saved",
+    accessChanged: "A conversation or quote is unavailable",
+    replaceAttachment:
+      "An attachment is unavailable. Copy your text into a new message and attach the file again.",
+    unsentMessage: "Show unsent message",
+    retryStopped:
+      "We cleared the local copy and stopped retrying. A message already received by the school stays sent.",
+    retryStoppedGroup:
+      "We cleared {{n}} messages from this device and stopped retrying. Messages already received by the school stay sent.",
     refusedDescription:
       "When the connection came back, the school system refused these changes, so they were not saved. Try again, or copy the details and make the change another way.",
     dismiss: "Dismiss",

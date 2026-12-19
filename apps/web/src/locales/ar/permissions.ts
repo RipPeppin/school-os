@@ -108,6 +108,7 @@ export const permissions = {
     postAllStaff: "نشر الإعلانات لكل الموظفين ولأي مجموعة موظفين",
     postStaffChannel: "نشر الإعلانات في مجموعات الموظفين وقنواتها التي ينتمي إليها",
     createStaffChannels: "إنشاء قنوات للموظفين",
+    moderateStaffChat: "الإشراف على قنوات الموظفين المنضم إليها وحجب الرسائل قيد المراجعة",
     startConversations: "بدء محادثات مع العائلات",
     readNotices: "رؤية كل الإعلانات وأحداث التقويم",
     keepRegister: "تسجيل الغياب وتصحيحه",
