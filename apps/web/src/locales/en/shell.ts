@@ -126,6 +126,12 @@ export const shell = {
     home: "Back to Home",
   },
   queryError: { retry: "Try again" },
+  print: {
+    button: "Print",
+    printed: "Printed {{date}}",
+    pageOf: "Page {{page}} of {{pages}}",
+    confidential: "Confidential: contains student information",
+  },
   toast: { close: "Close" },
   newVersion: {
     title: "school-os has been updated",

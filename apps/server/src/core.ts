@@ -1,7 +1,7 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules are ADR 0007's and docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
-import { type PersonId, type SectionId } from "@school-os/contract";
+import { DEFAULT_PRINT_SETTINGS, type PersonId, type SectionId } from "@school-os/contract";
 import {
   limitsCustody,
   Person,
@@ -96,7 +96,13 @@ export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<Scho
     })
     .from(t.gradingPeriod)
     .orderBy(asc(t.gradingPeriod.startsOn));
-  return { ...school, ...(billingTool && { billingTool }), gradingPeriods };
+  // shortcut: every school prints with the defaults until School settings stores them (#672).
+  return {
+    ...school,
+    ...(billingTool && { billingTool }),
+    gradingPeriods,
+    print: DEFAULT_PRINT_SETTINGS,
+  };
 }
 
 /** The classes a person sees: a student's when asked about one, else the viewer's own (core.sections, home.teacher). */

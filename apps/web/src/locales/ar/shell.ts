@@ -132,6 +132,12 @@ export const shell = {
     retry: "حاول مرة أخرى",
     home: "العودة إلى الرئيسية",
   },
+  print: {
+    button: "طباعة",
+    printed: "طُبع في {{date}}",
+    pageOf: "صفحة {{page}} من {{pages}}",
+    confidential: "سري: يحتوي على معلومات الطلاب",
+  },
   queryError: { retry: "حاول مرة أخرى" },
   toast: { close: "إغلاق" },
   newVersion: {
