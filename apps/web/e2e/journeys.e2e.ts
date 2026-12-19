@@ -810,6 +810,23 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
   await expect(page.locator("body[data-printed]")).toHaveCount(0);
   await page.context().setOffline(false);
   await expect(print).toBeEnabled();
+  // The connection drops mid-refresh: that print is cancelled, and reconnecting doesn't revive it.
+  await page.route("**/rpc/lunch/menus", async (route) => {
+    await new Promise((later) => setTimeout(later, 1_500));
+    await route.continue().catch(() => undefined);
+  });
+  await print.click();
+  await page.context().setOffline(true);
+  await expect(
+    page.getByText("Couldn't get the latest information, so nothing was printed.", {
+      exact: false,
+    }),
+  ).toHaveCount(2, { timeout: 15_000 });
+  await page.context().setOffline(false);
+  await page.unroute("**/rpc/lunch/menus");
+  await page.waitForTimeout(2_000);
+  await expect(page.locator("body[data-printed]")).toHaveCount(0);
+  await expect(print).toBeEnabled();
   await print.click();
   await expect(page.locator("body[data-printed]")).toHaveCount(1);
   await page.emulateMedia({ media: "print" });

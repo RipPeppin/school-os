@@ -1,5 +1,5 @@
 import { PrinterIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "@school-os/ui/components/toast";
@@ -66,6 +66,7 @@ export function PrintDocument({
   const ready = typeof settings === "object";
   // Until the settings are in, assume the line is on: the message prints, never student details.
   const confidential = personalData && (!ready || settings.confidentialLine);
+  const isVerified = useSyncExternalStore(verified.subscribe, () => verified.on);
   // Today's date at print time, not when the page opened: a page left open overnight still
   // prints today. flushSync puts it on the page before the browser lays the printout out.
   const [now, setNow] = useState(() => new Date());
@@ -81,7 +82,7 @@ export function PrintDocument({
         {pageRule(
           ready ? settings.paperSize : "letter",
           t("print.pageOf", { page: "{page}", pages: "{pages}" }),
-          confidential ? t("print.confidential") : undefined,
+          confidential && isVerified ? t("print.confidential") : undefined,
         )}
       </style>
       {/* Only a print the Print button prepared shows the contents, header included (it sets
@@ -129,6 +130,26 @@ export function PrintPlaceholder() {
 const VERIFIED = "data-print-verified";
 
 /**
+ * Whether a print the Print button prepared is under way, for what CSS can't gate: the page
+ * margin's confidential line, which an unverified print leaves off along with everything else.
+ */
+const verified = {
+  on: false,
+  listeners: new Set<() => void>(),
+  set(on: boolean) {
+    if (on) document.body.setAttribute(VERIFIED, "");
+    else document.body.removeAttribute(VERIFIED);
+    if (on === verified.on) return;
+    verified.on = on;
+    for (const l of verified.listeners) l();
+  },
+  subscribe(l: () => void) {
+    verified.listeners.add(l);
+    return () => verified.listeners.delete(l);
+  },
+};
+
+/**
  * The one Print button, for a page header's actions (issue 672). It asks the server again for what
  * the printout shows (`refresh`) and prints only once all of it came back, so paper never carries
  * data older than the click; offline or on a failure it says so and prints nothing:
@@ -151,7 +172,7 @@ export function PrintButton({
   live.current.ready = !disabled;
   useEffect(() => {
     live.current.mounted = true;
-    const done = () => document.body.removeAttribute(VERIFIED);
+    const done = () => verified.set(false);
     window.addEventListener("afterprint", done);
     return () => {
       live.current.mounted = false;
@@ -162,22 +183,33 @@ export function PrintButton({
   const print = useEffectEvent(async () => {
     if (busy) return;
     setBusy(true);
-    document.body.removeAttribute(VERIFIED);
-    const fresh = await refresh().catch(() => false);
-    // Wait for what the refresh found, such as a new week's list, up to ten seconds.
-    for (let waited = 0; fresh && !live.current.ready && waited < 10_000; waited += 50)
+    verified.set(false);
+    // Going offline at any point cancels this print; a later click asks again.
+    let dropped = !navigator.onLine;
+    const drop = () => (dropped = true);
+    window.addEventListener("offline", drop);
+    // The whole refresh gets ten seconds: a print never fires on its own later, say on reconnect.
+    const deadline = Date.now() + 10_000;
+    const fresh = await Promise.race([
+      refresh().catch(() => false),
+      new Promise<false>((late) => setTimeout(() => late(false), 10_000)),
+    ]);
+    // Wait for what the refresh found, such as a new week's list.
+    while (fresh && !dropped && !live.current.ready && Date.now() < deadline)
       await new Promise((next) => setTimeout(next, 50));
     // Let the refreshed data reach the page before the browser lays the printout out.
     await new Promise((next) => setTimeout(next, 50));
     // The person left this screen meanwhile: printing now would print another one.
+    window.removeEventListener("offline", drop);
     if (!live.current.mounted) return;
     setBusy(false);
     // Offline, failed or still loading: nothing prints from what the page had before.
-    if (!fresh || !live.current.ready) {
+    if (!fresh || dropped || !live.current.ready) {
       toast.error(t("print.notFresh"));
       return;
     }
-    document.body.setAttribute(VERIFIED, "");
+    // flushSync: the margin's confidential line is on the page before the browser lays it out.
+    flushSync(() => verified.set(true));
     window.print();
   });
   // Ctrl+P (⌘P) refreshes first too, also inside a sheet: the shortcut belongs to the button's layer.
