@@ -54,7 +54,10 @@ export function LunchManagePage() {
   const me = useMe();
   const lunch = useLunch();
   // No weeks until the menus load; the printout says it's still loading meanwhile.
-  const lists = useLunchLists(lunch.isSuccess ? lunch.data.weeks : NO_WEEKS);
+  // Only for someone who may see them: anyone else would just be refused.
+  const lists = useLunchLists(
+    lunch.isSuccess && holds(me.person, "manageLunch") ? lunch.data.weeks : NO_WEEKS,
+  );
   // The menus too: a refetch could add or drop a week.
   const ready = lists.kind === "ready" && lunch.fetchStatus === "idle";
   if (!holds(me.person, "manageLunch"))
@@ -121,7 +124,7 @@ export function LunchManagePage() {
             <p>{t("lunch.manage.noOrders")}</p>
           ) : (
             lunch.data.weeks.map((week, i) => (
-              <PrintWeek key={week.startsOn} week={week} rows={lists.lists[i] ?? []} />
+              <PrintWeek key={week.startsOn} rows={lists.lists[i] ?? []} />
             ))
           )}
         </PrintDocument>
@@ -393,7 +396,6 @@ function WeekOrders({ week }: { week: LunchWeek }) {
   const list = useLunchList(week);
   if (list.isPending) return <Skeleton className="mt-4 h-24" />;
   if (list.isError) return <QueryError kind={errorKind(list.error)} onRetry={list.refetch} />;
-  const option = (id: string) => week.options.find((o) => o.id === id);
   const group = (gradeLevel: number | undefined) =>
     gradeLevel === undefined ? t("lunch.manage.staff") : gradeName(gradeLevel);
   const rows = inHandOutOrder(list.data);
@@ -406,13 +408,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
       t("lunch.manage.meal"),
       t("lunch.manage.caterer"),
     ];
-    const body = rows.map((r) => [
-      r.date,
-      group(r.gradeLevel),
-      r.name,
-      option(r.optionId)?.name,
-      option(r.optionId)?.caterer,
-    ]);
+    const body = rows.map((r) => [r.date, group(r.gradeLevel), r.name, r.meal, r.caterer]);
     downloadCsv(`lunch-${week.startsOn}.csv`, toCsv([header, ...body]));
   }
 
@@ -470,7 +466,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
                   <TableCell>
                     <bdi>{rowName(r)}</bdi>
                   </TableCell>
-                  <TableCell>{option(r.optionId)?.name}</TableCell>
+                  <TableCell>{r.meal}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -496,23 +492,22 @@ const inHandOutOrder = (rows: LunchListRow[]) =>
   );
 
 /** A week on paper: each day with orders on its own page, totals per meal, then who gets what. */
-function PrintWeek({ week, rows: unsorted }: { week: LunchWeek; rows: LunchListRow[] }) {
+function PrintWeek({ rows: unsorted }: { rows: LunchListRow[] }) {
   const { t } = useTranslation();
   const rows = inHandOutOrder(unsorted);
-  const menu = byDay(week.options);
-  // Days come from the orders too: an order for a day or meal this page's menu copy hasn't
-  // caught up with still goes on paper (issue 672).
-  const dates = [...new Set([...menu.keys(), ...rows.map((r) => r.date)])].toSorted();
+  // Days and meals come from the orders themselves, never this page's menu copy, which may be
+  // older than a late order or a renamed meal (issue 672).
+  const dates = [...new Set(rows.map((r) => r.date))].toSorted();
   return dates.map((date) => {
     const day = rows.filter((r) => r.date === date);
-    if (!day.length) return null;
-    const known = menu.get(date) ?? [];
-    const options = [
-      ...known,
-      ...[...new Set(day.map((r) => r.optionId))]
-        .filter((id) => !known.some((o) => o.id === id))
-        .map((id) => ({ id, name: t("lunch.manage.offMenu"), caterer: "" })),
-    ];
+    const options = [...new Map(day.map((r) => [r.optionId, r])).values()].toSorted((a, b) =>
+      a.meal.localeCompare(b.meal),
+    );
+    // Two caterers can offer a meal of the same name: then say whose it is.
+    const label = (r: LunchListRow) =>
+      options.some((o) => o.meal === r.meal && o.caterer !== r.caterer)
+        ? `${r.meal} (${r.caterer})`
+        : r.meal;
     return (
       <section key={date} className="typeset break-before-page first-of-type:break-before-auto">
         <h2>{longDate(date)}</h2>
@@ -526,11 +521,11 @@ function PrintWeek({ week, rows: unsorted }: { week: LunchWeek; rows: LunchListR
           </thead>
           <tbody>
             {options.map((o) => (
-              <tr key={o.id}>
-                <td dir="auto">{o.name}</td>
+              <tr key={o.optionId}>
+                <td dir="auto">{o.meal}</td>
                 <td dir="auto">{o.caterer}</td>
                 <td className="text-end tabular-nums">
-                  {day.filter((r) => r.optionId === o.id).length}
+                  {day.filter((r) => r.optionId === o.optionId).length}
                 </td>
               </tr>
             ))}
@@ -554,7 +549,7 @@ function PrintWeek({ week, rows: unsorted }: { week: LunchWeek; rows: LunchListR
                       <td>
                         <bdi>{rowName(r)}</bdi>
                       </td>
-                      <td dir="auto">{options.find((o) => o.id === r.optionId)?.name}</td>
+                      <td dir="auto">{label(r)}</td>
                     </tr>
                   ))}
               </tbody>

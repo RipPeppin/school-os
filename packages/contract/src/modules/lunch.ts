@@ -46,6 +46,9 @@ export const LunchEater = z.object({ personId: PersonId, name: z.string() });
 /** An order with who it's for, for the office's totals and hand-out lists. */
 export const LunchListRow = LunchOrder.extend({
   name: z.string(),
+  /** The meal and its caterer as saved now, so a list never leans on an older menu copy. */
+  meal: z.string(),
+  caterer: z.string(),
   /** The school's Arabic spelling, when it has one (ADR 0011). */
   arabicName: z.string().optional(),
   /** Absent for staff. */
