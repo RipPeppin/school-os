@@ -31,8 +31,6 @@ export const TeacherHomeData = z.object({
   unread: z.array(z.object({ id: z.string(), subject: z.string(), last: z.string() })),
   /** Staff notices and notices for this teacher's own classes. */
   announcements: z.array(AnnouncementCard),
-  /** Classes this person actually teaches, not every class a staff role lets them see. */
-  taughtSectionIds: z.array(SectionId),
   /** The next two weeks. */
   events: z.array(CalendarEvent),
 });

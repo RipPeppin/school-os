@@ -1,10 +1,9 @@
 // Each home screen in one request, built from the same reads as the screens they link to, so the
 // same permission checks apply (issue 445). Lists are cut to what the screen shows (HOME_LIMITS).
-import { HOME_LIMITS } from "@school-os/contract";
+import { HOME_LIMITS, isStaffNotice } from "@school-os/contract";
 import { and, eq, inArray } from "drizzle-orm";
 import { authed, sectionIdsOf } from "./access.ts";
 import { announcementsFor } from "./announcements.ts";
-import { isStaffNotice } from "@school-os/contract";
 import { todoFor, toGradeFor } from "./assignments.ts";
 import { eventsFor } from "./calendar.ts";
 import { addDays } from "./clock.ts";
@@ -86,7 +85,6 @@ export const home = {
         .map((th) => ({ id: th.id, subject: th.subject, last: th.messages.at(-1)?.body ?? "" })),
       events: events.slice(0, HOME_LIMITS.events),
       announcements: teacherAnnouncements,
-      taughtSectionIds,
     };
   }),
 };

@@ -407,6 +407,12 @@ test.describe("announcements on Home", () => {
     await expect(page.getByText(/Soccer team families/).first()).toBeVisible();
     await expect(page.getByText(/Soccer team staff/).first()).toBeVisible();
 
+    // The coach sees the staff notice on Home and not the family's notice.
+    await viewAs(page, teacher);
+    await go(page, "/");
+    await expect(page.getByText(staffNotice)).toBeVisible();
+    await expect(page.getByText(notice)).toHaveCount(0);
+
     // The parent sees it for the child on the team, and not for the other child.
     await viewAs(page, parent);
     await go(page, "/?student=student-demo-7");
@@ -492,7 +498,7 @@ test.describe("announcements on Home", () => {
     await expect(add).toHaveCount(0);
 
     await viewAs(page, teacher);
-    const notices = page.getByRole("region", { name: "Staff notices" });
+    const notices = page.getByRole("region", { name: "Announcements" });
     await notices.getByRole("button", { name: "New announcement" }).click();
     const form = page.getByRole("dialog", { name: "New announcement" });
     const audience = form.getByRole("combobox", { name: "Send to" });
@@ -545,9 +551,9 @@ test.describe("announcements on Home", () => {
     await giving.getByRole("button", { name: "Give a role" }).click();
     await expect(giving).toHaveCount(0);
 
-    // Sara: posts from Staff notices on Home, offered only her own groups.
+    // Sara: posts from Announcements on Home, offered only her own groups.
     await viewAs(page, teacher);
-    const notices = page.getByRole("region", { name: "Staff notices" });
+    const notices = page.getByRole("region", { name: "Announcements" });
     await notices.getByRole("button", { name: "New announcement" }).click();
     const form = page.getByRole("dialog", { name: "New announcement" });
     await form.getByRole("combobox", { name: "Send to" }).click();
@@ -563,7 +569,7 @@ test.describe("announcements on Home", () => {
 
     // Leila: a member reads it, and can't post to staff herself.
     await viewAs(page, "Leila");
-    const hers = page.getByRole("region", { name: "Staff notices" });
+    const hers = page.getByRole("region", { name: "Announcements" });
     await hers.getByRole("button", { name: new RegExp(title) }).click();
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
     await page.keyboard.press("Escape");
