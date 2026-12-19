@@ -339,12 +339,14 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
       const { scope, topicId, structural } = change;
       switch (scope) {
         case "personal":
+          client.removeQueries({ queryKey: api.key(), type: "inactive" });
           void refresh(client, ["staffHub.inbox", "staffHub.scheduled"]);
           if (topicId && topicId === watch && !ownRecently(topicId))
             refreshHistory(client, api, topicId);
           refreshBadge(0);
           break;
         case "topic": {
+          client.removeQueries({ queryKey: api.key(), type: "inactive" });
           void refresh(client, ["staffHub.inbox", "staffHub.activity"]);
           // A merge or split names the topic that remains: every open history may have moved.
           refreshHistory(client, api, structural ? null : topicId);

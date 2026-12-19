@@ -339,7 +339,7 @@ export function Activity({
   const q = useActivity({ ...filter, before: pages.at(-1) }, active);
   const [reply, write] = useState<{ id: string; quote: HubSend["quote"] } | null>(null);
   const state = useTopicState();
-  if (!active && !q.data) return null;
+  if (!active) return null;
   if (q.error) return <QueryError className="p-4" kind={errorKind(q.error)} onRetry={q.refetch} />;
   if (!q.data) return <Loading />;
   const rows = q.data.items;
