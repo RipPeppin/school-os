@@ -2866,6 +2866,101 @@ test("drill fixes: the principal changes and removes a drill, and renames and re
   await expect(log.getByRole("heading", { name: "All drills and training" })).toBeFocused();
 });
 
+test("exports: the principal downloads the class rosters and all school data, office can't (issue 595)", async ({
+  page,
+}) => {
+  await start(page, "staff-principal");
+  await go(page, "/exports");
+
+  // Class rosters: the files download, and what they hold is listed.
+  const rosters = page.getByRole("region", { name: "Class rosters (OneRoster)" });
+  let downloading = page.waitForEvent("download");
+  await rosters.getByRole("button", { name: "Download the files (.zip)" }).click();
+  expect((await downloading).suggestedFilename()).toMatch(/^oneroster-\d{4}-\d{2}-\d{2}\.zip$/);
+  const listed = rosters.getByRole("list", { name: "In the download" });
+  const users = listed.getByRole("listitem").filter({ hasText: "users.csv" });
+  await expect(users).toBeVisible();
+  const rowsOf = async () => Number(/(\d+) rows?/.exec(await users.innerText())?.[1]);
+  const withoutParents = await rowsOf();
+  expect(withoutParents).toBeGreaterThan(0);
+
+  // Parents are off unless a tool needs them; ticking the box adds them to the files.
+  await rosters.getByRole("checkbox", { name: /^Parents/ }).check();
+  downloading = page.waitForEvent("download");
+  await rosters.getByRole("button", { name: "Download the files (.zip)" }).click();
+  await downloading;
+  await expect.poll(rowsOf).toBeGreaterThan(withoutParents);
+
+  // All school data: private messages go in only with a written reason.
+  const full = page.getByRole("region", { name: "All school data" });
+  await full.getByRole("checkbox", { name: "Include private messages" }).check();
+  await full.getByRole("button", { name: "Download all school data" }).click();
+  await expect(full.getByText("Write a reason of at least 3 characters.")).toBeVisible();
+  await expect(full.getByLabel("Why do you need the messages?")).toBeFocused();
+  await full.getByLabel("Why do you need the messages?").fill("A records request from a lawyer");
+  downloading = page.waitForEvent("download");
+  await full.getByRole("button", { name: "Download all school data" }).click();
+  const all = await downloading;
+  expect(all.suggestedFilename()).toMatch(/^school-data-\d{4}-\d{2}-\d{2}\.zip$/);
+  expect((await readFile(await all.path())).subarray(0, 2).toString()).toBe("PK");
+
+  // Office: data leaves the school only through the principal.
+  await viewAs(page, office);
+  await go(page, "/exports");
+  await expect(
+    page.getByText("Only the principal can export data, because it leaves the school."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Download/ })).toHaveCount(0);
+});
+
+test("webhooks: the principal adds an address, keeps its secret, pauses, resumes and deletes it; office can't (issue 595)", async ({
+  page,
+}) => {
+  const address = "https://hooks.example.com/journey-595";
+  await start(page, "staff-principal");
+  await go(page, "/webhooks");
+  const add = page.getByRole("region", { name: "Add an address" });
+  const where = page.getByRole("region", { name: "Where events go" });
+
+  // An address on the school's own network is refused unless the box says it's meant.
+  await add.getByLabel("Address (URL)").fill("http://192.168.1.10/hook");
+  await add.getByRole("checkbox", { name: /^Student enrolled/ }).check();
+  await add.getByRole("button", { name: "Add address" }).click();
+  await expect(add.getByText(/^That address is on the school's own network\./)).toBeVisible();
+
+  // A public address is added; its signing secret shows once.
+  await add.getByLabel("Address (URL)").fill(address);
+  await add.getByRole("button", { name: "Add address" }).click();
+  await expect(page.getByText("Copy the signing secret now")).toBeVisible();
+  await page.getByRole("button", { name: "I've copied it" }).click();
+  await expect(page.getByText("Copy the signing secret now")).toHaveCount(0);
+  const card = where.getByRole("article").filter({ hasText: "hooks.example.com" });
+  await expect(card.getByText("Active")).toBeVisible();
+  await expect(card.getByText(/Student enrolled.* · secret ends …\S{4}$/)).toBeVisible();
+
+  // Pausing stops events and the test button; resuming brings both back.
+  await card.getByRole("button", { name: "Pause" }).click();
+  await expect(card.getByText("Paused")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Send a test event" })).toBeDisabled();
+  await card.getByRole("button", { name: "Resume" }).click();
+  await expect(card.getByText("Active")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Send a test event" })).toBeEnabled();
+
+  // Deleting asks first; "Keep it" changes nothing.
+  await card.getByRole("button", { name: "Delete" }).click();
+  await card.getByRole("button", { name: "Keep it" }).click();
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Delete" }).click();
+  await card.getByRole("button", { name: "Yes, delete it" }).click();
+  await expect(where.getByRole("article").filter({ hasText: "hooks.example.com" })).toHaveCount(0);
+
+  // Office: only the principal manages webhooks.
+  await viewAs(page, office);
+  await go(page, "/webhooks");
+  await expect(page.getByText("Only the principal can manage webhooks.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add address" })).toHaveCount(0);
+});
+
 test.describe("role isolation", () => {
   test("Billing has no Messages", async ({ page }) => {
     await start(page, "staff-billing");
