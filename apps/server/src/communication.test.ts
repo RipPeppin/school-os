@@ -13,7 +13,7 @@ import {
   STARTER_ROLES,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -242,6 +242,52 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await code(as(DEMO.parent).announcements.delete({ id: card.id }))).toBe("FORBIDDEN");
     expect(await teacher.announcements.delete({ id: card.id })).toEqual({ ok: true });
     expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
+  });
+
+  it("sends a family announcement to no guardian who left the school, and counts only current families (issue 537)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const teacher = as(DEMO.teacher);
+    const [mine] = await teacher.calendar.sections();
+    const audience = { scope: "section" as const, sectionId: mine!.id };
+    // One family of the class whose guardians all left, and one guardian who stays.
+    const studentIds = data.sections.find((s) => s.id === mine!.id)!.studentIds;
+    const [goneFamily] = await db
+      .select({ id: t.familyMember.familyId })
+      .from(t.familyMember)
+      .where(and(eq(t.familyMember.kind, "student"), eq(t.familyMember.personId, studentIds[0]!)));
+    const gone = (
+      await db
+        .select({ id: t.familyMember.personId })
+        .from(t.familyMember)
+        .where(
+          and(eq(t.familyMember.familyId, goneFamily!.id), eq(t.familyMember.kind, "guardian")),
+        )
+    ).map((g) => g.id);
+    const stays = data.guardianships.find(
+      (g) => g.studentId !== studentIds[0] && studentIds.includes(g.studentId) && g.receivesNotices,
+    )!.guardianId;
+    expect(gone.length).toBeGreaterThan(0);
+    expect(gone).not.toContain(stays);
+    const before = (await teacher.announcements.reach({ audience })).families;
+    const left = inArray(t.person.id, gone);
+    await db.update(t.person).set({ disabled: true }).where(left);
+    const title = "Picture day moved (issue 537)";
+    try {
+      expect((await teacher.announcements.reach({ audience })).families).toBe(before - 1);
+      await teacher.announcements.create({ title, body: "Now on Thursday.", audience });
+    } finally {
+      await db.update(t.person).set({ disabled: false }).where(left);
+    }
+    const sentTo = (
+      await db.select({ id: t.notice.recipientId }).from(t.notice).where(eq(t.notice.title, title))
+    ).map((n) => n.id);
+    expect(sentTo).toContain(stays);
+    for (const id of gone) expect(sentTo).not.toContain(id);
+    const goneEmails = data.people.filter((p) => gone.includes(p.id)).map((p) => p.email);
+    const emailedTo = emails.filter((m) => m.subject.includes(title)).map((m) => m.to);
+    expect(emailedTo.length).toBeGreaterThan(0);
+    for (const email of goneEmails) expect(emailedTo).not.toContain(email);
   });
 
   it("sends a staff notice only to staff, and a group notice only to that group today (issue 492)", async () => {
