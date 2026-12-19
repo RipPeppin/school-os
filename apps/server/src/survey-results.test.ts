@@ -18,12 +18,12 @@ describe("tally", () => {
       [0, 1, null],
       [4, null, "Mango"],
     ];
-    expect(tally(questions, rows)).toEqual([
+    expect(tally(questions, rows, 5)).toEqual([
       { kind: "counts", answered: 5, counts: [1, 0, 0, 1, 3] },
       { kind: "hidden" },
       { kind: "hidden" },
     ]);
-    expect(tally(questions, [...rows, [1, 0, "kiwi"], [2, 0, "Apple"]])[2]).toEqual({
+    expect(tally(questions, [...rows, [1, 0, "kiwi"], [2, 0, "Apple"]], 5)[2]).toEqual({
       kind: "texts",
       answered: 5,
       texts: ["Apple", "Mango", "Zebra", "apple", "kiwi"],

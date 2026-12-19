@@ -4,8 +4,8 @@ import { api } from "../procedure.ts";
 import { IsoDate } from "../record.ts";
 
 /**
- * Results for fewer answers than this are hidden, so nobody can be picked out (issue 484).
- * shortcut: one size for every school; make it a school setting when a school asks.
+ * Results for fewer answers than this are hidden, so nobody can be picked out (issue 484). A school
+ * may raise it (SurveyRules.minGroup), never lower it.
  */
 export const SURVEY_MIN_GROUP = 5;
 
@@ -48,6 +48,15 @@ export const SurveyAnswer = z.union([
 ]);
 export type SurveyAnswer = z.infer<typeof SurveyAnswer>;
 
+/** The school's rules for every survey it sends (issue 516). Principal only to change. */
+export const SurveyRules = z.object({
+  /** The youngest grade whose students may be asked; null means any grade. Families and staff aren't limited. */
+  youngestGrade: z.number().int().min(0).max(12).nullable(),
+  /** Results for fewer answers than this stay hidden. Each survey keeps the size it was sent with. */
+  minGroup: z.number().int().min(SURVEY_MIN_GROUP).max(100),
+});
+export type SurveyRules = z.infer<typeof SurveyRules>;
+
 export const Survey = z.object({
   id: z.string(),
   title: z.string(),
@@ -61,7 +70,12 @@ export const Survey = z.object({
 export type Survey = z.infer<typeof Survey>;
 
 /** A survey as the staff who run surveys see it: how many were asked and answered, never who. */
-export const RunSurvey = Survey.extend({ invited: z.number(), answered: z.number() });
+export const RunSurvey = Survey.extend({
+  invited: z.number(),
+  answered: z.number(),
+  /** Results for fewer answers than this stay hidden: the school's size when it was sent. */
+  minGroup: z.number(),
+});
 export type RunSurvey = z.infer<typeof RunSurvey>;
 
 export const QuestionResult = z.discriminatedUnion("kind", [
@@ -95,9 +109,25 @@ export const surveysProcedures = {
       method: "GET",
       path: "/surveys",
       summary:
-        "Open surveys the viewer was asked and hasn't answered; for staff who run surveys, every survey with its counts",
+        "Open surveys the viewer was asked and hasn't answered; for staff who run surveys, every survey with its counts and the school's survey rules",
     })
-    .output(z.object({ toAnswer: z.array(Survey), run: z.array(RunSurvey) })),
+    .output(
+      z.object({
+        toAnswer: z.array(Survey),
+        run: z.array(RunSurvey),
+        rules: SurveyRules.optional(),
+      }),
+    ),
+  setRules: api
+    .route({
+      method: "PUT",
+      path: "/surveys/rules",
+      summary:
+        "Set the youngest grade students may be asked in and the smallest group results show for. Principal only",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(SurveyRules)
+    .output(SurveyRules),
   create: api
     .route({
       method: "POST",
@@ -138,7 +168,7 @@ export const surveysProcedures = {
       method: "GET",
       path: "/surveys/{id}/results",
       summary:
-        "Counts per question once a survey has closed, hiding any group smaller than SURVEY_MIN_GROUP. Run surveys only",
+        "Counts per question once a survey has closed, hiding any group smaller than the survey's minimum. Run surveys only",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(ById)

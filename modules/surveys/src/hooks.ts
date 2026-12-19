@@ -45,3 +45,9 @@ export function useCloseSurvey() {
   const onSettled = useRefresh();
   return useMutation(api.surveys.close.mutationOptions({ onSettled }));
 }
+
+export function useSetSurveyRules() {
+  const api = useApi();
+  const onSettled = useRefresh();
+  return useMutation(api.surveys.setRules.mutationOptions({ onSettled }));
+}

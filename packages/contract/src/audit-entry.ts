@@ -4,6 +4,7 @@ import { Ability } from "./abilities.ts";
 import { RoleScope, StaffGroup } from "./staff-roles.ts";
 import { AttendanceStatus } from "./modules/attendance.ts";
 import { FeedSettings, SchoolEventKind } from "./modules/calendar.ts";
+import { SurveyRules } from "./modules/surveys.ts";
 import { GradingSettings, ResultStatus } from "./modules/gradebook.ts";
 import { GroupKind, StudentGroup } from "./modules/groups.ts";
 import { AdminPermission, Audience, PersonId, ProjectStage, Role, SectionId } from "./schemas.ts";
@@ -162,6 +163,12 @@ export const AuditEntry = z.discriminatedUnion("action", [
     after: SchoolEventRecord,
   }),
   AuditBase.extend({ action: z.literal("calendarEvent.deleted"), before: SchoolEventRecord }),
+  /** The school's survey rules changed (issue 516); the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("surveyRules.changed"),
+    before: SurveyRules,
+    after: SurveyRules,
+  }),
   /** A students-and-families import; the subject is the school. */
   AuditBase.extend({
     action: z.literal("people.imported"),

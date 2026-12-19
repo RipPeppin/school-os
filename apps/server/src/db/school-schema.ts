@@ -55,6 +55,7 @@ import {
   type SurveyAnswer,
   type SurveyAudience,
   type SurveyQuestion,
+  type SurveyRules,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import {
@@ -115,6 +116,11 @@ export const school = pgTable("school", {
     .array()
     .notNull()
     .default([...STARTER_DRILL_KINDS]),
+  /** Who students may be surveyed in, and the smallest group results show for (issue 516). */
+  surveyRules: jsonb("survey_rules")
+    .$type<SurveyRules>()
+    .notNull()
+    .default({ youngestGrade: null, minGroup: 5 }),
 });
 
 const schoolId = () =>
@@ -1642,6 +1648,8 @@ export const survey = pgTable("survey", {
   /** The last day to answer, in the school's time zone. */
   closesOn: date("closes_on", { mode: "string" }).notNull(),
   closedEarly: boolean("closed_early").notNull().default(false),
+  /** The school's minimum group when sent: changing the rule later can't uncover a closed survey's small groups. */
+  minGroup: integer("min_group").notNull().default(5),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 });
 
