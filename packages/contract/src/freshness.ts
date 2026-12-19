@@ -44,18 +44,26 @@ export const refresh = (queryClient: QueryClient, scopes: readonly QueryScope[])
  * back from the server since: none paused offline, failed or left from before. A printout is
  * prepared only on `true` (issue 672).
  */
-export async function refreshConfirmed(queryClient: QueryClient, scopes: readonly QueryScope[]) {
+export async function refreshConfirmed(
+  queryClient: QueryClient,
+  scopes: readonly QueryScope[],
+  waitMs = 8_000,
+) {
   const asked = Date.now();
   await refresh(queryClient, scopes).catch(() => undefined);
-  return scopes.every((s) =>
-    queryClient
-      .getQueryCache()
-      .findAll({ queryKey: scopeKey(s), type: "active" })
-      .every(
-        ({ state }) =>
-          state.status === "success" &&
-          state.fetchStatus === "idle" &&
-          state.dataUpdatedAt >= asked,
-      ),
+  const onScreen = () =>
+    scopes.flatMap((s) =>
+      queryClient.getQueryCache().findAll({ queryKey: scopeKey(s), type: "active" }),
+    );
+  // What the refresh brought may start more queries, such as a new week's list: wait for them.
+  for (
+    let waited = 0;
+    onScreen().some((q) => q.state.fetchStatus === "fetching") && waited < waitMs;
+    waited += 50
+  )
+    await new Promise((next) => setTimeout(next, 50));
+  return onScreen().every(
+    ({ state }) =>
+      state.status === "success" && state.fetchStatus === "idle" && state.dataUpdatedAt >= asked,
   );
 }

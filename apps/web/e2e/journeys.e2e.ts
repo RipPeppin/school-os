@@ -768,159 +768,169 @@ test("weekly memo: a contributor adds items, the principal sends one back, appro
 /** Swaps the browser's print dialog for a marker, so a test can click Print and read the paper. */
 async function stubPrint(page: Page) {
   await page.evaluate(() => {
+    // A fresh marker per print: an earlier print's never stands in for this one.
+    document.body.removeAttribute("data-printed");
     window.print = () => document.body.setAttribute("data-printed", "");
   });
 }
 
-test("lunch hand-out: the office prints who gets which meal, never part of the list (issue 672)", async ({
-  page,
-}) => {
-  await start(page, "staff-office");
-  // A week's orders fail to load: Print stays off and paper says so rather than print part of it.
-  await page.route("**/rpc/lunch/list", (route) => route.fulfill({ status: 500 }));
-  await go(page, "/lunch/manage");
-  const print = page.getByRole("button", { name: "Print" });
-  const paper = page.locator("[data-print-report]");
-  await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible({
-    timeout: 30_000,
+// Both print with the school's confidential line, which the second turns off for a while: run them
+// one after the other, never side by side.
+test.describe("printing with school settings (issue 672)", () => {
+  test.describe.configure({ mode: "serial" });
+
+  test("lunch hand-out: the office prints who gets which meal, never part of the list (issue 672)", async ({
+    page,
+  }) => {
+    await start(page, "staff-office");
+    // A week's orders fail to load: Print stays off and paper says so rather than print part of it.
+    await page.route("**/rpc/lunch/list", (route) => route.fulfill({ status: 500 }));
+    await go(page, "/lunch/manage");
+    const print = page.getByRole("button", { name: "Print" });
+    const paper = page.locator("[data-print-report]");
+    await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(print).toBeDisabled();
+    await page.emulateMedia({ media: "print" });
+    // Printed from the browser's menu instead, paper only says to use the Print button.
+    await expect(
+      paper.getByText("To print this, use the Print button on the page.", { exact: false }),
+    ).toBeVisible();
+    await expect(paper.getByRole("table")).toHaveCount(0);
+    await expect(paper.getByRole("heading", { name: "Lunch hand-out list" })).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+
+    // Loaded again: the office prints the list with each meal's total and who gets it.
+    await page.unroute("**/rpc/lunch/list");
+    await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
+    await expect(print).toBeEnabled();
+    await stubPrint(page);
+    // Offline when printing: nothing prints from what the page had, and the office is told why.
+    await page.context().setOffline(true);
+    await print.click();
+    const notFresh = page.locator('[data-slot="toast-content"]').filter({
+      hasText: "Couldn't get the latest information, so nothing was printed.",
+    });
+    await expect(notFresh).toBeVisible();
+    await expect(page.locator("body[data-printed]")).toHaveCount(0);
+    await page.context().setOffline(false);
+    await notFresh.getByRole("button", { name: "Close" }).click();
+    await expect(notFresh).toHaveCount(0);
+    await expect(print).toBeEnabled();
+    // The connection drops mid-refresh: that print is cancelled, and reconnecting doesn't revive it.
+    await page.route("**/rpc/lunch/menus", async (route) => {
+      await new Promise((later) => setTimeout(later, 1_500));
+      await route.continue().catch(() => undefined);
+    });
+    await print.click();
+    await page.context().setOffline(true);
+    await expect(notFresh).toBeVisible({ timeout: 15_000 });
+    await page.context().setOffline(false);
+    await page.unroute("**/rpc/lunch/menus");
+    await page.waitForTimeout(2_000);
+    await expect(page.locator("body[data-printed]")).toHaveCount(0);
+    await expect(print).toBeEnabled();
+    await print.click();
+    await expect(page.locator("body[data-printed]")).toHaveCount(1);
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
+    await expect(
+      paper.getByRole("row", { name: "Chicken wrap Green Olive Kitchen 1" }),
+    ).toBeVisible();
+    await expect(
+      paper.getByRole("row", { name: "Veggie pasta Green Olive Kitchen 1" }),
+    ).toBeVisible();
+    await expect(paper.getByRole("heading", { name: "Staff" })).toBeVisible();
+    // Each hand-out table's header names its day and group, so it repeats on every printed page.
+    await expect(paper.locator("thead").getByText(/^\w+day, \w+ \d+ · Staff$/)).toBeVisible();
+    await expect(
+      paper
+        .locator("thead")
+        .getByText(/^\w+day, \w+ \d+$/)
+        .first(),
+    ).toBeVisible();
+    await expect(
+      paper.getByRole("row", { name: new RegExp(`^${teacher} .*Veggie pasta$`) }),
+    ).toBeVisible();
+    await expect(paper.getByRole("row", { name: /Chicken wrap$/ }).last()).toBeVisible();
+    await expect(
+      paper.getByText("Confidential: contains student information").first(),
+    ).toBeVisible();
+    // In the dark theme the paper still prints dark text, the confidential line included.
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    const ink = await paper
+      .getByText("Confidential: contains student information")
+      .first()
+      .evaluate((el) => getComputedStyle(el).color);
+    expect(ink).toBe("rgb(0, 0, 0)"); // design-system-allow: CanvasText on paper, read back in a test
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await page.emulateMedia({ media: "screen" });
   });
-  await expect(print).toBeDisabled();
-  await page.emulateMedia({ media: "print" });
-  // Printed from the browser's menu instead, paper only says to use the Print button.
-  await expect(
-    paper.getByText("To print this, use the Print button on the page.", { exact: false }),
-  ).toBeVisible();
-  await expect(paper.getByRole("table")).toHaveCount(0);
-  await expect(paper.getByRole("heading", { name: "Lunch hand-out list" })).toBeHidden();
-  await page.emulateMedia({ media: "screen" });
 
-  // Loaded again: the office prints the list with each meal's total and who gets it.
-  await page.unroute("**/rpc/lunch/list");
-  await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
-  await expect(print).toBeEnabled();
-  await stubPrint(page);
-  // Offline when printing: nothing prints from what the page had, and the office is told why.
-  await page.context().setOffline(true);
-  await print.click();
-  const notFresh = page.locator('[data-slot="toast-content"]').filter({
-    hasText: "Couldn't get the latest information, so nothing was printed.",
+  test("school settings: the principal sets A4 and the confidential line, the lunch list prints with them, the office can't change them (issue 672)", async ({
+    page,
+  }) => {
+    await start(page, "staff-principal");
+    await go(page, "/school-settings");
+    const paper = page.getByRole("combobox", { name: "Paper size" });
+    await paper.click();
+    await page.getByRole("option", { name: "A4" }).click();
+    await expect(toast(page, "Saved")).toBeVisible();
+    await expect(paper).toContainText("A4");
+    const line = page.getByRole("checkbox", {
+      name: "Mark printouts that show student details as confidential",
+    });
+    await expect(line).toBeChecked();
+
+    // The lunch hand-out list has names, so it prints marked confidential, on A4.
+    await go(page, "/lunch/manage");
+    await stubPrint(page);
+    await page.getByRole("button", { name: "Print" }).click();
+    await expect(page.locator("body[data-printed]")).toHaveCount(1);
+    await page.emulateMedia({ media: "print" });
+    const lunchPaper = page.locator("[data-print-report]");
+    await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
+    await expect(lunchPaper.getByText("Cedar Hill Academy")).toBeVisible();
+    await expect(
+      lunchPaper.getByText("Confidential: contains student information").first(),
+    ).toBeVisible();
+    // A <style> has no rendered text, so read its source.
+    expect(await lunchPaper.locator("style").textContent()).toContain("size: A4");
+    await expect(page.getByRole("main")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+
+    // Turned off, the line leaves the paper.
+    await go(page, "/school-settings");
+    // It shows the new state once the server has saved it.
+    await line.click();
+    await expect(line).not.toBeChecked();
+    await go(page, "/lunch/manage");
+    await stubPrint(page);
+    await page.getByRole("button", { name: "Print" }).click();
+    await expect(page.locator("body[data-printed]")).toHaveCount(1);
+    await page.emulateMedia({ media: "print" });
+    await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
+    await expect(lunchPaper).not.toContainText("Confidential");
+    await page.emulateMedia({ media: "screen" });
+
+    // Put back for the other journeys, which share the school.
+    await go(page, "/school-settings");
+    await line.click();
+    await expect(line).toBeChecked();
+    await paper.click();
+    await page.getByRole("option", { name: "Letter" }).click();
+    await expect(paper).toContainText("Letter");
+
+    // The office has no Change school settings: no menu entry, and the page says why.
+    await viewAs(page, office);
+    await expect(page.getByRole("link", { name: "School settings" })).toHaveCount(0);
+    await go(page, "/school-settings");
+    await expect(
+      page.getByText("Only staff who may change school settings can open this page."),
+    ).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Paper size" })).toHaveCount(0);
   });
-  await expect(notFresh).toBeVisible();
-  await expect(page.locator("body[data-printed]")).toHaveCount(0);
-  await page.context().setOffline(false);
-  await notFresh.getByRole("button", { name: "Close" }).click();
-  await expect(notFresh).toHaveCount(0);
-  await expect(print).toBeEnabled();
-  // The connection drops mid-refresh: that print is cancelled, and reconnecting doesn't revive it.
-  await page.route("**/rpc/lunch/menus", async (route) => {
-    await new Promise((later) => setTimeout(later, 1_500));
-    await route.continue().catch(() => undefined);
-  });
-  await print.click();
-  await page.context().setOffline(true);
-  await expect(notFresh).toBeVisible({ timeout: 15_000 });
-  await page.context().setOffline(false);
-  await page.unroute("**/rpc/lunch/menus");
-  await page.waitForTimeout(2_000);
-  await expect(page.locator("body[data-printed]")).toHaveCount(0);
-  await expect(print).toBeEnabled();
-  await print.click();
-  await expect(page.locator("body[data-printed]")).toHaveCount(1);
-  await page.emulateMedia({ media: "print" });
-  await expect(paper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
-  await expect(
-    paper.getByRole("row", { name: "Chicken wrap Green Olive Kitchen 1" }),
-  ).toBeVisible();
-  await expect(
-    paper.getByRole("row", { name: "Veggie pasta Green Olive Kitchen 1" }),
-  ).toBeVisible();
-  await expect(paper.getByRole("heading", { name: "Staff" })).toBeVisible();
-  // Each hand-out table's header names its day and group, so it repeats on every printed page.
-  await expect(paper.locator("thead").getByText(/^\w+day, \w+ \d+ · Staff$/)).toBeVisible();
-  await expect(
-    paper
-      .locator("thead")
-      .getByText(/^\w+day, \w+ \d+$/)
-      .first(),
-  ).toBeVisible();
-  await expect(
-    paper.getByRole("row", { name: new RegExp(`^${teacher} .*Veggie pasta$`) }),
-  ).toBeVisible();
-  await expect(paper.getByRole("row", { name: /Chicken wrap$/ }).last()).toBeVisible();
-  await expect(paper.getByText("Confidential: contains student information").first()).toBeVisible();
-  // In the dark theme the paper still prints dark text, the confidential line included.
-  await page.evaluate(() => document.documentElement.classList.add("dark"));
-  const ink = await paper
-    .getByText("Confidential: contains student information")
-    .first()
-    .evaluate((el) => getComputedStyle(el).color);
-  expect(ink).toBe("rgb(0, 0, 0)"); // design-system-allow: CanvasText on paper, read back in a test
-  await page.evaluate(() => document.documentElement.classList.remove("dark"));
-  await page.emulateMedia({ media: "screen" });
-});
-
-test("school settings: the principal sets A4 and the confidential line, the lunch list prints with them, the office can't change them (issue 672)", async ({
-  page,
-}) => {
-  await start(page, "staff-principal");
-  await go(page, "/school-settings");
-  const paper = page.getByRole("combobox", { name: "Paper size" });
-  await paper.click();
-  await page.getByRole("option", { name: "A4" }).click();
-  await expect(toast(page, "Saved")).toBeVisible();
-  await expect(paper).toContainText("A4");
-  const line = page.getByRole("checkbox", {
-    name: "Mark printouts that show student details as confidential",
-  });
-  await expect(line).toBeChecked();
-
-  // The lunch hand-out list has names, so it prints marked confidential, on A4.
-  await go(page, "/lunch/manage");
-  await stubPrint(page);
-  await page.getByRole("button", { name: "Print" }).click();
-  await expect(page.locator("body[data-printed]")).toHaveCount(1);
-  await page.emulateMedia({ media: "print" });
-  const lunchPaper = page.locator("[data-print-report]");
-  await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
-  await expect(lunchPaper.getByText("Cedar Hill Academy")).toBeVisible();
-  await expect(
-    lunchPaper.getByText("Confidential: contains student information").first(),
-  ).toBeVisible();
-  // A <style> has no rendered text, so read its source.
-  expect(await lunchPaper.locator("style").textContent()).toContain("size: A4");
-  await expect(page.getByRole("main")).toBeHidden();
-  await page.emulateMedia({ media: "screen" });
-
-  // Turned off, the line leaves the paper.
-  await go(page, "/school-settings");
-  // It shows the new state once the server has saved it.
-  await line.click();
-  await expect(line).not.toBeChecked();
-  await go(page, "/lunch/manage");
-  await stubPrint(page);
-  await page.getByRole("button", { name: "Print" }).click();
-  await expect(page.locator("body[data-printed]")).toHaveCount(1);
-  await page.emulateMedia({ media: "print" });
-  await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
-  await expect(lunchPaper).not.toContainText("Confidential");
-  await page.emulateMedia({ media: "screen" });
-
-  // Put back for the other journeys, which share the school.
-  await go(page, "/school-settings");
-  await line.click();
-  await expect(line).toBeChecked();
-  await paper.click();
-  await page.getByRole("option", { name: "Letter" }).click();
-  await expect(paper).toContainText("Letter");
-
-  // The office has no Change school settings: no menu entry, and the page says why.
-  await viewAs(page, office);
-  await expect(page.getByRole("link", { name: "School settings" })).toHaveCount(0);
-  await go(page, "/school-settings");
-  await expect(
-    page.getByText("Only staff who may change school settings can open this page."),
-  ).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Paper size" })).toHaveCount(0);
 });
 
 test("teaching: quiz and unit built, the student takes the quiz, the parent books and cancels a conference", async ({
