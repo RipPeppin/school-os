@@ -336,9 +336,14 @@ const snapshots = new Map<
   { key: string; value: Promise<Snapshot>; ready?: Snapshot | undefined }
 >();
 
-/** A channel's members in this worker's latest roster, to route another worker's change. */
-export const cachedMembers = (schoolId: string, channelId: string) =>
-  snapshots.get(schoolId)?.ready?.channelMembers.get(channelId);
+/**
+ * A channel's members in this worker's latest roster, to route a change between workers, and
+ * whether late joiners miss older topics (then not every member may hear of every topic).
+ */
+export const cachedChannelInfo = (schoolId: string, channelId: string) => {
+  const entry = snapshots.get(schoolId)?.ready?.channels.find((ch) => ch.id === channelId);
+  return entry && { members: entry.members, joining: entry.settings.history === "joining" };
+};
 
 async function rosterStamp(db: SchoolDb) {
   const {

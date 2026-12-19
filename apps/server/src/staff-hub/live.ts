@@ -7,11 +7,12 @@ import { PersonId, usesStaffHub } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
 import type { SignedIn, StaffChange } from "../access.ts";
+import { todayIn } from "../clock.ts";
 import { listen, schoolSchema as t } from "../db/index.ts";
 import { log } from "../log.ts";
 import {
   audience,
-  cachedMembers,
+  cachedChannelInfo,
   deny,
   digest,
   directory,
@@ -110,8 +111,11 @@ function received(schoolId: string, text: string | null) {
     return;
   }
   if (m.x) typing(schoolId, m.x[0], m.x[1], false);
-  const people = m.p ?? (m.ch ? cachedMembers(schoolId, m.ch) : undefined);
-  wakeStaff(schoolId, people, m.c);
+  if (m.p || !m.ch) return wakeStaff(schoolId, m.p, m.c);
+  // Senders name the readers when a late joiner may not read the topic. A channel this worker sees
+  // as "joining", or does not know, gets no details: its members simply reload.
+  const info = cachedChannelInfo(schoolId, m.ch);
+  wakeStaff(schoolId, info?.members, info && !info.joining ? m.c : everyone);
 }
 
 const remote = new Map<string, () => void>();
@@ -161,11 +165,11 @@ export async function changed(
 }
 
 /**
- * A change everyone in a channel may see: one counter row instead of one per member. Call it last
- * in the transaction, as it holds the channel's row until commit.
+ * A change in a channel: one counter row instead of one per member. `participants` are those who may
+ * read it. Call it last in the transaction, as it holds the channel's row until commit.
  */
 export async function changedChannel(
-  c: Changes,
+  c: Pick<SignedIn, "db" | "schoolId" | "staffChanged">,
   channelId: string,
   participants: PersonId[],
   meta: StaffChange,
@@ -173,19 +177,26 @@ export async function changedChannel(
 ) {
   const v = t.hubChannelVersion;
   const details = { ...meta, channelId };
-  const note = JSON.stringify({
-    w: WORKER,
-    k: "c",
-    ch: channelId,
-    ...(stopTyping && { x: stopTyping }),
-  });
+  const ids = [...new Set(participants)].toSorted();
+  const info = cachedChannelInfo(c.schoolId, channelId);
+  const readers = new Set(ids);
+  // Another worker routes a channel note to the channel's current members: only when each may read it.
+  const wide = info && !info.joining && info.members.every((id) => readers.has(id));
+  const x = stopTyping && { x: stopTyping };
+  const named = { w: WORKER, k: "c", p: ids, ...x };
+  const fits = Buffer.byteLength(JSON.stringify({ ...named, c: details })) < 7000;
+  const [note, sent] = wide
+    ? [{ w: WORKER, k: "c", ch: channelId, ...x }, details]
+    : fits
+      ? [named, details]
+      : [{ w: WORKER, k: "c" }, everyone];
   const {
     rows: [row],
   } = await c.db.execute<{ version: number }>(sql`with bump as (
       insert into ${v} (channel_id, version) values (${channelId}, 1)
       on conflict (channel_id) do update set version = ${v.version} + 1 returning version)
-    select version, pg_notify(${CHANNEL}, (${note}::jsonb || jsonb_build_object('c',
-      ${JSON.stringify(details)}::jsonb || jsonb_build_object('versionHint', version)))::text)
+    select version, pg_notify(${CHANNEL}, (${JSON.stringify(note)}::jsonb || jsonb_build_object('c',
+      ${JSON.stringify(sent)}::jsonb || jsonb_build_object('versionHint', version)))::text)
     from bump`);
   c.staffChanged?.(participants, { ...details, versionHint: row?.version ?? null });
 }
@@ -236,7 +247,7 @@ async function version(c: SignedIn, d: HubDirectory) {
     viewer.id,
     viewer.roles,
     viewer.access,
-    c.today,
+    d.today,
     d.policy.enabled,
     joined.map((ch) => [ch.id, ch.audience]),
   ]);
@@ -294,7 +305,8 @@ export async function pulse(
   }
 }
 
-const KEEPALIVE_MS = 25_000;
+// Also how often an open stream rechecks access: no longer than the long poll's 12-second bound.
+const KEEPALIVE_MS = 12_000;
 const frame = (event: string, data: unknown) =>
   `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
@@ -303,7 +315,12 @@ const frame = (event: string, data: unknown) =>
  * may see and typing frames for the watched topic. Frames carry IDs and counts, never chat content.
  * Throws FORBIDDEN for someone outside the Staff Hub roster.
  */
-export async function events(c: SignedIn, watch: string | undefined, signal: AbortSignal) {
+export async function events(
+  c: SignedIn,
+  watch: string | undefined,
+  signal: AbortSignal,
+  { keepaliveMs = KEEPALIVE_MS }: { keepaliveMs?: number } = {},
+) {
   if (c.viewer.disabled || !usesStaffHub(c.viewer)) deny();
   let d = await directory(c, true);
   const encoder = new TextEncoder();
@@ -314,20 +331,44 @@ export async function events(c: SignedIn, watch: string | undefined, signal: Abo
   const write = (text: string) => (ready ? emit(text) : void backlog.push(text));
   let watched: { topicId: string; participants: PersonId[] } | undefined;
   let typers = "[]";
-  let enabled = d.policy.enabled;
-  // Rechecked on each directory or policy change and each keepalive: someone removed from the hub
-  // gets one "revoked" frame and the stream ends; a hub switched off or on sends a new status.
+  // What this person may reach: channels and their audiences, abilities, the hub's switch, the day.
+  const accessOf = (hub: HubDirectory) =>
+    digest([
+      hub.policy.enabled,
+      hub.today,
+      hub.channels.filter((ch) => ch.joined).map((ch) => [ch.id, ch.audience]),
+      hub.canCreate,
+      hub.canConfigure,
+      hub.canReview,
+      hub.canRedact,
+      hub.canExport,
+    ]);
+  let lastAccess = "";
+  let lastVersion = "";
+  // Rechecked on each directory or policy change and each keepalive, against the database, as
+  // membership also changes outside the hub (a timetable import, midnight): someone removed from
+  // the hub gets one "revoked" frame and the stream ends; changed access sends a new status and a
+  // structural change, so the tab reloads its directory; a missed change sends a new status.
   const authorize = async () => {
+    // The school day moves on at local midnight while the stream stays open; no request's stamp.
+    const fresh = { ...c, today: todayIn(d.timeZone), rosterStamp: undefined };
     try {
-      d = await directory(c, true);
+      d = await directory(fresh, true);
     } catch (error) {
       if (!(error instanceof ORPCError) || error.code !== "FORBIDDEN") throw error;
       emit(frame("revoked", {}));
       return close();
     }
-    if (ready && d.policy.enabled !== enabled) {
-      enabled = d.policy.enabled;
-      write(frame("status", await status(c, d, await version(c, d))));
+    if (ready) {
+      const access = accessOf(d);
+      const next = await version(c, d);
+      if (access !== lastAccess || next !== lastVersion) {
+        const moved = access !== lastAccess;
+        lastAccess = access;
+        lastVersion = next;
+        write(frame("status", await status(c, d, next)));
+        if (moved) write(frame("change", { ...blank, scope: "directory", structural: true }));
+      }
     }
     if (!watch) return;
     try {
@@ -423,14 +464,14 @@ export async function events(c: SignedIn, watch: string | undefined, signal: Abo
         void authorize()
           .then(() => sendTyping())
           .catch(fail);
-      }, KEEPALIVE_MS);
+      }, keepaliveMs);
       keepalive.unref();
       void (async () => {
         await authorize();
         if (!open) return;
-        enabled = d.policy.enabled;
-        const current = await version(c, d);
-        emit(frame("status", await status(c, d, current)));
+        lastAccess = accessOf(d);
+        lastVersion = await version(c, d);
+        emit(frame("status", await status(c, d, lastVersion)));
         ready = true;
         for (const text of backlog.splice(0)) emit(text);
         sendTyping(true);

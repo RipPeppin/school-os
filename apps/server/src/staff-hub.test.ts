@@ -4,7 +4,7 @@ import { join as joinPath } from "node:path";
 import { hubTitle } from "@school-os/contract/staff-text";
 import { type HubSend, type HubTarget, type HubPoll, PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { z } from "zod";
 import { describePostgres } from "./testing.ts";
@@ -15,6 +15,8 @@ describePostgres("Staff Hub on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let clock: typeof import("./clock.ts");
+  let live: typeof import("./staff-hub/live.ts");
+  let access: typeof import("./access.ts");
   let deliverDue: typeof import("./staff-hub/scheduled.ts").deliverDue;
   let schoolId: string;
   const db = () => index.schoolDb(dbs.url("a"));
@@ -60,6 +62,8 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     clock.setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     ({ app } = await import("./app.ts"));
+    live = await import("./staff-hub/live.ts");
+    access = await import("./access.ts");
     ({ deliverDue } = await import("./staff-hub/scheduled.ts"));
     const { seed } = await import("./db/seed.ts");
     schoolId = (await seed({ databaseUrl: dbs.url("a") })).school.id;
@@ -392,6 +396,25 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       }),
     );
     expect(res.status).toBe(200);
+    return readStream(res, controller);
+  };
+  /** An open stream straight from the server's events(), with a short keepalive and access recheck. */
+  const fastEvents = async (personId: PersonId, keepaliveMs = 40) => {
+    const [row] = await db()
+      .select()
+      .from(index.schoolSchema.person)
+      .where(eq(index.schoolSchema.person.id, personId));
+    const hot = await access.schoolWide(db(), schoolId);
+    const today = clock.todayIn(hot.timeZone);
+    const [viewer] = await access.withAccess(db(), [row!], { hot, today });
+    const controller = new AbortController();
+    const c = { db: db(), schoolId, viewer: viewer!, viewerId: personId, today, origin: "" };
+    return readStream(
+      await live.events(c, undefined, controller.signal, { keepaliveMs }),
+      controller,
+    );
+  };
+  const readStream = (res: Response, controller: AbortController) => {
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -536,6 +559,139 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       await db().update(sm).set({ endsOn: null }).where(where);
     }
     expect(await inGrade()).toBe(true);
+  });
+
+  it("tells an open stream within one keepalive when a timetable change outside the hub moves a channel", async () => {
+    const sec = index.schoolSchema.section;
+    const sm = index.schoolSchema.sectionMember;
+    const taught = (
+      await db()
+        .select({ id: sec.id })
+        .from(sec)
+        .innerJoin(sm, eq(sm.sectionId, sec.id))
+        .where(and(eq(sm.personId, DEMO.teacher), eq(sm.kind, "teacher"), eq(sec.gradeLevel, 6)))
+    ).map((row) => row.id);
+    expect(taught.length).toBeGreaterThan(0);
+    const stream = await fastEvents(DEMO.teacher);
+    try {
+      const before = await stream.next("status");
+      // No Staff Hub write and no NOTIFY: only the keepalive recheck can notice.
+      await db().update(sec).set({ gradeLevel: 7 }).where(inArray(sec.id, taught));
+      expect((await stream.next("status"))["version"]).not.toBe(before["version"]);
+      expect(await stream.next("change")).toMatchObject({
+        scope: "directory",
+        structural: true,
+        topicId: null,
+        channelId: null,
+      });
+      expect((await sara.directory()).channels.map((c) => c.name)).not.toContain("Grade 6 team");
+    } finally {
+      await stream.close();
+      await db().update(sec).set({ gradeLevel: 6 }).where(inArray(sec.id, taught));
+    }
+  });
+
+  it("tells an open stream when a class membership ends at local midnight", async () => {
+    const sm = index.schoolSchema.sectionMember;
+    const where = and(
+      eq(sm.personId, imranId),
+      eq(sm.kind, "teacher"),
+      sql`${sm.sectionId} in (select id from section where grade_level=6)`,
+    );
+    const inGrade = async () =>
+      (await imran.directory()).channels.some((c) => c.id === "group:demo-grade-six");
+    await db().update(sm).set({ endsOn: "2026-12-09" }).where(where);
+    const stream = await fastEvents(imranId);
+    try {
+      expect(await inGrade()).toBe(true);
+      const before = await stream.next("status");
+      clock.setNow("2026-12-10T05:00:00.000Z"); // Midnight in New York
+      expect((await stream.next("status"))["version"]).not.toBe(before["version"]);
+      expect(await stream.next("change")).toMatchObject({ scope: "directory", structural: true });
+      expect(await inGrade()).toBe(false);
+    } finally {
+      await stream.close();
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await db().update(sm).set({ endsOn: null }).where(where);
+    }
+  });
+
+  it("never names an older topic or its author to a late joiner through another worker", async () => {
+    const { id } = await head.channel({
+      kind: "create",
+      name: "Late joiners",
+      mode: "open",
+      members: [],
+      settings: { ...settings, history: "joining" },
+    });
+    const owner = async () => (await head.directory()).channels.find((row) => row.id === id)!;
+    const old = (await head.send(send(DEMO.principal, toChannel(await owner()), "Before you")))
+      .topicId!;
+    const notes: string[] = [];
+    let stopListening: (() => void) | undefined;
+    clock.setNow("2026-12-09T15:01:00Z");
+    await sara.channel({ kind: "join", channelId: id, join: true });
+    const joiner = await events(DEMO.teacher);
+    const reader = await events(DEMO.principal);
+    try {
+      await joiner.next("status");
+      await reader.next("status");
+      stopListening = index.listen(db(), "hub_live", (text) => text && notes.push(text));
+      const topicNote = z.object({
+        k: z.literal("c"),
+        p: z.array(z.string()).optional(),
+        ch: z.string().optional(),
+        c: z.object({ topicId: z.string().nullish() }).loose(),
+      });
+      await head.send(
+        send(
+          DEMO.principal,
+          {
+            kind: "topic",
+            topicId: old,
+            audience: (await head.history({ topicId: old })).topic.audience,
+          },
+          "Still before you",
+        ),
+      );
+      expect(await reader.next("change")).toMatchObject({ topicId: old, actorId: DEMO.principal });
+      const deadline = Date.now() + 3000;
+      let sent: z.infer<typeof topicNote> | undefined;
+      while (!sent && Date.now() < deadline) {
+        sent = notes
+          .map((text) => topicNote.safeParse(JSON.parse(text)))
+          .find((m) => m.success && m.data.c.topicId === old)?.data;
+        if (!sent) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      // The note names the topic's readers, not the channel, whose members include the joiner.
+      expect(sent).toMatchObject({ p: [DEMO.principal] });
+      expect(sent?.ch).toBeUndefined();
+      const notify = (payload: object) =>
+        db().execute(sql`select pg_notify('hub_live', ${JSON.stringify(payload)})`);
+      await notify({ ...sent, w: "other-worker" });
+      expect(await reader.next("change")).toMatchObject({ topicId: old, actorId: DEMO.principal });
+      // A note from an older worker names only the channel: its members reload, with no details.
+      await notify({
+        w: "other-worker",
+        k: "c",
+        ch: id,
+        c: { scope: "topic", topicId: old, channelId: id, actorId: DEMO.principal },
+      });
+      for (const stream of [joiner, reader])
+        expect(await stream.next("change")).toMatchObject({
+          scope: "directory",
+          structural: true,
+          topicId: null,
+          actorId: null,
+        });
+      expect(joiner.raw()).not.toContain(old);
+      expect(joiner.raw()).not.toContain(`"actorId":"${DEMO.principal}"`);
+    } finally {
+      stopListening?.();
+      await joiner.close();
+      await reader.close();
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
   });
 
   it("matches exact phrases in English and Arabic, never word soup, removed posts or partial words", async () => {
