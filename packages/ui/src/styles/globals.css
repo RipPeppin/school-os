@@ -61,6 +61,11 @@
       --color-border: GrayText;
     }
     /* A table row stays on one page, and a heading stays with what follows it. */
+    /* Contents print only when the Print button has just refreshed them (print.tsx). */
+    body:not([data-print-verified]) [data-print-content],
+    body[data-print-verified] [data-print-unverified] {
+      display: none !important;
+    }
     [data-print-report] tr {
       break-inside: avoid;
     }

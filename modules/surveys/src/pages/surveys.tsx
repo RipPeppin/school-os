@@ -322,7 +322,8 @@ function ResultsSheet({
   const { t } = useTranslation();
   const text = useSurveyText();
   const data = useSurveyResults(s?.id);
-  const r = data.data;
+  // A failed refresh, such as access just taken away, shows and prints nothing it had before.
+  const r = data.isError ? undefined : data.data;
   const download = () => {
     if (!s || r?.kind !== "shown") return;
     const csv = resultsCsv(s.questions, r.questions, {

@@ -786,8 +786,9 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
   });
   await expect(print).toBeDisabled();
   await page.emulateMedia({ media: "print" });
+  // Printed from the browser's menu instead, paper only says to use the Print button.
   await expect(
-    paper.getByText("Some lunch orders didn't load, so nothing was printed.", { exact: false }),
+    paper.getByText("To print this, use the Print button on the page.", { exact: false }),
   ).toBeVisible();
   await expect(paper.getByRole("table")).toHaveCount(0);
   await page.emulateMedia({ media: "screen" });

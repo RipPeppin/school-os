@@ -1,5 +1,5 @@
 import { PrinterIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useShortcut } from "@school-os/ui/lib/shortcuts";
@@ -96,15 +96,23 @@ export function PrintDocument({
         <p className="text-xs">{t("print.printed", { date: printed })}</p>
         {confidential && <p className="text-xs font-semibold">{t("print.confidential")}</p>}
       </header>
-      {ready ? (
-        children
-      ) : (
-        <p>{t(settings === "loading" ? "print.settingsLoading" : "print.settingsFailed")}</p>
-      )}
+      {/* Only a print the Print button prepared shows the contents (it sets data-print-verified
+          after asking the server again); the browser's own menu gets a note to use the button. */}
+      <div data-print-content>
+        {ready ? (
+          children
+        ) : (
+          <p>{t(settings === "loading" ? "print.settingsLoading" : "print.settingsFailed")}</p>
+        )}
+      </div>
+      <p data-print-unverified>{t("print.useButton")}</p>
     </article>,
     document.body,
   );
 }
+
+/** Set on <body> while a print the Print button prepared is on its way to paper. */
+const VERIFIED = "data-print-verified";
 
 /**
  * The one Print button, for a page header's actions (issue 672). It asks the server again for what
@@ -121,23 +129,48 @@ export function PrintButton({
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // Read after each await: whether this screen is still here, and whether its data is loaded.
+  const live = useRef({ mounted: true, ready: !disabled });
+  live.current.ready = !disabled;
+  useEffect(() => {
+    live.current.mounted = true;
+    const done = () => document.body.removeAttribute(VERIFIED);
+    window.addEventListener("afterprint", done);
+    return () => {
+      live.current.mounted = false;
+      window.removeEventListener("afterprint", done);
+      done();
+    };
+  }, []);
   const print = useEffectEvent(async () => {
     if (busy) return;
     setBusy(true);
+    document.body.removeAttribute(VERIFIED);
     // A failed refresh still prints: the printout then says what didn't load, never stale data.
     await refresh().catch(() => undefined);
+    // Wait for what the refresh found, such as a new week's list, up to ten seconds.
+    for (let waited = 0; !live.current.ready && waited < 10_000; waited += 50)
+      await new Promise((next) => setTimeout(next, 50));
     // Let the refreshed data reach the page before the browser lays the printout out.
-    await new Promise((done) => setTimeout(done, 50));
+    await new Promise((next) => setTimeout(next, 50));
+    // The person left this screen meanwhile: printing now would print another one.
+    if (!live.current.mounted) return;
     setBusy(false);
+    document.body.setAttribute(VERIFIED, "");
     window.print();
   });
-  // Ctrl+P (⌘P) refreshes first too, instead of printing what the page last loaded.
-  useShortcut(disabled ? null : "mod+p", () => void print(), { description: t("print.button") });
+  // Ctrl+P (⌘P) refreshes first too, also inside a sheet: the shortcut belongs to the button's layer.
+  useShortcut(disabled ? null : "mod+p", () => void print(), {
+    description: t("print.button"),
+    layer: button,
+  });
   return (
     <Button
       variant="outline"
       size="sm"
       className="print:hidden"
+      ref={button}
       disabled={disabled || busy}
       onClick={() => void print()}
     >
