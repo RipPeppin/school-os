@@ -53,7 +53,8 @@ export function LunchManagePage() {
   const { t } = useTranslation();
   const me = useMe();
   const lunch = useLunch();
-  const lists = useLunchLists(lunch.data?.weeks ?? []);
+  // No weeks until the menus load; the printout says it's still loading meanwhile.
+  const lists = useLunchLists(lunch.isSuccess ? lunch.data.weeks : NO_WEEKS);
   if (!holds(me.person, "manageLunch"))
     return (
       <Page width="narrow">
@@ -477,6 +478,8 @@ function WeekOrders({ week }: { week: LunchWeek }) {
     </div>
   );
 }
+
+const NO_WEEKS: LunchWeek[] = [];
 
 /** The name to show: the Arabic spelling in Arabic when the school has one (ADR 0011). */
 const rowName = (r: LunchListRow) => (getI18n().language === "ar" && r.arabicName) || r.name;

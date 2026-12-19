@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { LunchListRow, LunchWeek } from "@school-os/contract";
+import type { LunchWeek } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it. */
@@ -55,14 +55,13 @@ export function useLunchLists(weeks: readonly Pick<LunchWeek, "startsOn">[]) {
   const api = useApi();
   return useQueries({
     queries: weeks.map((w) => api.lunch.list.queryOptions({ input: { startsOn: w.startsOn } })),
-    combine: (
-      results,
-    ): { kind: "loading" | "failed" } | { kind: "ready"; lists: LunchListRow[][] } =>
-      results.some((r) => r.isError)
-        ? { kind: "failed" }
-        : results.every((r) => r.isSuccess)
-          ? { kind: "ready", lists: results.map((r) => r.data ?? []) }
-          : { kind: "loading" },
+    combine: (results) => {
+      if (results.some((r) => r.isError)) return { kind: "failed" as const };
+      const lists = results.flatMap((r) => (r.isSuccess ? [r.data] : []));
+      return lists.length === results.length
+        ? { kind: "ready" as const, lists }
+        : { kind: "loading" as const };
+    },
   });
 }
 

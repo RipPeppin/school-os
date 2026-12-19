@@ -819,7 +819,7 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
     .getByText("Confidential: contains student information")
     .first()
     .evaluate((el) => getComputedStyle(el).color);
-  expect(ink).toBe("rgb(0, 0, 0)");
+  expect(ink).toBe("rgb(0, 0, 0)"); // design-system-allow: CanvasText on paper, read back in a test
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
   await page.emulateMedia({ media: "screen" });
 });
