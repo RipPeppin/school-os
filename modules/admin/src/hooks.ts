@@ -277,6 +277,46 @@ export function useRecordDrill() {
   );
 }
 
+export function useChangeDrill() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.change.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useRemoveDrill() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.remove.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useRenameDrillKind() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.renameKind.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useRemoveDrillKind() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.removeKind.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
 export function useMyDrills(enabled: boolean) {
   const api = useApi();
   return useQuery({ ...api.drills.mine.queryOptions(), enabled });

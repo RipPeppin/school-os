@@ -93,6 +93,43 @@ export const drillsProcedures = {
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(NewDrill)
     .output(Drill),
+  change: api
+    .route({
+      method: "PATCH",
+      path: "/drills/{drillId}",
+      summary:
+        "Fix a recorded drill or training; a kind the school doesn't have yet joins its list",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(NewDrill.extend({ drillId: z.string() }))
+    .output(Drill),
+  remove: api
+    .route({
+      method: "DELETE",
+      path: "/drills/{drillId}",
+      summary: "Remove a drill recorded by mistake; it and its attendance are hidden, not erased",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ drillId: z.string() }))
+    .output(z.void()),
+  renameKind: api
+    .route({
+      method: "PUT",
+      path: "/drills/kinds/{kind}",
+      summary: "Rename one of the school's drill kinds, and its past drills with it",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ kind: DrillKind, to: DrillKind }))
+    .output(z.void()),
+  removeKind: api
+    .route({
+      method: "DELETE",
+      path: "/drills/kinds/{kind}",
+      summary: "Take a kind off the school's list; its past drills keep it",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ kind: DrillKind }))
+    .output(z.void()),
   mine: api
     .route({
       method: "GET",

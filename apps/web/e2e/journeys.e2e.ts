@@ -2809,6 +2809,63 @@ test("a guardian pages through older conversations and messages without losing a
   await expect(reply).toHaveValue("I found the original entry.");
 });
 
+test("drill fixes: the principal changes and removes a drill, and renames and removes its kind (issue 542)", async ({
+  page,
+}) => {
+  const run = Date.now();
+  const kind = `Bus loading ${run}`;
+  const renamed = `Bus boarding ${run}`;
+  const driver = `Driver ${run}`;
+  await start(page, "staff-principal");
+  await go(page, "/drills");
+  await page.getByRole("combobox", { name: "Kind" }).click();
+  await page.getByRole("option", { name: "Another kind…" }).click();
+  await page.getByLabel("Name of the new kind").fill(kind);
+  await page.getByLabel("Start time").fill("08:00");
+  await page.getByLabel("Run by").fill(driver);
+  await page.getByLabel("Minutes it took").fill("7");
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(toast(page, `${kind} recorded`)).toBeVisible();
+  const log = page.getByRole("region", { name: "All drills and training" });
+  const entry = log.getByRole("listitem").filter({ hasText: driver });
+  await expect(entry).toContainText("7 minutes");
+
+  // Change: the same form, filled in; the log shows the new minutes.
+  await entry.getByRole("button", { name: "Change", exact: true }).click();
+  const change = page
+    .locator("form")
+    .filter({ has: page.getByRole("button", { name: "Save changes" }) });
+  await change.getByLabel("Minutes it took").fill("9");
+  await change.getByRole("button", { name: "Save changes" }).click();
+  await expect(toast(page, "Changes saved")).toBeVisible();
+  await expect(entry).toContainText("9 minutes");
+
+  // Renaming the kind renames its past drills.
+  const kinds = page.getByRole("region", { name: "Kinds of drill and training" });
+  await kinds.getByRole("button", { name: `Rename ${kind}` }).click();
+  await kinds.getByLabel(`New name for ${kind}`).fill(renamed);
+  await kinds.getByRole("button", { name: "Save name" }).click();
+  await expect(toast(page, `Renamed to ${renamed}`)).toBeVisible();
+  await expect(kinds.getByRole("heading", { name: "Kinds of drill and training" })).toBeFocused();
+  await expect(kinds.getByRole("button", { name: `Rename ${renamed}` })).toBeVisible();
+  await expect(entry).toContainText(renamed);
+
+  // Removing the kind takes it off the list; the drill keeps it.
+  await kinds.getByRole("button", { name: `Remove ${renamed}` }).click();
+  await expect(toast(page, `${renamed} removed from the list`)).toBeVisible();
+  // Keyboard focus stays in the section, not back at the top of the page.
+  await expect(kinds.getByRole("heading", { name: "Kinds of drill and training" })).toBeFocused();
+  await expect(kinds.getByText(renamed)).toHaveCount(0);
+  await expect(entry).toContainText(renamed);
+
+  // Removing the drill, after confirming, takes it out of the log.
+  await entry.getByRole("button", { name: "Remove", exact: true }).click();
+  await entry.getByRole("button", { name: "Remove drill" }).click();
+  await expect(toast(page, "Drill removed")).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await expect(log.getByRole("heading", { name: "All drills and training" })).toBeFocused();
+});
+
 test.describe("role isolation", () => {
   test("Billing has no Messages", async ({ page }) => {
     await start(page, "staff-billing");
