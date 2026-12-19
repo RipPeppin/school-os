@@ -230,14 +230,21 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
   const ids = [...new Set(families.map((f) => f.id))].toSorted((a, b) => a.localeCompare(b));
   if (ids.length === 0) return [];
   const members = await db
-    .select()
+    .select({
+      familyId: t.familyMember.familyId,
+      personId: t.familyMember.personId,
+      kind: t.familyMember.kind,
+      left: t.person.disabled,
+    })
     .from(t.familyMember)
+    .innerJoin(t.person, eq(t.person.id, t.familyMember.personId))
     .where(inArray(t.familyMember.familyId, ids))
     .orderBy(asc(t.familyMember.personId));
   return ids.map((id) => ({
     id,
+    // A guardian who left the school is no longer written to or told (issue 537).
     guardianIds: members
-      .filter((m) => m.familyId === id && m.kind === "guardian")
+      .filter((m) => m.familyId === id && m.kind === "guardian" && !m.left)
       .map((m) => m.personId),
     studentIds: members
       .filter((m) => m.familyId === id && m.kind === "student")
