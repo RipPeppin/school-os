@@ -742,6 +742,85 @@ test("weekly memo: a contributor adds items, the principal sends one back, appro
   const corrected = page.getByRole("article").filter({ hasText: forFamilies });
   await expect(corrected.getByText("from Monday.")).toBeVisible();
   await expect(corrected.getByText(/Updated/)).toBeVisible();
+
+  // On paper (#672): the parent prints the memo; only the published items, no edit tools, no confidential line.
+  await stubPrint(page);
+  await page.getByRole("button", { name: "Print" }).click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  const memoPaper = page.locator("[data-print-report]");
+  await expect(memoPaper.getByText("from Monday.")).toBeVisible();
+  await expect(memoPaper).not.toContainText(forStaff);
+  await expect(memoPaper.getByRole("button")).toHaveCount(0);
+  await expect(memoPaper).not.toContainText("Confidential");
+  await expect(page.getByRole("main")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+});
+
+/** Swaps the browser's print dialog for a marker, so a test can click Print and read the paper. */
+async function stubPrint(page: Page) {
+  await page.evaluate(() => {
+    window.print = () => document.body.setAttribute("data-printed", "");
+  });
+}
+
+test("school settings: the principal sets A4 and the confidential line, the lunch list prints with them, the office can't change them (#672)", async ({
+  page,
+}) => {
+  await start(page, "staff-principal");
+  await go(page, "/school-settings");
+  const paper = page.getByRole("combobox", { name: "Paper size" });
+  await paper.click();
+  await page.getByRole("option", { name: "A4" }).click();
+  await expect(toast(page, "Saved")).toBeVisible();
+  await expect(paper).toContainText("A4");
+  const line = page.getByRole("checkbox", {
+    name: "Mark printouts that show student details as confidential",
+  });
+  await expect(line).toBeChecked();
+
+  // The lunch hand-out list has names, so it prints marked confidential, on A4.
+  await go(page, "/lunch/manage");
+  await stubPrint(page);
+  await page.getByRole("button", { name: "Print" }).click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  const lunchPaper = page.locator("[data-print-report]");
+  await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
+  await expect(lunchPaper.getByText("Cedar Hill Academy")).toBeVisible();
+  await expect(
+    lunchPaper.getByText("Confidential: contains student information").first(),
+  ).toBeVisible();
+  await expect(lunchPaper.locator("style")).toContainText("size: A4");
+  await expect(page.getByRole("main")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+
+  // Turned off, the line leaves the paper.
+  await go(page, "/school-settings");
+  await line.uncheck();
+  await expect(toast(page, "Saved")).toBeVisible();
+  await go(page, "/lunch/manage");
+  await page.emulateMedia({ media: "print" });
+  await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
+  await expect(lunchPaper).not.toContainText("Confidential");
+  await page.emulateMedia({ media: "screen" });
+
+  // Put back for the other journeys, which share the school.
+  await go(page, "/school-settings");
+  await line.check();
+  await expect(toast(page, "Saved")).toBeVisible();
+  await paper.click();
+  await page.getByRole("option", { name: "Letter" }).click();
+  await expect(paper).toContainText("Letter");
+
+  // The office has no Change school settings: no menu entry, and the page says why.
+  await viewAs(page, office);
+  await expect(page.getByRole("link", { name: "School settings" })).toHaveCount(0);
+  await go(page, "/school-settings");
+  await expect(
+    page.getByText("Only staff who may change school settings can open this page."),
+  ).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Paper size" })).toHaveCount(0);
 });
 
 test("teaching: quiz and unit built, the student takes the quiz, the parent books and cancels a conference", async ({
@@ -935,9 +1014,7 @@ test("survey: the principal sends a staff survey, five answer, and the counts do
   expect(file).not.toContain(secret);
 
   // The printed report (issue 584): the same counts on paper, the app and the sheet left off.
-  await page.evaluate(() => {
-    window.print = () => document.body.setAttribute("data-printed", "");
-  });
+  await stubPrint(page);
   await results.getByRole("button", { name: "Print" }).click();
   await expect(page.locator("body[data-printed]")).toHaveCount(1);
   await page.emulateMedia({ media: "print" });
