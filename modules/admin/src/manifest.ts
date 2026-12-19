@@ -7,13 +7,14 @@ import {
   UserRoundCheckIcon,
   WebhookIcon,
 } from "lucide-react";
-import { holds, type ModuleManifest } from "@school-os/contract";
+import { hasRole, holds, type ModuleManifest } from "@school-os/contract";
 
-// Admin staff only; each screen narrows further by permission (#26, docs/privacy.md).
+// Admin staff, and teachers for drills and training only (issue 541); each screen narrows further by
+// permission (issue 26, docs/privacy.md). A teacher holds no admin ability, so the other entries stay hidden.
 export const manifest = {
   id: "admin",
   name: "Admin",
-  roles: ["admin"],
+  roles: ["admin", "teacher"],
   pages: [
     { path: "/import", title: "Import" },
     { path: "/exports", title: "Data exports" },
@@ -72,7 +73,8 @@ export const manifest = {
       labelKey: "nav.drills",
       icon: SirenIcon,
       helpSlug: "record-drills",
-      visible: (p) => holds(p, "recordDrills"),
+      // Every staff member marks their own attendance and follow-up (issue 541).
+      visible: (p) => hasRole(p, "admin") || hasRole(p, "teacher"),
     },
   ],
   permissions: ["people.write", "people.read", "admin.permissions", "alerts.send"],

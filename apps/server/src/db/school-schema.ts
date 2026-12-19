@@ -121,6 +121,8 @@ export const school = pgTable("school", {
     .$type<SurveyRules>()
     .notNull()
     .default({ youngestGrade: null, minGroup: 5 }),
+  /** May staff mark themselves present at drills and training (issue 541)? The owner's default: yes. */
+  drillSelfMark: boolean("drill_self_mark").notNull().default(true),
 });
 
 const schoolId = () =>
@@ -1104,6 +1106,32 @@ export const drill = pgTable(
       .defaultNow(),
   },
   (t) => [index().on(t.heldOn), check("drill_minutes", sql`${t.minutes} between 1 and 600`)],
+);
+
+/**
+ * A staff member's mark at a drill or training, and their one follow-up action (issue 541). Taking a mark
+ * back sets `present` false and keeps the row, so who marked it and the follow-up stay on record.
+ */
+export const drillAttendance = pgTable(
+  "drill_attendance",
+  {
+    drillId: text("drill_id")
+      .notNull()
+      .references(() => drill.id),
+    personId: text("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    present: boolean().notNull(),
+    /** Empty until they add one. */
+    followUp: text("follow_up").notNull().default(""),
+    markedById: text("marked_by_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    markedAt: timestamp("marked_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.drillId, t.personId] })],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */

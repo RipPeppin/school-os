@@ -27,6 +27,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Moderate joined channels (`moderateStaffChat`). A creator can manage their own channel while they hold creation rights. A report requires an independent reviewer with `overseeMessages` and a recorded reason. Redaction from a case also requires moderation. | Yes, including case export with a recorded reason and legal holds | Review only | No | Only by explicit grant | No | No |
 | Emergency alerts (#23) | Send | No | No | No | Receive | No |
 | Safety drills and training log (#485): kind, date, time, who ran it, minutes, notes, who recorded it. No student data | Yes | No, unless the school gives the role `recordDrills` | Same as Office | Same as Office | No | No |
+| Drill and training attendance and follow-up actions (#541): who was marked present, who marked them, each staff member's follow-up action, and the report of who missed. Staff data only | All | Own, unless the school gives the role `recordDrills`: then all | Same as Office | Same as Office | No | No |
 | Student import (#22) | Yes | Yes | No | No | No | No |
 | OneRoster export to learning tools (#35) | Yes | No | No | No | No | No |
 | Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, notices and uploaded files are left out. Private messages, and the audit entries that give a reason for opening a thread, go in only when the principal writes a reason; the audit entry records it and that messages were included (#283) | Yes | No | No | No | No | No |
@@ -140,6 +141,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Messages and announcements | 2 school years |
 | Emergency alert reports | 2 school years, like messages |
 | Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job |
+| Drill and training attendance and follow-up actions (#541) | Kept with the drill it belongs to, as the log is |
 | Photos and media | 1 school year, unless saved to a yearbook album |
 | Disclosure log | As long as the student record exists |
 | Routine access log | 3 years |

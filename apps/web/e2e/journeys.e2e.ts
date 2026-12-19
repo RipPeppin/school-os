@@ -973,7 +973,7 @@ test("survey rules: the principal sets the youngest grade, the survey form follo
   await expect(rules).toHaveCount(0);
 });
 
-test("drills: the principal records a drill and a new kind, office can't open the log", async ({
+test("drills: the principal records a drill, office marks themselves present, the principal sees who missed", async ({
   page,
 }) => {
   const run = Date.now();
@@ -1021,14 +1021,52 @@ test("drills: the principal records a drill and a new kind, office can't open th
   await expect(page.getByRole("option", { name: kind })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Office doesn't hold the ability: no menu entry, and the page refuses.
+  // Office doesn't hold recordDrills: only their own attendance (issue 541), no form, log or setting.
   await viewAs(page, office);
-  await expect(nav.getByRole("link", { name: "Drills and training" })).toHaveCount(0);
-  await go(page, "/drills");
-  await expect(
-    page.getByText("Only staff whose role includes recording drills can open this page."),
-  ).toBeVisible();
+  await nav.getByRole("link", { name: "Drills and training" }).click();
+  await settled(page);
+  const mine = page.getByRole("region", { name: "Your drills and training" });
+  const myCard = mine.getByRole("listitem").filter({ hasText: kind });
+  await expect(page.getByRole("button", { name: "Record", exact: true })).toHaveCount(0);
   await expect(log).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Marking attendance" })).toHaveCount(0);
+  await myCard.getByRole("button", { name: "I was there" }).click();
+  await expect(myCard).toContainText("You were there.");
+  const followUp = `Check the assembly point sign ${run}`;
+  await myCard.getByLabel("Your follow-up action").fill(followUp);
+  await myCard.getByRole("button", { name: "Save follow-up" }).click();
+  await expect(toast(page, "Follow-up saved")).toBeVisible();
+
+  // The principal sees Dina present with her follow-up, then turns self-marking off.
+  await viewAs(page, principal);
+  await go(page, "/drills");
+  const entry = log.getByRole("listitem").filter({ hasText: kind });
+  await entry.getByText(/^Present: \d+ · Missed: \d+$/).click();
+  await expect(entry.getByRole("checkbox", { name: /^Dina\b/ })).toBeChecked();
+  await expect(entry).toContainText(followUp);
+  // Ticking someone who missed it counts them present.
+  const summary = entry.getByText(/^Present: \d+ · Missed: \d+$/);
+  const present = async () => Number((await summary.textContent())?.match(/Present: (\d+)/)?.[1]);
+  const before = await present();
+  await entry.getByRole("checkbox", { name: /^Sara\b/ }).click();
+  await expect(entry.getByRole("checkbox", { name: /^Sara\b/ })).toBeChecked();
+  await expect.poll(present).toBe(before + 1);
+  const selfMark = page.getByRole("checkbox", { name: "Staff can mark themselves present" });
+  await selfMark.click();
+  await expect(selfMark).not.toBeChecked();
+
+  // Now only the organiser marks: Dina keeps her mark but can't take it back.
+  await viewAs(page, office);
+  await go(page, "/drills");
+  await expect(mine).toContainText("The organiser marks who was there.");
+  await expect(myCard).toContainText("You were there.");
+  await expect(myCard.getByRole("button", { name: "I wasn't there" })).toHaveCount(0);
+
+  // Back to the default for later runs.
+  await viewAs(page, principal);
+  await go(page, "/drills");
+  await selfMark.click();
+  await expect(selfMark).toBeChecked();
 });
 
 test.describe("Staff Hub", () => {
