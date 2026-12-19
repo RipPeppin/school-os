@@ -1,6 +1,12 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import type { LunchWeek } from "@school-os/contract";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import type { LunchListRow, LunchWeek } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it. */
@@ -39,6 +45,25 @@ export function useSaveLunchWeek() {
 export function useLunchList(week: Pick<LunchWeek, "startsOn">) {
   const api = useApi();
   return useQuery(api.lunch.list.queryOptions({ input: { startsOn: week.startsOn } }));
+}
+
+/**
+ * Every week's order list at once, for the printout: `ready` only when all have loaded, so paper
+ * never carries part of the hand-out list. Shares the cache with useLunchList.
+ */
+export function useLunchLists(weeks: readonly Pick<LunchWeek, "startsOn">[]) {
+  const api = useApi();
+  return useQueries({
+    queries: weeks.map((w) => api.lunch.list.queryOptions({ input: { startsOn: w.startsOn } })),
+    combine: (
+      results,
+    ): { kind: "loading" | "failed" } | { kind: "ready"; lists: LunchListRow[][] } =>
+      results.some((r) => r.isError)
+        ? { kind: "failed" }
+        : results.every((r) => r.isSuccess)
+          ? { kind: "ready", lists: results.map((r) => r.data ?? []) }
+          : { kind: "loading" },
+  });
 }
 
 export function useLunchSettings() {

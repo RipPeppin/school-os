@@ -715,6 +715,14 @@ test("weekly memo: a contributor adds items, the principal sends one back, appro
   await expect(page.getByRole("listitem").filter({ hasText: later })).toBeVisible();
   await page.getByRole("button", { name: "Previous week", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: later })).toHaveCount(0);
+  // Printed before publishing, the reviewer's paper carries no item still under review.
+  await stubPrint(page);
+  await page.getByRole("button", { name: "Print" }).click();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("[data-print-report]")).toBeAttached();
+  await expect(page.locator("[data-print-report]")).not.toContainText(forFamilies);
+  await expect(page.locator("[data-print-report]")).not.toContainText(forStaff);
+  await page.emulateMedia({ media: "screen" });
   await page.getByRole("button", { name: "Publish 2 items" }).click();
   await expect(toast(page, "2 items published.")).toBeVisible();
 
@@ -763,6 +771,58 @@ async function stubPrint(page: Page) {
     window.print = () => document.body.setAttribute("data-printed", "");
   });
 }
+
+test("lunch hand-out: the office prints who gets which meal, never part of the list (issue 672)", async ({
+  page,
+}) => {
+  await start(page, "staff-office");
+  // A week's orders fail to load: Print stays off and paper says so rather than print part of it.
+  await page.route("**/rpc/lunch/list", (route) => route.fulfill({ status: 500 }));
+  await go(page, "/lunch/manage");
+  const print = page.getByRole("button", { name: "Print" });
+  const paper = page.locator("[data-print-report]");
+  await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(print).toBeDisabled();
+  await page.emulateMedia({ media: "print" });
+  await expect(
+    paper.getByText("Some lunch orders didn't load, so nothing was printed.", { exact: false }),
+  ).toBeVisible();
+  await expect(paper.getByRole("table")).toHaveCount(0);
+  await page.emulateMedia({ media: "screen" });
+
+  // Loaded again: the office prints the list with each meal's total and who gets it.
+  await page.unroute("**/rpc/lunch/list");
+  await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
+  await expect(print).toBeEnabled();
+  await stubPrint(page);
+  await print.click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(paper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
+  await expect(
+    paper.getByRole("row", { name: "Chicken wrap Green Olive Kitchen 1" }),
+  ).toBeVisible();
+  await expect(
+    paper.getByRole("row", { name: "Veggie pasta Green Olive Kitchen 1" }),
+  ).toBeVisible();
+  await expect(paper.getByRole("heading", { name: "Staff" })).toBeVisible();
+  await expect(
+    paper.getByRole("row", { name: new RegExp(`^${teacher} .*Veggie pasta$`) }),
+  ).toBeVisible();
+  await expect(paper.getByRole("row", { name: /Chicken wrap$/ }).last()).toBeVisible();
+  await expect(paper.getByText("Confidential: contains student information").first()).toBeVisible();
+  // In the dark theme the paper still prints dark text, the confidential line included.
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  const ink = await paper
+    .getByText("Confidential: contains student information")
+    .first()
+    .evaluate((el) => getComputedStyle(el).color);
+  expect(ink).toBe("rgb(0, 0, 0)");
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await page.emulateMedia({ media: "screen" });
+});
 
 test("school settings: the principal sets A4 and the confidential line, the lunch list prints with them, the office can't change them (issue 672)", async ({
   page,

@@ -8,7 +8,7 @@ import {
 } from "@school-os/contract";
 import { Fragment, useId, useState } from "react";
 import type { FormEvent } from "react";
-import { useTranslation } from "react-i18next";
+import { getI18n, useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -37,6 +37,7 @@ import { addDays, gradeName, longDate } from "@school-os/ui/lib/format";
 import {
   useLunch,
   useLunchList,
+  useLunchLists,
   useLunchSettings,
   useMe,
   useSaveLunchSettings,
@@ -52,6 +53,7 @@ export function LunchManagePage() {
   const { t } = useTranslation();
   const me = useMe();
   const lunch = useLunch();
+  const lists = useLunchLists(lunch.data?.weeks ?? []);
   if (!holds(me.person, "manageLunch"))
     return (
       <Page width="narrow">
@@ -66,7 +68,7 @@ export function LunchManagePage() {
         description={t("lunch.manage.description")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {lunch.isSuccess && <PrintButton />}
+            {lunch.isSuccess && <PrintButton disabled={lists.kind !== "ready"} />}
             <Button variant="outline" render={<Link to="/lunch" />}>
               {t("lunch.manage.orderLink")}
             </Button>
@@ -105,9 +107,20 @@ export function LunchManagePage() {
           settings={me.school.print}
           personalData
         >
-          {lunch.data.weeks.map((week) => (
-            <PrintWeek key={week.startsOn} week={week} />
-          ))}
+          {lists.kind !== "ready" ? (
+            // Ctrl+P before every list has loaded, or after one failed: say so, never print part of it.
+            <p>
+              {t(
+                lists.kind === "failed" ? "lunch.manage.printFailed" : "lunch.manage.printLoading",
+              )}
+            </p>
+          ) : lists.lists.every((l) => l.length === 0) ? (
+            <p>{t("lunch.manage.noOrders")}</p>
+          ) : (
+            lunch.data.weeks.map((week, i) => (
+              <PrintWeek key={week.startsOn} week={week} rows={lists.lists[i] ?? []} />
+            ))
+          )}
         </PrintDocument>
       )}
     </Page>
@@ -452,7 +465,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
                   <TableCell>{longDate(r.date)}</TableCell>
                   <TableCell>{group(r.gradeLevel)}</TableCell>
                   <TableCell>
-                    <bdi>{r.name}</bdi>
+                    <bdi>{rowName(r)}</bdi>
                   </TableCell>
                   <TableCell>{option(r.optionId)?.name}</TableCell>
                 </TableRow>
@@ -465,6 +478,9 @@ function WeekOrders({ week }: { week: LunchWeek }) {
   );
 }
 
+/** The name to show: the Arabic spelling in Arabic when the school has one (ADR 0011). */
+const rowName = (r: LunchListRow) => (getI18n().language === "ar" && r.arabicName) || r.name;
+
 /** By day, then grade with staff last, then name. */
 const inHandOutOrder = (rows: LunchListRow[]) =>
   rows.toSorted(
@@ -475,11 +491,9 @@ const inHandOutOrder = (rows: LunchListRow[]) =>
   );
 
 /** A week on paper: each day with orders on its own page, totals per meal, then who gets what. */
-function PrintWeek({ week }: { week: LunchWeek }) {
+function PrintWeek({ week, rows: unsorted }: { week: LunchWeek; rows: LunchListRow[] }) {
   const { t } = useTranslation();
-  const list = useLunchList(week);
-  if (!list.isSuccess) return <p>{t("lunch.failed")}</p>;
-  const rows = inHandOutOrder(list.data);
+  const rows = inHandOutOrder(unsorted);
   return [...byDay(week.options)].map(([date, options]) => {
     const day = rows.filter((r) => r.date === date);
     if (!day.length) return null;
@@ -522,7 +536,7 @@ function PrintWeek({ week }: { week: LunchWeek }) {
                   .map((r) => (
                     <tr key={r.personId}>
                       <td>
-                        <bdi>{r.name}</bdi>
+                        <bdi>{rowName(r)}</bdi>
                       </td>
                       <td dir="auto">{options.find((o) => o.id === r.optionId)?.name}</td>
                     </tr>

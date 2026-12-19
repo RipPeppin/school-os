@@ -46,6 +46,9 @@ export const lunch = {
     count: "Orders",
     handOut: "Hand-out list",
     printTitle: "Lunch hand-out list",
+    printLoading: "Lunch orders are still loading. Wait a moment, then print again.",
+    printFailed:
+      "Some lunch orders didn't load, so nothing was printed. Try again on the page, then print.",
     group: "Grade",
     name: "Name",
     staff: "Staff",

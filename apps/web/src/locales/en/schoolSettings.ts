@@ -10,6 +10,6 @@ export const schoolSettings = {
     paperSize: "Paper size",
     confidentialLine: "Mark printouts that show student details as confidential",
     confidentialHelp:
-      'Lunch lists and other printouts with names say "Confidential: contains student information" at the foot of each page.',
+      'Lunch lists and other printouts with names say "Confidential: contains student information" at the top, and in Chrome and Edge at the foot of each page.',
   },
 };

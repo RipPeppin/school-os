@@ -52,6 +52,8 @@
       display: none !important;
     }
     [data-print-report] {
+      /* Set here too: the report inherits body's colour, which the dark theme makes near-white. */
+      color: CanvasText;
       --color-foreground: CanvasText;
       --color-muted-foreground: CanvasText;
       --color-border: GrayText;

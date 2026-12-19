@@ -190,7 +190,10 @@ export const core = {
 
   setPrintSettings: os.core.setPrintSettings.handler(async ({ context, input }) => {
     can.changeSchoolSettings(context.viewer);
-    await context.db.update(t.school).set({ printSettings: input });
+    // Merged in the database, so a save changes only what it names (jsonb ||).
+    await context.db
+      .update(t.school)
+      .set({ printSettings: sql`${t.school.printSettings} || ${JSON.stringify(input)}::jsonb` });
   }),
 
   sections: os.core.sections.handler(({ context, input }) => sectionsFor(context, input)),

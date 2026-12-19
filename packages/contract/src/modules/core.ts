@@ -97,7 +97,8 @@ export const coreProcedures = {
         "The school's paper size and whether printouts with student details say so (issue 672)",
     })
     .errors({ FORBIDDEN: {} })
-    .input(PrintSettings)
+    // Only the settings that changed, so two people saving at once don't undo each other.
+    .input(PrintSettings.partial())
     .output(z.void()),
   permissions: api
     .route({

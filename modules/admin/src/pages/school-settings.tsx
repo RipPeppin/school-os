@@ -38,13 +38,10 @@ function PrintSection({ settings }: { settings: PrintSettings }) {
   const id = useId();
   const save = useSetPrintSettings();
   const change = (next: Partial<PrintSettings>) =>
-    save.mutate(
-      { ...settings, ...next },
-      {
-        onSuccess: () => toast.success(t("schoolSettings.saved")),
-        onError: () => toast.error(t("schoolSettings.failed")),
-      },
-    );
+    save.mutate(next, {
+      onSuccess: () => toast.success(t("schoolSettings.saved")),
+      onError: () => toast.error(t("schoolSettings.failed")),
+    });
   const papers = PrintSettings.shape.paperSize.options.map((value) => ({
     value,
     label: t(`schoolSettings.paper.${value}`),

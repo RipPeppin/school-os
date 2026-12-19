@@ -296,6 +296,21 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     await principal.drills.setSelfMark({ allowed: true });
   });
 
+  it("print settings: each save changes only what it names, and only changeSchoolSettings may (issue 672)", async () => {
+    const principal = as(DEMO.principal);
+    expect(await code(as(DEMO.office).core.setPrintSettings({ paperSize: "a4" }))).toBe(
+      "FORBIDDEN",
+    );
+    // Two people save different settings from the same old page: both changes stay.
+    await principal.core.setPrintSettings({ paperSize: "a4" });
+    await principal.core.setPrintSettings({ confidentialLine: false });
+    expect((await principal.core.me()).school.print).toEqual({
+      paperSize: "a4",
+      confidentialLine: false,
+    });
+    await principal.core.setPrintSettings({ paperSize: "letter", confidentialLine: true });
+  });
+
   it("drills: recordDrills fixes or removes a drill, and renames or removes kinds", async () => {
     const principal = as(DEMO.principal);
     const teacher = as(DEMO.teacher);

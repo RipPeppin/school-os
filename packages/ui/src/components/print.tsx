@@ -86,11 +86,17 @@ export function PrintDocument({
   );
 }
 
-/** The one Print button, for a page header's actions. It never prints itself. */
-export function PrintButton() {
+/** The one Print button, for a page header's actions. It never prints itself. `disabled` while the printout's data loads. */
+export function PrintButton({ disabled = false }: { disabled?: boolean }) {
   const { t } = useTranslation();
   return (
-    <Button variant="outline" size="sm" className="print:hidden" onClick={() => window.print()}>
+    <Button
+      variant="outline"
+      size="sm"
+      className="print:hidden"
+      disabled={disabled}
+      onClick={() => window.print()}
+    >
       <PrinterIcon data-icon="inline-start" aria-hidden />
       {t("print.button")}
     </Button>
