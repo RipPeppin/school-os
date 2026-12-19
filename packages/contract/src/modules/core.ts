@@ -10,6 +10,7 @@ import {
   Notice,
   Person,
   PersonId,
+  PrintSettings,
   PushSubscription,
   School,
   Section,
@@ -88,6 +89,15 @@ export const coreProcedures = {
     })
     .input(z.object({ on: z.boolean() }))
     .output(z.object({ ok: z.boolean() })),
+  setPrintSettings: api
+    .route({
+      method: "PUT",
+      path: "/school/print-settings",
+      summary: "The school's paper size and whether printouts with student details say so (#672)",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(PrintSettings)
+    .output(z.void()),
   permissions: api
     .route({
       method: "GET",

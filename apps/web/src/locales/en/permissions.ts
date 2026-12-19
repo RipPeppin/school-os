@@ -128,6 +128,7 @@ export const permissions = {
     runSurveys: "Send surveys and read their results",
     manageLunch: "Set lunch menus and see orders",
     recordDrills: "Record safety drills and staff training",
+    changeSchoolSettings: "Change school settings, such as paper size for printouts",
   },
   throughGroup: "from the group {{group}}",
   groups: "Groups",

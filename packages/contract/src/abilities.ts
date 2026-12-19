@@ -72,6 +72,8 @@ export const SCHOOL_ABILITIES = [
   "manageLunch",
   /** Record safety drills and staff training, and read the log (issue 485). */
   "recordDrills",
+  /** The school's own settings, such as paper size and the confidentiality line on printouts (#672). */
+  "changeSchoolSettings",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);

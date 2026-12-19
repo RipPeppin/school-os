@@ -133,6 +133,7 @@ export const permissions = {
     runSurveys: "إرسال الاستبيانات وقراءة نتائجها",
     manageLunch: "إعداد قوائم الغداء ورؤية الطلبات",
     recordDrills: "تسجيل تمارين السلامة وتدريب الموظفين",
+    changeSchoolSettings: "تغيير إعدادات المدرسة، مثل حجم الورق للمطبوعات",
   },
   throughGroup: "من مجموعة {{group}}",
   groups: "المجموعات",

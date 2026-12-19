@@ -44,6 +44,7 @@ export const ABILITY_AREAS = {
     "manageWebhooks",
     "manageLunch",
     "recordDrills",
+    "changeSchoolSettings",
   ],
 } as const satisfies Record<string, readonly Ability[]>;
 

@@ -1,7 +1,7 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules are ADR 0007's and docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
-import { DEFAULT_PRINT_SETTINGS, type PersonId, type SectionId } from "@school-os/contract";
+import { type PersonId, type SectionId } from "@school-os/contract";
 import {
   limitsCustody,
   Person,
@@ -86,7 +86,13 @@ export async function sectionsWhere(
 export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<School> {
   const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
   if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-  const { billingTool, feedSettings: _feeds, surveyRules: _surveys, ...school } = row;
+  const {
+    billingTool,
+    feedSettings: _feeds,
+    surveyRules: _surveys,
+    printSettings: print,
+    ...school
+  } = row;
   const gradingPeriods = await db
     .select({
       id: t.gradingPeriod.id,
@@ -96,12 +102,11 @@ export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<Scho
     })
     .from(t.gradingPeriod)
     .orderBy(asc(t.gradingPeriod.startsOn));
-  // shortcut: every school prints with the defaults until School settings stores them (#672).
   return {
     ...school,
     ...(billingTool && { billingTool }),
     gradingPeriods,
-    print: DEFAULT_PRINT_SETTINGS,
+    print,
   };
 }
 
@@ -181,6 +186,11 @@ export const core = {
       .set({ singleKeyShortcuts: input.on })
       .where(eq(t.person.id, context.viewer.id));
     return { ok: true };
+  }),
+
+  setPrintSettings: os.core.setPrintSettings.handler(async ({ context, input }) => {
+    can.changeSchoolSettings(context.viewer);
+    await context.db.update(t.school).set({ printSettings: input });
   }),
 
   sections: os.core.sections.handler(({ context, input }) => sectionsFor(context, input)),
