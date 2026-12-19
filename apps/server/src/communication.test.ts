@@ -285,6 +285,14 @@ describePostgres("communication on PostgreSQL", () => {
       ).length;
     const emailsToGone = () => emails.filter((m) => goneEmails.includes(m.to)).length;
     const principal = as(DEMO.principal);
+    // A conversation with the family from before they left.
+    const [earlier] = await teacher.messaging.start({
+      sectionId: mine!.id,
+      studentIds: [studentIds[0]!],
+      subject: "Reading at home",
+      body: "How is reading going?",
+    });
+    expect(earlier!.participantIds).toEqual(expect.arrayContaining(gone));
     const before = {
       reach: (await teacher.announcements.reach({ audience })).families,
       phones: (await principal.alerts.audience()).phones,
@@ -306,6 +314,13 @@ describePostgres("communication on PostgreSQL", () => {
         date: today.date,
         entries: [{ studentId: studentIds[0]!, status: "absent" }],
       });
+      // The office isn't told to call them about the absence.
+      const away = (await as(DEMO.office).attendance.absencesToday()).find(
+        (a) => a.student.id === studentIds[0],
+      )!;
+      for (const g of away.guardians) expect(gone).not.toContain(g.id);
+      // A reply in the earlier conversation tells none of them.
+      await teacher.messaging.send({ threadId: earlier!.id, body: "Thursday works for us." });
       // With nobody left to write to, the teacher isn't offered the family, and can't start one.
       const offered = (await teacher.messaging.recipients())
         .find((r) => r.section.id === mine!.id)!

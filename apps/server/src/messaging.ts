@@ -156,10 +156,15 @@ async function addMessage(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
   const [thread] = await tx.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
+  // Someone who has left the school since the thread began is told nothing more (issue 537).
   const others = (
-    await tx.select().from(t.threadParticipant).where(eq(t.threadParticipant.threadId, threadId))
+    await tx
+      .select({ id: t.threadParticipant.personId })
+      .from(t.threadParticipant)
+      .innerJoin(t.person, eq(t.person.id, t.threadParticipant.personId))
+      .where(and(eq(t.threadParticipant.threadId, threadId), eq(t.person.disabled, false)))
   )
-    .map((p) => p.personId)
+    .map((p) => p.id)
     .filter((id) => id !== author.id);
   // The notice says who wrote, not what: the message stays behind sign-in.
   return { ...noticeText.newMessage(mustExist(thread).subject, author), people: others };

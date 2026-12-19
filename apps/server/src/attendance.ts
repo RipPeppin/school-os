@@ -277,9 +277,13 @@ export const attendance = {
           .from(t.guardianship)
           .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
           .where(
-            inArray(
-              t.guardianship.studentId,
-              away.map((r) => r.person.id),
+            and(
+              inArray(
+                t.guardianship.studentId,
+                away.map((r) => r.person.id),
+              ),
+              // The office never calls a guardian who has left the school (issue 537).
+              eq(t.person.disabled, false),
             ),
           )
       : [];
