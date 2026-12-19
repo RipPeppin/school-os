@@ -132,6 +132,9 @@ export const shell = {
     printed: "Printed {{date}}",
     pageOf: "Page {{page}} of {{pages}}",
     confidential: "Confidential: contains student information",
+    settingsLoading: "Getting the school's print settings. Close this and print again in a moment.",
+    settingsFailed:
+      "The school's print settings didn't load, so nothing was printed. Reload the page and print again.",
   },
   toast: { close: "Close" },
   newVersion: {

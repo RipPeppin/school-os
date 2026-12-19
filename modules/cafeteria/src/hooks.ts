@@ -17,12 +17,17 @@ export function useMe() {
 
 /**
  * The school's print settings, asked for again when a printable screen opens, since the
- * principal may have changed them since (issue 672). `undefined` until that answer is in.
+ * principal may have changed them since (issue 672). "loading" until that answer is in.
  */
 export function usePrintSettings() {
   const api = useApi();
   const me = useQuery({ ...api.core.me.queryOptions(), refetchOnMount: "always" });
-  return me.isSuccess && me.fetchStatus === "idle" ? me.data.school.print : undefined;
+  if (me.fetchStatus !== "idle") return "loading" as const;
+  return me.isError
+    ? ("failed" as const)
+    : me.isSuccess
+      ? me.data.school.print
+      : ("loading" as const);
 }
 
 /** Menus for weeks that haven't ended, who the viewer orders for, and their orders. */

@@ -1,10 +1,9 @@
-import { Fragment } from "react";
+import { type ComponentProps, Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AGREE_POINTS,
   type QuestionResult,
   type RunSurvey,
-  type School,
   type SurveyQuestion,
 } from "@school-os/contract";
 import { PrintDocument } from "@school-os/ui/components/print";
@@ -25,12 +24,14 @@ export const agreeKeys = [
  * never printed, and hidden questions stay hidden (docs/privacy.md, Surveys).
  */
 export function ResultsReport({
-  school,
+  schoolName,
+  settings,
   survey: s,
   answered,
   results,
 }: {
-  school: Pick<School, "name" | "print">;
+  schoolName: string;
+  settings: ComponentProps<typeof PrintDocument>["settings"];
   survey: RunSurvey;
   answered: number;
   results: QuestionResult[];
@@ -38,7 +39,7 @@ export function ResultsReport({
   const { t } = useTranslation();
   const text = useSurveyText();
   return (
-    <PrintDocument schoolName={school.name} title={s.title} settings={school.print}>
+    <PrintDocument schoolName={schoolName} title={s.title} settings={settings}>
       <div className="typeset">
         <p>
           {text.audience(s.audience)} · {t("surveys.rate", { answered, invited: s.invited })} ·{" "}
@@ -88,7 +89,11 @@ function Counts({
       <thead>
         {/* The question heads its table, so a page the table runs onto still says which it is. */}
         <tr>
-          <th colSpan={3} dir="auto" className="text-start text-base font-semibold">
+          <th
+            colSpan={3}
+            dir="auto"
+            className="text-start text-base font-semibold [overflow-wrap:anywhere] whitespace-normal"
+          >
             {heading}
           </th>
         </tr>

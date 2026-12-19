@@ -76,7 +76,7 @@ export function LunchManagePage() {
         description={t("lunch.manage.description")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {lunch.isSuccess && <PrintButton disabled={!ready || !print} />}
+            {lunch.isSuccess && <PrintButton disabled={!ready || print === "loading"} />}
             <Button variant="outline" render={<Link to="/lunch" />}>
               {t("lunch.manage.orderLink")}
             </Button>
@@ -112,7 +112,7 @@ export function LunchManagePage() {
         <PrintDocument
           schoolName={me.school.name}
           title={t("lunch.manage.printTitle")}
-          settings={print ?? me.school.print}
+          settings={print}
           personalData
         >
           {lists.kind !== "ready" || !ready ? (

@@ -49,7 +49,11 @@ export function PrintDocument({
 }: {
   schoolName: string;
   title: React.ReactNode;
-  settings: PrintSettings;
+  /**
+   * The school's settings, freshly asked for. Until they arrive, or if asking failed, paper says so
+   * and carries nothing else: a printout never goes out on settings the principal has changed.
+   */
+  settings: PrintSettings | "loading" | "failed";
   /** The printout shows student or family details. */
   personalData?: boolean;
   /** Only official papers (report cards, certificates) show the school's logo. */
@@ -57,7 +61,9 @@ export function PrintDocument({
   children: React.ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const confidential = personalData && settings.confidentialLine;
+  const ready = typeof settings === "object";
+  // Until the settings are in, assume the line is on: the message prints, never student details.
+  const confidential = personalData && (!ready || settings.confidentialLine);
   // Today's date at print time, not when the page opened: a page left open overnight still
   // prints today. flushSync puts it on the page before the browser lays the printout out.
   const [now, setNow] = useState(() => new Date());
@@ -71,7 +77,7 @@ export function PrintDocument({
     <article data-print-report className="hidden text-sm print:block">
       <style>
         {pageRule(
-          settings.paperSize,
+          ready ? settings.paperSize : "letter",
           t("print.pageOf", { page: "{page}", pages: "{pages}" }),
           confidential ? t("print.confidential") : undefined,
         )}
@@ -89,7 +95,11 @@ export function PrintDocument({
         <p className="text-xs">{t("print.printed", { date: printed })}</p>
         {confidential && <p className="text-xs font-semibold">{t("print.confidential")}</p>}
       </header>
-      {children}
+      {ready ? (
+        children
+      ) : (
+        <p>{t(settings === "loading" ? "print.settingsLoading" : "print.settingsFailed")}</p>
+      )}
     </article>,
     document.body,
   );

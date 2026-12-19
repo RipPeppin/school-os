@@ -92,7 +92,7 @@ export function MemoPage() {
               {t("memo.nextWeek")}
               <ChevronRightIcon data-icon="inline-end" className="rtl:rotate-180" aria-hidden />
             </Button>
-            <PrintButton disabled={!print} />
+            <PrintButton disabled={print === "loading"} />
             {data.mayContribute && (
               <Button size="sm" onClick={() => setEditing("new")}>
                 <PlusIcon data-icon="inline-start" aria-hidden />
@@ -120,7 +120,7 @@ export function MemoPage() {
       />
 
       {/* On paper: what a reader gets, this week's published items, without the review tools. */}
-      <PrintDocument schoolName={me.school.name} title={title} settings={print ?? me.school.print}>
+      <PrintDocument schoolName={me.school.name} title={title} settings={print}>
         <PublishedMemo items={published} onEdit={undefined} titled={false} />
       </PrintDocument>
 

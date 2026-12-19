@@ -35,7 +35,8 @@ it("prints counts and percentages, never a written answer or a hidden question",
     root.render(
       <I18nextProvider i18n={i18n}>
         <ResultsReport
-          school={{ name: "Test School", print: DEFAULT_PRINT_SETTINGS }}
+          schoolName="Test School"
+          settings={DEFAULT_PRINT_SETTINGS}
           survey={survey}
           answered={8}
           results={[
@@ -58,4 +59,29 @@ it("prints counts and percentages, never a written answer or a hidden question",
   expect(text).toContain("surveys.hidden");
   await act(async () => root.unmount());
   expect(document.body.querySelector("[data-print-report]")).toBeNull();
+});
+
+it("prints no results while the school's print settings load or after they fail", async () => {
+  for (const settings of ["loading", "failed"] as const) {
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <ResultsReport
+            schoolName="Test School"
+            settings={settings}
+            survey={survey}
+            answered={8}
+            results={[{ kind: "counts", answered: 8, counts: [6, 2] }]}
+          />
+        </I18nextProvider>,
+      ),
+    );
+    const text = document.body.querySelector("[data-print-report]")?.textContent ?? "";
+    expect(text).toContain(
+      settings === "loading" ? "print.settingsLoading" : "print.settingsFailed",
+    );
+    expect(text).not.toContain("Monday");
+    await act(async () => root.unmount());
+  }
 });

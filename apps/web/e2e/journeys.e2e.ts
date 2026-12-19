@@ -1010,6 +1010,9 @@ test("conferences: the teacher offers and removes times, the parent books, the t
   ).toBeVisible();
 });
 
+const longQuestion =
+  "I feel supported by the school's leadership, my department and the families I work with, and https://example.org/a-very-long-unbroken-link-that-must-wrap-on-paper-too explains why.";
+
 test("survey: the principal sends a staff survey, five answer, and the counts download as CSV and print (issues 517, 584)", async ({
   page,
 }) => {
@@ -1024,7 +1027,7 @@ test("survey: the principal sends a staff survey, five answer, and the counts do
   // A week ahead, so the last day hasn't passed whenever this runs; the principal closes it early.
   const lastDay = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   await form.getByLabel("Last day to answer").fill(lastDay);
-  await form.locator("#survey-text-0").fill("I feel supported.");
+  await form.locator("#survey-text-0").fill(longQuestion);
   await form.getByRole("button", { name: "Add a question" }).click();
   await form
     .getByRole("group", { name: "Question 2" })
@@ -1079,7 +1082,7 @@ test("survey: the principal sends a staff survey, five answer, and the counts do
   const file = await readFile(await (await downloading).path(), "utf8");
   // A byte-order mark first, so Excel reads Arabic; counts and percentages, never a written answer.
   expect(file.startsWith("\uFEFF")).toBe(true);
-  expect(file).toContain('"1","I feel supported.","Agree","5","100"');
+  expect(file).toContain(`"1","${longQuestion}","Agree","5","100"`);
   expect(file).toContain('"2","Anything else?","Written answers aren\'t exported","5",""');
   expect(file).not.toContain(secret);
 
@@ -1092,6 +1095,16 @@ test("survey: the principal sends a staff survey, five answer, and the counts do
   await expect(report.getByRole("heading", { name: title })).toBeVisible();
   await expect(report.getByText("Staff · 5 of")).toBeVisible();
   await expect(report.getByRole("row", { name: "Agree 5 100%", exact: true })).toBeVisible();
+  // A long question wraps inside the page: the share column stays on paper (issue 672).
+  await expect(report.getByRole("columnheader", { name: longQuestion })).toBeVisible();
+  const [paperRight, shareRight] = await Promise.all([
+    report.evaluate((el) => el.getBoundingClientRect().right),
+    report
+      .getByRole("cell", { name: "100%" })
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().right),
+  ]);
+  expect(shareRight).toBeLessThanOrEqual(paperRight);
   await expect(
     report.getByText("5 people wrote an answer. Written answers aren't printed."),
   ).toBeVisible();

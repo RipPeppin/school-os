@@ -7,6 +7,7 @@ import {
   holds,
   type QuestionResult,
   type RunSurvey,
+  type SurveyResults,
   type Survey,
   type SurveyAnswer,
   SURVEY_KEPT_YEARS,
@@ -320,8 +321,6 @@ function ResultsSheet({
   const { t } = useTranslation();
   const text = useSurveyText();
   const data = useSurveyResults(s?.id);
-  const me = useMe().data;
-  const print = usePrintSettings();
   const r = data.data;
   const download = () => {
     if (!s || r?.kind !== "shown") return;
@@ -365,21 +364,42 @@ function ResultsSheet({
                 <Button variant="outline" onClick={download}>
                   {t("surveys.downloadCsv")}
                 </Button>
-                <PrintButton disabled={!print} />
+                <ResultsPrint survey={s} results={r} />
               </>
             )}
           </SheetFooter>
         )}
-        {s && me && r?.kind === "shown" && (
-          <ResultsReport
-            school={{ name: me.school.name, print: print ?? me.school.print }}
-            survey={s}
-            answered={r.answered}
-            results={r.questions}
-          />
-        )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * Print, and what it prints. Mounted when results show, so the school's print settings are asked
+ * for afresh each time results open (issue 672).
+ */
+function ResultsPrint({
+  survey,
+  results,
+}: {
+  survey: RunSurvey;
+  results: Extract<SurveyResults, { kind: "shown" }>;
+}) {
+  const me = useMe().data;
+  const print = usePrintSettings();
+  return (
+    <>
+      <PrintButton disabled={print === "loading"} />
+      {me && (
+        <ResultsReport
+          schoolName={me.school.name}
+          settings={print}
+          survey={survey}
+          answered={results.answered}
+          results={results.questions}
+        />
+      )}
+    </>
   );
 }
 

@@ -427,6 +427,15 @@
       &:where(pre, blockquote, figure, tr) {
         break-inside: avoid;
       }
+      /* Paper can't scroll sideways: long headers and words wrap inside the page. */
+      &:where(th, td) {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      &:where(.typeset-scroll table) {
+        width: auto;
+        max-width: 100%;
+      }
       &:where(h1, h2, h3, h4) {
         break-after: avoid;
       }
