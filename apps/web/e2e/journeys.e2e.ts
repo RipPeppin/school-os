@@ -802,13 +802,14 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
   // Offline when printing: nothing prints from what the page had, and the office is told why.
   await page.context().setOffline(true);
   await print.click();
-  await expect(
-    page.getByText("Couldn't get the latest information, so nothing was printed.", {
-      exact: false,
-    }),
-  ).toBeVisible();
+  const notFresh = page.locator('[data-slot="toast-content"]').filter({
+    hasText: "Couldn't get the latest information, so nothing was printed.",
+  });
+  await expect(notFresh).toBeVisible();
   await expect(page.locator("body[data-printed]")).toHaveCount(0);
   await page.context().setOffline(false);
+  await notFresh.getByRole("button", { name: "Close" }).click();
+  await expect(notFresh).toHaveCount(0);
   await expect(print).toBeEnabled();
   // The connection drops mid-refresh: that print is cancelled, and reconnecting doesn't revive it.
   await page.route("**/rpc/lunch/menus", async (route) => {
@@ -817,11 +818,7 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
   });
   await print.click();
   await page.context().setOffline(true);
-  await expect(
-    page.getByText("Couldn't get the latest information, so nothing was printed.", {
-      exact: false,
-    }),
-  ).toHaveCount(2, { timeout: 15_000 });
+  await expect(notFresh).toBeVisible({ timeout: 15_000 });
   await page.context().setOffline(false);
   await page.unroute("**/rpc/lunch/menus");
   await page.waitForTimeout(2_000);

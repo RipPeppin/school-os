@@ -201,13 +201,20 @@ export function PrintButton({
     await new Promise((next) => setTimeout(next, 50));
     // The person left this screen meanwhile: printing now would print another one.
     window.removeEventListener("offline", drop);
-    if (!live.current.mounted) return;
-    setBusy(false);
-    // Offline, failed or still loading: nothing prints from what the page had before.
-    if (!fresh || dropped || !live.current.ready) {
+    // The screen gone (left, or swapped for its error state), offline, failed, still loading or
+    // past the deadline: nothing prints from what the page had before, and the person is told.
+    if (
+      !live.current.mounted ||
+      !fresh ||
+      dropped ||
+      !live.current.ready ||
+      Date.now() > deadline
+    ) {
+      if (live.current.mounted) setBusy(false);
       toast.error(t("print.notFresh"));
       return;
     }
+    setBusy(false);
     // flushSync: the margin's confidential line is on the page before the browser lays it out.
     flushSync(() => verified.set(true));
     window.print();
