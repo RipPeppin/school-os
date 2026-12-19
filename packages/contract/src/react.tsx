@@ -105,7 +105,6 @@ export function usePendingChanges(path: string): readonly unknown[] {
   return changes.flatMap((c) => (c.path === path ? [c.input] : []));
 }
 
-/** Keep the queue key outside the message payload so another tab can cancel a waiting retry. */
 /**
  * The school's print settings, asked for again when a printable screen opens, since the
  * principal may have changed them since (issue 672). "loading" until that answer is in, "failed"
@@ -128,6 +127,7 @@ export function useRefreshForPrint(scopes: readonly QueryScope[]) {
   return (deadline: number) => refreshConfirmed(client, ["core.me", ...scopes], deadline);
 }
 
+/** Keep the queue key outside the message payload so another tab can cancel a waiting retry. */
 export function useOutbox(path: string) {
   const { pending } = useApiContext();
   const changes = useSyncExternalStore(pending.subscribe, pending.get, pending.get);
