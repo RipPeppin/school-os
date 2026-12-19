@@ -14,7 +14,7 @@ import {
 import { toast } from "@school-os/ui/components/toast";
 import { useMe, useSetPrintSettings } from "../hooks.ts";
 
-/** The school's own settings (#672): for now, how its printouts look. Each change saves at once. */
+/** The school's own settings (issue 672): for now, how its printouts look. Each change saves at once. */
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const me = useMe();

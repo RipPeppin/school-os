@@ -93,7 +93,8 @@ export const coreProcedures = {
     .route({
       method: "PUT",
       path: "/school/print-settings",
-      summary: "The school's paper size and whether printouts with student details say so (#672)",
+      summary:
+        "The school's paper size and whether printouts with student details say so (issue 672)",
     })
     .errors({ FORBIDDEN: {} })
     .input(PrintSettings)

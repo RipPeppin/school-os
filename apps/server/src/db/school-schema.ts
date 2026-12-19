@@ -125,7 +125,7 @@ export const school = pgTable("school", {
     .default({ youngestGrade: null, minGroup: 5 }),
   /** May staff mark themselves present at drills and training (issue 541)? The owner's default: yes. */
   drillSelfMark: boolean("drill_self_mark").notNull().default(true),
-  /** Paper size and the confidentiality line on printouts (#672); the school changes them. */
+  /** Paper size and the confidentiality line on printouts (issue 672); the school changes them. */
   printSettings: jsonb("print_settings")
     .$type<PrintSettings>()
     .notNull()

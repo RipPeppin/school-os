@@ -1475,7 +1475,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "public",
     "core.setLanguage": "self-scoped",
     "core.setSingleKeyShortcuts": "self-scoped",
-    // School settings (#672): the Principal and whoever the school gives changeSchoolSettings.
+    // School settings (issue 672): the Principal and whoever the school gives changeSchoolSettings.
     "core.setPrintSettings": () =>
       as(DEMO.office).core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
     "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),

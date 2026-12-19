@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 
-/** The school's print settings (the contract's PrintSettings, #672). */
+/** The school's print settings (the contract's PrintSettings, issue 672). */
 type PrintSettings = { paperSize: "letter" | "a4"; confidentialLine: boolean };
 
 /** A CSS string literal: the browser shows it as typed, quotes and backslashes included. */
@@ -23,7 +23,7 @@ export function pageRule(paper: PrintSettings["paperSize"], pageOf: string, conf
       part === "{page}" ? "counter(page)" : part === "{pages}" ? "counter(pages)" : cssString(part),
     )
     .join(" ");
-  const box = (content: string) => `{ content: ${content}; font-size: 8pt; color: #444; }`;
+  const box = (content: string) => `{ content: ${content}; font-size: 8pt; color: GrayText; }`;
   return [
     `@page { size: ${paper === "a4" ? "A4" : "letter"}; margin: 0.6in 0.6in 0.75in;`,
     ` @bottom-right ${box(numbers)}`,
@@ -33,7 +33,7 @@ export function pageRule(paper: PrintSettings["paperSize"], pageOf: string, conf
 }
 
 /**
- * What goes on paper when someone prints this screen (#672). Only this prints: the app around it
+ * What goes on paper when someone prints this screen (issue 672). Only this prints: the app around it
  * never does (globals.css, data-print-report). It carries the school's name, the title, the date
  * it was printed and, when `personalData` is set and the school keeps the line on, a
  * confidentiality line. Put a `PrintButton` in the page header; Ctrl+P prints the same.

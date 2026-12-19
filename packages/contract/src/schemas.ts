@@ -11,7 +11,7 @@ export type SectionId = z.infer<typeof SectionId>;
 
 export const Language = z.enum(["en", "ar"]);
 
-/** How the school's printouts look (#672). The school changes these on its School settings page. */
+/** How the school's printouts look (issue 672). The school changes these on its School settings page. */
 export const PrintSettings = z.object({
   paperSize: z.enum(["letter", "a4"]),
   /** Printouts that show student or family details say so in their footer. */

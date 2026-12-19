@@ -743,7 +743,7 @@ test("weekly memo: a contributor adds items, the principal sends one back, appro
   await expect(corrected.getByText("from Monday.")).toBeVisible();
   await expect(corrected.getByText(/Updated/)).toBeVisible();
 
-  // On paper (#672): the parent prints the memo; only the published items, no edit tools, no confidential line.
+  // On paper (issue 672): the parent prints the memo; only the published items, no edit tools, no confidential line.
   await stubPrint(page);
   await page.getByRole("button", { name: "Print" }).click();
   await expect(page.locator("body[data-printed]")).toHaveCount(1);
@@ -764,7 +764,7 @@ async function stubPrint(page: Page) {
   });
 }
 
-test("school settings: the principal sets A4 and the confidential line, the lunch list prints with them, the office can't change them (#672)", async ({
+test("school settings: the principal sets A4 and the confidential line, the lunch list prints with them, the office can't change them (issue 672)", async ({
   page,
 }) => {
   await start(page, "staff-principal");
