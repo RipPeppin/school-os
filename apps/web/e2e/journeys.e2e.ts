@@ -395,11 +395,20 @@ test.describe("announcements on Home", () => {
     await form.getByRole("button", { name: "Post" }).click();
     await expect(toast(page, "Posted")).toBeVisible();
 
-    // Teacher: opens it under Staff notices on Home, which marks it read.
+    // Teacher: opens it under Staff notices on Home, which marks it read; opening it again doesn't
+    // ask the server a second time (issue 613).
     await viewAs(page, teacher);
-    await page.getByRole("button", { name: new RegExp(title) }).click();
-    await expect(page.getByRole("dialog", { name: title })).toBeVisible();
-    await page.keyboard.press("Escape");
+    const marks: string[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/rpc/announcements/markRead") marks.push(r.url());
+    });
+    for (let i = 0; i < 2; i++) {
+      await page.getByRole("button", { name: new RegExp(title) }).click();
+      await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: title })).toBeHidden();
+    }
+    expect(marks).toHaveLength(1);
 
     // Principal: sees who has read it, and reminds only the rest.
     await viewAs(page, principal);
