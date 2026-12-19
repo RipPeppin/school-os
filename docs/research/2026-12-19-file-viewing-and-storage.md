@@ -8,10 +8,10 @@ Feeds [#623](https://github.com/Today20092/school-os/issues/623) (private file s
 
 ## Short answer
 
-- **Today no shared file opens inside the app, and half the corpus is refused.** Word, PowerPoint and Excel are refused by type; a 30-second phone video is refused because it is over the 10 MB limit. The rest is stored exactly as uploaded.
-- **Three throwaway prototypes all opened 8 of 8 files in the app, and stored 10x to 35x less.** The best (C, "lean store") stored 5.12 MB where today's rules would store 41.42 MB of the half they accept, and the full corpus with repeats is 178.04 MB.
+- **Today only photos open inside the app (in Staff Hub), and half the corpus is refused.** Word, PowerPoint and Excel are refused by type; a 30-second phone video is refused because it is over the 10 MB limit. PDFs open in the browser's own tab. Everything accepted is stored exactly as uploaded.
+- **Three throwaway prototypes all opened 8 of 8 files in the app, and stored 10x to 35x less.** The best (C, "lean store") stored 5.12 MB of the 178.04 MB uploaded (today's rules store 41.42 MB of the half they accept). Of C's 34.7x, compression alone gives about 20.7x; the rest is storing the worksheet and reading once instead of five times, so the total depends on how often a school re-sends the same file.
 - **Three things make almost all the saving, and all three are small server jobs:** store a file once however many classes it goes to (42% of C's saving), shrink video to 720p (36%), and shrink the photos inside Word, PowerPoint and PDF files while keeping them normal editable files (21%). Shrinking plain photos matters little by comparison (1%).
-- **Viewing does not need a conversion server.** Viewers that run in the reader's browser (pdf.js, docx-preview, a PPTX renderer, a plain table for spreadsheets) opened every file. A LibreOffice server (prototype A) gives truer pages but needs a 2.4 GB container and a lot of CPU, which does not fit the 2 GB server budget of `pnpm load`.
+- **Viewing does not need a conversion server.** Viewers that run in the reader's browser (pdf.js, docx-preview, a PPTX renderer, a plain table for spreadsheets) opened every file. A LibreOffice server (prototype A) gives truer pages but its container image is 2.4 GB on disk and converting the slide deck took about 9 s on a 32-thread PC. Its memory use was not measured, so whether it fits the 2 GB server budget of `pnpm load` is open.
 - **Recommendation:** C's storage rules as a background job on the server, the in-browser viewers in a sandboxed frame, and "keep full-size originals" as a school setting. See [Recommendation](#recommendation).
 
 ## Could not verify
@@ -50,7 +50,7 @@ I re-ran prototype C from its pushed commit in a clean checkout: same 5.12 MB, 3
 |---|---|---|---|---|
 | Stored, MB (of 178.04 uploaded) | 41.42, 4 files refused | 10.15 without originals; 82.45 keeping Office originals; 188.19 keeping all | 17.66 | **5.12** |
 | Smaller by | 1.0x | 17.5x without originals | 10.1x | **34.7x** (about 20.7x without the repeats) |
-| Opens in the app | 0 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| Opens in the app | 2 of 8 (photo, screenshot, in Staff Hub) | 8 of 8 | 8 of 8 | 8 of 8 |
 | Same file stored once | No | No | No | Yes |
 | What runs on the server | Nothing | LibreOffice in Gotenberg (2.4 GB image), ffmpeg, sharp, qpdf | Nothing | sharp, ffmpeg, MuPDF, a zip library |
 | Office viewer | None | pdf.js on a converted PDF, true pages | docx-preview, pptx-renderer, SheetJS | docx-preview, pptx-renderer, read-excel-file |
@@ -68,7 +68,7 @@ Per file, stored MB and quality:
 | reading-text.pdf | 7.26 | 0.33 | 0.37 | 0.22 | pages 0.998 to 1.000 |
 | video-1080p-30s.mp4 | 64.31 | 5.50 | 6.66 | 2.68 | 0.974 |
 
-First view on a slowed "phone" profile (10 Mb/s, 4x slower CPU) was 0.3 to 5.6 seconds across the prototypes. The slowest were PowerPoint and Word in the browser viewers (2.9 to 5.6 s), because the viewer code and the whole file load first. Video and range-read PDFs start in under a second, because only the start of the file is fetched.
+First view on a slowed "phone" profile was 0.3 to 5.6 seconds across the prototypes. The prototypes used slightly different network profiles and counted first-view bytes differently (A leaves out viewer code and counts a video's poster frame; B counts the whole file plus viewer code; C counts viewer code plus the video buffered at the first frame), so compare times within one prototype, not across them. Within B and C, PowerPoint and Word were slowest (2.9 to 5.6 s), because the viewer code and the whole file load first; PDFs took 1.2 to 3.6 s and video 0.3 to 1.5 s.
 
 Details, settings and screenshots: [prototype A](../../prototypes/file-viewing/a/README.md), [prototype B](../../prototypes/file-viewing/b/README.md), [prototype C](../../prototypes/file-viewing/c/README.md).
 
@@ -81,7 +81,7 @@ Details, settings and screenshots: [prototype A](../../prototypes/file-viewing/a
 ### Ideas tried and dropped
 
 - **AV1 video**: about 25% smaller than H.264, but iPhones before the 15 Pro cannot play it.
-- **WebP for photos**: more than twice the size of AVIF at the same quality. AVIF needs iOS 16 or later.
+- **WebP for photos**: 25% (A, 573 against 459 KB) to 140% (C, 493 against 206 KB) larger than AVIF at the same quality bar. AVIF needs iOS 16 or later.
 - **AVIF encoding in the browser**: Edge returned PNG instead.
 - **Linearised PDFs**: no gain with pdf.js range requests.
 - **Office images at 75 dpi**: slide quality fell below the bar (0.943).
@@ -90,7 +90,7 @@ Details, settings and screenshots: [prototype A](../../prototypes/file-viewing/a
 
 ## Recommendation
 
-1. **Shrink on the server, in a background job after upload** (the job worker from #123). Name each stored file by the SHA-256 of its content, and keep a map from the upload's hash, so the same file sent to five classes is stored once. Encode photos as AVIF at up to 2048 px, video as H.264 720p, and the images inside DOCX, PPTX and PDF files at up to 1600 px. Keep a file as uploaded when it does not parse or does not get smaller. Skip signed PDFs, because rewriting them breaks the signature.
+1. **Shrink on the server, in a background job after upload** (the job worker from #123). Name each stored file by the SHA-256 of its content, inside its school's own key space (ADR 0004), so dedup never crosses schools, and keep a map from the upload's hash, so the same file sent to five classes is stored once. Encode photos as AVIF at up to 2048 px, video as H.264 720p, and the images inside DOCX, PPTX and PDF files at up to 1600 px. Keep a file as uploaded when it does not parse or does not get smaller. Skip signed PDFs, because rewriting them breaks the signature.
 2. **Make "keep full-size originals" a school setting.** Whether a school pays to keep print-quality photos and full-resolution video is its choice ([The school decides its own rules](../principles.md#the-school-decides-its-own-rules)). Suggested default: off, since storage cost is the aim and shrunk documents stay editable. The owner should confirm this default.
 3. **Open files with viewers that run in the browser**: pdf.js for PDFs, docx-preview for Word, the PPTX renderer for slides, a plain table for spreadsheets, and the browser's own image and video players. Run them in a sandboxed frame on a separate origin with a strict content security policy, so a hostile document cannot reach the app. Add a LibreOffice conversion add-on later only if the pilot finds decks the browser viewer gets wrong.
 4. **Shrink on the device later, as an extra.** It saves upload time on slow connections, mostly for video, but the server stays the one that checks and shrinks.
@@ -98,13 +98,15 @@ Details, settings and screenshots: [prototype A](../../prototypes/file-viewing/a
 
 ### Cost
 
-R2 charges $0.0185 per GB-month for standard storage, $0.01 for infrequent access, and nothing for downloads ([R2 pricing](https://developers.cloudflare.com/r2/pricing/), read 2026-12-19). A school that uploads 1 TB a year would pay about $18.50 a month after a year at today's rules (and today's rules would refuse much of it); at 20x smaller, under $1.
+R2 charges $0.015 per GB-month for standard storage today, rising to $0.0185 for new subscriptions from 1 January 2027 and for existing ones from 15 March 2027; infrequent access is $0.01, and downloads are free ([R2 pricing](https://developers.cloudflare.com/r2/pricing/), read 2026-12-19). At $0.0185, a school that keeps 1 TB of uploads pays about $18.50 a month (and today's rules would refuse much of it); at 20x smaller, under $1.
 
 ## Before building
 
 - **Security.** sharp (libvips), ffmpeg and MuPDF parse untrusted files. Run them in a sandbox with time, memory and output-size limits, and limit how much a zip may expand. None of the prototypes did.
 - **Accessibility.** Every prototype drew pages on a canvas with no text layer, page controls or keyboard support. The real viewer needs pdf.js's text layer, keyboard paging and zoom, and captions for video.
-- **Offline.** Nothing was cached. The viewer code and recently opened files need to be cached to open without a network.
+- **Offline and privacy.** Nothing was cached. The viewer code can join the service worker's static cache. Files cannot: file responses are `private, no-store` and stay out of every cache ([Privacy rules](../privacy.md)), so offline viewing of files needs its own privacy decision (see the session-scoped cache in #451).
+- **Access.** Dedup shares one stored object between records, so every read must still check that this person may see this record now, and a stored copy must be deleted only when no record points to it. Reads must not rely on long-lived URLs, so access ends when membership ends.
+- **Not covered here.** #623 also asks for evidence on large and abandoned transfers, virus scanning, restore from backup and access after membership loss. This note does not measure them.
 - **Licences.** All GPL-compatible: MuPDF is AGPL-3.0, ffmpeg with x264 is GPL, LibreOffice MPL-2.0, mediabunny MPL-2.0, pdf.js, docx-preview, the PPTX renderer and sharp Apache-2.0, libvips LGPL-3.0.
 
 ## Next measurement
