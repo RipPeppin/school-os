@@ -351,3 +351,14 @@ export function useSetDrillSelfMark() {
     }),
   );
 }
+
+/** Saves the school's print settings; core.me carries them, so every printout picks them up. */
+export function useSetPrintSettings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setPrintSettings.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.core.me.key() }),
+    }),
+  );
+}

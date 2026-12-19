@@ -3,6 +3,7 @@ import {
   FileUpIcon,
   MessagesSquareIcon,
   ShieldCheckIcon,
+  SchoolIcon,
   SirenIcon,
   UserRoundCheckIcon,
   WebhookIcon,
@@ -24,6 +25,7 @@ export const manifest = {
     { path: "/feedback", title: "Feedback received" },
     { path: "/alerts", title: "Emergency alert", helpSlug: "send-emergency-alert" },
     { path: "/drills", title: "Drills and training", helpSlug: "record-drills" },
+    { path: "/school-settings", title: "School settings", helpSlug: "school-settings" },
   ],
   nav: [
     {
@@ -75,6 +77,13 @@ export const manifest = {
       helpSlug: "record-drills",
       // Every staff member marks their own attendance and follow-up (issue 541).
       visible: (p) => hasRole(p, "admin") || hasRole(p, "teacher"),
+    },
+    {
+      to: "/school-settings",
+      labelKey: "nav.schoolSettings",
+      icon: SchoolIcon,
+      helpSlug: "school-settings",
+      visible: (p) => holds(p, "changeSchoolSettings"),
     },
   ],
   permissions: ["people.write", "people.read", "admin.permissions", "alerts.send"],

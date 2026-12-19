@@ -30,6 +30,7 @@ export const shell = {
     webhooks: "الويب هوك",
     feedback: "الملاحظات الواردة",
     drills: "التمارين والتدريبات",
+    schoolSettings: "إعدادات المدرسة",
     memo: "المذكرة الأسبوعية",
     unread_zero: "لا رسائل غير مقروءة",
     unread_one: "رسالة واحدة غير مقروءة",
