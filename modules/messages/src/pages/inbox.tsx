@@ -3,7 +3,7 @@ import { errorKind, hasRole, holds, messageFolders, type SectionId } from "@scho
 import { InboxIcon, PencilIcon, SearchIcon, StarIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ThreadWithPeople } from "@school-os/contract";
+import type { InboxThread } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Empty,
@@ -243,7 +243,7 @@ function ThreadRow({
   meId,
   selected,
 }: {
-  thread: ThreadWithPeople;
+  thread: InboxThread;
   meId: string;
   selected: boolean;
 }) {
@@ -285,14 +285,14 @@ function ThreadRow({
               <bdi dir="auto">{last.body}</bdi>
             </span>
           )}
-          {(th.sectionName || th.starred || th.messages.length > 1) && (
+          {(th.sectionName || th.starred || th.messageCount > 1) && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               {th.sectionName && <span className="font-medium">{th.sectionName}</span>}
               {th.starred && (
                 <StarIcon aria-label={t("messages.starred")} className="size-3.5 fill-current" />
               )}
-              {th.messages.length > 1 && (
-                <span>{t("messages.count", { count: th.messages.length })}</span>
+              {th.messageCount > 1 && (
+                <span>{t("messages.count", { count: th.messageCount })}</span>
               )}
             </div>
           )}

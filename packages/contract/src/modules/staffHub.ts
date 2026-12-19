@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
 import { PersonId, hasRole, type Person } from "../schemas.ts";
 
@@ -90,9 +91,9 @@ const channelSettings = z.object({
   idleDays: z.int().min(0).max(3650),
 });
 export type HubChannelSettings = z.infer<typeof channelSettings>;
-/** Date and school-year windows can expose older discussions to recent arrivals. */
+/** A member may have joined before a date or school-year cutoff, or after it. */
 export function widensHistory(current: HubChannelSettings, next: HubChannelSettings) {
-  if (next.history === "joining" || current.history === "all") return false;
+  if (current.history === "all") return false;
   return (
     current.history !== next.history ||
     (next.history === "date" && (next.since ?? "") < (current.since ?? ""))
@@ -282,7 +283,12 @@ export type HubHistory = z.infer<typeof history>;
 const byTopic = z.object({ topicId: key });
 const byMessage = z.object({ messageId: key });
 const done = z.object({ ok: z.literal(true) });
-const endpoint = api.errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: {}, CONFLICT: {} });
+const endpoint = api.errors({
+  FORBIDDEN: {},
+  NOT_FOUND: {},
+  BAD_REQUEST: apiErrors.BAD_REQUEST,
+  CONFLICT: {},
+});
 const channelChange = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("create"),

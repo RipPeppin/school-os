@@ -65,6 +65,7 @@ async function verifyFiles(db: SchoolDb, d: HubDirectory, input: HubSend) {
         ),
         eq(u.personId, d.viewerId),
         isNull(u.messageId),
+        isNull(u.expiredAt),
       ),
     )
     .for("update");
@@ -72,7 +73,7 @@ async function verifyFiles(db: SchoolDb, d: HubDirectory, input: HubSend) {
     files.length !== input.files.length ||
     input.files.some((f) => !files.some((x) => x.key === f.key && x.type === f.type))
   )
-    deny();
+    invalid({ reason: "attachmentUnavailable" });
 }
 async function validate(db: SchoolDb, d: HubDirectory, input: HubSend, delivering = false) {
   const target = input.target;

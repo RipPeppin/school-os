@@ -968,6 +968,52 @@ test.describe("Staff Hub", () => {
     await change("Unpin for me", "Pin for me");
   });
 
+  async function expiredUpload(page: Page) {
+    // A restored draft can point to an upload that expired during the break.
+    await page.route(
+      "**/files",
+      (route) => route.fulfill({ status: 201, json: { key: "expired.pdf" } }),
+      { times: 1 },
+    );
+    await page.locator("input[type=file][multiple]").setInputFiles({
+      name: "expired.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.7\n% Old lunch duty document\n%%EOF\n"),
+    });
+    await expect(button(page, "Remove expired.pdf")).toBeVisible();
+  }
+
+  test("a writer can recover a queued reply if an upload expires before reconnecting", async ({
+    page,
+  }) => {
+    await start(page, "staff-math");
+    await go(page, "/staff-hub?topic=demo-cover");
+    const text = "Cover the west entrance until noon.";
+    await box(page, "Reply to Lunch duty").fill(text);
+    await expiredUpload(page);
+    await box(page, "Caption or transcript for expired.pdf").fill("West gate plan");
+    await page.route("**/rpc/staffHub/send", (route) => route.abort("failed"));
+    await button(page, "Send").click();
+    await expect(button(page, "Outbox (1)")).toBeVisible();
+    await page.unroute("**/rpc/staffHub/send");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(page.getByText(/Copy your text into a new message/)).toBeVisible();
+    await expect(button(page, "Try again")).toHaveCount(0);
+    await page.getByText("Show unsent message", { exact: true }).click();
+    const recovered = page.getByRole("alert").locator("details p");
+    await expect(recovered).toHaveText(text + "\nexpired.pdf\nWest gate plan");
+    await expect(page.locator("article").filter({ hasText: text })).toHaveCount(0);
+    // The recovery notice must leave the conversation usable on a short screen.
+    await page.setViewportSize({ width: 568, height: 320 });
+    const reply = box(page, "Reply to Lunch duty");
+    await reply.scrollIntoViewIfNeeded();
+    await expect(reply).toBeInViewport({ ratio: 1 });
+    await expect(button(page, "Send")).toBeInViewport({ ratio: 1 });
+    await button(page, "Dismiss").click();
+    await expect(recovered).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(text);
+  });
+
   test("a direct chat resumes privately, retries a document, records audio, and checks access before adding someone", async ({
     page,
   }) => {
@@ -990,6 +1036,15 @@ test.describe("Staff Hub", () => {
     await button(page, "Back").first().click();
     await direct();
     await box(page, "Message").fill("Today's printed copy and a voice note.");
+    await expiredUpload(page);
+    const unavailable = modal.getByText(
+      "An attachment is unavailable. Remove it and attach it again.",
+    );
+    await button(page, "Send").click();
+    await expect(unavailable).toBeVisible();
+    await expect(box(page, "Message")).toHaveValue("Today's printed copy and a voice note.");
+    await button(page, "Remove expired.pdf").click();
+    await expect(unavailable).toHaveCount(0);
     await page.route("**/files", (route) => route.abort("failed"), { times: 1 });
     await modal.locator("input[type=file][multiple]").setInputFiles({
       name: "canteen.pdf",
@@ -1926,8 +1981,14 @@ test.describe("Staff Hub", () => {
     await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await startDate.fill("2026-12-09");
     await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await submit();
+    await button(page, "Channel members (1)").click();
+    await button(page, "Edit channel").click();
     await history.click();
     await page.getByRole("option", { name: "Since joining" }).click();
+    await expect(dialog.getByText(/Changing the history window/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: /checked who/ }).click();
     await submit();
     await expect(button(page, "New topic")).toBeVisible();
     await go(page, "/staff-hub");
@@ -2085,7 +2146,21 @@ test.describe("Staff Hub", () => {
     await search.fill(source);
     await expect(colleague.getByText("No messages found")).toBeVisible();
     await search.fill(decision);
-    await expect(colleague.getByRole("listitem").filter({ hasText: decision })).toHaveCount(1);
+    const result = colleague.getByRole("listitem").filter({ hasText: decision });
+    await expect(result).toHaveCount(1);
+    await expect(result).toContainText("Morning handover at the entrance");
+    const last = page.getByRole("article").filter({ hasText: "Morning handover at the entrance" });
+    await last.getByRole("button", { name: /Message actions/ }).click();
+    await page.getByRole("menuitem", { name: "Remove message" }).click();
+    await box(page, "Reason").fill("The decision replaces these notes");
+    await dialog.getByRole("button", { name: "Remove message" }).click();
+    await expect(result).not.toContainText("Morning handover at the entrance");
+    await expect(result.getByRole("article")).toContainText("Message removed");
+    await expect(result).toHaveCount(1);
+    await result.getByRole("button", { name: /All staff/ }).click();
+    await expect(colleague.getByRole("region", { name: "Message removed" })).toContainText(
+      decision,
+    );
     await colleague.close();
   });
 
@@ -2321,7 +2396,9 @@ test("a guardian pages through older conversations and messages without losing a
   await expect(results).toHaveCount(50);
   await click("Load older conversations");
   await expect(results).toHaveCount(51);
-  await page.getByRole("link", { name: new RegExp(subject) }).click();
+  const conversation = page.getByRole("link", { name: new RegExp(subject) });
+  await expect(conversation).toContainText("101 messages");
+  await conversation.click();
   const article = page.getByRole("article");
   const entries = article.getByText(/^Journal entry \d+$/);
   await expect(entries).toHaveCount(50);

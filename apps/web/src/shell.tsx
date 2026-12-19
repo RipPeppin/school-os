@@ -2,7 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import { onlineManager } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { navFor, schoolLanguage, usesStaffHub } from "@school-os/contract";
+import { hubSend, navFor, schoolLanguage, usesStaffHub } from "@school-os/contract";
 import { ReadingTopic, StaffStatus, useStaffLive } from "@school-os/module-staff-hub";
 import { useUnreadCount } from "@school-os/module-messages";
 import { CloudOffIcon, SquarePenIcon } from "lucide-react";
@@ -218,7 +218,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       <div
         className={
           pathname === "/staff-hub"
-            ? "flex h-[calc(100dvh-3.5rem)] min-h-80 flex-col"
+            ? "flex h-[calc(100dvh-3.5rem)] flex-col"
             : "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8"
         }
       >
@@ -259,6 +259,9 @@ function UnsentBanner() {
   );
 }
 
+const canRetry = (r: RefusedChange) =>
+  r.change.input !== null && r.kind !== "attachmentUnavailable";
+
 /** Unsent changes the server refused when the connection came back: the screen had shown them saved. */
 function RefusedBanner() {
   const { t } = useTranslation();
@@ -272,16 +275,23 @@ function RefusedBanner() {
         {recoverable ? t("offline.refusedTitle") : t("offline.accessChanged")}
       </AlertTitle>
       <AlertDescription>
-        {recoverable && <p>{t("offline.refusedDescription")}</p>}
+        {refused.some(canRetry) && <p>{t("offline.refusedDescription")}</p>}
         <ul className="mt-2 flex flex-col gap-3">
           {refused.map((r) => (
             <li key={r.change.key} className="flex flex-col gap-2">
               <span>
                 <span className="font-medium">{changeLabel(r.change.path)}</span>:{" "}
-                {r.change.input === null ? t("offline.retryStopped") : t(`errors.${r.kind}`)}
+                {r.change.input === null
+                  ? t("offline.retryStopped")
+                  : r.kind === "attachmentUnavailable"
+                    ? t("offline.replaceAttachment")
+                    : t(`errors.${r.kind}`)}
               </span>
+              {r.kind === "attachmentUnavailable" && r.change.input !== null && (
+                <UnsentMessage input={r.change.input} />
+              )}
               <span className="flex flex-wrap gap-2">
-                {r.change.input !== null && (
+                {canRetry(r) && (
                   <>
                     <Button size="sm" variant="outline" onClick={() => retryRefused(r.change.key)}>
                       {t("offline.retry")}
@@ -300,6 +310,32 @@ function RefusedBanner() {
         </ul>
       </AlertDescription>
     </Alert>
+  );
+}
+
+/** A retry cannot restore an expired upload. Let the writer recover their own words. */
+function UnsentMessage({ input }: { input: unknown }) {
+  const { t } = useTranslation();
+  const parsed = hubSend.safeParse(input);
+  if (!parsed.success) return null;
+  const { target, body, poll, files } = parsed.data;
+  const lines = [
+    target.kind === "channel" && target.title,
+    body,
+    poll?.question,
+    ...(poll?.options ?? []),
+    ...files.flatMap((file) => [file.name, file.caption]),
+  ];
+  return (
+    <details>
+      <summary className="cursor-pointer">{t("offline.unsentMessage")}</summary>
+      <p
+        dir="auto"
+        className="max-h-36 overflow-auto wrap-anywhere whitespace-pre-wrap select-text"
+      >
+        {lines.filter(Boolean).join("\n")}
+      </p>
+    </details>
   );
 }
 

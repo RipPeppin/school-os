@@ -361,12 +361,12 @@ function textSearch(words: string) {
 }
 function topicSearch(words: string, d: HubDirectory) {
   return and(
-    // Anchor a decision once, even when the last reply is a removal marker or
-    // a forward whose original is no longer visible to this particular reader.
+    // Prefer a readable post. A topic with only removal markers still has a
+    // title and decisions of its own. The latest marker links to that topic.
     eq(
       m.seq,
-      sql`(select ${m.seq} from ${m} where ${m.topicId}=${h.id}
-      and ${readableMessage(d)} order by ${m.seq} desc limit 1)`,
+      sql`coalesce((select ${m.seq} from ${m} where ${m.topicId}=${h.id}
+      and ${readableMessage(d)} order by ${m.seq} desc limit 1),${h.lastSeq})`,
     ),
     or(
       matchesSummary(words, h.title),
@@ -389,9 +389,16 @@ function mediaSearch(words: string) {
   );
 }
 
-function matching(f: HubFilter, d: HubDirectory) {
+function matching(f: HubFilter, d: HubDirectory, topicResult: boolean) {
   const me = d.viewerId;
   const wanted = f.file;
+  // A removed post can locate an authorised decision, never answer a question
+  // about its author, files, mentions or other message-level details.
+  const allowMarker =
+    topicResult &&
+    !f.authorId &&
+    !wanted &&
+    (!f.filter || ["all", "resolved", "direct", "followed", "recent"].includes(f.filter));
   const tomorrow = f.until
     ? new Date(Date.parse(f.until) + 86400000).toISOString().slice(0, 10)
     : undefined;
@@ -403,7 +410,11 @@ function matching(f: HubFilter, d: HubDirectory) {
   };
   return and(
     topicWhere(d, f),
-    f.filter === "unread" || f.filter === "alerts" ? isUnread(d) : readableMessage(d),
+    f.filter === "unread" || f.filter === "alerts"
+      ? isUnread(d)
+      : allowMarker
+        ? undefined
+        : readableMessage(d),
     f.before ? lt(m.seq, f.before) : undefined,
     f.authorId ? eq(m.authorId, f.authorId) : undefined,
     f.from ? gte(m.sentAt, schoolInstant(f.from, d.timeZone)) : undefined,
@@ -437,16 +448,15 @@ export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
       else (select ${resolution.summary} from ${resolution} where ${resolution.topicId}=${h.id} and ${matchesSummary(words, resolution.summary)}
         order by ${resolution.id} desc limit 1) end`
     : sql<null>`null`;
-  const scope = matching(f, d);
-  const find = (extra?: SQL, summary: SQL<string | null> = sql`null`) =>
+  const find = (extra?: SQL, summary?: SQL<string | null>) =>
     db
-      .select({ topic: h, row: m, decision: summary })
+      .select({ topic: h, row: m, decision: summary ?? sql<null>`null` })
       .from(m)
       .innerJoin(h, eq(h.id, m.topicId))
       .leftJoin(s, viewerState(d.viewerId))
       .leftJoin(mark, and(eq(mark.messageId, m.id), eq(mark.personId, d.viewerId)))
       .leftJoin(alert, and(eq(alert.messageId, m.id), eq(alert.personId, d.viewerId)))
-      .where(and(scope, extra))
+      .where(and(matching(f, d, !!summary), extra))
       .orderBy(desc(m.seq))
       .limit(PAGE + 1);
   const matches = words

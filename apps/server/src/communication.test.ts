@@ -1155,6 +1155,8 @@ describePostgres("communication on PostgreSQL", () => {
     expect(found.slice(0, 3)).toEqual(["page-001", target, "page-112"]);
     const match = await parent.inbox({ phrase: "الحساب المفقود" });
     expect(match.items.map((thread) => thread.id)).toEqual([target]);
+    expect(match.items[0]).toMatchObject({ messageCount: 225 });
+    expect(match.items[0]?.messages).toHaveLength(1);
     // Class choices do not disappear as search and folders narrow the visible rows.
     expect(match.classes).toEqual(
       expect.arrayContaining([

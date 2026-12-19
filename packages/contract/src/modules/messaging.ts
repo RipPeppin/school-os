@@ -48,6 +48,9 @@ export const RecipientClass = z.object({
 });
 
 export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
+/** The inbox gets the latest message and a count for the whole thread. */
+const InboxThread = ThreadWithPeople.extend({ messageCount: z.int().positive() });
+export type InboxThread = z.infer<typeof InboxThread>;
 export type RecipientClass = z.infer<typeof RecipientClass>;
 
 const cursor = z.object({ id, sentAt: IsoDateTime });
@@ -73,7 +76,7 @@ export const messagingProcedures = {
     .input(inboxFilter)
     .output(
       z.object({
-        items: z.array(ThreadWithPeople),
+        items: z.array(InboxThread),
         next: inboxCursor.nullable(),
         unread: z.int(),
         classes: z.array(z.object({ id: SectionId, name: z.string() })),

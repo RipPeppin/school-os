@@ -327,7 +327,10 @@ async function householdInbox(
     : undefined;
   const [rows, counts, classes] = await Promise.all([
     db
-      .select({ id: p.threadId, sentAt: m.sentAt, starred: p.starred })
+      .select({
+        cursor: { id: p.threadId, sentAt: m.sentAt, starred: p.starred },
+        messageCount: sql<number>`(select count(*)::int from ${m} totals where totals.thread_id=${p.threadId})`,
+      })
       .from(p)
       .innerJoin(m, last)
       .innerJoin(th, eq(th.id, p.threadId))
@@ -359,14 +362,14 @@ async function householdInbox(
   const page = rows.slice(0, PAGE_SIZE);
   const items = await threadViews(
     db,
-    page.map((row) => row.id),
+    page.map((row) => row.cursor.id),
     viewer.id,
     1,
   );
   return {
-    items,
+    items: items.map((item, i) => ({ ...item, messageCount: mustExist(page[i]).messageCount })),
     classes,
-    next: rows.length > PAGE_SIZE ? (page.at(-1) ?? null) : null,
+    next: rows.length > PAGE_SIZE ? (page.at(-1)?.cursor ?? null) : null,
     unread: counts[0]?.total ?? 0,
   };
 }

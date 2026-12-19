@@ -570,7 +570,13 @@ export function Composer({
           className="relative max-h-[min(19dvh,12rem)] min-w-0 overflow-y-auto overscroll-contain p-1 empty:hidden [@media(max-height:500px)]:max-h-12"
           aria-label={t("previewFiles")}
         >
-          <Media files={v.files} change={(files) => change({ files })} />
+          <Media
+            files={v.files}
+            change={(files) => {
+              if (send.error && files.length < v.files.length) send.reset();
+              change({ files });
+            }}
+          />
           {uploads.status}
         </section>
         {options}
@@ -581,7 +587,7 @@ export function Composer({
           aria-label={to}
           aria-describedby={fieldId + "-help"}
           placeholder={target.kind === "topic" ? to : t("write")}
-          className="max-h-44 min-h-12 resize-none rounded-none border-0 p-1 shadow-none focus-visible:ring-0"
+          className="max-h-[clamp(2.25rem,50dvh-8rem,11rem)] min-h-12 resize-none rounded-none border-0 p-1 shadow-none focus-visible:ring-0 [@media(max-height:400px)]:min-h-9"
           maxLength={8000}
           value={v.body}
           onSelect={(e) =>

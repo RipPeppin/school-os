@@ -148,6 +148,7 @@ export const shell = {
   errors: {
     privateEndpoint: "That address is on the school's own network.",
     takeWindowClosed: "Attendance can only be taken on the day itself.",
+    attachmentUnavailable: "An attachment is unavailable. Remove it and attach it again.",
     unauthorized: "You're signed out. Sign in again.",
     forbidden: "You don't have permission to do that.",
     notFound: "We couldn't find that. It may have been deleted.",
@@ -166,6 +167,9 @@ export const shell = {
       "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
     refusedTitle: "Some changes were not saved",
     accessChanged: "Your access changed",
+    replaceAttachment:
+      "An attachment is unavailable. Copy your text into a new message and attach the file again.",
+    unsentMessage: "Show unsent message",
     retryStopped:
       "We cleared the local copy and stopped retrying. A message already received by the school stays sent.",
     refusedDescription:

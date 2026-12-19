@@ -1470,6 +1470,7 @@ export const hubUpload = pgTable("hub_upload", {
   personId: personId(),
   type: text().notNull(),
   at: text().notNull(),
+  expiredAt: text("expired_at"),
   messageId: text("message_id").references(() => hubMessage.id),
 });
 export const hubScheduled = pgTable(

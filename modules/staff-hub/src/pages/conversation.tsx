@@ -210,7 +210,7 @@ function Discussion({
         aria-label={t("history")}
         ref={pane}
         className={cn(
-          "min-h-16 flex-1 overflow-y-auto overscroll-contain py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          "min-h-16 flex-1 overflow-y-auto overscroll-contain py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(max-height:400px)]:min-h-10",
           spacing,
         )}
         onScroll={(e) => {
@@ -326,7 +326,7 @@ function Discussion({
         />
       )}
       {h.canReply ? (
-        <div className="relative max-h-[50%] shrink-0 overflow-y-auto overscroll-contain px-2 pt-1 pb-2 sm:px-4 sm:pb-4">
+        <div className="relative max-h-[50%] shrink-0 overflow-y-auto overscroll-contain px-2 pt-1 pb-2 sm:px-4 sm:pb-4 [@media(max-height:680px)]:max-h-[60%]">
           <Composer
             key={h.id}
             target={{ kind: "topic", topicId: h.id, audience: h.audience }}

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { hubTitle } from "@school-os/contract/staff-text";
@@ -6,6 +6,7 @@ import { type HubSend, type HubTarget, type HubPoll, PersonId } from "@school-os
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { z } from "zod";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
@@ -417,6 +418,36 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect((await sara.history({ anchor: sent.messageId! })).topic.id).toBe(sent.topicId);
   });
 
+  it("requires confirmation before a joining window can reveal work from before a cutoff", async () => {
+    const group = await makeGroup("Rotating shifts", [DEMO.teacher]);
+    const posted = await head.send(send(DEMO.principal, toChannel(group), "Previous rota"));
+    const anchor = posted.messageId!;
+    const changeHistory = async (history: "date" | "joining" | "year", discloseHistory = false) => {
+      const channel = (await head.directory()).channels.find((c) => c.id === group.id)!;
+      return head.channel({
+        kind: "configure",
+        channelId: group.id,
+        audience: channel.audience,
+        settings: { ...settings, history, since: history === "date" ? "2026-12-10" : null },
+        discloseHistory,
+      });
+    };
+    try {
+      clock.setNow("2026-12-10T15:00:00Z");
+      await changeHistory("date");
+      await refused(sara.history({ anchor }), "NOT_FOUND");
+      await refused(changeHistory("joining"));
+      await refused(sara.history({ anchor }), "NOT_FOUND");
+      await changeHistory("joining", true);
+      expect((await sara.history({ anchor })).topic.id).toBe(posted.topicId);
+      await changeHistory("joining");
+      await changeHistory("year", true);
+      await refused(changeHistory("joining"));
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
   it("keeps a generated title tied to its source when an earlier topic merges into it", async () => {
     const group = await makeGroup("Wednesday staff", [DEMO.teacher, imranId]);
     const before = await head.send(send(DEMO.principal, toChannel(group), "Earlier rota"));
@@ -478,6 +509,31 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     await head.organise({ topicId, action: { kind: "reopen" } });
     expect(await results()).toMatchObject(expected);
     expect((await imran.activity({ phrase: "Superseded instructions" })).items).toEqual([]);
+  });
+
+  it("finds the decision after the last post is removed without indexing the removed post", async () => {
+    const group = await makeGroup("Visiting team", [DEMO.teacher]);
+    const sent = await sara.send(send(DEMO.teacher, toChannel(group), "Withdrawn instruction"));
+    const topicId = sent.topicId!;
+    const summary = "Use the library for the visiting team";
+    await head.organise({ topicId, action: { kind: "resolve", summary } });
+    await head.act({
+      messageId: sent.messageId!,
+      action: { kind: "delete", reason: "Out of date" },
+    });
+    const search = { phrase: summary };
+    const marker = { id: sent.messageId, deleted: true, body: "", files: [], quote: null };
+    const hits = await sara.activity({ ...search, filter: "resolved" });
+    expect(hits.items).toMatchObject([{ decision: summary, message: marker }]);
+    expect((await sara.history({ anchor: sent.messageId! })).topic.summary).toBe(summary);
+    expect((await sara.activity({ phrase: "Withdrawn instruction" })).items).toEqual([]);
+    expect((await sara.activity({ ...search, authorId: DEMO.teacher })).items).toEqual([]);
+    expect((await sara.activity({ ...search, filter: "saved" })).items).toEqual([]);
+    expect((await imran.activity(search)).items).toEqual([]);
+    await head.organise({ topicId, action: { kind: "reopen" } });
+    expect((await sara.activity(search)).items).toMatchObject([
+      { decision: summary, message: marker },
+    ]);
   });
 
   it("preserves decisions and old links after a split, merge and narrower move", async () => {
@@ -1411,6 +1467,87 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it("invalidates abandoned attachments while retaining delivered and scheduled files", async () => {
+    const admin = await import("./admin.ts");
+    const { config } = await import("./config.ts");
+    const saved = { FILE_STORAGE_DIR: config.FILE_STORAGE_DIR, S3_BUCKET: config.S3_BUCKET };
+    const cookie = await as.cookie(DEMO.teacher);
+    const dir = await mkdtemp(joinPath(tmpdir(), "staff-hub-prune-"));
+    config.FILE_STORAGE_DIR = dir;
+    config.S3_BUCKET = undefined;
+    const upload = async (name: string) => {
+      const response = await app.fetch(
+        new Request("http://localhost/files", {
+          method: "POST",
+          headers: { cookie, "content-type": "text/plain", "x-staff-hub": "1" },
+          body: name,
+        }),
+      );
+      expect(response.status).toBe(201);
+      const { key } = z.object({ key: z.string() }).parse(await response.json());
+      const lastWeek = new Date(Date.now() - 7 * 86400000);
+      await utimes(joinPath(dir, schoolId, key), lastWeek, lastWeek);
+      return { key, name, type: "text/plain", caption: "" };
+    };
+    try {
+      const abandoned = await upload("abandoned.txt");
+      const posted = await upload("posted.txt");
+      const pending = await upload("pending.txt");
+      const target = await grade();
+      const now = send(DEMO.teacher, target, "Rota", { files: [posted] });
+      await sara.send(now);
+      const later = send(DEMO.teacher, target, "Lunch shift", {
+        files: [pending],
+        scheduledAt: "2026-12-09T15:28:00.000Z",
+      });
+      await sara.send(later);
+      const result = await admin.pruneFiles({ school: schoolId, graceHours: 24 });
+      expect(result.schools[0]?.removed).toEqual([abandoned.key]);
+      const { createStorage } = await import("./storage.ts");
+      const storage = createStorage();
+      expect(await storage.get(schoolId, abandoned.key)).toBeUndefined();
+      // A delayed deletion or a file-only restore cannot make an expired preview usable again.
+      const bytes = new Blob([abandoned.name]);
+      await storage.restore(schoolId, abandoned.key, {
+        body: bytes.stream(),
+        size: bytes.size,
+        type: abandoned.type,
+      });
+      const url = "http://localhost/files/" + abandoned.key;
+      expect((await app.fetch(new Request(url, { headers: { cookie } }))).status).toBe(404);
+      const expired = send(DEMO.teacher, target, "Outdated document", { files: [abandoned] });
+      // Never reveal whether a key expired, belongs to a colleague or is already in use.
+      const unavailable = { code: "BAD_REQUEST", data: { reason: "attachmentUnavailable" } };
+      await expect(sara.send(expired)).rejects.toMatchObject(unavailable);
+      await expect(sara.send({ ...expired, scheduledAt: later.scheduledAt })).rejects.toMatchObject(
+        unavailable,
+      );
+      await expect(sara.send({ ...expired, files: [posted] })).rejects.toMatchObject(unavailable);
+      await expect(
+        imran.send({ ...expired, senderId: imranId, files: [pending] }),
+      ).rejects.toMatchObject(unavailable);
+      expect((await imran.activity({ phrase: expired.body })).items).toEqual([]);
+      const replacement = await upload("replacement.txt");
+      const retry = { ...expired, files: [replacement] };
+      const receipt = await sara.send(retry);
+      expect(await sara.send(retry)).toEqual(receipt);
+      expect((await imran.activity({ phrase: expired.body })).items).toHaveLength(1);
+      clock.setNow("2026-12-09T15:29:00.000Z");
+      await deliverDue({ schoolId, db: db() });
+      const reader = await as.cookie(imranId);
+      const download = async (key: string) =>
+        app.fetch(new Request("http://localhost/files/" + key, { headers: { cookie: reader } }));
+      expect(await (await download(posted.key)).text()).toBe(posted.name);
+      expect(await (await download(pending.key)).text()).toBe(pending.name);
+      expect(await (await download(replacement.key)).text()).toBe(replacement.name);
+      expect((await download(abandoned.key)).status).toBe(404);
+    } finally {
+      Object.assign(config, saved);
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 it("shortens at a sentence or word without breaking a surrogate pair", () => {

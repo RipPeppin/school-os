@@ -10,6 +10,7 @@ import {
   schoolYearStart,
   SURVEY_MIN_GROUP,
   usesStaffHub,
+  type ErrorData,
   type HubChannel,
   type HubChannelSettings,
   type HubDirectory as PublicDirectory,
@@ -49,8 +50,8 @@ export function deny(): never {
 export function missing(): never {
   throw new ORPCError("NOT_FOUND");
 }
-export function invalid(): never {
-  throw new ORPCError("BAD_REQUEST");
+export function invalid(data?: ErrorData): never {
+  throw new ORPCError("BAD_REQUEST", { data });
 }
 export function conflict(): never {
   throw new ORPCError("CONFLICT");
@@ -483,7 +484,7 @@ export async function mayReadUpload(c: HubRequest, key: string) {
   const [stage] = await c.db
     .select({ owner: u.personId, message: u.messageId })
     .from(u)
-    .where(eq(u.key, key));
+    .where(and(eq(u.key, key), isNull(u.expiredAt)));
   if (!stage?.message) return stage?.owner === d.viewerId;
   const [file] = await c.db
     .select({ id: m.id })

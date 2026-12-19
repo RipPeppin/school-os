@@ -352,6 +352,32 @@ for (const language of languages) {
     await page.keyboard.press("Escape");
     await expect(action(start)).toBeFocused();
   });
+  test(`Staff Hub keeps Send reachable when rotating a short screen (${language})`, async ({
+    page,
+  }) => {
+    await open(page, teacher, "/staff-hub?topic=demo-cover", language);
+    const reply = page.getByRole("textbox", { name: /Lunch duty/ });
+    const send = page.getByRole("button", {
+      name: language === "ar" ? "إرسال" : "Send",
+      exact: true,
+    });
+    const draft = "Can I cover the next shift?\n".repeat(6) + "Please confirm.";
+    await page
+      .getByRole("button", { name: language === "ar" ? "اقتباس" : "Quote", exact: true })
+      .click();
+    await reply.fill(draft);
+    for (const [width, height] of [
+      [568, 320],
+      [740, 360],
+      [768, 1024],
+      [1024, 768],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(reply).toHaveValue(draft);
+      await expect(send).toBeInViewport({ ratio: 1 });
+      await expect(reply).toBeInViewport({ ratio: 1 });
+    }
+  });
   for (const theme of ["light", "dark"] as const) {
     test(`sign-in shows the product's identity in ${language}, ${theme}`, async ({ page }) => {
       await page.addInitScript(
