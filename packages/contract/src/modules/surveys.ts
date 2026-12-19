@@ -9,6 +9,12 @@ import { IsoDate } from "../record.ts";
  */
 export const SURVEY_MIN_GROUP = 5;
 
+/**
+ * A survey, who was asked and its answers are deleted this many years after its last day
+ * (docs/privacy.md, Retention). Staff download the counts as CSV before then.
+ */
+export const SURVEY_KEPT_YEARS = 2;
+
 /** The agree scale's points, from "Strongly disagree" (0) to "Strongly agree" (4). */
 export const AGREE_POINTS = 5;
 

@@ -16,6 +16,7 @@ import {
 import { tellHost } from "./feedback.ts";
 import { deliverDue } from "./staff-hub/scheduled.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
+import { purgeOldSurveys } from "./surveys.ts";
 import { devPrint, errorKind, log } from "./log.ts";
 import {
   type DeliveryJob,
@@ -98,18 +99,24 @@ jobs = await startJobs(CONTROL_DATABASE_URL, {
 });
 
 // The outbox sweep: queues notices a crash or a queue outage left stored but unqueued, at start
-// and every five minutes.
+// and every five minutes. It also deletes surveys past their retention period.
 const RECOVER_EVERY_MS = 5 * 60_000;
+async function sweepSchool(id: string) {
+  const school = await schoolById(id);
+  const queued = await notifications.recover(school);
+  if (queued) log.warn("recovered unqueued notices", { schoolId: id, queued });
+  const purged = await purgeOldSurveys(school.db);
+  if (purged) log.info("deleted old surveys", { schoolId: id, purged });
+}
 async function recoverNotices() {
   for (const { id } of await controlDb
     .select({ id: controlSchema.school.id })
     .from(controlSchema.school)) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one school at a time, so recovery doesn't open every pool at once
-      const queued = await notifications.recover(await schoolById(id));
-      if (queued) log.warn("recovered unqueued notices", { schoolId: id, queued });
+      await sweepSchool(id);
     } catch (error) {
-      log.error("notice recovery failed", { schoolId: id, error: errorKind(error) });
+      log.error("school sweep failed", { schoolId: id, error: errorKind(error) });
     }
   }
 }
