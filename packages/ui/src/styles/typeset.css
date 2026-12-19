@@ -432,6 +432,11 @@
         white-space: normal;
         overflow-wrap: anywhere;
       }
+      /* Numbers stay whole: "100%" never splits across lines. */
+      &:where(:is(th, td):is(.text-end, .tabular-nums)) {
+        white-space: nowrap;
+        overflow-wrap: normal;
+      }
       &:where(.typeset-scroll table) {
         width: auto;
         max-width: 100%;

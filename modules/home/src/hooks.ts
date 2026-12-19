@@ -2,7 +2,7 @@
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { AnnouncementAudience } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import { refresh, useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it, so this never suspends in practice. */
 export function useMe() {
@@ -268,4 +268,10 @@ export function useReviewMemoItem() {
 export function usePublishMemo() {
   const api = useApi();
   return useMutation(api.memo.publish.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+/** Asks again for everything a printout of this screen shows, for the Print button (issue 672). */
+export function useRefreshForPrint() {
+  const client = useQueryClient();
+  return () => refresh(client, ["core.me", "memo"]);
 }

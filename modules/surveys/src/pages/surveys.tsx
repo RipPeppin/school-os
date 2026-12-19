@@ -52,6 +52,7 @@ import {
   useCloseSurvey,
   useMe,
   usePrintSettings,
+  useRefreshForPrint,
   useSurveyResults,
   useSurveys,
 } from "../hooks.ts";
@@ -387,9 +388,10 @@ function ResultsPrint({
 }) {
   const me = useMe().data;
   const print = usePrintSettings();
+  const refreshForPrint = useRefreshForPrint();
   return (
     <>
-      <PrintButton disabled={print === "loading"} />
+      <PrintButton disabled={print === "loading"} refresh={refreshForPrint} />
       {me && (
         <ResultsReport
           schoolName={me.school.name}

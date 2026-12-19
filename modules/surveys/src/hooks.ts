@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useApi } from "@school-os/contract/react";
+import { refresh, useApi } from "@school-os/contract/react";
 
 export function useMe() {
   const api = useApi();
@@ -65,4 +65,10 @@ export function useSetSurveyRules() {
   const api = useApi();
   const onSettled = useRefresh();
   return useMutation(api.surveys.setRules.mutationOptions({ onSettled }));
+}
+
+/** Asks again for everything a printout of this screen shows, for the Print button (issue 672). */
+export function useRefreshForPrint() {
+  const client = useQueryClient();
+  return () => refresh(client, ["core.me", "surveys"]);
 }

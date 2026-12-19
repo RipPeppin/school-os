@@ -38,6 +38,7 @@ import {
   useEditMemoItem,
   useMe,
   usePrintSettings,
+  useRefreshForPrint,
   useMemoWeek,
   usePublishMemo,
   useReviewMemoItem,
@@ -55,6 +56,7 @@ export function MemoPage() {
   const { t } = useTranslation();
   const me = useMe();
   const print = usePrintSettings();
+  const refreshForPrint = useRefreshForPrint();
   const [weekOf, setWeekOf] = useState<string>();
   const week = useMemoWeek(weekOf);
   const [editing, setEditing] = useState<MemoItem | "new" | null>(null);
@@ -92,7 +94,7 @@ export function MemoPage() {
               {t("memo.nextWeek")}
               <ChevronRightIcon data-icon="inline-end" className="rtl:rotate-180" aria-hidden />
             </Button>
-            <PrintButton disabled={print === "loading"} />
+            <PrintButton disabled={print === "loading"} refresh={refreshForPrint} />
             {data.mayContribute && (
               <Button size="sm" onClick={() => setEditing("new")}>
                 <PlusIcon data-icon="inline-start" aria-hidden />

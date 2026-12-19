@@ -1,7 +1,8 @@
 import { PrinterIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { useShortcut } from "@school-os/ui/lib/shortcuts";
 import { Button } from "@school-os/ui/components/button";
 
 /** The school's print settings (the contract's PrintSettings, issue 672). */
@@ -89,7 +90,7 @@ export function PrintDocument({
             {schoolName}
           </p>
         </div>
-        <h1 className="text-xl font-bold" dir="auto">
+        <h1 className="text-xl font-bold [overflow-wrap:anywhere]" dir="auto">
           {title}
         </h1>
         <p className="text-xs">{t("print.printed", { date: printed })}</p>
@@ -105,16 +106,40 @@ export function PrintDocument({
   );
 }
 
-/** The one Print button, for a page header's actions. It never prints itself. `disabled` while the printout's data loads. */
-export function PrintButton({ disabled = false }: { disabled?: boolean }) {
+/**
+ * The one Print button, for a page header's actions (issue 672). It asks the server again for what
+ * the printout shows (`refresh`), then prints, so paper never carries data older than the click:
+ * a late order, a renamed meal or a changed school setting. Ctrl+P does the same while it's on
+ * the page. `disabled` while the printout's data first loads.
+ */
+export function PrintButton({
+  disabled = false,
+  refresh,
+}: {
+  disabled?: boolean;
+  refresh: () => Promise<unknown>;
+}) {
   const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const print = useEffectEvent(async () => {
+    if (busy) return;
+    setBusy(true);
+    // A failed refresh still prints: the printout then says what didn't load, never stale data.
+    await refresh().catch(() => undefined);
+    // Let the refreshed data reach the page before the browser lays the printout out.
+    await new Promise((done) => setTimeout(done, 50));
+    setBusy(false);
+    window.print();
+  });
+  // Ctrl+P (⌘P) refreshes first too, instead of printing what the page last loaded.
+  useShortcut(disabled ? null : "mod+p", () => void print(), { description: t("print.button") });
   return (
     <Button
       variant="outline"
       size="sm"
       className="print:hidden"
-      disabled={disabled}
-      onClick={() => window.print()}
+      disabled={disabled || busy}
+      onClick={() => void print()}
     >
       <PrinterIcon data-icon="inline-start" aria-hidden />
       {t("print.button")}

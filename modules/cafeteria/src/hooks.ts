@@ -7,7 +7,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { LunchWeek } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import { refresh, useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it. */
 export function useMe() {
@@ -97,4 +97,10 @@ export function useSaveLunchSettings() {
       onSuccess: () => queryClient.invalidateQueries({ queryKey: api.lunch.key() }),
     }),
   );
+}
+
+/** Asks again for everything a printout of this screen shows, for the Print button (issue 672). */
+export function useRefreshForPrint() {
+  const client = useQueryClient();
+  return () => refresh(client, ["core.me", "lunch"]);
 }
