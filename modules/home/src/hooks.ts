@@ -273,5 +273,5 @@ export function usePublishMemo() {
 /** Asks again for everything a printout of this screen shows, for the Print button: `true` once all of it is fresh (issue 672). */
 export function useRefreshForPrint() {
   const client = useQueryClient();
-  return () => refreshConfirmed(client, ["core.me", "memo"]);
+  return (deadline: number) => refreshConfirmed(client, ["core.me", "memo"], deadline);
 }

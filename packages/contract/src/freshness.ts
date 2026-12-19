@@ -40,14 +40,15 @@ export const refresh = (queryClient: QueryClient, scopes: readonly QueryScope[])
   Promise.all(scopes.map((s) => queryClient.invalidateQueries({ queryKey: scopeKey(s) })));
 
 /**
- * Refreshes like `refresh`, then says whether every query on screen under these scopes came
- * back from the server since: none paused offline, failed or left from before. A printout is
- * prepared only on `true` (issue 672).
+ * Refreshes like `refresh`, waits for any queries that starts (such as a new week's list), then
+ * says whether every query on screen under these scopes came back from the server since: none
+ * paused offline, failed, left from before or still loading at `deadline` (a `Date.now()` time,
+ * shared with the caller's own wait). A printout is prepared only on `true` (issue 672).
  */
 export async function refreshConfirmed(
   queryClient: QueryClient,
   scopes: readonly QueryScope[],
-  waitMs = 8_000,
+  deadline: number,
 ) {
   const asked = Date.now();
   await refresh(queryClient, scopes).catch(() => undefined);
@@ -55,13 +56,8 @@ export async function refreshConfirmed(
     scopes.flatMap((s) =>
       queryClient.getQueryCache().findAll({ queryKey: scopeKey(s), type: "active" }),
     );
-  // What the refresh brought may start more queries, such as a new week's list: wait for them.
-  for (
-    let waited = 0;
-    onScreen().some((q) => q.state.fetchStatus === "fetching") && waited < waitMs;
-    waited += 50
-  )
-    await new Promise((next) => setTimeout(next, 50));
+  while (onScreen().some((q) => q.state.fetchStatus === "fetching") && Date.now() < deadline)
+    await new Promise((next) => setTimeout(next, 25));
   return onScreen().every(
     ({ state }) =>
       state.status === "success" && state.fetchStatus === "idle" && state.dataUpdatedAt >= asked,

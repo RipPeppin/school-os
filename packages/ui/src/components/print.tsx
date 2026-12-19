@@ -161,8 +161,8 @@ export function PrintButton({
   refresh,
 }: {
   disabled?: boolean;
-  /** Asks the server again for everything the printout shows; `true` once all of it came back. */
-  refresh: () => Promise<boolean>;
+  /** Asks the server again for everything the printout shows; `true` once all of it came back by `deadline`. */
+  refresh: (deadline: number) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -190,9 +190,10 @@ export function PrintButton({
     window.addEventListener("offline", drop);
     // The whole refresh gets ten seconds: a print never fires on its own later, say on reconnect.
     const deadline = Date.now() + 10_000;
+    // One deadline for all of it: the refresh, what it starts, and the screen catching up.
     const fresh = await Promise.race([
-      refresh().catch(() => false),
-      new Promise<false>((late) => setTimeout(() => late(false), 10_000)),
+      refresh(deadline).catch(() => false),
+      new Promise<false>((late) => setTimeout(() => late(false), deadline - Date.now())),
     ]);
     // Wait for what the refresh found, such as a new week's list.
     while (fresh && !dropped && !live.current.ready && Date.now() < deadline)

@@ -718,6 +718,7 @@ test("weekly memo: a contributor adds items, the principal sends one back, appro
   // Printed before publishing, the reviewer's paper carries no item still under review.
   await stubPrint(page);
   await page.getByRole("button", { name: "Print" }).click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("[data-print-report]")).toBeAttached();
   await expect(page.locator("[data-print-report]")).not.toContainText(forFamilies);
