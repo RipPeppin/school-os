@@ -52,12 +52,10 @@ async function measure(pipeline: Pipeline) {
   let uploaded = 0;
   let accepted = 0;
   for (const name of names) {
-    // oxlint-disable-next-line no-await-in-loop -- one upload at a time, so timings don't overlap
     const bytes = new Uint8Array(await readFile(resolve(corpus, name)));
     const type = TYPES[extname(name)] ?? "application/octet-stream";
     for (let copy = 0; copy < (REPEATS[name] ?? 1); copy++) {
       const started = performance.now();
-      // oxlint-disable-next-line no-await-in-loop -- same
       const outcome = await pipeline.upload({ name, type, bytes });
       const ms = Math.round(performance.now() - started);
       uploaded += bytes.byteLength;
@@ -117,7 +115,6 @@ const paths = process.argv.slice(2);
 const modules = paths.length ? paths : [resolve(import.meta.dirname, "baseline.ts")];
 await mkdir(resolve(import.meta.dirname, "results"), { recursive: true });
 for (const path of modules) {
-  // oxlint-disable-next-line no-await-in-loop -- pipelines run one after another
   const loaded: unknown = await import(pathToFileURL(resolve(path)).href);
   if (
     !loaded ||
@@ -127,10 +124,8 @@ for (const path of modules) {
   )
     throw new Error(`${path} does not default-export a Pipeline`);
   const pipeline = loaded.default;
-  // oxlint-disable-next-line no-await-in-loop -- same
   const result = await measure(pipeline);
   print(result);
-  // oxlint-disable-next-line no-await-in-loop -- same
   await writeFile(
     resolve(import.meta.dirname, "results", `${pipeline.name}.json`),
     JSON.stringify(result, null, 2),
