@@ -805,6 +805,62 @@ test("teaching: quiz and unit built, the student takes the quiz, the parent book
   await expect(card.getByRole("button", { name: /^Book / }).first()).toBeVisible();
 });
 
+test("conferences: the teacher offers and removes times, the parent books, the teacher cancels and the parent is told (issue 595)", async ({
+  page,
+}) => {
+  // Its own afternoon, so it never overlaps the times other journeys offer.
+  await start(page, "staff-math");
+  await go(page, "/conferences");
+  const offer = page.getByRole("region", { name: "Offer times" });
+  await offer.getByLabel("Date").fill("2026-12-17");
+  await offer.getByLabel("First time starts").fill("16:00");
+  await offer.getByLabel("Minutes each").fill("15");
+  await offer.getByLabel("How many times").fill("3");
+  await offer.getByRole("button", { name: "Offer times" }).click();
+  const yours = page.getByRole("region", { name: "Your times" });
+  const at = (time: RegExp) => yours.getByRole("listitem").filter({ hasText: time });
+  for (const time of [/4:00\sPM/, /4:15\sPM/, /4:30\sPM/])
+    await expect(at(time)).toContainText("Open");
+
+  // Teacher: removes the last time, which nobody has booked.
+  await yours.getByRole("button", { name: /^Remove 4:30\sPM$/ }).click();
+  await expect(at(/4:30\sPM/)).toHaveCount(0);
+
+  // Parent: books the first of them.
+  await viewAs(page, parent);
+  await go(page, "/conferences");
+  const card = page
+    .getByRole("region", { name: "Book a time" })
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: `${student} with Sara Mansour` }) });
+  await card.getByRole("button", { name: /^Book .* at 4:00\sPM$/ }).click();
+  await expect(card.getByText(/^Booked: .* at 4:00\sPM$/)).toBeVisible();
+  await expect(card.getByRole("button", { name: /at 4:30\sPM$/ })).toHaveCount(0);
+
+  // Teacher: sees who booked it, and cancels the conference.
+  await viewAs(page, teacher);
+  await go(page, "/conferences");
+  const booked = at(/4:00\sPM/);
+  await expect(booked).toContainText(student);
+  await booked
+    .getByRole("button", { name: new RegExp(`^Cancel conference at 4:00\\sPM with ${student}`) })
+    .click();
+  // Cancelling takes the time away, so nobody else books it by surprise.
+  await expect(booked).toHaveCount(0);
+  await expect(at(/4:15\sPM/)).toContainText("Open");
+
+  // Parent: the booking is gone, the other time is still there, and a message says why.
+  await viewAs(page, parent);
+  await go(page, "/conferences");
+  await expect(card.getByText(/^Booked: /)).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /^Book .* at 4:00\sPM$/ })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /^Book .* at 4:15\sPM$/ })).toBeVisible();
+  await go(page, "/inbox");
+  await expect(
+    page.getByRole("main").getByText(`Conference cancelled: ${student} with Sara Mansour`).first(),
+  ).toBeVisible();
+});
+
 test("survey: the principal sends a staff survey, five answer, and the counts download as CSV and print (issues 517, 584)", async ({
   page,
 }) => {
