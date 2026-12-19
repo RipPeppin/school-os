@@ -4,6 +4,7 @@ import {
   holds,
   type LunchOrderer,
   type LunchListRow,
+  type LunchOption,
   type LunchWeek,
 } from "@school-os/contract";
 import { Fragment, useId, useState } from "react";
@@ -43,7 +44,6 @@ import {
   useSaveLunchSettings,
   useSaveLunchWeek,
 } from "../hooks.ts";
-import { byDay } from "../format.ts";
 
 /**
  * The office's lunch screen (issue 487): who may order, each week's menu and deadline, reopening
@@ -399,6 +399,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
   const group = (gradeLevel: number | undefined) =>
     gradeLevel === undefined ? t("lunch.manage.staff") : gradeName(gradeLevel);
   const rows = inHandOutOrder(list.data);
+  const label = mealLabel(rows);
 
   function exportCsv() {
     const header = [
@@ -434,18 +435,14 @@ function WeekOrders({ week }: { week: LunchWeek }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {[...byDay(week.options)].flatMap(([date, options]) =>
-                options.map((o) => (
-                  <TableRow key={o.id}>
-                    <TableCell>{longDate(date)}</TableCell>
-                    <TableCell>{o.name}</TableCell>
-                    <TableCell>{o.caterer}</TableCell>
-                    <TableCell className="text-end tabular-nums">
-                      {rows.filter((r) => r.optionId === o.id).length}
-                    </TableCell>
-                  </TableRow>
-                )),
-              )}
+              {mealTotals(rows, week.options).map((m) => (
+                <TableRow key={m.optionId}>
+                  <TableCell>{longDate(m.date)}</TableCell>
+                  <TableCell>{m.meal}</TableCell>
+                  <TableCell>{m.caterer}</TableCell>
+                  <TableCell className="text-end tabular-nums">{m.count}</TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
           <h3 className="font-medium">{t("lunch.manage.handOut")}</h3>
@@ -466,7 +463,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
                   <TableCell>
                     <bdi>{rowName(r)}</bdi>
                   </TableCell>
-                  <TableCell>{r.meal}</TableCell>
+                  <TableCell>{label(r)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -491,6 +488,38 @@ const inHandOutOrder = (rows: LunchListRow[]) =>
       a.name.localeCompare(b.name),
   );
 
+/**
+ * Orders per meal by day, for the screen and the paper alike. Each meal's name and caterer come
+ * from the orders, which the server sends as saved now, never from this page's menu copy, which
+ * may be older than a renamed meal (issue 672). The screen passes the menu too, so meals nobody
+ * ordered show 0; paper leaves them out.
+ */
+function mealTotals(rows: LunchListRow[], menu: LunchOption[] = []) {
+  const meals = new Map<
+    string,
+    { optionId: string; date: string; meal: string; caterer: string; count: number }
+  >();
+  for (const o of menu)
+    meals.set(o.id, { optionId: o.id, date: o.date, meal: o.name, caterer: o.caterer, count: 0 });
+  for (const r of rows)
+    meals.set(r.optionId, {
+      optionId: r.optionId,
+      date: r.date,
+      meal: r.meal,
+      caterer: r.caterer,
+      count: (meals.get(r.optionId)?.count ?? 0) + 1,
+    });
+  return [...meals.values()].toSorted(
+    (a, b) => a.date.localeCompare(b.date) || a.meal.localeCompare(b.meal),
+  );
+}
+
+/** A meal's name, with its caterer when two caterers offer a meal of that name the same day. */
+const mealLabel = (rows: LunchListRow[]) => (r: LunchListRow) =>
+  rows.some((o) => o.date === r.date && o.meal === r.meal && o.caterer !== r.caterer)
+    ? `${r.meal} (${r.caterer})`
+    : r.meal;
+
 /** A week on paper: each day with orders on its own page, totals per meal, then who gets what. */
 function PrintWeek({ rows: unsorted }: { rows: LunchListRow[] }) {
   const { t } = useTranslation();
@@ -498,16 +527,11 @@ function PrintWeek({ rows: unsorted }: { rows: LunchListRow[] }) {
   // Days and meals come from the orders themselves, never this page's menu copy, which may be
   // older than a late order or a renamed meal (issue 672).
   const dates = [...new Set(rows.map((r) => r.date))].toSorted();
+  const totals = mealTotals(rows);
+  const label = mealLabel(rows);
   return dates.map((date) => {
     const day = rows.filter((r) => r.date === date);
-    const options = [...new Map(day.map((r) => [r.optionId, r])).values()].toSorted((a, b) =>
-      a.meal.localeCompare(b.meal),
-    );
-    // Two caterers can offer a meal of the same name: then say whose it is.
-    const label = (r: LunchListRow) =>
-      options.some((o) => o.meal === r.meal && o.caterer !== r.caterer)
-        ? `${r.meal} (${r.caterer})`
-        : r.meal;
+    const options = totals.filter((m) => m.date === date);
     return (
       <section key={date} className="typeset break-before-page first-of-type:break-before-auto">
         <h2>{longDate(date)}</h2>
@@ -524,9 +548,7 @@ function PrintWeek({ rows: unsorted }: { rows: LunchListRow[] }) {
               <tr key={o.optionId}>
                 <td dir="auto">{o.meal}</td>
                 <td dir="auto">{o.caterer}</td>
-                <td className="text-end tabular-nums">
-                  {day.filter((r) => r.optionId === o.optionId).length}
-                </td>
+                <td className="text-end tabular-nums">{o.count}</td>
               </tr>
             ))}
           </tbody>

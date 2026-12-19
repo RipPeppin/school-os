@@ -1,5 +1,6 @@
 import { PrinterIcon } from "lucide-react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 
@@ -57,7 +58,15 @@ export function PrintDocument({
 }) {
   const { t, i18n } = useTranslation();
   const confidential = personalData && settings.confidentialLine;
-  const printed = new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" }).format(new Date());
+  // Today's date at print time, not when the page opened: a page left open overnight still
+  // prints today. flushSync puts it on the page before the browser lays the printout out.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => flushSync(() => setNow(new Date()));
+    window.addEventListener("beforeprint", refresh);
+    return () => window.removeEventListener("beforeprint", refresh);
+  }, []);
+  const printed = new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" }).format(now);
   return createPortal(
     <article data-print-report className="hidden text-sm print:block">
       <style>
