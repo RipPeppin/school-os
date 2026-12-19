@@ -76,13 +76,16 @@ const isUnread = (d: HubDirectory) =>
     ne(m.senderId, d.viewerId),
     readableMessage(d),
   );
+// The latest message answers most checks: last_sender_id is set only while it is readable.
 const hasUnread = (d: HubDirectory) =>
   and(
     gt(h.lastSeq, sql`coalesce(${s.readSeq},0)`),
-    sql`exists(select 1 from ${m} where ${isUnread(d)})`,
+    sql`((${h.lastSenderId} is not null and ${h.lastSenderId} <> ${d.viewerId})
+      or exists(select 1 from ${m} where ${isUnread(d)}))`,
   );
 const countUnread = (d: HubDirectory) =>
-  sql<number>`(select count(*)::int from ${m} where ${isUnread(d)})`;
+  sql<number>`(case when ${h.lastSeq} <= coalesce(${s.readSeq},0) then 0
+    else (select count(*)::int from ${m} where ${isUnread(d)}) end)`;
 
 export const editable = (d: HubDirectory, topic: TopicRow, row: MessageRow) =>
   !row.deleted &&
@@ -185,19 +188,21 @@ async function cards(
   const ids = pairs.map((p) => p.row.id);
   const sourcesNeeded = pairs.flatMap(({ row }) => row.forwardedFrom ?? row.quote?.messageId ?? []);
   const pollIds = pairs.flatMap((p) => (p.row.poll ? p.row.id : []));
-  const marks = byMessage(await db.select().from(mark).where(inArray(mark.messageId, ids)));
-  const sources = await references(db, d, sourcesNeeded);
   const b = t.hubBallot;
   const voter = t.hubVoter;
-  const votes = byMessage(
+  const [markRows, sources, voteRows] = await Promise.all([
+    db.select().from(mark).where(inArray(mark.messageId, ids)),
+    references(db, d, sourcesNeeded),
     pollIds.length
-      ? await db
+      ? db
           .select({ messageId: b.messageId, personId: voter.personId, choices: b.choices })
           .from(b)
           .innerJoin(voter, eq(b.id, voter.ballotId))
           .where(inArray(b.messageId, pollIds))
       : [],
-  );
+  ]);
+  const marks = byMessage(markRows);
+  const votes = byMessage(voteRows);
   return pairs.map(({ row, topic }) => {
     const all = marks.get(row.id) ?? [];
     const mine = all.find((v) => v.personId === d.viewerId);
@@ -309,24 +314,31 @@ export async function inbox(db: SchoolDb, d: HubDirectory, f: HubFilter) {
   // A pin is a property of the whole inbox. Resolve the two-part cursor before
   // fetching bodies, counting unread messages or loading attachments for a page.
   const pin = sql<boolean>`(${h.pinned} or coalesce(${s.pinned},false))`;
-  const candidates = db
-    .select({ id: h.id, last: h.lastSeq, pin: pin.as("pin") })
-    .from(h)
-    .leftJoin(s, viewerState(d.viewerId))
-    .where(
-      and(
-        topicWhere(d, f),
-        gt(h.lastSeq, 0),
-        f.before
-          ? sql`(${pin}, ${h.lastSeq}) < (${f.beforePinned ?? false}::boolean, ${f.before}::int)`
-          : undefined,
-        f.phrase ? matchesSummary(f.phrase, h.title) : undefined,
-        f.filter === "unread" ? hasUnread(d) : undefined,
-        f.filter === "pins" ? or(eq(h.pinned, true), eq(s.pinned, true)) : undefined,
-        !f.filter || f.filter === "all" ? sql`not coalesce(${resolved(d)},false)` : undefined,
-      ),
-    )
-    .orderBy(desc(pin), desc(h.lastSeq))
+  // Pinned and other topics separately, each newest first, so neither sorts the whole inbox.
+  const branch = (pinned: boolean) =>
+    db
+      .select({ id: h.id, last: h.lastSeq, pin: sql<boolean>`${pinned}::boolean`.as("pin") })
+      .from(h)
+      .leftJoin(s, viewerState(d.viewerId))
+      .where(
+        and(
+          topicWhere(d, f),
+          gt(h.lastSeq, 0),
+          pinned ? or(eq(h.pinned, true), eq(s.pinned, true)) : sql`not ${pin}`,
+          // The cursor is (pin, last) in descending order.
+          f.before && (f.beforePinned ?? false) === pinned ? lt(h.lastSeq, f.before) : undefined,
+          f.before && pinned && !f.beforePinned ? sql`false` : undefined,
+          f.phrase ? matchesSummary(f.phrase, h.title) : undefined,
+          f.filter === "unread" ? hasUnread(d) : undefined,
+          f.filter === "pins" && !pinned ? sql`false` : undefined,
+          !f.filter || f.filter === "all" ? sql`not coalesce(${resolved(d)},false)` : undefined,
+        ),
+      )
+      .orderBy(desc(h.lastSeq))
+      .limit(PAGE + 1);
+  const candidates = branch(true)
+    .unionAll(branch(false))
+    .orderBy(sql`"pin" desc`, sql`"last_seq" desc`)
     .limit(PAGE + 1)
     .as("candidates");
   const rows = await db
@@ -345,41 +357,62 @@ export async function inbox(db: SchoolDb, d: HubDirectory, f: HubFilter) {
   };
 }
 
+// LIKE without wildcards from the user: the same test as position(...) > 0, which a trigram index can serve.
+const likeTerms = (terms: string) =>
+  sql`'%' || hub_norm(${terms.replace(/[\\%_]/g, "\\$&")}::text) || '%'`;
 function matchesSummary(
   terms: string,
   field: typeof resolution.summary | typeof h.summary | typeof h.title | SQL,
 ) {
-  return sql`position(lower(translate(${terms}::text,'أإآٱىيـًٌٍَُِّْ','اااايي')) in
-    lower(translate(${field},'أإآٱىيـًٌٍَُِّْ','اااايي'))) > 0`;
+  return sql`hub_norm(${field}) like ${likeTerms(terms)}`;
 }
 
 // Fetch one authorised page per source before merging by unique sequence. Unioning
 // every matching id first made a common word materialise millions of rows per keystroke.
 function textSearch(words: string) {
   const phrase = sql`translate(${words}::text,'أإآٱىيـًٌٍَُِّْ','اااايي')`;
-  return sql`to_tsvector('simple',translate(${m.body},'أإآٱىيـًٌٍَُِّْ','اااايي'))
+  const exact = sql`to_tsvector('simple',translate(${m.body},'أإآٱىيـًٌٍَُِّْ','اااايي'))
     @@ phraseto_tsquery('simple',${phrase})`;
+  // A phrase match is always a substring of hub_phrase_norm (words run together), so the trigram
+  // index narrows rows by word order too. Under three letters a trigram index cannot help.
+  return words.replace(/[^\p{L}\p{N}]+/gu, "").length >= 3
+    ? sql`(hub_phrase_norm(${m.body}) like '%' || hub_phrase_norm(${words}::text) || '%' and ${exact})`
+    : exact;
 }
-function topicSearch(words: string, d: HubDirectory) {
-  return and(
-    // Prefer a readable post. A topic with only removal markers still has a
-    // title and decisions of its own. The latest marker links to that topic.
-    eq(
-      m.seq,
-      sql`coalesce((select ${m.seq} from ${m} where ${m.topicId}=${h.id}
-      and ${readableMessage(d)} order by ${m.seq} desc limit 1),${h.lastSeq})`,
-    ),
-    or(
-      matchesSummary(words, h.title),
-      matchesSummary(words, h.summary),
-      sql`exists(select 1 from ${resolution} where ${resolution.topicId}=${h.id} and ${matchesSummary(words, resolution.summary)})`,
-    ),
-  );
+// Topics found by title, summary or decision, as the one message to show for each, or undefined when
+// none match. Prefer a readable post. A topic with only removal markers still has a title and
+// decisions of its own. The latest marker links to that topic. A set last_sender_id means the
+// latest post is neither removed nor forwarded, so it is readable. Resolved first, so the message
+// query probes (topic, seq) directly: in one query the planner hashed or walked every message.
+async function topicSearch(db: SchoolDb, words: string, d: HubDirectory) {
+  // Raw SQL keeps every column table-qualified: a one-table select drops the qualifiers, and the
+  // correlated subquery's "topic_id"="id" would then compare two hub_message columns.
+  const { rows: found } = await db.execute<{ topic_id: string; seq: number }>(sql`
+    select ${h.id} as topic_id, case when ${h.lastSenderId} is not null then ${h.lastSeq}
+      else coalesce((select ${m.seq} from ${m} where ${m.topicId}=${h.id}
+        and ${readableMessage(d)} order by ${m.seq} desc limit 1),${h.lastSeq}) end as seq
+    from ${h} where ${and(
+      visible(d),
+      or(
+        sql`(hub_norm(${h.title} || ' ' || coalesce(${h.summary}, '')) like ${likeTerms(words)}
+          and (${matchesSummary(words, h.title)} or ${matchesSummary(words, h.summary)}))`,
+        sql`exists(select 1 from ${resolution} where ${resolution.topicId}=${h.id} and ${resolution.summary} is not null
+          and ${matchesSummary(words, resolution.summary)})`,
+      ),
+    )}`);
+  return found.length
+    ? sql`(${m.topicId}, ${m.seq}) in (${sql.join(
+        found.map((row) => sql`(${row.topic_id}, ${row.seq}::int)`),
+        sql`, `,
+      )})`
+    : undefined;
 }
 function mediaSearch(words: string) {
   // Only user-visible text is searched. File storage keys and poll eligibility are private.
   return and(
     sql`(jsonb_array_length(${m.files})>0 or ${m.poll} is not null)`,
+    // Narrow through the trigram index on all visible media text, then check each field.
+    sql`hub_norm(hub_media_text(${m.files}, ${m.poll})) like ${likeTerms(words)}`,
     or(
       matchesSummary(words, sql`${m.poll}->>'question'`),
       sql`exists(select 1 from jsonb_array_elements_text(${m.poll}->'options') answer
@@ -460,15 +493,15 @@ export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
       .where(and(matching(f, d, !!summary), extra))
       .orderBy(desc(m.seq))
       .limit(PAGE + 1);
+  // One after another: each is an index lookup, and a search must not hold three connections.
+  const topics = words ? await topicSearch(db, words, d) : undefined;
   const matches = words
-    ? (
-        await Promise.all([
-          find(textSearch(words)),
-          find(mediaSearch(words)),
-          // Keep the decision when a message also matches by body or file.
-          find(topicSearch(words, d), decision),
-        ])
-      ).flat()
+    ? [
+        ...(await find(textSearch(words))),
+        ...(await find(mediaSearch(words))),
+        // Keep the decision when a message also matches by body or file.
+        ...(topics ? await find(topics, decision) : []),
+      ]
     : await find();
   const rows = words
     ? [...new Map(matches.map((hit) => [hit.row.seq, hit])).values()].toSorted(
@@ -681,14 +714,18 @@ export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
   const page = rows.slice(0, PAGE);
   if (!start) page.reverse();
   const pairs = page.map((row) => ({ topic, row }));
-  const messages = await cards(db, d, pairs);
+  const [messages, related, [first]] = await Promise.all([
+    cards(db, d, pairs),
+    topic.related.length
+      ? db
+          .select({ id: h.id, title: h.title })
+          .from(h)
+          .where(and(visible(d), inArray(h.id, topic.related)))
+      : [],
+    db.select({ seq: m.seq }).from(m).where(same).orderBy(asc(m.seq)).limit(1),
+  ]);
   const view = describe(d, summary, messages.at(-1) ?? null);
-  if (topic.related.length)
-    view.related = await db
-      .select({ id: h.id, title: h.title })
-      .from(h)
-      .where(and(visible(d), inArray(h.id, topic.related)));
-  const [first] = await db.select({ seq: m.seq }).from(m).where(same).orderBy(asc(m.seq)).limit(1);
+  view.related = related;
   const rights = audience(d, topic);
   const typing = typingIn(topic.schoolId, id, d.viewerId, rights.participants);
   return {
@@ -713,42 +750,49 @@ export async function badges(db: SchoolDb, d: HubDirectory) {
       ? or(isNull(h.channelId), eq(s.following, true), sql`not (${inArray(h.channelId, muted)})`)
       : undefined,
   );
-  const [count] = await db
-    .select({ unread: sql<number>`count(*)::int` })
-    .from(h)
-    .leftJoin(s, viewerState(id))
-    .where(and(allowed, hasUnread(d)));
-  // Start with this viewer's alerts instead of scanning unread messages across the school.
-  const [latest] = await db
-    .select({
-      count: sql<number>`count(*) over()::int`,
-      seq: m.seq,
-      messageId: m.id,
-      topicId: h.id,
-      kind: alert.kind,
-    })
-    .from(alert)
-    .innerJoin(m, eq(m.id, alert.messageId))
-    .innerJoin(h, eq(h.id, m.topicId))
-    .leftJoin(s, viewerState(id))
-    .where(and(eq(alert.personId, id), allowed, isUnread(d)))
-    .orderBy(desc(m.seq))
-    .limit(1);
-  const [reminder] = await db
-    .select({
-      count: sql<number>`count(*) over()::int`,
-      at: mark.reminder,
-      messageId: m.id,
-      topicId: h.id,
-    })
-    .from(mark)
-    .innerJoin(m, eq(m.id, mark.messageId))
-    .innerJoin(h, eq(h.id, m.topicId))
-    .where(
-      and(eq(mark.personId, id), visible(d), readableMessage(d), sql`${mark.reminder}<=${stamp()}`),
-    )
-    .orderBy(desc(mark.reminder))
-    .limit(1);
+  const [[count], [latest], [reminder]] = await Promise.all([
+    db
+      .select({ unread: sql<number>`count(*)::int` })
+      .from(h)
+      .leftJoin(s, viewerState(id))
+      .where(and(allowed, hasUnread(d))),
+    // Start with this viewer's alerts instead of scanning unread messages across the school.
+    db
+      .select({
+        count: sql<number>`count(*) over()::int`,
+        seq: m.seq,
+        messageId: m.id,
+        topicId: h.id,
+        kind: alert.kind,
+      })
+      .from(alert)
+      .innerJoin(m, eq(m.id, alert.messageId))
+      .innerJoin(h, eq(h.id, m.topicId))
+      .leftJoin(s, viewerState(id))
+      .where(and(eq(alert.personId, id), allowed, isUnread(d)))
+      .orderBy(desc(m.seq))
+      .limit(1),
+    db
+      .select({
+        count: sql<number>`count(*) over()::int`,
+        at: mark.reminder,
+        messageId: m.id,
+        topicId: h.id,
+      })
+      .from(mark)
+      .innerJoin(m, eq(m.id, mark.messageId))
+      .innerJoin(h, eq(h.id, m.topicId))
+      .where(
+        and(
+          eq(mark.personId, id),
+          visible(d),
+          readableMessage(d),
+          sql`${mark.reminder}<=${stamp()}`,
+        ),
+      )
+      .orderBy(desc(mark.reminder))
+      .limit(1),
+  ]);
   const newest = latest
     ? { seq: latest.seq, messageId: latest.messageId, topicId: latest.topicId, kind: latest.kind }
     : null;

@@ -11,6 +11,26 @@ export type FeedEvent = {
   cancelled?: boolean;
 };
 
+// Making a formatter costs far more than using one, and a roster page resolves many dates.
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+const zoneFormat = (timeZone: string) => {
+  let format = zoneFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    zoneFormats.set(timeZone, format);
+  }
+  return format;
+};
+
 /** Resolve a wall time using the school's IANA zone, including changes of offset. */
 export function schoolInstant(local: string, timeZone: string) {
   const [d = "", t = "00:00:00"] = local.split("T");
@@ -20,16 +40,7 @@ export function schoolInstant(local: string, timeZone: string) {
   // The zone's offset at that moment: format the guess in the zone and compare.
   const offset = (at: number) => {
     const parts = new Map(
-      new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        hourCycle: "h23",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
+      zoneFormat(timeZone)
         .formatToParts(at)
         .map((p) => [p.type, Number(p.value)]),
     );

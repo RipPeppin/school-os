@@ -8,23 +8,35 @@ type Writers = Map<PersonId, { until: number; timer: ReturnType<typeof setTimeou
 const current = new Map<string, Writers>();
 const key = (schoolId: string, topicId: string) => JSON.stringify([schoolId, topicId]);
 
+let announce: (schoolId: string, topicId: string) => void = () => {};
+/** Called whenever who is typing in a topic changes, including when a hint expires. */
+export const onTypingChange = (listener: typeof announce) => {
+  announce = listener;
+};
+
 export function typing(schoolId: string, topicId: string, personId: PersonId, active: boolean) {
   const id = key(schoolId, topicId);
   const people: Writers = current.get(id) ?? new Map();
   const remove = () => {
     people.delete(personId);
-    if (!people.size) current.delete(id);
+    if (!people.size && current.get(id) === people) current.delete(id);
   };
-  clearTimeout(people.get(personId)?.timer);
+  const was = people.get(personId);
+  clearTimeout(was?.timer);
   if (!active) {
     remove();
+    if (was) announce(schoolId, topicId);
     return;
   }
   people.set(personId, {
     until: now().getTime() + lifetime,
-    timer: setTimeout(remove, lifetime).unref(),
+    timer: setTimeout(() => {
+      remove();
+      announce(schoolId, topicId);
+    }, lifetime).unref(),
   });
   current.set(id, people);
+  announce(schoolId, topicId);
 }
 
 export function typingIn(

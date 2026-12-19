@@ -16,7 +16,6 @@ import {
   Loading,
   Failure,
   matches,
-  matchPerson,
   useHub,
   useText,
 } from "./parts.tsx";
@@ -34,7 +33,7 @@ export function NewMessage({
   close: () => void;
   onSent?: (topicId: string, channelId: string | null) => void;
 }) {
-  const { d, t, channelName, channels, name, reach } = useHub();
+  const { d, t, channelName, channels, name, reach, matchPerson } = useHub();
   const [topicId, continueIn] = useState<string>();
   const [channelId, choose] = useState(initialChannel);
   const [picked, pick] = useState(initialPeople);
@@ -65,7 +64,8 @@ export function NewMessage({
     reset();
     continueIn(id);
   };
-  const individuals = d.people.filter((p) => p.id !== d.viewerId && matchPerson(p, query));
+  const matching = matchPerson(query);
+  const individuals = d.people.filter((p) => p.id !== d.viewerId && matching(p));
   const groups = d.channels.filter(
     (c) => c.joined && matches(channelName(c.id) + " " + c.purpose, query),
   );

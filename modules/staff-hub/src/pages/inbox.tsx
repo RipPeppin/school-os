@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { hubPlain } from "@school-os/contract/staff-text";
 import {
   BellOffIcon,
@@ -28,7 +28,7 @@ import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { cn } from "@school-os/ui/lib/utils";
-import { useActivity, useInbox, useTopicState } from "../hooks.ts";
+import { useActivity, useInbox, usePrefetchTopic, useTopicState } from "../hooks.ts";
 import { Composer } from "./composer.tsx";
 import type { Go } from "./conversation.tsx";
 import { Message } from "./message.tsx";
@@ -195,7 +195,19 @@ function EmptyList({ filter }: { filter: HubFilter }) {
   );
 }
 
-function TopicRow({ h, current, open }: { h: HubTopic; current: boolean; open: Go["open"] }) {
+type Prefetch = ReturnType<typeof usePrefetchTopic>;
+/** Memoised: a list reload redraws only the rows whose topic changed. */
+const TopicRow = memo(function TopicRow({
+  h,
+  current,
+  open,
+  prefetch,
+}: {
+  h: HubTopic;
+  current: boolean;
+  open: Go["open"];
+  prefetch: Prefetch;
+}) {
   const { t, d, name, channelName, title, when } = useHub();
   const latest = h.latest;
   const user = h.participants.find((id) => id !== d.viewerId);
@@ -207,16 +219,21 @@ function TopicRow({ h, current, open }: { h: HubTopic; current: boolean; open: G
     ? t("deleted")
     : text || latest?.poll?.question || latest?.files[0]?.name;
   return (
-    <li>
+    <li className="[contain-intrinsic-size:auto_68px] [content-visibility:auto] [overflow-clip-margin:4px] not-supports-[overflow-clip-margin:4px]:[content-visibility:visible]">
       <Button
         variant="ghost"
         className={cn(
-          "h-auto w-full items-start justify-start gap-2.5 rounded-none px-4 py-3 text-start font-normal",
+          // Inset: a full-width row in a scrolling list has no room for an outer ring.
+          "h-auto w-full items-start justify-start gap-2.5 rounded-none px-4 py-3 text-start font-normal focus-visible:ring-inset",
           current && "bg-accent",
           d.preferences.density === "compact" && "py-2",
         )}
         aria-current={current ? "page" : undefined}
         onClick={() => open(h.id)}
+        onPointerEnter={current ? undefined : () => prefetch.soon(h.id)}
+        onPointerLeave={prefetch.cancel}
+        onPointerDown={current ? undefined : () => prefetch.now(h.id)}
+        onFocus={current ? undefined : () => prefetch.soon(h.id)}
       >
         {(chat || !h.channelId) &&
           (user ? (
@@ -272,7 +289,7 @@ function TopicRow({ h, current, open }: { h: HubTopic; current: boolean; open: G
       </Button>
     </li>
   );
-}
+});
 
 export function Topics({
   filter,
@@ -286,6 +303,7 @@ export function Topics({
   const { t } = useHub();
   const [pages, set] = useState<Pick<HubFilter, "before" | "beforePinned">[]>([]);
   const q = useInbox({ ...filter, ...pages.at(-1) });
+  const prefetch = usePrefetchTopic();
   if (q.error) return <QueryError className="p-4" kind={errorKind(q.error)} onRetry={q.refetch} />;
   if (!q.data) return <Loading />;
   const rows = q.data.topics;
@@ -300,7 +318,7 @@ export function Topics({
       ) : (
         <ul className="min-w-0 divide-y" aria-label={t("conversations")}>
           {rows.map((h) => (
-            <TopicRow key={h.id} h={h} current={current === h.id} open={open} />
+            <TopicRow key={h.id} h={h} current={current === h.id} open={open} prefetch={prefetch} />
           ))}
         </ul>
       )}

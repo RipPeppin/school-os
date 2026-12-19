@@ -90,7 +90,7 @@ export async function seed({
       if (row)
         await tx
           .update(t.hubTopic)
-          .set({ lastSeq: row.seq })
+          .set({ lastSeq: row.seq, lastSenderId: example.authorId })
           .where(sql`${t.hubTopic.id} = ${topicId}`);
     }
     await tx.insert(t.roleGrant).values(

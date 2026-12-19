@@ -1,15 +1,28 @@
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createContext, useEffect, useRef, useState } from "react";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { z } from "zod";
 import {
   errorKind,
   hubSend,
+  PersonId,
   usesStaffHub,
   type ApiClient,
+  type HubAction,
   type HubAddress,
   type HubFilter,
   type HubHistory,
+  type HubMessage,
   type HubSend,
+  type HubStateChange,
   type HubTarget,
+  type HubTopic,
 } from "@school-os/contract";
 import {
   refresh,
@@ -17,6 +30,7 @@ import {
   useFiles,
   useOutbox,
   useRetainedChanges,
+  type QueryScope,
 } from "@school-os/contract/react";
 import {
   draftAddress,
@@ -24,6 +38,7 @@ import {
   finishStaffDraft,
   forgetDraft,
   savedAddresses,
+  sessionOnly,
   setSessionOnly,
   useSessionOnly,
 } from "./draft.ts";
@@ -38,16 +53,101 @@ const liveReads = [
   "staffHub.scheduled",
   "staffHub.reports",
 ] as const;
+/** Everything a message or topic write can change. The directory changes only with
+ * people, channels, preferences or policy, so a message never reloads it. */
+const viewReads = liveReads.filter((scope) => scope !== "staffHub.directory");
+
+type Hub = ReturnType<typeof useApi>["staffHub"];
+type Read<K extends keyof ApiClient["staffHub"]> = Awaited<ReturnType<ApiClient["staffHub"][K]>>;
+type HistoryData = Read<"history">;
+type InboxData = Read<"inbox">;
+type ActivityData = Read<"activity">;
 
 /** One cancellable wait per signed-in tab, including when a different module is open.
  * Only the version crosses the wait. Each affected view loads its own authorized page. */
-type Update = Extract<Awaited<ReturnType<ApiClient["staffHub"]["pulse"]>>, { kind: "updated" }>;
+type Update = Extract<Read<"pulse">, { kind: "updated" }>;
 export const ReadingTopic = createContext<(topicId: string | undefined) => void>(() => undefined);
 export const StaffStatus = createContext<Update | undefined>(undefined);
 
+/* The event stream carries versions, scopes and who is typing. Never message text. */
+const StreamStatus = z.object({
+  kind: z.literal("updated"),
+  version: z.string(),
+  enabled: z.boolean(),
+  unread: z.int(),
+  alerts: z.int(),
+  reminders: z.int(),
+  latest: z
+    .object({
+      seq: z.int(),
+      messageId: z.string(),
+      topicId: z.string(),
+      kind: z.enum(["mention", "group", "reply", "direct", "follow"]),
+    })
+    .nullable(),
+  reminder: z.object({ at: z.string(), messageId: z.string(), topicId: z.string() }).nullable(),
+}) satisfies z.ZodType<Update>;
+const StreamChange = z.object({
+  scope: z.enum(["topic", "personal", "directory", "policy", "report"]),
+  topicId: z.string().nullish(),
+  channelId: z.string().nullish(),
+  structural: z.boolean().nullish(),
+  actorId: z.string().nullish(),
+});
+const StreamTyping = z.object({ topicId: z.string(), people: z.array(PersonId) });
+function parseEvent<T>(schema: z.ZodType<T>, event: Event): T | undefined {
+  if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
+  try {
+    const parsed = schema.safeParse(JSON.parse(event.data));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const streamUrl = (watch: string | undefined) =>
+  watch ? `/staff-hub/events?watch=${encodeURIComponent(watch)}` : "/staff-hub/events";
+const canStream = () => typeof EventSource === "function";
+
+/* Who is typing lives outside React Query, so a typing change re-renders one line, not the page. */
+const NOBODY: PersonId[] = [];
+const typing = {
+  open: false,
+  topics: new Map<string, PersonId[]>(),
+  listeners: new Set<() => void>(),
+};
+function setTyping(update: () => void) {
+  update();
+  typing.listeners.forEach((listener) => listener());
+}
+function subscribeTyping(listener: () => void) {
+  typing.listeners.add(listener);
+  return () => {
+    typing.listeners.delete(listener);
+  };
+}
+/** People typing in a topic, from the event stream. Without a stream, the history page's list. */
+export function useTopicTyping(topicId: string | undefined, fallback: PersonId[]): PersonId[] {
+  const live = useSyncExternalStore(subscribeTyping, () =>
+    typing.open ? (topicId && typing.topics.get(topicId)) || NOBODY : undefined,
+  );
+  return live ?? fallback;
+}
+
+/** This tab's own personal changes (read, pin, follow, mute) are already on screen. */
+const ownWrites = new Map<string, number>();
+const ownRecently = (topicId: string) => Date.now() - (ownWrites.get(topicId) ?? 0) < 3000;
+
+function refreshHistory(client: QueryClient, hub: Hub, topicId: string | null | undefined) {
+  for (const [queryKey, data] of client.getQueriesData<HistoryData>({
+    queryKey: hub.history.key(),
+  }))
+    if (!topicId || !data || data.topic.id === topicId)
+      void client.invalidateQueries({ queryKey, exact: true });
+}
+
 /** Recheck destination and source IDs. No draft text, filenames or quotes leave the device. */
 async function checkDrafts(
-  api: ReturnType<typeof useApi>["staffHub"],
+  api: Hub,
   signal: AbortSignal,
   retained?: ReturnType<typeof useRetainedChanges>,
 ) {
@@ -125,14 +225,34 @@ export function useLocalSaving() {
   return { temporary, apply };
 }
 
+type Stream = { status?: Update; down: boolean; revoked: boolean };
+const quiet: Stream = { down: false, revoked: false };
+const retryLater = () => 5000 + Math.random() * 5000;
+
+/** Server-sent events in a browser; the long-poll where EventSource is missing or the stream is refused. */
 export function useStaffLive(enabled: boolean, watch: string | undefined) {
-  const api = useApi().staffHub;
+  const root = useApi();
+  // root.staffHub is a new object on each read: an effect keyed on it would reopen the stream.
+  const api = useMemo(() => root.staffHub, [root]);
   const retained = useRetainedChanges();
   const client = useQueryClient();
   const previous = useRef<Update | undefined>(undefined);
+  const [streaming, setStreaming] = useState(canStream);
+  const [stream, setStream] = useState<Stream>(quiet);
+  const [checks, recheck] = useState(0);
+  // Signing out forgets a refusal, so the next person starts on a fresh stream.
+  const [wasEnabled, track] = useState(enabled);
+  if (wasEnabled !== enabled) {
+    track(enabled);
+    if (!enabled) {
+      setStream(quiet);
+      setStreaming(canStream());
+    }
+  }
+  const polling = enabled && !streaming;
   const pulse = useQuery<Update | null>({
     queryKey: [...api.pulse.key(), "live", watch],
-    enabled,
+    enabled: polling,
     // Polling has its own clock. An import or an offline save refreshing every
     // screen must never wait for this long poll to return.
     staleTime: "static",
@@ -140,7 +260,8 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
     retry: false,
     placeholderData: (old) => old,
     refetchIntervalInBackground: true,
-    refetchInterval: (q) => (q.state.status === "error" ? 10000 : 750),
+    // The server holds each call open until something changes, so ask again at once.
+    refetchInterval: (q) => (q.state.status === "error" ? 10000 : 50),
     queryFn: async ({ signal }) => {
       const last = previous.current;
       const result = await api.pulse.call(
@@ -148,8 +269,9 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
         { signal },
       );
       signal.throwIfAborted();
+      setStream((s) => (s.revoked ? { ...s, revoked: false } : s));
       if (result.kind === "idle") {
-        if (result.typing && watch) void refresh(client, ["staffHub.history"]);
+        if (result.typing && watch) refreshHistory(client, api, watch);
         return last ?? null;
       }
       previous.current = result;
@@ -160,20 +282,194 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
       return result;
     },
   });
-  const revoked = pulse.isError && errorKind(pulse.error) === "forbidden";
+
   useEffect(() => {
-    if (revoked || !enabled || pulse.data?.enabled === false) {
+    if (!enabled || !streaming) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let source: EventSource | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let badge: ReturnType<typeof setTimeout> | undefined;
+    let opened = false;
+    let failures = 0;
+    const apply = (next: Update) => {
+      const last = previous.current;
+      previous.current = next;
+      // A prefetched page must not outlive a change it has not seen.
+      if (last && last.version !== next.version)
+        client.removeQueries({ queryKey: api.key(), type: "inactive" });
+      setStream((s) => ({ ...s, status: next }));
+    };
+    const close = () => {
+      source?.close();
+      source = undefined;
+      setTyping(() => {
+        typing.open = false;
+        typing.topics.clear();
+      });
+    };
+    const later = (ms: number) => {
+      clearTimeout(retry);
+      retry = setTimeout(connect, ms);
+    };
+    const revoke = () => {
+      clearTimeout(retry);
+      close();
+      previous.current = undefined;
+      setStream({ down: false, revoked: true });
+      // The long-poll keeps asking every ten seconds, as before, and lifts this once access returns.
+      setStreaming(false);
+    };
+    const refreshBadge = (delay: number) => {
+      clearTimeout(badge);
+      badge = setTimeout(() => {
+        api.pulse
+          .call({ after: previous.current?.version ?? "", wait: false, watch }, { signal })
+          .then(
+            (result) => {
+              if (result.kind === "updated" && !signal.aborted) apply(result);
+            },
+            () => undefined,
+          );
+      }, delay);
+    };
+    const onChange = (event: Event) => {
+      const change = parseEvent(StreamChange, event);
+      if (!change) return;
+      const { scope, topicId, structural } = change;
+      switch (scope) {
+        case "personal":
+          void refresh(client, ["staffHub.inbox", "staffHub.scheduled"]);
+          if (topicId && topicId === watch && !ownRecently(topicId))
+            refreshHistory(client, api, topicId);
+          refreshBadge(0);
+          break;
+        case "topic": {
+          void refresh(client, ["staffHub.inbox", "staffHub.activity"]);
+          // A merge or split names the topic that remains: every open history may have moved.
+          refreshHistory(client, api, structural ? null : topicId);
+          if (structural) void refresh(client, ["staffHub.resolutions"]);
+          const me = client.getQueryData(root.core.me.queryKey())?.person.id;
+          // Spread everyone else's badge check so one post does not hit the server all at once.
+          refreshBadge(me && change.actorId === me ? 0 : 30 + Math.random() * 60);
+          break;
+        }
+        case "report":
+          void refresh(
+            client,
+            structural
+              ? ["staffHub.reports", "staffHub.history", "staffHub.inbox"]
+              : ["staffHub.reports"],
+          );
+          break;
+        case "directory":
+        case "policy":
+          client.removeQueries({ queryKey: api.key(), type: "inactive" });
+          void refresh(client, liveReads);
+          break;
+      }
+      if (structural || scope === "directory" || scope === "policy") recheck((n) => n + 1);
+    };
+    const onTyping = (event: Event) => {
+      const next = parseEvent(StreamTyping, event);
+      if (!next) return;
+      setTyping(() => {
+        if (next.people.length) typing.topics.set(next.topicId, next.people);
+        else typing.topics.delete(next.topicId);
+      });
+    };
+    const onError = () => {
+      // The browser reconnects by itself only after a network error. Any HTTP refusal
+      // (401, 403, a proxy's 502 or an app page) closes the stream for good.
+      const refused = source?.readyState === EventSource.CLOSED;
+      close();
+      setStream((s) => (s.down ? s : { ...s, down: true }));
+      if (!refused) {
+        later(retryLater());
+        return;
+      }
+      failures += 1;
+      // One call says why: signed out, removed from the hub, or a stream this server does not offer.
+      api.pulse.call({ after: "", wait: false, watch }, { signal }).then(
+        (result) => {
+          if (signal.aborted) return;
+          if (result.kind === "updated") apply(result);
+          if (!opened && failures >= 2) setStreaming(false);
+          else later(Math.min(1000 * 2 ** (failures - 1), 10000));
+        },
+        (error: unknown) => {
+          if (signal.aborted) return;
+          const kind = errorKind(error);
+          if (kind === "forbidden") revoke();
+          // A 401 signs the tab out through the API client. Nothing here asks again.
+          else if (kind !== "unauthorized") later(retryLater());
+        },
+      );
+    };
+    function connect() {
+      clearTimeout(retry);
+      if (signal.aborted || source) return;
+      const events = new EventSource(streamUrl(watch));
+      source = events;
+      events.addEventListener("open", () => {
+        failures = 0;
+        if (opened) {
+          // Changes made while the stream was down were never announced.
+          client.removeQueries({ queryKey: api.key(), type: "inactive" });
+          void refresh(client, viewReads);
+          recheck((n) => n + 1);
+        }
+        opened = true;
+        setTyping(() => {
+          typing.open = true;
+        });
+        setStream((s) => (s.down ? { ...s, down: false } : s));
+      });
+      events.addEventListener("status", (event) => {
+        const next = parseEvent(StreamStatus, event);
+        if (next) apply(next);
+      });
+      events.addEventListener("change", onChange);
+      events.addEventListener("typing", onTyping);
+      events.addEventListener("revoked", revoke);
+      events.addEventListener("error", onError);
+    }
+    const online = () => {
+      if (!source) connect();
+    };
+    window.addEventListener("online", online);
+    connect();
+    return () => {
+      controller.abort();
+      clearTimeout(retry);
+      clearTimeout(badge);
+      window.removeEventListener("online", online);
+      close();
+    };
+  }, [enabled, streaming, watch, api, root, client]);
+
+  const pulseRevoked = polling && pulse.isError && errorKind(pulse.error) === "forbidden";
+  const revoked = enabled && (stream.revoked || pulseRevoked);
+  const status =
+    enabled && !revoked ? (streaming ? stream.status : (pulse.data ?? stream.status)) : undefined;
+  const switchedOff = status?.enabled === false;
+  const live = !!status;
+  // The long-poll checks drafts on each update, the stream on connect and on structural changes.
+  const round = streaming ? checks : pulse.data;
+  useEffect(() => {
+    if (revoked || !enabled || switchedOff) {
       savedAddresses().forEach(forgetDraft);
       const queue = retained?.("staffHub.send");
       queue?.clear(new Map(queue.items.map(({ key }) => [key, "revoked"])));
       return undefined;
     }
-    if (!pulse.data) return undefined;
+    if (!live || round === undefined) return undefined;
+    if (!savedAddresses().length && !retained?.("staffHub.send")?.items.length) return undefined;
     const controller = new AbortController();
     // Offline or aborted checks never clear a draft. The next update rechecks access.
     void checkDrafts(api, controller.signal, retained).catch(() => undefined);
     return () => controller.abort();
-  }, [pulse.data, enabled, revoked, api, retained]);
+  }, [round, live, switchedOff, enabled, revoked, api, retained]);
   useEffect(() => {
     if (!revoked && !enabled) previous.current = undefined;
     if (!revoked) return;
@@ -182,8 +478,9 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
     void refresh(client, ["core.me", ...liveReads]);
   }, [revoked, enabled, client, api]);
   return {
-    status: enabled && !revoked ? (pulse.data ?? undefined) : undefined,
-    reconnecting: enabled && !revoked && (pulse.isError || pulse.isPaused),
+    status,
+    reconnecting:
+      enabled && !revoked && (streaming ? stream.down : pulse.isError || pulse.isPaused),
   };
 }
 
@@ -204,7 +501,7 @@ export function useDirectory() {
 export function useSettledPhrase(text: string) {
   const [phrase, search] = useState("");
   useEffect(() => {
-    const timer = setTimeout(() => search(text), 210);
+    const timer = setTimeout(() => search(text), 100);
     return () => clearTimeout(timer);
   }, [text]);
   return phrase;
@@ -231,28 +528,82 @@ export function useResolutions(topicId: string, before: number | undefined) {
   const api = useApi().staffHub;
   return useQuery({ ...api.resolutions.queryOptions({ input: { topicId, before } }), gcTime: 0 });
 }
+/** The message a first-unread page opened on. Later loads keep that page. */
+function anchorOf(input: HubHistory, data: HistoryData) {
+  if (!input.firstUnread || !data.newer || !data.focus) return undefined;
+  return data.messages.find((item) => item.seq === data.focus)?.id;
+}
 export function useHistory(input: HubHistory) {
   const api = useApi().staffHub;
+  const client = useQueryClient();
+  const queryKey = api.history.queryKey({ input });
   // While paging through a backlog keep the initial unread message as an anchor.
   // Advancing the read marker must not move the next query to a different page.
   const first = useRef<{ cursor: HubHistory; anchor: string } | null>(null);
-  return useQuery<Awaited<ReturnType<ApiClient["staffHub"]["history"]>>>({
-    queryKey: api.history.queryKey({ input }),
+  useEffect(
+    () => () => {
+      // A hover-loaded page keeps a short gcTime. Leaving the screen still drops it.
+      setTimeout(() =>
+        client.removeQueries({
+          queryKey: api.history.queryKey({ input }),
+          exact: true,
+          type: "inactive",
+        }),
+      );
+    },
+    [client, api, input],
+  );
+  return useQuery<HistoryData>({
+    queryKey,
     gcTime: 0,
+    // The stream announces typing. Only the long-poll needs the page to ask again.
     refetchInterval: (query) =>
-      query.state.data?.typing.length
+      !typing.open && query.state.data?.typing.length
         ? Math.min(query.state.data.refreshAfter ?? 5000, 5000)
         : (query.state.data?.refreshAfter ?? false),
     queryFn: async ({ signal }) => {
-      const anchor = first.current?.cursor === input ? first.current.anchor : undefined;
-      const data = await api.history.call(anchor ? { anchor } : input, { signal });
-      if (!anchor && input.firstUnread && data.newer && data.focus) {
-        const row = data.messages.find((item) => item.seq === data.focus);
-        if (row && !signal.aborted) first.current = { cursor: input, anchor: row.id };
+      if (first.current?.cursor !== input) {
+        // A hover may have loaded the first page already.
+        const cached = client.getQueryData<HistoryData>(queryKey);
+        const anchor = cached && anchorOf(input, cached);
+        first.current = anchor ? { cursor: input, anchor } : null;
       }
+      const anchor = first.current?.anchor;
+      const data = await api.history.call(anchor ? { anchor } : input, { signal });
+      const opened = !anchor && anchorOf(input, data);
+      if (opened && !signal.aborted) first.current = { cursor: input, anchor: opened };
       return data;
     },
   });
+}
+/** Load a topic's first page while the pointer rests on it. Never on a shared device. */
+export function usePrefetchTopic() {
+  const api = useApi().staffHub;
+  const client = useQueryClient();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return useMemo(() => {
+    const load = (topicId: string) => {
+      if (sessionOnly()) return;
+      void client.prefetchQuery({
+        ...api.history.queryOptions({ input: { topicId, firstUnread: true } }),
+        staleTime: 4000,
+        // Long enough to reach the screen. Each new version removes it sooner.
+        gcTime: 5000,
+      });
+    };
+    return {
+      soon: (topicId: string) => {
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => load(topicId), 50);
+      },
+      now: (topicId: string) => {
+        clearTimeout(timer.current);
+        load(topicId);
+      },
+      cancel: () => clearTimeout(timer.current),
+    };
+  }, [api, client]);
 }
 export function useScheduled(after: { at: string; clientId: string } | undefined) {
   return useQuery({ ...useApi().staffHub.scheduled.queryOptions({ input: { after } }), gcTime: 0 });
@@ -276,64 +627,304 @@ export function useRecords(enabled: boolean) {
   return useQuery({ ...useApi().core.sections.queryOptions({ input: {} }), enabled });
 }
 
+/* Optimistic changes patch the pages on screen at once, and the server's answer replaces them. */
+type Snapshot = [QueryKey, unknown][];
+function snapshot(client: QueryClient, keys: QueryKey[]): Snapshot {
+  return keys.flatMap((queryKey) => client.getQueriesData({ queryKey }));
+}
+function restore(client: QueryClient, saved: Snapshot | undefined) {
+  for (const [key, value] of saved ?? []) client.setQueryData(key, value);
+}
+/** Stop a load already on its way from overwriting the change. Pages still loading keep loading. */
+const settle = (client: QueryClient, keys: QueryKey[]) =>
+  Promise.all(
+    keys.map((queryKey) =>
+      client.cancelQueries({ queryKey, predicate: (q) => q.state.data !== undefined }),
+    ),
+  );
+function patchMessage(
+  client: QueryClient,
+  api: Hub,
+  id: string,
+  edit: (m: HubMessage) => HubMessage,
+) {
+  client.setQueriesData<HistoryData>({ queryKey: api.history.key() }, (data) =>
+    data?.messages.some((m) => m.id === id)
+      ? { ...data, messages: data.messages.map((m) => (m.id === id ? edit(m) : m)) }
+      : data,
+  );
+  client.setQueriesData<ActivityData>({ queryKey: api.activity.key() }, (data) =>
+    data?.items.some((item) => item.message.id === id)
+      ? {
+          ...data,
+          items: data.items.map((item) =>
+            item.message.id === id ? { ...item, message: edit(item.message) } : item,
+          ),
+        }
+      : data,
+  );
+}
+function patchTopic(client: QueryClient, api: Hub, id: string, edit: (t: HubTopic) => HubTopic) {
+  client.setQueriesData<HistoryData>({ queryKey: api.history.key() }, (data) =>
+    data?.topic.id === id ? { ...data, topic: edit(data.topic) } : data,
+  );
+  client.setQueriesData<InboxData>({ queryKey: api.inbox.key() }, (data) =>
+    data?.topics.some((t) => t.id === id)
+      ? { ...data, topics: data.topics.map((t) => (t.id === id ? edit(t) : t)) }
+      : data,
+  );
+}
+function acted(m: HubMessage, action: HubAction, me: PersonId | undefined): HubMessage {
+  switch (action.kind) {
+    case "react": {
+      const { emoji, active } = action;
+      const current = m.reactions.find((r) => r.emoji === emoji);
+      if ((current?.mine ?? false) === active) return m;
+      const reactions = current
+        ? m.reactions
+            .map((r) =>
+              r.emoji === emoji ? { ...r, count: r.count + (active ? 1 : -1), mine: active } : r,
+            )
+            .filter((r) => r.count > 0)
+        : [...m.reactions, { emoji, count: 1, mine: true }];
+      return { ...m, reactions };
+    }
+    case "save":
+      return { ...m, saved: action.saved };
+    case "pin":
+      return { ...m, pinned: action.pinned };
+    case "vote": {
+      const poll = m.poll;
+      if (!poll) return m;
+      const chosen = action.choices;
+      const tallies =
+        poll.tallies &&
+        poll.tallies.map((tally, i) => {
+          const was = poll.mine.includes(i);
+          const is = chosen.includes(i);
+          if (was === is) return tally;
+          return {
+            total: tally.total + (is ? 1 : -1),
+            voters:
+              poll.anonymous || !me
+                ? tally.voters
+                : is
+                  ? [...tally.voters, me]
+                  : tally.voters.filter((id) => id !== me),
+          };
+        });
+      return { ...m, poll: { ...poll, mine: chosen, tallies } };
+    }
+    case "remind":
+    case "edit":
+    case "delete":
+    case "report":
+    case "suggest":
+    case "closePoll":
+      return m;
+    default:
+      return action satisfies never;
+  }
+}
+function stated(t: HubTopic, action: HubStateChange): HubTopic {
+  switch (action.kind) {
+    case "pin":
+      return { ...t, personalPin: action.active };
+    case "follow":
+      return { ...t, following: action.active };
+    case "mute":
+      return { ...t, muted: action.active };
+    case "read": {
+      const readSeq = Math.max(t.readSeq, action.through);
+      return { ...t, readSeq, unread: t.latest && readSeq >= t.latest.seq ? 0 : t.unread };
+    }
+    case "unread":
+      return { ...t, unread: Math.max(t.unread, 1) };
+    case "typing":
+      return t;
+    default:
+      return action satisfies never;
+  }
+}
+/** A reply shown in its conversation before the school confirms it. It has no actions yet. */
+function pendingMessage(input: HubSend, topicId: string, data: HistoryData): HubMessage {
+  const quoted = input.quote && data.messages.find((m) => m.id === input.quote?.messageId);
+  return {
+    id: "pending:" + input.clientId,
+    // Shares the last real number, so it is never sent as a read marker.
+    seq: data.messages.at(-1)?.seq ?? 0,
+    topicId,
+    authorId: input.senderId,
+    body: input.body,
+    sentAt: new Date().toISOString(),
+    files: input.files,
+    mentions: input.mentions,
+    everyone: input.everyone,
+    quote: input.quote && quoted ? { ...input.quote, authorId: quoted.authorId } : null,
+    forwardedBy: null,
+    originalId: null,
+    editedAt: null,
+    deleted: false,
+    reactions: [],
+    saved: false,
+    reminder: null,
+    pinned: false,
+    poll: null,
+    canReact: false,
+    canEdit: false,
+    canDelete: false,
+  };
+}
+
 // A write refreshes the active views as soon as it returns, even if the event connection is down.
-function useWrite() {
-  const api = useApi().staffHub;
+function useWrite(scopes: readonly QueryScope[] = viewReads) {
+  const root = useApi();
+  const api = root.staffHub;
   const client = useQueryClient();
   return {
     api,
+    client,
+    me: () => client.getQueryData(root.core.me.queryKey())?.person.id,
     onSuccess: () => {
-      void refresh(client, liveReads);
+      void refresh(client, scopes);
     },
   };
 }
 export function useSend(savedKey: string) {
-  const { api, onSuccess } = useWrite();
+  const { api, client } = useWrite();
+  const history = api.history.key();
+  const inbox = api.inbox.key();
+  const withdraw = (pending: { id: string; inbox: Snapshot } | undefined) => {
+    if (!pending) return;
+    client.setQueriesData<HistoryData>({ queryKey: history }, (data) =>
+      data?.messages.some((m) => m.id === pending.id)
+        ? { ...data, messages: data.messages.filter((m) => m.id !== pending.id) }
+        : data,
+    );
+    // Put the old preview back only where nothing newer has replaced it.
+    for (const [key, old] of pending.inbox)
+      if (client.getQueryData<InboxData>(key)?.topics.some((t) => t.latest?.id === pending.id))
+        client.setQueryData(key, old);
+  };
   return useMutation(
     api.send.mutationOptions({
-      onSuccess: (_, submitted) => {
-        finishStaffDraft(submitted, savedKey);
-        onSuccess();
+      onMutate: async (variables) => {
+        const parsed = hubSend.safeParse(variables);
+        if (!parsed.success) return undefined;
+        const input = parsed.data;
+        const { target } = input;
+        // Offline, scheduled and poll sends wait in the outbox instead.
+        if (target.kind !== "topic" || input.scheduledAt || input.poll || !navigator.onLine)
+          return undefined;
+        await settle(client, [history, inbox]);
+        const saved = snapshot(client, [inbox]);
+        let shown: HubMessage | undefined;
+        client.setQueriesData<HistoryData>({ queryKey: history }, (data) => {
+          if (!data || data.topic.id !== target.topicId || data.newer) return data;
+          shown ??= pendingMessage(input, target.topicId, data);
+          return { ...data, messages: [...data.messages, shown] };
+        });
+        if (!shown) return undefined;
+        const latest = shown;
+        patchTopic(client, api, target.topicId, (t) => ({ ...t, latest }));
+        return { id: latest.id, inbox: saved };
       },
-      onError: (error) => {
+      onSuccess: (receipt, submitted, pending) => {
+        finishStaffDraft(submitted, savedKey);
+        // A queued send resolves without a receipt. It shows in the outbox, not the conversation.
+        if (!receipt) withdraw(pending);
+        void refresh(client, changedBySend).finally(() => withdraw(pending));
+      },
+      onError: (error, _, pending) => {
+        withdraw(pending);
         if (["conflict", "forbidden", "notFound", "topicMerged"].includes(errorKind(error)))
-          onSuccess();
+          void refresh(client, viewReads);
+        // The optimistic reply may have held back a page that was loading.
+        else if (pending) void refresh(client, changedBySend);
       },
     }),
   );
 }
+const changedBySend = [
+  "staffHub.history",
+  "staffHub.inbox",
+  "staffHub.activity",
+  "staffHub.scheduled",
+] as const;
 export function useOrganise() {
-  const { api, onSuccess } = useWrite();
+  // A topic promoted to a channel changes the directory.
+  const { api, onSuccess } = useWrite(liveReads);
   return useMutation(api.organise.mutationOptions({ onSuccess }));
 }
+const instantActs = new Set<HubAction["kind"]>(["react", "save", "pin", "vote"]);
+const messageViews = ["staffHub.history", "staffHub.inbox", "staffHub.activity"] as const;
 export function useAct() {
-  const { api, onSuccess } = useWrite();
-  return useMutation(api.act.mutationOptions({ onSuccess }));
+  const { api, client, me, onSuccess } = useWrite();
+  const pages = [api.history.key(), api.activity.key()];
+  return useMutation(
+    api.act.mutationOptions({
+      onMutate: async ({ messageId, action }) => {
+        if (!instantActs.has(action.kind)) return undefined;
+        await settle(client, pages);
+        const saved = snapshot(client, pages);
+        const viewer = me();
+        patchMessage(client, api, messageId, (m) => acted(m, action, viewer));
+        return saved;
+      },
+      onSuccess: (_, { action }) => {
+        void refresh(client, instantActs.has(action.kind) ? messageViews : viewReads);
+      },
+      onError: (_, __, saved) => {
+        if (!saved) return;
+        restore(client, saved);
+        onSuccess();
+      },
+    }),
+  );
 }
 export function useForward() {
   const { api, onSuccess } = useWrite();
   return useMutation(api.forward.mutationOptions({ onSuccess }));
 }
 export function useTopicState() {
-  const { api, onSuccess } = useWrite();
+  const { api, client } = useWrite();
+  const pages = [api.history.key(), api.inbox.key()];
   return useMutation(
     api.state.mutationOptions({
-      onSuccess: (_, input) => {
-        if (input.action.kind !== "typing") onSuccess();
+      onMutate: ({ topicId, action }) => {
+        if (action.kind === "typing") return undefined;
+        ownWrites.set(topicId, Date.now());
+        // No cancel here: a read marker must never stop a page bringing in new messages.
+        const saved = snapshot(client, pages);
+        patchTopic(client, api, topicId, (t) => stated(t, action));
+        return saved;
+      },
+      onSuccess: (_, { action }) => {
+        if (action.kind === "typing") return;
+        // A read marker is already on this page. Only the lists and badges move.
+        void refresh(
+          client,
+          action.kind === "read" ? ["staffHub.inbox", "staffHub.activity"] : viewReads,
+        );
+      },
+      onError: (_, __, saved) => {
+        if (!saved) return;
+        restore(client, saved);
+        void refresh(client, viewReads);
       },
     }),
   );
 }
 export function usePreferences() {
-  const { api, onSuccess } = useWrite();
+  const { api, onSuccess } = useWrite(liveReads);
   return useMutation(api.preferences.mutationOptions({ onSuccess }));
 }
 export function usePolicy() {
-  const { api, onSuccess } = useWrite();
+  const { api, onSuccess } = useWrite(liveReads);
   return useMutation(api.policy.mutationOptions({ onSuccess }));
 }
 export function useChannel() {
-  const { api, onSuccess } = useWrite();
+  const { api, onSuccess } = useWrite(liveReads);
   return useMutation(api.channel.mutationOptions({ onSuccess }));
 }
 export function useInspect() {

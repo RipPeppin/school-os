@@ -1,4 +1,12 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ArrowDownIcon, ArrowLeftIcon, CheckCheckIcon, LockIcon, XIcon } from "lucide-react";
 import {
   errorKind,
@@ -12,7 +20,7 @@ import { Button } from "@school-os/ui/components/button";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { cn } from "@school-os/ui/lib/utils";
 import { discardReply } from "../draft.ts";
-import { ReadingTopic, useHistory, useTopicState } from "../hooks.ts";
+import { ReadingTopic, useHistory, useTopicState, useTopicTyping } from "../hooks.ts";
 import { Composer } from "./composer.tsx";
 import { Forward, Message } from "./message.tsx";
 import { Failure, Loading, useHub } from "./parts.tsx";
@@ -61,6 +69,18 @@ export function Conversation(props: Props) {
     );
   if (!query.data) return <Loading />;
   return <Discussion {...props} data={query.data} cursor={cursor} go={go} />;
+}
+
+/** Its own leaf: a typing change redraws this line, never the messages or the composer. */
+function TypingIndicator({ topicId, fallback }: { topicId: string; fallback: PersonId[] }) {
+  const { t, name } = useHub();
+  const people = useTopicTyping(topicId, fallback);
+  if (!people.length) return null;
+  return (
+    <output className="text-xs text-muted-foreground">
+      {t("noteTyping", { people: people.map(name).join(" · ") })}
+    </output>
+  );
 }
 
 function Discussion({
@@ -121,7 +141,7 @@ function Discussion({
 
   useLayoutEffect(() => {
     const el = pane.current;
-    if (!el || !last?.seq) return;
+    if (!el || !last) return;
     if (drawn.current !== cursor) {
       const row = focus ? el.querySelector<HTMLElement>(`[data-seq="${focus}"]`) : null;
       if (row)
@@ -131,38 +151,46 @@ function Discussion({
       drawn.current = cursor;
     } else if (tail.current && !newer) el.scrollTop = el.scrollHeight;
     tail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-  }, [focus, last?.seq, newer, cursor]);
+    // The last row, not its number: a reply shown before the server confirms it shares the number.
+  }, [focus, last, newer, cursor]);
 
   // A page fetch is not a read receipt. Advance only to the last row actually visible
   // in a foreground tab, including when the person stops partway through an older page.
+  // An observer watches the empty edge under each message, so scrolling forces no layout reads.
   useEffect(() => {
     const el = pane.current;
     if (!el || !h.unread || !last?.seq || last.seq <= h.readSeq) return undefined;
+    if (typeof IntersectionObserver !== "function") return undefined;
     let sent = h.readSeq;
     let timer: ReturnType<typeof setTimeout>;
+    const visible = new Set<number>();
     const read = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (document.visibilityState !== "visible" || !el.clientHeight) return;
-        const rect = el.getBoundingClientRect();
-        const rows = el.querySelectorAll<HTMLElement>("[data-seq]");
-        let through = sent;
-        for (const row of rows) {
-          const box = row.getBoundingClientRect();
-          if (box.top < rect.bottom && box.bottom <= rect.bottom + 2 && box.bottom > rect.top)
-            through = Math.max(through, Number(row.dataset["seq"]));
-        }
+        const through = Math.max(sent, ...visible);
         if (through <= sent) return;
         sent = through;
         mark({ topicId: h.id, action: { kind: "read", through } });
       }, 450);
     };
-    read();
-    el.addEventListener("scroll", read);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!(entry.target instanceof HTMLElement)) continue;
+          const seq = Number(entry.target.dataset["edge"]);
+          if (entry.isIntersecting) visible.add(seq);
+          else visible.delete(seq);
+        }
+        read();
+      },
+      { root: el, rootMargin: "0px 0px 2px 0px" },
+    );
+    for (const edge of el.querySelectorAll("[data-edge]")) observer.observe(edge);
     document.addEventListener("visibilitychange", read);
     return () => {
       clearTimeout(timer);
-      el.removeEventListener("scroll", read);
+      observer.disconnect();
       document.removeEventListener("visibilitychange", read);
     };
   }, [h.id, h.unread, h.readSeq, mark, last?.seq]);
@@ -170,8 +198,24 @@ function Discussion({
   const nav = { open, back, jump, day: (day: string) => go({ day, topicId: h.id }) };
   const spacing = d.preferences.density === "compact" ? "px-3" : "px-4 sm:px-6";
   const canEdit = messages.findLast((m) => m.canEdit);
-  const select = (m: HubMessage) =>
-    pick((ids) => (ids.includes(m.id) ? ids.filter((id) => id !== m.id) : [...ids, m.id]));
+  const select = useCallback(
+    (m: HubMessage) =>
+      pick((ids) => (ids.includes(m.id) ? ids.filter((id) => id !== m.id) : [...ids, m.id])),
+    [pick],
+  );
+  const endEdit = useCallback(() => edit(null), [edit]);
+  const canPick = selected.length < MAX_FORWARDED_MESSAGES;
+  // The date heading above the first message of each day, worked out once per page.
+  const days = useMemo(() => {
+    const headings = new Map<string, string>();
+    let before = "";
+    for (const m of messages) {
+      const date = dateOf(m.sentAt);
+      if (date !== before) headings.set(m.id, date);
+      before = date;
+    }
+    return headings;
+  }, [messages, dateOf]);
   const when = h.resolvedAt ? dateOf(h.resolvedAt) + " " + time(h.resolvedAt) : "";
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label={title(h)}>
@@ -242,21 +286,23 @@ function Discussion({
             </Button>
           </div>
         )}
-        {messages.map((m, i) => {
-          const previous = messages[i - 1];
-          const date = dateOf(m.sentAt);
+        {messages.map((m) => {
+          const day = days.get(m.id);
+          const picked = selected.includes(m.id);
           return (
             <div
               key={m.id}
               data-seq={m.seq}
               data-message={m.id}
               className={cn(
-                "min-w-0",
+                // Off-screen messages skip layout and paint until they scroll near. Paint containment clips
+                // focus rings at the edge: widen the clip, or skip the saving where that is unsupported.
+                "min-w-0 [contain-intrinsic-size:auto_72px] [content-visibility:auto] [overflow-clip-margin:4px] not-supports-[overflow-clip-margin:4px]:[content-visibility:visible]",
                 messageId === m.id && "rounded-lg bg-accent px-2 ring-1 ring-ring",
               )}
             >
-              {(!previous || dateOf(previous.sentAt) !== date) && (
-                <p className="my-2 text-center text-xs font-medium text-muted-foreground">{date}</p>
+              {day && (
+                <p className="my-2 text-center text-xs font-medium text-muted-foreground">{day}</p>
               )}
               {unread?.id === m.id && (
                 <p className="my-1 flex items-center gap-3 text-xs font-medium text-primary before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
@@ -270,16 +316,13 @@ function Discussion({
                 jump={jump}
                 passage={messageId === m.id ? passage : undefined}
                 chat={chat}
-                selected={selected.includes(m.id)}
-                select={
-                  selected.length < MAX_FORWARDED_MESSAGES || selected.includes(m.id)
-                    ? select
-                    : undefined
-                }
+                selected={picked}
+                select={canPick || picked ? select : undefined}
                 editLast={editing === m.id}
-                endEdit={() => edit(null)}
+                endEdit={endEdit}
                 quote={h.canReply ? setQuote : undefined}
               />
+              <span aria-hidden data-edge={m.seq} className="block h-0" />
             </div>
           );
         })}
@@ -294,11 +337,7 @@ function Discussion({
             </Button>
           </div>
         )}
-        {!!data.typing.length && (
-          <output className="text-xs text-muted-foreground">
-            {t("noteTyping", { people: data.typing.map(name).join(" · ") })}
-          </output>
-        )}
+        <TypingIndicator topicId={h.id} fallback={data.typing} />
       </section>
       <Failure error={readError} />
       {(!atEnd || newer || messageId) && (

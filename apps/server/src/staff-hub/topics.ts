@@ -13,6 +13,7 @@ import {
   admission,
   audience,
   audit,
+  directory,
   moveChannels,
   conflict,
   deny,
@@ -25,8 +26,7 @@ import {
   topicFor,
   type TopicRow,
 } from "./access.ts";
-import { changed, wakeStaff } from "./live.ts";
-import { typing } from "./typing.ts";
+import { announceTyping, changed, changedChannel } from "./live.ts";
 import { directMembers, readThrough } from "./send.ts";
 
 const { hubChannel: ch, hubTopic: h, hubMessage: m, hubState: s } = t;
@@ -121,6 +121,7 @@ export async function channel(c: SignedIn, d: HubDirectory, a: HubChannelChange)
     current?.kind === "open" || (a.kind === "create" && a.mode === "open")
       ? d.people.map((p) => p.id)
       : [...(current?.members ?? []), ...d.people.filter((p) => next.has(p.id)).map((p) => p.id)],
+    { scope: "directory", channelId: id, structural: true, actorId: d.viewerId },
   );
   return { id };
 }
@@ -132,13 +133,33 @@ async function directoryMembers(db: SchoolDb, id: string) {
 
 async function refreshLast(db: SchoolDb, id: string) {
   const [latest] = await db
-    .select({ lastSeq: m.seq, lastAt: m.sentAt })
+    .select({
+      lastSeq: m.seq,
+      lastAt: m.sentAt,
+      senderId: m.senderId,
+      deleted: m.deleted,
+      forwardedFrom: m.forwardedFrom,
+    })
     .from(m)
     .where(eq(m.topicId, id))
     .orderBy(desc(m.seq))
     .limit(1);
   if (!latest) invalid();
-  await db.update(h).set(latest).where(eq(h.id, id));
+  const { lastSeq, lastAt, senderId, deleted, forwardedFrom } = latest;
+  await db
+    .update(h)
+    .set({ lastSeq, lastAt, lastSenderId: !deleted && !forwardedFrom ? senderId : null })
+    .where(eq(h.id, id));
+}
+
+/** Who is typing changes often and is never stored, so it takes no transaction or lock. */
+export async function typingNow(c: SignedIn, id: string, active: boolean) {
+  const d = await directory(c);
+  const topic = await topicFor(c.db, d, id);
+  const rights = audience(d, topic);
+  if (active && (!d.preferences.typing || !rights.canReply)) deny();
+  await announceTyping(c, topic.id, d.viewerId, active, rights.participants);
+  return ok;
 }
 
 export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubOrganise) {
@@ -254,6 +275,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         opened: topic.opened,
         lastAt: topic.lastAt,
         lastSeq: topic.lastSeq,
+        lastSenderId: topic.lastSenderId,
         title: a.title,
         channelId: topic.channelId,
         related: [id],
@@ -295,7 +317,13 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         .where(eq(t.hubResolution.topicId, id));
       // Redirect every earlier link straight to the live topic, including repeated merges.
       await db.update(h).set({ mergedInto: other.id }).where(eq(h.mergedInto, id));
-      await update({ mergedInto: other.id, lastSeq: 0, title: "", titleSource: null });
+      await update({
+        mergedInto: other.id,
+        lastSeq: 0,
+        lastSenderId: null,
+        title: "",
+        titleSource: null,
+      });
       await db
         .update(h)
         .set({
@@ -311,7 +339,14 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
       return a satisfies never;
   }
   await audit(c, `topic.${a.kind}`, id);
-  await changed(c, notify);
+  const meta = {
+    scope: "topic" as const,
+    topicId: result,
+    structural: ["split", "merge", "move", "promote", "invite", "link"].includes(a.kind),
+    actorId: d.viewerId,
+  };
+  if (topic.channelId) await changedChannel(c, topic.channelId, notify, meta);
+  else await changed(c, notify, meta);
   return { topicId: result };
 }
 
@@ -322,8 +357,7 @@ export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: H
   const rights = audience(d, topic);
   if (a.kind === "typing") {
     if (a.active && (!d.preferences.typing || !rights.canReply)) deny();
-    typing(c.schoolId, id, personId, a.active);
-    wakeStaff(c.schoolId, new Set(rights.participants.filter((x) => x !== personId)), id);
+    await announceTyping(c, id, personId, a.active, rights.participants);
     return ok;
   }
   if (a.kind === "read") {
@@ -357,6 +391,6 @@ export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: H
       .values({ topicId: id, personId, ...values })
       .onConflictDoUpdate({ target: [s.personId, s.topicId], set: values });
   }
-  await changed(c, [personId]);
+  await changed(c, [personId], { scope: "personal", topicId: id, actorId: personId });
   return ok;
 }

@@ -234,7 +234,8 @@ export function Ballot({
         const active = selected.includes(i);
         const total = count?.total ?? 0;
         return (
-          <div key={o}>
+          // Options keep their order; a suggested one is added at the end.
+          <div key={i}>
             <Button
               variant={active ? "secondary" : "outline"}
               className={cn(

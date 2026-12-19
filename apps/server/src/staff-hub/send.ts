@@ -26,7 +26,7 @@ import {
   type TopicRow,
   type MessageRow,
 } from "./access.ts";
-import { changed } from "./live.ts";
+import { changed, changedChannel } from "./live.ts";
 import { typing } from "./typing.ts";
 
 const { hubMessage: m, hubTopic: h, hubState: s, hubUpload: u, hubScheduled: q } = t;
@@ -180,14 +180,32 @@ async function alertMembers(
   topic: TopicRow,
   row: MessageRow,
   participants: PersonId[],
-  quoted?: PersonId,
+  quoted: PersonId | undefined,
+  fresh: boolean,
 ) {
   const { db, today } = c;
   const p = t.hubProfile;
   if (d.policy.holidays.includes(today)) return;
   // Ordinary channel posts notify followers only. Do not load every colleague's
-  // preferences or timetable unless they are actually a candidate for an alert.
-  const states = await db.select().from(s).where(eq(s.topicId, topic.id));
+  // preferences, timetable or even topic state unless they are a candidate for an alert.
+  const routine = !!topic.channelId && !row.everyone && !quoted && row.mentions.length === 0;
+  // A new topic has no one's state yet but the sender's.
+  const states = fresh
+    ? []
+    : await db
+        .select()
+        .from(s)
+        .where(
+          and(
+            eq(s.topicId, topic.id),
+            routine
+              ? eq(s.following, true)
+              : topic.channelId && !row.everyone
+                ? sql`(${s.following} or ${s.personId} = any(${sql.param([...row.mentions, ...(quoted ? [quoted] : [])])}::text[]))`
+                : undefined,
+          ),
+        );
+  if (routine && !states.length) return;
   const statesById = new Map(states.map((state) => [state.personId, state]));
   const mentioned = new Set(row.mentions);
   const people = participants.filter(
@@ -273,34 +291,42 @@ export async function send(c: SignedIn, d: HubDirectory, input: HubSend, deliver
   if (senderId !== d.viewerId) deny();
   // Lock the replay key before any side effects, including creation of a new topic.
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${senderId + clientId}, 0))`);
-  const [saved] = await db
-    .select({ id: m.id, topicId: m.topicId })
-    .from(m)
-    .where(and(eq(m.senderId, senderId), eq(m.clientId, clientId)));
+  // A delivery is the queued copy itself, so it looks for a sent message only.
+  const [replay] = await db
+    .select({
+      saved: sql<{
+        id: string;
+        topicId: string;
+      } | null>`(select json_build_object('id', ${m.id}, 'topicId', ${m.topicId})
+        from ${m} where ${m.senderId}=${senderId} and ${m.clientId}=${clientId})`,
+      queued: delivering
+        ? sql<null>`null`
+        : sql<{ send: HubSend | null } | null>`(select json_build_object('send', ${q.send})
+        from ${q} where ${q.personId}=${senderId} and ${q.clientId}=${clientId})`,
+    })
+    .from(t.school);
   const id = digest(hubSend.parse(input));
+  const saved = replay?.saved;
   if (saved) {
     if (saved.id !== id) conflict();
     await topicFor(db, d, saved.topicId);
     return { topicId: saved.topicId, messageId: saved.id, scheduled: false };
   }
-  if (!delivering) {
-    const [queued] = await db
-      .select()
-      .from(q)
-      .where(and(eq(q.personId, senderId), eq(q.clientId, clientId)));
-    if (queued) {
-      if (!queued.send || digest(hubSend.parse(queued.send)) !== id) conflict();
-      await validate(db, d, input);
-      return { topicId: null, messageId: null, scheduled: true };
-    }
+  const queued = replay?.queued;
+  if (queued) {
+    if (!queued.send || digest(hubSend.parse(queued.send)) !== id) conflict();
+    await validate(db, d, input);
+    return { topicId: null, messageId: null, scheduled: true };
   }
   const checked = await validate(db, d, input, delivering);
   if (input.scheduledAt && !delivering) {
     await db.insert(q).values({ personId: senderId, clientId, at: input.scheduledAt, send: input });
-    await changed(c, [d.viewerId]);
+    await changed(c, [d.viewerId], { scope: "personal", actorId: d.viewerId });
     return { topicId: null, messageId: null, scheduled: true };
   }
   const topic = await destination(c, input, checked, id);
+  // Inserted just now, or found already in use by a concurrent first message.
+  const fresh = !checked.topic && topic.lastSeq === 0;
   if (input.target.kind !== "channel" && !audience(d, topic).canReply) deny();
   const sentAt = stamp();
   const [row] = await db
@@ -331,11 +357,25 @@ export async function send(c: SignedIn, d: HubDirectory, input: HubSend, deliver
           input.files.map((f) => f.key),
         ),
       );
-  await db.update(h).set({ lastAt: sentAt, lastSeq: row.seq }).where(eq(h.id, topic.id));
+  // A new message is never removed or forwarded, so its sender answers unread checks.
+  await db
+    .update(h)
+    .set({ lastAt: sentAt, lastSeq: row.seq, lastSenderId: senderId })
+    .where(eq(h.id, topic.id));
   await readThrough(db, topic.id, senderId, row.seq);
   typing(c.schoolId, topic.id, senderId, false);
-  if (!input.silent) await alertMembers(c, d, topic, row, checked.participants, checked.quoted);
-  await changed(c, checked.participants);
+  if (!input.silent)
+    await alertMembers(c, d, topic, row, checked.participants, checked.quoted, fresh);
+  const meta = {
+    scope: "topic" as const,
+    topicId: topic.id,
+    structural: fresh,
+    actorId: senderId,
+  };
+  const stopTyping: [string, PersonId] = [topic.id, senderId];
+  if (topic.channelId)
+    await changedChannel(c, topic.channelId, checked.participants, meta, stopTyping);
+  else await changed(c, checked.participants, meta, stopTyping);
   return { topicId: topic.id, messageId: id, scheduled: false };
 }
 
@@ -354,6 +394,6 @@ export async function reschedule(
     .update(q)
     .set({ at: input.at ?? item.at, send: updated, failed: false })
     .where(where);
-  await changed(c, [d.viewerId]);
+  await changed(c, [d.viewerId], { scope: "personal", actorId: d.viewerId });
   return { ok: true } as const;
 }

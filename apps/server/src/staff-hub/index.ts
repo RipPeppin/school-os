@@ -6,7 +6,7 @@ import { changed, pulse } from "./live.ts";
 import { act, forward, inspect, reports, review } from "./messages.ts";
 import { activity, destinations, history, inbox, references, resolutions } from "./read.ts";
 import { reschedule, send } from "./send.ts";
-import { channel, organise, updateState } from "./topics.ts";
+import { channel, organise, typingNow, updateState } from "./topics.ts";
 
 const hub = authed.staffHub;
 export const staffHub = {
@@ -30,6 +30,7 @@ export const staffHub = {
       await changed(
         scoped,
         d.people.map((person) => person.id),
+        { scope: "policy", structural: true, actorId: d.viewerId },
       );
       return ok;
     }),
@@ -55,6 +56,7 @@ export const staffHub = {
             input.acceptDirect === d.preferences.acceptDirect
             ? [d.viewerId]
             : d.people.map((person) => person.id),
+          { scope: "directory", actorId: d.viewerId },
         );
         await c.db.update(p).set({ preferences: input }).where(eq(p.personId, d.viewerId));
         return ok;
@@ -81,7 +83,9 @@ export const staffHub = {
     change(context, (c, d) => organise(c, d, input.topicId, input.action), true),
   ),
   state: hub.state.handler(({ context, input }) =>
-    change(context, (c, d) => updateState(c, d, input.topicId, input.action)),
+    input.action.kind === "typing"
+      ? typingNow(context, input.topicId, input.action.active)
+      : change(context, (c, d) => updateState(c, d, input.topicId, input.action)),
   ),
   act: hub.act.handler(({ context, input }) =>
     change(context, (c, d) => act(c, d, input.messageId, input.action)),

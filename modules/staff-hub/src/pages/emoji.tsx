@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { Input } from "@school-os/ui/components/input";
-import { Choice, Modal, matches, useHub } from "./parts.tsx";
+import { Choice, Modal, normalize, useHub } from "./parts.tsx";
 
 type Entry = { glyph: string; name: string; terms: string; tones: string[] };
 type Annotation = { tts?: string[]; default?: string[] };
@@ -11,7 +11,7 @@ const tones = ["", "🏻", "🏼", "🏽", "🏾", "🏿"] as const;
 const pageSize = 48;
 
 // Keep the dictionary off the inbox path. Names and search terms are bundled locally.
-async function dictionary(arabic: boolean) {
+async function load(arabic: boolean) {
   const [english, translated] = await Promise.all([
     import("emojibase-data/en/compact.json"),
     arabic ? import("cldr-annotations-full/annotations/ar/annotations.json") : undefined,
@@ -23,13 +23,28 @@ async function dictionary(arabic: boolean) {
     if (!valid.test(item.unicode)) continue;
     const localized = labels?.[item.unicode.replaceAll("\ufe0f", "")];
     const name = localized?.tts?.[0] ?? item.label;
-    const terms = [name, item.label, ...(item.tags ?? []), ...(localized?.default ?? [])].join(" ");
+    // Normalised once, so a keystroke runs only substring checks.
+    const terms = normalize(
+      [name, item.label, ...(item.tags ?? []), ...(localized?.default ?? [])].join(" "),
+    );
     entries.push({
       glyph: item.unicode,
       name,
       terms,
       tones: item.skins?.map((s) => s.unicode) ?? [],
     });
+  }
+  return entries;
+}
+/** Each language's list is built once per page load, so the picker opens at once the second time. */
+const built = new Map<boolean, Promise<Entry[]>>();
+function dictionary(arabic: boolean) {
+  let entries = built.get(arabic);
+  if (!entries) {
+    entries = load(arabic);
+    built.set(arabic, entries);
+    // A failed chunk load may succeed next time.
+    entries.catch(() => built.delete(arabic));
   }
   return entries;
 }
@@ -65,13 +80,16 @@ export function EmojiPicker({
       mounted = false;
     };
   }, [arabic]);
-  const results = useMemo(
-    () =>
-      items?.filter(
-        (x) => !typed || matches(x.terms, typed) || x.glyph === typed || x.tones.includes(typed),
-      ) ?? [],
-    [items, typed],
-  );
+  const results = useMemo(() => {
+    if (!items || !typed) return items ?? [];
+    const parts = normalize(typed).split(/\s+/);
+    return items.filter(
+      (x) =>
+        parts.every((part) => x.terms.includes(part)) ||
+        x.glyph === typed ||
+        x.tones.includes(typed),
+    );
+  }, [items, typed]);
   const title = reacting ? t("react") : t("insertEmoji");
   const glyph = (item: Entry) =>
     tone ? (item.tones.find((e) => e.includes(tone) && valid.test(e)) ?? item.glyph) : item.glyph;

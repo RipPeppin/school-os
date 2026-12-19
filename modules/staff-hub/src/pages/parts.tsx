@@ -1,4 +1,13 @@
-import { createContext, use, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
 import {
@@ -39,12 +48,63 @@ export function useText() {
   return useTranslation(undefined, { keyPrefix: "staffHub" }).t;
 }
 
-function useIndex(d: HubDirectory) {
+function useIndex(directory: HubDirectory) {
   const t = useText();
   const { i18n } = useTranslation();
   const lang = i18n.language;
+  // The clock moves on every reload. Read it when needed, so a reload with the same
+  // people and channels does not redraw every message on screen.
+  const clock = useRef(directory.now);
+  useLayoutEffect(() => {
+    clock.current = directory.now;
+  }, [directory.now]);
+  const {
+    viewerId,
+    policy,
+    preferences,
+    people: staff,
+    channels: groups,
+    canCreate,
+    canConfigure,
+    canReview,
+    canRedact,
+    canExport,
+    timeZone,
+    today,
+  } = directory;
   return useMemo(() => {
+    const d: HubDirectory = {
+      viewerId,
+      policy,
+      preferences,
+      people: staff,
+      channels: groups,
+      canCreate,
+      canConfigure,
+      canReview,
+      canRedact,
+      canExport,
+      timeZone,
+      today,
+      get now() {
+        return clock.current;
+      },
+    };
     const people = new Map(d.people.map((p) => [p.id, p]));
+    const searchText = new Map(
+      d.people.map((p) => [
+        p.id,
+        normalize([p.givenName, p.familyName, p.arabicName, p.title].join(" ")),
+      ]),
+    );
+    /** Normalise the query once, then test each person's prepared text. */
+    const matchPerson = (q: string) => {
+      const parts = normalize(q).split(/\s+/);
+      return (p: HubPerson) => {
+        const text = searchText.get(p.id);
+        return text !== undefined && parts.every((part) => text.includes(part));
+      };
+    };
     const channels = new Map(d.channels.map((c) => [c.id, c]));
     const label = (p: HubPerson) =>
       lang.startsWith("ar") && p.arabicName ? p.arabicName : `${p.givenName} ${p.familyName}`;
@@ -62,19 +122,19 @@ function useIndex(d: HubDirectory) {
         .map(name)
         .join(lang.startsWith("ar") ? "، " : ", ") ||
       t("privateChat");
-    const date = new Intl.DateTimeFormat(lang, {
+    const dates = new Intl.DateTimeFormat(lang, {
       timeZone: d.timeZone,
       day: "numeric",
       month: "short",
       year: "numeric",
     });
-    const clock = new Intl.DateTimeFormat(lang, {
+    const times = new Intl.DateTimeFormat(lang, {
       timeZone: d.timeZone,
       hour: "numeric",
       minute: "2-digit",
     });
-    const dateOf = (at: string) => date.format(new Date(at));
-    const time = (at: string) => clock.format(new Date(at));
+    const dateOf = (at: string) => dates.format(new Date(at));
+    const time = (at: string) => times.format(new Date(at));
     const scheduledTime = (at: string) => `${dateOf(at)} ${time(at)} · ${d.timeZone}`;
     const when = (at: string) => (dateOf(at) === dateOf(d.now) ? time(at) : dateOf(at));
     const reach = (count: number) => t("reach", { count });
@@ -83,6 +143,7 @@ function useIndex(d: HubDirectory) {
       t,
       people,
       channels,
+      matchPerson,
       name,
       title,
       channelName,
@@ -92,7 +153,22 @@ function useIndex(d: HubDirectory) {
       when,
       reach,
     };
-  }, [d, t, lang]);
+  }, [
+    viewerId,
+    policy,
+    preferences,
+    staff,
+    groups,
+    canCreate,
+    canConfigure,
+    canReview,
+    canRedact,
+    canExport,
+    timeZone,
+    today,
+    t,
+    lang,
+  ]);
 }
 const Directory = createContext<ReturnType<typeof useIndex> | null>(null);
 export function useHub() {
@@ -315,7 +391,7 @@ export function PersonLine({ person }: { person: HubPerson }) {
 }
 
 /** Match Arabic with or without vowels, English names, and Arabic or Latin grade numbers. */
-const normalize = (s: string) =>
+export const normalize = (s: string) =>
   s
     .normalize("NFKD")
     .replace(/[\p{M}ـ]/gu, "")
@@ -327,9 +403,6 @@ export const matches = (s: string, q: string) =>
   normalize(q)
     .split(/\s+/)
     .every((part) => normalize(s).includes(part));
-export function matchPerson(p: HubPerson, q: string) {
-  return matches([p.givenName, p.familyName, p.arabicName, p.title].join(" "), q);
-}
 
 export function People({
   ids,
@@ -344,13 +417,16 @@ export function People({
   limit?: number;
   label?: string;
 }) {
-  const { people, t, name } = useHub();
+  const { people, t, name, matchPerson } = useHub();
   const [search, find] = useState("");
   const [count, show] = useState(24);
-  const results = ids.flatMap((id) => {
-    const person = people.get(id);
-    return person && matchPerson(person, search) ? [person] : [];
-  });
+  const results = useMemo(() => {
+    const matching = matchPerson(search);
+    return ids.flatMap((id) => {
+      const person = people.get(id);
+      return person && matching(person) ? [person] : [];
+    });
+  }, [ids, people, matchPerson, search]);
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {label && <p className="font-medium">{label}</p>}

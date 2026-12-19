@@ -39,7 +39,19 @@ export type Context = {
   /** Apply dependent access changes in the role transaction, then drop cached reads after commit. */
   schoolWideChanged?: ((tx: SchoolDb) => Promise<void>) | undefined;
   /** Invalidate active Staff Hub views only once a change commits. */
-  staffChanged?: ((people: PersonId[]) => void) | undefined;
+  staffChanged?: ((people: PersonId[], meta?: StaffChange) => void) | undefined;
+  /** The signed-in person's row, when the session lookup already read it (auth.ts). */
+  viewerRow?: PersonRow | undefined;
+  /** Staff Hub calls: the viewer from the cached, current roster (staff-hub/access.ts). */
+  staffViewer?:
+    | ((
+        c: { db: SchoolDb; schoolId: string },
+        today: string,
+        row: PersonRow,
+      ) => Promise<{ viewer: Viewer | undefined; rosterStamp: RosterStamp }>)
+    | undefined;
+  /** The roster version signedIn read, for the request's first Staff Hub directory only. */
+  rosterStamp?: RosterStamp | undefined;
   /** Keeps an unexpected error for the incident list, saved once the request is over; unset in some tests. */
   recordFault?: ((fault: ServerFault) => unknown) | undefined;
   /** The signed-in person's Google token for the Classroom import (auth.ts: googleToken); unset in tests. */
@@ -48,6 +60,17 @@ export type Context = {
     | undefined;
 };
 type PersonRow = typeof t.person.$inferSelect;
+/** What a committed Staff Hub change touched, for live updates. Never any message text. */
+export type StaffChange = {
+  scope: "topic" | "directory" | "personal" | "policy" | "report";
+  topicId?: string | null | undefined;
+  channelId?: string | null | undefined;
+  structural?: boolean | undefined;
+  actorId?: PersonId | null | undefined;
+  versionHint?: number | null | undefined;
+};
+/** hub_roster_stamp() as read on one connection; `used` once a directory has relied on it. */
+export type RosterStamp = { db: SchoolDb; version: string; settled: boolean; used: boolean };
 /** A person with their staff roles, which every ability check needs. */
 export type Viewer = PersonRow & { access: Access[] };
 
@@ -62,13 +85,22 @@ export const open = implement(contract).$context<Context>();
 export const signedIn = open.middleware(async ({ context, next, path }) => {
   const { db, viewerId } = context;
   if (!viewerId) throw new ORPCError("UNAUTHORIZED");
-  const [row] = await db.select().from(t.person).where(eq(t.person.id, viewerId));
+  // The session lookup reads the person in the same query; read it here only without one.
+  const [row] =
+    context.viewerRow?.id === viewerId
+      ? [context.viewerRow]
+      : await db.select().from(t.person).where(eq(t.person.id, viewerId));
   if (!row) throw new ORPCError("UNAUTHORIZED");
   const hot = await schoolWide(db, context.schoolId);
-  const viewer = mustExist((await withAccess(db, [row], { hot }))[0]);
+  const today = todayIn(hot.timeZone);
+  // A Staff Hub call reads the roster's version anyway: when the cached roster is current and
+  // holds this person, it already has their access.
+  const fast =
+    path[0] === "staffHub" ? await context.staffViewer?.(context, today, row) : undefined;
+  const viewer = fast?.viewer ?? mustExist((await withAccess(db, [row], { hot, today }))[0]);
   // Staff with no role yet see no school data until the principal gives them one (issue 284).
   if (policy.refusedWithoutRole(viewer, path)) throw new ORPCError("FORBIDDEN");
-  return next({ context: { viewer, today: todayIn(hot.timeZone) } });
+  return next({ context: { viewer, today, rosterStamp: fast?.rosterStamp } });
 });
 
 type SchoolWide = {
@@ -129,13 +161,13 @@ export async function membersOf(
   db: Pick<SchoolDb, "select">,
   groups: Pick<policy.StaffGroup, "id" | "members">[],
   people: Pick<Person, "id" | "roles">[],
-  { soon = false } = {},
+  { soon = false, today: known }: { soon?: boolean; today?: string | undefined } = {},
 ): Promise<Map<string, Set<PersonId>>> {
   const staff = people.filter((p) => !hasRole(p, "student"));
   const teachers = staff.filter((p) => hasRole(p, "teacher")).map((p) => p.id);
   const byGrade = groups.some((g) => g.members.kind === "gradeTeachers") && teachers.length > 0;
   const teaching = byGrade
-    ? await schoolToday(db).then((today) =>
+    ? await (known === undefined ? schoolToday(db) : Promise.resolve(known)).then((today) =>
         db
           .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
           .from(t.sectionMember)
@@ -213,6 +245,7 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   people: P[],
   options: {
     soon?: boolean;
+    today?: string | undefined;
     hot?: Pick<SchoolWide, "roles" | "groups">;
     memberships?: ReadonlyMap<string, ReadonlySet<PersonId>>;
   } = {},
@@ -259,19 +292,30 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
         return scope satisfies never;
     }
   };
+  // Index the grants once: a whole staff roster must not cost people x roles x grants.
+  const byPerson = new Map<PersonId, Map<string, typeof grants>>();
+  for (const g of grants) {
+    const mine = byPerson.get(g.personId) ?? new Map<string, typeof grants>();
+    byPerson.set(g.personId, mine);
+    const list = mine.get(g.roleId);
+    if (list) list.push(g);
+    else mine.set(g.roleId, [g]);
+  }
+  const groupedIds = new Set(
+    groups.flatMap((g) => (g.roles.length > 0 ? [...(members.get(g.id) ?? [])] : [])),
+  );
   return people.map((p) => {
+    const mine = byPerson.get(p.id);
     const access = roles.flatMap((role) =>
-      grants
-        .filter((g) => g.personId === p.id && g.roleId === role.id)
-        .map((g) => ({
-          roleId: role.id,
-          roleName: role.name,
-          full: role.full,
-          abilities: role.full ? [...Ability.options] : role.abilities,
-          ...limits(g.scope),
-        })),
+      (mine?.get(role.id) ?? []).map((g) => ({
+        roleId: role.id,
+        roleName: role.name,
+        full: role.full,
+        abilities: role.full ? [...Ability.options] : role.abilities,
+        ...limits(g.scope),
+      })),
     );
-    const grouped = groups.some((g) => g.roles.length > 0 && members.get(g.id)?.has(p.id));
+    const grouped = groupedIds.has(p.id);
     return {
       ...p,
       roles: grouped && !hasRole(p, "admin") ? [...p.roles, "admin" as const] : p.roles,

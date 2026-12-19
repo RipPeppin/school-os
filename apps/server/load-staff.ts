@@ -100,8 +100,9 @@ async function grow(school: string, pupils: number, previous: number, total: num
     await batch(end);
   }
   await batch(previous);
-  await sql.query(`update hub_topic h set last_seq=m.seq from
-    (select topic_id,max(seq) seq from hub_message where topic_id like 'topic-%' group by topic_id) m
+  await sql.query(`update hub_topic h set last_seq=m.seq,last_sender_id=m.sender_id from
+    (select distinct on (topic_id) topic_id,seq,sender_id from hub_message
+      where topic_id like 'topic-%' order by topic_id,seq desc) m
     where h.id=m.topic_id`);
   await sql.query("analyze hub_message; analyze hub_topic; analyze person");
 }
@@ -160,6 +161,13 @@ async function exercise(school: string, pupils: number, previous: number, total:
   await measure("search", search, 8);
   await measure("common phrase", common, 8);
   await measure("documents", documents, 8);
+  // Every word appears in every message, never as this phrase: the prefilter must still narrow.
+  const soup = () => teacher.activity({ phrase: "lunch check" });
+  assert.equal((await soup()).items.length, 0);
+  await measure("word-soup phrase", soup, 8);
+  await measure("typing", () =>
+    teacher.state({ topicId: "topic-1", action: { kind: "typing", active: true } }),
+  );
   // A full reconnect page of quotations that are no longer available.
   const addresses = Array.from({ length: 250 }, (_, index) => ({
     kind: "topic" as const,

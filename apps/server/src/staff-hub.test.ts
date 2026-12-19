@@ -382,6 +382,187 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     audience,
     title: "",
   });
+  /** An open /staff-hub/events stream as this person, read frame by frame. */
+  const events = async (personId: PersonId, watch?: string, session = as) => {
+    const controller = new AbortController();
+    const res = await app.fetch(
+      new Request(`http://localhost/staff-hub/events${watch ? `?watch=${watch}` : ""}`, {
+        headers: { cookie: await session.cookie(personId) },
+        signal: controller.signal,
+      }),
+    );
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let raw = "";
+    const frames: { event: string; data: Record<string, unknown> }[] = [];
+    const pull = async () => {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("The event stream ended");
+      const text = decoder.decode(value, { stream: true });
+      raw += text;
+      buffer += text;
+      for (let end = buffer.indexOf("\n\n"); end !== -1; end = buffer.indexOf("\n\n")) {
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const event = /^event: (.*)$/m.exec(block)?.[1];
+        const data = /^data: (.*)$/m.exec(block)?.[1];
+        if (event && data)
+          frames.push({ event, data: z.record(z.string(), z.unknown()).parse(JSON.parse(data)) });
+      }
+    };
+    /** The next frame of this kind, waiting up to `ms`. */
+    const next = async (event: string, ms = 3000) => {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        const at = frames.findIndex((f) => f.event === event);
+        if (at !== -1) return frames.splice(0, at + 1).at(-1)!.data;
+        const left = deadline - Date.now();
+        if (left <= 0) throw new Error(`No ${event} frame within ${ms} ms`);
+        await Promise.race([pull(), new Promise((resolve) => setTimeout(resolve, left))]);
+      }
+    };
+    const close = async () => {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+    };
+    return { next, close, raw: () => raw, frames };
+  };
+
+  it("streams status, changes and typing without chat content, including expiry and other workers", async () => {
+    const topicId = "demo-cover";
+    const stream = await events(imranId, topicId);
+    const quiet = await events(DEMO.principal);
+    try {
+      expect(await stream.next("status")).toMatchObject({ kind: "updated", enabled: true });
+      await quiet.next("status");
+      const body = "Secret staffroom plan for Friday";
+      await sara.send(send(DEMO.teacher, await reply(topicId), body));
+      expect(await stream.next("change")).toMatchObject({
+        scope: "topic",
+        topicId,
+        actorId: DEMO.teacher,
+        channelId: "group:demo-grade-six",
+      });
+      await sara.state({ topicId, action: { kind: "typing", active: true } });
+      expect(await stream.next("typing")).toEqual({ topicId, people: [DEMO.teacher] });
+      // Nobody stops typing explicitly: the server's five-second expiry still tells the tab.
+      expect(await stream.next("typing", 7000)).toEqual({ topicId, people: [] });
+
+      // Another worker's change and typing arrive through LISTEN/NOTIFY.
+      const notify = (payload: object) =>
+        db().execute(sql`select pg_notify('hub_live', ${JSON.stringify(payload)})`);
+      await notify({
+        w: "other-worker",
+        k: "t",
+        t: topicId,
+        p: DEMO.teacher,
+        a: true,
+        to: [imranId],
+      });
+      expect(await stream.next("typing")).toEqual({ topicId, people: [DEMO.teacher] });
+      expect((await imran.history({ topicId })).typing).toEqual([DEMO.teacher]);
+      await notify({ w: "other-worker", k: "t", t: topicId, p: DEMO.teacher, a: false });
+      expect(await stream.next("typing")).toEqual({ topicId, people: [] });
+      await notify({
+        w: "other-worker",
+        k: "c",
+        p: [imranId],
+        c: { scope: "personal", topicId, actorId: imranId },
+      });
+      expect(await stream.next("change")).toMatchObject({ scope: "personal", topicId });
+
+      // The principal is not in the grade group: no frame names its topic, and no frame has text.
+      expect(JSON.stringify(quiet.frames)).not.toContain(topicId);
+      expect(stream.raw()).not.toContain(body);
+      expect(quiet.raw()).not.toContain(body);
+    } finally {
+      await stream.close();
+      await quiet.close();
+    }
+  }, 30_000);
+
+  it("ends the stream at once for someone removed from the hub or signed out", async () => {
+    const personId = DEMO.newStaff;
+    const core = as(DEMO.principal).core;
+    const role = { roleId: "role-office", personId };
+    await core.giveRole({ ...role, scope: { kind: "school" } });
+    const removed = await events(personId);
+    try {
+      await removed.next("status");
+      await core.takeRole(role);
+      expect(await removed.next("revoked")).toEqual({});
+      await expect(removed.next("change", 1000)).rejects.toThrow("The event stream ended");
+    } finally {
+      await removed.close();
+    }
+    // A session of its own, so signing it out leaves the suite's sessions alone.
+    const other = serverAs(() => app);
+    const leaving = await events(imranId, undefined, other);
+    try {
+      await leaving.next("status");
+      const out = await app.fetch(
+        new Request("http://localhost/auth/sign-out", {
+          method: "POST",
+          headers: { cookie: await other.cookie(imranId), origin: "http://localhost" },
+        }),
+      );
+      expect(out.status).toBe(200);
+      await expect(leaving.next("change", 1000)).rejects.toThrow("The event stream ended");
+    } finally {
+      await leaving.close();
+    }
+  });
+
+  it("never keeps a roster read while a membership change is still uncommitted", async () => {
+    const sm = index.schoolSchema.sectionMember;
+    const where = and(
+      eq(sm.personId, imranId),
+      eq(sm.kind, "teacher"),
+      sql`${sm.sectionId} in (select id from section where grade_level=6)`,
+    );
+    const inGrade = async () =>
+      (await imran.directory()).channels.some((c) => c.id === "group:demo-grade-six");
+    expect(await inGrade()).toBe(true);
+    try {
+      await db().transaction(async (tx) => {
+        await tx.update(sm).set({ endsOn: "2026-12-08" }).where(where);
+        // Read while the change is uncommitted: the old roster, which must not be kept.
+        expect(await inGrade()).toBe(true);
+      });
+      expect(await inGrade()).toBe(false);
+    } finally {
+      await db().update(sm).set({ endsOn: null }).where(where);
+    }
+    expect(await inGrade()).toBe(true);
+  });
+
+  it("matches exact phrases in English and Arabic, never word soup, removed posts or partial words", async () => {
+    const target = await grade();
+    const english = await sara.send(
+      send(DEMO.teacher, target, "Please check the rota... before lunch, thanks!"),
+    );
+    const arabic = await sara.send(
+      send(DEMO.teacher, await grade(), "اجتماع يوم الإثنين: راجعوا الجدول، قبل الغداء!"),
+    );
+    const found = async (phrase: string) =>
+      (await imran.activity({ phrase })).items.map((i) => i.message.id);
+    expect(await found("lunch check")).toEqual([]);
+    expect(await found("rota lunch")).toEqual([]);
+    expect(await found("check the rota")).toEqual([english.messageId]);
+    expect(await found('"rota before lunch"')).toEqual([english.messageId]);
+    expect(await found("ROTA, before")).toEqual([english.messageId]);
+    expect(await found("الاثنين راجعوا")).toEqual([arabic.messageId]);
+    expect(await found("الجدول قبل الغداء")).toEqual([arabic.messageId]);
+    expect(await found("الغداء الجدول")).toEqual([]);
+    await sara.act({
+      messageId: english.messageId!,
+      action: { kind: "delete", reason: "Posted twice" },
+    });
+    expect(await found("check the rota")).toEqual([]);
+  });
+
   it("refuses a channel history cutoff after the current school day on creation and later changes", async () => {
     const future = { ...settings, history: "date", since: "2026-12-10" } as const;
     const create = { kind: "create", mode: "managed", name: "Early shift" } as const;

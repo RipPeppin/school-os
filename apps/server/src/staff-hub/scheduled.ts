@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNotNull, lte } from "drizzle-orm";
 import { type PersonId } from "@school-os/contract";
-import { withAccess, type SignedIn } from "../access.ts";
+import { withAccess, type SignedIn, type StaffChange } from "../access.ts";
 import { schoolToday } from "../clock.ts";
 import { schoolSchema as t, type SchoolConnection } from "../db/index.ts";
 import { deny, directory, guard, stamp } from "./access.ts";
@@ -22,7 +22,11 @@ export async function deliverDue(school: SchoolConnection) {
   let count = 0;
   for (const { personId, clientId } of jobs) {
     const notified = new Set<PersonId>();
-    const staffChanged = (ids: PersonId[]) => ids.forEach((id) => notified.add(id));
+    let change: StaffChange | undefined;
+    const staffChanged = (ids: PersonId[], meta?: StaffChange) => {
+      ids.forEach((id) => notified.add(id));
+      change = meta;
+    };
     // oxlint-disable-next-line no-await-in-loop -- bound pool use and preserve delivery order
     const claimed = await school.db.transaction(async (db) => {
       await guard(db);
@@ -58,13 +62,13 @@ export async function deliverDue(school: SchoolConnection) {
         if (!(error instanceof ORPCError) || error.status >= 500) throw error;
         // Roll back all send side effects, but keep the refused message in its author's outbox.
         await db.update(q).set({ failed: true }).where(where);
-        await changed({ db, staffChanged }, [personId]);
+        await changed({ db, staffChanged }, [personId], { scope: "personal", actorId: personId });
       }
       return true;
     });
     if (claimed) {
       count++;
-      wakeStaff(school.schoolId, notified);
+      wakeStaff(school.schoolId, notified, change);
     }
   }
   return count;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CameraIcon,
   ChevronLeftIcon,
@@ -206,14 +206,16 @@ export function Media({
     zoomIn(false);
     start.current = null;
   };
+  const shown = useMemo(
+    () => files.map((f) => ({ f, url: storage.url(f.key), image: f.type.startsWith("image/") })),
+    [files, storage],
+  );
+  const pictures = useMemo(() => files.filter((f) => f.type.startsWith("image/")), [files]);
   if (!files.length) return null;
-  const pictures = files.filter((f) => f.type.startsWith("image/"));
   const current = photo === null ? undefined : pictures[photo];
   return (
     <div className="flex min-w-0 flex-wrap items-start gap-2">
-      {files.map((f) => {
-        const url = storage.url(f.key);
-        const image = f.type.startsWith("image/");
+      {shown.map(({ f, url, image }) => {
         return (
           <figure
             key={f.key}

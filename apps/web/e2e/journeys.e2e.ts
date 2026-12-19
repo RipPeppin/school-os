@@ -1161,6 +1161,8 @@ test.describe("Staff Hub", () => {
       .locator("article")
       .filter({ has: page.locator("strong", { hasText: "Lunch schedule" }) });
     await expect(sent).toHaveCount(1);
+    // The reply shows at once; its actions arrive once the school confirms it.
+    await expect(sent.getByRole("button", { name: /Message actions/ })).toBeVisible();
     await sent.getByRole("button", { name: "Sara Mansour", exact: true }).press("Shift+F10");
     await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     const edit = page.getByRole("dialog");
@@ -1322,7 +1324,8 @@ test.describe("Staff Hub", () => {
     const revised = "Confirm duty at the reception desk.";
     await box(page, "Message").fill(initial);
     await button(page, "Send").click();
-    const original = page.locator("article").filter({ hasText: initial });
+    // The hidden activity pane may hold the same post: only the open conversation counts.
+    const original = page.locator("article").filter({ hasText: initial, visible: true });
     await expect(original).toBeVisible();
     const link = "/staff-hub" + new URL(page.url()).search;
     await original.getByRole("button", { name: /Message actions/ }).click();

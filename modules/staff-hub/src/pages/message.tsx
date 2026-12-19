@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { RichText } from "./rich-text.tsx";
 import { swipe, type TouchStart } from "../swipe.ts";
 import {
@@ -294,7 +294,12 @@ function Profile({
   );
 }
 
-export function Message({
+const interactive = (e: { target: EventTarget | null }) =>
+  e.target instanceof Element &&
+  e.target.closest("a,button,input,textarea,video,audio,select,[role=dialog],[role=menu]");
+
+/** Memoised: a list redraw re-renders only the messages whose data or selection changed. */
+export const Message = memo(function Message({
   message: m,
   topic,
   quote,
@@ -327,11 +332,11 @@ export function Message({
   const [manual, setManual] = useState("");
   const body = useRef<HTMLDivElement>(null);
   const selectedText = useRef("");
-  const remember = () => {
+  const remember = useCallback(() => {
     const s = window.getSelection();
     if (s && s.rangeCount && body.current?.contains(s.getRangeAt(0).commonAncestorContainer))
       selectedText.current = s.toString().trim();
-  };
+  }, []);
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -355,18 +360,18 @@ export function Message({
     press.current = null;
   }, []);
   useEffect(() => cancelPress, [cancelPress]);
-  const openMenu = (article: HTMLElement) => {
-    cancelPress();
-    remember();
-    const button = article.querySelector<HTMLButtonElement>("[data-message-menu]");
-    if (button && button.getAttribute("aria-expanded") !== "true") {
-      button.focus({ preventScroll: true });
-      button.click();
-    }
-  };
-  const interactive = (e: { target: EventTarget | null }) =>
-    e.target instanceof Element &&
-    e.target.closest("a,button,input,textarea,video,audio,select,[role=dialog],[role=menu]");
+  const openMenu = useCallback(
+    (article: HTMLElement) => {
+      cancelPress();
+      remember();
+      const button = article.querySelector<HTMLButtonElement>("[data-message-menu]");
+      if (button && button.getAttribute("aria-expanded") !== "true") {
+        button.focus({ preventScroll: true });
+        button.click();
+      }
+    },
+    [cancelPress, remember],
+  );
   const row = useRef<HTMLElement>(null);
   useEffect(() => {
     const article = row.current;
@@ -378,7 +383,7 @@ export function Message({
     };
     article.addEventListener("contextmenu", context);
     return () => article.removeEventListener("contextmenu", context);
-  });
+  }, [openMenu]);
   const pressStart = (e: PointerEvent<HTMLElement>) => {
     cancelPress();
     if (
@@ -417,8 +422,13 @@ export function Message({
     !m.poll &&
     !m.files.length;
   const form = editLast ? "edit" : modal;
-  const messageLink = new URL("/staff-hub", window.location.origin);
-  messageLink.searchParams.set("message", m.id);
+  // A reply waiting for the school's receipt: its copy is replaced, so it offers no actions or links yet.
+  const pending = m.id.startsWith("pending:");
+  const messageLink = useMemo(() => {
+    const link = new URL("/staff-hub", window.location.origin);
+    link.searchParams.set("message", m.id);
+    return link.href;
+  }, [m.id]);
   return (
     <article
       aria-label={author}
@@ -490,67 +500,70 @@ export function Message({
               {dateOf(m.reminder)} {time(m.reminder)}
             </span>
           )}
-          <div className="ms-auto flex items-center [&_button]:max-sm:min-h-9 [&_button]:max-sm:min-w-9">
-            {!m.deleted && (
-              <>
-                {quote && m.body && !m.forwardedBy && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onPointerDown={remember}
-                    onClick={quoteText}
-                    title={t("quote")}
-                    aria-label={t("quote")}
-                  >
-                    <QuoteIcon aria-hidden />
-                  </Button>
-                )}
-                {m.canReact && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => show("emoji")}
-                    title={t("react")}
-                    aria-label={t("react")}
-                  >
-                    <SmilePlusIcon aria-hidden />
-                  </Button>
-                )}
-              </>
-            )}
-            <MessageMenu
-              label={t("actionsFor", { person: author })}
-              actions={[
-                { label: t("copyLink"), run: () => void copy(messageLink.href) },
-                !m.deleted && !!m.body && { label: t("copy"), run: () => void copy(m.body) },
-                !!quote &&
-                  !!m.body &&
-                  !m.forwardedBy && { label: t("quoteSelection"), run: quoteText },
-                !m.deleted && {
-                  label: m.saved ? t("unsave") : t("saveMessage"),
-                  run: () => change({ kind: "save", saved: !m.saved }),
-                },
-                !m.deleted && {
-                  label: m.reminder ? t("removeReminder") : t("remind"),
-                  run: () => (m.reminder ? change({ kind: "remind", at: null }) : show("remind")),
-                },
-                m.canReact &&
-                  topic?.canManage && {
-                    label: m.pinned ? t("unpin") : t("pin"),
-                    run: () => change({ kind: "pin", pinned: !m.pinned }),
+          {!pending && (
+            <div className="ms-auto flex items-center [&_button]:max-sm:min-h-9 [&_button]:max-sm:min-w-9">
+              {!m.deleted && (
+                <>
+                  {quote && m.body && !m.forwardedBy && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onPointerDown={remember}
+                      onClick={quoteText}
+                      title={t("quote")}
+                      aria-label={t("quote")}
+                    >
+                      <QuoteIcon aria-hidden />
+                    </Button>
+                  )}
+                  {m.canReact && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => show("emoji")}
+                      title={t("react")}
+                      aria-label={t("react")}
+                    >
+                      <SmilePlusIcon aria-hidden />
+                    </Button>
+                  )}
+                </>
+              )}
+              <MessageMenu
+                label={t("actionsFor", { person: author })}
+                actions={[
+                  { label: t("copyLink"), run: () => void copy(messageLink) },
+                  !m.deleted && !!m.body && { label: t("copy"), run: () => void copy(m.body) },
+                  !!quote &&
+                    !!m.body &&
+                    !m.forwardedBy && { label: t("quoteSelection"), run: quoteText },
+                  !m.deleted && {
+                    label: m.saved ? t("unsave") : t("saveMessage"),
+                    run: () => change({ kind: "save", saved: !m.saved }),
                   },
-                canForward && {
-                  label: t(selected ? "removeForward" : "selectForward"),
-                  run: () => select?.(m),
-                },
-                m.canReact && topic?.canModerate && { label: t("split"), run: () => show("split") },
-                m.canEdit && { label: t("edit"), run: () => show("edit") },
-                !m.deleted &&
-                  m.authorId !== d.viewerId && { label: t("report"), run: () => show("report") },
-                m.canDelete && { label: t("deleteMessage"), run: () => show("delete") },
-              ]}
-            />
-          </div>
+                  !m.deleted && {
+                    label: m.reminder ? t("removeReminder") : t("remind"),
+                    run: () => (m.reminder ? change({ kind: "remind", at: null }) : show("remind")),
+                  },
+                  m.canReact &&
+                    topic?.canManage && {
+                      label: m.pinned ? t("unpin") : t("pin"),
+                      run: () => change({ kind: "pin", pinned: !m.pinned }),
+                    },
+                  canForward && {
+                    label: t(selected ? "removeForward" : "selectForward"),
+                    run: () => select?.(m),
+                  },
+                  m.canReact &&
+                    topic?.canModerate && { label: t("split"), run: () => show("split") },
+                  m.canEdit && { label: t("edit"), run: () => show("edit") },
+                  !m.deleted &&
+                    m.authorId !== d.viewerId && { label: t("report"), run: () => show("report") },
+                  m.canDelete && { label: t("deleteMessage"), run: () => show("delete") },
+                ]}
+              />
+            </div>
+          )}
         </div>
         {m.deleted ? (
           <p className="text-sm text-muted-foreground italic">{t("deleted")}</p>
@@ -573,6 +586,7 @@ export function Message({
                 className="h-auto w-fit max-w-full flex-col items-start gap-0.5 px-3 py-2 text-start whitespace-normal"
                 variant="secondary"
                 aria-label={t("openQuote")}
+                disabled={pending}
                 onClick={() => {
                   if (m.quote) jump(m.quote.messageId, m.id, m.quote.passage);
                 }}
@@ -651,4 +665,4 @@ export function Message({
       )}
     </article>
   );
-}
+});

@@ -154,7 +154,7 @@ if (config.WEB_ROOT) {
   );
   app.use("*", serveStatic({ root }));
   app.get("*", (c, next) =>
-    /^\/(rpc|api|auth|files|calendar)\//.test(c.req.path)
+    /^\/((rpc|api|auth|files|calendar)\/|staff-hub\/events$)/.test(c.req.path)
       ? next()
       : serveStatic({
           root,

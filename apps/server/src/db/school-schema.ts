@@ -162,7 +162,13 @@ export const person = pgTable(
   },
   // One person per email address: sign-in finds a person by email, so two rows would make it pick
   // one at random (an imported parent who is also staff, say).
-  (t) => [uniqueIndex("person_email_unique").on(sql`lower(${t.email})`)],
+  (t) => [
+    uniqueIndex("person_email_unique").on(sql`lower(${t.email})`),
+    // The Staff Hub roster reads active people in name order.
+    index("person_active_staff")
+      .on(t.givenName, t.familyName, t.id)
+      .where(sql`not ${t.disabled}`),
+  ],
 );
 
 export const family = pgTable("family", {
@@ -1319,6 +1325,13 @@ export const hubChannel = pgTable("hub_channel", {
   // Automatic membership always comes from current core records.
   joined: jsonb().$type<Record<string, number>>().notNull().default({}),
 });
+// One counter per channel, raised in the transaction of a change, so a post in All Staff
+// writes one row instead of one per colleague. Not a foreign key: "staff" and "group:<id>"
+// channels have no hub_channel row.
+export const hubChannelVersion = pgTable("hub_channel_version", {
+  channelId: text("channel_id").primaryKey(),
+  version: integer().notNull().default(0),
+});
 const staffId = (name: string) =>
   text(name)
     .$type<PersonId>()
@@ -1338,6 +1351,9 @@ export const hubTopic = pgTable(
     createdAt: text("created_at").notNull(),
     opened: serial().notNull(),
     lastSeq: integer("last_seq").notNull().default(0),
+    // The sender of the message at last_seq when it is readable by everyone in the topic
+    // (not removed, not a forward), else null. Lets unread counts skip a message scan.
+    lastSenderId: text("last_sender_id").$type<PersonId>(),
     lastAt: text("last_at").notNull(),
     pinned: boolean().notNull().default(false),
     locked: boolean().notNull().default(false),
@@ -1352,6 +1368,19 @@ export const hubTopic = pgTable(
     index().on(t.channelId, t.lastSeq),
     index().using("gin", t.participants),
     index().on(t.lastSeq),
+    index("hub_topic_active_pin_seq")
+      .on(t.pinned.desc(), t.lastSeq.desc())
+      .where(sql`${t.mergedInto} is null`),
+    index("hub_topic_active_channel_seq")
+      .on(t.channelId, t.lastSeq.desc())
+      .where(sql`${t.mergedInto} is null`),
+    // Topic search. hub_norm is defined in migration 0054.
+    index("hub_topic_search_trgm")
+      .using(
+        "gin",
+        sql`hub_norm(${t.title} || ' ' || coalesce(${t.summary}, '')) extensions.gin_trgm_ops`,
+      )
+      .where(sql`${t.mergedInto} is null`),
     check("hub_destination", sql`(${t.channelId} is null) = (cardinality(${t.participants}) > 0)`),
   ],
 );
@@ -1371,7 +1400,12 @@ export const hubResolution = pgTable(
     reopenedBy: staffId("reopened_by").notNull(),
     reopenedAt: text("reopened_at").notNull(),
   },
-  (t) => [index().on(t.topicId, t.id)],
+  (t) => [
+    index().on(t.topicId, t.id),
+    index("hub_resolution_summary_trgm")
+      .using("gin", sql`hub_norm(${t.summary}) extensions.gin_trgm_ops`)
+      .where(sql`${t.summary} is not null`),
+  ],
 );
 export const hubState = pgTable(
   "hub_state",
@@ -1383,7 +1417,16 @@ export const hubState = pgTable(
     muted: boolean().notNull().default(false),
     following: boolean().notNull().default(false),
   },
-  (t) => [primaryKey({ columns: [t.personId, t.topicId] }), index().on(t.topicId)],
+  (t) => [
+    primaryKey({ columns: [t.personId, t.topicId] }),
+    index().on(t.topicId),
+    index("hub_state_person_pinned")
+      .on(t.personId, t.topicId)
+      .where(sql`${t.pinned}`),
+    index("hub_state_topic_following")
+      .on(t.topicId, t.personId)
+      .where(sql`${t.following}`),
+  ],
 );
 export const hubMessage = pgTable(
   "hub_message",
@@ -1411,7 +1454,14 @@ export const hubMessage = pgTable(
   },
   (t) => [
     unique().on(t.senderId, t.clientId),
-    index().on(t.topicId, t.seq),
+    // Covers unread counts, which need only these columns: an index-only scan per topic.
+    index("hub_message_topic_seq_cov").on(
+      t.topicId,
+      t.seq.desc(),
+      t.senderId,
+      t.deleted,
+      t.forwardedFrom,
+    ),
     index().on(t.topicId, t.sentAt),
     index().on(t.authorId, t.seq),
     index().using("gin", t.mentions),
@@ -1422,6 +1472,14 @@ export const hubMessage = pgTable(
       "gin",
       sql`to_tsvector('simple', translate(${t.body}, 'أإآٱىيـًٌٍَُِّْ', 'اااايي'))`,
     ),
+    // Trigram prefilters for search; the functions are defined in migration 0054.
+    index("hub_message_phrase_trgm").using(
+      "gin",
+      sql`hub_phrase_norm(${t.body}) extensions.gin_trgm_ops`,
+    ),
+    index("hub_message_media_trgm")
+      .using("gin", sql`hub_norm(hub_media_text(${t.files}, ${t.poll})) extensions.gin_trgm_ops`)
+      .where(sql`jsonb_array_length(${t.files})>0 or ${t.poll} is not null`),
   ],
 );
 const hubMessageId = () =>

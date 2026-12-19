@@ -1254,9 +1254,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     },
     "GET /auth/*": { public: "sign-in itself (Better Auth checks its own sessions)" },
     "POST /auth/*": { public: "sign-in itself (Better Auth checks its own sessions)" },
+    "POST /auth/sign-out": {
+      public: "Better Auth's sign-out, then this person's Staff Hub streams end",
+    },
     "GET /classroom/connect": { request: "/classroom/connect?returnTo=/import" },
     "POST /files": { request: "/files" },
     "GET /files/:key": { request: "/files/x" },
+    "GET /staff-hub/events": { request: "/staff-hub/events" },
   };
 
   it("refuses every route outside /rpc and /api without a session, unless it is listed public", async () => {
@@ -1276,6 +1280,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "/classroom/*",
       "/files",
       "/files/*",
+      "/staff-hub/events",
     ]);
     const unlisted = app.routes.filter((r) => r.method === "ALL" && !middleware.has(r.path));
     expect(unlisted.map((r) => r.path)).toEqual([]);
@@ -1291,6 +1296,58 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       );
       expect([route, res.status]).toEqual([route, 401]);
     }
+  });
+
+  it("serves Staff Hub live events only to staff, uncached and without chat content", async () => {
+    const open = async (personId?: string) => {
+      const controller = new AbortController();
+      const res = await app.fetch(
+        new Request(`http://${A_HOST}/staff-hub/events`, {
+          headers: personId ? { cookie: await on[A_HOST]!.cookie(personId) } : {},
+          signal: controller.signal,
+        }),
+      );
+      return { res, controller };
+    };
+    const cases = [
+      ["signed out", undefined, 401],
+      ["guardian", DEMO.parent, 403],
+      ["student", DEMO.student612, 403],
+      ["staff with no role", DEMO.newStaff, 403],
+    ] as const;
+    for (const [who, personId, status] of cases) {
+      const { res, controller } = await open(personId);
+      expect([who, res.status, res.headers.get("cache-control")]).toEqual([
+        who,
+        status,
+        "private, no-store",
+      ]);
+      controller.abort();
+      await res.body?.cancel();
+    }
+    const { res, controller } = await open(DEMO.teacher);
+    expect([res.status, res.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(first).toMatch(/^event: status\ndata: \{"kind":"updated"/);
+    // Counts and IDs only: no message, title or file text.
+    expect(
+      Object.keys(
+        z.record(z.string(), z.unknown()).parse(JSON.parse(first.split("data: ")[1]!)),
+      ).toSorted(),
+    ).toEqual([
+      "alerts",
+      "enabled",
+      "kind",
+      "latest",
+      "reminder",
+      "reminders",
+      "unread",
+      "version",
+    ]);
+    controller.abort();
+    await reader.cancel();
   });
 
   /** Records the forbidden cases below act on, made once. */

@@ -18,7 +18,7 @@ import {
   visible,
   type MessageRow,
 } from "./access.ts";
-import { changed } from "./live.ts";
+import { changed, changedChannel } from "./live.ts";
 import { editable, pollClosed } from "./read.ts";
 import { readThrough } from "./send.ts";
 
@@ -72,6 +72,10 @@ async function redact(c: SignedIn, row: MessageRow, reason: string) {
   if (!row.deleted) {
     await c.db.insert(t.hubRevision).values({ messageId: row.id, body: row.body, at: stamp() });
     await c.db.update(m).set({ deleted: true, body: "", pinned: false }).where(eq(m.id, row.id));
+    await c.db
+      .update(h)
+      .set({ lastSenderId: null })
+      .where(and(eq(h.id, row.topicId), eq(h.lastSeq, row.seq)));
     await reviseTitle(c.db, row, "");
     await audit(c, "redact", row.id, reason);
   }
@@ -80,13 +84,18 @@ async function redact(c: SignedIn, row: MessageRow, reason: string) {
 export async function act(c: SignedIn, d: HubDirectory, messageId: string, a: HubAction) {
   const { db } = c;
   const personId = d.viewerId;
+  // Reactions, saves, reminders and votes change only the person's own rows. They keep the
+  // topic and message from moving or changing, and colleagues' marks and votes run in parallel.
+  const ownOnly =
+    a.kind === "react" || a.kind === "save" || a.kind === "remind" || a.kind === "vote";
+  const lock = ownOnly ? ("key share" as const) : ("update" as const);
   const [source] = await db.select({ topicId: m.topicId }).from(m).where(eq(m.id, messageId));
-  const topic = await topicFor(db, d, source?.topicId ?? missing(), true);
+  const topic = await topicFor(db, d, source?.topicId ?? missing(), ownOnly ? "key share" : true);
   const [row] = await db
     .select()
     .from(m)
     .where(and(eq(m.id, messageId), eq(m.topicId, topic.id)))
-    .for("update");
+    .for(lock);
   if (!row || row.deleted) missing();
   const [original] = row.forwardedFrom
     ? await db
@@ -177,13 +186,18 @@ export async function act(c: SignedIn, d: HubDirectory, messageId: string, a: Hu
         evidence,
       });
       await audit(c, "report", messageId);
-      await changed(c, [
-        personId,
-        ...d.reviewers.filter((id) => id !== row.senderId && id !== row.authorId),
-      ]);
+      await changed(
+        c,
+        [personId, ...d.reviewers.filter((id) => id !== row.senderId && id !== row.authorId)],
+        { scope: "report", actorId: personId },
+      );
       return ok;
     }
     case "vote":
+      // A double click must not create two ballots. Other voters are not held up.
+      await db.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`vote:${messageId}:${personId}`}, 0))`,
+      );
       await vote(db, row, personId, a.choices);
       break;
     case "suggest": {
@@ -223,7 +237,13 @@ export async function act(c: SignedIn, d: HubDirectory, messageId: string, a: Hu
     default:
       return a satisfies never;
   }
-  await changed(c, personal ? [personId] : rights.participants);
+  // An edit or removal can change a quotation in anyone's draft or outbox: tabs recheck them.
+  const structural = a.kind === "edit" || a.kind === "delete";
+  const meta = { topicId: topic.id, actorId: personId, structural };
+  if (personal) await changed(c, [personId], { ...meta, scope: "personal" });
+  else if (topic.channelId)
+    await changedChannel(c, topic.channelId, rights.participants, { ...meta, scope: "topic" });
+  else await changed(c, rights.participants, { ...meta, scope: "topic" });
   return ok;
 }
 
@@ -286,10 +306,15 @@ export async function forward(
   }
   if (saved.length !== rows.length) conflict();
   const lastSeq = Math.max(...saved.map((row) => row.seq));
-  await db.update(h).set({ lastSeq, lastAt: sentAt }).where(eq(h.id, target.id));
+  await db
+    .update(h)
+    .set({ lastSeq, lastAt: sentAt, lastSenderId: null })
+    .where(eq(h.id, target.id));
   await readThrough(db, target.id, d.viewerId, lastSeq);
   await audit(c, "forward", target.id);
-  await changed(c, rights.participants);
+  const meta = { scope: "topic" as const, topicId: target.id, actorId: d.viewerId };
+  if (target.channelId) await changedChannel(c, target.channelId, rights.participants, meta);
+  else await changed(c, rights.participants, meta);
   return ok;
 }
 
@@ -433,6 +458,8 @@ export async function review(
         ...(topic.channel ? (d.channelMembers.get(topic.channel) ?? []) : topic.participants),
       );
   }
-  await changed(c, notify);
+  // A redaction changes the conversation for everyone who can read it.
+  const structural = input.decision === "redact";
+  await changed(c, notify, { scope: "report", actorId: d.viewerId, structural });
   return ok;
 }

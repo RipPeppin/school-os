@@ -4,6 +4,8 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -240,7 +242,20 @@ function Hub({ topic, message, channel, view }: Route) {
     }
   };
   const compose = () => set({ kind: "compose", channelId: c?.canStart ? c.id : undefined });
-  const props = { open, jump, chat };
+  // Stable handlers, so memoised rows and messages skip redraws when the page state changes.
+  const handlers = useRef({ open, jump, chat });
+  useLayoutEffect(() => {
+    handlers.current = { open, jump, chat };
+  });
+  const props = useMemo(
+    () => ({
+      open: (id: string, nextChannel?: string | null) => handlers.current.open(id, nextChannel),
+      jump: (id: string, from?: string, passage?: string) =>
+        handlers.current.jump(id, from, passage),
+      chat: (id: PersonId) => handlers.current.chat(id),
+    }),
+    [],
+  );
   const query: HubFilter = {
     ...filter,
     channelId: c?.id,
@@ -258,7 +273,7 @@ function Hub({ topic, message, channel, view }: Route) {
     go({ channel, view: activity ? "activity" : undefined });
   };
   useEffect(() => {
-    const timer = setTimeout(() => commit(search), 225);
+    const timer = setTimeout(() => commit(search), 100);
     return () => clearTimeout(timer);
   }, [search]);
   const mode = (activity: boolean) => (
@@ -560,7 +575,7 @@ function Hub({ topic, message, channel, view }: Route) {
                     key={JSON.stringify([channel, current])}
                     filter={{ channelId: c?.id, filter: showResults ? "all" : current }}
                     current={topic}
-                    open={open}
+                    open={props.open}
                   />
                 )}
               </div>

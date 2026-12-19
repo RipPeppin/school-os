@@ -8,13 +8,14 @@ import { createMiddleware } from "hono/factory";
 import { clientIp, crossOrigin, inlineScriptHashes, rateLimit } from "./request-guards.ts";
 import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
-import { authFor, connectClassroom, googleToken, signedInPerson } from "./auth.ts";
+import { authFor, connectClassroom, googleToken, signedInPerson, signedInViewer } from "./auth.ts";
 import { incidents, saveIncident } from "./incidents.ts";
 import { lunch } from "./lunch.ts";
+import { ORPCError } from "@orpc/server";
 import { logServerErrors, type ServerFault } from "./server-errors.ts";
 import { config } from "./config.ts";
-import { can, forgetSchoolWide, withAccess } from "./access.ts";
-import { schoolToday } from "./clock.ts";
+import { can, forgetSchoolWide, schoolWide, withAccess, type StaffChange } from "./access.ts";
+import { schoolToday, todayIn } from "./clock.ts";
 import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { exports } from "./exports.ts";
@@ -27,8 +28,19 @@ import { memo } from "./memo.ts";
 import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
 import { messaging } from "./messaging.ts";
 import { staffHub } from "./staff-hub/index.ts";
-import { changed as staffChanged, wakeStaff } from "./staff-hub/live.ts";
-import { mayReadUpload, policyOf, reconcileMembership, stamp } from "./staff-hub/access.ts";
+import {
+  changed as staffChanged,
+  closeStaffStreams,
+  events as staffEvents,
+  wakeStaff,
+} from "./staff-hub/live.ts";
+import {
+  mayReadUpload,
+  policyOf,
+  reconcileMembership,
+  stamp,
+  staffViewerFromSnapshot,
+} from "./staff-hub/access.ts";
 import { discussions } from "./discussions.ts";
 import { quizzes } from "./quizzes.ts";
 import { conferences } from "./conferences.ts";
@@ -157,7 +169,15 @@ const noStore = createMiddleware(async (c, next) => {
   await next();
   c.header("cache-control", "private, no-store");
 });
-for (const path of ["/rpc/*", "/api/*", "/auth/*", "/classroom/*", "/files", "/files/*"])
+for (const path of [
+  "/rpc/*",
+  "/api/*",
+  "/auth/*",
+  "/classroom/*",
+  "/files",
+  "/files/*",
+  "/staff-hub/events",
+])
   app.use(path, noStore);
 
 // A page on another origin, a sibling subdomain included, can't make changes with a visitor's
@@ -238,6 +258,7 @@ app.use("/auth/*", withSchool);
 app.use("/classroom/*", withSchool);
 app.use("/files", withSchool);
 app.use("/files/*", withSchool);
+app.use("/staff-hub/events", withSchool);
 // Calendar feeds (#36): calendar apps can't sign in, so the secret token in the link is the key.
 app.get("/calendar/public.ics", async (c) => {
   const feed = await publicFeedIfOn(c.var.school.db);
@@ -260,6 +281,14 @@ const icsResponse = ({ filename, ics }: { filename: string; ics: string }) =>
     },
   });
 
+// Signing out ends the person's open Staff Hub streams at once, not at their next recheck.
+app.post("/auth/sign-out", async (c) => {
+  const { school } = c.var;
+  const personId = await signedInPerson(school, c.req.raw.headers);
+  const res = await authFor(school).handler(c.req.raw);
+  if (res.ok && personId) await closeStaffStreams(school, personId);
+  return res;
+});
 app.on(["GET", "POST"], "/auth/*", (c) => authFor(c.var.school).handler(c.req.raw));
 
 // Google's consent for the Classroom import (#22), then back to the screen that asked.
@@ -374,6 +403,37 @@ app.get("/files/:key", async (c) => {
   });
 });
 
+// Staff Hub live events (Server-Sent Events): who may see what changed, never what was said.
+app.get("/staff-hub/events", async (c) => {
+  const { school } = c.var;
+  const signed = await signedInViewer(school, c.req.raw.headers);
+  if (!signed) return c.json({ message: "Sign in first." }, 401);
+  const row =
+    signed.person ??
+    (
+      await school.db
+        .select()
+        .from(schoolSchema.person)
+        .where(eq(schoolSchema.person.id, signed.personId))
+    )[0];
+  const hot = await schoolWide(school.db, school.schoolId);
+  const today = todayIn(hot.timeZone);
+  const [viewer] = row ? await withAccess(school.db, [row], { hot, today }) : [];
+  const refused = () => c.json({ message: "No access." }, 403);
+  if (!viewer || viewer.disabled || !usesStaffHub(viewer)) return refused();
+  const watch = c.req.query("watch");
+  try {
+    return await staffEvents(
+      { ...school, viewer, viewerId: viewer.id, today, origin: "" },
+      watch && watch.length <= 200 ? watch : undefined,
+      c.req.raw.signal,
+    );
+  } catch (error) {
+    if (error instanceof ORPCError && error.status === 403) return refused();
+    throw error;
+  }
+});
+
 function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandler<Context>) {
   app.use(`${prefix}/*`, withSchool, async (c, next) => {
     const { school } = c.var;
@@ -386,12 +446,15 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     let storedInTransaction = false;
     let tellHost = false;
     let schoolWideChanged = false;
-    const changedStaff = new Set<PersonId>();
+    const changedStaff: { people: PersonId[]; change: StaffChange | undefined }[] = [];
+    const signed = await signedInViewer(school, c.req.raw.headers);
     // Saved after the request, outside its transaction: a failed change rolls back, its incident stays.
     const faults: ServerFault[] = [];
     const context: Context = {
       ...school,
-      viewerId: await signedInPerson(school, c.req.raw.headers),
+      viewerId: signed?.personId,
+      viewerRow: signed?.person,
+      staffViewer: staffViewerFromSnapshot,
       origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && (async (notice) => void notices.push(notice)),
       tellHost: alert && (async () => void (tellHost = true)),
@@ -401,8 +464,8 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
         await staffChanged({ db: tx }, await reconcileMembership(tx));
         schoolWideChanged = true;
       },
-      staffChanged: (people) => {
-        for (const id of people) changedStaff.add(id);
+      staffChanged: (people, change) => {
+        changedStaff.push({ people, change });
       },
       googleToken: () => googleToken(school, c.req.raw.headers),
     };
@@ -448,7 +511,11 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     }
     // After the commit, so no request can cache the rows from before it (access.ts: schoolWide).
     if (schoolWideChanged) forgetSchoolWide(school.schoolId);
-    if (response.ok) wakeStaff(school.schoolId, schoolWideChanged ? undefined : changedStaff);
+    if (response.ok) {
+      if (schoolWideChanged) wakeStaff(school.schoolId);
+      else
+        for (const { people, change } of changedStaff) wakeStaff(school.schoolId, people, change);
+    }
     for (const fault of faults) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- a request has at most a fault or two, each saved on its own

@@ -22,6 +22,7 @@ import {
   arrayContains,
   arrayOverlaps,
   asc,
+  desc,
   eq,
   gte,
   inArray,
@@ -30,7 +31,14 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { membersOf, namedInGroups, withAccess, type SignedIn } from "../access.ts";
+import {
+  membersOf,
+  namedInGroups,
+  withAccess,
+  type RosterStamp,
+  type SignedIn,
+  type Viewer,
+} from "../access.ts";
 import { now, school } from "../clock.ts";
 import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
 
@@ -83,8 +91,8 @@ export async function policyOf(db: SchoolDb) {
   return saved?.policy ?? defaultPolicy;
 }
 
-export type HubRequest = Pick<SignedIn, "db" | "viewer" | "schoolId" | "today">;
-async function roster(db: SchoolDb) {
+export type HubRequest = Pick<SignedIn, "db" | "viewer" | "schoolId" | "today" | "rosterStamp">;
+async function roster(db: SchoolDb, today?: string) {
   const groups = await db.select().from(t.staffGroup);
   const named = namedInGroups(groups);
   const p = t.person;
@@ -108,11 +116,19 @@ async function roster(db: SchoolDb) {
     )
     .orderBy(asc(p.givenName), asc(p.familyName), asc(p.id));
   // Re-resolve grants on sensitive reads too: a revoked role must not survive a hot cache.
-  const memberships = await membersOf(db, groups, rows);
+  const memberships = await membersOf(db, groups, rows, { today });
   const staff = (
     await withAccess(db, rows, {
-      hot: { roles: await db.select().from(t.staffRole), groups },
+      // In signedIn's order: a viewer taken from this roster lists its roles the same way.
+      hot: {
+        roles: await db
+          .select()
+          .from(t.staffRole)
+          .orderBy(desc(t.staffRole.full), asc(t.staffRole.name)),
+        groups,
+      },
       memberships,
+      today,
     })
   ).filter(usesStaffHub);
   const staffIds = staff.map((person) => person.id);
@@ -213,28 +229,36 @@ export async function stopDirectDeliveries(db: SchoolDb, allowed: PersonId[]) {
   )`);
 }
 
-export async function directory(c: HubRequest, allowDisabled = false): Promise<HubDirectory> {
-  const { db, viewer, today } = c;
-  if (viewer.disabled || !usesStaffHub(viewer)) deny();
+type Staff = Roster["staff"][number];
+type ChannelEntry = {
+  id: string;
+  name: string;
+  kind: HubChannel["kind"];
+  row: ChannelRow | undefined;
+  settings: HubChannelSettings;
+  members: PersonId[];
+  memberSet: ReadonlySet<PersonId>;
+  audience: string;
+  historyFrom: string | null;
+};
+/** Everything in a directory that is the same for every viewer on one school day. */
+type Snapshot = {
+  policy: HubPolicy;
+  timeZone: string;
+  staff: ReadonlyMap<PersonId, Staff>;
+  people: PublicDirectory["people"];
+  channels: ChannelEntry[];
+  channelMembers: Map<string, PersonId[]>;
+  reviewers: PersonId[];
+};
+
+async function snapshot(db: SchoolDb, today: string): Promise<Snapshot> {
   const policy = await policyOf(db);
-  if (!policy.enabled && !allowDisabled) deny();
   const stored = await db.select().from(t.hubChannel);
-  const current = await roster(db);
+  const current = await roster(db, today);
   const { staff, staffIds: memberIds, groups, groupIds } = current;
-  const actor = staff.find((row) => row.id === viewer.id) ?? deny();
-  const people = staff.map(({ id, givenName, familyName, arabicName, title, preferences }) => ({
-    id,
-    givenName,
-    familyName,
-    arabicName,
-    title,
-    available: preferences?.available ?? "hidden",
-    acceptDirect: preferences?.acceptDirect ?? true,
-  }));
-  const channels: HubChannel[] = [];
   await reconcile(db, stored, current);
   const saved = new Map(stored.map((row) => [row.id, row]));
-  const joining = new Map<string, ChannelRow["joined"]>();
   const timeZone = (await school(db)).timeZone;
   const year = schoolYearStart(today);
   const starts = new Map<string, string>();
@@ -243,27 +267,161 @@ export async function directory(c: HubRequest, allowDisabled = false): Promise<H
     starts.set(day, start);
     return start;
   };
+  const channels: ChannelEntry[] = [];
+  const channelMembers = new Map<string, PersonId[]>();
+  const add = (id: string, name: string, kind: HubChannel["kind"], members: PersonId[]) => {
+    channelMembers.set(id, members);
+    const row = saved.get(id);
+    const settings = row?.settings ?? defaults;
+    channels.push({
+      id,
+      name,
+      kind,
+      row,
+      settings,
+      members,
+      memberSet: new Set(members),
+      audience: digest([
+        id,
+        members.toSorted().map((person) => [person, row?.joined[person]]),
+        settings,
+        year,
+      ]),
+      historyFrom:
+        settings.history === "year"
+          ? midnight(year)
+          : settings.history === "date"
+            ? midnight(settings.since ?? today)
+            : null,
+    });
+  };
+  add("staff", "", "staff", memberIds);
+  for (const group of groups)
+    add(`group:${group.id}`, group.name, "group", groupIds.get(`group:${group.id}`) ?? []);
+  for (const row of stored)
+    if (row.kind === "managed" || row.kind === "open")
+      add(
+        row.id,
+        row.name,
+        row.kind,
+        memberIds.filter((id) => Object.hasOwn(row.joined, id)),
+      );
+  return {
+    policy,
+    timeZone,
+    staff: new Map(staff.map((person) => [person.id, person])),
+    people: staff.map(({ id, givenName, familyName, arabicName, title, preferences }) => ({
+      id,
+      givenName,
+      familyName,
+      arabicName,
+      title,
+      available: preferences?.available ?? "hidden",
+      acceptDirect: preferences?.acceptDirect ?? true,
+    })),
+    channels,
+    channelMembers,
+    reviewers: staff
+      .filter((person) => holds(person, "overseeMessages"))
+      .map((person) => person.id),
+  };
+}
+
+// One roster per school, rebuilt when hub_roster_seq moves (any change to people, roles, groups,
+// classes, channels, settings or preferences, including direct SQL) or the school day changes.
+// Only a roster built while no such change was uncommitted is kept (hub_roster_stamp).
+const MAX_SCHOOLS = 64;
+const snapshots = new Map<
+  string,
+  { key: string; value: Promise<Snapshot>; ready?: Snapshot | undefined }
+>();
+
+/** A channel's members in this worker's latest roster, to route another worker's change. */
+export const cachedMembers = (schoolId: string, channelId: string) =>
+  snapshots.get(schoolId)?.ready?.channelMembers.get(channelId);
+
+async function rosterStamp(db: SchoolDb) {
+  const {
+    rows: [current = missing()],
+  } = await db.execute<{ version: string; settled: boolean }>(
+    sql`select version, settled from hub_roster_stamp()`,
+  );
+  return current;
+}
+
+/**
+ * A Staff Hub request's viewer from the cached roster: one roster read instead of the person's
+ * grants, groups and classes. No viewer when the roster is cold, stale or lacks them. The stamp
+ * serves the request's first directory on the same connection, so a write transaction (another
+ * connection) or a long poll's second look reads it afresh.
+ */
+export async function staffViewerFromSnapshot(
+  c: Pick<SignedIn, "db" | "schoolId">,
+  today: string,
+  row: typeof t.person.$inferSelect,
+): Promise<{ viewer: Viewer | undefined; rosterStamp: RosterStamp }> {
+  const current = await rosterStamp(c.db);
+  const hit = snapshots.get(c.schoolId);
+  const staff =
+    !row.disabled && hit?.key === `${current.version} ${today}`
+      ? hit.ready?.staff.get(row.id)
+      : undefined;
+  const viewer = staff && { ...row, roles: staff.roles, access: staff.access };
+  return { viewer, rosterStamp: { ...current, db: c.db, used: false } };
+}
+
+async function cachedSnapshot(
+  db: SchoolDb,
+  schoolId: string,
+  today: string,
+  known?: { version: string; settled: boolean },
+) {
+  const current = known ?? (await rosterStamp(db));
+  const key = `${current.version} ${today}`;
+  const hit = snapshots.get(schoolId);
+  if (hit?.key === key) {
+    snapshots.delete(schoolId);
+    snapshots.set(schoolId, hit);
+    return hit.value;
+  }
+  const value = snapshot(db, today);
+  if (!current.settled) return value;
+  // Concurrent requests after a change share one build.
+  const entry: { key: string; value: Promise<Snapshot>; ready?: Snapshot } = { key, value };
+  snapshots.delete(schoolId);
+  snapshots.set(schoolId, entry);
+  value.then(
+    (ready) => (entry.ready = ready),
+    () => snapshots.get(schoolId) === entry && snapshots.delete(schoolId),
+  );
+  const oldest = snapshots.keys().next().value;
+  if (snapshots.size > MAX_SCHOOLS && oldest !== undefined) snapshots.delete(oldest);
+  return value;
+}
+
+export async function directory(c: HubRequest, allowDisabled = false): Promise<HubDirectory> {
+  const { db, viewer, today } = c;
+  if (viewer.disabled || !usesStaffHub(viewer)) deny();
+  const pre = c.rosterStamp;
+  const known = pre?.db === db && !pre.used ? pre : undefined;
+  if (known) known.used = true;
+  const s = await cachedSnapshot(db, c.schoolId, today, known);
+  if (!s.policy.enabled && !allowDisabled) deny();
+  const actor = s.staff.get(viewer.id) ?? deny();
   const canConfigure = hasFullAccess(actor);
   const canCreate = holds(actor, "createStaffChannels");
   const moderate = holds(actor, "moderateStaffChat");
-  const channelMembers = new Map<string, PersonId[]>();
-  const append = (id: string, name: string, kind: HubChannel["kind"], members: PersonId[]) => {
-    channelMembers.set(id, members);
-    const row = saved.get(id);
-    const joined = members.includes(viewer.id);
-    if (!joined && kind !== "open") return;
-    const settings = row?.settings ?? defaults;
-    const canPublish =
-      joined &&
-      (holds(actor, "postAllStaff") || (kind !== "staff" && holds(actor, "postStaffChannel")));
+  const postAll = holds(actor, "postAllStaff");
+  const postChannel = holds(actor, "postStaffChannel");
+  const channels: HubChannel[] = [];
+  const joining = new Map<string, ChannelRow["joined"]>();
+  for (const entry of s.channels) {
+    const { id, name, kind, row, settings, members, memberSet, historyFrom } = entry;
+    const joined = memberSet.has(viewer.id);
+    if (!joined && kind !== "open") continue;
+    const canPublish = joined && (postAll || (kind !== "staff" && postChannel));
     const canManage = joined && (moderate || (row?.owner === viewer.id && canCreate));
     if (row && settings.history === "joining") joining.set(id, row.joined);
-    const historyFrom =
-      settings.history === "year"
-        ? midnight(year)
-        : settings.history === "date"
-          ? midnight(settings.since ?? today)
-          : null;
     const active = joined && !settings.archived;
     channels.push({
       ...settings,
@@ -278,47 +436,26 @@ export async function directory(c: HubRequest, allowDisabled = false): Promise<H
       canStart: active && (settings.start === "members" || canPublish),
       canReply: active && (settings.reply === "members" || canPublish),
       members: joined ? members : [],
-      audience: joined
-        ? digest([
-            id,
-            members.toSorted().map((person) => [person, row?.joined[person]]),
-            settings,
-            year,
-          ])
-        : "",
+      audience: joined ? entry.audience : "",
     });
-  };
-  append("staff", "", "staff", memberIds);
-  for (const group of groups)
-    append(`group:${group.id}`, group.name, "group", groupIds.get(`group:${group.id}`) ?? []);
-  for (const row of stored)
-    if (row.kind === "managed" || row.kind === "open") {
-      append(
-        row.id,
-        row.name,
-        row.kind,
-        memberIds.filter((id) => Object.hasOwn(row.joined, id)),
-      );
-    }
+  }
   return {
     viewerId: actor.id,
-    people,
+    people: s.people,
     channels,
     preferences: actor.preferences ?? hubDefaults,
-    policy,
+    policy: s.policy,
     canCreate,
     canConfigure,
     canReview: holds(actor, "overseeMessages"),
     canRedact: moderate && holds(actor, "overseeMessages"),
     canExport: canConfigure && holds(actor, "exportRecords"),
-    channelMembers,
-    timeZone,
+    channelMembers: s.channelMembers,
+    timeZone: s.timeZone,
     today,
     now: stamp(),
     joining,
-    reviewers: staff
-      .filter((person) => holds(person, "overseeMessages"))
-      .map((person) => person.id),
+    reviewers: s.reviewers,
   };
 }
 
@@ -435,18 +572,19 @@ export function moveChannels(
 export const currentTopicId = (id: string) =>
   sql<string>`coalesce((select merged_into from hub_topic where id=${id}), ${id})`;
 
+/** `true` locks the topic for a change to it; "key share" only keeps it from moving or merging. */
 export async function topicFor(
   db: SchoolDb,
   d: HubDirectory,
   id: string | SQL<string>,
-  lock = false,
+  lock: boolean | "key share" = false,
 ) {
   const h = t.hubTopic;
   const read = db
     .select()
     .from(h)
     .where(and(eq(h.id, id), visible(d)));
-  const [topic] = await (lock ? read.for("update") : read);
+  const [topic] = await (lock ? read.for(lock === true ? "update" : lock) : read);
   return topic ?? missing();
 }
 

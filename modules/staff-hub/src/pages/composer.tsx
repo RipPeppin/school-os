@@ -50,17 +50,7 @@ import { InsertLink } from "./insert-link.tsx";
 import { schoolLink } from "./rich-text.tsx";
 import { EmojiPicker } from "./emoji.tsx";
 import { PollEditor } from "./poll.tsx";
-import {
-  Check,
-  DateTime,
-  Failure,
-  Loading,
-  Modal,
-  People,
-  matchPerson,
-  matches,
-  useHub,
-} from "./parts.tsx";
+import { Check, DateTime, Failure, Loading, Modal, People, matches, useHub } from "./parts.tsx";
 
 type Quote = NonNullable<HubSend["quote"]>;
 export type Destination = {
@@ -130,7 +120,7 @@ export function Composer({
   confirmSent = false,
   sectionId,
 }: ComposerProps) {
-  const { d, t, name, people, scheduledTime, reach, channelName } = useHub();
+  const { d, t, name, people, scheduledTime, reach, channelName, matchPerson } = useHub();
   const fieldId = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   const draft = useComposerDraft(target, requestedTopic);
@@ -290,9 +280,10 @@ export function Composer({
             kind: "everyone",
             label: t("everyoneAlert", { total: participants.length - 1 }),
           });
+        const matching = matchPerson(q);
         for (const id of participants) {
           const person = people.get(id);
-          if (!person || id === d.viewerId || !matchPerson(person, q) || v.mentions.includes(id))
+          if (!person || id === d.viewerId || !matching(person) || v.mentions.includes(id))
             continue;
           results.push({ kind: "person", id, label: name(id) });
           if (results.length >= 12) break;
