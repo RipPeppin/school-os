@@ -2961,6 +2961,119 @@ test("webhooks: the principal adds an address, keeps its secret, pauses, resumes
   await expect(page.getByRole("button", { name: "Add address" })).toHaveCount(0);
 });
 
+test("syllabus and discussions: the teacher writes both, the student reads and replies, the parent reads the syllabus (issue 595)", async ({
+  page,
+}) => {
+  const syllabus = "Journey: we cover fractions, then ratios.";
+  const topic = "Journey: where do you use fractions?";
+  const answer = "Journey: when I split a pizza with my brothers.";
+  await start(page, "staff-math");
+
+  // Teacher: writes the syllabus.
+  await openClass(page, "Syllabus");
+  await page.getByRole("button", { name: "Edit syllabus" }).click();
+  const editor = page.getByRole("textbox", { name: "Syllabus" });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type(syllabus);
+  await page.getByRole("button", { name: "Save syllabus" }).click();
+  await expect(page.getByRole("button", { name: "Edit syllabus" })).toBeVisible();
+  await expect(page.getByRole("main").getByText(syllabus)).toBeVisible();
+
+  // Teacher: starts a discussion for the class.
+  await page.getByRole("link", { name: "Discussions", exact: true }).click();
+  await settled(page);
+  await page.getByRole("button", { name: "New discussion" }).click();
+  await page.getByLabel("Title").fill(topic);
+  await page.getByRole("textbox", { name: "Prompt" }).click();
+  await page.keyboard.type("Give one example from home.");
+  await page.getByRole("button", { name: "Post discussion" }).click();
+  const listed = page.getByRole("main").getByRole("link", { name: new RegExp(topic) });
+  await expect(listed).toContainText("0 replies");
+
+  // Student: reads the syllabus, then answers the discussion.
+  await viewAs(page, student);
+  await go(page, "/units");
+  await page.getByRole("main").getByRole("link", { name: course, exact: true }).click();
+  await expect(page.getByRole("region", { name: "Syllabus" }).getByText(syllabus)).toBeVisible();
+  await go(page, "/discussions");
+  await page.getByRole("main").getByRole("link", { name: course, exact: true }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: new RegExp(topic) })
+    .click();
+  await page.getByRole("textbox", { name: "Your reply" }).click();
+  await page.keyboard.type(answer);
+  await page.getByRole("button", { name: "Post reply" }).click();
+  await expect(page.getByRole("main").getByText(answer)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "1 reply" })).toBeVisible();
+
+  // Parent: reads the same syllabus for their child.
+  await viewAs(page, parent);
+  await go(page, "/units?student=student-demo-7");
+  await page.getByRole("main").getByRole("link", { name: course, exact: true }).click();
+  await expect(page.getByRole("region", { name: "Syllabus" }).getByText(syllabus)).toBeVisible();
+
+  // Teacher: sees the reply counted.
+  await viewAs(page, teacher);
+  await openClass(page, "Discussions");
+  await expect(page.getByRole("main").getByRole("link", { name: new RegExp(topic) })).toContainText(
+    "1 reply",
+  );
+});
+
+test("projects: a teacher adds one, comments and moves it; the principal sees the change; a parent can't open them (issue 595)", async ({
+  page,
+}) => {
+  const title = "Journey: science fair tables";
+  const note = "Journey: the hall is free on Friday.";
+  await start(page, "staff-math");
+  await go(page, "/projects");
+
+  // Teacher: adds a project with no next step, so it starts as an idea, and comments on it.
+  await page.getByRole("button", { name: "New project" }).click();
+  const form = page.getByRole("dialog", { name: "New project" });
+  await form.getByLabel("Title").fill(title);
+  await form.getByRole("button", { name: "Add project" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText(/^Idea · Owner: /)).toBeVisible();
+  await sheet.getByRole("textbox", { name: "Add a comment" }).fill(note);
+  await sheet.getByRole("button", { name: "Post comment" }).click();
+  await expect(sheet.getByText(note)).toBeVisible();
+  await expect(sheet.getByRole("textbox", { name: "Add a comment" })).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  // Teacher: moves it to Doing from the card's menu, which asks for the next step.
+  await page.getByRole("group", { name: "View" }).getByText("List", { exact: true }).click();
+  await page.getByRole("button", { name: `Move ${title} to another stage` }).click();
+  await page.getByRole("menuitem", { name: "Doing" }).click();
+  await page.getByLabel("What's the next step?").fill("Book the hall");
+  await page.getByRole("button", { name: "Move to Doing" }).click();
+  await expect(page.getByRole("dialog").getByText(/^Doing · Owner: /)).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The card itself, not the line about it under Recent changes.
+  const card = page
+    .getByRole("main")
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: title, exact: true }) });
+  await expect(card).toContainText("Book the hall");
+
+  // Principal: sees the move under Recent changes.
+  await viewAs(page, principal);
+  await go(page, "/projects");
+  await expect(
+    page
+      .getByRole("region", { name: "Recent changes" })
+      .getByText(new RegExp(`moved ${title} from Idea to Doing`)),
+  ).toBeVisible();
+
+  // Parent: projects are for staff only.
+  await viewAs(page, parent);
+  await go(page, "/projects");
+  await expect(page.getByText("Projects are for school staff.")).toBeVisible();
+});
+
 test.describe("role isolation", () => {
   test("Billing has no Messages", async ({ page }) => {
     await start(page, "staff-billing");
