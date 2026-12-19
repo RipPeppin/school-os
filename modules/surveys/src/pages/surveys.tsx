@@ -32,7 +32,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
-import { PrintButton, PrintDocument } from "@school-os/ui/components/print";
+import { PrintButton, PrintPlaceholder } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Sheet,
@@ -371,11 +371,7 @@ function ResultsSheet({
         )}
         {/* Without results to print, paper still carries only the report's note, never the app
             behind the sheet with what it last showed (issue 672). */}
-        {s && r?.kind !== "shown" && (
-          <PrintDocument schoolName="" title={s.title} settings="loading">
-            {null}
-          </PrintDocument>
-        )}
+        {s && r?.kind !== "shown" && <PrintPlaceholder />}
       </SheetContent>
     </Sheet>
   );

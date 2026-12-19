@@ -51,6 +51,11 @@ it("prints counts and percentages, never a written answer or a hidden question",
   const report = document.body.querySelector("[data-print-report]");
   const text = report?.textContent ?? "";
   expect(text).toContain("Test School");
+  // The title, like everything else, sits where only a print the Print button prepared shows it.
+  expect(report?.querySelector("[data-print-content] h1")?.textContent).toBe(survey.title);
+  expect(
+    report?.querySelector(":scope > :not([data-print-content], [data-print-unverified], style)"),
+  ).toBeNull();
   expect(text).not.toContain("print.confidential");
   expect(text).toContain("Monday");
   expect(text).toContain("surveys.printWritten");

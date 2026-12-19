@@ -83,22 +83,23 @@ export function PrintDocument({
           confidential ? t("print.confidential") : undefined,
         )}
       </style>
-      <header className="mb-6 flex flex-col gap-1 border-b pb-3">
-        <div className="flex items-center gap-3">
-          {logo && <img src={logo} alt="" className="h-12 w-auto" />}
-          <p className="font-semibold" dir="auto">
-            {schoolName}
-          </p>
-        </div>
-        <h1 className="text-xl font-bold [overflow-wrap:anywhere]" dir="auto">
-          {title}
-        </h1>
-        <p className="text-xs">{t("print.printed", { date: printed })}</p>
-        {confidential && <p className="text-xs font-semibold">{t("print.confidential")}</p>}
-      </header>
-      {/* Only a print the Print button prepared shows the contents (it sets data-print-verified
-          after asking the server again); the browser's own menu gets a note to use the button. */}
+      {/* Only a print the Print button prepared shows the contents, header included (it sets
+          data-print-verified after asking the server again); the browser's own menu gets a note
+          to use the button, and nothing the page last showed. */}
       <div data-print-content>
+        <header className="mb-6 flex flex-col gap-1 border-b pb-3">
+          <div className="flex items-center gap-3">
+            {logo && <img src={logo} alt="" className="h-12 w-auto" />}
+            <p className="font-semibold" dir="auto">
+              {schoolName}
+            </p>
+          </div>
+          <h1 className="text-xl font-bold [overflow-wrap:anywhere]" dir="auto">
+            {title}
+          </h1>
+          <p className="text-xs">{t("print.printed", { date: printed })}</p>
+          {confidential && <p className="text-xs font-semibold">{t("print.confidential")}</p>}
+        </header>
         {ready ? (
           children
         ) : (
@@ -108,6 +109,18 @@ export function PrintDocument({
       <p data-print-unverified>{t("print.useButton")}</p>
     </article>,
     document.body,
+  );
+}
+
+/**
+ * For a printable screen while its data loads or after it failed: paper carries only the note to
+ * use the Print button, never the app with what it last showed (issue 672).
+ */
+export function PrintPlaceholder() {
+  return (
+    <PrintDocument schoolName="" title="" settings="loading">
+      {null}
+    </PrintDocument>
   );
 }
 

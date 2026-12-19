@@ -791,6 +791,7 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
     paper.getByText("To print this, use the Print button on the page.", { exact: false }),
   ).toBeVisible();
   await expect(paper.getByRole("table")).toHaveCount(0);
+  await expect(paper.getByRole("heading", { name: "Lunch hand-out list" })).toBeHidden();
   await page.emulateMedia({ media: "screen" });
 
   // Loaded again: the office prints the list with each meal's total and who gets it.
@@ -871,6 +872,9 @@ test("school settings: the principal sets A4 and the confidential line, the lunc
   await line.click();
   await expect(line).not.toBeChecked();
   await go(page, "/lunch/manage");
+  await stubPrint(page);
+  await page.getByRole("button", { name: "Print" }).click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
   await page.emulateMedia({ media: "print" });
   await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
   await expect(lunchPaper).not.toContainText("Confidential");

@@ -17,7 +17,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
-import { PrintButton, PrintDocument } from "@school-os/ui/components/print";
+import { PrintButton, PrintDocument, PrintPlaceholder } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
@@ -65,12 +65,14 @@ export function MemoPage() {
     return (
       <Page width="narrow">
         <ListSkeleton />
+        <PrintPlaceholder />
       </Page>
     );
   if (week.isError)
     return (
       <Page width="narrow">
         <QueryError kind={errorKind(week.error)} onRetry={week.refetch} />
+        <PrintPlaceholder />
       </Page>
     );
   const data = week.data;

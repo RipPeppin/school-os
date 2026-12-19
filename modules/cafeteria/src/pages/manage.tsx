@@ -22,7 +22,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
-import { PrintButton, PrintDocument } from "@school-os/ui/components/print";
+import { PrintButton, PrintDocument, PrintPlaceholder } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import {
@@ -112,6 +112,7 @@ export function LunchManagePage() {
           </PageSection>
         </>
       )}
+      {!lunch.isSuccess && <PrintPlaceholder />}
       {lunch.isSuccess && (
         <PrintDocument
           schoolName={me.school.name}
