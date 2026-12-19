@@ -11,6 +11,8 @@ export const ErrorReason = z.enum([
   "takeWindowClosed",
   /** A draft references a file that can no longer be attached. */
   "attachmentUnavailable",
+  /** A queued reply still points to an earlier conversation. */
+  "topicMerged",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({ reason: ErrorReason });

@@ -31,6 +31,7 @@ import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
 import {
   type HubDirectory,
   audience,
+  currentTopicId,
   missing,
   moveChannels,
   readableMessage,
@@ -503,19 +504,28 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
     d,
     addresses.flatMap((a) => (a.kind === "topic" && a.source ? [a.source.messageId] : [])),
   );
+  // A merge keeps old links alive. Look up the latest topic for each requested
+  // address in one query, and apply today's membership and history window there.
+  const requested = db
+    .select({ id: h.id, mergedInto: h.mergedInto })
+    .from(h)
+    .where(inArray(h.id, ids))
+    .as("requested");
   const topics = new Map(
     (ids.length
       ? await db
           .select({
+            requestedId: requested.id,
             id: h.id,
             title: h.title,
             channelId: h.channelId,
             participants: h.participants,
           })
-          .from(h)
-          .where(and(visible(d), inArray(h.id, ids)))
+          .from(requested)
+          .innerJoin(h, eq(h.id, sql`coalesce(${requested.mergedInto}, ${requested.id})`))
+          .where(visible(d))
       : []
-    ).map((row) => [row.id, row]),
+    ).map((row) => [row.requestedId, row]),
   );
   const channels = new Set(d.channels.filter((c) => c.joined).map((c) => c.id));
   const contacts = new Set(d.people.filter((p) => p.acceptDirect).map((p) => p.id));
@@ -529,26 +539,27 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
       channelId: string | null;
       participants: PersonId[];
       quoteChanged?: boolean;
+      mergedInto?: string;
     }[] => {
       switch (address.kind) {
         case "topic": {
           const row = topics.get(address.topicId);
+          if (!row) return [];
           const source = address.source && sources.original(address.source.messageId);
           const changed =
             address.source &&
-            (source?.topicId !== address.topicId ||
+            (source?.topicId !== row.id ||
               source.editedAt !== (address.source.sourceEditedAt ?? null));
-          return row
-            ? [
-                {
-                  index,
-                  title: row.title,
-                  channelId: row.channelId,
-                  participants: row.participants,
-                  ...(changed ? { quoteChanged: true } : {}),
-                },
-              ]
-            : [];
+          return [
+            {
+              index,
+              title: row.title,
+              channelId: row.channelId,
+              participants: row.participants,
+              ...(row.id === address.topicId ? {} : { mergedInto: row.id }),
+              ...(changed ? { quoteChanged: true } : {}),
+            },
+          ];
         }
         case "channel":
           return channels.has(address.channelId)
@@ -599,9 +610,7 @@ export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
   if (f.anchor && !anchor) missing();
   const requested = anchor?.id ?? f.topicId ?? missing();
   // An old topic ID confers no access at the destination.
-  const current = anchor
-    ? eq(h.id, requested)
-    : sql`${h.id}=coalesce((select merged_into from hub_topic where id=${requested}),${requested})`;
+  const current = eq(h.id, anchor ? requested : currentTopicId(requested));
   const [summary] = await db
     .select({ topic: h, state: s, unread: countUnread(d) })
     .from(h)

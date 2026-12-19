@@ -2056,30 +2056,152 @@ test.describe("Staff Hub", () => {
     await outsider.close();
   });
 
+  async function postToAllStaff(page: Page, body: string) {
+    await go(page, "/staff-hub");
+    await compose(page, /All staff/, "All staff");
+    await box(page, "Message").fill(body);
+    await button(page, "Send").click();
+    await expect(page.getByRole("heading", { name: body, exact: true })).toBeVisible();
+    return "/staff-hub" + new URL(page.url()).search;
+  }
+
+  async function mergeTopics(page: Page, oldLink: string, into: string) {
+    await go(page, oldLink);
+    await button(page, "Conversation actions").click();
+    await page.getByRole("menuitem", { name: "Merge into a topic" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill(into);
+    await dialog.getByRole("combobox", { name: "Topic", exact: true }).click();
+    await page.getByRole("option", { name: into, exact: true }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("heading", { name: into, exact: true })).toBeVisible();
+  }
+
+  test("a teacher reviews a merged reply without overwriting the other topic’s draft", async ({
+    page,
+    browser,
+  }) => {
+    await start(page, "staff-principal");
+    const source = "Unlocking the library";
+    const into = "Library opening hours";
+    const oldLink = await postToAllStaff(page, source);
+    const currentLink = await postToAllStaff(page, into);
+    const writer = await browser.newPage();
+    await start(writer, "staff-math");
+    await go(writer, currentLink);
+    const reply = box(writer, "Reply to " + into);
+    const current = "I can stay until four.";
+    const original = "I will bring the key.";
+    await reply.fill(current);
+    await go(writer, oldLink);
+    await button(writer, "Quote").click();
+    await box(writer, "Reply to " + source).fill(original);
+    await mergeTopics(page, oldLink, into);
+    await expect(page.getByRole("article")).toHaveCount(2);
+    await expect(reply).toHaveValue(original);
+    await expect(button(writer, "Send")).toBeDisabled();
+    await writer.reload();
+    await expect(reply).toHaveValue(original);
+    await expect(button(writer, "Remove quote")).toBeVisible();
+    await go(writer, currentLink);
+    await expect(reply).toHaveValue(current);
+    await button(writer, "More options").click();
+    await writer.getByRole("menuitem", { name: "Drafts", exact: true }).click();
+    const drafts = writer.getByRole("dialog", { name: "Drafts" });
+    await expect(drafts.getByRole("listitem")).toHaveCount(2);
+    await drafts.getByRole("button", { name: /^Merged draft/ }).click();
+    await expect(reply).toHaveValue(original);
+    await expect(button(writer, "Send")).toBeDisabled();
+    await button(writer, "Who can read this?").click();
+    await expect(writer.getByRole("dialog")).toContainText(into);
+    await button(writer, "Use this audience").click();
+    await expect(page.getByRole("article")).toHaveCount(2);
+    await button(writer, "Send").click();
+    await expect(page.getByRole("article").filter({ hasText: original })).toHaveCount(1);
+    await expect(page.getByRole("article").filter({ hasText: current })).toHaveCount(0);
+    await expect(reply).toHaveValue(current);
+    // Even the accessible Sent label on a message below the fold belongs
+    // to the scrolling history. It must not add a second page scrollbar.
+    await writer.setViewportSize({ width: 568, height: 320 });
+    await expect.poll(() => writer.evaluate(() => document.documentElement.scrollHeight)).toBe(320);
+    await expect(button(writer, "Send")).toBeInViewport({ ratio: 1 });
+    await writer.setViewportSize({ width: 1280, height: 800 });
+    await writer.reload();
+    await expect(reply).toHaveValue(current);
+    expect(await writer.evaluate(() => JSON.stringify(localStorage))).not.toContain(original);
+    // A refused message link is not proof of access loss to a topic in the same URL.
+    await go(writer, currentLink + "&message=missing-library-note");
+    await expect(writer.getByText(/This conversation is unavailable/)).toBeVisible();
+    await go(writer, currentLink);
+    await expect(reply).toHaveValue(current);
+    await writer.close();
+  });
+
+  test("a merge between delivery and reconnect keeps one copy and recovers the unsent reply", async ({
+    page,
+    browser,
+  }) => {
+    await start(page, "staff-principal");
+    const source = "Hall seating on Friday";
+    const into = "Assembly seating plan";
+    const oldLink = await postToAllStaff(page, source);
+    await postToAllStaff(page, into);
+    const writer = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await start(writer, "staff-math");
+    await go(writer, oldLink);
+    const reply = box(writer, "Reply to " + source);
+    const accepted = "I can bring ten chairs.";
+    const waiting = "Please leave space for another row.";
+    let delivered = false;
+    await writer.route("**/rpc/staffHub/send", async (route) => {
+      if (!delivered) {
+        delivered = true;
+        const receipt = await route.fetch();
+        expect(receipt.ok()).toBe(true);
+      }
+      await route.abort("failed");
+    });
+    await button(writer, "Quote").click();
+    await reply.fill(accepted);
+    await button(writer, "Send").click();
+    await expect(button(writer, "Outbox (1)")).toBeVisible();
+    await expect(reply).toHaveValue("");
+    await reply.fill(waiting);
+    await button(writer, "Send").click();
+    await expect(button(writer, "Outbox (2)")).toBeVisible();
+    await mergeTopics(page, oldLink, into);
+    await expect(box(writer, "Reply to " + into)).toBeVisible();
+    await expect(writer.getByText(/This topic was merged into/)).toHaveCount(0);
+    await expect(button(writer, "Outbox (2)")).toBeVisible();
+    await go(writer, "/staff-hub");
+    await writer.unroute("**/rpc/staffHub/send");
+    await writer.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(writer.getByText(/This topic was merged\./)).toBeVisible();
+    await expect(button(writer, "Try again")).toHaveCount(0);
+    await writer.getByText("Show unsent message", { exact: true }).click();
+    const recovery = writer.getByRole("alert").locator("details");
+    await expect(recovery.locator("p")).toHaveText(waiting);
+    await recovery.getByRole("link", { name: "Open topic" }).click();
+    await expect(box(writer, "Reply to " + into)).toBeVisible();
+    await expect(writer.getByRole("article").filter({ hasText: accepted })).toHaveCount(1);
+    await expect(page.getByRole("article").filter({ hasText: waiting })).toHaveCount(0);
+    await button(writer, "Dismiss").click();
+    await writer.reload();
+    await expect(writer.getByRole("article").filter({ hasText: accepted })).toHaveCount(1);
+    await expect(writer.getByRole("article").filter({ hasText: waiting })).toHaveCount(0);
+    await writer.close();
+  });
+
   test("removing a merged post clears its title, draft quote and scheduled quote but keeps a decision searchable", async ({
     page,
     browser,
   }) => {
     await start(page, "staff-principal");
-    const post = async (text: string) => {
-      await go(page, "/staff-hub");
-      await compose(page, /All staff/, "All staff");
-      await box(page, "Message").fill(text);
-      await button(page, "Send").click();
-      await expect(page.getByRole("heading", { name: text, exact: true })).toBeVisible();
-      return "/staff-hub" + new URL(page.url()).search;
-    };
-    const first = await post("Morning handover at the entrance");
+    const first = await postToAllStaff(page, "Morning handover at the entrance");
     const source = "Outdated route through the side entrance";
-    const newer = await post(source);
-    await go(page, first);
-    await button(page, "Conversation actions").click();
-    await page.getByRole("menuitem", { name: "Merge into a topic" }).click();
+    const newer = await postToAllStaff(page, source);
+    await mergeTopics(page, first, source);
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("searchbox").fill(source);
-    await dialog.getByRole("combobox", { name: "Topic", exact: true }).click();
-    await page.getByRole("option", { name: source, exact: true }).click();
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator("article")).toHaveCount(2);
     const colleague = await browser.newPage();
     await start(colleague, "staff-math");
@@ -2122,9 +2244,30 @@ test.describe("Staff Hub", () => {
     const storage = await colleague.evaluate(() => JSON.stringify(localStorage));
     expect(storage).not.toContain(queued);
     expect(storage).not.toContain(source);
+    // Locking or resolving hides the reply box. When it comes back it must keep the
+    // teacher's words and must not bring back the removed passage.
+    const retained = box(colleague, "Reply to Message removed");
+    const reappears = async () => {
+      await expect(retained).toHaveValue(text);
+      await expect(button(colleague, "Remove quote")).toHaveCount(0);
+      await expect(colleague.getByText(source, { exact: true })).toHaveCount(0);
+      expect(await colleague.evaluate(() => JSON.stringify(localStorage))).not.toContain(source);
+    };
+    const moderate = async (name: string) => {
+      await button(page, "Conversation actions").click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    await moderate("Lock replies");
+    await expect(retained).toHaveCount(0);
+    await moderate("Unlock replies");
+    await reappears();
+    await button(page, "Resolve").click();
+    await dialog.getByRole("button", { name: "Resolve", exact: true }).click();
+    await expect(retained).toHaveCount(0);
+    await button(page, "Reopen").click();
+    await reappears();
     await colleague.unroute("**/rpc/staffHub/send");
     await colleague.reload();
-    const retained = box(colleague, "Reply to Message removed");
     await expect(retained).toHaveValue(text);
     await expect(colleague.getByText(queued)).toHaveCount(0);
     await expect(colleague.getByText(source, { exact: true })).toHaveCount(0);

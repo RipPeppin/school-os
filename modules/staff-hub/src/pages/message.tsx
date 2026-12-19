@@ -471,7 +471,7 @@ export function Message({
           </Button>
           <time
             dateTime={m.sentAt}
-            className="text-xs text-muted-foreground tabular-nums"
+            className="relative text-xs text-muted-foreground tabular-nums"
             title={dateOf(m.sentAt) + " " + time(m.sentAt)}
           >
             {m.authorId === d.viewerId && <span className="sr-only">{t("sent")} </span>}

@@ -156,6 +156,9 @@ export const staffHub = {
   useOther: "Use the other version",
   noStorage: "Your device can’t save this draft. Keep this window open.",
   checkAudience: "Participants changed. Review the list before sending.",
+  reviewMerged:
+    "This topic was merged into “{{name}}”. Check who can read your reply before sending.",
+  mergedDraft: "Merged draft {{n}} · {{name}}",
   confirmed: "Use this audience",
   nameTopic: "Topic title (optional)",
   autoTitle: "Starts with your first sentence",

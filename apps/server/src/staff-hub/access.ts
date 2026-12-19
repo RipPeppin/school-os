@@ -28,6 +28,7 @@ import {
   isNull,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { membersOf, namedInGroups, withAccess, type SignedIn } from "../access.ts";
 import { now, school } from "../clock.ts";
@@ -430,7 +431,16 @@ export function moveChannels(
   });
 }
 
-export async function topicFor(db: SchoolDb, d: HubDirectory, id: string, lock = false) {
+// Merges flatten earlier links. Use this only together with visible(d) on the result.
+export const currentTopicId = (id: string) =>
+  sql<string>`coalesce((select merged_into from hub_topic where id=${id}), ${id})`;
+
+export async function topicFor(
+  db: SchoolDb,
+  d: HubDirectory,
+  id: string | SQL<string>,
+  lock = false,
+) {
   const h = t.hubTopic;
   const read = db
     .select()

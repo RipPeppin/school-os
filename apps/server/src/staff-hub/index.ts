@@ -120,7 +120,9 @@ export const staffHub = {
           d,
           pending.map((row) => row.send.target),
         )
-      ).map((v) => [v.index, v.title]),
+      )
+        .filter((v) => !v.mergedInto)
+        .map((v) => [v.index, v.title]),
     );
     const sources = await references(
       c.db,

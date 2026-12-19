@@ -149,21 +149,38 @@ function encode(next: Draft) {
 
 /** An accepted send can outlive its composer, including a retry after a reload.
  * A teacher may already have started the next reply at that address. */
-export function finishStaffDraft(input: unknown) {
+export function finishStaffDraft(input: unknown, savedKey?: string) {
   const parsed = hubSend.safeParse(input);
   if (!parsed.success) return;
   const { target, clientId } = parsed.data;
-  const value = readDraft(deviceStorage(), draftKey(target));
-  if (value && decode(value, "").clientId === clientId) forgetDraft(target);
+  const key = savedKey ?? draftKey(target);
+  const storage = deviceStorage();
+  const value = readDraft(storage, key);
+  if (value && decode(value, "").clientId === clientId) saveDraft(storage, key, "");
   window.dispatchEvent(new CustomEvent(storageEvent, { detail: clientId }));
 }
 
 /** Mount once for a particular destination. Compare with the last save before writing in case
  * another tab is also editing. Keep the original audience until a change is confirmed. */
-export function useComposerDraft(target: HubTarget) {
-  const key = draftKey(target);
+export function useComposerDraft(target: HubTarget, requestedTopic?: string) {
   const temporary = useSessionOnly();
   const audience = target.kind === "direct" ? "" : target.audience;
+  // A merge can leave two drafts for one conversation. Keep each at its own
+  // address until sent. Only a link resolved by history can reopen the old one.
+  const [key] = useState(() => {
+    if (
+      !temporary &&
+      requestedTopic &&
+      target.kind === "topic" &&
+      requestedTopic !== target.topicId
+    ) {
+      const old = draftKey({ kind: "topic", topicId: requestedTopic });
+      if (readDraft(deviceStorage(), old)) return old;
+    }
+    return draftKey(target);
+  });
+  const [reviewed, review] = useState<string>();
+  const merged = target.kind === "topic" && draftKey(target) !== key && reviewed !== target.topicId;
   const [initial] = useState(() => (temporary ? "" : readDraft(deviceStorage(), key)));
   const written = useRef(initial);
   const [draft, set] = useState(() => decode(initial, audience));
@@ -223,12 +240,17 @@ export function useComposerDraft(target: HubTarget) {
   };
   return {
     draft,
+    key,
+    merged,
     change,
     conflict,
     choose,
     volatile,
     temporary,
-    changed: draft.audience !== audience,
-    confirm: () => change({ audience }),
+    changed: merged || draft.audience !== audience,
+    confirm: () => {
+      if (target.kind === "topic") review(target.topicId);
+      change({ audience });
+    },
   };
 }

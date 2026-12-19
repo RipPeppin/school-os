@@ -39,7 +39,9 @@ export function Conversation(props: Props) {
   const query = useHistory(cursor);
   const go = (next: HubHistory) => navigate({ ...next });
   const gone = query.error && ["forbidden", "notFound"].includes(errorKind(query.error));
-  const draftTopic = query.data?.topic.id ?? props.topicId;
+  // An unavailable message says nothing about a topic supplied alongside it
+  // in the URL. The live destination check handles access loss for saved drafts.
+  const draftTopic = cursor.anchor ? undefined : cursor.topicId;
   useEffect(() => {
     if (gone && draftTopic) discardReply(draftTopic);
   }, [gone, draftTopic]);
@@ -69,6 +71,7 @@ function Discussion({
   chat,
   back,
   jump,
+  topicId,
   messageId,
   passage,
 }: Props & { data: HistoryPage; cursor: HubHistory; go: (next: HubHistory) => void }) {
@@ -86,6 +89,15 @@ function Discussion({
   const drawn = useRef<HubHistory | null>(null);
   const [atEnd, setAtEnd] = useState(true);
   const [quote, setQuote] = useState<HubSend["quote"]>(null);
+  // A lock or live edit may have arrived with the click. Only hand the
+  // composer a selection from the revision still on the page.
+  const selection =
+    quote &&
+    messages.some(
+      (m) => m.id === quote.messageId && !m.deleted && m.editedAt === quote.sourceEditedAt,
+    )
+      ? quote
+      : null;
   const [editing, edit] = useState<string | null>(null);
   const [selected, pick] = useState<string[]>([]);
   const [forwarding, forward] = useState(false);
@@ -328,15 +340,17 @@ function Discussion({
       {h.canReply ? (
         <div className="relative max-h-[50%] shrink-0 overflow-y-auto overscroll-contain px-2 pt-1 pb-2 sm:px-4 sm:pb-4 [@media(max-height:680px)]:max-h-[60%]">
           <Composer
-            key={h.id}
+            key={messageId ? h.id : topicId}
+            requestedTopic={messageId ? undefined : topicId}
             target={{ kind: "topic", topicId: h.id, audience: h.audience }}
             participants={participants}
             channel={c}
             label={title(h)}
-            quote={quote}
+            quote={selection}
+            onQuoted={() => setQuote(null)}
             onSent={() => {
-              setQuote(null);
-              latest();
+              if (!messageId && topicId !== h.id) open(h.id);
+              else latest();
             }}
             onEditLast={() => {
               if (canEdit) edit(canEdit.id);

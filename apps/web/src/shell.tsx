@@ -260,7 +260,7 @@ function UnsentBanner() {
 }
 
 const canRetry = (r: RefusedChange) =>
-  r.change.input !== null && r.kind !== "attachmentUnavailable";
+  r.change.input !== null && r.kind !== "attachmentUnavailable" && r.kind !== "topicMerged";
 
 /** Unsent changes the server refused when the connection came back: the screen had shown them saved. */
 function RefusedBanner() {
@@ -287,9 +287,7 @@ function RefusedBanner() {
                     ? t("offline.replaceAttachment")
                     : t(`errors.${r.kind}`)}
               </span>
-              {r.kind === "attachmentUnavailable" && r.change.input !== null && (
-                <UnsentMessage input={r.change.input} />
-              )}
+              {!canRetry(r) && r.change.input !== null && <UnsentMessage input={r.change.input} />}
               <span className="flex flex-wrap gap-2">
                 {canRetry(r) && (
                   <>
@@ -313,7 +311,7 @@ function RefusedBanner() {
   );
 }
 
-/** A retry cannot restore an expired upload. Let the writer recover their own words. */
+/** A retry cannot restore an expired upload or an old topic. Show only the writer's own words. */
 function UnsentMessage({ input }: { input: unknown }) {
   const { t } = useTranslation();
   const parsed = hubSend.safeParse(input);
@@ -335,6 +333,15 @@ function UnsentMessage({ input }: { input: unknown }) {
       >
         {lines.filter(Boolean).join("\n")}
       </p>
+      {target.kind === "topic" && (
+        <Link
+          className="inline-block py-1 font-medium underline underline-offset-4"
+          to="/staff-hub"
+          search={{ topic: target.topicId }}
+        >
+          {t("staffHub.threadLink")}
+        </Link>
+      )}
     </details>
   );
 }

@@ -448,6 +448,72 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     }
   });
 
+  it("checks merged drafts at their current destination without redirecting a send", async () => {
+    const group = await makeGroup("Opening team", [DEMO.teacher, imranId]);
+    const narrower = await makeGroup("Key holders", [DEMO.teacher]);
+    const post = (body: string) => head.send(send(DEMO.principal, toChannel(group), body));
+    const first = await post("Unlock the library");
+    const second = await post("Opening hours");
+    const last = await post("Library rota");
+    const topicId = first.topicId!;
+    const messageId = first.messageId!;
+    const source = { messageId, sourceEditedAt: null };
+    const addresses = [{ kind: "topic" as const, topicId, source }];
+    const target = await reply(topicId);
+    const accepted = send(DEMO.teacher, target, "I have a key.");
+    const receipt = await sara.send(accepted);
+    const scheduled = send(DEMO.teacher, target, "Next shift", {
+      scheduledAt: "2026-12-09T15:30:00.000Z",
+    });
+    await sara.send(scheduled);
+    try {
+      await head.organise({ topicId, action: { kind: "merge", into: second.topicId! } });
+      await head.organise({
+        topicId: second.topicId!,
+        action: { kind: "merge", into: last.topicId! },
+      });
+      const [row] = await sara.destinations({ addresses });
+      expect(row).toMatchObject({ index: 0, title: "Library rota", mergedInto: last.topicId });
+      expect(row?.quoteChanged).toBeUndefined();
+      expect(await outside.destinations({ addresses })).toEqual([]);
+      expect((await sara.send(accepted)).messageId).toBe(receipt.messageId);
+      expect((await sara.history({ topicId })).messages).toHaveLength(4);
+      expect((await sara.scheduled()).items).toEqual([
+        { kind: "unavailable", clientId: scheduled.clientId },
+      ]);
+      await expect(sara.send(send(DEMO.teacher, target, "Stale address"))).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        data: { reason: "topicMerged" },
+      });
+      const stale = send(DEMO.teacher, target, "About the handover", {
+        quote: { ...source, passage: "Unlock the library" },
+      });
+      await head.act({
+        messageId,
+        action: { kind: "edit", editedAt: null, body: "Unlock the library at noon." },
+      });
+      await refused(sara.send(stale), "NOT_FOUND");
+      await head.act({ messageId, action: { kind: "delete", reason: "Plan changed" } });
+      await refused(sara.send(stale), "NOT_FOUND");
+      expect((await sara.destinations({ addresses }))[0]?.quoteChanged).toBe(true);
+      clock.setNow("2026-12-09T15:31:00Z");
+      expect(await deliverDue({ schoolId, db: db() })).toBe(1);
+      expect(await deliverDue({ schoolId, db: db() })).toBe(0);
+      expect((await sara.history({ topicId })).messages).toHaveLength(4);
+      await head.organise({
+        topicId: last.topicId!,
+        action: { kind: "move", channelId: narrower.id, audience: narrower.audience },
+      });
+      expect(await imran.destinations({ addresses })).toEqual([]);
+      await refused(imran.history({ topicId }), "NOT_FOUND");
+      await refused(imran.send(send(imranId, target, "Lost access")), "NOT_FOUND");
+      expect((await sara.destinations({ addresses }))[0]?.channelId).toBe(narrower.id);
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+      await sara.reschedule({ clientId: scheduled.clientId, at: null, body: "" });
+    }
+  });
+
   it("keeps a generated title tied to its source when an earlier topic merges into it", async () => {
     const group = await makeGroup("Wednesday staff", [DEMO.teacher, imranId]);
     const before = await head.send(send(DEMO.principal, toChannel(group), "Earlier rota"));

@@ -16,6 +16,7 @@ import {
   audience,
   channelOf,
   conflict,
+  currentTopicId,
   deny,
   digest,
   invalid,
@@ -79,7 +80,30 @@ async function validate(db: SchoolDb, d: HubDirectory, input: HubSend, deliverin
   const target = input.target;
   if (hubScheduleError(delivering ? null : input.scheduledAt, input.poll, stamp())) invalid();
   if (!input.body && !input.files.length && !input.poll) invalid();
-  const topic = target.kind === "topic" ? await topicFor(db, d, target.topicId, true) : null;
+  const topic =
+    target.kind === "topic" ? await topicFor(db, d, currentTopicId(target.topicId), true) : null;
+  // Reject a stale quotation before offering local recovery of a merged reply.
+  // The queue must clear any copy that still holds a withdrawn passage.
+  let quoted: PersonId | undefined;
+  if (input.quote) {
+    if (!topic) invalid();
+    const [source] = await db
+      .select({ author: m.authorId, body: m.body, editedAt: m.editedAt })
+      .from(m)
+      .where(and(eq(m.id, input.quote.messageId), eq(m.topicId, topic.id), eq(m.deleted, false)));
+    if (
+      !source ||
+      (input.quote.sourceEditedAt !== undefined &&
+        source.editedAt !== input.quote.sourceEditedAt) ||
+      !hubPlain(source.body).includes(input.quote.passage)
+    )
+      missing();
+    quoted = source.author;
+  }
+  // An old link can still be readable. A queued or scheduled send must never
+  // silently follow it, even if the two topics still have the same readers.
+  if (topic && target.kind === "topic" && topic.id !== target.topicId)
+    invalid({ reason: "topicMerged" });
   const rights = topic ? audience(d, topic) : null;
   const channel = target.kind === "channel" ? channelOf(d, target.channelId) : rights?.channel;
   if (
@@ -96,16 +120,6 @@ async function validate(db: SchoolDb, d: HubDirectory, input: HubSend, deliverin
   if (input.everyone && !channel?.canPublish) deny();
   if (input.mentions.some((id) => !participants.includes(id))) deny();
   const poll = input.poll ? checkPoll(input.poll, participants, d) : null;
-  let quoted: PersonId | undefined;
-  if (input.quote) {
-    if (!topic) invalid();
-    const [source] = await db
-      .select({ author: m.authorId, body: m.body })
-      .from(m)
-      .where(and(eq(m.id, input.quote.messageId), eq(m.topicId, topic.id), eq(m.deleted, false)));
-    if (!source || !hubPlain(source.body).includes(input.quote.passage)) missing();
-    quoted = source.author;
-  }
   await verifyFiles(db, d, input);
   return { topic, channel, participants, poll, quoted };
 }

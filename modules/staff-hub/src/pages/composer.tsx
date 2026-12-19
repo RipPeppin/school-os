@@ -71,7 +71,10 @@ export type Destination = {
 };
 type ComposerProps = Destination & {
   onSent: (topicId: string | null) => void;
+  requestedTopic?: string | undefined;
   quote?: Quote | null;
+  /** Clear the parent's selection once the draft holds it: a remount must not replay it. */
+  onQuoted?: () => void;
   onOpen?: (id: string) => void;
   onEditLast?: () => void;
   confirmSent?: boolean;
@@ -119,8 +122,10 @@ export function Composer({
   participants,
   channel,
   onSent,
+  requestedTopic,
   onOpen,
   quote,
+  onQuoted,
   onEditLast,
   confirmSent = false,
   sectionId,
@@ -128,7 +133,7 @@ export function Composer({
   const { d, t, name, people, scheduledTime, reach, channelName } = useHub();
   const fieldId = useId();
   const area = useRef<HTMLTextAreaElement>(null);
-  const draft = useComposerDraft(target);
+  const draft = useComposerDraft(target, requestedTopic);
   const { draft: v, change } = draft;
   const quoteChanged = useTemporaryQuoteChanged(
     target,
@@ -137,7 +142,7 @@ export function Composer({
   useEffect(() => {
     if (quoteChanged && v.quote) change({ quote: null });
   }, [quoteChanged, v.quote, change]);
-  const send = useSend();
+  const send = useSend(draft.key);
   const state = useTopicState();
   const [panel, show] = useState<
     "poll" | "delivery" | "confirm" | "audience" | "emoji" | "link" | null
@@ -188,11 +193,12 @@ export function Composer({
   }, [endTyping]);
   useEffect(() => {
     if (quote && lastQuote.current !== quote) {
-      lastQuote.current = quote;
       change({ quote });
+      onQuoted?.();
       area.current?.focus();
     }
-  }, [quote, change, lastQuote, area]);
+    lastQuote.current = quote ?? null;
+  }, [quote, change, onQuoted, lastQuote, area]);
   const suggested = hubTitle(v.body || v.poll?.question || v.files[0]?.name || "");
   const badMention = v.mentions.some((id) => !participants.includes(id));
   const empty = !v.body.trim() && !v.files.length && !v.poll;
@@ -789,9 +795,11 @@ export function Composer({
           </Button>
         </div>
       )}
-      {draft.changed && (
-        <div className="flex items-center gap-2">
-          <ErrorText>{t("checkAudience")}</ErrorText>
+      {draft.changed && (!draft.merged || !empty) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <ErrorText>
+            {draft.merged ? t("reviewMerged", { name: label }) : t("checkAudience")}
+          </ErrorText>
           <Button variant="outline" onClick={() => show("audience")}>
             {t("audience")}
           </Button>

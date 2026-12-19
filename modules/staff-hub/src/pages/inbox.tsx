@@ -383,12 +383,17 @@ export function Activity({
                       </Button>
                     </div>
                     <Composer
-                      key={m.id}
+                      key={m.topicId}
                       target={{ kind: "topic", topicId: m.topicId, audience: row.audience }}
                       participants={row.participants.length ? row.participants : (c?.members ?? [])}
                       channel={c}
                       label={title(row)}
-                      quote={reply.quote}
+                      quote={
+                        !m.deleted && reply.quote?.sourceEditedAt === m.editedAt
+                          ? reply.quote
+                          : null
+                      }
+                      onQuoted={() => write((prev) => prev && { ...prev, quote: null })}
                       onSent={() => write(null)}
                     />
                   </div>

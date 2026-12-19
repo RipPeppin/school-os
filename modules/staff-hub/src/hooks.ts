@@ -280,16 +280,17 @@ function useWrite() {
     },
   };
 }
-export function useSend() {
+export function useSend(savedKey: string) {
   const { api, onSuccess } = useWrite();
   return useMutation(
     api.send.mutationOptions({
       onSuccess: (_, submitted) => {
-        finishStaffDraft(submitted);
+        finishStaffDraft(submitted, savedKey);
         onSuccess();
       },
       onError: (error) => {
-        if (["conflict", "forbidden", "notFound"].includes(errorKind(error))) onSuccess();
+        if (["conflict", "forbidden", "notFound", "topicMerged"].includes(errorKind(error)))
+          onSuccess();
       },
     }),
   );

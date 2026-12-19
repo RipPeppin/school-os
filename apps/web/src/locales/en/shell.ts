@@ -149,6 +149,8 @@ export const shell = {
     privateEndpoint: "That address is on the school's own network.",
     takeWindowClosed: "Attendance can only be taken on the day itself.",
     attachmentUnavailable: "An attachment is unavailable. Remove it and attach it again.",
+    topicMerged:
+      "This topic was merged. Review your reply in the combined conversation before sending.",
     unauthorized: "You're signed out. Sign in again.",
     forbidden: "You don't have permission to do that.",
     notFound: "We couldn't find that. It may have been deleted.",

@@ -479,6 +479,7 @@ export const staffHubProcedures = {
           participants: ids,
           channelId: key.nullable(),
           quoteChanged: z.boolean().optional(),
+          mergedInto: key.optional(),
         }),
       ),
     ),

@@ -689,14 +689,15 @@ function Drafts({ resume, close }: { resume: (address: HubAddress) => void; clos
         <p>{t("noDrafts")}</p>
       ) : (
         <ul className="divide-y">
-          {drafts.data.map((row) => {
+          {drafts.data.map((row, index) => {
             const address = row.address;
-            const label =
+            const name =
               address.kind === "channel"
                 ? channelName(address.channelId)
                 : address.kind === "topic" && row.channelId
                   ? channelName(row.channelId) + " · " + title(row)
                   : title(row);
+            const label = row.mergedInto ? t("mergedDraft", { n: index + 1, name }) : name;
             const key = draftKey(address);
             return (
               <li key={key} className="flex items-center gap-2 py-2">
