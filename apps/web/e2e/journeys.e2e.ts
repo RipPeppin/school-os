@@ -791,14 +791,16 @@ test("school settings: the principal sets A4 and the confidential line, the lunc
   await expect(
     lunchPaper.getByText("Confidential: contains student information").first(),
   ).toBeVisible();
-  await expect(lunchPaper.locator("style")).toContainText("size: A4");
+  // A <style> has no rendered text, so read its source.
+  expect(await lunchPaper.locator("style").textContent()).toContain("size: A4");
   await expect(page.getByRole("main")).toBeHidden();
   await page.emulateMedia({ media: "screen" });
 
   // Turned off, the line leaves the paper.
   await go(page, "/school-settings");
-  await line.uncheck();
-  await expect(toast(page, "Saved")).toBeVisible();
+  // It shows the new state once the server has saved it.
+  await line.click();
+  await expect(line).not.toBeChecked();
   await go(page, "/lunch/manage");
   await page.emulateMedia({ media: "print" });
   await expect(lunchPaper.getByRole("heading", { name: "Lunch hand-out list" })).toBeVisible();
@@ -807,8 +809,8 @@ test("school settings: the principal sets A4 and the confidential line, the lunc
 
   // Put back for the other journeys, which share the school.
   await go(page, "/school-settings");
-  await line.check();
-  await expect(toast(page, "Saved")).toBeVisible();
+  await line.click();
+  await expect(line).toBeChecked();
   await paper.click();
   await page.getByRole("option", { name: "Letter" }).click();
   await expect(paper).toContainText("Letter");
