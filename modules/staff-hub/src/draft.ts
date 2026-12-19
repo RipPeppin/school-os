@@ -41,10 +41,19 @@ export function draftKey(target: HubAddress): string {
   }
 }
 /** Send only the original's identity and revision. A selection is part of a private draft. */
-export function draftAddress(target: HubAddress, quote: Draft["quote"]): HubAddress {
+export function draftAddress(
+  target: HubAddress,
+  quote: Draft["quote"],
+  replyClientId?: string,
+): HubAddress {
   if (target.kind !== "topic" || !quote) return hubAddress.parse(target);
   const { messageId, sourceEditedAt } = quote;
-  return { kind: "topic", topicId: target.topicId, source: { messageId, sourceEditedAt } };
+  return {
+    kind: "topic",
+    topicId: target.topicId,
+    source: { messageId, sourceEditedAt },
+    replyClientId,
+  };
 }
 export function savedAddresses() {
   const storage = deviceStorage();

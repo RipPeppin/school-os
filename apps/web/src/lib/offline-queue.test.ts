@@ -27,6 +27,31 @@ const owned = (options: Parameters<typeof createOfflineQueue>[0]) => {
 };
 
 describe("offline queue", () => {
+  it("clears a confirmed delivery without reporting a failure, even as a retry fails", async () => {
+    const storage = memory();
+    let retry = false;
+    const queue = owned({
+      storage,
+      lock: (run) => run(),
+      send: () => (retry ? Promise.reject(answered(404)) : offline()),
+    });
+    await queue.call("staffHub.send", "accepted reply");
+    const pending = queue.retained("staffHub.send");
+    const delivered = new Map([[pending.items[0]!.key, "sent" as const]]);
+    queue.setOwner("teacher-2");
+    pending.clear(delivered);
+    queue.setOwner("teacher-1");
+    expect(queue.pending()).toHaveLength(1);
+    retry = true;
+    const flushing = queue.flush();
+    pending.clear(delivered);
+    await flushing;
+    expect(queue.pending()).toHaveLength(0);
+    expect(queue.refused()).toHaveLength(0);
+    expect(storage.getItem(QUEUE_KEY)).toBeNull();
+    expect(storage.getItem(REFUSED_KEY)).toBeNull();
+  });
+
   it("erases inaccessible staff content from pending and refused changes, even during a retry", async () => {
     const storage = memory();
     let online = false;
@@ -44,14 +69,15 @@ describe("offline queue", () => {
     await queue.call("attendance.take", "register");
     await queue.flush();
     const retained = queue.retained("staffHub.send");
-    expect(retained).toHaveLength(2);
+    expect(retained.items).toHaveLength(2);
+    const removals = new Map(retained.items.map(({ key }) => [key, "revoked" as const]));
     queue.setOwner("teacher-2");
-    for (const item of retained) item.revoke();
+    retained.clear(removals);
     queue.setOwner("teacher-1");
-    expect(queue.retained("staffHub.send")).toHaveLength(2);
+    expect(queue.retained("staffHub.send").items).toHaveLength(2);
     online = true;
     const flushing = queue.flush();
-    for (const item of retained) item.revoke();
+    retained.clear(removals);
     await flushing;
     expect(queue.refused().map((r) => [r.kind, r.change.input])).toEqual([
       ["forbidden", null],
@@ -60,6 +86,46 @@ describe("offline queue", () => {
     expect(queue.pending().map((c) => c.input)).toEqual(["register"]);
     expect(storage.getItem(QUEUE_KEY)).not.toContain("private");
     expect(storage.getItem(REFUSED_KEY)).not.toContain("private");
+  });
+
+  it("clears a full receipt page in one update without touching other changes", () => {
+    const storage = memory();
+    const item = { path: "staffHub.send", personId: "teacher-1", input: "withdrawn quote" };
+    const others = [
+      { ...item, key: "other teacher", personId: "teacher-2" },
+      { ...item, key: "other screen", path: "attendance.take" },
+    ];
+    const items = Array.from({ length: 250 }, (_, index) => ({ ...item, key: String(index) }));
+    storage.setItem(QUEUE_KEY, JSON.stringify([...others, ...items]));
+    const queue = owned({ storage, send: offline });
+    const page = queue.retained(item.path);
+    expect(page.items).toHaveLength(250);
+    // A second tab cancels one send and starts another while the school checks access.
+    const keep = [...others, { ...item, key: "newer reply" }];
+    storage.setItem(QUEUE_KEY, JSON.stringify([...keep, ...items.slice(1)]));
+    let changes = 0;
+    queue.subscribe(() => changes++);
+    const results = new Map(
+      page.items.map(({ key }) => [
+        key,
+        Number(key) < 100 ? ("revoked" as const) : ("sent" as const),
+      ]),
+    );
+    page.clear(results);
+    page.clear(results);
+    expect(changes).toBe(1);
+    expect(queue.refused()).toHaveLength(99);
+    expect(queue.refused().every((r) => r.change.input === null)).toBe(true);
+    expect(queue.pending()).toEqual(keep.filter((c) => c.personId === "teacher-1"));
+    const notices = queue.refused().map((r) => r.change.key);
+    queue.setOwner("teacher-2");
+    queue.dismissRefused(notices);
+    expect(queue.pending()).toEqual(keep.filter((c) => c.personId === "teacher-2"));
+    expect(queue.refused()).toHaveLength(0);
+    queue.setOwner("teacher-1");
+    expect(queue.refused()).toHaveLength(99);
+    queue.dismissRefused(notices);
+    expect(queue.refused()).toHaveLength(0);
   });
 
   it.each([403, 404])(
@@ -82,7 +148,7 @@ describe("offline queue", () => {
       expect(notice.change.input).toBeNull();
       queue.retryRefused(notice.change.key);
       expect(queue.pending()).toEqual([]);
-      queue.dismissRefused(notice.change.key);
+      queue.dismissRefused([notice.change.key]);
       expect(queue.refused()).toEqual([]);
     },
   );
@@ -285,7 +351,7 @@ describe("offline queue", () => {
       ["b", "unknown"],
     ]);
     const [first, second] = reloaded.refused();
-    reloaded.dismissRefused(first?.change.key ?? "");
+    reloaded.dismissRefused([first?.change.key ?? ""]);
     answer = () => Promise.resolve("saved");
     reloaded.retryRefused(second?.change.key ?? "");
     await reloaded.flush();

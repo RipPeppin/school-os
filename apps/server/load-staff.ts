@@ -160,6 +160,18 @@ async function exercise(school: string, pupils: number, previous: number, total:
   await measure("search", search, 8);
   await measure("common phrase", common, 8);
   await measure("documents", documents, 8);
+  // A full reconnect page of quotations that are no longer available.
+  const addresses = Array.from({ length: 250 }, (_, index) => ({
+    kind: "topic" as const,
+    topicId: "topic-" + (index % 4),
+    source: { messageId: "withdrawn-" + index, sourceEditedAt: null },
+    replyClientId: crypto.randomUUID(),
+  }));
+  const receipts = () => teacher.destinations({ addresses });
+  const checked = await receipts();
+  assert.equal(checked.length, addresses.length);
+  assert(checked.every((item) => item.quoteChanged && !item.replySent));
+  await measure("250 queued quotes", receipts, 8);
   await measure("badge", () => teacher.pulse({ wait: false, after: "" }), 8);
   const burst = staff.members.slice(0, 8).map((id) => as(id).staffHub);
   await measure(

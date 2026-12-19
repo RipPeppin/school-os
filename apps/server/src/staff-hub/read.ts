@@ -529,7 +529,7 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
   );
   const channels = new Set(d.channels.filter((c) => c.joined).map((c) => c.id));
   const contacts = new Set(d.people.filter((p) => p.acceptDirect).map((p) => p.id));
-  return addresses.flatMap(
+  const rows = addresses.flatMap(
     (
       address,
       index,
@@ -539,6 +539,7 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
       channelId: string | null;
       participants: PersonId[];
       quoteChanged?: boolean;
+      replySent?: boolean;
       mergedInto?: string;
     }[] => {
       switch (address.kind) {
@@ -574,6 +575,26 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
       }
     },
   );
+  // A queued reply can already be on the server when its quotation disappears.
+  // Only check those stale copies, in one batch against the sender/client index.
+  const stale = rows.flatMap((row) => {
+    const a = addresses[row.index];
+    return row.quoteChanged && a?.kind === "topic" && a.replyClientId
+      ? [{ row, clientId: a.replyClientId, topicId: row.mergedInto ?? a.topicId }]
+      : [];
+  });
+  if (stale.length) {
+    const replyIds = stale.map((item) => item.clientId);
+    const sent = await db
+      .select({ clientId: m.clientId, topicId: m.topicId })
+      .from(m)
+      .where(and(eq(m.senderId, d.viewerId), inArray(m.clientId, replyIds)));
+    const receipts = new Map(sent.map(({ clientId, topicId }) => [clientId, topicId]));
+    for (const { row, clientId, topicId } of stale) {
+      if (receipts.get(clientId) === topicId) row.replySent = true;
+    }
+  }
+  return rows;
 }
 
 export async function resolutions(

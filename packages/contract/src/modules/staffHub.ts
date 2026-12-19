@@ -162,7 +162,10 @@ const topicAddress = z.object({ kind: z.literal("topic"), topicId: key });
 export const hubAddress = z.discriminatedUnion("kind", [
   channelAddress,
   directAddress,
-  topicAddress.extend({ source: quote.omit({ passage: true }).optional() }),
+  topicAddress.extend({
+    source: quote.omit({ passage: true }).optional(),
+    replyClientId: z.uuid().optional(),
+  }),
 ]);
 export type HubAddress = z.infer<typeof hubAddress>;
 const target = z.discriminatedUnion("kind", [
@@ -479,6 +482,7 @@ export const staffHubProcedures = {
           participants: ids,
           channelId: key.nullable(),
           quoteChanged: z.boolean().optional(),
+          replySent: z.boolean().optional(),
           mergedInto: key.optional(),
         }),
       ),

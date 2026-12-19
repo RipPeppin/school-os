@@ -245,26 +245,33 @@ export function createOfflineQueue(options: {
     cancel(key: string) {
       if (mine().some((c) => c.key === key)) drop(key);
     },
-    /** Recheck queued and previously refused content when a module learns that access changed.
-     * Look the key up again after the check. A different tab may already have sent it. */
+    /** Check one page of destinations at a time. Re-read the keys after the check in case
+     * another tab sent a reply, and write each list once for the entire page. */
     retained(path: string) {
-      const rows = [...mine(), ...mineRefused().map((r) => r.change)];
-      return rows
-        .filter((item) => item.path === path && item.input !== null)
-        .map(({ input, key }) => ({
-          input,
-          revoke() {
-            const pending = mine().find((item) => item.key === key);
-            const rejected = mineRefused().find((r) => r.change.key === key);
-            const change = pending ?? rejected?.change;
-            if (!change) return;
-            refusals.update((list) => [
-              ...list.filter((r) => r.change.key !== key),
-              { change: { ...change, input: null }, kind: "forbidden" },
-            ]);
-            drop(key);
-          },
-        }));
+      const person = owner;
+      const current = () =>
+        [...mine(), ...mineRefused().map((r) => r.change)].filter(
+          (c) => c.path === path && c.input !== null,
+        );
+      return {
+        items: current(),
+        clear(outcomes: ReadonlyMap<string, "sent" | "revoked">) {
+          if (!outcomes.size || owner !== person) return;
+          const affected = current().filter((c) => outcomes.has(c.key));
+          if (!affected.length) return;
+          const keys = new Set(affected.map((c) => c.key));
+          const keep = (c: QueuedChange) =>
+            c.personId !== person || c.path !== path || !keys.has(c.key);
+          refusals.update((list) => [
+            ...list.filter((r) => keep(r.change)),
+            ...affected
+              .filter((c) => outcomes.get(c.key) === "revoked")
+              .map((c) => ({ change: { ...c, input: null }, kind: "forbidden" as const })),
+          ]);
+          queue.update((list) => list.filter(keep));
+          notify();
+        },
+      };
     },
     /** Sets who is signed in; only their changes are sent or shown. Flush to send them. */
     setOwner(personId: string) {
@@ -276,9 +283,12 @@ export function createOfflineQueue(options: {
     pending: (): readonly QueuedChange[] => mine(),
     /** The signed-in person's changes the server refused on resend. The same array until it changes. */
     refused: (): readonly RefusedChange[] => mineRefused(),
-    /** Forgets one refused change. */
-    dismissRefused(key: string) {
-      refusals.update((list) => list.filter((r) => r.change.key !== key));
+    /** Dismiss only the notices the current person saw, including a group of cleared replies. */
+    dismissRefused(keys: readonly string[]) {
+      const selected = new Set(keys);
+      refusals.update((list) =>
+        list.filter((r) => r.change.personId !== owner || !selected.has(r.change.key)),
+      );
       notify();
     },
     /** Queues a refused change again under a new key (the server may remember the old one's refusal). */

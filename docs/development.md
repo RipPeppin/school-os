@@ -118,6 +118,8 @@ On an idle host, `pnpm load:staff --budget` enforces local regression limits of 
 
 Values are milliseconds at p95. There are 16 samples for individual reads and sends, eight for searches, file listings and badges, four reconnect bursts and three vote bursts. With this few samples, p95 is the slowest observation. The largest directory averaged 96,012 bytes. Process RSS peaked at 239 MiB excluding PostgreSQL. Read badges took 100 ms at p95 at the largest size.
 
+The load check also measures eight requests to recheck a full page of 250 queued replies after the quoted posts have disappeared. Every request must flag all 250 missing sources without reporting a delivery. The same latency and response size limits apply.
+
 With two million messages, collecting every matching ID before limiting the page took 7,728 ms for the common phrase (four samples) and 694 ms for the rare phrase (eight). Limiting each authorised source before combining the results and indexing messages with files or polls removed that full result sort. Compare the same phrases and data sizes on the same host when changing the query.
 
 ## The fake school

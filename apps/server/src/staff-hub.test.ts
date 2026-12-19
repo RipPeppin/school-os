@@ -458,10 +458,14 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     const topicId = first.topicId!;
     const messageId = first.messageId!;
     const source = { messageId, sourceEditedAt: null };
-    const addresses = [{ kind: "topic" as const, topicId, source }];
+    const address = { kind: "topic" as const, topicId, source };
+    const addresses = [address];
     const target = await reply(topicId);
-    const accepted = send(DEMO.teacher, target, "I have a key.");
+    const accepted = send(DEMO.teacher, target, "I have a key.", {
+      quote: { ...source, passage: "Unlock the library" },
+    });
     const receipt = await sara.send(accepted);
+    const pending = { ...address, replyClientId: accepted.clientId };
     const scheduled = send(DEMO.teacher, target, "Next shift", {
       scheduledAt: "2026-12-09T15:30:00.000Z",
     });
@@ -492,8 +496,19 @@ describePostgres("Staff Hub on PostgreSQL", () => {
         messageId,
         action: { kind: "edit", editedAt: null, body: "Unlock the library at noon." },
       });
+      const check = { addresses: [pending, { ...pending, replyClientId: stale.clientId }] };
+      const [delivered, waiting] = await sara.destinations(check);
+      expect(delivered).toMatchObject({ quoteChanged: true, replySent: true });
+      expect(waiting?.replySent).toBeUndefined();
+      expect((await imran.destinations(check))[0]?.replySent).toBeUndefined();
+      expect(await outside.destinations(check)).toEqual([]);
+      const other = await head.send(send(DEMO.principal, toChannel(group), "Separate plan"));
+      const wrong = { ...pending, topicId: other.topicId! };
+      expect((await sara.destinations({ addresses: [wrong] }))[0]?.replySent).toBeUndefined();
       await refused(sara.send(stale), "NOT_FOUND");
       await head.act({ messageId, action: { kind: "delete", reason: "Plan changed" } });
+      expect((await sara.destinations(check))[0]?.replySent).toBe(true);
+      expect((await sara.send(accepted)).messageId).toBe(receipt.messageId);
       await refused(sara.send(stale), "NOT_FOUND");
       expect((await sara.destinations({ addresses }))[0]?.quoteChanged).toBe(true);
       clock.setNow("2026-12-09T15:31:00Z");

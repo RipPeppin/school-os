@@ -36,7 +36,12 @@ export type PendingChanges = {
   get: () => readonly { key?: string; path: string; input: unknown }[];
   cancel?: (key: string) => void;
   retry?: () => void;
-  retained?: (path: string) => readonly { input: unknown; revoke: () => void }[];
+  retained?: (path: string) =>
+    | {
+        items: readonly { key: string; input: unknown }[];
+        clear: (outcomes: ReadonlyMap<string, "sent" | "revoked">) => void;
+      }
+    | undefined;
 };
 const noChanges: readonly { path: string; input: unknown }[] = [];
 const nothingPending: PendingChanges = { subscribe: () => () => {}, get: () => noChanges };

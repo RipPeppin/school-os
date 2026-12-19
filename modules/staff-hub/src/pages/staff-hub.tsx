@@ -440,11 +440,11 @@ function Hub({ topic, message, channel, view }: Route) {
     );
   const browsing = (listChannels || (groupFirst && !c && current === "all")) && !hasSearch;
   return (
-    <div data-staff-hub="" className="flex min-h-64 min-w-0 flex-1 flex-col">
+    <div data-staff-hub="" className="flex min-h-48 min-w-0 flex-1 flex-col">
       <header
         className={cn(
           "flex min-w-0 flex-wrap items-center gap-1 border-b px-3 py-3 sm:gap-2 sm:px-5",
-          expanded && "hidden lg:flex",
+          expanded && "hidden lg:[@media(min-height:26rem)]:flex",
         )}
       >
         <h1 className="me-auto min-w-0 truncate text-lg font-semibold tracking-tight sm:text-xl">

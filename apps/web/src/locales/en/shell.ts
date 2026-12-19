@@ -168,12 +168,14 @@ export const shell = {
     description_other:
       "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
     refusedTitle: "Some changes were not saved",
-    accessChanged: "Your access changed",
+    accessChanged: "A conversation or quote is unavailable",
     replaceAttachment:
       "An attachment is unavailable. Copy your text into a new message and attach the file again.",
     unsentMessage: "Show unsent message",
     retryStopped:
       "We cleared the local copy and stopped retrying. A message already received by the school stays sent.",
+    retryStoppedGroup:
+      "We cleared {{n}} messages from this device and stopped retrying. Messages already received by the school stay sent.",
     refusedDescription:
       "When the connection came back, the school system refused these changes, so they were not saved. Try again, or copy the details and make the change another way.",
     dismiss: "Dismiss",

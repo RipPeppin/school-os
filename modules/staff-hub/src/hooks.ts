@@ -5,6 +5,7 @@ import {
   hubSend,
   usesStaffHub,
   type ApiClient,
+  type HubAddress,
   type HubFilter,
   type HubHistory,
   type HubSend,
@@ -50,21 +51,21 @@ async function checkDrafts(
   signal: AbortSignal,
   retained?: ReturnType<typeof useRetainedChanges>,
 ) {
-  const local = savedAddresses().map((address) => ({
+  const local: { address: HubAddress; queuedKey?: string }[] = savedAddresses().map((address) => ({
     address,
-    revoke: () => forgetDraft(address),
-    onQuoteChange: () => dropDraftQuote(address),
   }));
-  for (const { input, revoke } of retained?.("staffHub.send") ?? []) {
+  const queue = retained?.("staffHub.send");
+  const invalid = new Map<string, "revoked">();
+  for (const { input, key } of queue?.items ?? []) {
     const parsed = hubSend.safeParse(input);
-    if (parsed.success)
-      local.push({
-        address: draftAddress(parsed.data.target, parsed.data.quote),
-        revoke,
-        onQuoteChange: revoke,
-      });
-    else revoke();
+    if (!parsed.success) {
+      invalid.set(key, "revoked");
+      continue;
+    }
+    const { target, quote, clientId } = parsed.data;
+    local.push({ address: draftAddress(target, quote, clientId), queuedKey: key });
   }
+  queue?.clear(invalid);
   const pages = Array.from({ length: Math.ceil(local.length / 250) }, (_, i) =>
     local.slice(i * 250, (i + 1) * 250),
   );
@@ -74,13 +75,18 @@ async function checkDrafts(
       const rows = await api.destinations.call({ addresses }, { signal });
       signal.throwIfAborted();
       const visible = new Map(rows.map((r) => [r.index, r]));
-      return page.flatMap(({ address, revoke, onQuoteChange }, index) => {
+      const outcomes = new Map<string, "sent" | "revoked">();
+      const accessible = page.flatMap(({ address, queuedKey }, index) => {
         const row = visible.get(index);
-        if (row?.quoteChanged) onQuoteChange();
-        if (row) return [{ ...row, address }];
-        revoke();
-        return [];
+        if (queuedKey !== undefined) {
+          if (!row || row.quoteChanged)
+            outcomes.set(queuedKey, row?.replySent ? "sent" : "revoked");
+        } else if (!row) forgetDraft(address);
+        else if (row.quoteChanged) dropDraftQuote(address);
+        return row ? [{ ...row, address }] : [];
       });
+      queue?.clear(outcomes);
+      return accessible;
     }),
   );
   return results.flat();
@@ -113,7 +119,7 @@ export function useLocalSaving() {
   const retained = useRetainedChanges();
   const temporary = useSessionOnly();
   const apply = (active: boolean) => {
-    if (active && retained?.("staffHub.send").length) return "finishOutbox";
+    if (active && retained?.("staffHub.send")?.items.length) return "finishOutbox";
     return setSessionOnly(active) ? null : "cannotChangeStorage";
   };
   return { temporary, apply };
@@ -158,7 +164,8 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
   useEffect(() => {
     if (revoked || !enabled || pulse.data?.enabled === false) {
       savedAddresses().forEach(forgetDraft);
-      retained?.("staffHub.send").forEach((item) => item.revoke());
+      const queue = retained?.("staffHub.send");
+      queue?.clear(new Map(queue.items.map(({ key }) => [key, "revoked"])));
       return undefined;
     }
     if (!pulse.data) return undefined;

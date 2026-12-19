@@ -6,7 +6,7 @@ import { hubSend, navFor, schoolLanguage, usesStaffHub } from "@school-os/contra
 import { ReadingTopic, StaffStatus, useStaffLive } from "@school-os/module-staff-hub";
 import { useUnreadCount } from "@school-os/module-messages";
 import { CloudOffIcon, SquarePenIcon } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { AppShell } from "@school-os/ui/components/app-shell";
 import { MeadowLoader, MeadowLogo } from "@school-os/ui/components/meadow";
 import { setDraftOwner } from "@school-os/ui/lib/drafts";
@@ -222,12 +222,21 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
             : "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8"
         }
       >
-        <OfflineNotice />
-        <RefusedBanner />
-        <UnsentBanner />
-        {reconnecting && pathname === "/staff-hub" && (
-          <output className="bg-muted px-4 py-1 text-sm">{t("staffHub.offlineLive")}</output>
-        )}
+        {/* Keep space for the conversation and composer, plus the inbox toolbar on wide screens. */}
+        <div
+          className={
+            pathname === "/staff-hub"
+              ? "max-h-[clamp(2.5rem,100dvh-20rem,20rem)] shrink-0 overflow-y-auto overscroll-contain empty:hidden lg:max-h-[clamp(2.5rem,100dvh-24rem,20rem)]"
+              : "contents"
+          }
+        >
+          <OfflineNotice />
+          <RefusedBanner />
+          <UnsentBanner />
+          {reconnecting && pathname === "/staff-hub" && (
+            <output className="bg-muted px-4 py-1 text-sm">{t("staffHub.offlineLive")}</output>
+          )}
+        </div>
         <ReadingTopic value={setReading}>
           <StaffStatus value={live}>
             <Suspense fallback={<FullPageSpinner />}>
@@ -261,23 +270,43 @@ function UnsentBanner() {
 
 const canRetry = (r: RefusedChange) =>
   r.change.input !== null && r.kind !== "attachmentUnavailable" && r.kind !== "topicMerged";
+const clearedStaffMessage = (r: RefusedChange) =>
+  r.change.path === "staffHub.send" && r.change.input === null;
 
 /** Unsent changes the server refused when the connection came back: the screen had shown them saved. */
 function RefusedBanner() {
   const { t } = useTranslation();
   const refused = useRefusedChanges();
   if (!refused.length) return null;
-  const recoverable = refused.some((r) => r.change.input !== null);
+  const cleared = refused.filter(clearedStaffMessage).map((r) => r.change.key);
+  const separate = refused.filter((r) => !clearedStaffMessage(r));
+  const dismissCleared = (
+    <Button size="sm" variant="ghost" onClick={() => dismissRefused(cleared)}>
+      {t("offline.dismiss")}
+    </Button>
+  );
   return (
     <Alert variant="destructive" className="mb-4">
       <statusIcon.destructive aria-hidden />
       <AlertTitle>
-        {recoverable ? t("offline.refusedTitle") : t("offline.accessChanged")}
+        {separate.length ? t("offline.refusedTitle") : t("offline.accessChanged")}
+        {!separate.length && cleared.length > 1 && ` (${cleared.length})`}
       </AlertTitle>
+      {!separate.length && <AlertAction className="top-1">{dismissCleared}</AlertAction>}
       <AlertDescription>
         {refused.some(canRetry) && <p>{t("offline.refusedDescription")}</p>}
         <ul className="mt-2 flex flex-col gap-3">
-          {refused.map((r) => (
+          {cleared.length > 0 && (
+            <li>
+              <p>
+                {cleared.length === 1
+                  ? t("offline.retryStopped")
+                  : t("offline.retryStoppedGroup", { n: cleared.length })}
+              </p>
+              {separate.length > 0 && dismissCleared}
+            </li>
+          )}
+          {separate.map((r) => (
             <li key={r.change.key} className="flex flex-col gap-2">
               <span>
                 <span className="font-medium">{changeLabel(r.change.path)}</span>:{" "}
@@ -299,7 +328,7 @@ function RefusedBanner() {
                     </Button>
                   </>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => dismissRefused(r.change.key)}>
+                <Button size="sm" variant="ghost" onClick={() => dismissRefused([r.change.key])}>
                   {t("offline.dismiss")}
                 </Button>
               </span>

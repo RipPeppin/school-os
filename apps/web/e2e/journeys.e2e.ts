@@ -1004,11 +1004,21 @@ test.describe("Staff Hub", () => {
     await expect(recovered).toHaveText(text + "\nexpired.pdf\nWest gate plan");
     await expect(page.locator("article").filter({ hasText: text })).toHaveCount(0);
     // The recovery notice must leave the conversation usable on a short screen.
-    await page.setViewportSize({ width: 568, height: 320 });
     const reply = box(page, "Reply to Lunch duty");
-    await reply.scrollIntoViewIfNeeded();
-    await expect(reply).toBeInViewport({ ratio: 1 });
-    await expect(button(page, "Send")).toBeInViewport({ ratio: 1 });
+    for (const [width, height] of [
+      [568, 320],
+      [667, 390],
+      [710, 401],
+      [1024, 320],
+      [1024, 420],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+        .toBe(height);
+      await expect(reply).toBeInViewport({ ratio: 1 });
+      await expect(button(page, "Send")).toBeInViewport({ ratio: 1 });
+    }
     await button(page, "Dismiss").click();
     await expect(recovered).toHaveCount(0);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(text);
@@ -1410,8 +1420,11 @@ test.describe("Staff Hub", () => {
     await reply.fill("Unsent roster reply");
     await button(colleague, "Send").click();
     await expect(reply).toHaveValue("");
+    await reply.fill("Second roster reply");
+    await button(colleague, "Send").click();
+    await expect(reply).toHaveValue("");
     await reply.fill("Roster draft on this device");
-    await button(colleague, "Outbox (1)").click();
+    await button(colleague, "Outbox (2)").click();
     await expect(colleague.getByRole("dialog")).toContainText("Unsent roster reply");
     await button(owner, "Channel members (2)").click();
     await button(owner, "Manage members").click();
@@ -1420,14 +1433,16 @@ test.describe("Staff Hub", () => {
     await expect(button(owner, "Channel members (1)")).toBeVisible();
     await expect(colleague.getByText("Unsent roster reply")).toHaveCount(0);
     await colleague.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
-    await expect(colleague.getByText(/We cleared the local copy/)).toBeVisible({ timeout: 20000 });
+    await expect(colleague.getByText(/We cleared 2 messages/)).toBeVisible({ timeout: 20000 });
+    await expect(button(colleague, "Dismiss")).toHaveCount(1);
     await expect(colleague.getByText(/This conversation is unavailable/)).toBeVisible();
     await expect(button(colleague, "Try again")).toHaveCount(0);
     expect(await colleague.evaluate(() => JSON.stringify(localStorage))).not.toMatch(
-      /Unsent roster reply|Roster draft/,
+      /Unsent roster reply|Second roster reply|Roster draft/,
     );
     await colleague.unroute("**/rpc/staffHub/send");
     await button(colleague, "Dismiss").click();
+    await expect(colleague.getByText(/We cleared/)).toHaveCount(0);
     await button(owner, "Channel members (1)").click();
     await button(owner, "Manage members").click();
     await expect(panel).toContainText("Only new topics");
@@ -2137,6 +2152,19 @@ test.describe("Staff Hub", () => {
     await writer.close();
   });
 
+  // Let just the first send reach the school, then lose its response and block every retry.
+  async function loseReceipt(writer: Page) {
+    let delivered = false;
+    await writer.route("**/rpc/staffHub/send", async (route) => {
+      if (!delivered) {
+        delivered = true;
+        const receipt = await route.fetch();
+        expect(receipt.ok()).toBe(true);
+      }
+      await route.abort("failed");
+    });
+  }
+
   test("a merge between delivery and reconnect keeps one copy and recovers the unsent reply", async ({
     page,
     browser,
@@ -2152,15 +2180,7 @@ test.describe("Staff Hub", () => {
     const reply = box(writer, "Reply to " + source);
     const accepted = "I can bring ten chairs.";
     const waiting = "Please leave space for another row.";
-    let delivered = false;
-    await writer.route("**/rpc/staffHub/send", async (route) => {
-      if (!delivered) {
-        delivered = true;
-        const receipt = await route.fetch();
-        expect(receipt.ok()).toBe(true);
-      }
-      await route.abort("failed");
-    });
+    await loseReceipt(writer);
     await button(writer, "Quote").click();
     await reply.fill(accepted);
     await button(writer, "Send").click();
@@ -2189,6 +2209,46 @@ test.describe("Staff Hub", () => {
     await writer.reload();
     await expect(writer.getByRole("article").filter({ hasText: accepted })).toHaveCount(1);
     await expect(writer.getByRole("article").filter({ hasText: waiting })).toHaveCount(0);
+    await writer.close();
+  });
+
+  test("a lost receipt and a removed quotation leave one sent reply and no failure notice", async ({
+    page,
+    browser,
+  }) => {
+    await start(page, "staff-principal");
+    const source = "Collect the sports keys from reception";
+    const link = await postToAllStaff(page, source);
+    const writer = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await start(writer, "staff-math");
+    await go(writer, link);
+    const body = "I will open the gym at eight.";
+    const sent = writer.getByRole("article").filter({ hasText: body });
+    await loseReceipt(writer);
+    await button(writer, "Quote").click();
+    await box(writer, "Reply to " + source).fill(body);
+    await button(writer, "Send").click();
+    await expect(button(writer, "Outbox (1)")).toBeVisible();
+    await expect(page.getByRole("article").filter({ hasText: body })).toHaveCount(1);
+    await page
+      .getByRole("article")
+      .first()
+      .getByRole("button", { name: /Message actions/ })
+      .click();
+    await page.getByRole("menuitem", { name: "Remove message" }).click();
+    await box(page, "Reason").fill("Changed plan");
+    await page.getByRole("dialog").getByRole("button", { name: "Remove message" }).click();
+    await expect(writer.getByRole("heading", { name: "Message removed" })).toBeVisible();
+    await expect(button(writer, "Outbox (1)")).toHaveCount(0);
+    await expect(sent).toHaveCount(1);
+    expect(await writer.evaluate(() => JSON.stringify(localStorage))).not.toContain(source);
+    await expect(writer.getByText(/We cleared the local copy/)).toHaveCount(0);
+    await writer.unroute("**/rpc/staffHub/send");
+    await writer.reload();
+    await expect(sent).toHaveCount(1);
+    await expect(
+      writer.getByText(/A conversation or quote is unavailable|Some changes were not saved/),
+    ).toHaveCount(0);
     await writer.close();
   });
 
