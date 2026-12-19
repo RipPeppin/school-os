@@ -313,6 +313,7 @@ function ResultsSheet({
   const { t } = useTranslation();
   const text = useSurveyText();
   const data = useSurveyResults(s?.id);
+  const me = useMe().data;
   const r = data.data;
   const download = () => {
     if (!s || r?.kind !== "shown") return;
@@ -361,7 +362,7 @@ function ResultsSheet({
             )}
           </SheetFooter>
         )}
-        {s && r?.kind === "shown" && (
+        {s && me && r?.kind === "shown" && (
           <ResultsReport
             school={me.school}
             survey={s}
