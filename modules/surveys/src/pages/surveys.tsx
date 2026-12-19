@@ -43,6 +43,7 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { downloadCsv } from "@school-os/ui/lib/csv";
+import { shortDate } from "@school-os/ui/lib/format";
 
 import { useAnswerSurvey, useCloseSurvey, useMe, useSurveyResults, useSurveys } from "../hooks.ts";
 import { resultsCsv } from "../csv.ts";
@@ -120,7 +121,6 @@ export function SurveysPage() {
 
 function SurveyCard({ survey: s, children }: { survey: Survey; children?: React.ReactNode }) {
   const { t } = useTranslation();
-  const text = useSurveyText();
   return (
     <article className="flex flex-col gap-3 rounded-xl border bg-card p-4">
       <div className="flex flex-col gap-1">
@@ -128,7 +128,7 @@ function SurveyCard({ survey: s, children }: { survey: Survey; children?: React.
           {s.title}
         </h3>
         <p className="text-sm text-muted-foreground">
-          {s.closed ? t("surveys.closed") : t("surveys.closesOn", { date: text.date(s.closesOn) })}
+          {s.closed ? t("surveys.closed") : t("surveys.closesOn", { date: shortDate(s.closesOn) })}
           {" · "}
           {t("surveys.questions", { count: s.questions.length })}
         </p>

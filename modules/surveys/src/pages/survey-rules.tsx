@@ -6,6 +6,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { PageSection } from "@school-os/ui/components/page";
+import { gradeName } from "@school-os/ui/lib/format";
 import {
   Select,
   SelectContent,
@@ -15,14 +16,12 @@ import {
 } from "@school-os/ui/components/select";
 
 import { useSetSurveyRules } from "../hooks.ts";
-import { useSurveyText } from "../text.ts";
 
 const ANY = "any";
 
 /** The principal's rules for every survey the school sends (issue 516). */
 export function SurveyRulesSection({ saved }: { saved: SurveyRules }) {
   const { t } = useTranslation();
-  const text = useSurveyText();
   const save = useSetSurveyRules();
   const [youngest, setYoungest] = useState(saved.youngestGrade);
   const [minGroup, setMinGroup] = useState(String(saved.minGroup));
@@ -31,7 +30,7 @@ export function SurveyRulesSection({ saved }: { saved: SurveyRules }) {
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
   const items = [
     { value: ANY, label: t("surveys.rules.anyGrade") },
-    ...Array.from({ length: 13 }, (_, g) => ({ value: String(g), label: text.grade(g) })),
+    ...Array.from({ length: 13 }, (_, g) => ({ value: String(g), label: gradeName(g) })),
   ];
   return (
     <PageSection title={t("surveys.rules.title")} description={t("surveys.rules.description")}>
