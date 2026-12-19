@@ -100,7 +100,6 @@ Webhooks never reach the host's own network unless `WEBHOOKS_ALLOW_PRIVATE=on`: 
 
 ## Known gaps
 
-- Emergency alerts, webhooks, discussions and projects aren't on the server yet. In a production build they leave the menu, and their addresses show "Not available yet".
 - Setup only adds. To end an enrolment or remove a teacher from a class, there is no command yet.
 - Backups are daily, not continuous, and stay on the server unless you copy them off.
 - One app container. It serves a school of a few hundred people; it isn't set up to run several copies behind a load balancer.
