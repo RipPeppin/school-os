@@ -56,7 +56,7 @@ export function LunchManagePage() {
   // No weeks until the menus load; the printout says it's still loading meanwhile.
   const lists = useLunchLists(lunch.isSuccess ? lunch.data.weeks : NO_WEEKS);
   // The menus too: a refetch could add or drop a week.
-  const ready = lists.kind === "ready" && !lunch.isFetching;
+  const ready = lists.kind === "ready" && lunch.fetchStatus === "idle";
   if (!holds(me.person, "manageLunch"))
     return (
       <Page width="narrow">
@@ -499,9 +499,20 @@ const inHandOutOrder = (rows: LunchListRow[]) =>
 function PrintWeek({ week, rows: unsorted }: { week: LunchWeek; rows: LunchListRow[] }) {
   const { t } = useTranslation();
   const rows = inHandOutOrder(unsorted);
-  return [...byDay(week.options)].map(([date, options]) => {
+  const menu = byDay(week.options);
+  // Days come from the orders too: an order for a day or meal this page's menu copy hasn't
+  // caught up with still goes on paper (issue 672).
+  const dates = [...new Set([...menu.keys(), ...rows.map((r) => r.date)])].toSorted();
+  return dates.map((date) => {
     const day = rows.filter((r) => r.date === date);
     if (!day.length) return null;
+    const known = menu.get(date) ?? [];
+    const options = [
+      ...known,
+      ...[...new Set(day.map((r) => r.optionId))]
+        .filter((id) => !known.some((o) => o.id === id))
+        .map((id) => ({ id, name: t("lunch.manage.offMenu"), caterer: "" })),
+    ];
     return (
       <section key={date} className="typeset break-before-page first-of-type:break-before-auto">
         <h2>{longDate(date)}</h2>

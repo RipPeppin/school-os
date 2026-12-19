@@ -8,7 +8,7 @@ The weekly memo is one memo for the whole school. Each person sees only the item
 
 1. In the menu, tap **Weekly memo**. This week's memo opens.
 2. To see another week, tap **Previous week** or **Next week**.
-3. To get the memo on paper, tap **Print or save as PDF**.
+3. To get the memo on paper, tap **Print**.
 
 An item marked **Updated** changed after the memo went out.
 
