@@ -47,7 +47,6 @@ export const surveys = {
   keptUntil: "يُحفظ حتى {{date}} ثم يُحذف. نزّل الأعداد لتحتفظ بها.",
   csvWritten: "لا تُصدَّر الإجابات المكتوبة",
   csvHidden: "مخفي: أجاب عدد قليل جدًا",
-  print: "طباعة",
   printAnswer: "الإجابة",
   printCount: "الأشخاص",
   printPercent: "النسبة",

@@ -44,6 +44,7 @@ export const lunch = {
     noOrders: "لا توجد طلبات بعد.",
     count: "الطلبات",
     handOut: "قائمة التوزيع",
+    printTitle: "قائمة التوزيع",
     group: "الصف",
     name: "الاسم",
     staff: "الموظفون",

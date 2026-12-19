@@ -45,6 +45,7 @@ export const lunch = {
     noOrders: "No orders yet.",
     count: "Orders",
     handOut: "Hand-out list",
+    printTitle: "Lunch hand-out list",
     group: "Grade",
     name: "Name",
     staff: "Staff",

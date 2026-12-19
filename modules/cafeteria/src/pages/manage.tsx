@@ -1,6 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { errorKind, holds, type LunchOrderer, type LunchWeek } from "@school-os/contract";
-import { useId, useState } from "react";
+import {
+  errorKind,
+  holds,
+  type LunchOrderer,
+  type LunchListRow,
+  type LunchWeek,
+} from "@school-os/contract";
+import { Fragment, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -15,6 +21,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { PrintButton, PrintDocument } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import {
@@ -58,9 +65,12 @@ export function LunchManagePage() {
         title={t("lunch.manage.title")}
         description={t("lunch.manage.description")}
         actions={
-          <Button variant="outline" render={<Link to="/lunch" />}>
-            {t("lunch.manage.orderLink")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {lunch.isSuccess && <PrintButton />}
+            <Button variant="outline" render={<Link to="/lunch" />}>
+              {t("lunch.manage.orderLink")}
+            </Button>
+          </div>
         }
       />
       <Orderers />
@@ -87,6 +97,18 @@ export function LunchManagePage() {
             />
           </PageSection>
         </>
+      )}
+      {lunch.isSuccess && (
+        <PrintDocument
+          schoolName={me.school.name}
+          title={t("lunch.manage.printTitle")}
+          settings={me.school.print}
+          personalData
+        >
+          {lunch.data.weeks.map((week) => (
+            <PrintWeek key={week.startsOn} week={week} />
+          ))}
+        </PrintDocument>
       )}
     </Page>
   );
@@ -358,12 +380,7 @@ function WeekOrders({ week }: { week: LunchWeek }) {
   const option = (id: string) => week.options.find((o) => o.id === id);
   const group = (gradeLevel: number | undefined) =>
     gradeLevel === undefined ? t("lunch.manage.staff") : gradeName(gradeLevel);
-  const rows = list.data.toSorted(
-    (a, b) =>
-      a.date.localeCompare(b.date) ||
-      (a.gradeLevel ?? 99) - (b.gradeLevel ?? 99) ||
-      a.name.localeCompare(b.name),
-  );
+  const rows = inHandOutOrder(list.data);
 
   function exportCsv() {
     const header = [
@@ -446,4 +463,75 @@ function WeekOrders({ week }: { week: LunchWeek }) {
       )}
     </div>
   );
+}
+
+/** By day, then grade with staff last, then name. */
+const inHandOutOrder = (rows: LunchListRow[]) =>
+  rows.toSorted(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.gradeLevel ?? 99) - (b.gradeLevel ?? 99) ||
+      a.name.localeCompare(b.name),
+  );
+
+/** A week on paper: each day with orders on its own page, totals per meal, then who gets what. */
+function PrintWeek({ week }: { week: LunchWeek }) {
+  const { t } = useTranslation();
+  const list = useLunchList(week);
+  if (!list.isSuccess) return <p>{t("lunch.failed")}</p>;
+  const rows = inHandOutOrder(list.data);
+  return [...byDay(week.options)].map(([date, options]) => {
+    const day = rows.filter((r) => r.date === date);
+    if (!day.length) return null;
+    return (
+      <section key={date} className="typeset break-before-page first-of-type:break-before-auto">
+        <h2>{longDate(date)}</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>{t("lunch.manage.meal")}</th>
+              <th>{t("lunch.manage.caterer")}</th>
+              <th className="text-end">{t("lunch.manage.count")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {options.map((o) => (
+              <tr key={o.id}>
+                <td dir="auto">{o.name}</td>
+                <td dir="auto">{o.caterer}</td>
+                <td className="text-end tabular-nums">
+                  {day.filter((r) => r.optionId === o.id).length}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {[...new Set(day.map((r) => r.gradeLevel))].map((grade) => (
+          <Fragment key={grade ?? "staff"}>
+            <h3>{grade === undefined ? t("lunch.manage.staff") : gradeName(grade)}</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>{t("lunch.manage.name")}</th>
+                  <th>{t("lunch.manage.meal")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {day
+                  .filter((r) => r.gradeLevel === grade)
+                  .map((r) => (
+                    <tr key={r.personId}>
+                      <td>
+                        <bdi>{r.name}</bdi>
+                      </td>
+                      <td dir="auto">{options.find((o) => o.id === r.optionId)?.name}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </Fragment>
+        ))}
+      </section>
+    );
+  });
 }

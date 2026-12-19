@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { RunSurvey } from "@school-os/contract";
+import { DEFAULT_PRINT_SETTINGS, type RunSurvey } from "@school-os/contract";
 import { createInstance } from "i18next";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,6 +35,7 @@ it("prints counts and percentages, never a written answer or a hidden question",
     root.render(
       <I18nextProvider i18n={i18n}>
         <ResultsReport
+          school={{ name: "Test School", print: DEFAULT_PRINT_SETTINGS }}
           survey={survey}
           answered={8}
           results={[
@@ -48,6 +49,8 @@ it("prints counts and percentages, never a written answer or a hidden question",
   );
   const report = document.body.querySelector("[data-print-report]");
   const text = report?.textContent ?? "";
+  expect(text).toContain("Test School");
+  expect(text).not.toContain("print.confidential");
   expect(text).toContain("Monday");
   expect(text).toContain("surveys.printWritten");
   expect(text).not.toContain("Sam");

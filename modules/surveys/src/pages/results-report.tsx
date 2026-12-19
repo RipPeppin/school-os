@@ -1,12 +1,13 @@
 import { Fragment } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   AGREE_POINTS,
   type QuestionResult,
   type RunSurvey,
+  type School,
   type SurveyQuestion,
 } from "@school-os/contract";
+import { PrintDocument } from "@school-os/ui/components/print";
 
 import { useSurveyText } from "../text.ts";
 
@@ -19,40 +20,41 @@ export const agreeKeys = [
 ] as const;
 
 /**
- * A closed survey's results laid out for paper, shown only when printing: it sits beside the app
- * in <body>, and while it is there printing hides everything else (data-print-report in
- * globals.css). Counts and percentages only, as the CSV: written answers are one person's words, so
- * they are never printed, and hidden questions stay hidden (docs/privacy.md, Surveys).
+ * A closed survey's results laid out for paper (PrintDocument): group totals only, so not personal
+ * data. Counts and percentages only, as the CSV: written answers are one person's words, so they are
+ * never printed, and hidden questions stay hidden (docs/privacy.md, Surveys).
  */
 export function ResultsReport({
+  school,
   survey: s,
   answered,
   results,
 }: {
+  school: Pick<School, "name" | "print">;
   survey: RunSurvey;
   answered: number;
   results: QuestionResult[];
 }) {
   const { t } = useTranslation();
   const text = useSurveyText();
-  return createPortal(
-    <article data-print-report className="typeset hidden print:block">
-      <h1 dir="auto">{s.title}</h1>
-      <p>
-        {text.audience(s.audience)} · {t("surveys.rate", { answered, invited: s.invited })} ·{" "}
-        {t("surveys.closed")}
-      </p>
-      <p>{t("surveys.resultsNote", { min: s.minGroup })}</p>
-      {s.questions.map((q, i) => (
-        <Fragment key={i}>
-          <h2 dir="auto">
-            {i + 1}. {q.text}
-          </h2>
-          <Counts survey={s} question={q} result={results[i]} />
-        </Fragment>
-      ))}
-    </article>,
-    document.body,
+  return (
+    <PrintDocument schoolName={school.name} title={s.title} settings={school.print}>
+      <div className="typeset">
+        <p>
+          {text.audience(s.audience)} · {t("surveys.rate", { answered, invited: s.invited })} ·{" "}
+          {t("surveys.closed")}
+        </p>
+        <p>{t("surveys.resultsNote", { min: s.minGroup })}</p>
+        {s.questions.map((q, i) => (
+          <Fragment key={i}>
+            <h2 dir="auto">
+              {i + 1}. {q.text}
+            </h2>
+            <Counts survey={s} question={q} result={results[i]} />
+          </Fragment>
+        ))}
+      </div>
+    </PrintDocument>
   );
 }
 

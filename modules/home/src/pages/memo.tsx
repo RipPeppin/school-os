@@ -1,5 +1,5 @@
 import { errorKind, MemoCategory, type MemoAudience, type MemoItem } from "@school-os/contract";
-import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, PrinterIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
@@ -17,6 +17,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { PrintButton, PrintDocument } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
@@ -72,16 +73,15 @@ export function MemoPage() {
   const published = data.items.filter((i) => i.status === "published");
   const mine = data.items.filter((i) => i.authorId === me.person.id && i.status !== "published");
   const edit = (item: MemoItem) => setEditing(item);
+  const title = t("memo.title", { date: longDate(data.weekOf) });
 
   return (
     <Page width="narrow">
-      {/* The memo on paper says whose it is; on screen the menu already does. */}
-      <p className="hidden font-semibold print:block">{me.school.name}</p>
       <PageHeader
-        title={t("memo.title", { date: longDate(data.weekOf) })}
+        title={title}
         description={data.mayReview ? t("memo.forReviewer") : t("memo.forYou")}
         actions={
-          <div className="flex flex-wrap gap-2 print:hidden">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => setWeekOf(addDays(data.weekOf, -7))}>
               <ChevronLeftIcon data-icon="inline-start" className="rtl:rotate-180" aria-hidden />
               {t("memo.previousWeek")}
@@ -90,10 +90,7 @@ export function MemoPage() {
               {t("memo.nextWeek")}
               <ChevronRightIcon data-icon="inline-end" className="rtl:rotate-180" aria-hidden />
             </Button>
-            <Button variant="outline" size="sm" onClick={() => window.print()}>
-              <PrinterIcon data-icon="inline-start" aria-hidden />
-              {t("memo.print")}
-            </Button>
+            <PrintButton />
             {data.mayContribute && (
               <Button size="sm" onClick={() => setEditing("new")}>
                 <PlusIcon data-icon="inline-start" aria-hidden />
@@ -108,7 +105,7 @@ export function MemoPage() {
         <ReviewQueue week={data} onEdit={edit} />
       ) : (
         mine.length > 0 && (
-          <PageSection title={t("memo.yourItems")} className="print:hidden">
+          <PageSection title={t("memo.yourItems")}>
             <ItemList items={mine} week={data} onEdit={edit} />
           </PageSection>
         )
@@ -119,6 +116,11 @@ export function MemoPage() {
         onEdit={data.mayReview ? edit : undefined}
         titled={data.mayReview || mine.length > 0}
       />
+
+      {/* On paper: what a reader gets, this week's published items, without the review tools. */}
+      <PrintDocument schoolName={me.school.name} title={title} settings={me.school.print}>
+        <PublishedMemo items={published} onEdit={undefined} titled={false} />
+      </PrintDocument>
 
       {editing && (
         <ItemDialog
@@ -140,7 +142,7 @@ function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onE
   const approved = week.items.filter((i) => i.status === "approved");
   return (
     <>
-      <PageSection title={t("memo.waiting")} className="print:hidden">
+      <PageSection title={t("memo.waiting")}>
         {waiting.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("memo.nothingWaiting")}</p>
         ) : (
@@ -148,7 +150,7 @@ function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onE
         )}
       </PageSection>
       {returned.length > 0 && (
-        <PageSection title={t("memo.sentBack")} className="print:hidden">
+        <PageSection title={t("memo.sentBack")}>
           <ItemList items={returned} week={week} onEdit={onEdit} />
         </PageSection>
       )}
@@ -156,7 +158,6 @@ function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onE
         <PageSection
           title={t("memo.ready")}
           description={t("memo.publishHint")}
-          className="print:hidden"
           actions={
             <Button
               disabled={publish.isPending}
@@ -267,7 +268,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   );
 }
 
-/** The memo as readers get it, by category; on paper as on screen. */
+/** The memo as readers get it, by category, on screen and in the printout. */
 function PublishedMemo({
   items,
   onEdit,
@@ -315,12 +316,7 @@ function PublishedMemo({
                         </small>
                       </p>
                       {onEdit && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="print:hidden"
-                          onClick={() => onEdit(i)}
-                        >
+                        <Button size="sm" variant="outline" onClick={() => onEdit(i)}>
                           {t("memo.edit")}
                         </Button>
                       )}

@@ -31,6 +31,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { PrintButton } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Sheet,
@@ -355,15 +356,18 @@ function ResultsSheet({
                 <Button variant="outline" onClick={download}>
                   {t("surveys.downloadCsv")}
                 </Button>
-                <Button variant="outline" onClick={() => window.print()}>
-                  {t("surveys.print")}
-                </Button>
+                <PrintButton />
               </>
             )}
           </SheetFooter>
         )}
         {s && r?.kind === "shown" && (
-          <ResultsReport survey={s} answered={r.answered} results={r.questions} />
+          <ResultsReport
+            school={me.school}
+            survey={s}
+            answered={r.answered}
+            results={r.questions}
+          />
         )}
       </SheetContent>
     </Sheet>
