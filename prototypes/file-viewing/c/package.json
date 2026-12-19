@@ -1,0 +1,1 @@
+{"name":"prototype-file-viewing-c","private":true,"type":"module","license":"AGPL-3.0-or-later","dependencies":{"@aiden0z/pptx-renderer":"^1.4.0","docx-preview":"^0.4.1","esbuild":"^0.28.2","fflate":"^0.8.4","mupdf":"^1.28.6","pdfjs-dist":"^6.5.438","playwright":"^1.66.1","read-excel-file":"^9.3.29","sharp":"^0.35.6"}}

@@ -1,0 +1,10 @@
+{
+  "photo-12mp.jpg": "SSIM 0.9669",
+  "screenshot-phone.png": "SSIM 0.9983",
+  "video-1080p-30s.mp4": "SSIM 0.9741",
+  "reading-text.pdf": "pages 5=5, page SSIM at 150 dpi 0.9977 1.0000 1.0000 1.0000 1.0000, page-1 text identical",
+  "scanned-letter.pdf": "pages 3=3, page SSIM at 150 dpi 0.9897 0.9901 0.9899, page-1 text identical",
+  "worksheet.docx": "first screen SSIM 0.9894, 2 images, SSIM min 0.9732, 0 non-media parts changed, 532847 bytes",
+  "lesson-slides.pptx": "first screen SSIM 0.9919, 4 images, SSIM min 0.9662, 0 non-media parts changed, 940288 bytes",
+  "gradebook.xlsx": "first screen SSIM 1.0000, 0 non-media parts changed, 10219 bytes"
+}
