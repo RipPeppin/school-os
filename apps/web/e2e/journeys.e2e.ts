@@ -808,6 +808,8 @@ test("lunch hand-out: the office prints who gets which meal, never part of the l
     paper.getByRole("row", { name: "Veggie pasta Green Olive Kitchen 1" }),
   ).toBeVisible();
   await expect(paper.getByRole("heading", { name: "Staff" })).toBeVisible();
+  // Each hand-out table's header names its day and group, so it repeats on every printed page.
+  await expect(paper.locator("thead").getByText(/^\w+day, \w+ \d+ · Staff$/)).toBeVisible();
   await expect(
     paper.getByRole("row", { name: new RegExp(`^${teacher} .*Veggie pasta$`) }),
   ).toBeVisible();

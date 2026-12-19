@@ -558,6 +558,13 @@ function PrintWeek({ rows: unsorted }: { rows: LunchListRow[] }) {
             <h3>{grade === undefined ? t("lunch.manage.staff") : gradeName(grade)}</h3>
             <table>
               <thead>
+                {/* Repeats at the top of each page, so a loose sheet still says whose list it is. */}
+                <tr className="hidden print:table-row" aria-hidden>
+                  <th colSpan={2} className="text-start">
+                    {longDate(date)} ·{" "}
+                    {grade === undefined ? t("lunch.manage.staff") : gradeName(grade)}
+                  </th>
+                </tr>
                 <tr>
                   <th>{t("lunch.manage.name")}</th>
                   <th>{t("lunch.manage.meal")}</th>
