@@ -13,6 +13,7 @@ import {
   postedAs,
 } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, or, sql, type Column, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   type SignedIn,
   type Viewer,
@@ -306,9 +307,16 @@ export const announcements = {
     await postable(db, context.viewer, input.audience, context.today);
     const { students, staff } = await recipients(db, input.audience, context.today);
     if (students.length === 0) return { families: 0, staff: staff.length };
+    // A family counts only while one of its guardians is still at the school (issue 537).
+    const guardian = alias(t.familyMember, "guardian");
     const rows = await db
       .selectDistinct({ id: t.familyMember.familyId })
       .from(t.familyMember)
+      .innerJoin(
+        guardian,
+        and(eq(guardian.familyId, t.familyMember.familyId), eq(guardian.kind, "guardian")),
+      )
+      .innerJoin(t.person, and(eq(t.person.id, guardian.personId), eq(t.person.disabled, false)))
       .where(and(eq(t.familyMember.kind, "student"), inArray(t.familyMember.personId, students)));
     return { families: rows.length, staff: 0 };
   }),

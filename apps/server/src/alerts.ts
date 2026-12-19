@@ -45,6 +45,8 @@ async function reach(db: SchoolDb): Promise<Reached[]> {
       and(
         eq(fm.kind, "guardian"),
         isNotNull(t.person.phone),
+        // A guardian who left the school is texted nothing more (issue 537).
+        eq(t.person.disabled, false),
         inArray(
           t.person.id,
           db

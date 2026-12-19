@@ -156,10 +156,15 @@ async function addMessage(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
   const [thread] = await tx.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
+  // Someone who has left the school since the thread began is told nothing more (issue 537).
   const others = (
-    await tx.select().from(t.threadParticipant).where(eq(t.threadParticipant.threadId, threadId))
+    await tx
+      .select({ id: t.threadParticipant.personId })
+      .from(t.threadParticipant)
+      .innerJoin(t.person, eq(t.person.id, t.threadParticipant.personId))
+      .where(and(eq(t.threadParticipant.threadId, threadId), eq(t.person.disabled, false)))
   )
-    .map((p) => p.personId)
+    .map((p) => p.id)
     .filter((id) => id !== author.id);
   // The notice says who wrote, not what: the message stays behind sign-in.
   return { ...noticeText.newMessage(mustExist(thread).subject, author), people: others };
@@ -230,14 +235,21 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
   const ids = [...new Set(families.map((f) => f.id))].toSorted((a, b) => a.localeCompare(b));
   if (ids.length === 0) return [];
   const members = await db
-    .select()
+    .select({
+      familyId: t.familyMember.familyId,
+      personId: t.familyMember.personId,
+      kind: t.familyMember.kind,
+      left: t.person.disabled,
+    })
     .from(t.familyMember)
+    .innerJoin(t.person, eq(t.person.id, t.familyMember.personId))
     .where(inArray(t.familyMember.familyId, ids))
     .orderBy(asc(t.familyMember.personId));
   return ids.map((id) => ({
     id,
+    // A guardian who left the school is no longer written to or told (issue 537).
     guardianIds: members
-      .filter((m) => m.familyId === id && m.kind === "guardian")
+      .filter((m) => m.familyId === id && m.kind === "guardian" && !m.left)
       .map((m) => m.personId),
     studentIds: members
       .filter((m) => m.familyId === id && m.kind === "student")

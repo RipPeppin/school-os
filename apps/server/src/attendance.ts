@@ -233,7 +233,12 @@ export const attendance = {
         .from(t.guardianship)
         .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
         .where(
-          and(inArray(t.guardianship.studentId, toAlert), eq(t.guardianship.receivesNotices, true)),
+          and(
+            inArray(t.guardianship.studentId, toAlert),
+            eq(t.guardianship.receivesNotices, true),
+            // A guardian who left the school hears nothing more from it (issue 537).
+            eq(t.person.disabled, false),
+          ),
         );
       for (const student of people) {
         const status = input.entries.find((e) => e.studentId === student.id)?.status;
@@ -272,9 +277,13 @@ export const attendance = {
           .from(t.guardianship)
           .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
           .where(
-            inArray(
-              t.guardianship.studentId,
-              away.map((r) => r.person.id),
+            and(
+              inArray(
+                t.guardianship.studentId,
+                away.map((r) => r.person.id),
+              ),
+              // The office never calls a guardian who has left the school (issue 537).
+              eq(t.person.disabled, false),
             ),
           )
       : [];
