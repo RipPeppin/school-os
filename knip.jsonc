@@ -7,6 +7,8 @@
     "prototypes/**",
     // Run by path from a hook, not imported.
     "scripts/guard/main.ts",
+    // Loaded by path from scripts/bench-files/run.ts, as every benchmark pipeline is.
+    "scripts/bench-files/baseline.ts",
   ],
   "ignoreDependencies": [
     // Loaded by @tailwindcss/vite from CSS `@import "tailwindcss"`, which knip doesn't follow.

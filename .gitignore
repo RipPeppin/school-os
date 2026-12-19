@@ -26,3 +26,7 @@ apps/server/.check-db-*
 # impeccable decision sketches and review captures (development only)
 apps/site/.impeccable/mocks/
 apps/site/.impeccable/review/
+
+# scripts/bench-files corpus and results (built by corpus.py, never committed)
+scripts/bench-files/.corpus/
+scripts/bench-files/results/
