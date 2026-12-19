@@ -1,4 +1,4 @@
-<h1 align="center"><img src="brand/media/readme.svg" width="1200" alt="school-os"></h1>
+<h1 align="center"><a href="https://school-os-site.ayoub-abedrabbo.workers.dev"><img src="brand/media/readme.svg" width="1200" alt="school-os"></a></h1>
 
 <p align="center"><strong>Classes, grades, attendance and family messages in one place.</strong><br>Free, open source and built for schools to run on their own servers.</p>
 
@@ -10,9 +10,11 @@
 
 <p align="center">
   <a href="https://github.com/Today20092/school-os/discussions/58"><b>Join the pilot</b></a> ·
+  <a href="https://school-os-site.ayoub-abedrabbo.workers.dev">Website</a> ·
   <a href="https://github.com/Today20092/school-os/discussions/categories/ideas">Suggest a feature</a> ·
   <a href="docs/roadmap.md">Roadmap</a> ·
-  <a href="docs/features.md">Features</a> ·
+  <a href="https://school-os-site.ayoub-abedrabbo.workers.dev/features/">Features</a> ·
+  <a href="https://school-os-site.ayoub-abedrabbo.workers.dev/changes/">What's new</a> ·
   <a href="https://github.com/Today20092/school-os/issues/1">Decision map</a> ·
   <a href="brand/README.md">Brand kit</a>
 </p>
