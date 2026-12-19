@@ -231,7 +231,8 @@ export function PrintButton({
       size="sm"
       className="print:hidden"
       ref={button}
-      disabled={disabled || busy}
+      loading={busy}
+      disabled={disabled}
       onClick={() => void print()}
     >
       <PrinterIcon data-icon="inline-start" aria-hidden />

@@ -7,27 +7,16 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { LunchWeek } from "@school-os/contract";
-import { refreshConfirmed, useApi } from "@school-os/contract/react";
+import {
+  useApi,
+  usePrintSettings,
+  useRefreshForPrint as useRefreshScopesForPrint,
+} from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it. */
 export function useMe() {
   const api = useApi();
   return useSuspenseQuery(api.core.me.queryOptions()).data;
-}
-
-/**
- * The school's print settings, asked for again when a printable screen opens, since the
- * principal may have changed them since (issue 672). "loading" until that answer is in.
- */
-export function usePrintSettings() {
-  const api = useApi();
-  const me = useQuery({ ...api.core.me.queryOptions(), refetchOnMount: "always" });
-  if (me.fetchStatus !== "idle") return "loading" as const;
-  return me.isError
-    ? ("failed" as const)
-    : me.isSuccess
-      ? me.data.school.print
-      : ("loading" as const);
 }
 
 /** Menus for weeks that haven't ended, who the viewer orders for, and their orders. */
@@ -99,8 +88,7 @@ export function useSaveLunchSettings() {
   );
 }
 
-/** Asks again for everything a printout of this screen shows, for the Print button: `true` once all of it is fresh (issue 672). */
-export function useRefreshForPrint() {
-  const client = useQueryClient();
-  return (deadline: number) => refreshConfirmed(client, ["core.me", "lunch"], deadline);
-}
+export { usePrintSettings };
+
+/** Asks again for everything this screen's printout shows (issue 672). */
+export const useRefreshForPrint = () => useRefreshScopesForPrint(["lunch"]);

@@ -522,10 +522,15 @@ function mealTotals(rows: LunchListRow[], menu: LunchOption[] = []) {
 }
 
 /** A meal's name, with its caterer when two caterers offer a meal of that name the same day. */
-const mealLabel = (rows: LunchListRow[]) => (r: LunchListRow) =>
-  rows.some((o) => o.date === r.date && o.meal === r.meal && o.caterer !== r.caterer)
-    ? `${r.meal} (${r.caterer})`
-    : r.meal;
+const mealLabel = (rows: LunchListRow[]) => {
+  const caterers = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const key = `${r.date} ${r.meal}`;
+    caterers.set(key, (caterers.get(key) ?? new Set()).add(r.caterer));
+  }
+  return (r: LunchListRow) =>
+    (caterers.get(`${r.date} ${r.meal}`)?.size ?? 0) > 1 ? `${r.meal} (${r.caterer})` : r.meal;
+};
 
 /** A week on paper: each day with orders on its own page, totals per meal, then who gets what. */
 function PrintWeek({ rows: unsorted }: { rows: LunchListRow[] }) {
