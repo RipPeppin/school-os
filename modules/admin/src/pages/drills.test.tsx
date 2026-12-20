@@ -26,7 +26,18 @@ it("renames a kind only when the name changed, and keeps keyboard focus in place
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => root.render(<KindRow kind="lockdown" />));
+  const renderKind = (kind: string) =>
+    act(async () =>
+      root.render(
+        <section>
+          <h2>Drill types</h2>
+          <ul>
+            <KindRow key={kind} kind={kind} />
+          </ul>
+        </section>,
+      ),
+    );
+  await renderKind("lockdown");
   const renameButton = () => container.querySelector<HTMLButtonElement>("button[id$='-rename']");
   await act(async () => renameButton()?.click());
   const box = container.querySelector("input");
@@ -37,10 +48,21 @@ it("renames a kind only when the name changed, and keeps keyboard focus in place
   expect(document.activeElement).toBe(renameButton());
 
   await act(async () => renameButton()?.click());
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('form button[type="button"]')?.click(),
+  );
+  expect(document.activeElement).toBe(renameButton());
+
+  await act(async () => renameButton()?.click());
   const input = container.querySelector("input");
   if (input) input.value = "Intruder drill";
   await act(async () => container.querySelector("form")?.requestSubmit());
   expect(rename.mutateAsync).toHaveBeenCalledWith({ kind: "lockdown", to: "Intruder drill" });
+  // The save may finish before the query refresh replaces the row keyed by its old name.
+  const heading = container.querySelector("h2");
+  expect(document.activeElement).toBe(heading);
+  await renderKind("Intruder drill");
+  expect(document.activeElement).toBe(heading);
   await act(async () => root.unmount());
   container.remove();
 });
