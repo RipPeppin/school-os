@@ -442,7 +442,23 @@ describePostgres("server on PostgreSQL", () => {
     it("lets only the class's teacher and the Principal change units, and moves keep one order", async () => {
       const geometry = await course("Geometry");
       const teacher = server(DEMO.teacher);
-      const page = { kind: "page" as const, title: "Notes", body: { type: "doc" as const } };
+      const page = {
+        kind: "page" as const,
+        title: "Notes",
+        body: {
+          type: "doc" as const,
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "Measure the" },
+                { type: "text", text: "altitude", marks: [{ type: "bold" }] },
+                { type: "text", text: "of the triangle." },
+              ],
+            },
+          ],
+        },
+      };
       const draft = { sectionId: geometry.id, title: "Review", hidden: true, items: [page] };
       for (const who of [student, DEMO.parent, DEMO.office, DEMO.billing])
         expect([who, await code(server(who).units.save(draft))]).toEqual([who, "FORBIDDEN"]);
@@ -453,6 +469,8 @@ describePostgres("server on PostgreSQL", () => {
       expect((await titles()).slice(-2)).toEqual(["Review", "Extra"]);
       // Hidden units stay with staff.
       expect(await titles(student)).not.toContain("Review");
+      const phrase = { query: 'type:document "the altitude of"' };
+      expect((await server(student).core.find(phrase)).items).toEqual([]);
 
       // Many moves at once still leave one unit per place.
       await Promise.all(
@@ -493,6 +511,13 @@ describePostgres("server on PostgreSQL", () => {
         const { anchor } = unitSources(shown).find((row) => row.item.kind === "page")!;
         const result = await viewer.core.find({ query: "type:document Proof checklist" });
         expect(result.items.map((row) => row.href.split("#")[1])).toEqual([anchor]);
+        expect((await viewer.core.find(phrase)).items).toMatchObject([
+          {
+            title: "Proof checklist",
+            detail: "Measure the altitude of the triangle.",
+            href: result.items[0]!.href,
+          },
+        ]);
       }
       for (const who of [student, DEMO.office]) {
         expect(await code(server(who).units.move({ id: added.id, direction: "up" }))).toBe(
@@ -778,12 +803,12 @@ describePostgres("server on PostgreSQL", () => {
         (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
       );
     const student = DEMO.student612;
-    const upload = async (who: string) => {
+    const upload = async (who: string, body = "hello") => {
       const cookie = await server.cookie(who);
       const res = await app.fetch(
         new Request("http://localhost/files", {
           method: "POST",
-          body: "hello",
+          body,
           headers: { cookie, "content-type": "text/plain" },
         }),
       );
@@ -990,7 +1015,7 @@ describePostgres("server on PostgreSQL", () => {
         ),
       ).toContain(assignmentId);
 
-      const work = await upload(student);
+      const work = await upload(student, "Graph the cedar seedling heights.");
       const handIn = await server(student).assignments.submit({
         assignmentId,
         text: "My answers",
@@ -1002,6 +1027,29 @@ describePostgres("server on PostgreSQL", () => {
       expect(await download(DEMO.billing, work)).toBe(404);
       const classmate = section.studentIds.find((id) => id !== student)!;
       expect(await download(classmate, work)).toBe(404);
+      const input = { query: "type:document cedar seedling" };
+      const byName = { query: "type:document answers.txt" };
+      expect((await teacher.core.find(byName)).items.map((item) => item.id)).toContain(
+        "attachment:" + work,
+      );
+      expect((await server(classmate).core.find(byName)).items).toEqual([]);
+      const recent = [{ kind: "document", id: "attachment:" + work }] as const;
+      expect((await teacher.core.find(input)).items).toMatchObject([
+        {
+          title: "answers.txt",
+          detail: "Graph the cedar seedling heights.",
+          href: "/work/" + assignmentId + "?student=" + student,
+        },
+      ]);
+      expect(
+        (await server(student).core.find({ query: "", recent: [...recent] })).items.map(
+          (item) => item.id,
+        ),
+      ).toEqual([recent[0].id]);
+      expect((await server(classmate).core.find(input)).items).toEqual([]);
+      expect((await server(classmate).core.find({ query: "", recent: [...recent] })).items).toEqual(
+        [],
+      );
       // A former teacher, left with no role, downloads nothing (issue 284).
       const principal = server(DEMO.principal);
       await principal.core.setTeacher({ personId: DEMO.teacher, teacher: false });

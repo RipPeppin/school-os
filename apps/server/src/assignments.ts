@@ -464,14 +464,21 @@ export const assignments = {
 /** Read instructions and linked files under the same rules as assignments.get. */
 export async function searchWork(
   c: SignedIn,
-  { visible, students, text, only, keys, add, collect }: MaterialSearch,
+  { visible, students, text, only, keys, matchesFile, matchingText, add, collect }: MaterialSearch,
 ) {
   const { db, viewer, today } = c;
   const facts = await factsOf(c);
   const w = t.lineItem;
   const opened = only?.flatMap((id) => (id.startsWith("work:") ? [id.slice(5)] : []));
   if (opened && !opened.length && !keys.length) return;
-  const attachment = (key: string) => sql`@> ${JSON.stringify([{ key }])}::jsonb`;
+  const files = (column: typeof w.attachments | typeof t.submission.attachments) =>
+    only
+      ? keys.length
+        ? or(...keys.map((key) => sql`${column} @> ${JSON.stringify([{ key }])}::jsonb`))
+        : sql`false`
+      : text
+        ? sql`exists(select 1 from jsonb_array_elements(${column}) as file where ${matchesFile(sql`file`)})`
+        : sql`jsonb_array_length(${column})>0`;
   const work = await db
     .select({
       id: w.id,
@@ -485,25 +492,18 @@ export async function searchWork(
     .where(
       and(
         inArray(w.sectionId, visible),
-        opened &&
-          or(
-            inArray(w.id, opened),
-            ...keys.map(
-              (key) =>
-                sql`${w.attachments} ${attachment(key)} or exists(select 1 from ${t.submission} where ${t.submission.lineItemId}=${w.id} and ${t.submission.attachments} ${attachment(key)})`,
-            ),
-          ),
-        text
-          ? or(
-              containsText(w.title, text),
-              containsText(w.description, text),
-              sql`jsonb_array_length(${w.attachments})>0 or exists(select 1 from ${t.submission} where ${t.submission.lineItemId}=${w.id} and jsonb_array_length(${t.submission.attachments})>0)`,
-            )
-          : undefined,
+        opened
+          ? or(inArray(w.id, opened), files(w.attachments))
+          : text
+            ? or(
+                containsText(w.title, text),
+                containsText(w.description, text),
+                files(w.attachments),
+              )
+            : undefined,
       ),
     )
     .orderBy(w.id);
-  const submitted: string[] = [];
   for (const row of work) {
     const { id, sectionId } = row;
     const student = students.get(sectionId);
@@ -516,10 +516,23 @@ export async function searchWork(
       (student && !staffWork ? "?student=" + encodeURIComponent(student) : "");
     add("work:" + id, row.title, href, row.description ?? "");
     for (const file of row.attachments) collect(file, href);
-    submitted.push(id);
   }
   const sub = t.submission;
-  if (submitted.length && (!only || keys.length)) {
+  if (!only || keys.length) {
+    // Unify the indexed filename and content matches once, before joining the
+    // roster. With UNION ALL a fresh school can rescan both sets per hand-in.
+    const submittedFiles =
+      only || !text
+        ? files(sub.attachments)
+        : sql`
+      (${sub.lineItemId}, ${sub.studentId}) in (
+        select ${sub.lineItemId}, ${sub.studentId} from ${sub}
+        where jsonb_array_length(${sub.attachments})>0
+          and ${containsText(sql`attachment_names(${sub.attachments})`, text)}
+        union
+        select ${sub.lineItemId}, ${sub.studentId} from ${sub}, jsonb_array_elements(${sub.attachments}) file
+        where file->>'key' in (${matchingText})
+      )`;
     const rows = await db
       .select({
         student: sub.studentId,
@@ -538,13 +551,7 @@ export async function searchWork(
           eq(t.sectionMember.kind, "student"),
         ),
       )
-      .where(
-        and(
-          inArray(sub.lineItemId, submitted),
-          sql`jsonb_array_length(${sub.attachments})>0`,
-          only && or(...keys.map((key) => sql`${sub.attachments} ${attachment(key)}`)),
-        ),
-      );
+      .where(and(inArray(w.sectionId, visible), submittedFiles));
     for (const row of rows) {
       const view = workView(facts, row.student, [row.section]);
       if (!view || (!view.seesHeld && isScheduled(row, today))) continue;

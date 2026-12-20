@@ -2273,6 +2273,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "timeouts": {
+          "name": "timeouts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
@@ -7623,6 +7630,22 @@
         }
       },
       "indexes": {
+        "submission_search_names": {
+          "name": "submission_search_names",
+          "columns": [
+            {
+              "expression": "search_norm(attachment_names(\"attachments\")) extensions.gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "jsonb_array_length(\"submission\".\"attachments\")>0",
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
         "submission_attachments_index": {
           "name": "submission_attachments_index",
           "columns": [

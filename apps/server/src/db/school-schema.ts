@@ -761,6 +761,9 @@ export const submission = pgTable(
   (t) => [
     primaryKey({ columns: [t.lineItemId, t.studentId] }),
     index().using("gin", t.attachments.op("jsonb_path_ops")),
+    index("submission_search_names")
+      .using("gin", sql`search_norm(attachment_names(${t.attachments})) extensions.gin_trgm_ops`)
+      .where(sql`jsonb_array_length(${t.attachments})>0`),
   ],
 );
 
@@ -1650,9 +1653,13 @@ export const hubVoter = pgTable(
 );
 // A derived index. A match conveys no access, including to the uploader. Search always
 // joins back through the live owning record and its visibility checks.
-export const fileText = pgTable("file_text", { key: text().primaryKey(), content: text() }, (t) => [
-  index("file_text_search").using("gin", sql`search_norm(${t.content}) extensions.gin_trgm_ops`),
-]);
+export const fileText = pgTable(
+  "file_text",
+  { key: text().primaryKey(), content: text(), timeouts: integer().notNull().default(0) },
+  (t) => [
+    index("file_text_search").using("gin", sql`search_norm(${t.content}) extensions.gin_trgm_ops`),
+  ],
+);
 
 export const hubUpload = pgTable("hub_upload", {
   key: text().primaryKey(),

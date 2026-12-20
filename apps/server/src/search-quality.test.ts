@@ -3,6 +3,7 @@
 import { appendFile } from "node:fs/promises";
 import { type SchoolHit, type PersonId } from "@school-os/contract";
 import { DEMO, TODAY, type Dataset } from "@school-os/fake-data";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, it, expect } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -66,6 +67,20 @@ function samples(data: Dataset) {
   const { teacher, parent, studentHigh, studentK5, student612, office, homeroomTeacher } = DEMO;
   const geometry = data.sections.find((s) => s.courseName === "Geometry")!;
   cases.push(
+    {
+      who: studentHigh,
+      query: "type:document biodiversity handout",
+      kind: "document",
+      expected: "attachment:field-trip.txt",
+      blocked: studentK5,
+    },
+    {
+      who: parent,
+      query: "ملاحظات التنوع الحيوي",
+      kind: "document",
+      expected: "attachment:field-trip.txt",
+      blocked: student612,
+    },
     {
       who: teacher,
       query: "When does the soccer team meet?",
@@ -180,6 +195,23 @@ describePostgres("School search quality", () => {
     app = (await import("./app.ts")).app;
     const { seed } = await import("./db/seed.ts");
     data = await seed({ hostname: "localhost", databaseUrl: dbs.url("school") });
+    // The default generated school has no stored files. Give one class a real
+    // indexed reference so the timing run covers file names and matching text.
+    const db = index.schoolDb(dbs.url("school"));
+    const { lineItem, fileText } = index.schoolSchema;
+    const file = {
+      kind: "file",
+      key: "field-trip.txt",
+      name: "Biodiversity handout.txt",
+      type: "text/plain",
+    } as const;
+    await db
+      .update(lineItem)
+      .set({ attachments: [file] })
+      .where(eq(lineItem.id, "section-51-item-1"));
+    await db
+      .insert(fileText)
+      .values({ key: file.key, content: "اقرأ ملاحظات التنوع الحيوي قبل الرحلة." });
   }, 120_000);
   afterAll(async () => {
     await index.closeAll();
@@ -261,7 +293,7 @@ describePostgres("School search quality", () => {
     if (misses.length) console.log("Top-three misses", misses);
     const output = process.env["GITHUB_STEP_SUMMARY"];
     if (output) await appendFile(output, report + "\n\n");
-    expect(refusals).toBeGreaterThanOrEqual(26);
+    expect(refusals).toBeGreaterThanOrEqual(30);
     expect(leaks).toBe(0);
     expect(first / count).toBeGreaterThanOrEqual(0.95);
     expect(three / count).toBeGreaterThanOrEqual(0.98);
@@ -297,4 +329,39 @@ describePostgres("School search quality", () => {
     const output = process.env["GITHUB_STEP_SUMMARY"];
     if (output) await appendFile(output, report + "\n\n");
   });
+
+  it("can search more submission files than PostgreSQL accepts as individual parameters", async () => {
+    const db = index.schoolDb(dbs.url("school"));
+    // 8,192 hand-ins with eight files each. Even the common phrase matches
+    // 65,536 keys. Only the viewer's final page needs the contents.
+    await db.execute(sql`
+      with work as (
+        insert into line_item (id, school_id, section_id, category_id, grading_period_id,
+          title, kind, assigned_at, due_at, points_possible, source)
+        select 'field-trip-'||i, school_id, section_id, category_id, grading_period_id,
+          'Field trip', kind, assigned_at, due_at, points_possible, source
+        from line_item cross join generate_series(1,8192) i where id='section-51-item-1'
+        returning id, school_id, assigned_at
+      )
+      insert into submission (school_id,line_item_id,student_id,text,attachments,submitted_at)
+      select school_id,id,${DEMO.studentHigh},'',(
+        select jsonb_agg(jsonb_build_object('kind','file','key',id||'-'||n||'.txt',
+          'name','Wetland sample '||id||'-'||n||'.txt','type','text/plain'))
+        from generate_series(1,8) n
+      ),assigned_at from work
+    `);
+    const key = "field-trip-8192-8.txt";
+    await db.insert(index.schoolSchema.fileText).values({ key, content: "Count the dragonflies." });
+    const principal = as(DEMO.principal).core;
+    const broad = await principal.find({ query: "type:document wetland sample" });
+    expect(broad.items).toHaveLength(10);
+    const query = { query: "type:document dragonflies" };
+    expect((await principal.find(query)).items).toMatchObject([
+      {
+        id: "attachment:" + key,
+        detail: "Count the dragonflies.",
+      },
+    ]);
+    expect((await as(DEMO.student612).core.find(query)).items).toEqual([]);
+  }, 60_000);
 });

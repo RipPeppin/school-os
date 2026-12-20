@@ -1,4 +1,4 @@
--- school-os:allow-destructive The new indexes briefly block writes to names only, one school at a time during upgrade. The receipt columns use a constant default. No records are removed.
+-- school-os:allow-destructive The new indexes briefly block writes to names and submissions, one school at a time during upgrade. The receipt columns use a constant default. No records are removed.
 -- Keep this in step with searchKey. Decompose accents before folding the shared Hub variants.
 CREATE FUNCTION search_norm(text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE
   RETURN btrim(regexp_replace(translate(hub_norm(regexp_replace(normalize($1, NFD),
@@ -12,6 +12,12 @@ CREATE FUNCTION search_sounds(text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL
       'kh','x'),'sh','c'),'gh','g'),'th','t'),'dh','d'),'ph','f'),
       'ابتثجحخدذرزسشصضطظعغفقكلمنهويءq','abttjhxddrzscsdtzagfkklmnhwyak'),
     'h\M','','g'),'[aeiouwy]','','g'), '([a-z])\1+', '\1','g'), '[^a-z0-9]+',' ','g'));--> statement-breakpoint
+-- Use names only for the index. A search hit is still checked against the individual
+-- file after the reader's access to the submission has been established.
+CREATE FUNCTION attachment_names(jsonb) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE
+  RETURN (SELECT string_agg(a->>'name',' ' ORDER BY i)
+    FROM jsonb_array_elements($1) WITH ORDINALITY AS f(a,i) WHERE a->>'kind'='file');--> statement-breakpoint
+CREATE INDEX "submission_search_names" ON "submission" USING gin (search_norm(attachment_names("attachments")) extensions.gin_trgm_ops) WHERE jsonb_array_length("submission"."attachments")>0;--> statement-breakpoint
 CREATE TABLE "name_alias" (
 	"id" text PRIMARY KEY NOT NULL,
 	"school_id" text NOT NULL,
@@ -47,7 +53,8 @@ CREATE INDEX "staff_group_search_name" ON "staff_group" USING gin (search_norm("
 CREATE INDEX "student_group_search_name" ON "student_group" USING gin (search_norm("name") extensions.gin_trgm_ops);--> statement-breakpoint
 CREATE TABLE "file_text" (
 	"key" text PRIMARY KEY NOT NULL,
-	"content" text
+	"content" text,
+	"timeouts" integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
 CREATE INDEX "file_text_search" ON "file_text" USING gin (search_norm("content") extensions.gin_trgm_ops);

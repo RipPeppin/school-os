@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { schoolSchema as t, type SchoolConnection } from "./db/index.ts";
 import { errorKind, log } from "./log.ts";
-import { pdfText } from "./pdf-text.ts";
+import { pdfText, PdfTimeout } from "./pdf-text.ts";
 import { MAX_FILE_BYTES, type FileStorage } from "./storage.ts";
 
 const f = t.fileText;
@@ -47,14 +47,25 @@ export async function indexAttachments(
       const item = pending.shift();
       if (!item || Date.now() > deadline) return;
       // Leave a failed read pending without blocking every file behind it.
-      const content = await readText(storage, schoolId, item.key).catch(() => undefined);
+      const content = await readText(storage, schoolId, item.key).catch((error: unknown) =>
+        error instanceof PdfTimeout ? error : undefined,
+      );
       if (content === undefined) {
         failed = true;
         return takeNext();
       }
       await db
         .update(f)
-        .set({ content: content.replaceAll("\0", "") })
+        // Retry two slow reads, then leave this file searchable by name. A
+        // storage outage never consumes the PDF parser's retry budget.
+        .set(
+          content instanceof PdfTimeout
+            ? {
+                timeouts: sql`${f.timeouts}+1`,
+                content: sql`case when ${f.timeouts} >= 2 then '' else null end`,
+              }
+            : { content: content.replaceAll("\0", "") },
+        )
         // A prune or another host may have retired this item while we read its bytes.
         .where(and(eq(f.key, item.key), isNull(f.content)));
       return takeNext();

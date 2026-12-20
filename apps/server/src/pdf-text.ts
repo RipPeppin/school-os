@@ -3,6 +3,7 @@
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const LIMIT = 256_000;
+export class PdfTimeout extends Error {}
 
 if (!isMainThread && parentPort && workerData instanceof Uint8Array) {
   const { getDocumentProxy, extractText } = await import("unpdf");
@@ -31,7 +32,7 @@ export function pdfText(bytes: ArrayBuffer, timeoutMs = 4000): Promise<string> {
     worker.stdout.resume();
     worker.stderr.resume();
     const timeout = setTimeout(() => {
-      reject(new Error("PDF text extraction timed out"));
+      reject(new PdfTimeout("PDF text extraction timed out"));
       void worker.terminate();
     }, timeoutMs);
     worker.once("message", (text: unknown) => resolve(typeof text === "string" ? text : ""));

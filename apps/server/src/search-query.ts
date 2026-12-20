@@ -118,6 +118,8 @@ export function parseSearch(query: string, question: boolean): SearchTerms | und
 export type Ranked = {
   hit: SchoolHit;
   score: number;
+  /** Authorized matching file. Fetch its text only if it makes the final page. */
+  excerptKey?: string;
   aliases?: string[];
   student?: { id: PersonId; givenName: string; familyName: string };
 };
@@ -146,6 +148,14 @@ export function rankName(term: string, ...names: (string | undefined | null)[]) 
 /** Literal phrase, including spaces and punctuation. Never let user input become a wildcard. */
 export const containsText = (field: SQLWrapper, term: string): SQL =>
   sql`search_norm(${field}) like ${"%" + searchKey(term).replace(/[\\%_]/g, "\\$&") + "%"}`;
+
+/** Project editor text in document order. Searching raw JSON would miss phrases
+ * that cross a formatting change and match editor attributes. The reader still
+ * checks the visible text with plainText before returning an excerpt. */
+export const editorText = (field: SQLWrapper) =>
+  sql`(select string_agg(fragment #>> '{}',' ' order by pos)
+      from jsonb_path_query(${field}, 'strict $.** ? (exists(@.text)).text')
+      with ordinality as nodes(fragment,pos))`;
 
 export function excerpt(text: string, term: string) {
   // Long runs of PDF whitespace and Arabic vowel marks can move the folded match

@@ -1,7 +1,7 @@
 // The owning modules decide what can be read. Rank their titles and check each
 // linked file against the school's text index only after those checks.
 import { holds, type PersonId, type SectionId, type WorkAttachment } from "@school-os/contract";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { factsOf, familySections, type SignedIn } from "./access.ts";
 import { schoolSchema as t } from "./db/index.ts";
 import { searchUnits } from "./units.ts";
@@ -22,6 +22,8 @@ export type MaterialSearch = {
   titles: ReadonlyMap<SectionId, string>;
   only: string[] | undefined;
   keys: string[];
+  matchesFile: (file: SQL) => SQL;
+  matchingText: SQL;
   add: (id: string, title: string, href: string, body?: string) => void;
   collect: (file: WorkAttachment, href: string) => void;
 };
@@ -60,33 +62,86 @@ export async function searchMaterials(c: SignedIn, q: SearchTerms): Promise<Rank
   }
 
   const titles = new Map(classes.map((row) => [row.id, row.title]));
-  const scope = { text, only, keys, visible, students, titles, add, collect };
+  // Match inside PostgreSQL. Even a school-wide search should not have to send
+  // this year's entire list of submissions back to the application.
+  const f = t.fileText;
+  const matchingText = sql`select ${f.key} from ${f} where ${containsText(f.content, text)}`;
+  const matchesFile = (file: SQL) => sql`(${file}->>'kind'='file' and (
+    ${containsText(sql`${file}->>'name'`, text)} or
+    ${file}->>'key' in (${matchingText})
+  ))`;
+  const scope = {
+    text,
+    only,
+    keys,
+    matchesFile,
+    matchingText,
+    visible,
+    students,
+    titles,
+    add,
+    collect,
+  };
   await searchUnits(db, scope);
   await searchWork(c, scope);
 
   if (files.size) {
     // A Staff Hub key pasted into class materials cannot turn a private post into a class file.
-    const f = t.fileText,
-      hub = t.hubUpload;
-    const fileKeys = [...files.keys()];
+    const hub = t.hubUpload;
+    // One array parameter even if one common search phrase matches thousands of files.
+    const fileKeys = sql.param([...files.keys()]);
     const privateFiles = new Set(
-      (await db.select({ key: hub.key }).from(hub).where(inArray(hub.key, fileKeys))).map(
-        (r) => r.key,
-      ),
+      (
+        await db
+          .select({ key: hub.key })
+          .from(hub)
+          .where(sql`${hub.key} = any(${fileKeys}::text[])`)
+      ).map((r) => r.key),
     );
-    const snippets = new Map<string, string>();
+    const matches = new Set<string>();
     if (text) {
       const rows = await db
-        .select({ key: f.key, content: f.content })
+        .select({ key: f.key })
         .from(f)
         .leftJoin(hub, eq(hub.key, f.key))
-        .where(and(inArray(f.key, fileKeys), isNull(hub.key), containsText(f.content, text)));
-      for (const row of rows) if (row.content) snippets.set(row.key, excerpt(row.content, text));
+        .where(
+          and(
+            sql`${f.key} = any(${fileKeys}::text[])`,
+            isNull(hub.key),
+            containsText(f.content, text),
+          ),
+        );
+      for (const row of rows) matches.add(row.key);
     }
-    for (const [key, file] of files) {
-      if (!privateFiles.has(key))
-        add("attachment:" + key, file.title, file.href, snippets.get(key));
+    for (const [key, { title, href }] of files) {
+      if (privateFiles.has(key)) continue;
+      const id = "attachment:" + key;
+      // A literal match in the body ranks below an exact or prefix filename match.
+      if (matches.has(key))
+        hits.push({
+          score: Math.max(4, rankName(text, title)),
+          hit: { kind: "document", id, title, href },
+          excerptKey: key,
+        });
+      else add(id, title, href);
     }
   }
   return hits;
+}
+
+/** A common phrase can match thousands of large PDFs. Load at most the final page. */
+export async function addMaterialExcerpts({ db }: SignedIn, page: Ranked[], text: string) {
+  const excerpts = new Map(
+    page.flatMap(({ hit, excerptKey }) => (excerptKey ? [[excerptKey, hit] as const] : [])),
+  );
+  if (!excerpts.size) return;
+  const f = t.fileText;
+  const rows = await db
+    .select({ key: f.key, content: f.content })
+    .from(f)
+    .where(inArray(f.key, [...excerpts.keys()]));
+  for (const row of rows) {
+    const hit = excerpts.get(row.key);
+    if (hit && row.content) hit.detail = excerpt(row.content, text);
+  }
 }

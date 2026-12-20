@@ -15,7 +15,7 @@ import { searchMeals } from "./lunch.ts";
 import { searchProjects } from "./projects.ts";
 import { searchDiscussions } from "./discussions.ts";
 import { searchSurveys } from "./surveys.ts";
-import { searchMaterials } from "./search-materials.ts";
+import { addMaterialExcerpts, searchMaterials } from "./search-materials.ts";
 import { searchNotes } from "./search-notes.ts";
 import { withNameTarget } from "./nicknames.ts";
 import { lookup } from "./search-names.ts";
@@ -175,6 +175,7 @@ async function discover(c: SignedIn, input: Request, question: boolean): Promise
   const ranked = shortlist(exact.length ? exact : eligible, input);
   const top = ranked[0];
   if (!top) return missing();
+  await addMaterialExcerpts(c, ranked, text);
   const items: SchoolHit[] = ranked.map((row) => withNameTarget(c, row.hit));
   const map = input.includeMap ? contextFor(input.query, ranked) : undefined;
   if (!recentOnly && ranked[1]?.score === top.score)

@@ -5,7 +5,7 @@ import { hubTitle } from "@school-os/contract/staff-text";
 import { type HubSend, type HubTarget, type HubPoll, PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -2034,6 +2034,35 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect(await rows()).toEqual([null, "", "example"]);
     await indexAttachments({ get: async () => file() }, school);
     expect(await rows()).toEqual(["example", "", "example"]);
+  });
+
+  it("stops retrying a PDF after three parser timeouts across sweeps", async () => {
+    const { indexAttachments } = await import("./attachment-text.ts");
+    const parser = await import("./pdf-text.ts");
+    const read = vi.spyOn(parser, "pdfText").mockRejectedValue(new parser.PdfTimeout());
+    const table = index.schoolSchema.fileText;
+    const key = "always-slow.pdf";
+    const inspect = async () => (await db().select().from(table).where(eq(table.key, key)))[0];
+    const sweep = () =>
+      indexAttachments(
+        {
+          get: async () => ({ body: new Blob(["pdf"]).stream(), size: 3, type: "application/pdf" }),
+        },
+        { db: db(), schoolId },
+        key,
+      );
+    try {
+      await db().insert(table).values({ key });
+      await sweep();
+      expect(await inspect()).toMatchObject({ content: null, timeouts: 1 });
+      await sweep();
+      await sweep();
+      await sweep();
+      expect(await inspect()).toMatchObject({ content: "", timeouts: 3 });
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("invalidates abandoned attachments while retaining delivered and scheduled files", async () => {

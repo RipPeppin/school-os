@@ -3,7 +3,7 @@
 // through the gradebook and assignments, never their tables.
 import { ORPCError } from "@orpc/server";
 import { searchKey, plainText, wordCount } from "@school-os/contract";
-import { sql, and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { discussionAccess, authed, can, type SignedIn } from "./access.ts";
 import { handIn } from "./assignments.ts";
 import { schoolNow } from "./clock.ts";
@@ -12,7 +12,7 @@ import { schoolSchema as t } from "./db/index.ts";
 import { lineItemFor, saveLineItem } from "./gradebook.ts";
 import { ALLOWED_TYPES, MAX_FILE_BYTES } from "./storage.ts";
 
-import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
+import { editorText, recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 
 /** A discussion this viewer may read and join, and whether they join it as one of its students. */
@@ -209,7 +209,7 @@ export async function searchDiscussions(c: SignedIn, q: SearchTerms) {
   const rows = await c.db
     .select()
     .from(d)
-    .where(recordMatch(q, "discussion", d.id, d.title, sql`${d.prompt}::text`))
+    .where(recordMatch(q, "discussion", d.id, d.title, editorText(d.prompt)))
     .orderBy(desc(d.createdAt));
   if (!rows.length) return [];
   const access = await discussionAccess(c);

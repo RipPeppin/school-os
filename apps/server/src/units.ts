@@ -19,6 +19,7 @@ import {
 } from "@school-os/contract";
 import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
 import { authed, can, mustExist, type SignedIn } from "./access.ts";
+import { containsText, editorText, rankName } from "./search-query.ts";
 import type { MaterialSearch } from "./search-materials.ts";
 import { sectionOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -261,7 +262,7 @@ export const units = {
 /** Project readable material only. Never index a practice quiz's answer key. */
 export async function searchUnits(
   db: SchoolDb,
-  { visible, students, titles, only, keys, add, collect }: MaterialSearch,
+  { visible, students, titles, only, keys, text, matchesFile, add, collect }: MaterialSearch,
 ) {
   function link(sectionId: SectionId, tab: "units" | "syllabus") {
     const student = students.get(sectionId);
@@ -276,6 +277,15 @@ export async function searchUnits(
     .where(
       and(
         inArray(t.syllabus.sectionId, visible),
+        text
+          ? or(
+              inArray(
+                t.syllabus.sectionId,
+                visible.filter((id) => rankName(text, titles.get(id)) > 1),
+              ),
+              containsText(editorText(t.syllabus.body), text),
+            )
+          : undefined,
         only &&
           inArray(
             sql`${t.syllabus.sectionId}`,
@@ -305,6 +315,15 @@ export async function searchUnits(
     .where(
       and(
         inArray(unit.sectionId, visible),
+        text
+          ? or(
+              containsText(unit.title, text),
+              sql`exists(select 1 from jsonb_array_elements(${unit.items}) as item where
+            (item->>'kind' in ('page','practice') and ${containsText(sql`item->>'title'`, text)})
+            or (item->>'kind'='page' and ${containsText(editorText(sql`item->'body'`), text)})
+            or (item->>'kind'='attachment' and ${matchesFile(sql`item->'attachment'`)}))`,
+            )
+          : undefined,
         unitsOpened &&
           or(
             inArray(unit.id, unitsOpened),
