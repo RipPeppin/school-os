@@ -7,6 +7,7 @@ import {
   holds,
   type QuestionResult,
   type RunSurvey,
+  type SurveyResults,
   type Survey,
   type SurveyAnswer,
   SURVEY_KEPT_YEARS,
@@ -31,6 +32,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { PrintButton, PrintPlaceholder } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Sheet,
@@ -45,7 +47,15 @@ import { toast } from "@school-os/ui/components/toast";
 import { downloadCsv } from "@school-os/ui/lib/csv";
 import { shortDate } from "@school-os/ui/lib/format";
 
-import { useAnswerSurvey, useCloseSurvey, useMe, useSurveyResults, useSurveys } from "../hooks.ts";
+import {
+  useAnswerSurvey,
+  useCloseSurvey,
+  useMe,
+  usePrintSettings,
+  useRefreshForPrint,
+  useSurveyResults,
+  useSurveys,
+} from "../hooks.ts";
 import { resultsCsv } from "../csv.ts";
 import { useSurveyText } from "../text.ts";
 import { NewSurveySheet } from "./new-survey.tsx";
@@ -312,7 +322,8 @@ function ResultsSheet({
   const { t } = useTranslation();
   const text = useSurveyText();
   const data = useSurveyResults(s?.id);
-  const r = data.data;
+  // A failed refresh, such as access just taken away, shows and prints nothing it had before.
+  const r = data.isError ? undefined : data.data;
   const download = () => {
     if (!s || r?.kind !== "shown") return;
     const csv = resultsCsv(s.questions, r.questions, {
@@ -330,9 +341,7 @@ function ResultsSheet({
           <SheetDescription>{t("surveys.resultsNote", { min: s?.minGroup })}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
-          {data.isLoadingError && (
-            <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />
-          )}
+          {data.isError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
           {r?.kind === "open" && <p className="text-sm">{t("surveys.stillOpen")}</p>}
           {r?.kind === "tooFew" && (
             <p className="text-sm">
@@ -355,18 +364,46 @@ function ResultsSheet({
                 <Button variant="outline" onClick={download}>
                   {t("surveys.downloadCsv")}
                 </Button>
-                <Button variant="outline" onClick={() => window.print()}>
-                  {t("surveys.print")}
-                </Button>
+                <ResultsPrint survey={s} results={r} />
               </>
             )}
           </SheetFooter>
         )}
-        {s && r?.kind === "shown" && (
-          <ResultsReport survey={s} answered={r.answered} results={r.questions} />
-        )}
+        {/* Without results to print, paper still carries only the report's note, never the app
+            behind the sheet with what it last showed (issue 672). */}
+        {s && r?.kind !== "shown" && <PrintPlaceholder />}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * Print, and what it prints. Mounted when results show, so the school's print settings are asked
+ * for afresh each time results open (issue 672).
+ */
+function ResultsPrint({
+  survey,
+  results,
+}: {
+  survey: RunSurvey;
+  results: Extract<SurveyResults, { kind: "shown" }>;
+}) {
+  const me = useMe().data;
+  const print = usePrintSettings();
+  const refreshForPrint = useRefreshForPrint();
+  return (
+    <>
+      <PrintButton disabled={print === "loading"} refresh={refreshForPrint} />
+      {me && (
+        <ResultsReport
+          schoolName={me.school.name}
+          settings={print}
+          survey={survey}
+          answered={results.answered}
+          results={results.questions}
+        />
+      )}
+    </>
   );
 }
 

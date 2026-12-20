@@ -11,6 +11,18 @@ export type SectionId = z.infer<typeof SectionId>;
 
 export const Language = z.enum(["en", "ar"]);
 
+/** How the school's printouts look (issue 672). The school changes these on its School settings page. */
+export const PrintSettings = z.object({
+  paperSize: z.enum(["letter", "a4"]),
+  /** Printouts that show student or family details say so in their footer. */
+  confidentialLine: z.boolean(),
+});
+export type PrintSettings = z.infer<typeof PrintSettings>;
+export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
+  paperSize: "letter",
+  confidentialLine: true,
+};
+
 export const School = z
   .object({
     id: Id,
@@ -30,6 +42,7 @@ export const School = z
     languages: z.array(Language).nonempty(),
     /** The language for people who haven't chosen one. Must be one of `languages`. */
     defaultLanguage: Language,
+    print: PrintSettings.default(DEFAULT_PRINT_SETTINGS),
   })
   .refine((s) => s.languages.includes(s.defaultLanguage), {
     message: "defaultLanguage must be one of languages",

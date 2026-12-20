@@ -1,5 +1,5 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
-import { type RichText, type School, PersonId } from "@school-os/contract";
+import { DEFAULT_PRINT_SETTINGS, type RichText, type School, PersonId } from "@school-os/contract";
 
 export const SCHOOL_ID = "school-cedar-hill";
 /** The day the fake school is "on": a Wednesday in quarter 2. */
@@ -54,6 +54,7 @@ export const school: School = {
   name: "Cedar Hill Academy",
   shortName: "Cedar Hill",
   accentHue: 165,
+  print: DEFAULT_PRINT_SETTINGS,
   timeZone: "America/New_York",
   languages: ["en", "ar"],
   defaultLanguage: "en",

@@ -251,8 +251,11 @@ export const lunch = {
         personId: t.lunchOrder.personId,
         date: t.lunchOrder.date,
         optionId: t.lunchOrder.optionId,
+        meal: t.lunchOption.name,
+        caterer: t.lunchOption.caterer,
         givenName: t.person.givenName,
         familyName: t.person.familyName,
+        arabicName: t.person.arabicName,
         gradeLevel: t.person.gradeLevel,
       })
       .from(t.lunchOrder)
@@ -264,7 +267,10 @@ export const lunch = {
       personId: r.personId,
       date: r.date,
       optionId: r.optionId,
+      meal: r.meal,
+      caterer: r.caterer,
       name: `${r.givenName} ${r.familyName}`,
+      ...(r.arabicName && { arabicName: r.arabicName }),
       // Staff have no grade, so they list as staff.
       ...(r.gradeLevel !== null && { gradeLevel: r.gradeLevel }),
     }));

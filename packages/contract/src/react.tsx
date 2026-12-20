@@ -1,6 +1,7 @@
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { type QueryScope, refreshConfirmed } from "./freshness.ts";
 import type { ApiClient } from "./index.ts";
 
 /** Query keys and options for every procedure; the same keys wherever they are made. */
@@ -104,6 +105,28 @@ export function usePendingChanges(path: string): readonly unknown[] {
   return changes.flatMap((c) => (c.path === path ? [c.input] : []));
 }
 
+/**
+ * The school's print settings, asked for again when a printable screen opens, since the
+ * principal may have changed them since (issue 672). "loading" until that answer is in, "failed"
+ * if it didn't come: a printout never goes out on settings that aren't confirmed.
+ */
+export function usePrintSettings() {
+  const api = useApi();
+  const me = useQuery({ ...api.core.me.queryOptions(), refetchOnMount: "always" });
+  if (me.fetchStatus !== "idle") return "loading" as const;
+  if (me.isError) return "failed" as const;
+  return me.isSuccess ? me.data.school.print : ("loading" as const);
+}
+
+/**
+ * For a Print button: asks again for the school's settings and everything under `scopes`, and
+ * says whether all of it came back by the deadline (issue 672).
+ */
+export function useRefreshForPrint(scopes: readonly QueryScope[]) {
+  const client = useQueryClient();
+  return (deadline: number) => refreshConfirmed(client, ["core.me", ...scopes], deadline);
+}
+
 /** Keep the queue key outside the message payload so another tab can cancel a waiting retry. */
 export function useOutbox(path: string) {
   const { pending } = useApiContext();
@@ -119,4 +142,10 @@ export function useOutbox(path: string) {
     }));
 }
 
-export { FRESH_FOR, type QueryScope, refresh, setFreshness } from "./freshness.ts";
+export {
+  FRESH_FOR,
+  type QueryScope,
+  refresh,
+  refreshConfirmed,
+  setFreshness,
+} from "./freshness.ts";

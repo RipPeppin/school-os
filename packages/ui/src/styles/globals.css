@@ -52,10 +52,36 @@
       display: none !important;
     }
     [data-print-report] {
+      /* Set here too: the report inherits body's colour, which the dark theme makes near-white. */
+      color: CanvasText;
+      --foreground: CanvasText;
+      --muted-foreground: CanvasText;
       --color-foreground: CanvasText;
       --color-muted-foreground: CanvasText;
       --color-border: GrayText;
     }
+    /* A table row stays on one page, and a heading stays with what follows it. */
+    /* Contents print only when the Print button has just refreshed them (print.tsx). */
+    body:not([data-print-verified]) [data-print-content],
+    body[data-print-verified] [data-print-unverified] {
+      display: none !important;
+    }
+    [data-print-report] tr {
+      break-inside: avoid;
+    }
+    [data-print-report] :is(h2, h3) {
+      break-after: avoid;
+    }
+  }
+}
+
+/* Paper gets the page alone: no menu, top bar or footer (the weekly memo's Print, issue 481), also
+   for a screen with no print report, printed with Ctrl+P. */
+@media print {
+  [data-slot="sidebar"],
+  [data-slot="sidebar-inset"] > header,
+  [data-slot="sidebar-inset"] > footer {
+    display: none;
   }
 }
 
@@ -65,14 +91,5 @@
   }
   .calendar-day-button {
     @apply relative flex size-(--cell-size) text-base sm:text-sm items-center justify-center rounded-lg text-foreground not-in-data-selected:hover:bg-accent disabled:pointer-events-none disabled:opacity-64 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 in-data-disabled:pointer-events-none in-[.range-middle]:rounded-none in-[.range-end:not(.range-start)]:rounded-s-none in-[.range-start:not(.range-end)]:rounded-e-none in-[.range-middle]:in-data-selected:bg-accent in-data-selected:bg-primary in-[.range-middle]:in-data-selected:text-foreground in-data-disabled:text-muted-foreground/72 in-data-outside:text-muted-foreground in-data-selected:in-data-outside:text-primary-foreground in-data-selected:text-primary-foreground in-data-disabled:line-through outline-none in-[[data-selected]:not(.range-middle)]:transition-[color,background-color,border-radius,box-shadow] focus-visible:z-1 focus-visible:ring-[3px] focus-visible:ring-ring/50;
-  }
-}
-
-/* Paper gets the page alone: no menu, top bar or footer (the weekly memo's Print, issue 481). */
-@media print {
-  [data-slot="sidebar"],
-  [data-slot="sidebar-inset"] > header,
-  [data-slot="sidebar-inset"] > footer {
-    display: none;
   }
 }

@@ -86,7 +86,13 @@ export async function sectionsWhere(
 export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<School> {
   const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
   if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
-  const { billingTool, feedSettings: _feeds, surveyRules: _surveys, ...school } = row;
+  const {
+    billingTool,
+    feedSettings: _feeds,
+    surveyRules: _surveys,
+    printSettings: print,
+    ...school
+  } = row;
   const gradingPeriods = await db
     .select({
       id: t.gradingPeriod.id,
@@ -96,7 +102,12 @@ export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<Scho
     })
     .from(t.gradingPeriod)
     .orderBy(asc(t.gradingPeriod.startsOn));
-  return { ...school, ...(billingTool && { billingTool }), gradingPeriods };
+  return {
+    ...school,
+    ...(billingTool && { billingTool }),
+    gradingPeriods,
+    print,
+  };
 }
 
 /** The classes a person sees: a student's when asked about one, else the viewer's own (core.sections, home.teacher). */
@@ -175,6 +186,14 @@ export const core = {
       .set({ singleKeyShortcuts: input.on })
       .where(eq(t.person.id, context.viewer.id));
     return { ok: true };
+  }),
+
+  setPrintSettings: os.core.setPrintSettings.handler(async ({ context, input }) => {
+    can.changeSchoolSettings(context.viewer);
+    // Merged in the database, so a save changes only what it names (jsonb ||).
+    await context.db
+      .update(t.school)
+      .set({ printSettings: sql`${t.school.printSettings} || ${JSON.stringify(input)}::jsonb` });
   }),
 
   sections: os.core.sections.handler(({ context, input }) => sectionsFor(context, input)),

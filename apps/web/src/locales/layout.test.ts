@@ -23,6 +23,7 @@ const SHELL = [
   "appError",
   "screenError",
   "queryError",
+  "print",
   "toast",
   "newVersion",
   "notFound",

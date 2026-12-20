@@ -4,7 +4,6 @@ export const memo = {
   forReviewer: "Every item this week. Each reader sees only the items meant for them.",
   previousWeek: "Previous week",
   nextWeek: "Next week",
-  print: "Print or save as PDF",
   add: "Add item",
   addTitle: "Add an item",
   editTitle: "Edit item",

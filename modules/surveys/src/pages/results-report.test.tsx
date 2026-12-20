@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { RunSurvey } from "@school-os/contract";
+import { DEFAULT_PRINT_SETTINGS, type RunSurvey } from "@school-os/contract";
 import { createInstance } from "i18next";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,6 +35,8 @@ it("prints counts and percentages, never a written answer or a hidden question",
     root.render(
       <I18nextProvider i18n={i18n}>
         <ResultsReport
+          schoolName="Test School"
+          settings={DEFAULT_PRINT_SETTINGS}
           survey={survey}
           answered={8}
           results={[
@@ -48,6 +50,13 @@ it("prints counts and percentages, never a written answer or a hidden question",
   );
   const report = document.body.querySelector("[data-print-report]");
   const text = report?.textContent ?? "";
+  expect(text).toContain("Test School");
+  // The title, like everything else, sits where only a print the Print button prepared shows it.
+  expect(report?.querySelector("[data-print-content] h1")?.textContent).toBe(survey.title);
+  expect(
+    report?.querySelector(":scope > :not([data-print-content], [data-print-unverified], style)"),
+  ).toBeNull();
+  expect(text).not.toContain("print.confidential");
   expect(text).toContain("Monday");
   expect(text).toContain("surveys.printWritten");
   expect(text).not.toContain("Sam");
@@ -55,4 +64,29 @@ it("prints counts and percentages, never a written answer or a hidden question",
   expect(text).toContain("surveys.hidden");
   await act(async () => root.unmount());
   expect(document.body.querySelector("[data-print-report]")).toBeNull();
+});
+
+it("prints no results while the school's print settings load or after they fail", async () => {
+  for (const settings of ["loading", "failed"] as const) {
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <ResultsReport
+            schoolName="Test School"
+            settings={settings}
+            survey={survey}
+            answered={8}
+            results={[{ kind: "counts", answered: 8, counts: [6, 2] }]}
+          />
+        </I18nextProvider>,
+      ),
+    );
+    const text = document.body.querySelector("[data-print-report]")?.textContent ?? "";
+    expect(text).toContain(
+      settings === "loading" ? "print.settingsLoading" : "print.settingsFailed",
+    );
+    expect(text).not.toContain("Monday");
+    await act(async () => root.unmount());
+  }
 });

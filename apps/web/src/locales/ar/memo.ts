@@ -4,7 +4,6 @@ export const memo = {
   forReviewer: "كل بنود هذا الأسبوع. يرى كل قارئ البنود الموجهة إليه فقط.",
   previousWeek: "الأسبوع السابق",
   nextWeek: "الأسبوع التالي",
-  print: "طباعة أو حفظ كملف PDF",
   add: "إضافة بند",
   addTitle: "إضافة بند",
   editTitle: "تعديل البند",

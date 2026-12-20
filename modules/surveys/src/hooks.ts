@@ -1,6 +1,10 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useApi } from "@school-os/contract/react";
+import {
+  useApi,
+  usePrintSettings,
+  useRefreshForPrint as useRefreshScopesForPrint,
+} from "@school-os/contract/react";
 
 export function useMe() {
   const api = useApi();
@@ -51,3 +55,8 @@ export function useSetSurveyRules() {
   const onSettled = useRefresh();
   return useMutation(api.surveys.setRules.mutationOptions({ onSettled }));
 }
+
+export { usePrintSettings };
+
+/** Asks again for everything this screen's printout shows (issue 672). */
+export const useRefreshForPrint = () => useRefreshScopesForPrint(["surveys"]);

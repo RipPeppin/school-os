@@ -30,6 +30,7 @@ export const shell = {
     webhooks: "Webhooks",
     feedback: "Feedback received",
     drills: "Drills and training",
+    schoolSettings: "School settings",
     memo: "Weekly memo",
     unread_one: "{{count}} unread",
     unread_other: "{{count}} unread",
@@ -126,6 +127,19 @@ export const shell = {
     home: "Back to Home",
   },
   queryError: { retry: "Try again" },
+  print: {
+    button: "Print",
+    printed: "Printed {{date}}",
+    pageOf: "Page {{page}} of {{pages}}",
+    confidential: "Confidential: contains student information",
+    notFresh:
+      "Couldn't get the latest information, so nothing was printed. Check the connection and try again.",
+    useButton:
+      "To print this, use the Print button on the page. It gets the latest information first.",
+    settingsLoading: "Getting the school's print settings. Close this and print again in a moment.",
+    settingsFailed:
+      "The school's print settings didn't load, so nothing was printed. Reload the page and print again.",
+  },
   toast: { close: "Close" },
   newVersion: {
     title: "school-os has been updated",

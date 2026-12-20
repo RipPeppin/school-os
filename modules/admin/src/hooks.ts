@@ -351,3 +351,31 @@ export function useSetDrillSelfMark() {
     }),
   );
 }
+
+/** Saves the school's print settings; core.me carries them, so every printout picks them up. */
+export function useSetPrintSettings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setPrintSettings.mutationOptions({
+      // Applied to the cache at once, so "Saved" never shows over the old settings if the refresh fails.
+      onSuccess: (_, saved) => {
+        queryClient.setQueryData(
+          api.core.me.queryKey(),
+          (me) =>
+            me && {
+              ...me,
+              school: {
+                ...me.school,
+                print: {
+                  paperSize: saved.paperSize ?? me.school.print.paperSize,
+                  confidentialLine: saved.confidentialLine ?? me.school.print.confidentialLine,
+                },
+              },
+            },
+        );
+        return queryClient.invalidateQueries({ queryKey: api.core.me.key() });
+      },
+    }),
+  );
+}

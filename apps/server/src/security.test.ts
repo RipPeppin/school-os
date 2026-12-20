@@ -194,6 +194,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
     "core.setSingleKeyShortcuts": (c) => c.core.setSingleKeyShortcuts({ on: false }),
+    "core.setPrintSettings": (c) =>
+      c.core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
     "core.sections": (c) => c.core.sections({}),
     "core.roster": (c) => c.core.roster({ sectionId: A.section }),
     "core.grantCover": (c) =>
@@ -1473,6 +1475,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "public",
     "core.setLanguage": "self-scoped",
     "core.setSingleKeyShortcuts": "self-scoped",
+    // School settings (issue 672): the Principal and whoever the school gives changeSchoolSettings.
+    "core.setPrintSettings": () =>
+      as(DEMO.office).core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
     "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),
     "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
     "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
@@ -1929,6 +1934,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "read",
     "core.setLanguage": "self",
     "core.setSingleKeyShortcuts": "self",
+    "core.setPrintSettings": "not-logged",
     "core.sections": "read",
     "core.roster": "read",
     "core.grantCover": "cover.granted",

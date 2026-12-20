@@ -1,5 +1,4 @@
-import { Fragment } from "react";
-import { createPortal } from "react-dom";
+import { type ComponentProps, Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AGREE_POINTS,
@@ -7,6 +6,7 @@ import {
   type RunSurvey,
   type SurveyQuestion,
 } from "@school-os/contract";
+import { PrintDocument } from "@school-os/ui/components/print";
 
 import { useSurveyText } from "../text.ts";
 
@@ -19,55 +19,67 @@ export const agreeKeys = [
 ] as const;
 
 /**
- * A closed survey's results laid out for paper, shown only when printing: it sits beside the app
- * in <body>, and while it is there printing hides everything else (data-print-report in
- * globals.css). Counts and percentages only, as the CSV: written answers are one person's words, so
- * they are never printed, and hidden questions stay hidden (docs/privacy.md, Surveys).
+ * A closed survey's results laid out for paper (PrintDocument): group totals only, so not personal
+ * data. Counts and percentages only, as the CSV: written answers are one person's words, so they are
+ * never printed, and hidden questions stay hidden (docs/privacy.md, Surveys).
  */
 export function ResultsReport({
+  schoolName,
+  settings,
   survey: s,
   answered,
   results,
 }: {
+  schoolName: string;
+  settings: ComponentProps<typeof PrintDocument>["settings"];
   survey: RunSurvey;
   answered: number;
   results: QuestionResult[];
 }) {
   const { t } = useTranslation();
   const text = useSurveyText();
-  return createPortal(
-    <article data-print-report className="typeset hidden print:block">
-      <h1 dir="auto">{s.title}</h1>
-      <p>
-        {text.audience(s.audience)} · {t("surveys.rate", { answered, invited: s.invited })} ·{" "}
-        {t("surveys.closed")}
-      </p>
-      <p>{t("surveys.resultsNote", { min: s.minGroup })}</p>
-      {s.questions.map((q, i) => (
-        <Fragment key={i}>
-          <h2 dir="auto">
-            {i + 1}. {q.text}
-          </h2>
-          <Counts survey={s} question={q} result={results[i]} />
-        </Fragment>
-      ))}
-    </article>,
-    document.body,
+  return (
+    <PrintDocument schoolName={schoolName} title={s.title} settings={settings}>
+      <div className="typeset">
+        <p>
+          {text.audience(s.audience)} · {t("surveys.rate", { answered, invited: s.invited })} ·{" "}
+          {t("surveys.closed")}
+        </p>
+        <p>{t("surveys.resultsNote", { min: s.minGroup })}</p>
+        {s.questions.map((q, i) => (
+          <Fragment key={i}>
+            <Counts survey={s} question={q} number={i + 1} result={results[i]} />
+          </Fragment>
+        ))}
+      </div>
+    </PrintDocument>
   );
 }
 
 function Counts({
   survey: s,
   question: q,
+  number,
   result: r,
 }: {
   survey: RunSurvey;
   question: SurveyQuestion;
+  number: number;
   result: QuestionResult | undefined;
 }) {
   const { t } = useTranslation();
-  if (!r || r.kind === "hidden") return <p>{t("surveys.hidden", { min: s.minGroup })}</p>;
-  if (r.kind === "texts") return <p>{t("surveys.printWritten", { count: r.answered })}</p>;
+  const heading = `${number}. ${q.text}`;
+  if (!r || r.kind === "hidden" || r.kind === "texts")
+    return (
+      <>
+        <h2 dir="auto">{heading}</h2>
+        <p>
+          {!r || r.kind === "hidden"
+            ? t("surveys.hidden", { min: s.minGroup })
+            : t("surveys.printWritten", { count: r.answered })}
+        </p>
+      </>
+    );
   const labels =
     q.kind === "choice"
       ? q.options
@@ -75,6 +87,16 @@ function Counts({
   return (
     <table>
       <thead>
+        {/* The question heads its table, so a page the table runs onto still says which it is. */}
+        <tr>
+          <th
+            colSpan={3}
+            dir="auto"
+            className="text-start text-base font-semibold [overflow-wrap:anywhere] whitespace-normal"
+          >
+            {heading}
+          </th>
+        </tr>
         <tr>
           <th>{t("surveys.printAnswer")}</th>
           <th className="text-end">{t("surveys.printCount")}</th>

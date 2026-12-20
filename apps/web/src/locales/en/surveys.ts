@@ -42,7 +42,6 @@ export const surveys = {
   keptUntil: "Kept until {{date}}, then deleted. Download the counts to keep them.",
   csvWritten: "Written answers aren't exported",
   csvHidden: "Hidden: too few answered",
-  print: "Print",
   printAnswer: "Answer",
   printCount: "People",
   printPercent: "Share",

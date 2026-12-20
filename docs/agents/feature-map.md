@@ -43,6 +43,7 @@ Every route of the web app: who may open it, who may not, and what each of them 
 | `/feedback` | Feedback received | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can read feedback." |
 | `/alerts` | Emergency alert | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can send emergency alerts." |
 | `/drills` | Drills and training | `staff-principal`, `staff-office`, `staff-math` | `guardian-demo-1` | Every staff member sees "Your drills and training" ("I was there", follow-up action). Only `staff-principal` (`recordDrills`) also sees "Record a drill or training", "This school year", the log with each drill's register, who missed and its "Change" and "Remove" buttons, "Marking attendance" and "Kinds of drill and training" (rename, remove). Blocked: "Only staff can open this page." |
+| `/school-settings` | School settings | `staff-principal` | `staff-office` | Needs `changeSchoolSettings`. "Printouts": "Paper size" (Letter or A4) and "Mark printouts that show student details as confidential", each saved at once with a "Saved" toast. Every printout uses them: the lunch hand-out list at `/lunch/manage` prints marked confidential. Blocked: "Only staff who may change school settings can open this page." and no menu entry. |
 
 ## Inside a class
 
