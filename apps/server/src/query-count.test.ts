@@ -5,7 +5,6 @@ import { IMPORT_COLUMNS, type PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { addDays } from "./clock.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -211,6 +210,7 @@ describePostgres("query count on PostgreSQL", () => {
     const teacher = as(section.teacherIds[0]);
     const { assignments: work } = await teacher.assignments.list({ sectionId: section.id });
     const { today } = await teacher.core.me();
+    const { addDays } = await import("./clock.ts");
     const assignmentId = work.find((w) => w.assignment.lineItem.assignedAt <= today)!.assignment
       .lineItem.id;
     const calls = (studentId: PersonId) => {
