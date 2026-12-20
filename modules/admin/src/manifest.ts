@@ -86,6 +86,24 @@ export const manifest = {
       visible: (p) => holds(p, "changeSchoolSettings"),
     },
   ],
+  commands: [
+    {
+      kind: "navigate",
+      to: "/permissions",
+      labelKey: "palette.command.giveRole",
+      keywordsKey: "palette.command.giveRoleKeywords",
+      icon: ShieldCheckIcon,
+      visible: (p) => holds(p, "manageRoles"),
+    },
+    {
+      kind: "navigate",
+      to: "/cover",
+      labelKey: "palette.command.arrangeCover",
+      keywordsKey: "palette.command.arrangeCoverKeywords",
+      icon: UserRoundCheckIcon,
+      visible: (p) => holds(p, "grantCover"),
+    },
+  ],
   permissions: ["people.write", "people.read", "admin.permissions", "alerts.send"],
   events: { sends: ["student.enrolled", "alert.sent"], receives: [] },
 } as const satisfies ModuleManifest;

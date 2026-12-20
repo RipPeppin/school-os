@@ -1,5 +1,14 @@
-import { CalendarClockIcon, CalendarIcon } from "lucide-react";
-import { hasRole, type ModuleManifest } from "@school-os/contract";
+import { CalendarClockIcon, CalendarIcon, PlusIcon } from "lucide-react";
+import { hasRole, type ModuleCommand, type ModuleManifest } from "@school-os/contract";
+
+/** The calendar screen offers this while it is open. */
+export const newEventCommand = {
+  kind: "action",
+  id: "calendar.newEvent",
+  labelKey: "calendar.newEvent.button",
+  keywordsKey: "palette.command.newEventKeywords",
+  icon: PlusIcon,
+} as const satisfies ModuleCommand;
 
 export const manifest = {
   id: "calendar",
@@ -27,6 +36,7 @@ export const manifest = {
       visible: (p) => hasRole(p, "teacher") || hasRole(p, "parent"),
     },
   ],
+  commands: [newEventCommand],
   permissions: ["classes.read.own", "calendar.read.own", "calendar.write.personal"],
   // Other modules add events (ADR 0005); none are wired as events yet, the fake data stands in.
   events: { sends: [], receives: ["assignment.created", "assignment.due-changed"] },

@@ -1,6 +1,41 @@
-import { UsersIcon, UsersRoundIcon } from "lucide-react";
-import { hasRole, sectionsHeld } from "@school-os/contract";
-import type { ModuleManifest } from "@school-os/contract";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, UsersIcon, UsersRoundIcon } from "lucide-react";
+import { hasRole, mayInSomeClass, sectionsHeld } from "@school-os/contract";
+import type { ModuleCommand, ModuleManifest, Person } from "@school-os/contract";
+
+// Only people who may see students' work reach the grading screen (issue 383).
+const grades = (p: Person) => mayInSomeClass(p, "viewWork");
+
+/** What the grading screen offers while it is open, with its shortcuts. */
+export const gradeCommands = {
+  saveNext: {
+    kind: "action",
+    id: "grade.saveNext",
+    labelKey: "work.saveNext",
+    keywordsKey: "palette.command.saveNextKeywords",
+    icon: CheckIcon,
+    // Ctrl+Enter on a Mac too: the hint under the form says Ctrl+Enter everywhere.
+    shortcut: "mod+enter ctrl+enter",
+    visible: (p) => mayInSomeClass(p, "changeGrades"),
+  },
+  next: {
+    kind: "action",
+    id: "grade.next",
+    labelKey: "work.next",
+    keywordsKey: "palette.command.nextStudentKeywords",
+    icon: ArrowDownIcon,
+    shortcut: "alt+arrowdown",
+    visible: grades,
+  },
+  previous: {
+    kind: "action",
+    id: "grade.previous",
+    labelKey: "work.previous",
+    keywordsKey: "palette.command.previousStudentKeywords",
+    icon: ArrowUpIcon,
+    shortcut: "alt+arrowup",
+    visible: grades,
+  },
+} as const satisfies Record<string, ModuleCommand>;
 
 // The class list and each class's pages. The principal and office can open any class by link;
 // teachers, and people whose role covers only some classes, get the menu entry (docs/privacy.md).
@@ -28,6 +63,7 @@ export const manifest = {
     // Groups that aren't classes (issue 483): every staff member sees the ones they may.
     { to: "/groups", labelKey: "nav.groups", icon: UsersRoundIcon, helpSlug: "groups" },
   ],
+  commands: [gradeCommands.saveNext, gradeCommands.next, gradeCommands.previous],
   permissions: ["sections.read.own", "roster.read.class", "announcements.read"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

@@ -12,6 +12,7 @@ import { Page, PageHeader } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { tint } from "@school-os/ui/lib/tint";
+import { useScreenCommand } from "@school-os/ui/lib/shortcuts";
 import { cn } from "@school-os/ui/lib/utils";
 import {
   calendarKeys,
@@ -43,6 +44,7 @@ import {
   useCalendarSections,
   useMe,
 } from "../hooks.ts";
+import { newEventCommand } from "../manifest.ts";
 
 const TINTS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
 
@@ -186,6 +188,8 @@ export function CalendarPage({
     onSelect: setSelected,
     onOpenOtherTeachers: setOpenOtherTeacherEvents,
   };
+
+  useScreenCommand(newEventCommand, () => setAdding(true));
 
   return (
     <Page>

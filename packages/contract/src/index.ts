@@ -69,12 +69,13 @@ export type ProcedurePath<T = Contract, P extends string = ""> = {
 }[keyof T & string];
 export type {
   HomeKind,
+  ModuleCommand,
   ModuleManifest,
   ModuleNavItem,
   ModuleWidget,
   SavedHomeLayout,
 } from "./module.ts";
-export { homeLayout, navFor, widgetsFor } from "./module.ts";
+export { commandsFor, mayInSomeClass, homeLayout, navFor, widgetsFor } from "./module.ts";
 export * from "./schemas.ts";
 export { newRequestId } from "./request-id.ts";
 export * from "./audit-entry.ts";
