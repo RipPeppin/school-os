@@ -23,6 +23,7 @@ import * as policy from "@school-os/contract";
 import { and, asc, desc, eq, inArray, isNull, lte, or, gte, sql, type Column } from "drizzle-orm";
 import { school as schoolRow, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { batched, byId, shared } from "./db/share.ts";
 import type { NewNotice } from "./notifications.ts";
 import type { ServerFault } from "./server-errors.ts";
 
@@ -168,19 +169,7 @@ export async function membersOf(
   const byGrade = groups.some((g) => g.members.kind === "gradeTeachers") && teachers.length > 0;
   const teaching = byGrade
     ? await (known === undefined ? schoolToday(db) : Promise.resolve(known)).then((today) =>
-        db
-          .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
-          .from(t.sectionMember)
-          .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
-          .where(
-            and(
-              eq(t.sectionMember.kind, "teacher"),
-              sql`${t.sectionMember.personId} = any(${sql.param(teachers)}::text[])`,
-              soon
-                ? or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today))
-                : memberOn(today),
-            ),
-          ),
+        Promise.all(teachers.map((id) => gradesTaughtBy(db, id, soon, today))),
       )
     : [];
   const ids = (members: policy.GroupMembers): PersonId[] => {
@@ -191,6 +180,7 @@ export async function membersOf(
         return teachers;
       case "gradeTeachers":
         return teaching
+          .flat()
           .filter((m) => members.gradeLevels.includes(m.gradeLevel))
           .map((m) => m.personId);
       default:
@@ -199,6 +189,43 @@ export async function membersOf(
   };
   return new Map(groups.map((g) => [g.id, new Set(ids(g.members))]));
 }
+
+const gradesTaughtBy = batched(
+  async (db: Pick<SchoolDb, "select">, ids: PersonId[], soon: boolean, today: string) =>
+    byId(
+      await db
+        .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
+        .from(t.sectionMember)
+        .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
+        .where(
+          and(
+            eq(t.sectionMember.kind, "teacher"),
+            sql`${t.sectionMember.personId} = any(${sql.param(ids)}::text[])`,
+            soon
+              ? or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today))
+              : memberOn(today),
+          ),
+        ),
+      (r) => r.personId,
+    ),
+);
+
+/** Every staff group, one read for all who ask at once. */
+export const staffGroupRows = shared((db: Pick<SchoolDb, "select">) =>
+  db.select().from(t.staffGroup),
+);
+const staffRoleRows = shared((db: Pick<SchoolDb, "select">) =>
+  db.select().from(t.staffRole).orderBy(desc(t.staffRole.full), asc(t.staffRole.name)),
+);
+const grantsOf = batched(async (db: Pick<SchoolDb, "select">, ids: PersonId[]) =>
+  byId(
+    await db
+      .select()
+      .from(t.roleGrant)
+      .where(sql`${t.roleGrant.personId} = any(${sql.param(ids)}::text[])`),
+    (g) => g.personId,
+  ),
+);
 
 /** An announcement audience of staff (issue 492). */
 export type StaffAudience = Extract<policy.AnnouncementAudience, { scope: "staff" | "staffGroup" }>;
@@ -226,7 +253,7 @@ export async function staffReached(db: SchoolDb, a: StaffAudience): Promise<Pers
 
 /** The staff audiences this person is in: all staff, and the groups they belong to today. */
 export async function staffAudiencesOf(db: SchoolDb, person: Pick<Person, "id" | "roles">) {
-  const groups = await db.select().from(t.staffGroup);
+  const groups = await staffGroupRows(db);
   if (!isStaffOrNamed(person, namedInGroups(groups))) return { staff: false, groupIds: [] };
   const members = await membersOf(db, groups, [person]);
   return {
@@ -251,14 +278,11 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   } = {},
 ): Promise<(P & { access: Access[] })[]> {
   if (people.length === 0) return [];
-  const roles =
-    options.hot?.roles ??
-    (await db.select().from(t.staffRole).orderBy(desc(t.staffRole.full), asc(t.staffRole.name)));
-  const own = await db
-    .select()
-    .from(t.roleGrant)
-    .where(sql`${t.roleGrant.personId} = any(${sql.param(people.map((p) => p.id))}::text[])`);
-  const groups = options.hot?.groups ?? (await db.select().from(t.staffGroup));
+  const roles = options.hot?.roles ?? (await staffRoleRows(db));
+  const own = (
+    await Promise.all([...new Set(people.map((p) => p.id))].map((id) => grantsOf(db, id)))
+  ).flat();
+  const groups = options.hot?.groups ?? (await staffGroupRows(db));
   const members = options.memberships ?? (await membersOf(db, groups, people, options));
   const grants = [
     ...own,
@@ -326,14 +350,20 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
 
 /** A parent's children through their guardianships, youngest first. */
 export async function childrenOf(db: SchoolDb, guardianId: PersonId) {
-  const rows = await db
-    .select({ person: t.person })
-    .from(t.guardianship)
-    .innerJoin(t.person, eq(t.person.id, t.guardianship.studentId))
-    .where(eq(t.guardianship.guardianId, guardianId))
-    .orderBy(asc(t.person.gradeLevel), asc(t.person.givenName));
-  return rows.map((r) => r.person);
+  return (await childRows(db, guardianId)).map((r) => r.person);
 }
+
+const childRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
+  byId(
+    await db
+      .select({ guardianId: t.guardianship.guardianId, person: t.person })
+      .from(t.guardianship)
+      .innerJoin(t.person, eq(t.person.id, t.guardianship.studentId))
+      .where(inArray(t.guardianship.guardianId, ids))
+      .orderBy(asc(t.person.gradeLevel), asc(t.person.givenName)),
+    (r) => r.guardianId,
+  ),
+);
 
 /** A dated row is in force on `day`; a missing start or end date is open (issue 121). */
 export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
@@ -349,18 +379,27 @@ export async function sectionIdsOf(
   kind?: "teacher" | "student",
   day?: string,
 ) {
-  const rows = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .where(
-      and(
-        eq(t.sectionMember.personId, personId),
-        kind ? eq(t.sectionMember.kind, kind) : undefined,
-        memberOn(day),
-      ),
-    );
+  const rows = await memberships(db, personId, kind, day);
   return [...new Set(rows.map((r) => r.id))];
 }
+
+/** One person's rows of section_member: the classes they are or were in. */
+const memberships = batched(
+  async (db: SchoolDb, ids: PersonId[], kind?: "teacher" | "student", day?: string) =>
+    byId(
+      await db
+        .select({ id: t.sectionMember.sectionId, personId: t.sectionMember.personId })
+        .from(t.sectionMember)
+        .where(
+          and(
+            inArray(t.sectionMember.personId, ids),
+            kind ? eq(t.sectionMember.kind, kind) : undefined,
+            memberOn(day),
+          ),
+        ),
+      (r) => r.personId,
+    ),
+);
 
 const facts = new WeakMap<Viewing, Promise<ViewerFacts>>();
 
@@ -374,13 +413,30 @@ export function factsOf(v: Viewing) {
   return f;
 }
 
+const wardsOf = batched(async (db: SchoolDb, ids: PersonId[]) =>
+  byId(
+    await db
+      .select({
+        guardianId: t.guardianship.guardianId,
+        studentId: t.guardianship.studentId,
+        seesGrades: t.guardianship.seesGrades,
+      })
+      .from(t.guardianship)
+      .where(inArray(t.guardianship.guardianId, ids)),
+    (r) => r.guardianId,
+  ),
+);
+
 async function gatherFacts({ db, viewer, today }: Viewing): Promise<ViewerFacts> {
-  const teaches = await sectionIdsOf(db, viewer.id, "teacher", today);
-  const covers = hasRole(viewer, "teacher") ? await coveredSectionIds(db, viewer.id, today) : [];
-  const children = await db
-    .select({ studentId: t.guardianship.studentId, seesGrades: t.guardianship.seesGrades })
-    .from(t.guardianship)
-    .where(eq(t.guardianship.guardianId, viewer.id));
+  const [teaches, covers, wards] = await Promise.all([
+    sectionIdsOf(db, viewer.id, "teacher", today),
+    hasRole(viewer, "teacher") ? coveredSectionIds(db, viewer.id, today) : [],
+    wardsOf(db, viewer.id),
+  ]);
+  const children = wards.map(({ studentId, seesGrades }) => ({
+    studentId,
+    seesGrades,
+  }));
   return { person: viewer, today, teaches: new Set(teaches), covers: new Set(covers), children };
 }
 
@@ -391,25 +447,36 @@ const canSeeStudent = async (v: Viewing, studentId: PersonId) =>
     await sectionIdsOf(v.db, studentId, "student", v.today),
   );
 
-const workView = async (v: Viewing, studentId: PersonId) =>
-  policy.workView(await factsOf(v), studentId, await sectionIdsOf(v.db, studentId, "student"));
+const workView = async (v: Viewing, studentId: PersonId) => {
+  const [mine, sectionIds] = await Promise.all([
+    factsOf(v),
+    sectionIdsOf(v.db, studentId, "student"),
+  ]);
+  return policy.workView(mine, studentId, sectionIds);
+};
 
 const isOwnChild = async (v: Viewing, studentId: PersonId) =>
   policy.isOwnChild(await factsOf(v), studentId);
 
 /** Sections a substitute covers on this day (issue 121). */
 export async function coveredSectionIds(db: SchoolDb, teacherId: PersonId, day: string) {
-  const rows = await db
-    .select({ id: t.coverGrant.sectionId })
-    .from(t.coverGrant)
-    .where(
-      and(
-        eq(t.coverGrant.teacherId, teacherId),
-        inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
-      ),
-    );
-  return rows.map((r) => r.id);
+  return (await coverRows(db, teacherId, day)).map((r) => r.id);
 }
+
+const coverRows = batched(async (db: SchoolDb, ids: PersonId[], day: string) =>
+  byId(
+    await db
+      .select({ id: t.coverGrant.sectionId, teacherId: t.coverGrant.teacherId })
+      .from(t.coverGrant)
+      .where(
+        and(
+          inArray(t.coverGrant.teacherId, ids),
+          inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
+        ),
+      ),
+    (r) => r.teacherId,
+  ),
+);
 
 const allow = (ok: boolean) => {
   if (!ok) throw new ORPCError("FORBIDDEN");
@@ -550,26 +617,18 @@ export async function gradeStudents(db: SchoolDb, gradeLevel?: number) {
 export const ownStudentId = (viewing: PersonRow) =>
   hasRole(viewing, "student") ? viewing.id : undefined;
 
+/** The person with this ID, or none. */
+export const personRow = batched(async (db: SchoolDb, ids: PersonId[]) =>
+  byId(await db.select().from(t.person).where(inArray(t.person.id, ids)), (p) => p.id),
+);
+
 export async function reachOf(v: Viewing, studentId?: PersonId) {
   const { db, viewer: person, today } = v;
   if (studentId) await can.seeStudent(v, studentId);
-  const students = studentId
-    ? await db.select().from(t.person).where(eq(t.person.id, studentId))
-    : await studentsOf(db, person);
-  const classes = students.length
-    ? await db
-        .select({ id: t.sectionMember.sectionId })
-        .from(t.sectionMember)
-        .where(
-          and(
-            inArray(
-              t.sectionMember.personId,
-              students.map((s) => s.id),
-            ),
-            memberOn(today),
-          ),
-        )
-    : [];
+  const students = studentId ? await personRow(db, studentId) : await studentsOf(db, person);
+  const classes = (
+    await Promise.all(students.map((s) => memberships(db, s.id, undefined, today)))
+  ).flat();
   return policy.reachOf(
     await factsOf(v),
     students,

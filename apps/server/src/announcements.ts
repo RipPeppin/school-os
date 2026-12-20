@@ -5,6 +5,7 @@ import {
   type AnnouncementAudience,
   type AnnouncementCard,
   type PersonId,
+  type SectionId,
   canAnnounce,
   canChangeAnnouncement,
   canMarkUrgent,
@@ -21,6 +22,7 @@ import {
   factsOf,
   type StaffAudience,
   staffAudiencesOf,
+  staffGroupRows,
   staffReached,
   withAccess,
   gradeStudents,
@@ -30,6 +32,7 @@ import {
 } from "./access.ts";
 import { schoolNow as stamp } from "./clock.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
+import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
@@ -74,19 +77,24 @@ export async function recipients(db: SchoolDb, a: AnnouncementAudience, today: s
  * their child, are in, and every notice for a group they run. Seeing a student brings that
  * student's groups' family notices; a staff member's own group notices never show there.
  */
+const groupRows = shared((db: SchoolDb) =>
+  db
+    .select({
+      id: t.studentGroup.id,
+      name: t.studentGroup.name,
+      ownerId: t.studentGroup.ownerId,
+      staffIds: t.studentGroup.staffIds,
+      studentIds: t.studentGroup.studentIds,
+    })
+    .from(t.studentGroup),
+);
+
 async function groupAudiencesOf(v: Viewing, studentId?: PersonId) {
   const me = v.viewer.id;
   const kids = new Set<PersonId>(
     studentId ? [studentId] : [me, ...(await factsOf(v)).children.map((c) => c.studentId)],
   );
-  const rows = await v.db
-    .select({
-      id: t.studentGroup.id,
-      ownerId: t.studentGroup.ownerId,
-      staffIds: t.studentGroup.staffIds,
-      studentIds: t.studentGroup.studentIds,
-    })
-    .from(t.studentGroup);
+  const rows = await groupRows(v.db);
   const runs = studentId
     ? []
     : rows.filter((g) => g.ownerId === me || g.staffIds.includes(me)).map((g) => g.id);
@@ -165,30 +173,25 @@ async function readMarks(context: SignedIn, id: string) {
   return { row, reached, read };
 }
 
+const sectionRows = shared((db: SchoolDb, ids: SectionId[]) =>
+  db.select().from(t.section).where(inArray(t.section.id, ids)),
+);
+
 async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[]) {
   const found = await peopleById(db, [...new Set(rows.map((r) => r.authorId))]);
   const authors = new Map((await withAccess(db, [...found.values()])).map((p) => [p.id, p]));
   const sectionIds = rows.flatMap((r) =>
     r.audience.scope === "section" ? [r.audience.sectionId] : [],
   );
-  const sections = sectionIds.length
-    ? await db.select().from(t.section).where(inArray(t.section.id, sectionIds))
-    : [];
+  const sections = sectionIds.length ? await sectionRows(db, [...new Set(sectionIds)].sort()) : [];
   const groupIds = rows.flatMap((r) =>
     r.audience.scope === "staffGroup" || r.audience.scope === "group" ? [r.audience.groupId] : [],
   );
   // Staff group and group IDs come from different tables, but each is a unique random ID.
   const groups = groupIds.length
-    ? [
-        ...(await db
-          .select({ id: t.staffGroup.id, name: t.staffGroup.name })
-          .from(t.staffGroup)
-          .where(inArray(t.staffGroup.id, groupIds))),
-        ...(await db
-          .select({ id: t.studentGroup.id, name: t.studentGroup.name })
-          .from(t.studentGroup)
-          .where(inArray(t.studentGroup.id, groupIds))),
-      ]
+    ? [...(await staffGroupRows(db)), ...(await groupRows(db))].filter((g) =>
+        groupIds.includes(g.id),
+      )
     : [];
   return rows.map(({ editedAt, ...a }): AnnouncementCard => {
     const author = mustExist(authors.get(a.authorId));
@@ -215,49 +218,65 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
   });
 }
 
-/**
- * Which rows of an audience column reach the viewer, or one of their students: the same rule as
- * audienceIncludes, in SQL, so the database returns only what this person gets. Undefined: all of them.
- */
-export async function reachedBy(
-  context: SignedIn,
-  a: Column,
-  studentId?: PersonId,
-): Promise<SQL | undefined> {
+/** What decides which announcements someone sees: plain values, so equal ones share a read. */
+async function reachArgs(context: SignedIn, studentId?: PersonId) {
   const reach = await reachOf(context, studentId);
   // Staff notices are the person's own: never in what they see for a student.
   const staff = studentId
     ? { staff: false, groupIds: [] }
     : await staffAudiencesOf(context.db, context.viewer);
   const groups = await groupAudiencesOf(context, studentId);
-  return reach.everything
+  return {
+    everything: reach.everything,
+    staff: staff.staff,
+    staffGroupIds: staff.groupIds,
+    families: groups.families,
+    runs: groups.staff,
+    gradeLevels: [...new Set(reach.students.flatMap((s) => s.gradeLevel ?? []))].sort(
+      (a, b) => a - b,
+    ),
+    sectionIds: [...reach.sectionIds].sort(),
+  };
+}
+
+function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined {
+  return f.everything
     ? undefined
     : or(
-        staff.staff ? sql`${a}->>'scope' = 'staff'` : undefined,
-        and(sql`${a}->>'scope' = 'staffGroup'`, inArray(sql`${a}->>'groupId'`, staff.groupIds)),
+        f.staff ? sql`${a}->>'scope' = 'staff'` : undefined,
+        and(sql`${a}->>'scope' = 'staffGroup'`, inArray(sql`${a}->>'groupId'`, f.staffGroupIds)),
         and(
           sql`${a}->>'scope' = 'group'`,
           sql`${a}->>'to' = 'families'`,
-          inArray(sql`${a}->>'groupId'`, groups.families),
+          inArray(sql`${a}->>'groupId'`, f.families),
         ),
         and(
           sql`${a}->>'scope' = 'group'`,
           sql`${a}->>'to' = 'staff'`,
-          inArray(sql`${a}->>'groupId'`, groups.staff),
+          inArray(sql`${a}->>'groupId'`, f.runs),
         ),
         sql`${a}->>'scope' = 'school'`,
-        and(
-          sql`${a}->>'scope' = 'grade'`,
-          inArray(sql`(${a}->>'gradeLevel')::int`, [
-            ...new Set(reach.students.flatMap((s) => s.gradeLevel ?? [])),
-          ]),
-        ),
-        and(
-          sql`${a}->>'scope' = 'section'`,
-          inArray(sql`${a}->>'sectionId'`, [...reach.sectionIds]),
-        ),
+        and(sql`${a}->>'scope' = 'grade'`, inArray(sql`(${a}->>'gradeLevel')::int`, f.gradeLevels)),
+        and(sql`${a}->>'scope' = 'section'`, inArray(sql`${a}->>'sectionId'`, f.sectionIds)),
       );
 }
+
+/**
+ * Which rows of an audience column reach the viewer, or one of their students: the same rule as
+ * audienceIncludes, in SQL, so the database returns only what this person gets. Undefined: all of them.
+ */
+export const reachedBy = async (context: SignedIn, a: Column, studentId?: PersonId) =>
+  reachFilter(a, await reachArgs(context, studentId));
+
+const newest = shared((db: SchoolDb, f: Awaited<ReturnType<typeof reachArgs>>) =>
+  db
+    .select()
+    .from(t.announcement)
+    .where(reachFilter(t.announcement.audience, f))
+    .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
+    // shortcut: older announcements can't be reached; add paging when a school needs them.
+    .limit(ANNOUNCEMENT_LIMIT),
+);
 
 /** Announcements the viewer, or one of their students, receives, newest first. */
 export async function announcementsFor(
@@ -265,14 +284,7 @@ export async function announcementsFor(
   input: { studentId?: PersonId | undefined },
 ) {
   const { db } = context;
-  const reaches = await reachedBy(context, t.announcement.audience, input.studentId);
-  const rows = await db
-    .select()
-    .from(t.announcement)
-    .where(reaches)
-    .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
-    // shortcut: older announcements can't be reached; add paging when a school needs them.
-    .limit(ANNOUNCEMENT_LIMIT);
+  const rows = await newest(db, await reachArgs(context, input.studentId));
   return cards(db, rows);
 }
 

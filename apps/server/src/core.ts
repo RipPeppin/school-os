@@ -19,6 +19,7 @@ import {
   mustExist,
   sectionIdsOf,
   studentsOf,
+  personRow,
   authed,
   open,
   membersOf,
@@ -26,6 +27,7 @@ import {
   withAccess,
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { batched, byId, shared } from "./db/share.ts";
 import * as audit from "./audit.ts";
 import { STAFF_ROLE, staffRoles } from "./staff-roles.ts";
 import { config } from "./config.ts";
@@ -43,7 +45,7 @@ export const present = (row: object) =>
 export const toPerson = (row: PersonRow) => Person.parse(present(row));
 /** People rows by ID; IDs with no row are left out. */
 export const peopleById = async (db: SchoolDb, ids: PersonId[]) => {
-  const rows = ids.length ? await db.select().from(t.person).where(inArray(t.person.id, ids)) : [];
+  const rows = (await Promise.all([...new Set(ids)].map((id) => personRow(db, id)))).flat();
   return new Map(rows.map((r) => [r.id, r]));
 };
 
@@ -51,39 +53,39 @@ export const peopleById = async (db: SchoolDb, ids: PersonId[]) => {
  * Sections with their teacher and student IDs, ordered by start time. Everyone ever in them,
  * for records and reports; only members in force on `day` if given, for who may act now.
  */
-export async function sectionsWhere(
-  db: SchoolDb,
-  ids?: SectionId[],
-  day?: string,
-): Promise<Section[]> {
-  const rows = await db
-    .select()
-    .from(t.section)
-    .where(ids ? inArray(t.section.id, ids) : undefined)
-    .orderBy(asc(t.section.startsAt), asc(t.section.courseName));
-  if (rows.length === 0) return [];
-  const members = await db
-    .select()
-    .from(t.sectionMember)
-    .where(
-      and(
-        inArray(
-          t.sectionMember.sectionId,
-          rows.map((r) => r.id),
-        ),
-        day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined,
-      ),
-    )
-    .orderBy(asc(t.sectionMember.personId));
-  return rows.map((row) => {
-    const of = (kind: "teacher" | "student") =>
-      members.filter((m) => m.sectionId === row.id && m.kind === kind).map((m) => m.personId);
-    return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
-  });
-}
+export const sectionsWhere = (db: SchoolDb, ids?: SectionId[], day?: string) =>
+  // Sorted, so requests for the same classes share one read; the query orders the answer.
+  readSections(db, ids?.toSorted(), day);
+
+const readSections = shared(
+  async (db: SchoolDb, ids?: SectionId[], day?: string): Promise<Section[]> => {
+    const [rows, members] = await Promise.all([
+      db
+        .select()
+        .from(t.section)
+        .where(ids ? inArray(t.section.id, ids) : undefined)
+        .orderBy(asc(t.section.startsAt), asc(t.section.courseName)),
+      db
+        .select()
+        .from(t.sectionMember)
+        .where(
+          and(
+            ids ? inArray(t.sectionMember.sectionId, ids) : undefined,
+            day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined,
+          ),
+        )
+        .orderBy(asc(t.sectionMember.personId)),
+    ]);
+    return rows.map((row) => {
+      const of = (kind: "teacher" | "student") =>
+        members.filter((m) => m.sectionId === row.id && m.kind === kind).map((m) => m.personId);
+      return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
+    });
+  },
+);
 
 /** The school with its grading periods, as the contract's School. */
-export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<School> {
+export const schoolRecord = shared(async (db: SchoolDb, schoolId: string): Promise<School> => {
   const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
   if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
   const {
@@ -108,7 +110,7 @@ export async function schoolRecord(db: SchoolDb, schoolId: string): Promise<Scho
     gradingPeriods,
     print,
   };
-}
+});
 
 /** The classes a person sees: a student's when asked about one, else the viewer's own (core.sections, home.teacher). */
 export async function sectionsFor(context: SignedIn, input: { studentId?: PersonId | undefined }) {
@@ -138,8 +140,10 @@ export const core = {
   me: os.core.me.handler(async ({ context }) => {
     const { db, schoolId } = context;
     const person = context.viewer;
-    const school = await schoolRecord(db, schoolId);
-    const students = await studentsOf(db, person);
+    const [school, students] = await Promise.all([
+      schoolRecord(db, schoolId),
+      studentsOf(db, person),
+    ]);
     return {
       person: toPerson(person),
       school,
@@ -405,19 +409,23 @@ export async function sectionOf(db: SchoolDb, id: SectionId) {
 
 /** Was the student ever in the class? Past students keep their results. */
 export const wasStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>
-  (
+  (await enrolledIn(db, studentId, sectionId)).length > 0;
+
+const enrolledIn = batched(async (db: SchoolDb, ids: PersonId[], sectionId: SectionId) =>
+  byId(
     await db
       .select({ id: t.sectionMember.personId })
       .from(t.sectionMember)
       .where(
         and(
           eq(t.sectionMember.sectionId, sectionId),
-          eq(t.sectionMember.personId, studentId),
+          inArray(t.sectionMember.personId, ids),
           eq(t.sectionMember.kind, "student"),
         ),
-      )
-      .limit(1)
-  ).length > 0;
+      ),
+    (r) => r.id,
+  ),
+);
 
 /** Students enrolled in the class on `day`. */
 export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string) {

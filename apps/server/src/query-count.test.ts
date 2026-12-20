@@ -5,6 +5,7 @@ import { IMPORT_COLUMNS, type PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { addDays } from "./clock.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -196,5 +197,46 @@ describePostgres("query count on PostgreSQL", () => {
       const many = await queriesIn(commit(1, 11));
       expect({ kind, many }).toEqual({ kind, many: one });
     }
+  });
+
+  // A class opening Home and one assignment at the same moment (issue 696): the six calls the app
+  // makes for a student.
+  it("a class opening Home at once shares its queries instead of repeating them", async () => {
+    // The fake school's largest class.
+    const principal = as(DEMO.principal);
+    const section = (await principal.core.sections({})).toSorted(
+      (a, b) => b.studentIds.length - a.studentIds.length,
+    )[0]!;
+    const roster = await principal.core.roster({ sectionId: section.id });
+    const teacher = as(section.teacherIds[0]);
+    const { assignments: work } = await teacher.assignments.list({ sectionId: section.id });
+    const { today } = await teacher.core.me();
+    const assignmentId = work.find((w) => w.assignment.lineItem.assignedAt <= today)!.assignment
+      .lineItem.id;
+    const calls = (studentId: PersonId) => {
+      const student = as(studentId);
+      return [
+        () => student.core.me(),
+        () => student.assignments.todo({ studentId }),
+        () => student.gradebook.studentGrades({ studentId }),
+        () => student.announcements.list({ studentId }),
+        () => student.calendar.events({ from: today, to: addDays(today, 21), studentId }),
+        () => student.assignments.get({ assignmentId }),
+      ];
+    };
+    // Sign-ins and the school-wide cache are not what this counts.
+    for (const { id } of roster) await as(id).core.me();
+    const oneByOne = async (studentId: PersonId) => {
+      for (const call of calls(studentId)) await call();
+    };
+    const alone = await queriesIn(() => oneByOne(roster[0]!.id));
+    const together = await queriesIn(() =>
+      Promise.all(roster.flatMap(({ id }) => calls(id).map((call) => call()))),
+    );
+    expect(roster.length).toBeGreaterThan(10);
+    // One student's six calls, one after another: raise this only for a read the screen needs.
+    expect(alone).toBeLessThanOrEqual(80);
+    // The whole class at once (about 115, against 15 x 78 when nothing is shared).
+    expect(together).toBeLessThan(alone * 2.5);
   });
 });

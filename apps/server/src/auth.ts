@@ -10,7 +10,7 @@ import { setSessionCookie } from "better-auth/cookies";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { CLASSROOM_SCOPES, PersonId } from "@school-os/contract";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as z from "zod";
 import { config } from "./config.ts";
 import { devPrint } from "./log.ts";
@@ -22,6 +22,7 @@ import {
   type SchoolConnection,
   type SchoolDb,
 } from "./db/index.ts";
+import { batched, byId, shared } from "./db/share.ts";
 import { publicOrigin } from "./origin.ts";
 
 const secret =
@@ -226,12 +227,16 @@ export function authFor(school: SchoolConnection): Auth {
 
 /** When `school-os revoke-sessions` last ran for this school: sessions created before then are over. */
 async function sessionsRevokedAt(schoolId: string) {
-  const [row] = await controlDb
-    .select({ revokedAt: controlSchema.school.sessionsRevokedAt })
-    .from(controlSchema.school)
-    .where(eq(controlSchema.school.id, schoolId));
+  const [row] = await revocations(controlDb, schoolId);
   return row?.revokedAt ? new Date(row.revokedAt) : undefined;
 }
+
+const revocations = shared((db: typeof controlDb, schoolId: string) =>
+  db
+    .select({ revokedAt: controlSchema.school.sessionsRevokedAt })
+    .from(controlSchema.school)
+    .where(eq(controlSchema.school.id, schoolId)),
+);
 
 /** The first value of a cookie, read as better-call reads it. */
 function readCookie(header: string, name: string) {
@@ -276,6 +281,18 @@ async function viaBetterAuth(school: SchoolConnection, headers: Headers) {
   return { personId: PersonId.parse(session.user.personId), person: undefined };
 }
 
+/** The sessions with these tokens, each with its person, for every request that arrives at once. */
+const sessionRows = batched(async (db: SchoolDb, tokens: string[]) => {
+  const s = t.authSession;
+  const rows = await db
+    .select({ token: s.token, expiresAt: s.expiresAt, createdAt: s.createdAt, person: t.person })
+    .from(s)
+    .innerJoin(t.authUser, eq(t.authUser.id, s.userId))
+    .innerJoin(t.person, eq(t.person.id, t.authUser.personId))
+    .where(inArray(s.token, tokens));
+  return byId(rows, (r) => r.token);
+});
+
 /**
  * The person signed in on this request with their row, or undefined. Every request asks, so a
  * session that needs nothing from Better Auth is checked here in one query beside the control
@@ -292,14 +309,8 @@ export async function signedInViewer(school: SchoolConnection, headers: Headers)
     ctx.secret,
   );
   if (!token) return undefined;
-  const s = t.authSession;
   const [[row], revokedAt] = await Promise.all([
-    school.db
-      .select({ expiresAt: s.expiresAt, createdAt: s.createdAt, person: t.person })
-      .from(s)
-      .innerJoin(t.authUser, eq(t.authUser.id, s.userId))
-      .innerJoin(t.person, eq(t.person.id, t.authUser.personId))
-      .where(eq(s.token, token)),
+    sessionRows(school.db, token),
     sessionsRevokedAt(school.schoolId),
   ]);
   if (!row) return undefined;
