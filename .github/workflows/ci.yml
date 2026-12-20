@@ -47,7 +47,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      # Keep both sets of metrics in the log as well as the run summary. Vitest
+      # can hide successful test output, and a missing suite must fail this job.
+      - name: Check and report search quality
+        run: |
+          pnpm check
+          grep '^{"questions":' "$GITHUB_STEP_SUMMARY"
+          grep '^School search {' "$GITHUB_STEP_SUMMARY"
+          grep '^Concurrent school search ' "$GITHUB_STEP_SUMMARY"
       # Drift guards (#225): migration journals and pending migrations, the OpenAPI export, the help site's types.
       - run: pnpm check:db
       - run: pnpm openapi
