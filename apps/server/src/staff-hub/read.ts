@@ -638,6 +638,7 @@ export async function resolutions(
   const rows = await db
     .select({
       id: resolution.id,
+      topicId: resolution.topicId,
       resolvedAt: resolution.resolvedAt,
       resolvedBy: resolution.resolvedBy,
       summary: resolution.summary,

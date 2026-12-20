@@ -65,15 +65,18 @@ export function meetsOn(schedule: GroupSchedule | null, date: string): boolean {
  * can span grades and classes. Students are its members; staff run it; the owner answers for it.
  */
 export const StudentGroup = SchoolScoped.extend({
-  name: z.string().trim().min(1).max(80),
-  kindId: z.string(),
-  ownerId: PersonId,
-  studentIds: z.array(PersonId),
-  staffIds: z.array(PersonId),
-  schedule: GroupSchedule.nullable(),
+  name: z.string().trim().min(1).max(80).describe("School name for the student group."),
+  kindId: z.string().describe("School-defined group kind that controls privacy."),
+  ownerId: PersonId.describe("Staff member accountable for this group."),
+  studentIds: z.array(PersonId).describe("Students in this group."),
+  staffIds: z.array(PersonId).describe("Staff who run this group."),
+  schedule: GroupSchedule.nullable().describe("Meeting days, time and place when scheduled."),
   /** Takes attendance on its meeting days, when the school allows it (issue 511). */
   // Defaults to off, so audit entries written before the switch existed still read.
-  takesAttendance: z.boolean().default(false),
+  takesAttendance: z
+    .boolean()
+    .default(false)
+    .describe("Whether the group takes attendance on meeting days."),
 });
 export type StudentGroup = z.infer<typeof StudentGroup>;
 

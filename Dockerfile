@@ -29,6 +29,7 @@ ENV NODE_ENV=production PORT=3000 WEB_ROOT=/app/apps/web/dist FILE_STORAGE_DIR=/
 COPY --from=build /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/packages/contract packages/contract
+COPY --from=build /app/GLOSSARY.md ./
 COPY --from=build /app/apps/server apps/server
 COPY --from=build /app/apps/web/dist apps/web/dist
 RUN printf '#!/bin/sh\nexec node /app/apps/server/src/admin.ts "$@"\n' > /usr/local/bin/school-os \

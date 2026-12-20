@@ -82,13 +82,19 @@ const policy = z.object({
 });
 export type HubPolicy = z.infer<typeof policy>;
 const channelSettings = z.object({
-  purpose: z.string().trim().max(280),
-  history: z.enum(["year", "joining", "all", "date"]),
-  since: z.iso.date().nullable(),
-  start: z.enum(["members", "publishers"]),
-  reply: z.enum(["members", "publishers"]),
-  archived: z.boolean(),
-  idleDays: z.int().min(0).max(3650),
+  purpose: z.string().trim().max(280).describe("What the channel is for."),
+  history: z
+    .enum(["year", "joining", "all", "date"])
+    .describe("Rule for how far back members can read."),
+  since: z.iso.date().nullable().describe("First readable date for date-based history."),
+  start: z.enum(["members", "publishers"]).describe("Who may start topics."),
+  reply: z.enum(["members", "publishers"]).describe("Who may reply to topics."),
+  archived: z.boolean().describe("Whether the channel is archived."),
+  idleDays: z
+    .int()
+    .min(0)
+    .max(3650)
+    .describe("Inactive days before a topic counts as resolved, or zero to disable."),
 });
 export type HubChannelSettings = z.infer<typeof channelSettings>;
 /** A member may have joined before a date or school-year cutoff, or after it. */
@@ -100,19 +106,24 @@ export function widensHistory(current: HubChannelSettings, next: HubChannelSetti
   );
 }
 const channel = channelSettings.extend({
-  id: key,
-  name: z.string(),
-  kind: z.enum(["staff", "group", "managed", "open"]),
-  members: ids,
-  joined: z.boolean(),
-  canPublish: z.boolean(),
-  canManage: z.boolean(),
-  canStart: z.boolean(),
-  canReply: z.boolean(),
-  canLeave: z.boolean(),
-  historyFrom: z.string().nullable(),
+  id: key.describe("Channel identifier."),
+  name: z.string().describe("Channel display name."),
+  kind: z
+    .enum(["staff", "group", "managed", "open"])
+    .describe("How channel membership is determined."),
+  members: ids.describe("Staff members visible to the viewer."),
+  joined: z.boolean().describe("Whether the viewer belongs to this channel."),
+  canPublish: z.boolean().describe("Whether the viewer is a publisher."),
+  canManage: z.boolean().describe("Whether the viewer may manage this channel."),
+  canStart: z.boolean().describe("Whether the viewer may start topics."),
+  canReply: z.boolean().describe("Whether the viewer may reply."),
+  canLeave: z.boolean().describe("Whether the viewer may leave."),
+  historyFrom: z
+    .string()
+    .nullable()
+    .describe("Earliest history visible to this viewer, if limited."),
   // Public listings of open channels have no send token or member list.
-  audience: key.or(z.literal("")),
+  audience: key.or(z.literal("")).describe("Audience token for sending, empty on public listings."),
 });
 export type HubChannel = z.infer<typeof channel>;
 const directory = z.object({
@@ -197,54 +208,71 @@ export function hubScheduleError(at: string | null, ballot: HubPoll | null, now:
 }
 const reaction = z.object({ emoji: z.string(), count: z.int(), mine: z.boolean() });
 const message = z.object({
-  id: key,
-  seq: z.int(),
-  topicId: key,
-  authorId: PersonId,
-  body: z.string(),
-  sentAt: instant,
-  files: z.array(file),
-  mentions: ids,
-  everyone: z.boolean(),
-  quote: quote.extend({ authorId: PersonId }).nullable(),
-  forwardedBy: PersonId.nullable(),
-  originalId: key.nullable(),
-  editedAt: instant.nullable(),
-  deleted: z.boolean(),
-  reactions: z.array(reaction),
-  saved: z.boolean(),
-  reminder: instant.nullable(),
-  pinned: z.boolean(),
-  poll: pollView.nullable(),
-  canReact: z.boolean(),
-  canEdit: z.boolean(),
-  canDelete: z.boolean(),
+  id: key.describe("Message identifier."),
+  seq: z.int().describe("Message sequence number."),
+  topicId: key.describe("Topic containing this message."),
+  authorId: PersonId.describe("Person who wrote the message."),
+  body: z.string().describe("Readable message text."),
+  sentAt: instant.describe("Time the message was sent."),
+  files: z.array(file).describe("Attached files."),
+  mentions: ids.describe("Staff mentioned by the author."),
+  everyone: z.boolean().describe("Whether the message mentions everyone."),
+  quote: quote
+    .extend({ authorId: PersonId })
+    .nullable()
+    .describe("Quoted passage with source when available."),
+  forwardedBy: PersonId.nullable().describe("Staff member who forwarded the message."),
+  originalId: key.nullable().describe("Original message identifier for a forward."),
+  editedAt: instant.nullable().describe("Time of the last edit, if edited."),
+  deleted: z.boolean().describe("Whether the message was deleted."),
+  reactions: z.array(reaction).describe("Emoji counts and viewer reactions."),
+  saved: z.boolean().describe("Whether the viewer saved this message."),
+  reminder: instant.nullable().describe("Viewer reminder time, if set."),
+  pinned: z.boolean().describe("Whether the message is pinned."),
+  poll: pollView.nullable().describe("Poll visible to this viewer, if present."),
+  canReact: z.boolean().describe("Whether the viewer may react."),
+  canEdit: z.boolean().describe("Whether the viewer may edit."),
+  canDelete: z.boolean().describe("Whether the viewer may delete."),
 });
 export type HubMessage = z.infer<typeof message>;
-const topic = z.object({
-  id: key,
-  channelId: key.nullable(),
-  title: z.string(),
-  createdBy: PersonId,
-  participants: ids,
-  audience: key,
-  canReply: z.boolean(),
-  canManage: z.boolean(),
-  canModerate: z.boolean(),
-  resolvedAt: instant.nullable(),
-  resolvedBy: PersonId.nullable(),
-  summary: z.string().nullable(),
-  closesAt: instant.nullable(),
-  locked: z.boolean(),
-  pinned: z.boolean(),
-  personalPin: z.boolean(),
-  following: z.boolean(),
-  muted: z.boolean(),
-  readSeq: z.int(),
-  unread: z.int(),
-  related: z.array(z.object({ id: key, title: z.string() })),
-  latest: message.nullable(),
+export const hubResolution = z.object({
+  id: z.int().describe("Identifier of a past topic resolution."),
+  topicId: key.describe("Topic the decision belongs to."),
+  resolvedAt: instant.describe("Time the topic was resolved."),
+  resolvedBy: PersonId.nullable().describe("Person who resolved the topic, if recorded."),
+  summary: z.string().nullable().describe("Decision summary before reopening, if supplied."),
+  reopenedAt: instant.describe("Time the topic was reopened."),
+  reopenedBy: PersonId.describe("Person who reopened the topic."),
 });
+const topic = z.object({
+  id: key.describe("Stable topic identifier."),
+  channelId: key.nullable().describe("Containing channel, absent for direct conversations."),
+  title: z.string().describe("Topic heading."),
+  createdBy: PersonId.describe("Staff member who started the topic."),
+  participants: ids.describe(
+    "Direct participants or the channel members who can see this topic. Empty when all channel members can see it.",
+  ),
+  audience: key.describe("Audience token for sending replies."),
+  canReply: z.boolean().describe("Whether the viewer may reply."),
+  canManage: z.boolean().describe("Whether the viewer may manage this topic."),
+  canModerate: z.boolean().describe("Whether the viewer may moderate this topic."),
+  resolvedAt: instant.nullable().describe("Time of the current resolution, if resolved."),
+  resolvedBy: PersonId.nullable().describe("Person who resolved the topic, if recorded."),
+  summary: z.string().nullable().describe("Current decision summary, if supplied."),
+  closesAt: instant.nullable().describe("Scheduled closing time, if set."),
+  locked: z.boolean().describe("Whether replies are locked."),
+  pinned: z.boolean().describe("Whether the topic is pinned for everyone."),
+  personalPin: z.boolean().describe("Whether the viewer pinned this topic."),
+  following: z.boolean().describe("Whether the viewer follows this topic."),
+  muted: z.boolean().describe("Whether the viewer muted this topic."),
+  readSeq: z.int().describe("Last message sequence read by the viewer."),
+  unread: z.int().describe("Number of unread messages for the viewer."),
+  related: z
+    .array(z.object({ id: key, title: z.string() }))
+    .describe("Linked topics visible to the viewer."),
+  latest: message.nullable().describe("Latest visible message, if any."),
+});
+export { channel as hubChannel, topic as hubTopic, message as hubMessage };
 export type HubTopic = z.infer<typeof topic>;
 const filter = z.enum([
   "all",
@@ -435,16 +463,7 @@ export const staffHubProcedures = {
     .input(byTopic.extend({ before: z.int().positive().optional() }))
     .output(
       page.extend({
-        items: z.array(
-          z.object({
-            id: z.int(),
-            resolvedAt: instant,
-            resolvedBy: PersonId.nullable(),
-            summary: z.string().nullable(),
-            reopenedAt: instant,
-            reopenedBy: PersonId,
-          }),
-        ),
+        items: z.array(hubResolution),
       }),
     ),
   send: endpoint.route({ method: "POST", path: "/staff-hub/send" }).input(hubSend).output(receipt),
