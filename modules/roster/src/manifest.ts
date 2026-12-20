@@ -44,11 +44,10 @@ export const manifest = {
   name: "Classes",
   roles: ["teacher", "admin"],
   pages: [
-    { path: "/classes", title: "Your classes" },
-    { path: "/classes/$sectionId/announcements", title: "Announcements" },
-    { path: "/classes/$sectionId/assignments", title: "Assignments" },
-    { path: "/classes/$sectionId/people", title: "People" },
-    { path: "/groups", title: "Groups" },
+    { path: "/classes" },
+    { path: "/classes/$sectionId/announcements" },
+    { path: "/classes/$sectionId/assignments" },
+    { path: "/classes/$sectionId/people" },
   ],
   nav: [
     {

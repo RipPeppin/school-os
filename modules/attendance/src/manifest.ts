@@ -7,8 +7,8 @@ export const manifest = {
   name: "Attendance",
   roles: ["teacher", "admin"],
   pages: [
-    { path: "/classes/$sectionId/attendance", title: "Attendance", helpSlug: "take-attendance" },
-    { path: "/groups/$groupId/attendance", title: "Attendance", helpSlug: "groups" },
+    { path: "/classes/$sectionId/attendance", helpSlug: "take-attendance" },
+    { path: "/groups/$groupId/attendance", helpSlug: "groups" },
   ],
   nav: [],
   commands: [

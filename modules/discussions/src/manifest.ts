@@ -8,8 +8,8 @@ export const manifest = {
   name: "Discussions",
   roles: ["teacher", "admin", "student"],
   pages: [
-    { path: "/discussions", title: "Discussions", helpSlug: "discussions" },
-    { path: "/classes/$sectionId/discussions", title: "Discussions", helpSlug: "discussions" },
+    { path: "/discussions", helpSlug: "discussions" },
+    { path: "/classes/$sectionId/discussions", helpSlug: "discussions" },
   ],
   nav: [
     {

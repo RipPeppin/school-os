@@ -6,10 +6,7 @@ export const manifest = {
   id: "home",
   name: "Home",
   roles: ["parent", "student", "teacher", "admin"],
-  pages: [
-    { path: "/", title: "Home" },
-    { path: "/memo", title: "Weekly memo" },
-  ],
+  pages: [{ path: "/" }, { path: "/memo" }],
   nav: [
     { to: "/", labelKey: "nav.home", icon: HouseIcon, helpSlug: "getting-started", sequence: "h" },
     { to: "/memo", labelKey: "nav.memo", icon: NewspaperIcon, helpSlug: "weekly-memo" },
