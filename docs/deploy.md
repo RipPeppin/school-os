@@ -103,12 +103,12 @@ Run them in order, in the install's folder, and stop at the first one that fails
 
    If the database is not running (you already started the new release), go back first: `git checkout <old commit> && docker compose up -d db`, run step 2, then `git checkout main`.
 
-2. Dump every database, with PostgreSQL 19's `pg_dumpall` reading the running 18 server. The file holds all personal data and password hashes, so keep it private:
+2. Dump every database, with PostgreSQL 19's `pg_dumpall` reading the running 18 server. The file holds all personal data and password hashes, so keep it private and outside the install folder, where an image build can't pick it up:
 
    ```sh
    umask 077
-   docker compose run --rm -T --no-deps db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dumpall -h db -U postgres' > pg18.sql &&
-     tail -n 5 pg18.sql | grep 'database cluster dump complete'
+   docker compose run --rm -T --no-deps db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dumpall -h db -U postgres' > ~/school-os-pg18.sql &&
+     tail -n 5 ~/school-os-pg18.sql | grep 'database cluster dump complete'
    ```
 
 3. Copy the 18 volume aside, and only then remove the original:
@@ -124,14 +124,14 @@ Run them in order, in the install's folder, and stop at the first one that fails
 
    ```sh
    docker compose up -d --wait db &&
-     sed '/^CREATE ROLE postgres;$/d' pg18.sql | docker compose exec -T db psql -q -U postgres -v ON_ERROR_STOP=1 &&
+     sed '/^CREATE ROLE postgres;$/d' ~/school-os-pg18.sql | docker compose exec -T db psql -q -U postgres -v ON_ERROR_STOP=1 &&
      docker compose up -d
    docker compose exec app school-os doctor
    ```
 
    If the load fails, run `docker compose down && docker volume rm school-os_pgdata`, fix the cause, and repeat this step.
 
-5. Sign in and check the school's data. After a week or two of normal use, delete the old copy and the dump: `docker volume rm school-os_pgdata18 && rm pg18.sql`.
+5. Sign in and check the school's data. After a week or two of normal use, delete the old copy and the dump: `docker volume rm school-os_pgdata18 && rm ~/school-os-pg18.sql`.
 
 **Going back to 18:** check out the old commit, then copy the old volume back. Anything written since the move is lost.
 
