@@ -3,6 +3,7 @@ import {
   branchVerdicts,
   isEmptied,
   latestPrs,
+  orphanDevDatabases,
   worktreeVerdict,
   type PullRequest,
   type WorktreeFacts,
@@ -85,5 +86,23 @@ describe("an emptied worktree", () => {
     ["no changes", [], 0],
   ])("is not one with %s", (_, changes, tracked) => {
     expect(isEmptied(changes, tracked)).toBe(false);
+  });
+});
+
+describe("orphanDevDatabases", () => {
+  it("lists dev databases, and their control databases, whose worktree is gone", () => {
+    const all = [
+      "school_os_dev_aaaaaaaa",
+      "school_os_dev_aaaaaaaa_control",
+      "school_os_dev_bbbbbbbb",
+      "school_os_dev_bbbbbbbb_control",
+      "school_os_dev",
+      "school_os_control",
+      "school_os_e2e",
+    ];
+    expect(orphanDevDatabases(all, new Set(["school_os_dev_aaaaaaaa"]))).toEqual([
+      "school_os_dev_bbbbbbbb",
+      "school_os_dev_bbbbbbbb_control",
+    ]);
   });
 });
