@@ -37,6 +37,7 @@
     "@types/pg": "^8.23.1",
     "@types/web-push": "^3.6.4",
     "drizzle-kit": "^0.31.11",
+    "gpt-tokenizer": "4.1.2",
     "smtp-server": "^3.21.9"
   }
 }

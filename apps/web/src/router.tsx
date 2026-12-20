@@ -194,10 +194,14 @@ const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
   // ?c= is the open conversation, ?compose a new message, so phone Back and links work.
-  validateSearch: z.object({ c: id, compose: z.literal(true).optional().catch(undefined) }),
+  validateSearch: z.object({
+    c: id,
+    message: id,
+    compose: z.literal(true).optional().catch(undefined),
+  }),
   component: showing(InboxPage, function Inbox() {
-    const { c, compose } = inboxRoute.useSearch();
-    return <InboxPage threadId={c} compose={compose} />;
+    const { c, compose, message } = inboxRoute.useSearch();
+    return <InboxPage threadId={c} anchor={message} compose={compose} />;
   }),
 });
 
@@ -206,6 +210,7 @@ const staffHubRoute = createRoute({
   path: "/staff-hub",
   validateSearch: z.object({
     topic: id,
+    person: id,
     message: id,
     channel: id,
     view: z.enum(["activity", "mentions", "alerts"]).optional().catch(undefined),

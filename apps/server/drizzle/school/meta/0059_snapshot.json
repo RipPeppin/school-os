@@ -2258,6 +2258,47 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.file_text": {
+      "name": "file_text",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "file_text_search": {
+          "name": "file_text_search",
+          "columns": [
+            {
+              "expression": "search_norm(\"content\") extensions.gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.final_grade": {
       "name": "final_grade",
       "schema": "",
@@ -5895,6 +5936,21 @@
           "isUnique": true,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "person_search_sounds": {
+          "name": "person_search_sounds",
+          "columns": [
+            {
+              "expression": "search_sounds(\"given_name\" || ' ' || \"family_name\" || ' ' || coalesce(\"arabic_name\", '')) extensions.gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         },
         "person_search_name": {

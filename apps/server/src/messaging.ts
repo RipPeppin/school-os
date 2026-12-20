@@ -43,6 +43,7 @@ async function threadViews(
   personId: string,
   limit = MESSAGE_LIMIT,
   before?: MessageCursor,
+  anchor?: string,
 ): Promise<ThreadWithPeople[]> {
   if (ids.length === 0) return [];
   const newest = db
@@ -56,6 +57,12 @@ async function threadViews(
     .where(
       and(
         inArray(t.message.threadId, ids),
+        // The anchor is an ID, never a time or search term in the URL. It can only
+        // position the conversation the caller has already been admitted to.
+        anchor
+          ? sql`(${t.message.sentAt},${t.message.id}) <=
+          (select a.sent_at,a.id from ${t.message} a where a.id=${anchor} and a.thread_id=${ids[0]})`
+          : undefined,
         before
           ? sql`(${t.message.sentAt},${t.message.id}) < (${before.sentAt},${before.id})`
           : undefined,
@@ -393,9 +400,14 @@ export const messaging = {
   history: os.messaging.history.handler(async ({ context, input }) => {
     const { db, viewer } = context;
     await ownThread(db, input.threadId, viewer.id);
-    return mustExist(
-      (await threadViews(db, [input.threadId], viewer.id, PAGE_SIZE, input.before))[0],
+    const thread = mustExist(
+      (
+        await threadViews(db, [input.threadId], viewer.id, PAGE_SIZE, input.before, input.anchor)
+      )[0],
     );
+    if (input.anchor && thread.messages.at(-1)?.id !== input.anchor)
+      throw new ORPCError("NOT_FOUND");
+    return thread;
   }),
   threads: os.messaging.threads.handler(({ context }) => threadsOf(context)),
   recipients: os.messaging.recipients.handler(async ({ context }) =>

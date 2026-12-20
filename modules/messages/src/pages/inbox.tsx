@@ -30,9 +30,11 @@ import { BackLink, LabeledSelect, PersonAvatar, useDates, usePersonName } from "
  */
 export function InboxPage({
   threadId,
+  anchor,
   compose = false,
 }: {
   threadId?: string | undefined;
+  anchor?: string | undefined;
   compose?: boolean | undefined;
 }) {
   const { t } = useTranslation();
@@ -53,7 +55,7 @@ export function InboxPage({
   const threads = useThreads({ phrase, folder, sectionId });
   const classes = threads.data?.pages[0]?.classes ?? current;
   const showClassFilter = !hasRole(me.person, "parent") && classes && classes.length > 1;
-  const selected = useThread(compose ? undefined : threadId);
+  const selected = useThread(compose ? undefined : threadId, anchor);
   const recipients = useRecipients();
   const shown = threads.isSuccess
     ? [
@@ -204,7 +206,7 @@ export function InboxPage({
               <Compose classes={recipients.data} />
             )
           ) : open ? (
-            <Conversation key={open.id} thread={open} />
+            <Conversation key={open.id + ":" + (anchor ?? "")} thread={open} anchor={anchor} />
           ) : threadId && selected.isPending ? (
             <Skeleton className="h-48 rounded-xl" />
           ) : threadId && selected.isError && !absent ? (

@@ -32,7 +32,11 @@ const query = z.object({
     .max(160)
     .regex(/^[^\p{Cc}]+$/u),
   sectionId: SectionId.optional(),
-  recent: z.array(Id).max(10).optional(),
+  recent: z.array(Id.max(160)).max(10).optional(),
+  includeMap: z
+    .boolean()
+    .optional()
+    .describe("Return a small School map for the records in this answer."),
 });
 const source = z.object({ title: z.string(), href: z.string() });
 const meeting = z.object({
@@ -76,9 +80,23 @@ const hit = source.extend({
     .optional(),
 });
 export type SchoolHit = z.infer<typeof hit>;
+const map = z
+  .array(
+    z.object({
+      kind: z.string(),
+      terms: z.array(z.string()),
+      meaning: z.string(),
+      fields: z.record(z.string(), z.string()),
+      links: z.array(z.object({ via: z.string(), to: z.string() })),
+      guard: z.string(),
+      names: z.array(z.string()),
+    }),
+  )
+  .max(3)
+  .optional();
 const results = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("FOUND"), items: z.array(hit) }),
-  z.object({ kind: z.literal("AMBIGUOUS"), items: z.array(hit), next: z.literal("choose") }),
+  z.object({ kind: z.literal("FOUND"), map, items: z.array(hit) }),
+  z.object({ kind: z.literal("AMBIGUOUS"), map, items: z.array(hit), next: z.literal("choose") }),
   z.object({ kind: z.literal("NOT_FOUND"), items: z.tuple([]), next: z.literal("refine") }),
   z.object({ kind: z.literal("INVALID_FILTER"), items: z.tuple([]), next: z.literal("edit") }),
 ]);

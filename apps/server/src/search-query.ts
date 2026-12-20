@@ -10,6 +10,7 @@ export function searchKey(text: string) {
     .replace(/ٱ/g, "ا")
     .replace(/ة/g, "ه")
     .replace(/ى/g, "ي")
+    .replace(/[٠-٩]/gu, (digit) => String(digit.charCodeAt(0) - 1632))
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();
@@ -104,7 +105,9 @@ export function parseSearch(query: string, question: boolean): SearchTerms | und
           },
         )
         .trim()
-        .replace(/\bmaths\b/gu, "math");
+        .replace(/\bmaths\b/gu, "math")
+        .replace(/الرياضيات|رياضيات/gu, "math")
+        .replace(/العلوم/gu, "science");
     }
   }
   if (
@@ -121,6 +124,7 @@ export function parseSearch(query: string, question: boolean): SearchTerms | und
 export type Ranked = {
   hit: SchoolHit;
   score: number;
+  aliases?: string[];
   student?: { id: PersonId; givenName: string; familyName: string };
 };
 export function rankName(term: string, ...names: (string | undefined | null)[]) {

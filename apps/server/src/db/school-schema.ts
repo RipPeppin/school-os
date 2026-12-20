@@ -179,6 +179,10 @@ export const person = pgTable(
   // one at random (an imported parent who is also staff, say).
   (t) => [
     uniqueIndex("person_email_unique").on(sql`lower(${t.email})`),
+    index("person_search_sounds").using(
+      "gin",
+      sql`search_sounds(${t.givenName} || ' ' || ${t.familyName} || ' ' || coalesce(${t.arabicName}, '')) extensions.gin_trgm_ops`,
+    ),
     index("person_search_name").using(
       "gin",
       sql`search_norm(${t.givenName} || ' ' || ${t.familyName} || ' ' || coalesce(${t.arabicName}, '')) extensions.gin_trgm_ops`,

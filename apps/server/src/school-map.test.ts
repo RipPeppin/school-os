@@ -53,6 +53,7 @@ describe("School map", () => {
         "topic.related -> topic",
         "topic.latest -> message",
         "resolution.topicId -> topic",
+        "resolution.receipts -> message",
         "resolution.resolvedBy -> person",
         "resolution.reopenedBy -> person",
         "message.topicId -> topic",

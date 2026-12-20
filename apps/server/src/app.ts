@@ -493,7 +493,18 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const discovery = /^\/(?:rpc\/core|api\/me)\/(?:find|answer|search|names)\/*$/.test(
       new URL(c.req.url).pathname,
     );
-    if (!key || !context.viewerId || c.req.method !== "POST" || anonymous || hub || discovery) {
+    const conversation = /^\/(?:rpc\/messaging\/history|api\/me\/threads\/[^/]+\/history)\/*$/.test(
+      new URL(c.req.url).pathname,
+    );
+    if (
+      !key ||
+      !context.viewerId ||
+      c.req.method !== "POST" ||
+      anonymous ||
+      hub ||
+      discovery ||
+      conversation
+    ) {
       const handled = await handler.handle(c.req.raw, { prefix, context });
       if (!handled.matched) return next();
       response = c.newResponse(handled.response.body, handled.response);

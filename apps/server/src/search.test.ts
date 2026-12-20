@@ -91,19 +91,47 @@ describePostgres("palette search on PostgreSQL", () => {
     expect(await teacher.find({ query: name })).toEqual(absent);
     expect(await principal.names(target)).toEqual([{ id, name, approved: false }]);
     await principal.changeName({ kind: "approve", id });
-    const result = await teacher.find({ query: "type:class " + name });
+    const result = await teacher.find({ query: "type:class " + name, includeMap: true });
+    expect(result).toMatchObject({
+      map: expect.arrayContaining([expect.objectContaining({ kind: "section", names: [name] })]),
+    });
     expect(result.items[0]).toMatchObject({ id: course.id, title: course.courseName });
     expect(await teacher.answer({ query: "Who teaches the " + name + "?" })).toMatchObject({
       kind: "FOUND",
       items: [{ id: course.id, answer: { kind: "teachers", names: [expect.any(String)] } }],
     });
-    expect(await as(DEMO.parent).core.find({ query: name, recent: [course.id] })).toEqual(absent);
+    expect(
+      await as(DEMO.parent).core.find({ query: name, includeMap: true, recent: [course.id] }),
+    ).toEqual(absent);
     await principal.changeName({ kind: "revoke", id });
     expect(await teacher.find({ query: name, recent: [course.id] })).toEqual(absent);
     const table = index.schoolSchema.auditEntry;
     expect(
       await index.schoolDb(dbs.url("school")).select().from(table).where(eq(table.subjectId, id)),
     ).toHaveLength(3);
+  });
+
+  it("joins an approved cohort name to the live teaching assignment", async () => {
+    const head = as(DEMO.principal).core;
+    const course = (await head.sections({})).find((s) => s.courseName === "Math 8")!;
+    const { id } = await head.changeName({
+      kind: "add",
+      target: { kind: "section", id: course.id },
+      name: "Gr. 8 boys",
+    });
+    try {
+      expect(
+        await as(DEMO.teacher).core.answer({ query: "Who teaches Grade 8 boys maths?" }),
+      ).toMatchObject({
+        kind: "FOUND",
+        items: [{ title: "Math 8", answer: { kind: "teachers", names: ["Sara Mansour"] } }],
+      });
+      expect(await head.answer({ query: "من يدرس الرياضيات الصف ٨؟" })).toMatchObject({
+        items: [{ id: course.id, answer: { kind: "teachers", names: ["Sara Mansour"] } }],
+      });
+    } finally {
+      await head.changeName({ kind: "revoke", id });
+    }
   });
 
   it("accepts a personal nickname and hides it from people who cannot open the student", async () => {
@@ -126,6 +154,7 @@ describePostgres("palette search on PostgreSQL", () => {
     expect((await api.find({ query: "geomtry" })).items.some((i) => i.title === "Geometry")).toBe(
       true,
     );
+    expect((await api.find({ query: "سارة منصور" })).items[0]?.id).toBe(DEMO.teacher);
     const found = await api.find({ query: "type:student grade:8" });
     expect(found.items.length).toBeGreaterThan(0);
     expect(found.items.every((i) => i.kind === "student" && i.gradeLevel === 8)).toBe(true);

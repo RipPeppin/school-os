@@ -1,6 +1,7 @@
 import { SectionId, usesStaffHub, type SchoolHit, type SchoolResults } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import { authed, type SignedIn } from "./access.ts";
+import { schoolMapSlice, type SchoolMapKind } from "./school-map.ts";
 import { searchMaterials } from "./search-materials.ts";
 import { searchNotes } from "./search-notes.ts";
 import { lookup } from "./search-names.ts";
@@ -54,7 +55,39 @@ export const searchPeople = authed.core.search.handler(async ({ context, input }
   );
 });
 
-type Request = { query: string; sectionId?: string | undefined; recent?: string[] | undefined };
+const recordKind: Partial<Record<SchoolHit["kind"], SchoolMapKind>> = {
+  student: "person",
+  staff: "person",
+  class: "section",
+  group: "studentGroup",
+  staffGroup: "staffGroup",
+  decision: "resolution",
+  channel: "channel",
+  message: "message",
+};
+
+function contextFor(question: string, results: Ranked[]) {
+  const sources = new Set<SchoolMapKind>();
+  const names = results.flatMap(({ hit, aliases }) => {
+    const kind = recordKind[hit.kind];
+    if (!kind) return [];
+    sources.add(kind);
+    if (hit.answer?.kind === "teachers") sources.add("person");
+    if (hit.answer?.kind === "decision") {
+      sources.add("topic");
+      sources.add("message");
+    }
+    return (aliases ?? []).map((name) => ({ kind, name }));
+  });
+  return schoolMapSlice(question, names, [...sources]);
+}
+
+type Request = {
+  includeMap?: boolean | undefined;
+  query: string;
+  sectionId?: string | undefined;
+  recent?: string[] | undefined;
+};
 const missing = (): SchoolResults => ({ kind: "NOT_FOUND", items: [], next: "refine" });
 async function discover(c: SignedIn, input: Request, question: boolean): Promise<SchoolResults> {
   const q = parseSearch(input.query, question);
@@ -96,8 +129,9 @@ async function discover(c: SignedIn, input: Request, question: boolean): Promise
   const top = ranked[0];
   if (!top) return missing();
   const items: SchoolHit[] = ranked.map((row) => row.hit);
-  if (ranked[1]?.score === top.score) return { kind: "AMBIGUOUS", items, next: "choose" };
-  return { kind: "FOUND", items };
+  const map = input.includeMap ? contextFor(input.query, ranked) : undefined;
+  if (ranked[1]?.score === top.score) return { kind: "AMBIGUOUS", items, map, next: "choose" };
+  return { kind: "FOUND", items, map };
 }
 
 export const find = authed.core.find.handler(({ context, input }) =>

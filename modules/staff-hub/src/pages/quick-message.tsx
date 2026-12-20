@@ -65,9 +65,11 @@ export function NewMessage({
     continueIn(id);
   };
   const matching = matchPerson(query);
-  const individuals = d.people.filter((p) => p.id !== d.viewerId && matching(p));
+  const individuals = d.people.filter(
+    (p) => d.preferences.acceptDirect && p.acceptDirect && p.id !== d.viewerId && matching(p),
+  );
   const groups = d.channels.filter(
-    (c) => c.joined && matches(channelName(c.id) + " " + c.purpose, query),
+    (c) => c.joined && c.canStart && matches(channelName(c.id) + " " + c.purpose, query),
   );
   const toggle = (id: PersonId) =>
     pick(picked.includes(id) ? picked.filter((v) => v !== id) : [...picked, id]);
@@ -192,7 +194,6 @@ export function NewMessage({
                 variant="ghost"
                 key={c.id}
                 onClick={() => choose(c.id)}
-                disabled={!c.canStart}
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted">
                   <HashIcon aria-hidden />
@@ -200,7 +201,7 @@ export function NewMessage({
                 <span className="min-w-0 flex-1 text-start">
                   <bdi className="block truncate">{channelName(c.id)}</bdi>
                   <span className="block truncate text-xs font-normal text-muted-foreground">
-                    {c.canStart ? reach(c.members.length) : t("publishersOnly")}
+                    {reach(c.members.length)}
                   </span>
                 </span>
               </Button>
@@ -240,11 +241,7 @@ export function NewMessage({
             variant="ghost"
             className="h-auto min-h-12 w-full justify-start gap-3 px-2 py-1.5"
             aria-pressed={picked.includes(p.id)}
-            disabled={
-              !d.preferences.acceptDirect ||
-              !p.acceptDirect ||
-              (picked.length >= 30 && !picked.includes(p.id))
-            }
+            disabled={picked.length >= 30 && !picked.includes(p.id)}
             onClick={() => {
               toggle(p.id);
               search("");

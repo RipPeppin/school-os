@@ -39,14 +39,28 @@ function matches(field: SQL, text: string, fuzzy: boolean) {
   );
 }
 
-async function approved(c: SignedIn, text: string, fuzzy: boolean) {
+async function approved(c: SignedIn, q: SearchTerms, fuzzy: boolean) {
+  const { text, grade, intent } = q;
   const byTarget = new Map<string, string[]>();
   if (text) {
     const rows = await c.db
       .select()
       .from(a)
       .where(
-        and(isNotNull(a.approvedAt), isNull(a.revokedAt), matches(sql`${a.name}`, text, fuzzy)),
+        and(
+          isNotNull(a.approvedAt),
+          isNull(a.revokedAt),
+          or(
+            matches(sql`${a.name}`, text, fuzzy),
+            // A teacher may combine a cohort nickname with a subject ("Gr. 8 boys maths").
+            grade !== undefined && intent === "teacher"
+              ? and(
+                  isNotNull(a.sectionId),
+                  or(...text.split(" ").map((word) => matches(sql`${a.name}`, word, false))),
+                )
+              : undefined,
+          ),
+        ),
       );
     for (const row of rows) {
       const key = row.personId
@@ -75,13 +89,23 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
   const { text, type, grade, intent } = q;
   const hits: Ranked[] = [];
   const facts = await factsOf(c);
-  const aliases = await approved(c, text, !legacy);
+  const aliases = await approved(c, q, !legacy);
   const students = intent === "find" && (!type || type === "student");
   const staff =
     hub && grade === undefined && intent === "find" && (!type || type === "staff")
-      ? hub.people
+      ? hub.people.filter(
+          (person) =>
+            hub.preferences.acceptDirect && person.acceptDirect && person.id !== hub.viewerId,
+        )
       : [];
   if (students || staff.length) {
+    const fullName = sql`${p.givenName} || ' ' || ${p.familyName} || ' ' || coalesce(${p.arabicName}, '')`;
+    const key = searchKey(text);
+    const sounds = sql`search_sounds(${key}::text)`;
+    const crossScript =
+      !legacy && key.length >= 3 && /\p{Script=Arabic}/u.test(key)
+        ? sql`length(${sounds})>=3 and search_sounds(${fullName}) like '%' || ${sounds} || '%'`
+        : undefined;
     const people = await db
       .select({
         id: p.id,
@@ -90,6 +114,8 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
         arabicName: p.arabicName,
         gradeLevel: p.gradeLevel,
         roles: p.roles,
+        transliteration: sql<boolean>`${crossScript ?? sql`false`}`,
+        similarity: sql<number>`extensions.word_similarity(${key}::text,search_norm(${fullName}))`,
       })
       .from(p)
       .where(
@@ -106,11 +132,8 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
           grade !== undefined ? eq(p.gradeLevel, grade) : undefined,
           text
             ? or(
-                matches(
-                  sql`${p.givenName} || ' ' || ${p.familyName} || ' ' || coalesce(${p.arabicName}, '')`,
-                  text,
-                  !legacy,
-                ),
+                matches(fullName, text, !legacy),
+                crossScript,
                 inArray(sql`${p.id}`, aliases.ids("person")),
               )
             : undefined,
@@ -143,7 +166,15 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
           ...(arabicName && { arabicName }),
           ...(isStudent && gradeLevel !== null && { gradeLevel }),
         },
-        score: rankName(text, title, arabicName, ...aliases.names("person", id)),
+        aliases: aliases.names("person", id),
+        score: Math.max(
+          rankName(text, title, arabicName, ...aliases.names("person", id)),
+          rankName(text, title + " " + (arabicName ?? "")) >= 3
+            ? 3
+            : row.transliteration
+              ? 2.5
+              : 1 + row.similarity,
+        ),
       });
     }
   }
@@ -166,7 +197,17 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
           ),
         )
         .orderBy(asc(s.courseName), asc(s.id))
-    ).filter((row) => can.openClass(facts, row.id));
+    ).filter(
+      (row) =>
+        can.openClass(facts, row.id) &&
+        (intent !== "teacher" ||
+          grade === undefined ||
+          !text ||
+          rankName(
+            text,
+            [row.courseName, row.subject, ...aliases.names("section", row.id)].join(" "),
+          ) >= 3),
+    );
     const teachers = new Map<SectionId, string[]>();
     if (intent === "teacher" && classes.length) {
       const rows = await db
@@ -207,6 +248,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
             answer: { kind: "meeting", meeting: { days, startsAt, endsAt, room } },
           }),
         },
+        aliases: aliases.names("section", id),
         score: rankName(text, title, ...aliases.names("section", id)),
       });
     }
@@ -216,7 +258,12 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
     const group = t.studentGroup;
     const { visible } = await visibleGroups(
       c,
-      or(matches(sql`${group.name}`, text, true), inArray(group.id, aliases.ids("studentGroup"))),
+      text
+        ? or(
+            matches(sql`${group.name}`, text, true),
+            inArray(group.id, aliases.ids("studentGroup")),
+          )
+        : undefined,
     );
     for (const { id, name: title, schedule } of visible) {
       if (intent === "meeting" && !schedule) continue;
@@ -229,6 +276,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
           ...(intent === "meeting" &&
             schedule && { answer: { kind: "meeting", meeting: schedule } }),
         },
+        aliases: aliases.names("studentGroup", id),
         score: rankName(text, title, ...aliases.names("studentGroup", id)),
       });
     }
@@ -237,7 +285,11 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
       const staffGroups = await db
         .select({ id: g.id, title: g.name })
         .from(g)
-        .where(or(matches(sql`${g.name}`, text, true), inArray(g.id, aliases.ids("staffGroup"))));
+        .where(
+          text
+            ? or(matches(sql`${g.name}`, text, true), inArray(g.id, aliases.ids("staffGroup")))
+            : undefined,
+        );
       for (const { id, title } of staffGroups) {
         const channel = hub?.channels.find((ch) => ch.joined && ch.id === "group:" + id);
         if (!channel && !holds(c.viewer, "manageRoles")) continue;
@@ -248,6 +300,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
             kind: "staffGroup",
             href: channel ? "/staff-hub?channel=" + encodeURIComponent(channel.id) : "/permissions",
           },
+          aliases: aliases.names("staffGroup", id),
           score: rankName(text, title, ...aliases.names("staffGroup", id)),
         });
       }
