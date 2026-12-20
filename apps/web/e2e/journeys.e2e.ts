@@ -516,7 +516,9 @@ test.describe("announcements on Home", () => {
       await manager.getByRole("button", { name: "Edit " + group, exact: true }).click();
       const edit = manager.getByRole("dialog", { name: "Edit " + group });
       await edit.getByRole("checkbox", { name: /^Sara Mansour / }).uncheck();
-      await edit.getByRole("checkbox", { name: /^Imran Siddiqui / }).check();
+      // Keep the notice visible to another teacher outside Sara and Imran's private chat.
+      // A group for Imran alone would let him turn that chat into a channel topic.
+      await edit.getByRole("checkbox", { name: /^Ustadha Mona Fadel / }).check();
       await edit.getByRole("button", { name: "Save", exact: true }).click();
       await expect(edit).toHaveCount(0);
     } finally {
