@@ -89,7 +89,7 @@ On a start where a school has new migrations, the app first backs up each school
 
 A new PostgreSQL major version can't read the old version's data folder, and `school-os upgrade` migrates schemas, not PostgreSQL itself. You move the data once: dump it, then load it into an empty 19 cluster. The school is offline meanwhile.
 
-If you skip this and start the new release, the `db` container stops with `there appears to be PostgreSQL data in: /var/lib/postgresql/18/docker`, the app doesn't start, and the data is untouched. Follow the steps below from there.
+If you skip this and start the new release, the `db` container keeps restarting with `there appears to be PostgreSQL data in: /var/lib/postgresql/18/docker`, the app doesn't start, and the data is untouched. Follow the steps below from there.
 
 Run them in order, in the install's folder, and stop at the first one that fails. You need free disk for a second copy of the database and the dump.
 
