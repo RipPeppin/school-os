@@ -2945,7 +2945,11 @@ test.describe("Staff Hub", () => {
       .click();
     await button(page, "Resolve").click();
     await box(page, "Summary (optional)").fill("Meet in the south courtyard.");
+    await page.getByRole("checkbox", { name: /Where should we meet/ }).check();
     await page.getByRole("dialog").getByRole("button", { name: "Resolve" }).click();
+    await page.getByText("Supporting messages (1)", { exact: true }).click();
+    await page.getByRole("button", { name: /Message 1 · Where should we meet/ }).click();
+    await expect(page.getByText("Where should we meet?", { exact: true }).first()).toBeVisible();
     await expect(button(page, "Reopen")).toBeVisible();
     await expect(box(page, "Reply to " + subject)).toHaveCount(0);
     await button(page, "React").click();
@@ -2957,6 +2961,12 @@ test.describe("Staff Hub", () => {
     await page.getByRole("button", { name: /All staff · Choose a lunch meeting place/ }).click();
     await button(page, "Reopen").click();
     await expect(box(page, "Reply to " + subject)).toBeVisible();
+    await button(page, "Resolve").click();
+    await box(page, "Summary (optional)").fill("Meet in the dining hall instead.");
+    await page.getByRole("dialog").getByRole("button", { name: "Resolve" }).click();
+    await expect(
+      page.getByText("Meet in the dining hall instead.", { exact: true }).first(),
+    ).toBeVisible();
   });
 
   test("on an Arabic phone a teacher starts a named topic, finds it again and adds a reply by keyboard", async ({

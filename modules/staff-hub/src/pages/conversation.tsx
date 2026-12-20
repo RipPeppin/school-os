@@ -24,7 +24,7 @@ import { ReadingTopic, useHistory, useTopicState, useTopicTyping } from "../hook
 import { Composer } from "./composer.tsx";
 import { Forward, Message } from "./message.tsx";
 import { Failure, Loading, useHub } from "./parts.tsx";
-import { TopicActions } from "./topic-actions.tsx";
+import { DecisionSources, TopicActions } from "./topic-actions.tsx";
 
 export type Go = {
   open: (topicId: string, nextChannel?: string) => void;
@@ -233,6 +233,7 @@ function Discussion({
         </div>
         <TopicActions
           topic={h}
+          messages={messages}
           moveAudiences={data.moveAudiences}
           {...nav}
           latestSeq={last?.seq ?? 0}
@@ -260,6 +261,7 @@ function Discussion({
               {h.summary}
             </p>
           )}
+          <DecisionSources receipts={data.receipts} jump={jump} />
         </div>
       )}
       <section

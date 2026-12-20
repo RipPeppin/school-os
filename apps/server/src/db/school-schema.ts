@@ -179,6 +179,10 @@ export const person = pgTable(
   // one at random (an imported parent who is also staff, say).
   (t) => [
     uniqueIndex("person_email_unique").on(sql`lower(${t.email})`),
+    index("person_search_name").using(
+      "gin",
+      sql`search_norm(${t.givenName} || ' ' || ${t.familyName} || ' ' || coalesce(${t.arabicName}, '')) extensions.gin_trgm_ops`,
+    ),
     // The Staff Hub roster reads active people in name order.
     index("person_active_staff")
       .on(t.givenName, t.familyName, t.id)
@@ -234,19 +238,28 @@ export const guardianship = pgTable(
   (t) => [unique().on(t.guardianId, t.studentId), index().on(t.studentId)],
 );
 
-export const section = pgTable("section", {
-  id: text().$type<SectionId>().primaryKey(),
-  schoolId: schoolId(),
-  courseName: text("course_name").notNull(),
-  subject: text().notNull(),
-  gradeLevel: integer("grade_level").notNull(),
-  room: text().notNull(),
-  /** Minutes after midnight, school time. */
-  startsAt: integer("starts_at").notNull(),
-  endsAt: integer("ends_at").notNull(),
-  /** 1 = Monday … 7 = Sunday. */
-  days: integer().array().notNull(),
-});
+export const section = pgTable(
+  "section",
+  {
+    id: text().$type<SectionId>().primaryKey(),
+    schoolId: schoolId(),
+    courseName: text("course_name").notNull(),
+    subject: text().notNull(),
+    gradeLevel: integer("grade_level").notNull(),
+    room: text().notNull(),
+    /** Minutes after midnight, school time. */
+    startsAt: integer("starts_at").notNull(),
+    endsAt: integer("ends_at").notNull(),
+    /** 1 = Monday … 7 = Sunday. */
+    days: integer().array().notNull(),
+  },
+  (t) => [
+    index("section_search_name").using(
+      "gin",
+      sql`search_norm(${t.courseName}) extensions.gin_trgm_ops`,
+    ),
+  ],
+);
 
 export const sectionMember = pgTable(
   "section_member",
@@ -320,7 +333,13 @@ export const staffGroup = pgTable(
     members: jsonb().$type<GroupMembers>().notNull(),
     roles: jsonb().$type<StaffGroup["roles"]>().notNull(),
   },
-  (t) => [uniqueIndex("staff_group_name_unique").on(sql`lower(${t.name})`)],
+  (t) => [
+    uniqueIndex("staff_group_name_unique").on(sql`lower(${t.name})`),
+    index("staff_group_search_name").using(
+      "gin",
+      sql`search_norm(${t.name}) extensions.gin_trgm_ops`,
+    ),
+  ],
 );
 
 export const coverGrant = pgTable(
@@ -1054,21 +1073,73 @@ export const project = pgTable(
  * A group that isn't a class (issue 483). A school has tens, read whole on each request, so its
  * members and schedule stay in the row, as a staff group's do.
  */
-export const studentGroup = pgTable("student_group", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  name: text().notNull(),
-  kindId: text("kind_id").notNull(),
-  ownerId: text("owner_id")
-    .$type<PersonId>()
-    .notNull()
-    .references(() => person.id),
-  studentIds: jsonb("student_ids").$type<PersonId[]>().notNull(),
-  staffIds: jsonb("staff_ids").$type<PersonId[]>().notNull(),
-  schedule: jsonb().$type<GroupSchedule>(),
-  /** Does this group take attendance (issue 511)? Needs the school's groupAttendance too. */
-  takesAttendance: boolean("takes_attendance").notNull().default(false),
-});
+export const studentGroup = pgTable(
+  "student_group",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    kindId: text("kind_id").notNull(),
+    ownerId: text("owner_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    studentIds: jsonb("student_ids").$type<PersonId[]>().notNull(),
+    staffIds: jsonb("staff_ids").$type<PersonId[]>().notNull(),
+    schedule: jsonb().$type<GroupSchedule>(),
+    /** Does this group take attendance (issue 511)? Needs the school's groupAttendance too. */
+    takesAttendance: boolean("takes_attendance").notNull().default(false),
+  },
+  (t) => [
+    index("student_group_search_name").using(
+      "gin",
+      sql`search_norm(${t.name}) extensions.gin_trgm_ops`,
+    ),
+  ],
+);
+
+/** A nickname never grants access. Only an approved, current name participates in lookup. */
+export const nameAlias = pgTable(
+  "name_alias",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    script: text({ enum: ["Arabic", "Latin"] }).notNull(),
+    personId: text("person_id")
+      .$type<PersonId>()
+      .references(() => person.id),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .references(() => section.id),
+    studentGroupId: text("student_group_id").references(() => studentGroup.id, {
+      onDelete: "cascade",
+    }),
+    staffGroupId: text("staff_group_id").references(() => staffGroup.id, { onDelete: "cascade" }),
+    addedBy: text("added_by")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    addedAt: text("added_at").notNull(),
+    approvedBy: text("approved_by")
+      .$type<PersonId>()
+      .references(() => person.id),
+    approvedAt: text("approved_at"),
+    revokedBy: text("revoked_by")
+      .$type<PersonId>()
+      .references(() => person.id),
+    revokedAt: text("revoked_at"),
+  },
+  (t) => [
+    check(
+      "alias_one_target",
+      sql`num_nonnulls(${t.personId},${t.sectionId},${t.studentGroupId},${t.staffGroupId})=1`,
+    ),
+    index("alias_search_name")
+      .using("gin", sql`search_norm(${t.name}) extensions.gin_trgm_ops`)
+      .where(sql`${t.approvedAt} is not null and ${t.revokedAt} is null`),
+  ],
+);
 
 /** An emergency text to every family (#23), with the per-family report of who it reached. */
 export const alert = pgTable(
@@ -1382,6 +1453,8 @@ const staffId = (name: string) =>
   text(name)
     .$type<PersonId>()
     .references(() => person.id);
+const receiptRefs = () =>
+  jsonb("receipts").$type<{ messageId: string; editedAt: string | null }[]>().notNull().default([]);
 export const hubTopic = pgTable(
   "hub_topic",
   {
@@ -1406,6 +1479,7 @@ export const hubTopic = pgTable(
     resolvedAt: text("resolved_at"),
     resolvedBy: staffId("resolved_by"),
     summary: text(),
+    receipts: receiptRefs(),
     closesAt: text("closes_at"),
     mergedInto: text("merged_into"),
     related: text().array().notNull().default([]),
@@ -1443,6 +1517,7 @@ export const hubResolution = pgTable(
     resolvedAt: text("resolved_at").notNull(),
     resolvedBy: staffId("resolved_by"),
     summary: text(),
+    receipts: receiptRefs(),
     reopenedBy: staffId("reopened_by").notNull(),
     reopenedAt: text("reopened_at").notNull(),
   },
@@ -1569,6 +1644,12 @@ export const hubVoter = pgTable(
   },
   (t) => [primaryKey({ columns: [t.messageId, t.personId] })],
 );
+// A derived index. A match conveys no access, including to the uploader. Search always
+// joins back through the live owning record and its visibility checks.
+export const fileText = pgTable("file_text", { key: text().primaryKey(), content: text() }, (t) => [
+  index("file_text_search").using("gin", sql`search_norm(${t.content}) extensions.gin_trgm_ops`),
+]);
+
 export const hubUpload = pgTable("hub_upload", {
   key: text().primaryKey(),
   personId: personId(),

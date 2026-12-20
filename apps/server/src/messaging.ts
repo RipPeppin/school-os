@@ -8,13 +8,15 @@ import {
   type SectionId,
   type ThreadWithPeople,
 } from "@school-os/contract";
-import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { can, mustExist, authed, type SignedIn, type Viewer } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolNow as stamp } from "./clock.ts";
 import { peopleById, sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
+
+import { containsText, excerpt, rankName, type Ranked, type SearchTerms } from "./search-query.ts";
 
 const os = authed;
 /** Home uses the original bounded list. The inbox and conversation use keyset pages. */
@@ -498,3 +500,40 @@ export const messaging = {
     }));
   }),
 };
+
+/** Same participant check as history, including archived conversations. Household times are school-local. */
+export async function searchHousehold({ db, viewer }: SignedIn, q: SearchTerms): Promise<Ranked[]> {
+  const { message: m, messageThread: thread, threadParticipant: member, person: p } = t;
+  const { text, from, before } = q;
+  const rows = await db
+    .select({ id: m.id, body: m.body, subject: thread.subject, threadId: m.threadId })
+    .from(member)
+    .innerJoin(thread, eq(member.threadId, thread.id))
+    .innerJoin(m, eq(m.threadId, thread.id))
+    .innerJoin(p, eq(p.id, m.authorId))
+    .where(
+      and(
+        eq(member.personId, viewer.id),
+        before ? lt(m.sentAt, before) : undefined,
+        from
+          ? containsText(
+              sql`${p.givenName} || ' ' || ${p.familyName} || ' ' || coalesce(${p.arabicName},'')`,
+              from,
+            )
+          : undefined,
+        text ? or(containsText(m.body, text), containsText(thread.subject, text)) : undefined,
+      ),
+    )
+    .orderBy(desc(m.sentAt), desc(m.id))
+    .limit(40);
+  return rows.map(({ id, threadId, subject, body }) => ({
+    score: rankName(text, subject, body),
+    hit: {
+      kind: "thread",
+      id,
+      title: subject,
+      detail: excerpt(body, text),
+      href: "/inbox?c=" + encodeURIComponent(threadId) + "&message=" + encodeURIComponent(id),
+    },
+  }));
+}

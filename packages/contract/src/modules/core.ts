@@ -4,6 +4,7 @@ import { BySection, ByStudent, api } from "../procedure.ts";
 import { AuditEntry } from "../audit-entry.ts";
 import { RoleGrant, RoleScope, StaffGroup, StaffRole } from "../staff-roles.ts";
 import { Ability } from "../abilities.ts";
+import { discovery } from "./search.ts";
 import {
   CoverGrant,
   Language,
@@ -45,6 +46,7 @@ export type ClassColor = z.infer<typeof ClassColor>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 
 export const coreProcedures = {
+  ...discovery,
   me: api
     .route({
       method: "GET",

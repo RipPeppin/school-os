@@ -77,6 +77,74 @@ describePostgres("palette search on PostgreSQL", () => {
     expect(await everythingFound(who)).toEqual(seen);
   });
 
+  it("only finds approved names and rechecks access even for a recent record", async () => {
+    const principal = as(DEMO.principal).core;
+    const teacher = as(DEMO.teacher).core;
+    const course = (await teacher.sections({})).find((s) => s.courseName === "Geometry")!;
+    const target = { kind: "section", id: course.id } as const;
+    const name = "Emerald circle";
+    await expect(teacher.changeName({ kind: "add", target, name })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    const { id } = await principal.changeName({ kind: "suggest", target, name });
+    const absent = { kind: "NOT_FOUND", items: [], next: "refine" };
+    expect(await teacher.find({ query: name })).toEqual(absent);
+    expect(await principal.names(target)).toEqual([{ id, name, approved: false }]);
+    await principal.changeName({ kind: "approve", id });
+    const result = await teacher.find({ query: "type:class " + name });
+    expect(result.items[0]).toMatchObject({ id: course.id, title: course.courseName });
+    expect(await teacher.answer({ query: "Who teaches the " + name + "?" })).toMatchObject({
+      kind: "FOUND",
+      items: [{ id: course.id, answer: { kind: "teachers", names: [expect.any(String)] } }],
+    });
+    expect(await as(DEMO.parent).core.find({ query: name, recent: [course.id] })).toEqual(absent);
+    await principal.changeName({ kind: "revoke", id });
+    expect(await teacher.find({ query: name, recent: [course.id] })).toEqual(absent);
+    const table = index.schoolSchema.auditEntry;
+    expect(
+      await index.schoolDb(dbs.url("school")).select().from(table).where(eq(table.subjectId, id)),
+    ).toHaveLength(3);
+  });
+
+  it("accepts a personal nickname and hides it from people who cannot open the student", async () => {
+    const target = { kind: "person", id: DEMO.student612 } as const;
+    const name = "نَجْمة الشمال";
+    const student = as(DEMO.student612).core;
+    const { id } = await student.changeName({ kind: "add", target, name });
+    expect(await student.find({ query: "نجمه الشمال" })).toMatchObject({
+      items: [{ id: target.id, href: "/" }],
+    });
+    expect((await as(DEMO.billing).core.find({ query: name })).items).toEqual([]);
+    await expect(as(DEMO.teacher).core.changeName({ kind: "revoke", id })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await student.changeName({ kind: "revoke", id });
+  });
+
+  it("handles typos and filters without broadening malformed requests", async () => {
+    const api = as(DEMO.principal).core;
+    expect((await api.find({ query: "geomtry" })).items.some((i) => i.title === "Geometry")).toBe(
+      true,
+    );
+    const found = await api.find({ query: "type:student grade:8" });
+    expect(found.items.length).toBeGreaterThan(0);
+    expect(found.items.every((i) => i.kind === "student" && i.gradeLevel === 8)).toBe(true);
+    for (const query of [
+      "type:secret",
+      "before:2026-02-30",
+      "from:",
+      "grade:4 grade:3",
+      "grade:7 from:Ali",
+    ]) {
+      expect(await api.find({ query })).toEqual({
+        kind: "INVALID_FILTER",
+        items: [],
+        next: "edit",
+      });
+    }
+    expect((await api.find({ query: "\u064B\u064B" })).items).toEqual([]);
+  });
+
   const fullName = (id: PersonId) => {
     const s = students.find((p) => p.id === id)!;
     return `${s.givenName} ${s.familyName}`;

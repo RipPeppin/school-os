@@ -237,6 +237,14 @@ export async function pruneFiles(opts: { school?: string | undefined; graceHours
           const linked = await linkedFileKeys(tx);
           const expired = candidates.filter((key) => !linked.has(key));
           if (expired.length) {
+            const f = schoolSchema.fileText;
+            // Clear the derived search text when the file's final link is gone.
+            await tx
+              .update(f)
+              .set({ content: "" })
+              .where(
+                sql`${f.key} in (select jsonb_array_elements_text(${JSON.stringify(expired)}::jsonb))`,
+              );
             const u = schoolSchema.hubUpload;
             await tx
               .update(u)

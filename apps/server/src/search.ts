@@ -1,102 +1,108 @@
-// Palette search (issue 476): students and classes the signed-in person may already open, by name.
-// access.ts decides with the same policy as every student read (canSeeStudent, docs/privacy.md),
-// so it never names someone whose page the person couldn't open. It logs nothing, least of all the text.
-import { and, arrayContains, asc, eq, inArray } from "drizzle-orm";
-import type { SectionId } from "@school-os/contract";
-import { authed, can, factsOf, inForceOn } from "./access.ts";
-import { schoolSchema as t } from "./db/index.ts";
+import { SectionId, usesStaffHub, type SchoolHit, type SchoolResults } from "@school-os/contract";
+import { sql } from "drizzle-orm";
+import { authed, type SignedIn } from "./access.ts";
+import { searchMaterials } from "./search-materials.ts";
+import { searchNotes } from "./search-notes.ts";
+import { lookup } from "./search-names.ts";
+import { parseSearch, searchKey, type Ranked } from "./search-query.ts";
+import { searchHousehold } from "./messaging.ts";
+import { searchHub } from "./staff-hub/search.ts";
+import { directory } from "./staff-hub/access.ts";
 
+export { searchKey } from "./search-query.ts";
 const LIMIT = 10;
 
-/** Text as search compares it: no case, accents or Arabic diacritics; alef forms, and ة and ه, alike. */
-export function searchKey(text: string) {
-  return (
-    text
-      // NFD splits أ إ آ into ا and a mark, and é into e and a mark; the marks then go with the harakat.
-      .normalize("NFD")
-      .replace(/[\p{M}ـ]/gu, "")
-      .replace(/ٱ/g, "ا")
-      .replace(/ة/g, "ه")
-      .toLowerCase()
-      .replace(/\s+/g, " ")
-      .trim()
-  );
+// A broad student match must not crowd the only matching class off the first page.
+function shortlist(
+  candidates: Ranked[],
+  input: { sectionId?: string | undefined; recent?: string[] | undefined },
+) {
+  function priority({ hit, score }: Ranked) {
+    const context =
+      input.sectionId &&
+      ((hit.kind === "class" && hit.id === input.sectionId) ||
+        hit.href.startsWith("/classes/" + encodeURIComponent(input.sectionId) + "/"));
+    const recent = input.recent?.indexOf(hit.id) ?? -1;
+    return 100 * score + (context ? 20 : 0) + (recent < 0 ? 0 : 10 - recent);
+  }
+  const unique = new Map<string, Ranked>();
+  for (const row of candidates.toSorted((a, b) => priority(b) - priority(a))) {
+    const key = row.hit.kind + ":" + row.hit.id;
+    if (!unique.has(key)) unique.set(key, row);
+  }
+  const sorted = [...unique.values()];
+  const page = sorted.slice(0, LIMIT);
+  const course = sorted.find((row) => row.hit.kind === "class");
+  if (course && !page.includes(course)) page[LIMIT - 1] = course;
+  return page;
 }
 
-/** Whether every word of the query appears in one of the texts, joined. */
-const matcher = (query: string) => {
-  const words = searchKey(query).split(" ");
-  return (...texts: (string | null)[]) => {
-    const key = searchKey(texts.filter(Boolean).join(" "));
-    return words.every((w) => key.includes(w));
-  };
-};
-
+// Keep the original names-only response for existing clients.
 export const searchPeople = authed.core.search.handler(async ({ context, input }) => {
-  const { db, today } = context;
-  const facts = await factsOf(context);
-  // Two marks with no letters pass the contract's 2 characters but would match every name.
   if (searchKey(input.query).length < 2) return [];
-  const match = matcher(input.query);
-  // shortcut: reads every student's name to match Arabic spellings here, not in SQL; move the match into
-  // the database (an unaccented, normalised column) if a school passes a few thousand students.
-  const students = (
-    await db
-      .select({
-        id: t.person.id,
-        givenName: t.person.givenName,
-        familyName: t.person.familyName,
-        arabicName: t.person.arabicName,
-        gradeLevel: t.person.gradeLevel,
-      })
-      .from(t.person)
-      .where(arrayContains(t.person.roles, ["student"]))
-      .orderBy(asc(t.person.familyName), asc(t.person.givenName))
-  ).filter((p) => match(p.givenName, p.familyName, p.arabicName));
-  const enrolled = students.length
-    ? await db
-        .select({ personId: t.sectionMember.personId, sectionId: t.sectionMember.sectionId })
-        .from(t.sectionMember)
-        .where(
-          and(
-            inArray(
-              t.sectionMember.personId,
-              students.map((s) => s.id),
-            ),
-            eq(t.sectionMember.kind, "student"),
-            inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
-          ),
-        )
-    : [];
-  const sectionsOf = new Map<string, SectionId[]>();
-  for (const e of enrolled)
-    sectionsOf.set(e.personId, [...(sectionsOf.get(e.personId) ?? []), e.sectionId]);
-  const people = students.flatMap(({ arabicName, gradeLevel, ...p }) => {
-    const sections = sectionsOf.get(p.id) ?? [];
-    const href = can.studentPage(facts, p.id, sections);
-    if (!href) return [];
-    return [
-      {
-        kind: "student" as const,
-        ...p,
-        ...(arabicName !== null && { arabicName }),
-        ...(gradeLevel !== null && { gradeLevel }),
-        href,
-      },
-    ];
-  });
-  // The classes the Classes list shows them: taught, covered today, or within their role.
-  const classes = (
-    await db
-      .select({ id: t.section.id, name: t.section.courseName })
-      .from(t.section)
-      .orderBy(asc(t.section.courseName))
-  )
-    .filter((s) => can.openClass(facts, s.id) && match(s.name))
-    .map((s) => ({
-      kind: "class" as const,
-      ...s,
-      href: `/classes/${encodeURIComponent(s.id)}`,
-    }));
-  return [...people, ...classes].slice(0, LIMIT);
+  const candidates = await lookup(context, { text: input.query, intent: "find" }, undefined, true);
+  return shortlist(candidates, {}).map(({ student, hit }) =>
+    student
+      ? {
+          ...student,
+          kind: "student" as const,
+          href: hit.href,
+          ...(hit.arabicName && { arabicName: hit.arabicName }),
+          ...(hit.gradeLevel !== undefined && { gradeLevel: hit.gradeLevel }),
+        }
+      : { kind: "class" as const, id: SectionId.parse(hit.id), name: hit.title, href: hit.href },
+  );
 });
+
+type Request = { query: string; sectionId?: string | undefined; recent?: string[] | undefined };
+const missing = (): SchoolResults => ({ kind: "NOT_FOUND", items: [], next: "refine" });
+async function discover(c: SignedIn, input: Request, question: boolean): Promise<SchoolResults> {
+  const q = parseSearch(input.query, question);
+  if (!q) return { kind: "INVALID_FILTER", items: [], next: "edit" };
+  const { text, from, before, grade, type, intent } = q;
+  if (
+    (text && searchKey(text).length < 2) ||
+    (!text && !type && !from && !before && grade === undefined)
+  )
+    return missing();
+  const d = usesStaffHub(c.viewer) ? await directory(c, true) : undefined;
+  const hub = d?.policy.enabled ? d : undefined;
+  const candidates: Ranked[] = [];
+  if (
+    !from &&
+    !before &&
+    intent !== "decision" &&
+    (!type || ["student", "staff", "class", "group"].includes(type))
+  ) {
+    const records = await c.db.transaction(async (db) => {
+      // Keep the benchmark's typo threshold local to this read, never on the pool.
+      await db.execute(sql`set local pg_trgm.word_similarity_threshold = 0.48`);
+      return lookup({ ...c, db }, q, hub);
+    });
+    candidates.push(...records);
+  }
+  if (grade === undefined && (intent === "find" || intent === "decision")) {
+    if (hub && (!type || ["message", "document", "decision"].includes(type)))
+      candidates.push(...(await searchHub(c.db, hub, q)));
+    if (intent === "find" && (!type || type === "message"))
+      candidates.push(...(await searchHousehold(c, q)));
+    if (intent === "find" && !from && !before) {
+      if (!type || type === "note" || type === "announcement")
+        candidates.push(...(await searchNotes(c, q)));
+      if (!type || type === "document") candidates.push(...(await searchMaterials(c, q)));
+    }
+  }
+  const ranked = shortlist(candidates, input);
+  const top = ranked[0];
+  if (!top) return missing();
+  const items: SchoolHit[] = ranked.map((row) => row.hit);
+  if (ranked[1]?.score === top.score) return { kind: "AMBIGUOUS", items, next: "choose" };
+  return { kind: "FOUND", items };
+}
+
+export const find = authed.core.find.handler(({ context, input }) =>
+  discover(context, input, false),
+);
+export const answer = authed.core.answer.handler(({ context, input }) =>
+  discover(context, input, true),
+);

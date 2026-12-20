@@ -908,6 +908,78 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect((await sara.history(split)).topic.title).toBe("Afternoon duty");
   });
 
+  it("keeps the selected revision through reopening, without leaking changed or private posts", async () => {
+    const group = await makeGroup("Rota decisions", [DEMO.teacher, imranId]);
+    const post = await head.send(send(DEMO.principal, toChannel(group), "Meet in the yard"));
+    const topicId = post.topicId!;
+    const messageId = post.messageId!;
+    const select = { messageId, editedAt: null };
+    const resolve = (receipts: { messageId: string; editedAt: string | null }[]) =>
+      head.organise({ topicId, action: { kind: "resolve", summary: "Meet at nine", receipts } });
+    await refused(resolve([{ messageId: "demo-message-library", editedAt: null }]), "CONFLICT");
+    await refused(resolve([select, select]), "CONFLICT");
+    await resolve([select]);
+    expect((await sara.history({ topicId })).receipts).toEqual([
+      { ...select, excerpt: "Meet in the yard" },
+    ]);
+    const question = { query: "What did we decide about Meet in the yard?" };
+    expect(await as(DEMO.teacher).core.answer(question)).toMatchObject({
+      kind: "FOUND",
+      items: [
+        {
+          id: topicId,
+          href: "/staff-hub?topic=" + topicId,
+          answer: {
+            kind: "decision",
+            decisions: [
+              {
+                summary: "Meet at nine",
+                reopenedAt: null,
+                at: expect.any(String),
+                resolver: expect.any(String),
+                sources: [{ title: "Meet in the yard", href: "/staff-hub?message=" + messageId }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(await as(DEMO.homeroomTeacher).core.answer(question)).toEqual({
+      kind: "NOT_FOUND",
+      items: [],
+      next: "refine",
+    });
+    await refused(outside.history({ topicId }), "NOT_FOUND");
+    expect((await outside.resolutions({ topicId })).items).toEqual([]);
+    await head.organise({ topicId, action: { kind: "reopen" } });
+    expect((await sara.history({ topicId })).receipts).toEqual([]);
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toMatchObject([select]);
+    await head.act({
+      messageId,
+      action: { kind: "edit", body: "Meet in the gym", editedAt: null },
+    });
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toEqual([]);
+    await refused(resolve([select]), "CONFLICT");
+    const editedAt = (await head.history({ topicId })).messages[0]!.editedAt;
+    await resolve([{ messageId, editedAt }]);
+    const again = await as(DEMO.teacher).core.answer({
+      query: "What did we decide about Meet at nine?",
+    });
+    expect(again.items[0]?.answer).toMatchObject({
+      kind: "decision",
+      decisions: [
+        { reopenedAt: null, sources: [{ title: "Meet in the gym" }] },
+        { reopenedAt: expect.any(String), sources: [] },
+      ],
+    });
+    expect((await imran.history({ topicId })).receipts).toEqual([
+      { messageId, editedAt, excerpt: "Meet in the gym" },
+    ]);
+    await head.act({ messageId, action: { kind: "delete", reason: "Superseded location" } });
+    expect((await imran.history({ topicId })).receipts).toEqual([]);
+    expect((await imran.resolutions({ topicId })).items).toHaveLength(1);
+  });
+
   it("finds a current and previous decision even when the latest message is removed", async () => {
     const group = await makeGroup("Thursday staff", [DEMO.teacher, imranId]);
     const first = await head.send(send(DEMO.principal, toChannel(group), "Morning rota"));
@@ -1159,7 +1231,13 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       expect((await sara.activity({ channelId: id })).items.map((row) => row.message.body)).toEqual(
         ["Volunteer list"],
       );
+      const retry = as(DEMO.teacher, { "idempotency-key": crypto.randomUUID() }).core;
+      const find = () => retry.find({ query: "Volunteer list", recent: [recent.messageId!] });
+      const absent = { kind: "NOT_FOUND", items: [], next: "refine" };
+      expect(await retry.answer({ query: "Volunteer archive" })).toEqual(absent);
+      expect(await find()).toMatchObject({ kind: "FOUND", items: [{ id: recent.messageId }] });
       await join(false);
+      expect(await find()).toEqual(absent);
       expect(
         await sara.destinations({ addresses: [address, { kind: "channel", channelId: id }] }),
       ).toEqual([]);
@@ -1179,6 +1257,7 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       await join(true);
       expect((await sara.inbox({ channelId: id })).topics).toEqual([]);
       await refused(sara.history({ anchor: recent.messageId! }), "NOT_FOUND");
+      expect(await find()).toEqual(absent);
       clock.setNow("2026-12-09T15:04:00Z");
       const before = await sara.pulse({ after: "", wait: false });
       await deliverDue({ schoolId, db: db() });
@@ -1899,7 +1978,7 @@ describePostgres("Staff Hub on PostgreSQL", () => {
         new Request("http://localhost/files", {
           method: "POST",
           headers: { cookie, "content-type": "text/plain", "x-staff-hub": "1" },
-          body: name,
+          body: name + " encrypted exercise",
         }),
       );
       expect(response.status).toBe(201);
@@ -1915,6 +1994,17 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       const target = await grade();
       const now = send(DEMO.teacher, target, "Rota", { files: [posted] });
       await sara.send(now);
+      const query = "type:document encrypted exercise";
+      const documents = await as(imranId).core.find({ query });
+      expect(documents).toMatchObject({
+        kind: "FOUND",
+        items: [{ title: posted.name, detail: "posted.txt encrypted exercise" }],
+      });
+      expect(await as(DEMO.homeroomTeacher).core.find({ query })).toEqual({
+        kind: "NOT_FOUND",
+        items: [],
+        next: "refine",
+      });
       const later = send(DEMO.teacher, target, "Lunch shift", {
         files: [pending],
         scheduledAt: "2026-12-09T15:28:00.000Z",
@@ -1956,9 +2046,11 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       const reader = await as.cookie(imranId);
       const download = async (key: string) =>
         app.fetch(new Request("http://localhost/files/" + key, { headers: { cookie: reader } }));
-      expect(await (await download(posted.key)).text()).toBe(posted.name);
-      expect(await (await download(pending.key)).text()).toBe(pending.name);
-      expect(await (await download(replacement.key)).text()).toBe(replacement.name);
+      expect(await (await download(posted.key)).text()).toBe(posted.name + " encrypted exercise");
+      expect(await (await download(pending.key)).text()).toBe(pending.name + " encrypted exercise");
+      expect(await (await download(replacement.key)).text()).toBe(
+        replacement.name + " encrypted exercise",
+      );
       expect((await download(abandoned.key)).status).toBe(404);
     } finally {
       Object.assign(config, saved);

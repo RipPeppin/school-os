@@ -13,7 +13,7 @@ const l = t.staffLink;
 const pin = t.staffLinkPin;
 
 /** The links this person sees today, with the school's groups. */
-async function visible({ db, viewer, today }: Viewing) {
+export async function visibleLinks({ db, viewer, today }: Viewing) {
   can.seeStaffLinks(viewer);
   const sharer = holds(viewer, "shareLinks");
   const groups = await db
@@ -38,7 +38,7 @@ const toLink = (row: typeof l.$inferSelect, pinned: boolean) =>
 
 export const links = {
   list: os.links.list.handler(async ({ context }) => {
-    const { sharer, groups, rows } = await visible(context);
+    const { sharer, groups, rows } = await visibleLinks(context);
     const pinned = new Set(
       (
         await context.db
@@ -99,7 +99,7 @@ export const links = {
   }),
 
   pin: os.links.pin.handler(async ({ context, input }) => {
-    const { rows } = await visible(context);
+    const { rows } = await visibleLinks(context);
     // A link the person doesn't see is one they can't know of.
     if (!rows.some((r) => r.id === input.id)) throw new ORPCError("NOT_FOUND");
     const { db, viewer } = context;

@@ -5,7 +5,7 @@ import {
   type HubStateChange,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, gte, lt, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import type { SignedIn } from "../access.ts";
 import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
 import {
@@ -172,10 +172,42 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
   let result = id;
   let notify = rights.participants;
   switch (a.kind) {
-    case "resolve":
+    case "resolve": {
       if (rights.resolvedAt) conflict();
-      await update({ summary: a.summary || null, resolvedAt: stamp(), resolvedBy: d.viewerId });
+      const receipts = a.receipts ?? [];
+      // The topic lock serializes edits and splits. A forward's original has a separate audience
+      // and revision, so it cannot stand as a receipt for this topic.
+      if (receipts.length) {
+        const rows = await db
+          .select({ id: m.id, editedAt: m.editedAt })
+          .from(m)
+          .where(
+            and(
+              eq(m.topicId, id),
+              inArray(
+                m.id,
+                receipts.map((r) => r.messageId),
+              ),
+              eq(m.deleted, false),
+              isNull(m.forwardedFrom),
+            ),
+          );
+        if (
+          rows.length !== receipts.length ||
+          receipts.some(
+            (r) => !rows.some((row) => row.id === r.messageId && row.editedAt === r.editedAt),
+          )
+        )
+          conflict();
+      }
+      await update({
+        summary: a.summary || null,
+        resolvedAt: stamp(),
+        resolvedBy: d.viewerId,
+        receipts,
+      });
       break;
+    }
     case "reopen":
       if (!rights.resolvedAt) conflict();
       await db.insert(t.hubResolution).values({
@@ -183,6 +215,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         resolvedAt: rights.resolvedAt,
         resolvedBy: topic.resolvedBy,
         summary: topic.summary,
+        receipts: topic.receipts,
         reopenedAt: stamp(),
         reopenedBy: d.viewerId,
       });
@@ -190,6 +223,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         resolvedAt: null,
         resolvedBy: null,
         summary: null,
+        receipts: [],
         closesAt: null,
         lastAt: stamp(),
       });

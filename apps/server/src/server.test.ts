@@ -515,7 +515,7 @@ describePostgres("server on PostgreSQL", () => {
       const res = await app.fetch(
         new Request("http://localhost/files", {
           method: "POST",
-          body: "hello",
+          body: "After the cedar demonstration, plot the triangle.",
           headers: { cookie, "content-type": "text/plain" },
         }),
       );
@@ -536,12 +536,26 @@ describePostgres("server on PostgreSQL", () => {
         items: [{ kind: "attachment" as const, attachment: file }],
       };
       const unit = await teacher.units.save(draft);
+      const searchFile = (who: string) =>
+        server(who).core.find({ query: "type:document cedar demonstration" });
+      const found = {
+        kind: "FOUND",
+        items: [
+          { title: "notes.txt", detail: "After the cedar demonstration, plot the triangle." },
+        ],
+      };
+      const absent = { kind: "NOT_FOUND", items: [], next: "refine" };
+      expect(await searchFile(DEMO.teacher)).toMatchObject(found);
+      expect(await searchFile(student)).toEqual(absent);
       expect(await download(DEMO.teacher)).toBe(200);
       expect(await download(student)).toBe(404);
       await teacher.units.save({ ...draft, id: unit.id, hidden: false });
       expect(await download(student)).toBe(200);
       expect(await download(DEMO.parent)).toBe(200);
       expect(await download(DEMO.student612)).toBe(404);
+      expect(await searchFile(student)).toMatchObject(found);
+      expect(await searchFile(DEMO.parent)).toMatchObject(found);
+      expect(await searchFile(DEMO.student612)).toEqual(absent);
 
       // A student whose enrolment ended reads the class's units no more.
       const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
@@ -557,6 +571,7 @@ describePostgres("server on PostgreSQL", () => {
         .set({ startsOn: "2020-01-01", endsOn: "2020-01-01" })
         .where(ended);
       try {
+        expect(await searchFile(student)).toEqual(absent);
         expect(await code(server(student).units.list({ sectionId: geometry.id }))).toBe(
           "FORBIDDEN",
         );
