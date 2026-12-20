@@ -3789,7 +3789,8 @@ for (const [language, palette, search, calendar] of [
     await start(page, "staff-math", language);
     const dialog = page.getByRole("dialog", { name: palette });
     const input = dialog.getByRole("combobox");
-    // What a screen reader hears: the shortcut hint inside an option is aria-hidden (issue 475).
+    const opener = page.getByRole("button", { name: palette });
+    // The shortcut hint is hidden from the highlighted option's accessible name.
     const highlighted = () =>
       input.evaluate((el) => {
         const option = document.getElementById(el.getAttribute("aria-activedescendant") ?? "");
@@ -3799,6 +3800,7 @@ for (const [language, palette, search, calendar] of [
         return copy.textContent;
       });
 
+    await opener.focus();
     await page.keyboard.press("ControlOrMeta+k");
     await expect(input).toBeFocused();
     const first = await highlighted();
@@ -3809,6 +3811,7 @@ for (const [language, palette, search, calendar] of [
     await expect.poll(highlighted).toBe(first);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
 
     // Ctrl+K on an Arabic layout: the K key types "ن", so the palette must match the physical key.
     await page.evaluate(() =>
@@ -3827,6 +3830,11 @@ for (const [language, palette, search, calendar] of [
     await expect(dialog.getByRole("option")).toHaveCount(1);
     await expect(dialog.getByRole("option", { name: calendar, exact: true })).toBeVisible();
     await expect.poll(highlighted).toBe(calendar);
+    const count = language === "en" ? "1 result" : "نتيجة واحدة";
+    await expect(page.getByRole("status").filter({ hasText: count })).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/calendar$/);
     await expect(dialog).toBeHidden();
