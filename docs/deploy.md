@@ -120,12 +120,19 @@ Run them in order, in the install's folder, and stop at the first one that fails
      docker volume rm school-os_pgdata
    ```
 
-4. Start an empty 19 database, load the dump, then start the rest. The new cluster already has the `postgres` role, so that one line is left out; any other error stops the load:
+4. Start an empty 19 database and load the dump. The new cluster already has the `postgres` role, so that one line is left out; any other error stops the load. The first line checks again that the dump is complete, because `psql` reports success on a file cut short:
 
    ```sh
-   docker compose up -d --wait db &&
+   tail -n 5 ~/school-os-pg18.sql | grep -q 'database cluster dump complete' &&
+     docker compose up -d --wait db &&
      sed '/^CREATE ROLE postgres;$/d' ~/school-os-pg18.sql | docker compose exec -T db psql -q -U postgres -v ON_ERROR_STOP=1 &&
-     docker compose up -d
+     docker compose exec -T db psql -U postgres -Atc 'select datname from pg_database order by 1'
+   ```
+
+   Check that the list names `school_os_control` and one database for each school, as before the move. Only then start the rest, which migrates whatever it finds:
+
+   ```sh
+   docker compose up -d
    docker compose exec app school-os doctor
    ```
 
@@ -135,8 +142,11 @@ Run them in order, in the install's folder, and stop at the first one that fails
 
 **Going back to 18:** check out the old commit, then copy the old volume back. Anything written since the move is lost.
 
+The first line checks that the saved copy holds an 18 database; without it, stop, because the commands after it would start an empty one.
+
 ```sh
-docker compose down && docker volume rm school-os_pgdata &&
+docker run --rm -v school-os_pgdata18:/v:ro postgres:19.0-alpine test -f /v/18/docker/PG_VERSION &&
+  docker compose down && docker volume rm school-os_pgdata &&
   docker compose create db &&
   docker run --rm -v school-os_pgdata18:/from:ro -v school-os_pgdata:/to postgres:19.0-alpine cp -a /from/. /to/ &&
   docker compose up -d --build
