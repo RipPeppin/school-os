@@ -1,10 +1,8 @@
 import * as z from "zod";
 import { Ability } from "./abilities.ts";
-import { Id, IsoDate, SchoolScoped } from "./record.ts";
+import { Id, IsoDate, NoNul, SchoolScoped } from "./record.ts";
 import { isPushServiceEndpoint } from "./endpoints.ts";
 
-// PostgreSQL text holds no NUL byte; one in an ID would fail every read batched with it.
-const NoNul = z.string().regex(/^[^\0]*$/);
 /** IDs that are easy to mix up are branded, so a section ID can't go where a person ID belongs. */
 export const PersonId = NoNul.brand<"PersonId">();
 export type PersonId = z.infer<typeof PersonId>;
