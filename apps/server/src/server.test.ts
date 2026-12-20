@@ -3,7 +3,7 @@
 // recorded when the server still matched the old in-browser fake school (issue 305); after an
 // intended change, check the diff and re-record them with `vitest -u`.
 import { ORPCError } from "@orpc/client";
-import { hasRole, HOME_LIMITS, PersonId, starterAccess } from "@school-os/contract";
+import { hasRole, HOME_LIMITS, PersonId, starterAccess, unitSources } from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
@@ -442,7 +442,23 @@ describePostgres("server on PostgreSQL", () => {
     it("lets only the class's teacher and the Principal change units, and moves keep one order", async () => {
       const geometry = await course("Geometry");
       const teacher = server(DEMO.teacher);
-      const page = { kind: "page" as const, title: "Notes", body: { type: "doc" as const } };
+      const page = {
+        kind: "page" as const,
+        title: "Notes",
+        body: {
+          type: "doc" as const,
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "Measure the" },
+                { type: "text", text: "altitude", marks: [{ type: "bold" }] },
+                { type: "text", text: "of the triangle." },
+              ],
+            },
+          ],
+        },
+      };
       const draft = { sectionId: geometry.id, title: "Review", hidden: true, items: [page] };
       for (const who of [student, DEMO.parent, DEMO.office, DEMO.billing])
         expect([who, await code(server(who).units.save(draft))]).toEqual([who, "FORBIDDEN"]);
@@ -453,6 +469,8 @@ describePostgres("server on PostgreSQL", () => {
       expect((await titles()).slice(-2)).toEqual(["Review", "Extra"]);
       // Hidden units stay with staff.
       expect(await titles(student)).not.toContain("Review");
+      const phrase = { query: 'type:document "the altitude of"' };
+      expect((await server(student).core.find(phrase)).items).toEqual([]);
 
       // Many moves at once still leave one unit per place.
       await Promise.all(
@@ -472,8 +490,35 @@ describePostgres("server on PostgreSQL", () => {
       await teacher.units.move({ id: d!, direction: "up" });
       expect(await order()).toEqual([a, b, d, c]);
 
-      await teacher.units.save({ ...draft, id: added.id, title: "Final review", hidden: false });
+      await teacher.units.save({
+        ...draft,
+        id: added.id,
+        title: "Final review",
+        hidden: false,
+        items: [
+          { kind: "discussion", discussionId: "disc-geometry-congruent" },
+          { ...page, title: "Proof checklist" },
+        ],
+      });
       expect(await titles(student)).toContain("Final review");
+      // The parent has no discussion link. Both readers must land on the same page.
+      for (const who of [student, DEMO.parent]) {
+        const viewer = server(who);
+        const shown = (await viewer.units.list({ sectionId: geometry.id })).find(
+          (u) => u.id === added.id,
+        )!;
+        expect(shown.items[0]?.kind).toBe(who === student ? "discussion" : "page");
+        const { anchor } = unitSources(shown).find((row) => row.item.kind === "page")!;
+        const result = await viewer.core.find({ query: "type:document Proof checklist" });
+        expect(result.items.map((row) => row.href.split("#")[1])).toEqual([anchor]);
+        expect((await viewer.core.find(phrase)).items).toMatchObject([
+          {
+            title: "Proof checklist",
+            detail: "Measure the altitude of the triangle.",
+            href: result.items[0]!.href,
+          },
+        ]);
+      }
       for (const who of [student, DEMO.office]) {
         expect(await code(server(who).units.move({ id: added.id, direction: "up" }))).toBe(
           "FORBIDDEN",
@@ -515,7 +560,7 @@ describePostgres("server on PostgreSQL", () => {
       const res = await app.fetch(
         new Request("http://localhost/files", {
           method: "POST",
-          body: "hello",
+          body: "After the cedar demonstration, plot the triangle.",
           headers: { cookie, "content-type": "text/plain" },
         }),
       );
@@ -536,12 +581,26 @@ describePostgres("server on PostgreSQL", () => {
         items: [{ kind: "attachment" as const, attachment: file }],
       };
       const unit = await teacher.units.save(draft);
+      const searchFile = (who: string) =>
+        server(who).core.find({ query: "type:document cedar demonstration" });
+      const found = {
+        kind: "FOUND",
+        items: [
+          { title: "notes.txt", detail: "After the cedar demonstration, plot the triangle." },
+        ],
+      };
+      const absent = { kind: "NOT_FOUND", items: [], next: "refine" };
+      expect(await searchFile(DEMO.teacher)).toMatchObject(found);
+      expect(await searchFile(student)).toEqual(absent);
       expect(await download(DEMO.teacher)).toBe(200);
       expect(await download(student)).toBe(404);
       await teacher.units.save({ ...draft, id: unit.id, hidden: false });
       expect(await download(student)).toBe(200);
       expect(await download(DEMO.parent)).toBe(200);
       expect(await download(DEMO.student612)).toBe(404);
+      expect(await searchFile(student)).toMatchObject(found);
+      expect(await searchFile(DEMO.parent)).toMatchObject(found);
+      expect(await searchFile(DEMO.student612)).toEqual(absent);
 
       // A student whose enrolment ended reads the class's units no more.
       const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
@@ -557,6 +616,7 @@ describePostgres("server on PostgreSQL", () => {
         .set({ startsOn: "2020-01-01", endsOn: "2020-01-01" })
         .where(ended);
       try {
+        expect(await searchFile(student)).toEqual(absent);
         expect(await code(server(student).units.list({ sectionId: geometry.id }))).toBe(
           "FORBIDDEN",
         );
@@ -743,12 +803,12 @@ describePostgres("server on PostgreSQL", () => {
         (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
       );
     const student = DEMO.student612;
-    const upload = async (who: string) => {
+    const upload = async (who: string, body = "hello") => {
       const cookie = await server.cookie(who);
       const res = await app.fetch(
         new Request("http://localhost/files", {
           method: "POST",
-          body: "hello",
+          body,
           headers: { cookie, "content-type": "text/plain" },
         }),
       );
@@ -955,7 +1015,7 @@ describePostgres("server on PostgreSQL", () => {
         ),
       ).toContain(assignmentId);
 
-      const work = await upload(student);
+      const work = await upload(student, "Graph the cedar seedling heights.");
       const handIn = await server(student).assignments.submit({
         assignmentId,
         text: "My answers",
@@ -967,6 +1027,29 @@ describePostgres("server on PostgreSQL", () => {
       expect(await download(DEMO.billing, work)).toBe(404);
       const classmate = section.studentIds.find((id) => id !== student)!;
       expect(await download(classmate, work)).toBe(404);
+      const input = { query: "type:document cedar seedling" };
+      const byName = { query: "type:document answers.txt" };
+      expect((await teacher.core.find(byName)).items.map((item) => item.id)).toContain(
+        "attachment:" + work,
+      );
+      expect((await server(classmate).core.find(byName)).items).toEqual([]);
+      const recent = [{ kind: "document", id: "attachment:" + work }] as const;
+      expect((await teacher.core.find(input)).items).toMatchObject([
+        {
+          title: "answers.txt",
+          detail: "Graph the cedar seedling heights.",
+          href: "/work/" + assignmentId + "?student=" + student,
+        },
+      ]);
+      expect(
+        (await server(student).core.find({ query: "", recent: [...recent] })).items.map(
+          (item) => item.id,
+        ),
+      ).toEqual([recent[0].id]);
+      expect((await server(classmate).core.find(input)).items).toEqual([]);
+      expect((await server(classmate).core.find({ query: "", recent: [...recent] })).items).toEqual(
+        [],
+      );
       // A former teacher, left with no role, downloads nothing (issue 284).
       const principal = server(DEMO.principal);
       await principal.core.setTeacher({ personId: DEMO.teacher, teacher: false });

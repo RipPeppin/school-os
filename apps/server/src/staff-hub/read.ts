@@ -14,12 +14,14 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   gte,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
   ne,
   or,
   sql,
@@ -475,7 +477,13 @@ function matching(f: HubFilter, d: HubDirectory, topicResult: boolean) {
   );
 }
 
-export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
+export async function activity(
+  db: SchoolDb,
+  d: HubDirectory,
+  f: HubFilter,
+  authors?: PersonId[],
+  ids?: string[],
+) {
   const words = f.phrase?.replace(/^"|"$/g, "").trim();
   const decision = words
     ? sql<string | null>`case when ${matchesSummary(words, h.summary)} then ${h.summary}
@@ -490,11 +498,18 @@ export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter) {
       .leftJoin(s, viewerState(d.viewerId))
       .leftJoin(mark, and(eq(mark.messageId, m.id), eq(mark.personId, d.viewerId)))
       .leftJoin(alert, and(eq(alert.messageId, m.id), eq(alert.personId, d.viewerId)))
-      .where(and(matching(f, d, !!summary), extra))
+      .where(
+        and(
+          matching(f, d, !!summary),
+          authors && inArray(m.authorId, authors),
+          ids && inArray(m.id, ids),
+          extra,
+        ),
+      )
       .orderBy(desc(m.seq))
       .limit(PAGE + 1);
   // One after another: each is an index lookup, and a search must not hold three connections.
-  const topics = words ? await topicSearch(db, words, d) : undefined;
+  const topics = words && !authors ? await topicSearch(db, words, d) : undefined;
   const matches = words
     ? [
         ...(await find(textSearch(words))),
@@ -630,27 +645,114 @@ export async function destinations(db: SchoolDb, d: HubDirectory, addresses: Hub
   return rows;
 }
 
+/** A receipt points to a revision, never a copy of its text. Resolve the whole page together.
+ * A split, edit, removal or lost membership must remove the link and the excerpt. */
+async function receiptLinks(db: SchoolDb, d: HubDirectory, refs: TopicRow["receipts"]) {
+  const rows = refs.length
+    ? await db
+        .select({
+          id: m.id,
+          topicId: m.topicId,
+          editedAt: m.editedAt,
+          body: m.body,
+          files: m.files,
+          poll: m.poll,
+        })
+        .from(m)
+        .innerJoin(h, eq(m.topicId, h.id))
+        .where(
+          and(
+            visible(d),
+            inArray(
+              m.id,
+              refs.map((r) => r.messageId),
+            ),
+            eq(m.deleted, false),
+            isNull(m.forwardedFrom),
+          ),
+        )
+    : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return (topicId: string, sources: TopicRow["receipts"]) =>
+    sources.flatMap((ref) => {
+      const row = byId.get(ref.messageId);
+      if (!row || row.topicId !== topicId || row.editedAt !== ref.editedAt) return [];
+      const excerpt = (hubPlain(row.body) || row.poll?.question || row.files[0]?.name || "").slice(
+        0,
+        160,
+      );
+      return [{ ...ref, excerpt }];
+    });
+}
+
+type DecisionTopic = Pick<TopicRow, "id" | "receipts">;
+
+/** One history page per visible topic. Resolve all current and previous receipts
+ * together, so five matches cost the same number of queries as one. */
+export async function decisionPages(
+  db: SchoolDb,
+  d: HubDirectory,
+  topics: DecisionTopic[],
+  before?: number,
+) {
+  const newest = db
+    .select({
+      ...getTableColumns(resolution),
+      n: sql<number>`row_number() over (partition by ${resolution.topicId} order by ${resolution.id} desc)`.as(
+        "n",
+      ),
+    })
+    .from(resolution)
+    .innerJoin(h, eq(h.id, resolution.topicId))
+    .where(
+      and(
+        visible(d),
+        inArray(
+          h.id,
+          topics.map((topic) => topic.id),
+        ),
+        before ? lt(resolution.id, before) : undefined,
+      ),
+    )
+    .as("newest");
+  const rows = await db
+    .select({
+      id: newest.id,
+      topicId: newest.topicId,
+      summary: newest.summary,
+      receipts: newest.receipts,
+      resolvedAt: newest.resolvedAt,
+      resolvedBy: newest.resolvedBy,
+      reopenedAt: newest.reopenedAt,
+      reopenedBy: newest.reopenedBy,
+    })
+    .from(newest)
+    .where(lte(newest.n, PAGE + 1))
+    .orderBy(desc(newest.id));
+  const links = await receiptLinks(
+    db,
+    d,
+    [...topics, ...rows].flatMap((row) => row.receipts),
+  );
+  return ({ id, receipts }: DecisionTopic) => {
+    const page = rows.filter((row) => row.topicId === id);
+    return {
+      current: links(id, receipts),
+      more: page.length > PAGE,
+      items: page.slice(0, PAGE).map((row) => ({ ...row, receipts: links(id, row.receipts) })),
+    };
+  };
+}
+
 export async function resolutions(
   db: SchoolDb,
   d: HubDirectory,
   f: { topicId: string; before?: number | undefined },
 ) {
-  const rows = await db
-    .select({
-      id: resolution.id,
-      topicId: resolution.topicId,
-      resolvedAt: resolution.resolvedAt,
-      resolvedBy: resolution.resolvedBy,
-      summary: resolution.summary,
-      reopenedAt: resolution.reopenedAt,
-      reopenedBy: resolution.reopenedBy,
-    })
-    .from(resolution)
-    .innerJoin(h, eq(h.id, resolution.topicId))
-    .where(and(visible(d), eq(h.id, f.topicId), f.before ? lt(resolution.id, f.before) : undefined))
-    .orderBy(desc(resolution.id))
-    .limit(PAGE + 1);
-  return { more: rows.length > PAGE, items: rows.slice(0, PAGE) };
+  const topic = { id: f.topicId, receipts: [] };
+  const page = await decisionPages(db, d, [topic], f.before);
+  const { items, more } = page(topic);
+  return { items, more };
 }
 
 export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
@@ -715,7 +817,7 @@ export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
   const page = rows.slice(0, PAGE);
   if (!start) page.reverse();
   const pairs = page.map((row) => ({ topic, row }));
-  const [messages, related, [first]] = await Promise.all([
+  const [messages, related, [first], links] = await Promise.all([
     cards(db, d, pairs),
     topic.related.length
       ? db
@@ -724,6 +826,7 @@ export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
           .where(and(visible(d), inArray(h.id, topic.related)))
       : [],
     db.select({ seq: m.seq }).from(m).where(same).orderBy(asc(m.seq)).limit(1),
+    receiptLinks(db, d, topic.receipts),
   ]);
   const view = describe(d, summary, messages.at(-1) ?? null);
   view.related = related;
@@ -732,6 +835,7 @@ export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
   return {
     refreshAfter: refreshAfter(d, pairs),
     topic: view,
+    receipts: links(id, topic.receipts),
     moveAudiences: moveChannels(d, topic, rights).map((channel) => channel.audience),
     messages,
     focus: center ?? null,

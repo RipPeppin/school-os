@@ -162,6 +162,19 @@ const pollView = poll.omit({ eligible: true }).extend({
   mine: z.array(z.number()),
   tallies: z.array(z.object({ total: z.int(), voters: ids })).nullable(),
 });
+const receiptSource = z.object({
+  messageId: key.describe("The supporting post in this topic."),
+  editedAt: instant
+    .nullable()
+    .describe("The revision selected by the resolver, null for the original."),
+});
+const receiptLinks = z
+  .array(
+    receiptSource.extend({
+      excerpt: z.string().describe("A short passage from the still readable revision."),
+    }),
+  )
+  .describe("Supporting posts whose selected revision the reader may still open.");
 const quote = z.object({
   messageId: key,
   passage: z.string().trim().min(1).max(1000),
@@ -243,6 +256,7 @@ export const hubResolution = z.object({
   summary: z.string().nullable().describe("Decision summary before reopening, if supplied."),
   reopenedAt: instant.describe("Time the topic was reopened."),
   reopenedBy: PersonId.describe("Person who reopened the topic."),
+  receipts: receiptLinks,
 });
 const topic = z.object({
   id: key.describe("Stable topic identifier."),
@@ -346,7 +360,11 @@ const channelChange = z.discriminatedUnion("kind", [
 ]);
 export type HubChannelChange = z.infer<typeof channelChange>;
 const organise = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("resolve"), summary: z.string().trim().max(500) }),
+  z.object({
+    kind: z.literal("resolve"),
+    summary: z.string().trim().max(500),
+    receipts: z.array(receiptSource).max(10).optional(),
+  }),
   z.object({ kind: z.literal("reopen") }),
   z.object({ kind: z.literal("rename"), title }),
   z.object({ kind: z.literal("lock"), locked: z.boolean() }),
@@ -451,6 +469,7 @@ export const staffHubProcedures = {
       timed.extend({
         topic,
         moveAudiences: z.array(z.string()),
+        receipts: receiptLinks,
         messages: z.array(message),
         older: z.boolean(),
         newer: z.boolean(),

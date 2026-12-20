@@ -1,3 +1,4 @@
+import { SourceHash } from "@school-os/ui/lib/source-target";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { onlineManager } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -38,7 +39,7 @@ import {
 } from "./lib/device.ts";
 import type { RefusedChange } from "./lib/offline-queue.ts";
 import i18next, { storedLanguage } from "./lib/i18n.ts";
-import { manifests } from "./menu.ts";
+import { manifests, recordLabels } from "./menu.ts";
 
 const QuickMessage = lazy(() => import("@school-os/module-staff-hub/pages/quick-message.tsx"));
 
@@ -132,6 +133,7 @@ function useStaffAlerts(
 
 function Menu({ me }: { me: ReturnType<typeof useMe> }) {
   const { t, i18n } = useTranslation();
+  const hash = useRouterState({ select: (s) => s.location.hash });
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const unread = useUnreadCount().data?.count ?? 0;
   const staff = usesStaffHub(me.person);
@@ -150,6 +152,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
           : 0;
     return {
       label: t(item.labelKey),
+      keywords: ["en", "ar"].map((lng) => t(item.labelKey, { lng })),
       href: item.to,
       icon: item.icon,
       isActive: item.to === "/" ? pathname === "/" : pathname.startsWith(item.to),
@@ -192,6 +195,9 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
             </>
           )}
           <CommandPalette
+            key={me.person.id}
+            pathname={pathname}
+            labels={recordLabels(manifests)}
             goTo={items}
             commands={commandsFor(manifests, me.person)}
             person={me.person}
@@ -244,7 +250,9 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
         <ReadingTopic value={setReading}>
           <StaffStatus value={live}>
             <Suspense fallback={<FullPageSpinner />}>
-              <Outlet />
+              <SourceHash value={hash}>
+                <Outlet />
+              </SourceHash>
             </Suspense>
           </StaffStatus>
         </ReadingTopic>

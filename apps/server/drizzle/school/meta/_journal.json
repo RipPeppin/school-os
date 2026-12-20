@@ -414,6 +414,13 @@
       "when": 1797697252194,
       "tag": "0058_print_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797739881147,
+      "tag": "0059_school_map",
+      "breakpoints": true
     }
   ]
 }

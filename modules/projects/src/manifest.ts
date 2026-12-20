@@ -15,6 +15,8 @@ export const manifest = {
       helpSlug: "projects",
     },
   ],
+  commands: [],
+  records: { project: "palette.projects" },
   permissions: ["projects.read", "projects.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

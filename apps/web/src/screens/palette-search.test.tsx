@@ -50,7 +50,7 @@ describeServer("searching people and classes in the palette (issue 476)", () => 
       () =>
         queryClient
           .getQueryCache()
-          .findAll({ queryKey: [["core", "search"]] })
+          .findAll({ queryKey: [["core", "find"]] })
           .every((q) => q.state.data === undefined),
       "no search results cached",
     );
@@ -78,11 +78,34 @@ describeServer("searching people and classes in the palette (issue 476)", () => 
 
   it("says the search failed, not that no one matched, when the server can't answer", async () => {
     const school = fakeSchool(DEMO.principal);
-    school.network.refuse = "core/search";
+    school.network.refuse = "core/find";
     await renderApp("/", school);
     await click(await findButton(/Search or jump to/));
     await type(await field(), "Maryam");
     const failed = await findText("Couldn't search. Check your connection and try again.");
     expect(failed.textContent).not.toContain("No results");
+  });
+
+  it("clears a linked answer and stays put when permission is refused on open", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { router, queryClient } = await renderApp("/", school);
+    await click(await findButton(/Search or jump to/));
+    await type(await field(), "Who teaches Math 8?");
+    const result = await option("Sara Mansour");
+    school.network.refuse = "core/answer";
+    await click(result);
+    await findText("Couldn't search. Check your connection and try again.");
+    expect(document.querySelector("[role=dialog]")?.textContent).not.toContain("Sara Mansour");
+    expect(router.state.location.pathname).toBe("/");
+    await type(await field(), "Geometry");
+    await option("Geometry");
+    await waitFor(
+      () =>
+        queryClient
+          .getQueryCache()
+          .findAll({ queryKey: [["core", "answer"]] })
+          .every((q) => q.state.data === undefined),
+      "no earlier answer remains cached",
+    );
   });
 });

@@ -1,10 +1,18 @@
-import { useState, type ComponentType } from "react";
+import { useRef, useEffect, useState, type ComponentType } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { SearchIcon, UserIcon, UsersIcon } from "lucide-react";
+import { SearchIcon, TagIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { clock, gradeName, personName } from "@school-os/ui/lib/format";
+import { clock, personName } from "@school-os/ui/lib/format";
 import { usePaletteSearch, useSections } from "../core/hooks.ts";
-import { mayInClass, type ModuleCommand, type Person, type Section } from "@school-os/contract";
+import {
+  mayInClass,
+  type RecentRecord,
+  type SchoolHit,
+  type ModuleManifest,
+  type ModuleCommand,
+  type Person,
+  type Section,
+} from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Command,
@@ -18,11 +26,14 @@ import {
   CommandShortcut,
 } from "@school-os/ui/components/command";
 import { useScreenCommands, useShortcut, useShortcutHint } from "@school-os/ui/lib/shortcuts";
+import { Nicknames, type Naming } from "./nicknames.tsx";
+import { SchoolResults, SearchFilters } from "./school-results.tsx";
 import { SequenceHint } from "./keyboard-shortcuts.tsx";
 
 /** A screen the palette goes to: the same entries as the menu (issue 473). */
 export type GoToCommand = {
   label: string;
+  keywords: string[];
   href: string;
   icon: ComponentType<{ className?: string }>;
   /** `g` then this letter goes here too, when the person has single-key shortcuts on (issue 475). */
@@ -41,7 +52,11 @@ export function CommandPalette({
   goTo,
   commands,
   person,
+  pathname,
+  labels,
 }: {
+  pathname: string;
+  labels: ModuleManifest["records"];
   goTo: readonly GoToCommand[];
   /** `commandsFor` this person: anything else never shows, even if a screen offers it. */
   commands: readonly ModuleCommand[];
@@ -49,17 +64,35 @@ export function CommandPalette({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [open, changeOpen] = useState(false);
+  const [naming, setNaming] = useState<Naming>();
+  const [recent, setRecent] = useState<RecentRecord[]>([]);
+  const [problem, setProblem] = useState<"failed" | "checkFailed">();
+  const [checking, setChecking] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => () => pending.current?.abort(), []);
   // The text typed: each opening starts empty, so no name stays between searches (issue 476).
-  const [query, setQuery] = useState("");
+  const [query, changeQuery] = useState("");
+  const setQuery = (text: string) => {
+    pending.current?.abort();
+    setChecking(false);
+    setProblem(undefined);
+    changeQuery(text);
+  };
+  const setOpen = (next: boolean) => {
+    if (!next) setQuery("");
+    changeOpen(next);
+  };
   const [pages, setPages] = useState<string[]>([]);
   const show = () => {
+    if (naming) return;
     setPages([]);
     setQuery("");
     setOpen(true);
   };
   const pickingClass = pages.length > 0;
-  const search = usePaletteSearch(open && !pickingClass ? query : "");
+  const search = usePaletteSearch(query, open && !pickingClass, recent, pathname);
   const classes = useSections(open && pickingClass);
   const status = !pickingClass
     ? search.status
@@ -80,6 +113,41 @@ export function CommandPalette({
     void navigate({ href });
   };
 
+  const pick = async (hit: SchoolHit, action: "name" | "open" | "source", href?: string) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setChecking(true);
+    const result = await search.check(controller.signal).catch(() => undefined);
+    if (controller.signal.aborted) return;
+    setChecking(false);
+    const record = result?.items.find((r) => r.kind === hit.kind && r.id === hit.id);
+    if (record) {
+      if (action === "name" && record.nameTarget) {
+        setOpen(false);
+        setNaming({ target: record.nameTarget, title: record.title });
+        return;
+      }
+      const source =
+        record.answer?.kind === "decision" &&
+        record.answer.decisions.flatMap((d) => d.sources).find((s) => s.href === href);
+      if (action === "open" || (action === "source" && source)) {
+        const { kind, id } = record;
+        setRecent((current) =>
+          [{ kind, id }, ...current.filter((r) => r.kind !== kind || r.id !== id)].slice(0, 6),
+        );
+        go(source ? source.href : record.href);
+        return;
+      }
+    }
+    setRecent((current) => current.filter((r) => r.kind !== hit.kind || r.id !== hit.id));
+    setProblem(result ? "checkFailed" : "failed");
+  };
+  const message = problem
+    ? t(`palette.${problem}`)
+    : search.kind === "INVALID_FILTER"
+      ? t("palette.badFilter")
+      : undefined;
   const onScreen = useScreenCommands().flatMap(({ id, run }) =>
     commands.flatMap((c) => (c.kind === "action" && c.id === id ? [{ ...c, run }] : [])),
   );
@@ -96,13 +164,29 @@ export function CommandPalette({
           {hint.text}
         </kbd>
       </Button>
+      {naming && <Nicknames record={naming} onClose={() => setNaming(undefined)} />}
       <CommandDialog
+        className="top-[12dvh] max-h-[80dvh] sm:top-[20dvh] sm:max-h-[70dvh]"
         open={open}
         onOpenChange={setOpen}
         title={t("palette.title")}
         description={t("palette.description")}
       >
         <Command
+          onKeyDownCapture={(event) => {
+            // At the top level Escape dismisses search, including a failed or empty lookup.
+            // Within a command the SDK handles Escape by going back to the list.
+            if (
+              event.key === "Escape" &&
+              !pickingClass &&
+              query &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(false);
+            }
+          }}
           query={query}
           onQueryChange={setQuery}
           pages={pages}
@@ -111,16 +195,48 @@ export function CommandPalette({
           announcement={(change) =>
             change.type !== "results"
               ? null
-              : change.count
-                ? t("palette.results", { count: change.count })
-                : change.loading
-                  ? t("palette.searching")
-                  : status === "error"
-                    ? t("palette.failed")
-                    : t("palette.empty")
+              : (message ??
+                (change.count
+                  ? t("palette.results", { count: change.count })
+                  : change.loading
+                    ? t("palette.searching")
+                    : status === "error"
+                      ? t("palette.failed")
+                      : t("palette.empty")))
           }
         >
-          <CommandInput placeholder={t("palette.placeholder")} />
+          <CommandInput
+            ref={input}
+            autoComplete="off"
+            maxLength={160}
+            placeholder={t("palette.placeholder")}
+          />
+          {!pickingClass && (
+            <>
+              <SearchFilters
+                query={query}
+                replace={(text) => {
+                  setQuery(text);
+                  input.current?.focus();
+                }}
+              />
+              {message ? (
+                <p role="alert" className="px-3 py-2 text-sm">
+                  {message}
+                </p>
+              ) : (
+                <output className="px-3 pt-2 text-xs text-muted-foreground empty:hidden">
+                  {checking
+                    ? t("palette.checking")
+                    : !query
+                      ? t("palette.hint")
+                      : search.kind === "AMBIGUOUS"
+                        ? t("palette.choose")
+                        : null}
+                </output>
+              )}
+            </>
+          )}
           <CommandList>
             <CommandPage>
               {onScreen.length > 0 && (
@@ -149,6 +265,7 @@ export function CommandPalette({
                     key={c.href}
                     value={c.href}
                     label={c.label}
+                    keywords={c.keywords}
                     onSelect={() => {
                       setOpen(false);
                       void navigate({ to: c.href });
@@ -185,49 +302,31 @@ export function CommandPalette({
                   ))}
                 </CommandGroup>
               )}
-              {(["student", "class"] as const).map((kind) => {
-                const group = search.results.filter((r) => r.kind === kind);
-                return (
-                  group.length > 0 && (
-                    <CommandGroup
-                      key={kind}
-                      heading={t(kind === "student" ? "palette.students" : "palette.classes")}
-                    >
-                      {group.map((r) => {
-                        const label = r.kind === "student" ? personName(r) : r.name;
-                        const Icon = r.kind === "student" ? UserIcon : UsersIcon;
-                        return (
-                          <CommandItem
-                            key={r.id}
-                            value={`found:${r.id}`}
-                            label={label}
-                            // The server already matched these, Arabic spellings included.
-                            keywords={[query]}
-                            onSelect={() => {
-                              setOpen(false);
-                              void navigate({ href: r.href });
-                            }}
-                          >
-                            <Icon />
-                            {label}
-                            {r.kind === "student" && r.gradeLevel !== undefined && (
-                              // The slot hides the item's unused check icon, so the grade takes the row's end.
-                              <span
-                                data-slot="command-shortcut"
-                                className="ms-auto text-xs text-muted-foreground"
-                              >
-                                {/* So a screen reader says "name, Grade 2", not the two run together. */}
-                                <span className="sr-only">, </span>
-                                {gradeName(r.gradeLevel)}
-                              </span>
-                            )}
-                          </CommandItem>
-                        );
-                      })}
-                    </CommandGroup>
-                  )
-                );
-              })}
+              {!message && (
+                <SchoolResults
+                  labels={labels}
+                  query={query}
+                  items={search.results}
+                  pick={(hit, action, href) => void pick(hit, action, href)}
+                />
+              )}
+              <CommandGroup heading={t("palette.nicknameGroup")}>
+                <CommandItem
+                  value="my-nicknames"
+                  label={t("palette.myNames")}
+                  keywords={["en", "ar"].map((lng) => t("palette.myNames", { lng }))}
+                  onSelect={() => {
+                    setOpen(false);
+                    setNaming({
+                      target: { kind: "person", id: person.id },
+                      title: personName(person),
+                    });
+                  }}
+                >
+                  <TagIcon aria-hidden />
+                  {t("palette.myNames")}
+                </CommandItem>
+              </CommandGroup>
             </CommandPage>
             {inClass.map((c) => (
               <CommandPage key={c.to} value={c.to}>
@@ -239,6 +338,7 @@ export function CommandPalette({
           </CommandList>
           <CommandEmpty>
             {(state) =>
+              !message &&
               state.empty &&
               (state.loading
                 ? t("palette.searching")

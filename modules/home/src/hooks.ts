@@ -62,9 +62,12 @@ export function useLatestAlert(enabled: boolean) {
   return useQuery({ ...api.alerts.latest.queryOptions(), enabled });
 }
 
-export function useAnnouncements(studentId?: string) {
+export function useAnnouncements(studentId?: string, announcementId?: string) {
   const api = useApi();
-  return useQuery(api.announcements.list.queryOptions({ input: { studentId } }));
+  return useQuery({
+    ...api.announcements.list.queryOptions({ input: { studentId, announcementId } }),
+    ...(announcementId && { gcTime: 0, refetchOnMount: "always" as const }),
+  });
 }
 
 /** How many families, or staff, a post to this audience reaches; nothing is fetched while it is unknown. */

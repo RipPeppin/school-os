@@ -1,7 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { hasRole, type Section } from "@school-os/contract";
 import { BookOpenIcon } from "lucide-react";
-import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Empty,
@@ -17,6 +16,7 @@ import { ChildSwitcher } from "@school-os/module-home";
 
 import { useMe, useStudentSections, useUnits } from "../hooks.ts";
 import { SyllabusView } from "./syllabus.tsx";
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { UnitView } from "./unit-view.tsx";
 
 /** Units for a student, or a parent's child (?student=), one class at a time (?class=). */
@@ -105,11 +105,11 @@ function Classes({
 function ClassUnits({ section, childId }: { section: Section; childId: string | undefined }) {
   const { t } = useTranslation();
   const units = useUnits(section.id);
-  const syllabusId = useId();
+  const target = useSourceTarget();
   return (
     <PageSection title={section.courseName}>
-      <section aria-labelledby={syllabusId} className="flex flex-col gap-2">
-        <h3 id={syllabusId} className="font-heading text-lg font-bold">
+      <section aria-labelledby="syllabus" className="flex flex-col gap-2">
+        <h3 {...target("syllabus")} className="font-heading text-lg font-bold">
           {t("units.syllabus.title")}
         </h3>
         <SyllabusView sectionId={section.id} />

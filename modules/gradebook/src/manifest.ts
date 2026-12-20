@@ -32,6 +32,7 @@ export const manifest = {
       icon: classToolIcon.grades,
     },
   ],
+  records: { class: "palette.classes", document: "palette.documents" },
   permissions: ["grades.read.own", "grades.write.class"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

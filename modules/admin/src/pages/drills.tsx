@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   errorKind,
@@ -370,7 +371,8 @@ function LoggedDrill({
   const remove = useRemoveDrill();
   const id = useId();
   // Each Change and Remove button names the drill it acts on.
-  const which = `${id}-kind ${id}-when`;
+  const target = useSourceTarget();
+  const which = `drill-${d.id} ${id}-when`;
   const [mode, setMode] = useState<"view" | "change" | "remove">("view");
   const box = useRef<HTMLLIElement>(null);
   const opened = useRef<"change" | "remove" | null>(null);
@@ -392,7 +394,7 @@ function LoggedDrill({
     );
   return (
     <li ref={box} className="flex flex-col gap-1 rounded-xl border bg-card p-4">
-      <p id={`${id}-kind`} className="font-medium" dir="auto">
+      <p {...target("drill-" + d.id)} className="font-medium" dir="auto">
         {kindName(d.kind)}
       </p>
       <p id={`${id}-when`} className="text-sm text-muted-foreground">

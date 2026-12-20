@@ -75,6 +75,14 @@ describePostgres("surveys on PostgreSQL", () => {
     );
 
     const [first, ...others] = asked;
+    const query = "type:survey School climate";
+    expect((await as(DEMO.parent).core.find({ query })).items).toEqual([]);
+    expect((await as(first).core.find({ query })).items).toMatchObject([
+      { kind: "survey", id, href: "/surveys#survey-" + id },
+    ]);
+    expect((await principal.core.find({ query })).items).toMatchObject([
+      { id, href: "/surveys#sent-" + id },
+    ]);
     // The key is sent on purpose: the server must not save a replay of an answer.
     const student = as(first, { "idempotency-key": "survey-answer-1" });
     expect((await as(first).surveys.list()).toAnswer.map((s) => s.id)).toEqual([id]);
@@ -82,6 +90,10 @@ describePostgres("surveys on PostgreSQL", () => {
     await student.surveys.answer({ id, answers: [4, 0, "Fridays please"] });
     expect(await code(student.surveys.answer({ id, answers: [0, 0, null] }))).toBe("CONFLICT");
     expect((await as(first).surveys.list()).toAnswer).toEqual([]);
+    expect(
+      (await as(first).core.find({ query: "", recent: [{ kind: "survey", id }] })).items,
+    ).toEqual([]);
+    expect((await principal.core.find({ query: "Fridays please" })).items).toEqual([]);
     // No saved replay (it would keep the person beside a hash of the answers), no person in the answer.
     expect(
       await db.select().from(t.idempotentRequest).where(eq(t.idempotentRequest.personId, first!)),

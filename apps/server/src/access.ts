@@ -635,6 +635,49 @@ export const groupPlace = (
       ? "staff"
       : undefined;
 
+/** Resolve family access once for both the class reader and search. Siblings can
+ * share a class. Prefer the viewer, then a child whose work the guardian may read. */
+export async function familySections(v: Viewing, sectionId?: SectionId) {
+  const { viewer, db, today } = v;
+  const { children } = await factsOf(v);
+  if (!hasRole(viewer, "student") && !children.length) return new Map<SectionId, PersonId>();
+  const family = [viewer.id, ...children.map((c) => c.studentId)];
+  const member = t.sectionMember;
+  const rows = await db
+    .select({ section: member.sectionId, id: member.personId })
+    .from(member)
+    .where(
+      and(
+        sectionId ? eq(member.sectionId, sectionId) : undefined,
+        inArray(member.personId, family),
+        eq(member.kind, "student"),
+        memberOn(today),
+      ),
+    )
+    .orderBy(member.personId);
+  const readers = new Map<SectionId, PersonId>();
+  for (const { section, id } of rows) {
+    const reader = readers.get(section);
+    if (reader === viewer.id) continue;
+    if (!reader || id === viewer.id || children.some((c) => c.studentId === id && c.seesGrades))
+      readers.set(section, id);
+  }
+  return readers;
+}
+
+/** Class discussion access, shared by the list, the reader and search. */
+export async function discussionAccess(v: Viewing) {
+  const { viewer, db, today } = v;
+  const { teaches } = await factsOf(v);
+  const classes = hasRole(viewer, "student")
+    ? new Set(await sectionIdsOf(db, viewer.id, "student", today))
+    : undefined;
+  return (sectionId: SectionId) => {
+    if (classes?.has(sectionId)) return { student: true };
+    if (holds(viewer, "viewWork", sectionId) || teaches.has(sectionId)) return { student: false };
+    return undefined;
+  };
+}
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),
@@ -684,23 +727,9 @@ export const can = {
    * them as family; otherwise staff who may read its assignments.
    */
   readClass: async (v: Viewing, sectionId: SectionId) => {
-    const { db, viewer, today } = v;
-    const family = [viewer.id, ...(await childrenOf(db, viewer.id)).map((c) => c.id)];
-    const [enrolled] = await db
-      .select({ id: t.sectionMember.personId })
-      .from(t.sectionMember)
-      .where(
-        and(
-          eq(t.sectionMember.sectionId, sectionId),
-          eq(t.sectionMember.kind, "student"),
-          inArray(t.sectionMember.personId, family),
-          memberOn(today),
-        ),
-      )
-      .limit(1);
+    const student = (await familySections(v, sectionId)).get(sectionId);
     // A student reads their own due dates; a parent the class's.
-    if (enrolled)
-      return { staff: false, studentId: enrolled.id === viewer.id ? viewer.id : undefined };
+    if (student) return { staff: false, studentId: student === v.viewer.id ? student : undefined };
     await can.readAssignments(v, sectionId);
     return { staff: true, studentId: undefined };
   },
@@ -709,14 +738,9 @@ export const can = {
    * and Office read and reply. Parents and cover teachers don't.
    */
   discuss: async (v: Viewing, sectionId: SectionId) => {
-    const { db, viewer, today } = v;
-    if (
-      hasRole(viewer, "student") &&
-      (await sectionIdsOf(db, viewer.id, "student", today)).includes(sectionId)
-    )
-      return { student: true };
-    allow(holds(viewer, "viewWork", sectionId) || (await teachesToday(v, sectionId)));
-    return { student: false };
+    const access = (await discussionAccess(v))(sectionId);
+    if (!access) throw new ORPCError("FORBIDDEN");
+    return access;
   },
   /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
   gradeWork: async (v: Viewing, sectionId: SectionId, studentId?: PersonId) => {

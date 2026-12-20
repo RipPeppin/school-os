@@ -82,21 +82,23 @@ async function items(db: SchoolDb, rows: Row[]): Promise<MemoItem[]> {
 const one = async (db: SchoolDb, row: Row | undefined) =>
   mustExist((await items(db, [mustExist(row)]))[0]);
 
+// The published audience, an author's own items and the review queue. Shared by week and search.
+export async function readableMemo(context: SignedIn) {
+  const m = t.memoItem;
+  return mayReview(context.viewer)
+    ? undefined
+    : or(
+        eq(m.authorId, context.viewer.id),
+        and(eq(m.status, "published"), await reachedBy(context, m.audience)),
+      );
+}
+
 export const memo = {
   week: os.memo.week.handler(async ({ context, input }) => {
     const { db, viewer } = context;
     const weekOf = mondayOf(input.weekOf ?? context.today);
     const m = t.memoItem;
-    // A reviewer sees the whole week; everyone else their own items and what was published for them.
-    const where = mayReview(viewer)
-      ? eq(m.weekOf, weekOf)
-      : and(
-          eq(m.weekOf, weekOf),
-          or(
-            eq(m.authorId, viewer.id),
-            and(eq(m.status, "published"), await reachedBy(context, m.audience)),
-          ),
-        );
+    const where = and(eq(m.weekOf, weekOf), await readableMemo(context));
     const rows = await db.select().from(m).where(where).orderBy(asc(m.createdAt), asc(m.id));
     const contributor = mayContribute(viewer);
     const grades = contributor

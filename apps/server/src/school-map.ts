@@ -102,6 +102,7 @@ const projected: Fields = {
   staffGroup: { members: "person", roles: "staffRole" },
   channel: { members: "person" },
   topic: { channelId: "channel", participants: "person", related: "topic", latest: "message" },
+  resolution: { receipts: "message" },
   message: { mentions: "person", quote: "message", originalId: "message", forwardedBy: "person" },
 };
 
@@ -157,6 +158,7 @@ function words(text: string) {
 export function schoolMapSlice(
   question: string,
   approvedNames: readonly { kind: SchoolMapKind; name: string }[] = [],
+  sources: readonly SchoolMapKind[] = [],
 ) {
   const tokens = words(question);
   if (!tokens.length) return [];
@@ -178,6 +180,7 @@ export function schoolMapSlice(
       });
       const score =
         (names.length ? 100 : 0) +
+        (sources.includes(record.kind) ? 40 : 0) +
         (exact ? 20 : 0) +
         keywords.filter((w) => tokens.includes(w)).length;
       return { record, names, score };

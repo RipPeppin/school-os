@@ -5,7 +5,7 @@ import { hubTitle } from "@school-os/contract/staff-text";
 import { type HubSend, type HubTarget, type HubPoll, PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -908,6 +908,98 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect((await sara.history(split)).topic.title).toBe("Afternoon duty");
   });
 
+  it("keeps the selected revision through reopening, without leaking changed or private posts", async () => {
+    const group = await makeGroup("Rota decisions", [DEMO.teacher, imranId]);
+    const post = await head.send(send(DEMO.principal, toChannel(group), "Meet in the **yard**"));
+    const topicId = post.topicId!;
+    const messageId = post.messageId!;
+    const select = { messageId, editedAt: null };
+    const resolve = (receipts: { messageId: string; editedAt: string | null }[]) =>
+      head.organise({ topicId, action: { kind: "resolve", summary: "Meet at nine", receipts } });
+    await refused(resolve([{ messageId: "demo-message-library", editedAt: null }]), "CONFLICT");
+    await refused(resolve([select, select]), "CONFLICT");
+    await resolve([select]);
+    expect((await sara.history({ topicId })).receipts).toEqual([
+      { ...select, excerpt: "Meet in the yard" },
+    ]);
+    const question = { query: "What did we decide about Meet in the yard?" };
+    expect(await as(DEMO.teacher).core.answer(question)).toMatchObject({
+      kind: "FOUND",
+      items: [
+        {
+          id: topicId,
+          href: "/staff-hub?topic=" + topicId,
+          answer: {
+            kind: "decision",
+            decisions: [
+              {
+                summary: "Meet at nine",
+                reopenedAt: null,
+                at: expect.any(String),
+                resolver: expect.any(String),
+                sources: [{ title: "Meet in the yard", href: "/staff-hub?message=" + messageId }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(await as(DEMO.homeroomTeacher).core.answer(question)).toEqual({
+      kind: "NOT_FOUND",
+      items: [],
+      next: "refine",
+    });
+    await refused(outside.history({ topicId }), "NOT_FOUND");
+    expect((await outside.resolutions({ topicId })).items).toEqual([]);
+    await head.organise({ topicId, action: { kind: "reopen" } });
+    expect((await sara.history({ topicId })).receipts).toEqual([]);
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toMatchObject([select]);
+    await head.act({
+      messageId,
+      action: { kind: "edit", body: "Meet in the gym", editedAt: null },
+    });
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toEqual([]);
+    await refused(resolve([select]), "CONFLICT");
+    const editedAt = (await head.history({ topicId })).messages[0]!.editedAt;
+    await resolve([{ messageId, editedAt }]);
+    const again = await as(DEMO.teacher).core.answer({
+      query: "What did we decide about Meet at nine?",
+    });
+    expect(again.items[0]?.answer).toMatchObject({
+      kind: "decision",
+      decisions: [
+        { reopenedAt: null, sources: [{ title: "Meet in the gym" }] },
+        { reopenedAt: expect.any(String), sources: [] },
+      ],
+    });
+    expect((await imran.history({ topicId })).receipts).toEqual([
+      { messageId, editedAt, excerpt: "Meet in the gym" },
+    ]);
+    await refused(
+      head.act({ messageId, action: { kind: "edit", editedAt, body: "Locked during resolution" } }),
+      "FORBIDDEN",
+    );
+    await head.organise({ topicId, action: { kind: "reopen" } });
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toMatchObject([
+      { messageId, editedAt },
+    ]);
+    // A second edit at the same fake instant must make the selected revision disappear too.
+    await head.act({
+      messageId,
+      action: { kind: "edit", editedAt, body: "Location under review" },
+    });
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toEqual([]);
+    await refused(
+      head.act({ messageId, action: { kind: "edit", editedAt, body: "Lost edit" } }),
+      "CONFLICT",
+    );
+    const current = (await head.history({ topicId })).messages[0]!;
+    await resolve([{ messageId, editedAt: current.editedAt }]);
+    await head.act({ messageId, action: { kind: "delete", reason: "Superseded location" } });
+    expect((await imran.history({ topicId })).receipts).toEqual([]);
+    expect((await imran.resolutions({ topicId })).items).toHaveLength(2);
+  });
+
   it("finds a current and previous decision even when the latest message is removed", async () => {
     const group = await makeGroup("Thursday staff", [DEMO.teacher, imranId]);
     const first = await head.send(send(DEMO.principal, toChannel(group), "Morning rota"));
@@ -1159,7 +1251,16 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       expect((await sara.activity({ channelId: id })).items.map((row) => row.message.body)).toEqual(
         ["Volunteer list"],
       );
+      const retry = as(DEMO.teacher, { "idempotency-key": crypto.randomUUID() }).core;
+      const find = (query = "Volunteer list") =>
+        retry.find({ query, recent: [{ kind: "message", id: recent.messageId! }] });
+      const absent = { kind: "NOT_FOUND", items: [], next: "refine" };
+      expect(await retry.answer({ query: "Volunteer archive" })).toEqual(absent);
+      expect(await find()).toMatchObject({ kind: "FOUND", items: [{ id: recent.messageId }] });
+      expect((await find("")).items.map((r) => r.id)).toEqual([recent.messageId]);
       await join(false);
+      expect(await find()).toEqual(absent);
+      expect(await find("")).toEqual(absent);
       expect(
         await sara.destinations({ addresses: [address, { kind: "channel", channelId: id }] }),
       ).toEqual([]);
@@ -1179,6 +1280,7 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       await join(true);
       expect((await sara.inbox({ channelId: id })).topics).toEqual([]);
       await refused(sara.history({ anchor: recent.messageId! }), "NOT_FOUND");
+      expect(await find()).toEqual(absent);
       clock.setNow("2026-12-09T15:04:00Z");
       const before = await sara.pulse({ after: "", wait: false });
       await deliverDue({ schoolId, db: db() });
@@ -1886,6 +1988,83 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     }
   }, 60_000);
 
+  it("returns after queuing a PDF even when storage has not responded yet", async () => {
+    const { indexUpload } = await import("./attachment-text.ts");
+    let finish!: (value: undefined) => void;
+    const file = new Promise<undefined>((resolve) => {
+      finish = resolve;
+    });
+    const f = index.schoolSchema.fileText;
+    const key = "waiting.pdf";
+    const content = async () => (await db().select().from(f).where(eq(f.key, key)))[0]?.content;
+    try {
+      await indexUpload({ get: () => file }, { db: db(), schoolId }, key);
+      expect(await content()).toBeNull();
+    } finally {
+      finish(undefined);
+    }
+    await expect.poll(content).toBe("");
+  });
+
+  it("retries failed reads, indexes the next file and never revives pruned text", async () => {
+    const { indexAttachments } = await import("./attachment-text.ts");
+    const f = index.schoolSchema.fileText;
+    const school = { db: db(), schoolId };
+    const keys = ["a.txt", "b.txt", "c.txt"];
+    await db()
+      .insert(f)
+      .values(keys.map((key) => ({ key })));
+    const rows = async () =>
+      (await db().select().from(f).where(inArray(f.key, keys)).orderBy(f.key)).map(
+        (row) => row.content,
+      );
+    const file = () => ({ body: new Blob(["example"]).stream(), size: 7, type: "text/plain" });
+    await expect(
+      indexAttachments(
+        {
+          get: async (_, key) => {
+            if (key === "a.txt") throw new Error("Storage interrupted");
+            if (key === "b.txt") await db().update(f).set({ content: "" }).where(eq(f.key, key));
+            return file();
+          },
+        },
+        school,
+      ),
+    ).rejects.toThrow("Attachment read deferred");
+    expect(await rows()).toEqual([null, "", "example"]);
+    await indexAttachments({ get: async () => file() }, school);
+    expect(await rows()).toEqual(["example", "", "example"]);
+  });
+
+  it("stops retrying a PDF after three parser timeouts across sweeps", async () => {
+    const { indexAttachments } = await import("./attachment-text.ts");
+    const parser = await import("./pdf-text.ts");
+    const read = vi.spyOn(parser, "pdfText").mockRejectedValue(new parser.PdfTimeout());
+    const table = index.schoolSchema.fileText;
+    const key = "always-slow.pdf";
+    const inspect = async () => (await db().select().from(table).where(eq(table.key, key)))[0];
+    const sweep = () =>
+      indexAttachments(
+        {
+          get: async () => ({ body: new Blob(["pdf"]).stream(), size: 3, type: "application/pdf" }),
+        },
+        { db: db(), schoolId },
+        key,
+      );
+    try {
+      await db().insert(table).values({ key });
+      await sweep();
+      expect(await inspect()).toMatchObject({ content: null, timeouts: 1 });
+      await sweep();
+      await sweep();
+      await sweep();
+      expect(await inspect()).toMatchObject({ content: "", timeouts: 3 });
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("invalidates abandoned attachments while retaining delivered and scheduled files", async () => {
     const admin = await import("./admin.ts");
     const { config } = await import("./config.ts");
@@ -1899,7 +2078,7 @@ describePostgres("Staff Hub on PostgreSQL", () => {
         new Request("http://localhost/files", {
           method: "POST",
           headers: { cookie, "content-type": "text/plain", "x-staff-hub": "1" },
-          body: name,
+          body: name + " encrypted exercise",
         }),
       );
       expect(response.status).toBe(201);
@@ -1911,10 +2090,33 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     try {
       const abandoned = await upload("abandoned.txt");
       const posted = await upload("posted.txt");
+      const second = await upload("second.txt");
       const pending = await upload("pending.txt");
       const target = await grade();
-      const now = send(DEMO.teacher, target, "Rota", { files: [posted] });
+      const now = send(DEMO.teacher, target, "Rota", { files: [posted, second] });
       await sara.send(now);
+      const query = "type:document encrypted exercise";
+      const documents = await as(imranId).core.find({ query });
+      expect(documents.kind).toBe("AMBIGUOUS");
+      expect(documents.items.map((item) => item.title).toSorted()).toEqual([
+        posted.name,
+        second.name,
+      ]);
+      expect(new Set(documents.items.map((item) => item.id)).size).toBe(2);
+      const one = await as(imranId).core.find({ query: "type:document posted.txt" });
+      expect(one.items).toMatchObject([
+        { title: posted.name, detail: "posted.txt encrypted exercise" },
+      ]);
+      const recent = one.items.map(({ kind, id }) => ({ kind, id }));
+      expect((await as(imranId).core.find({ query: "", recent })).items).toMatchObject([
+        { title: posted.name },
+      ]);
+      expect((await as(DEMO.homeroomTeacher).core.find({ query: "", recent })).items).toEqual([]);
+      expect(await as(DEMO.homeroomTeacher).core.find({ query })).toEqual({
+        kind: "NOT_FOUND",
+        items: [],
+        next: "refine",
+      });
       const later = send(DEMO.teacher, target, "Lunch shift", {
         files: [pending],
         scheduledAt: "2026-12-09T15:28:00.000Z",
@@ -1956,9 +2158,11 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       const reader = await as.cookie(imranId);
       const download = async (key: string) =>
         app.fetch(new Request("http://localhost/files/" + key, { headers: { cookie: reader } }));
-      expect(await (await download(posted.key)).text()).toBe(posted.name);
-      expect(await (await download(pending.key)).text()).toBe(pending.name);
-      expect(await (await download(replacement.key)).text()).toBe(replacement.name);
+      expect(await (await download(posted.key)).text()).toBe(posted.name + " encrypted exercise");
+      expect(await (await download(pending.key)).text()).toBe(pending.name + " encrypted exercise");
+      expect(await (await download(replacement.key)).text()).toBe(
+        replacement.name + " encrypted exercise",
+      );
       expect((await download(abandoned.key)).status).toBe(404);
     } finally {
       Object.assign(config, saved);

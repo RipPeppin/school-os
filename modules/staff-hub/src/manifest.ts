@@ -16,6 +16,15 @@ export const manifest = {
       badge: "unread-staff",
     },
   ],
+  commands: [],
+  records: {
+    staff: "palette.staff",
+    message: "palette.messages",
+    decision: "palette.decisions",
+    staffGroup: "palette.staffGroups",
+    channel: "palette.channels",
+    document: "palette.documents",
+  },
   permissions: ["staffHub.read.own", "staffHub.send"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

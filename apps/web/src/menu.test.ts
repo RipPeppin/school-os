@@ -3,6 +3,7 @@ import {
   type AdminPermission,
   commandsFor,
   navFor,
+  recentRecord,
   SectionId,
   PersonId,
   starterAccess,
@@ -12,7 +13,7 @@ import {
 import { createInstance } from "i18next";
 import { ar } from "./locales/ar.ts";
 import { en } from "./locales/en.ts";
-import { helpSlugFor, manifests } from "./menu.ts";
+import { helpSlugFor, manifests, recordLabels } from "./menu.ts";
 
 // #26 "done means": each role and each admin permission set sees only its own menu.
 const person = (
@@ -226,4 +227,15 @@ describe("go-to sequences (issue 475)", () => {
     expect(new Set(letters).size).toBe(letters.length);
     for (const l of letters) expect(l).toMatch(/^[a-fh-z]$/);
   });
+});
+
+it("registers every server record kind and both translations through the modules", () => {
+  const labels = recordLabels(manifests);
+  expect(Object.keys(labels).sort()).toEqual([...recentRecord.shape.kind.options].sort());
+  for (const m of manifests) {
+    for (const key of Object.values(m.records))
+      for (const lng of ["en", "ar"]) expect(i18n.exists(key, { lng })).toBe(true);
+    expect(Array.isArray(m.nav)).toBe(true);
+    expect(Array.isArray(m.commands)).toBe(true);
+  }
 });
