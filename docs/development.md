@@ -111,9 +111,10 @@ Measured 2026-12-20 on the same Windows PC, `pnpm load` run before, after, befor
 
 | Scenario | Before | After |
 | --- | --- | --- |
-| Classroom burst (reads) | 983 / 1063 ms, 954 / 1039 ms | 357 / 434 ms, 324 / 380 ms |
-| Morning rush (reads) | 27 / 52 ms, 25 / 41 ms | 24 / 41 ms, 19 / 28 ms |
-| Outage reconnect (writes) | 149 / 938 ms, 135 / 847 ms | 139 / 750 ms, 139 / 631 ms |
+| Classroom burst (reads) | 903 / 969 ms, 946 / 1030 ms | 327 / 372 ms, 323 / 372 ms |
+| Morning rush (reads) | 21 / 29 ms, 22 / 30 ms | 21 / 30 ms, 21 / 30 ms |
+| Palette search (reads) | 169 / 330 ms, 149 / 300 ms | 122 / 278 ms, 122 / 278 ms |
+| Outage reconnect (writes) | 190 / 1802 ms, 150 / 895 ms | 118 / 671 ms, 130 / 750 ms |
 
 Most of what is left is the freshly started server itself: the same burst repeated on a warm server answered in 140 to 190 ms (p50), and 180 requests that touch no database took 200 ms on a cold server. When you add a read to a screen many people open at once, use `shared` or `batched`; the query must depend on nothing but their arguments.
 
