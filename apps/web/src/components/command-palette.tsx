@@ -279,7 +279,10 @@ function ClassChoices({
           onSelect={() => onPick(command.to.replace("$sectionId", s.id))}
         >
           {s.courseName}
-          <span className="ms-auto text-xs text-muted-foreground">{clock(s.startsAt)}</span>
+          <span data-slot="command-shortcut" className="ms-auto text-xs text-muted-foreground">
+            <span className="sr-only">, </span>
+            {clock(s.startsAt)}
+          </span>
         </CommandItem>
       ))}
     </CommandGroup>

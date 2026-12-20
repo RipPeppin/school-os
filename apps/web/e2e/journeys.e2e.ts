@@ -3485,6 +3485,15 @@ test("palette commands: step through students while grading", async ({ page }) =
   await page.keyboard.press("ControlOrMeta+k");
   await dialog.getByRole("option", { name: /Previous student/ }).click();
   await expect(page.getByText(/^1 \/ \d+$/)).toBeVisible();
+  const score = page.getByRole("spinbutton", { name: "Score" });
+  const nextScore = (await score.inputValue()) === "7" ? "8" : "7";
+  await score.fill(nextScore);
+  await page.keyboard.press("ControlOrMeta+k");
+  await dialog.getByRole("option", { name: /Save and next/ }).click();
+  await expect(page.getByText(/^2 \/ \d+$/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^1 \/ \d+$/)).toBeVisible();
+  await expect(score).toHaveValue(nextScore);
 });
 
 test("palette commands: add an event from Calendar", async ({ page }) => {
