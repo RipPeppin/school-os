@@ -526,6 +526,11 @@ export async function searchHousehold({ db, viewer }: SignedIn, q: SearchTerms):
     .where(
       and(
         eq(member.personId, viewer.id),
+        q.only &&
+          inArray(
+            m.id,
+            q.only.filter((r) => r.kind === "thread").map((r) => r.id),
+          ),
         before ? lt(m.sentAt, before) : undefined,
         from
           ? containsText(

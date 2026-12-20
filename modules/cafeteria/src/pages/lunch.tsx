@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { Link } from "@tanstack/react-router";
 import {
   errorKind,
@@ -84,6 +85,7 @@ function WeekSection({
   const { t } = useTranslation();
   const fmt = useLunchFormat();
   const order = useOrderLunch();
+  const target = useSourceTarget();
   const days = [...byDay(week.options)].filter(([date]) => date >= today);
   const status = week.open
     ? week.reopenUntil && week.deadline < week.reopenUntil
@@ -99,7 +101,7 @@ function WeekSection({
         </ErrorText>
       )}
       <div className="flex flex-col gap-6">
-        {orderFor.map((eater) => {
+        {orderFor.map((eater, eaterIndex) => {
           const mine = orders.filter((o) => o.personId === eater.personId);
           const total = mine.reduce(
             (sum, o) => sum + (week.options.find((x) => x.id === o.optionId)?.priceCents ?? 0),
@@ -128,7 +130,12 @@ function WeekSection({
                   ];
                   return (
                     <fieldset key={date} disabled={!week.open || order.isPending}>
-                      <legend className="text-sm font-medium">{longDate(date)}</legend>
+                      <legend
+                        {...(eaterIndex === 0 && target("meal-" + date))}
+                        className="text-sm font-medium"
+                      >
+                        {longDate(date)}
+                      </legend>
                       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
                         {choices.map((c) => (
                           <label key={c.id} className="flex min-h-11 items-center gap-2 sm:min-h-0">

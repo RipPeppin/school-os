@@ -15,13 +15,14 @@ import {
   type SurveyRules,
   SURVEY_KEPT_YEARS,
 } from "@school-os/contract";
-import { and, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
-import { authed, can, isStaff, isStudent, mustExist } from "./access.ts";
+import { type SQL, and, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { type SignedIn, authed, can, isStaff, isStudent, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { school, schoolToday } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 
+import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 type Row = typeof t.survey.$inferSelect;
 
@@ -152,19 +153,19 @@ async function surveyById(db: SchoolDb, id: string) {
   return row;
 }
 
+async function pendingInvitations({ db, viewer, today }: SignedIn, match?: SQL) {
+  const asked = await db
+    .select({ survey: t.survey })
+    .from(t.surveyInvite)
+    .innerJoin(t.survey, eq(t.survey.id, t.surveyInvite.surveyId))
+    .where(and(eq(t.surveyInvite.personId, viewer.id), eq(t.surveyInvite.answered, false), match))
+    .orderBy(t.survey.closesOn);
+  return asked.map((r) => r.survey).filter((s) => isOpen(s, today));
+}
 export const surveys = {
   list: os.surveys.list.handler(async ({ context }) => {
     const { db, viewer, today } = context;
-    const asked = await db
-      .select({ survey: t.survey })
-      .from(t.surveyInvite)
-      .innerJoin(t.survey, eq(t.survey.id, t.surveyInvite.surveyId))
-      .where(and(eq(t.surveyInvite.personId, viewer.id), eq(t.surveyInvite.answered, false)))
-      .orderBy(t.survey.closesOn);
-    const toAnswer = asked
-      .map((r) => r.survey)
-      .filter((s) => isOpen(s, today))
-      .map((s) => toSurvey(s, today));
+    const toAnswer = (await pendingInvitations(context)).map((s) => toSurvey(s, today));
     if (!can.runsSurveys(viewer)) return { toAnswer, run: [] };
     const { surveyRules: rules } = await school(db);
     const rows = await db
@@ -308,3 +309,21 @@ export const surveys = {
     return input;
   }),
 };
+
+/** Reuse open invitations. Never look in anonymous answers, tallies or the invitee list. */
+export async function searchSurveys(c: SignedIn, q: SearchTerms) {
+  const s = t.survey;
+  const match = recordMatch(q, "survey", s.id, s.title);
+  const runs = can.runsSurveys(c.viewer);
+  const rows = runs
+    ? await c.db.select().from(s).where(match).orderBy(desc(s.createdAt))
+    : await pendingInvitations(c, match);
+  return rows.map((r) =>
+    rankedText(q, {
+      kind: "survey",
+      id: r.id,
+      title: r.title,
+      href: "/surveys#" + (runs ? "sent-" : "survey-") + encodeURIComponent(r.id),
+    }),
+  );
+}

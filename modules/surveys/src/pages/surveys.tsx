@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -64,6 +65,7 @@ import { SurveyRulesSection } from "./survey-rules.tsx";
 
 /** Surveys to answer, and for staff who run surveys, sending them and reading their counts (issue 484). */
 export function SurveysPage() {
+  const target = useSourceTarget();
   const { t } = useTranslation();
   const me = useMe();
   const data = useSurveys();
@@ -90,7 +92,7 @@ export function SurveysPage() {
           ) : (
             <ul className="flex flex-col gap-3">
               {data.data.toAnswer.map((s) => (
-                <li key={s.id}>
+                <li key={s.id} {...target("survey-" + s.id)}>
                   <SurveyCard survey={s}>
                     <Button onClick={() => setAnswering(s)}>{t("surveys.answer")}</Button>
                   </SurveyCard>
@@ -107,7 +109,7 @@ export function SurveysPage() {
           ) : (
             <ul className="flex flex-col gap-3">
               {data.data.run.map((s) => (
-                <li key={s.id}>
+                <li key={s.id} {...target("sent-" + s.id)}>
                   <RunCard survey={s} onResults={() => setResults(s)} />
                 </li>
               ))}

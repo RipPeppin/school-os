@@ -14,6 +14,8 @@ export const manifest = {
     { to: "/", labelKey: "nav.home", icon: HouseIcon, helpSlug: "getting-started", sequence: "h" },
     { to: "/memo", labelKey: "nav.memo", icon: NewspaperIcon, helpSlug: "weekly-memo" },
   ],
+  commands: [],
+  records: { note: "palette.notes", announcement: "palette.announcements" },
   permissions: [
     "sections.read.own",
     "grades.read.own",

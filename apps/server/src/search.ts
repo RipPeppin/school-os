@@ -1,29 +1,49 @@
-import { SectionId, usesStaffHub, type SchoolHit, type SchoolResults } from "@school-os/contract";
+import {
+  SectionId,
+  usesStaffHub,
+  type RecentRecord,
+  searchKey,
+  type SchoolHit,
+  type SchoolResults,
+} from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import { authed, type SignedIn } from "./access.ts";
 import { schoolMapSlice, type SchoolMapKind } from "./school-map.ts";
+import { searchEvents } from "./calendar.ts";
+import { searchMeals } from "./lunch.ts";
+import { searchProjects } from "./projects.ts";
+import { searchDiscussions } from "./discussions.ts";
+import { searchSurveys } from "./surveys.ts";
 import { searchMaterials } from "./search-materials.ts";
 import { searchNotes } from "./search-notes.ts";
+import { withNameTarget } from "./nicknames.ts";
 import { lookup } from "./search-names.ts";
-import { parseSearch, searchKey, type Ranked } from "./search-query.ts";
+import { parseSearch, type Ranked } from "./search-query.ts";
 import { searchHousehold } from "./messaging.ts";
 import { searchHub } from "./staff-hub/search.ts";
 import { directory } from "./staff-hub/access.ts";
 
-export { searchKey } from "./search-query.ts";
+export { searchKey } from "@school-os/contract";
 const LIMIT = 10;
+const lists = {
+  event: searchEvents,
+  meal: searchMeals,
+  project: searchProjects,
+  discussion: searchDiscussions,
+  survey: searchSurveys,
+};
 
 // A broad student match must not crowd the only matching class off the first page.
 function shortlist(
   candidates: Ranked[],
-  input: { sectionId?: string | undefined; recent?: string[] | undefined },
+  input: { sectionId?: string | undefined; recent?: RecentRecord[] | undefined },
 ) {
   function priority({ hit, score }: Ranked) {
     const context =
       input.sectionId &&
       ((hit.kind === "class" && hit.id === input.sectionId) ||
         hit.href.startsWith("/classes/" + encodeURIComponent(input.sectionId) + "/"));
-    const recent = input.recent?.indexOf(hit.id) ?? -1;
+    const recent = input.recent?.findIndex((r) => r.kind === hit.kind && r.id === hit.id) ?? -1;
     return 100 * score + (context ? 20 : 0) + (recent < 0 ? 0 : 10 - recent);
   }
   const unique = new Map<string, Ranked>();
@@ -86,22 +106,27 @@ type Request = {
   includeMap?: boolean | undefined;
   query: string;
   sectionId?: string | undefined;
-  recent?: string[] | undefined;
+  recent?: RecentRecord[] | undefined;
 };
 const missing = (): SchoolResults => ({ kind: "NOT_FOUND", items: [], next: "refine" });
 async function discover(c: SignedIn, input: Request, question: boolean): Promise<SchoolResults> {
+  const recentOnly = !input.query && input.recent?.length ? input.recent : undefined;
   const q = parseSearch(input.query, question);
   if (!q) return { kind: "INVALID_FILTER", items: [], next: "edit" };
+  if (recentOnly) q.only = recentOnly;
+  const wants = (...kinds: SchoolHit["kind"][]) =>
+    !q.only || q.only.some((r) => kinds.includes(r.kind));
   const { text, from, before, grade, type, intent } = q;
   if (
     (text && searchKey(text).length < 2) ||
-    (!text && !type && !from && !before && grade === undefined)
+    (!recentOnly && !text && !type && !from && !before && grade === undefined)
   )
     return missing();
   const d = usesStaffHub(c.viewer) ? await directory(c, true) : undefined;
   const hub = d?.policy.enabled ? d : undefined;
   const candidates: Ranked[] = [];
   if (
+    wants("student", "class", "staff", "group", "staffGroup") &&
     !from &&
     !before &&
     intent !== "decision" &&
@@ -115,22 +140,39 @@ async function discover(c: SignedIn, input: Request, question: boolean): Promise
     candidates.push(...records);
   }
   if (grade === undefined && (intent === "find" || intent === "decision")) {
-    if (hub && (!type || ["message", "document", "decision"].includes(type)))
+    if (
+      hub &&
+      wants("decision", "channel", "message", "document") &&
+      (!type || ["message", "document", "decision"].includes(type))
+    )
       candidates.push(...(await searchHub(c.db, hub, q)));
-    if (intent === "find" && (!type || type === "message"))
+    if (wants("thread") && intent === "find" && (!type || type === "message"))
       candidates.push(...(await searchHousehold(c, q)));
     if (intent === "find" && !from && !before) {
-      if (!type || type === "note" || type === "announcement")
+      const searches = Object.entries(lists).filter(
+        ([kind]) => (!type || type === kind) && (!q.only || q.only.some((r) => r.kind === kind)),
+      );
+      const more = await Promise.all(searches.map(([, run]) => run(c, q)));
+      candidates.push(...more.flat());
+      if (wants("note", "announcement") && (!type || type === "note" || type === "announcement"))
         candidates.push(...(await searchNotes(c, q)));
-      if (!type || type === "document") candidates.push(...(await searchMaterials(c, q)));
+      if (wants("document") && (!type || type === "document"))
+        candidates.push(...(await searchMaterials(c, q)));
     }
   }
-  const ranked = shortlist(candidates, input);
+  const eligible = recentOnly
+    ? candidates.filter(({ hit }) => recentOnly.some((r) => r.kind === hit.kind && r.id === hit.id))
+    : candidates;
+  // A single exact answer settles a question. A nickname shared by several records
+  // keeps those choices, without weaker lookalikes (Math 1 for "Who teaches Math 7?").
+  const exact = intent === "find" ? [] : eligible.filter((row) => row.score === 6);
+  const ranked = shortlist(exact.length ? exact : eligible, input);
   const top = ranked[0];
   if (!top) return missing();
-  const items: SchoolHit[] = ranked.map((row) => row.hit);
+  const items: SchoolHit[] = ranked.map((row) => withNameTarget(c, row.hit));
   const map = input.includeMap ? contextFor(input.query, ranked) : undefined;
-  if (ranked[1]?.score === top.score) return { kind: "AMBIGUOUS", items, map, next: "choose" };
+  if (!recentOnly && ranked[1]?.score === top.score)
+    return { kind: "AMBIGUOUS", items, map, next: "choose" };
   return { kind: "FOUND", items, map };
 }
 

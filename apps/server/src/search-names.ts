@@ -10,12 +10,12 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { holds, type SectionId } from "@school-os/contract";
+import { searchKey, holds, type SectionId } from "@school-os/contract";
 import { can, factsOf, inForceOn, type SignedIn } from "./access.ts";
 import { schoolSchema as t } from "./db/index.ts";
 import { classesToday, visibleGroups } from "./groups.ts";
 import type { HubDirectory } from "./staff-hub/access.ts";
-import { rankName, searchKey, type Ranked, type SearchTerms } from "./search-query.ts";
+import { rankName, selected, type Ranked, type SearchTerms } from "./search-query.ts";
 
 const { nameAlias: a, person: p, section: s, sectionMember: member } = t;
 
@@ -121,11 +121,18 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
       .where(
         and(
           or(
-            students ? arrayContains(p.roles, ["student"]) : undefined,
+            students
+              ? and(
+                  arrayContains(p.roles, ["student"]),
+                  q.only ? inArray(sql`${p.id}`, selected(q, "student") ?? []) : undefined,
+                )
+              : undefined,
             staff.length
               ? inArray(
                   p.id,
-                  staff.map((x) => x.id),
+                  staff
+                    .filter((x) => !q.only || selected(q, "staff")?.includes(x.id))
+                    .map((x) => x.id),
                 )
               : undefined,
           ),
@@ -186,6 +193,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
         .from(s)
         .where(
           and(
+            q.only ? inArray(sql`${s.id}`, selected(q, "class") ?? []) : undefined,
             grade !== undefined ? eq(s.gradeLevel, grade) : undefined,
             text
               ? or(
@@ -263,7 +271,9 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
             matches(sql`${group.name}`, text, true),
             inArray(group.id, aliases.ids("studentGroup")),
           )
-        : undefined,
+        : q.only
+          ? inArray(group.id, selected(q, "group") ?? [])
+          : undefined,
     );
     for (const { id, name: title, schedule } of visible) {
       if (intent === "meeting" && !schedule) continue;
@@ -272,7 +282,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
           id,
           title,
           kind: "group",
-          href: "/groups?group=" + encodeURIComponent(id),
+          href: "/groups#group-" + encodeURIComponent(id),
           ...(intent === "meeting" &&
             schedule && { answer: { kind: "meeting", meeting: schedule } }),
         },
@@ -288,7 +298,9 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
         .where(
           text
             ? or(matches(sql`${g.name}`, text, true), inArray(g.id, aliases.ids("staffGroup")))
-            : undefined,
+            : q.only
+              ? inArray(g.id, selected(q, "staffGroup") ?? [])
+              : undefined,
         );
       for (const { id, title } of staffGroups) {
         const channel = hub?.channels.find((ch) => ch.joined && ch.id === "group:" + id);

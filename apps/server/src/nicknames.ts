@@ -1,5 +1,11 @@
 import { ORPCError } from "@orpc/server";
-import { holds, type NameTarget, type PersonId } from "@school-os/contract";
+import {
+  holds,
+  nameTarget,
+  type SchoolHit,
+  type NameTarget,
+  type PersonId,
+} from "@school-os/contract";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { authed, mustExist, type Viewing } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -29,16 +35,37 @@ function targetColumn(target: NameTarget) {
 
 // Naming someone else's record requires both the people-management ability and the
 // right to work with that kind of record. A suggestion never bypasses this check.
-function checkTarget({ viewer }: Viewing, target: NameTarget) {
-  if (target.kind === "person" && target.id === viewer.id) return;
-  if (
-    !holds(viewer, "managePeople") ||
-    (target.kind === "section" && !holds(viewer, "viewStudents", target.id)) ||
-    (target.kind === "staffGroup" && !holds(viewer, "manageRoles")) ||
-    (target.kind === "studentGroup" && !holds(viewer, "manageGroups"))
-  ) {
-    throw new ORPCError("FORBIDDEN");
+function mayName({ viewer }: Viewing, target: NameTarget): boolean {
+  if (target.kind === "person" && target.id === viewer.id) return true;
+  if (!holds(viewer, "managePeople")) return false;
+  switch (target.kind) {
+    case "person":
+      return true;
+    case "section":
+      return holds(viewer, "viewStudents", target.id);
+    case "studentGroup":
+      return holds(viewer, "manageGroups");
+    case "staffGroup":
+      return holds(viewer, "manageRoles");
+    default:
+      return false;
   }
+}
+function checkTarget(c: Viewing, target: NameTarget) {
+  if (!mayName(c, target)) throw new ORPCError("FORBIDDEN");
+}
+const targets: Partial<Record<SchoolHit["kind"], NameTarget["kind"]>> = {
+  student: "person",
+  staff: "person",
+  class: "section",
+  group: "studentGroup",
+  staffGroup: "staffGroup",
+};
+export function withNameTarget(c: Viewing, hit: SchoolHit): SchoolHit {
+  const kind = targets[hit.kind];
+  if (!kind) return hit;
+  const target = nameTarget.parse({ kind, id: hit.id });
+  return mayName(c, target) ? { ...hit, nameTarget: target } : hit;
 }
 
 export const names = authed.core.names.handler(async ({ context, input }) => {

@@ -3,27 +3,40 @@ import { hubPlain } from "@school-os/contract/staff-text";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { addDays } from "../clock.ts";
 import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
-import { containsText, excerpt, rankName, type Ranked, type SearchTerms } from "../search-query.ts";
+import {
+  containsText,
+  excerpt,
+  rankName,
+  selected,
+  type Ranked,
+  type SearchTerms,
+} from "../search-query.ts";
 import { readableMessage, visible, type HubDirectory } from "./access.ts";
-import { activity, matchesSummary, receiptLinks, resolutions } from "./read.ts";
+import { activity, receiptLinks, resolutions } from "./read.ts";
 
 const topicLink = (id: string) => "/staff-hub?topic=" + encodeURIComponent(id);
 const messageLink = (id: string) => "/staff-hub?message=" + encodeURIComponent(id);
 const { hubTopic: h, hubResolution: r } = t;
 
 // A topic can be open again. Match both versions and keep the current decision first.
-async function decisions(db: SchoolDb, d: HubDirectory, text: string): Promise<Ranked[]> {
+async function decisions(
+  db: SchoolDb,
+  d: HubDirectory,
+  text: string,
+  ids?: string[],
+): Promise<Ranked[]> {
   const past = (match: boolean) => sql`exists(select 1 from ${r} where ${r.topicId}=${h.id}
-      ${match ? sql`and ${matchesSummary(text, r.summary)}` : sql``})`;
+      ${match ? sql`and ${containsText(r.summary, text)}` : sql``})`;
   const topics = await db
     .select()
     .from(h)
     .where(
       and(
         visible(d),
+        ids && inArray(h.id, ids),
         or(isNotNull(h.resolvedAt), past(false)),
         text
-          ? or(matchesSummary(text, h.title), matchesSummary(text, h.summary), past(true))
+          ? or(containsText(h.title, text), containsText(h.summary, text), past(true))
           : undefined,
       ),
     )
@@ -76,10 +89,12 @@ export async function searchHub(db: SchoolDb, d: HubDirectory, q: SearchTerms): 
   const { type, intent, text, from, before } = q;
   if (intent === "decision" || type === "decision") return decisions(db, d, text);
   const hits: Ranked[] = [];
+  const wanted = selected(q, "decision");
+  if (wanted?.length) hits.push(...(await decisions(db, d, text, wanted)));
   if (!type && !from && !before) {
     for (const ch of d.channels) {
       const score = rankName(text, ch.name);
-      if (ch.joined && score > 1)
+      if (ch.joined && (q.only ? selected(q, "channel")?.includes(ch.id) : score > 1))
         hits.push({
           score,
           hit: {
@@ -97,12 +112,15 @@ export async function searchHub(db: SchoolDb, d: HubDirectory, q: SearchTerms): 
         .map((p) => p.id)
     : undefined;
   if (authors && !authors.length) return hits;
-  if (text && type !== "message") {
+  const files = selected(q, "document")
+    ?.filter((id) => id.startsWith("hub:"))
+    .map((id) => id.slice(4));
+  if (type !== "message" && (files ? files.length : text || type === "document")) {
     const { hubMessage: m, hubUpload: u, fileText: f } = t;
     const documents = await db
-      .select({ id: m.id, files: m.files, key: f.key, content: f.content })
-      .from(f)
-      .innerJoin(u, eq(u.key, f.key))
+      .select({ id: m.id, files: m.files, key: u.key, content: f.content })
+      .from(u)
+      .leftJoin(f, eq(u.key, f.key))
       .innerJoin(m, eq(m.id, u.messageId))
       .innerJoin(h, eq(h.id, m.topicId))
       .where(
@@ -112,35 +130,50 @@ export async function searchHub(db: SchoolDb, d: HubDirectory, q: SearchTerms): 
           isNull(u.expiredAt),
           authors && inArray(m.authorId, authors),
           before ? lt(m.sentAt, schoolInstant(before, d.timeZone)) : undefined,
-          containsText(f.content, text),
+          files && inArray(u.key, files),
+          sql`${u.type} ~ '^(application|text)/'`,
+          // Check the exact file on the post, including when several files share a message.
+          sql`exists (select 1 from jsonb_array_elements(${m.files}) file
+            where file->>'key'=${u.key} ${
+              text
+                ? sql`and (${containsText(f.content, text)}
+              or ${containsText(sql`file->>'name'`, text)}
+              or ${containsText(sql`file->>'caption'`, text)})`
+                : sql``
+            })`,
         ),
       )
-      .orderBy(desc(m.seq))
+      .orderBy(desc(m.seq), u.key)
       .limit(10);
     for (const doc of documents) {
       const file = doc.files.find((row) => row.key === doc.key);
-      if (file && doc.content)
-        hits.push({
-          score: rankName(text, file.name, doc.content),
-          hit: {
-            kind: "document",
-            title: file.name,
-            id: doc.id,
-            href: messageLink(doc.id),
-            detail: excerpt(doc.content, text),
-          },
-        });
+      if (!file) continue;
+      const detail =
+        text && doc.content && rankName(text, doc.content) > 1 ? doc.content : file.caption;
+      hits.push({
+        score: rankName(text, file.name, detail),
+        hit: {
+          kind: "document",
+          title: file.name,
+          id: "hub:" + doc.key,
+          href: messageLink(doc.id),
+          ...(detail && { detail: excerpt(detail, text) }),
+        },
+      });
     }
   }
+  if (type === "document") return hits;
+  const ids = selected(q, "message");
+  if (ids && !ids.length) return hits;
   const page = await activity(
     db,
     d,
     {
       ...(text && { phrase: text }),
       ...(before && { until: addDays(before, -1) }),
-      ...(type === "document" && { file: "document" as const }),
     },
     authors,
+    ids,
   );
   for (const { title, decision, message: m } of page.items) {
     const body = hubPlain(m.body) || m.poll?.question || m.files[0]?.name;
@@ -149,7 +182,7 @@ export async function searchHub(db: SchoolDb, d: HubDirectory, q: SearchTerms): 
     hits.push({
       score: rankName(text, title, detail, ...m.files.map((f) => f.name)),
       hit: {
-        kind: decision ? "decision" : type === "document" ? "document" : "message",
+        kind: decision ? "decision" : "message",
         title: title || excerpt(detail || "", text),
         id: decision ? m.topicId : m.id,
         href: decision ? topicLink(m.topicId) : messageLink(m.id),

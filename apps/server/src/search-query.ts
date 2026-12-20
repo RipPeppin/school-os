@@ -1,20 +1,12 @@
-import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { or, inArray, type Column, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
-import type { SchoolHit, PersonId } from "@school-os/contract";
-
-/** The same folding as migration 0059. Keep word boundaries for phrase and prefix ranking. */
-export function searchKey(text: string) {
-  return text
-    .normalize("NFD")
-    .replace(/[\p{M}ـ]/gu, "")
-    .replace(/ٱ/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/[٠-٩]/gu, (digit) => String(digit.charCodeAt(0) - 1632))
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
+import {
+  searchTokens,
+  searchKey,
+  type SchoolHit,
+  type RecentRecord,
+  type PersonId,
+} from "@school-os/contract";
 
 const filters = z.strictObject({
   type: z
@@ -28,6 +20,11 @@ const filters = z.strictObject({
       "note",
       "announcement",
       "decision",
+      "event",
+      "project",
+      "survey",
+      "discussion",
+      "meal",
     ])
     .optional(),
   grade: z
@@ -40,19 +37,22 @@ const filters = z.strictObject({
 });
 export type SearchTerms = z.infer<typeof filters> & {
   text: string;
+  /** Present only when reopening the palette on a list of opaque record references. */
+  only?: RecentRecord[];
   intent: "find" | "teacher" | "meeting" | "decision";
 };
 
+export function selected(q: SearchTerms, kind: RecentRecord["kind"]) {
+  return q.only?.filter((r) => r.kind === kind).map((r) => r.id);
+}
 export function parseSearch(query: string, question: boolean): SearchTerms | undefined {
   if ((query.match(/"/g)?.length ?? 0) % 2 !== 0) return undefined;
   const entries: [string, string][] = [];
   const words: string[] = [];
-  for (const token of query.match(/(?:[^\s"]+|"[^"]*")+/gu) ?? []) {
-    const field = /^([a-z]+):(.*)$/i.exec(token);
-    if (field?.[1]) {
-      const key = field[1].toLowerCase();
+  for (const { key, token, value } of searchTokens(query)) {
+    if (key) {
       if (entries.some(([k]) => k === key)) return undefined;
-      entries.push([key, (field[2] ?? "").replace(/^"|"$/g, "")]);
+      entries.push([key, key === "grade" || key === "before" ? searchKey(value) : value]);
     } else words.push(token);
   }
   const parsed = filters.safeParse(Object.fromEntries(entries));
@@ -158,4 +158,24 @@ export function excerpt(text: string, term: string) {
   return (
     (start ? "…" : "") + text.slice(start, start + 160) + (text.length > start + 160 ? "…" : "")
   );
+}
+
+/** Use a bound literal phrase or the exact IDs being revalidated. The owner still
+ * applies its own audience rules before returning candidates. */
+export function recordMatch(
+  q: SearchTerms,
+  kind: SchoolHit["kind"],
+  id: Column,
+  ...fields: SQLWrapper[]
+) {
+  const ids = selected(q, kind);
+  if (ids) return inArray(id, ids);
+  return q.text ? or(...fields.map((field) => containsText(field, q.text))) : undefined;
+}
+
+export function rankedText(q: SearchTerms, hit: SchoolHit, body?: string | null): Ranked {
+  return {
+    score: rankName(q.text, hit.title, body),
+    hit: body ? { ...hit, detail: excerpt(body, q.text) } : hit,
+  };
 }

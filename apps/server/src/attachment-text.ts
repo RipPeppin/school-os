@@ -42,7 +42,8 @@ export async function indexAttachments(
       await db
         .update(f)
         .set({ content: content.replaceAll("\0", "") })
-        .where(eq(f.key, item.key));
+        // A prune or another host may have retired this item while we read its bytes.
+        .where(and(eq(f.key, item.key), isNull(f.content)));
       return takeNext();
     }
     await takeNext();

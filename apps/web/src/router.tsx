@@ -22,6 +22,11 @@ import { Shell } from "./shell.tsx";
 // Every page is its own download, fetched when its route opens or a link to it is hovered, focused
 // or touched (issue 444), so the first load carries the shell and not every module. Import pages
 // only this way: a static import here puts the page back in the first download.
+const ProjectsPage = lazy(
+  () => import("@school-os/module-projects/pages/projects.tsx"),
+  "ProjectsPage",
+);
+const MemoPage = lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage");
 const HomePage = lazy(() => import("@school-os/module-home/pages/home.tsx"), "HomePage");
 const WorkPage = lazy(() => import("@school-os/module-home/pages/work.tsx"), "WorkPage");
 const GradesPage = lazy(() => import("@school-os/module-gradebook/pages/grades.tsx"), "GradesPage");
@@ -92,10 +97,10 @@ const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   // ?student= is the child a parent picked, so Back and shared links keep it.
-  validateSearch: z.object({ student: id }),
+  validateSearch: z.object({ student: id, announcement: id }),
   component: showing(HomePage, function Home() {
-    const { student } = homeRoute.useSearch();
-    return <HomePage studentId={student} />;
+    const { student, announcement } = homeRoute.useSearch();
+    return <HomePage studentId={student} announcementId={announcement} />;
   }),
 });
 
@@ -116,7 +121,11 @@ const workRoute = createRoute({
 const memoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/memo",
-  component: lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage"),
+  validateSearch: z.object({ week: z.iso.date().optional().catch(undefined) }),
+  component: showing(MemoPage, function Memo() {
+    const { week } = memoRoute.useSearch();
+    return <MemoPage key={week} initialWeek={week} />;
+  }),
 });
 
 const classesRoute = createRoute({
@@ -237,7 +246,11 @@ const groupAttendanceRoute = createRoute({
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects",
-  component: lazy(() => import("@school-os/module-projects/pages/projects.tsx"), "ProjectsPage"),
+  validateSearch: z.object({ open: id }),
+  component: showing(ProjectsPage, function Projects() {
+    const { open } = projectsRoute.useSearch();
+    return <ProjectsPage key={open} initialProject={open} />;
+  }),
 });
 
 const surveysRoute = createRoute({

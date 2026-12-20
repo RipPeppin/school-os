@@ -2753,7 +2753,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       members: { kind: "teachers" },
       roles: [],
     });
+    const { id: nickname } = await fresh(DEMO.principal).core.changeName({
+      kind: "suggest",
+      name: "School office contact",
+      target: { kind: "person", id: DEMO.office },
+    });
     const writers: Record<string, Writer> = {
+      "core.changeName": {
+        actor: DEMO.principal,
+        call: (c) => c.core.changeName({ kind: "approve", id: nickname }),
+        subject: nickname,
+      },
       "core.grantCover": {
         actor: DEMO.office,
         call: (c) => c.core.grantCover(cover(covered.id, "2026-12-03")),

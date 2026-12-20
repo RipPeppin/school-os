@@ -34,6 +34,7 @@ export const manifest = {
       visible: messages,
     },
   ],
+  records: { thread: "palette.conversations" },
   permissions: ["messages.read.own", "messages.send.class"],
   events: { sends: ["message.sent"], receives: [] },
 } as const satisfies ModuleManifest;

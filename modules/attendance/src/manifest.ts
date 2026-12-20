@@ -21,6 +21,7 @@ export const manifest = {
       icon: classToolIcon.attendance,
     },
   ],
+  records: {},
   permissions: ["attendance.read.class", "attendance.write.class"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

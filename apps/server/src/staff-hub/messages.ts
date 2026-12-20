@@ -140,14 +140,21 @@ export async function act(c: SignedIn, d: HubDirectory, messageId: string, a: Hu
       await db.update(m).set({ pinned: a.pinned }).where(where);
       await audit(c, a.pinned ? "pin" : "unpin", messageId);
       break;
-    case "edit":
+    case "edit": {
       if (!editable(d, topic, row) || row.forwardedFrom) deny();
       if (row.editedAt !== a.editedAt) conflict();
-      await db.insert(t.hubRevision).values({ messageId, body: row.body, at: stamp() });
+      // The edit instant is also the receipt version. Two edits in one tick must differ.
+      const at = stamp();
+      const editedAt =
+        row.editedAt && row.editedAt >= at
+          ? new Date(Date.parse(row.editedAt) + 1).toISOString()
+          : at;
+      await db.insert(t.hubRevision).values({ messageId, body: row.body, at: editedAt });
       await reviseTitle(db, row, a.body);
-      await db.update(m).set({ body: a.body, editedAt: stamp() }).where(where);
+      await db.update(m).set({ body: a.body, editedAt }).where(where);
       await audit(c, "edit", messageId);
       break;
+    }
     case "delete":
       if (!editable(d, topic, row) && !rights.canModerate) deny();
       await redact(c, row, a.reason);

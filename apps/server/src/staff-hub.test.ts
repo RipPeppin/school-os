@@ -975,9 +975,29 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect((await imran.history({ topicId })).receipts).toEqual([
       { messageId, editedAt, excerpt: "Meet in the gym" },
     ]);
+    await refused(
+      head.act({ messageId, action: { kind: "edit", editedAt, body: "Locked during resolution" } }),
+      "FORBIDDEN",
+    );
+    await head.organise({ topicId, action: { kind: "reopen" } });
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toMatchObject([
+      { messageId, editedAt },
+    ]);
+    // A second edit at the same fake instant must make the selected revision disappear too.
+    await head.act({
+      messageId,
+      action: { kind: "edit", editedAt, body: "Location under review" },
+    });
+    expect((await sara.resolutions({ topicId })).items[0]?.receipts).toEqual([]);
+    await refused(
+      head.act({ messageId, action: { kind: "edit", editedAt, body: "Lost edit" } }),
+      "CONFLICT",
+    );
+    const current = (await head.history({ topicId })).messages[0]!;
+    await resolve([{ messageId, editedAt: current.editedAt }]);
     await head.act({ messageId, action: { kind: "delete", reason: "Superseded location" } });
     expect((await imran.history({ topicId })).receipts).toEqual([]);
-    expect((await imran.resolutions({ topicId })).items).toHaveLength(1);
+    expect((await imran.resolutions({ topicId })).items).toHaveLength(2);
   });
 
   it("finds a current and previous decision even when the latest message is removed", async () => {
@@ -1232,12 +1252,15 @@ describePostgres("Staff Hub on PostgreSQL", () => {
         ["Volunteer list"],
       );
       const retry = as(DEMO.teacher, { "idempotency-key": crypto.randomUUID() }).core;
-      const find = () => retry.find({ query: "Volunteer list", recent: [recent.messageId!] });
+      const find = (query = "Volunteer list") =>
+        retry.find({ query, recent: [{ kind: "message", id: recent.messageId! }] });
       const absent = { kind: "NOT_FOUND", items: [], next: "refine" };
       expect(await retry.answer({ query: "Volunteer archive" })).toEqual(absent);
       expect(await find()).toMatchObject({ kind: "FOUND", items: [{ id: recent.messageId }] });
+      expect((await find("")).items.map((r) => r.id)).toEqual([recent.messageId]);
       await join(false);
       expect(await find()).toEqual(absent);
+      expect(await find("")).toEqual(absent);
       expect(
         await sara.destinations({ addresses: [address, { kind: "channel", channelId: id }] }),
       ).toEqual([]);
@@ -1990,16 +2013,28 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     try {
       const abandoned = await upload("abandoned.txt");
       const posted = await upload("posted.txt");
+      const second = await upload("second.txt");
       const pending = await upload("pending.txt");
       const target = await grade();
-      const now = send(DEMO.teacher, target, "Rota", { files: [posted] });
+      const now = send(DEMO.teacher, target, "Rota", { files: [posted, second] });
       await sara.send(now);
       const query = "type:document encrypted exercise";
       const documents = await as(imranId).core.find({ query });
-      expect(documents).toMatchObject({
-        kind: "FOUND",
-        items: [{ title: posted.name, detail: "posted.txt encrypted exercise" }],
-      });
+      expect(documents.kind).toBe("AMBIGUOUS");
+      expect(documents.items.map((item) => item.title).toSorted()).toEqual([
+        posted.name,
+        second.name,
+      ]);
+      expect(new Set(documents.items.map((item) => item.id)).size).toBe(2);
+      const one = await as(imranId).core.find({ query: "type:document posted.txt" });
+      expect(one.items).toMatchObject([
+        { title: posted.name, detail: "posted.txt encrypted exercise" },
+      ]);
+      const recent = one.items.map(({ kind, id }) => ({ kind, id }));
+      expect((await as(imranId).core.find({ query: "", recent })).items).toMatchObject([
+        { title: posted.name },
+      ]);
+      expect((await as(DEMO.homeroomTeacher).core.find({ query: "", recent })).items).toEqual([]);
       expect(await as(DEMO.homeroomTeacher).core.find({ query })).toEqual({
         kind: "NOT_FOUND",
         items: [],

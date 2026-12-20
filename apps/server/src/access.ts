@@ -635,6 +635,19 @@ export const groupPlace = (
       ? "staff"
       : undefined;
 
+/** Class discussion access, shared by the list, the reader and search. */
+export async function discussionAccess(v: Viewing) {
+  const { viewer, db, today } = v;
+  const { teaches } = await factsOf(v);
+  const classes = hasRole(viewer, "student")
+    ? new Set(await sectionIdsOf(db, viewer.id, "student", today))
+    : undefined;
+  return (sectionId: SectionId) => {
+    if (classes?.has(sectionId)) return { student: true };
+    if (holds(viewer, "viewWork", sectionId) || teaches.has(sectionId)) return { student: false };
+    return undefined;
+  };
+}
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),
@@ -709,14 +722,9 @@ export const can = {
    * and Office read and reply. Parents and cover teachers don't.
    */
   discuss: async (v: Viewing, sectionId: SectionId) => {
-    const { db, viewer, today } = v;
-    if (
-      hasRole(viewer, "student") &&
-      (await sectionIdsOf(db, viewer.id, "student", today)).includes(sectionId)
-    )
-      return { student: true };
-    allow(holds(viewer, "viewWork", sectionId) || (await teachesToday(v, sectionId)));
-    return { student: false };
+    const access = (await discussionAccess(v))(sectionId);
+    if (!access) throw new ORPCError("FORBIDDEN");
+    return access;
   },
   /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
   gradeWork: async (v: Viewing, sectionId: SectionId, studentId?: PersonId) => {

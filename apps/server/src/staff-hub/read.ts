@@ -360,7 +360,7 @@ export async function inbox(db: SchoolDb, d: HubDirectory, f: HubFilter) {
 // LIKE without wildcards from the user: the same test as position(...) > 0, which a trigram index can serve.
 const likeTerms = (terms: string) =>
   sql`'%' || hub_norm(${terms.replace(/[\\%_]/g, "\\$&")}::text) || '%'`;
-export function matchesSummary(
+function matchesSummary(
   terms: string,
   field: typeof resolution.summary | typeof h.summary | typeof h.title | SQL,
 ) {
@@ -475,7 +475,13 @@ function matching(f: HubFilter, d: HubDirectory, topicResult: boolean) {
   );
 }
 
-export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter, authors?: PersonId[]) {
+export async function activity(
+  db: SchoolDb,
+  d: HubDirectory,
+  f: HubFilter,
+  authors?: PersonId[],
+  ids?: string[],
+) {
   const words = f.phrase?.replace(/^"|"$/g, "").trim();
   const decision = words
     ? sql<string | null>`case when ${matchesSummary(words, h.summary)} then ${h.summary}
@@ -490,7 +496,14 @@ export async function activity(db: SchoolDb, d: HubDirectory, f: HubFilter, auth
       .leftJoin(s, viewerState(d.viewerId))
       .leftJoin(mark, and(eq(mark.messageId, m.id), eq(mark.personId, d.viewerId)))
       .leftJoin(alert, and(eq(alert.messageId, m.id), eq(alert.personId, d.viewerId)))
-      .where(and(matching(f, d, !!summary), authors && inArray(m.authorId, authors), extra))
+      .where(
+        and(
+          matching(f, d, !!summary),
+          authors && inArray(m.authorId, authors),
+          ids && inArray(m.id, ids),
+          extra,
+        ),
+      )
       .orderBy(desc(m.seq))
       .limit(PAGE + 1);
   // One after another: each is an index lookup, and a search must not hold three connections.

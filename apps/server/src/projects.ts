@@ -4,12 +4,21 @@
 import { ORPCError } from "@orpc/server";
 import { applyMove, type PersonId, Project, type ProjectStage } from "@school-os/contract";
 import { arrayOverlaps, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { authed, can, mustExist, namedInGroups, present, withAccess } from "./access.ts";
+import {
+  type SignedIn,
+  authed,
+  can,
+  mustExist,
+  namedInGroups,
+  present,
+  withAccess,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolNow } from "./clock.ts";
 import { toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
+import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 const p = t.project;
 type Row = typeof p.$inferSelect;
@@ -227,3 +236,24 @@ export const projects = {
     return toProject(row);
   }),
 };
+
+export async function searchProjects(c: SignedIn, q: SearchTerms) {
+  if (!can.ownProjects(c.viewer)) return [];
+  const rows = await c.db
+    .select()
+    .from(p)
+    .where(recordMatch(q, "project", p.id, p.title, p.description, p.nextStep, p.waitingOn))
+    .orderBy(asc(p.stage), asc(p.position));
+  return rows.map((row) =>
+    rankedText(
+      q,
+      {
+        kind: "project",
+        id: row.id,
+        title: row.title,
+        href: "/projects?open=" + encodeURIComponent(row.id),
+      },
+      [row.description, row.nextStep, row.waitingOn].filter(Boolean).join(" · "),
+    ),
+  );
+}

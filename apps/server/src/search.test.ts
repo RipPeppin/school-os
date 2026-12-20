@@ -101,10 +101,22 @@ describePostgres("palette search on PostgreSQL", () => {
       items: [{ id: course.id, answer: { kind: "teachers", names: [expect.any(String)] } }],
     });
     expect(
-      await as(DEMO.parent).core.find({ query: name, includeMap: true, recent: [course.id] }),
+      await as(DEMO.parent).core.find({
+        query: name,
+        includeMap: true,
+        recent: [{ kind: "class", id: course.id }],
+      }),
     ).toEqual(absent);
+    const recent = [{ kind: "class", id: course.id }] as const;
+    expect((await teacher.find({ query: "", recent: [...recent] })).items.map((r) => r.id)).toEqual(
+      [course.id],
+    );
+    expect(await as(DEMO.parent).core.find({ query: "", recent: [...recent] })).toEqual(absent);
+    expect(await principal.find({ query: "" })).toEqual(absent);
     await principal.changeName({ kind: "revoke", id });
-    expect(await teacher.find({ query: name, recent: [course.id] })).toEqual(absent);
+    expect(await teacher.find({ query: name, recent: [{ kind: "class", id: course.id }] })).toEqual(
+      absent,
+    );
     const table = index.schoolSchema.auditEntry;
     expect(
       await index.schoolDb(dbs.url("school")).select().from(table).where(eq(table.subjectId, id)),
@@ -113,6 +125,8 @@ describePostgres("palette search on PostgreSQL", () => {
 
   it("joins an approved cohort name to the live teaching assignment", async () => {
     const head = as(DEMO.principal).core;
+    const math = await head.answer({ query: "Who teaches Math 7?" });
+    expect(math.items.map((s) => s.title)).toEqual(["Math 7"]);
     const course = (await head.sections({})).find((s) => s.courseName === "Math 8")!;
     const { id } = await head.changeName({
       kind: "add",
@@ -147,6 +161,81 @@ describePostgres("palette search on PostgreSQL", () => {
       code: "NOT_FOUND",
     });
     await student.changeName({ kind: "revoke", id });
+  });
+
+  it("matches household authors and exclusive dates and rechecks the exact message on open", async () => {
+    const parent = as(DEMO.parent);
+    const filter = 'from:"Sara Mansour" before:2026-12-05 "Friday the 18th"';
+    const result = await parent.core.find({ query: filter });
+    const threadId = "thread-geometry",
+      anchor = threadId + "-m1";
+    expect(result.items).toMatchObject([
+      {
+        kind: "thread",
+        id: anchor,
+        title: "Geometry project question",
+        href: "/inbox?c=" + threadId + "&message=" + anchor,
+      },
+    ]);
+    expect((await parent.messaging.history({ threadId, anchor })).messages.at(-1)?.id).toBe(anchor);
+    expect((await parent.core.find({ query: filter.replace("12-05", "12-04") })).items).toEqual([]);
+    expect(
+      (await parent.core.find({ query: filter.replace("Sara Mansour", "Nadia") })).items,
+    ).toEqual([]);
+    const stranger = as(DEMO.office);
+    expect((await stranger.core.find({ query: filter })).items).toEqual([]);
+    expect(
+      (await stranger.core.find({ query: "", recent: [{ kind: "thread", id: anchor }] })).items,
+    ).toEqual([]);
+    await expect(stranger.messaging.history({ threadId, anchor })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(
+      parent.messaging.history({ threadId, anchor: "thread-office-absence-m0" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("uses the record's own audience for module entries, including an exact notice link", async () => {
+    const allowed = as(DEMO.teacher).core;
+    const family = as(DEMO.parent);
+    for (const [query, kind, who, blocked] of [
+      ["type:project Confirm the hall booking", "project", DEMO.teacher, DEMO.parent],
+      ["type:discussion Congruent shapes", "discussion", DEMO.studentHigh, DEMO.parent],
+      ["type:meal Chicken wrap", "meal", DEMO.parent, DEMO.student612],
+      ["type:note First aid refresher", "note", DEMO.teacher, DEMO.parent],
+      ["type:event museum trip", "event", DEMO.parent, DEMO.homeroomTeacher],
+      ["type:document ruler and a protractor", "document", DEMO.studentHigh, DEMO.homeroomTeacher],
+      ["type:group Reading intervention", "group", DEMO.parent, DEMO.teacher],
+    ] as const) {
+      const [hit] = (await as(who).core.find({ query })).items;
+      expect(hit?.kind).toBe(kind);
+      if (!hit) throw new Error(query);
+      const recent = [{ kind, id: hit.id }];
+      expect((await as(who).core.find({ query: "", recent })).items.map((r) => r.id)).toEqual([
+        hit.id,
+      ]);
+      const denied = as(blocked).core;
+      expect(await denied.find({ query, includeMap: true })).toEqual({
+        kind: "NOT_FOUND",
+        items: [],
+        next: "refine",
+      });
+      expect((await denied.find({ query: "", recent })).items).toEqual([]);
+    }
+    expect(
+      (await family.core.find({ query: "type:document Notes go up in January" })).items,
+    ).toEqual([]);
+    expect(
+      (await allowed.find({ query: "type:document Notes go up in January" })).items[0]?.title,
+    ).toBe("Coming after the break");
+    const notice = "ann-trip";
+    expect(
+      (await family.core.find({ query: 'type:announcement "slip in the backpack"' })).items,
+    ).toMatchObject([{ id: notice, href: "/?announcement=" + notice }]);
+    expect(
+      (await family.announcements.list({ announcementId: notice })).map((row) => row.id),
+    ).toEqual([notice]);
+    expect(await as(DEMO.studentK5).announcements.list({ announcementId: notice })).toEqual([]);
   });
 
   it("handles typos and filters without broadening malformed requests", async () => {

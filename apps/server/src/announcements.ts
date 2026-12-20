@@ -262,16 +262,23 @@ export async function reachedBy(
 /** Announcements the viewer, or one of their students, receives, newest first. */
 export async function announcementsFor(
   context: SignedIn,
-  input: { studentId?: PersonId | undefined },
+  input: { studentId?: PersonId | undefined; announcementId?: string | undefined },
+  match?: SQL,
 ) {
   const { db } = context;
   const reaches = await reachedBy(context, t.announcement.audience, input.studentId);
   const rows = await db
     .select()
     .from(t.announcement)
-    .where(reaches)
+    .where(
+      and(
+        reaches,
+        match,
+        input.announcementId ? eq(t.announcement.id, input.announcementId) : undefined,
+      ),
+    )
     .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
-    // shortcut: older announcements can't be reached; add paging when a school needs them.
+    // Apply the audience and search predicates before limiting even for older notices.
     .limit(ANNOUNCEMENT_LIMIT);
   return cards(db, rows);
 }

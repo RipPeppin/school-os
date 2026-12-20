@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { Link } from "@tanstack/react-router";
 import type { SectionId, ShownUnit, ShownUnitItem } from "@school-os/contract";
 import { PracticeQuiz } from "@school-os/module-quizzes";
@@ -36,11 +37,12 @@ export function UnitView({
   actions?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const target = useSourceTarget();
   const headingId = `unit-${unit.id}`;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-xl border p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={headingId} dir="auto" className="flex-1 font-heading text-lg font-bold">
+        <h3 {...target(headingId)} dir="auto" className="flex-1 font-heading text-lg font-bold">
           {unit.title}
         </h3>
         {unit.hidden && <Badge variant="outline">{t("units.hiddenBadge")}</Badge>}
@@ -51,7 +53,7 @@ export function UnitView({
       ) : (
         <ul className="flex flex-col gap-2">
           {unit.items.map((item, i) => (
-            <li key={i}>
+            <li key={i} {...target(headingId + "-" + i)}>
               <Item item={item} unitId={unit.id} sectionId={unit.sectionId} reader={reader} />
             </li>
           ))}

@@ -14,6 +14,8 @@ export const manifest = {
     },
   ],
   nav: [],
+  commands: [],
+  records: {},
   permissions: ["rubrics.read", "rubrics.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

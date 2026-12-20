@@ -298,6 +298,13 @@ test.describe("announcements on Home", () => {
     const compose = page.getByRole("form", { name: "New message" });
     await compose.getByRole("combobox", { name: "Class" }).click();
     await page.getByRole("option", { name: course }).click();
+    const recipients = compose.getByRole("searchbox", { name: "Find a student or parent" });
+    await recipients.fill("Sara Mansour");
+    await expect(compose.getByText("No one matches.")).toBeVisible();
+    await expect(compose.getByRole("checkbox")).toHaveCount(0);
+    await recipients.fill("Nadi");
+    await expect(compose.getByRole("checkbox", { name: /Abdur-Rahman.*Nadia/ })).toBeVisible();
+    await recipients.fill("عَبْد");
     await compose
       .getByRole("group", { name: "To" })
       .getByRole("checkbox", { name: new RegExp(`^${student}`) })
@@ -1186,6 +1193,173 @@ test("palette search: a parent finds only their own child, in Arabic with haraka
   await own.click();
   await expect(page).toHaveURL(/[?&]student=student-demo-k5/);
   await expect(palette).toHaveCount(0);
+});
+
+test("palette and School map: approve a class name, follow the teaching assignment and run a class command", async ({
+  page,
+}) => {
+  await start(page, "staff-principal");
+  const dialog = page.getByRole("dialog");
+  const query = dialog.getByRole("combobox");
+  const search = async (text: string) => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await query.fill(text);
+  };
+  const alias = "Gr. 8 boys";
+  const edit = async () => {
+    await search("Math 8");
+    await dialog.getByRole("option", { name: "Nicknames for Math 8", exact: true }).click();
+    await expect(dialog.getByRole("textbox", { name: "Nickname" })).toBeVisible();
+  };
+  await edit();
+  await dialog.getByRole("textbox", { name: "Nickname" }).fill(alias);
+  await dialog.getByRole("button", { name: "Add nickname" }).click();
+  await expect(dialog.getByText("Approved", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await viewAs(page, teacher);
+  await search(alias);
+  await expect(dialog.getByRole("option", { name: "Math 8", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("option", { name: /Nicknames for/ })).toHaveCount(0);
+  await query.fill("Who teaches Grade 8 boys maths?");
+  await expect(dialog.getByRole("option", { name: /Math 8.*Sara Mansour/ })).toBeVisible();
+  await query.press("Enter");
+  await expect(page).toHaveURL(/\/classes\/section-42\/people$/);
+  await settled(page);
+  await search("");
+  await expect(
+    dialog.getByRole("group", { name: "Recently opened" }).getByRole("option", { name: "Math 8" }),
+  ).toBeVisible();
+  await query.fill("gradebook");
+  await dialog.getByRole("option", { name: "Open a gradebook" }).click();
+  await dialog.getByRole("option", { name: /Math 8/ }).click();
+  await expect(page).toHaveURL(/\/classes\/section-42\/grades$/);
+  await settled(page);
+  await viewAs(page, parent);
+  await search("");
+  await expect(dialog.getByRole("group", { name: "Recently opened" })).toHaveCount(0);
+  await query.fill("Who teaches Grade 8 boys maths?");
+  await expect(dialog.getByText("No results", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText(/Sara Mansour/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await viewAs(page, principal);
+  await edit();
+  await dialog.getByRole("button", { name: "Remove " + alias }).click();
+  await expect(dialog.getByText(alias, { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await search(alias);
+  await expect(dialog.getByText("No results", { exact: true }).first()).toBeVisible();
+});
+
+test("palette filters: remove a bad date by keyboard and follow the matching grade", async ({
+  page,
+}) => {
+  await start(page, "staff-math");
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog");
+  const query = dialog.getByRole("combobox");
+  await query.fill("type:student grade:8 before:tomorrow");
+  await expect(dialog.getByRole("alert")).toContainText("Check the filters");
+  const remove = dialog.getByRole("button", { name: "Remove before:tomorrow" });
+  await remove.press("Enter");
+  await expect(query).toBeFocused();
+  await expect(query).toHaveValue("type:student grade:8");
+  const first = dialog.getByRole("option").first();
+  await expect(first).toContainText("Grade 8");
+  await query.press("Enter");
+  await expect(page).toHaveURL(/\/classes\/[^/]+\/people$/);
+  await settled(page);
+});
+
+test("palette on a phone: set and remove a personal nickname", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await start(page, "staff-homeroom-2");
+  await page.getByRole("button", { name: /Search or jump/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").fill("My nicknames");
+  await dialog.getByRole("option", { name: "My nicknames" }).click();
+  await dialog.getByRole("textbox", { name: "Nickname" }).fill("Teacher of the oaks");
+  await dialog.getByRole("button", { name: "Add nickname" }).click();
+  const remove = dialog.getByRole("button", { name: "Remove Teacher of the oaks" });
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("palette on an Arabic phone: remove a filter and open a class answer", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await start(page, "staff-math", "ar");
+  await page.getByRole("button", { name: /ابحث أو انتقل/ }).click();
+  const dialog = page.getByRole("dialog");
+  const query = dialog.getByRole("combobox");
+  await query.fill("type:class grade:٨");
+  await dialog.getByRole("button", { name: /إزالة.*grade:٨/ }).click();
+  await expect(query).toHaveValue("type:class");
+  await query.fill("من يدرّس الرياضيات الصف ٨؟");
+  const hit = dialog.getByRole("option", { name: /Math 8.*Sara Mansour/ });
+  await expect(hit).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await hit.click();
+  await expect(page).toHaveURL(/\/classes\/section-42\/people$/);
+  await settled(page);
+});
+
+async function openResult(page: Page, term: string, title: RegExp) {
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog", { name: "Search or jump to", exact: true });
+  await dialog.getByRole("combobox").fill(term);
+  const hit = dialog.getByRole("option", { name: title }).first();
+  await expect(hit).toBeVisible();
+  await hit.click({ timeout: 8_000 });
+  await expect(dialog).toBeHidden();
+}
+
+test("palette sources: a parent opens an exact family message, older announcement and meal", async ({
+  page,
+}) => {
+  await start(page, "guardian-demo-1");
+  await openResult(
+    page,
+    'from:"Sara Mansour" before:2026-12-05 "Friday the 18th"',
+    /Geometry project question/,
+  );
+  await expect(page.locator('li[aria-current="true"]')).toContainText("Friday the 18th");
+  await page.getByRole("button", { name: "Latest messages", exact: true }).click();
+  await expect(page).toHaveURL(/inbox\?c=thread-geometry$/);
+  await openResult(page, "type:announcement School closes at noon", /Winter break/);
+  await expect(page).toHaveURL(/announcement=ann-winter-break/);
+  await expect(page.getByText(/Classes start again on Monday/)).toBeVisible();
+  await openResult(page, "type:meal Green Olive Kitchen", /Chicken wrap/);
+  await expect(page.locator("#meal-2026-12-14")).toBeFocused();
+  await openResult(page, "type:event museum trip", /7th grade museum trip/);
+  await expect(page.getByRole("dialog", { name: /7th grade museum trip/ })).toBeVisible();
+});
+
+test("palette sources: a teacher opens a lesson at the phrase, a group, a note and a project", async ({
+  page,
+}) => {
+  await start(page, "staff-math");
+  await openResult(page, "type:document ruler and a protractor", /What we will learn/);
+  await expect(
+    page.locator("details[open]").filter({ hasText: "ruler and a protractor" }),
+  ).toBeVisible();
+  await openResult(page, "When does the soccer team meet?", /Soccer team.*Field/);
+  await expect(page.locator("#group-group-soccer")).toBeFocused();
+  await openResult(page, "type:note First aid refresher", /Training sign-up/);
+  await expect(page.getByRole("listitem").filter({ hasText: "First aid refresher" })).toBeFocused();
+  await openResult(page, "type:project Confirm the hall booking", /Winter concert/);
+  await expect(page.getByRole("dialog").filter({ hasText: "Winter concert" })).toBeVisible();
+});
+
+test("palette sources: a student reaches a discussion prompt", async ({ page }) => {
+  await start(page, "student-demo-10");
+  await openResult(page, "type:discussion Congruent shapes", /Congruent shapes around you/);
+  await expect(page).toHaveURL(/discussions.*open=/);
+  await expect(
+    page.getByText("Congruent shapes around you", { exact: true }).first(),
+  ).toBeVisible();
 });
 
 test("survey rules: the principal sets the youngest grade, the survey form follows it, office can't change it (issue 516)", async ({
@@ -2967,6 +3141,22 @@ test.describe("Staff Hub", () => {
     await expect(
       page.getByText("Meet in the dining hall instead.", { exact: true }).first(),
     ).toBeVisible();
+    // The resolve dialog keeps keyboard focus until it has finished closing.
+    await expect(button(page, "Reopen")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByRole("dialog", { name: "Search or jump to" });
+    await expect(palette).toBeVisible();
+    await palette.getByRole("combobox").fill("What did we decide about " + subject + "?");
+    const result = palette.getByRole("option", { name: /Meet in the dining hall instead/ });
+    await expect(result).toContainText("south courtyard");
+    await expect(result).toContainText("Reopened");
+    await expect(result).toContainText("Khadija");
+    await palette
+      .getByRole("option", { name: /Source.*Where should we meet/ })
+      .click({ timeout: 8000 });
+    await expect(palette).toBeHidden();
+    await expect(page).toHaveURL(/staff-hub\?message=/);
+    await expect(page.getByText("Where should we meet?", { exact: true }).first()).toBeVisible();
   });
 
   test("on an Arabic phone a teacher starts a named topic, finds it again and adds a reply by keyboard", async ({

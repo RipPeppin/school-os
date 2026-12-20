@@ -21,6 +21,8 @@ export const manifest = {
       visible: (p) => hasRole(p, "parent") || hasRole(p, "student"),
     },
   ],
+  commands: [],
+  records: { document: "palette.documents" },
   permissions: ["units.read", "units.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

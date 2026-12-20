@@ -112,14 +112,14 @@ describePostgres("School search quality", () => {
             (hit.kind === "class" && !ids.has(hit.id)),
         ).length;
       }
-      const index = found.items.findIndex(
+      const place = found.items.findIndex(
         (hit) =>
           hit.kind === item.kind &&
           hit.id === item.expected &&
           (!item.answer || hit.answer?.kind === "teachers"),
       );
-      if (index === 0) first++;
-      if (index >= 0 && index < 3) three++;
+      if (place === 0) first++;
+      if (place >= 0 && place < 3) three++;
       else if (misses.length < 12)
         misses.push(item.query + " -> " + (found.items[0]?.title ?? found.kind));
     }
@@ -127,11 +127,12 @@ describePostgres("School search quality", () => {
     const metrics = { count, first, three, leaks, findP95ms: p95(find), answerP95ms: p95(answer) };
     const report = "School search " + JSON.stringify(metrics);
     console.log(report);
+    if (misses.length) console.log("Top-three misses", misses);
     const output = process.env["GITHUB_STEP_SUMMARY"];
     if (output) await appendFile(output, report + "\n\n");
     expect(leaks).toBe(0);
-    expect(first / count, JSON.stringify(misses)).toBeGreaterThanOrEqual(0.95);
-    expect(three / count, JSON.stringify(misses)).toBeGreaterThanOrEqual(0.98);
+    expect(first / count).toBeGreaterThanOrEqual(0.95);
+    expect(three / count).toBeGreaterThanOrEqual(0.98);
     expect(p95(find)).toBeLessThan(150);
     expect(p95(answer)).toBeLessThan(150);
   }, 120_000);

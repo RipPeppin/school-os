@@ -1,13 +1,22 @@
 import { holds } from "@school-os/contract";
-import { and, desc, isNull, or } from "drizzle-orm";
+import { and, desc, inArray, isNull, or } from "drizzle-orm";
 import { isStaff, type SignedIn } from "./access.ts";
 import { announcementsFor } from "./announcements.ts";
 import { schoolSchema as t } from "./db/index.ts";
 import { visibleLinks } from "./links.ts";
 import { readableMemo } from "./memo.ts";
-import { containsText, excerpt, rankName, type Ranked, type SearchTerms } from "./search-query.ts";
+import {
+  containsText,
+  excerpt,
+  rankName,
+  selected,
+  type Ranked,
+  type SearchTerms,
+} from "./search-query.ts";
 
-export async function searchNotes(c: SignedIn, { type, text }: SearchTerms) {
+export async function searchNotes(c: SignedIn, q: SearchTerms) {
+  const { type, text } = q;
+  const ids = selected(q, "note");
   const hits: Ranked[] = [];
   function add(
     kind: "announcement" | "note",
@@ -24,18 +33,15 @@ export async function searchNotes(c: SignedIn, { type, text }: SearchTerms) {
       });
   }
   if (!type || type === "announcement") {
-    for (const a of await announcementsFor(c, {})) {
-      const href =
-        a.audience.scope === "section" && isStaff(c.viewer)
-          ? "/classes/" + encodeURIComponent(a.audience.sectionId) + "/announcements"
-          : "/";
-      add(
-        "announcement",
-        a.id,
-        a.title,
-        href + "#announcement-" + encodeURIComponent(a.id),
-        a.body,
-      );
+    const notice = t.announcement;
+    const opened = selected(q, "announcement");
+    const match = text
+      ? or(containsText(notice.title, text), containsText(notice.body, text))
+      : opened
+        ? inArray(notice.id, opened)
+        : undefined;
+    for (const a of await announcementsFor(c, {}, match)) {
+      add("announcement", a.id, a.title, "/?announcement=" + encodeURIComponent(a.id), a.body);
     }
   }
   if (type === "announcement") return hits;
@@ -51,6 +57,11 @@ export async function searchNotes(c: SignedIn, { type, text }: SearchTerms) {
     .where(
       and(
         await readableMemo(c),
+        ids &&
+          inArray(
+            m.id,
+            ids.map((id) => id.slice("memo:".length)),
+          ),
         text ? or(containsText(m.heading, text), containsText(m.body, text)) : undefined,
       ),
     )
@@ -72,6 +83,11 @@ export async function searchNotes(c: SignedIn, { type, text }: SearchTerms) {
       .where(
         and(
           isNull(d.removedAt),
+          ids &&
+            inArray(
+              d.id,
+              ids.map((id) => id.slice("drill:".length)),
+            ),
           text ? or(containsText(d.kind, text), containsText(d.notes, text)) : undefined,
         ),
       )
