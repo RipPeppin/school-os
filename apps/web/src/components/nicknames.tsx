@@ -92,7 +92,7 @@ export function Nicknames({ record, onClose }: { record: Naming; onClose: () => 
                   dir="auto"
                   autoComplete="off"
                   value={value}
-                  disabled={blocked}
+                  readOnly={blocked}
                   maxLength={80}
                   aria-invalid={invalid}
                   onChange={(e) => {

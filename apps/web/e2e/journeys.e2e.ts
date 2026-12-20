@@ -463,8 +463,9 @@ test.describe("announcements on Home", () => {
     await expect(page.getByText(notice)).toHaveCount(0);
   });
 
-  test("staff group notice: the principal posts to a group, a member reads it, an outsider doesn't see it", async ({
+  test("staff group notice: the palette drops a former member's result and recent link", async ({
     page,
+    browser,
   }) => {
     const group = "Journey: Math team";
     const title = "Journey: Math team meets Thursday";
@@ -496,6 +497,43 @@ test.describe("announcements on Home", () => {
     await notices.getByRole("button", { name: new RegExp(title) }).click();
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
     await page.keyboard.press("Escape");
+
+    // Leave a recent result open in Sara's session. The principal changes the
+    // group in another session, so neither a reload nor View as clears her list.
+    const phrase = "type:announcement Math team meets Thursday";
+    await openResult(page, phrase, /Math team meets Thursday/);
+    await expect(page.getByText("Bring your unit plans.")).toBeVisible();
+    const source = page.url();
+    await go(page, "/calendar");
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByRole("dialog");
+    const recent = palette.getByRole("group", { name: "Recently opened" });
+    await expect(recent.getByRole("option", { name: /Math team meets Thursday/ })).toBeVisible();
+    const manager = await browser.newPage();
+    try {
+      await start(manager, "staff-principal");
+      await go(manager, "/permissions");
+      await manager.getByRole("button", { name: "Edit " + group, exact: true }).click();
+      const edit = manager.getByRole("dialog", { name: "Edit " + group });
+      await edit.getByRole("checkbox", { name: /^Sara Mansour / }).uncheck();
+      await edit.getByRole("checkbox", { name: /^Imran Siddiqui / }).check();
+      await edit.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(edit).toHaveCount(0);
+    } finally {
+      await manager.close();
+    }
+    await page.bringToFront();
+    // Keep the input and focus where they were while the open palette refreshes.
+    await expect(recent).toHaveCount(0, { timeout: 25_000 });
+    await expect(palette.getByRole("combobox")).toBeFocused();
+    await palette.getByRole("combobox").fill(phrase);
+    await expect(palette.getByText("No results", { exact: true }).first()).toBeVisible();
+    await expect(palette).not.toContainText("Bring your unit plans.");
+    await page.keyboard.press("Escape");
+    await go(page, "/" + new URL(source).search);
+    await expect(page.getByText("No announcements.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText("Bring your unit plans.");
+    await go(page, "/");
 
     // Leila, a teacher outside the group, doesn't get it.
     await viewAs(page, "Leila");
@@ -1197,6 +1235,7 @@ test("palette search: a parent finds only their own child, in Arabic with haraka
 
 test("palette and School map: approve a class name, follow the teaching assignment and run a class command", async ({
   page,
+  browser,
 }) => {
   await start(page, "staff-principal");
   const dialog = page.getByRole("dialog");
@@ -1234,6 +1273,36 @@ test("palette and School map: approve a class name, follow the teaching assignme
   await dialog.getByRole("option", { name: /Math 8/ }).click();
   await expect(page).toHaveURL(/\/classes\/section-42\/grades$/);
   await settled(page);
+
+  // Repeat from a second device in Arabic, including the accessible result
+  // label, the highlighted option and keyboard activation at phone width.
+  const phone = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  try {
+    await start(phone, "staff-math", "ar");
+    await phone.getByRole("button", { name: /ابحث أو انتقل/ }).click();
+    const sheet = phone.getByRole("dialog");
+    const input = sheet.getByRole("combobox");
+    await input.fill(alias);
+    await expect(sheet.getByRole("option", { name: "Math 8", exact: true })).toBeVisible();
+    await input.fill("من يدرّس الرياضيات الصف ٨؟");
+    const answer = sheet.getByRole("option", { name: /Math 8.*Sara Mansour/ });
+    await expect(answer).toBeVisible();
+    await expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      await answer.evaluate((option) => option.id),
+    );
+    await input.press("Enter");
+    await expect(phone).toHaveURL(/\/classes\/section-42\/people$/);
+    await settled(phone);
+    await phone.keyboard.press("ControlOrMeta+k");
+    await input.fill("فتح سجل الدرجات");
+    await sheet.getByRole("option", { name: "فتح سجل الدرجات" }).click();
+    await sheet.getByRole("option", { name: /Math 8/ }).click();
+    await expect(phone).toHaveURL(/\/classes\/section-42\/grades$/);
+    await settled(phone);
+  } finally {
+    await phone.close();
+  }
   await viewAs(page, parent);
   await search("");
   await expect(dialog.getByRole("group", { name: "Recently opened" })).toHaveCount(0);
@@ -1278,10 +1347,12 @@ test("palette on a phone: set and remove a personal nickname", async ({ page }) 
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox").fill("My nicknames");
   await dialog.getByRole("option", { name: "My nicknames" }).click();
-  await dialog.getByRole("textbox", { name: "Nickname" }).fill("Teacher of the oaks");
-  await dialog.getByRole("button", { name: "Add nickname" }).click();
+  const nickname = dialog.getByRole("textbox", { name: "Nickname" });
+  await nickname.fill("Teacher of the oaks");
+  await nickname.press("Enter");
   const remove = dialog.getByRole("button", { name: "Remove Teacher of the oaks" });
   await expect(remove).toBeVisible();
+  await expect(nickname).toBeFocused();
   await remove.click();
   await expect(remove).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
