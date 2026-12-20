@@ -16,6 +16,7 @@ import {
   onTodoList,
   Person,
   type PersonId,
+  type SectionId,
   type Submission,
   todoState,
   TURNED_IN,
@@ -34,12 +35,15 @@ import {
 } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
+import { batched, byId, shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
   grade,
   lineItemFor,
+  missingWork,
   recordHandIn,
-  resultOf,
+  seenResultOf,
+  resultsOf,
   saveLineItem,
   setLineItemPosted,
   toLineItem,
@@ -59,11 +63,18 @@ const toAssignment = ({ attachments, submission, posted, ...li }: LineItemRow): 
 });
 const toSubmission = ({ schoolId: _s, ...s }: typeof t.submission.$inferSelect): Submission => s;
 
+const submissionRows = batched(async (db: SchoolDb, ids: PersonId[], lineItemId: string) =>
+  byId(
+    await db
+      .select()
+      .from(t.submission)
+      .where(and(eq(t.submission.lineItemId, lineItemId), inArray(t.submission.studentId, ids))),
+    (s) => s.studentId,
+  ),
+);
+
 async function submissionOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
-  const [row] = await db
-    .select()
-    .from(t.submission)
-    .where(and(eq(t.submission.lineItemId, lineItemId), eq(t.submission.studentId, studentId)));
+  const [row] = await submissionRows(db, studentId, lineItemId);
   return row ? toSubmission(row) : null;
 }
 
@@ -78,13 +89,24 @@ const dueDatesWhere = (db: SchoolDb, where: SQL | undefined) =>
     .from(t.dueDate)
     .where(where);
 export const dueDatesOf = (db: SchoolDb, lineItemId: string, studentId?: PersonId) =>
-  dueDatesWhere(
-    db,
-    and(
-      eq(t.dueDate.lineItemId, lineItemId),
-      studentId ? eq(t.dueDate.studentId, studentId) : undefined,
+  studentId
+    ? itemDueDates(db, studentId, lineItemId)
+    : dueDatesWhere(db, eq(t.dueDate.lineItemId, lineItemId));
+
+const itemDueDates = batched(async (db: SchoolDb, ids: PersonId[], lineItemId: string) =>
+  byId(
+    await dueDatesWhere(
+      db,
+      and(eq(t.dueDate.lineItemId, lineItemId), inArray(t.dueDate.studentId, ids)),
     ),
-  );
+    (d) => d.studentId,
+  ),
+);
+
+/** Every one of a student's own due dates. */
+export const studentDueDates = batched(async (db: SchoolDb, ids: PersonId[]) =>
+  byId(await dueDatesWhere(db, inArray(t.dueDate.studentId, ids)), (d) => d.studentId),
+);
 
 /**
  * A student hands work in, now or at `submittedAt`: the newest hand-in replaces the one before, and
@@ -123,49 +145,82 @@ export async function handIn(
   return { submission: toSubmission(submission), result };
 }
 
+/** Work in these classes that students may see yet (issue 198). */
+const visibleWork = (sectionIds: SectionId[], assignedBefore: string | undefined) =>
+  and(
+    inArray(t.lineItem.sectionId, sectionIds),
+    assignedBefore ? lt(t.lineItem.assignedAt, assignedBefore) : undefined,
+  );
+
+/** The classes' work due from `from` to before `dueBefore`: the same for everyone in them. */
+const dueWork = shared(
+  (
+    db: SchoolDb,
+    sectionIds: SectionId[],
+    from: string,
+    dueBefore: string,
+    assignedBefore: string | undefined,
+  ) =>
+    db
+      .select()
+      .from(t.lineItem)
+      .where(
+        and(
+          visibleWork(sectionIds, assignedBefore),
+          gte(t.lineItem.dueAt, from),
+          lt(t.lineItem.dueAt, dueBefore),
+        ),
+      ),
+);
+
+/** These line items, where they are in these classes. */
+const listedWork = shared(
+  (db: SchoolDb, sectionIds: SectionId[], ids: string[], assignedBefore: string | undefined) =>
+    db
+      .select()
+      .from(t.lineItem)
+      .where(and(visibleWork(sectionIds, assignedBefore), inArray(t.lineItem.id, ids))),
+);
+
 /** A student's due and overdue work, soonest first (assignments.todo, home.student). */
 export async function todoFor(context: SignedIn, input: { studentId: PersonId }) {
   const { db } = context;
   const view = await can.studentWork(context, input.studentId);
   const today = context.today;
   const horizon = addDays(today, 14);
-  const own = await dueDatesWhere(db, eq(t.dueDate.studentId, input.studentId));
-  // From the work itself: a student has no result row until they hand in or are graded.
-  const rows = await db
-    .select({ result: t.result, item: t.lineItem })
-    .from(t.lineItem)
-    .leftJoin(
-      t.result,
-      and(eq(t.result.lineItemId, t.lineItem.id), eq(t.result.studentId, input.studentId)),
-    )
-    .where(
-      and(
-        inArray(t.lineItem.sectionId, view.sectionIds),
-        // Work scheduled for a later day stays off the to-do list until then (issue 198).
-        view.seesHeld ? undefined : lt(t.lineItem.assignedAt, addDays(today, 1)),
-        // Only work the filter below can keep: due in the window, or overdue and marked missing.
-        or(
-          and(gte(t.lineItem.dueAt, today), lt(t.lineItem.dueAt, addDays(horizon, 1))),
-          and(lt(t.lineItem.dueAt, today), eq(t.result.status, "missing")),
-          // Work this student has their own date for; the filter below reads that date.
-          own.length
-            ? inArray(
-                t.lineItem.id,
-                own.map((d) => d.lineItemId),
-              )
-            : undefined,
-        ),
-      ),
-    );
+  const [own, missing] = await Promise.all([
+    studentDueDates(db, input.studentId),
+    missingWork(db, input.studentId),
+  ]);
+  const sectionIds = [...view.sectionIds].sort();
+  const assignedBefore = view.seesHeld ? undefined : addDays(today, 1);
+  // From the work itself: a student has no result row until they hand in or are graded. Only what
+  // can stay on the list: due in the window, marked missing, or with this student's own date.
+  const window = await dueWork(db, sectionIds, today, addDays(horizon, 1), assignedBefore);
+  const inWindow = new Set(window.map((li) => li.id));
+  const moved = [...new Set([...own.map((d) => d.lineItemId), ...missing])]
+    .filter((id) => !inWindow.has(id))
+    .sort();
+  const work = moved.length
+    ? [...window, ...(await listedWork(db, sectionIds, moved, assignedBefore))]
+    : window;
+  const results = work.length
+    ? await resultsOf(
+        db,
+        input.studentId,
+        work.map((li) => li.id),
+      )
+    : new Map<string, never>();
+  const rows = work.map((item) => ({ item, result: results.get(item.id) ?? null }));
   const items = rows
     .map(({ result: r, item: row }) => {
       const item = { ...row, dueAt: dueAtFor(row, input.studentId, own) };
       const due = item.dueAt.slice(0, 10);
-      const result = r && toResult(r);
+      const result = r && toResult(r.row);
       const state = todoState(result, due, today);
       return {
         item,
-        result: !result || view.seesHeld || item.posted ? result : heldResult(result),
+        result: !result || view.seesHeld || r?.posted ? result : heldResult(result),
         state,
         due,
       };
@@ -285,13 +340,14 @@ export const assignments = {
     if (!view.sectionIds.includes(section.id)) throw new ORPCError("FORBIDDEN");
     // Work scheduled for a later day stays hidden from students and parents (issue 198).
     if (!view.seesHeld && isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
-    const result = await resultOf(db, row.id, studentId);
+    const seen = await seenResultOf(db, row.id, studentId);
+    const result = seen?.result ?? null;
     const dueAt = dueAtFor(row, studentId, await dueDatesOf(db, row.id, studentId));
     return {
       assignment: { ...assignment, lineItem: { ...assignment.lineItem, dueAt } },
       section,
       submission: await submissionOf(db, row.id, studentId),
-      result: result && !view.seesHeld && !assignment.posted ? heldResult(result) : result,
+      result: result && !view.seesHeld && !seen?.posted ? heldResult(result) : result,
     };
   }),
 
@@ -325,10 +381,12 @@ export const assignments = {
     if (isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     if (row.submission !== "online")
       throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
-    const { submission, result } = await db.transaction((tx) =>
+    const { submission } = await db.transaction((tx) =>
       handIn(tx, row, viewing.id, { text: input.text, attachments: input.attachments }),
     );
-    return { submission, result: row.posted ? result : heldResult(result) };
+    const seen = await seenResultOf(db, row.id, viewing.id);
+    if (!seen) throw new ORPCError("INTERNAL_SERVER_ERROR");
+    return { submission, result: seen.posted ? seen.result : heldResult(seen.result) };
   }),
 
   queue: os.assignments.queue.handler(async ({ context, input }) => {

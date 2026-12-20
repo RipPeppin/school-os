@@ -27,6 +27,7 @@ import {
 } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays } from "./clock.ts";
+import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
@@ -71,6 +72,8 @@ const clock = (minutes: number) => {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00`;
 };
 
+const scheduledGroups = shared((db: SchoolDb) => db.select().from(g).where(isNotNull(g.schedule)));
+
 /**
  * Each meeting from..to of the groups the viewer runs, is in, or has a child in, or with
  * `studentId` only that student's (issue 510). Members, their families and the group's staff all
@@ -84,7 +87,7 @@ export async function groupMeetings(
 ): Promise<CalendarEvent[]> {
   const { db, viewer } = v;
   const kids = new Set((await factsOf(v)).children.map((c) => c.studentId));
-  const rows = (await db.select().from(g).where(isNotNull(g.schedule))).map(toGroup);
+  const rows = (await scheduledGroups(db)).map(toGroup);
   return rows.flatMap((group) => {
     const s = group.schedule;
     const childIds = group.studentIds.filter((id) => kids.has(id));

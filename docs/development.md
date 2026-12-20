@@ -105,6 +105,19 @@ After issue 449, 2026-12-16, same PC, run back to back with the baseline code (b
 
 No call failed, and peak memory didn't change (server about 280 MiB). A CPU profile of the burst showed the server busy 60 to 90% of the time, building queries and parsing results, so a pool above 8 did no better: fewer queries per request is what helps next.
 
+After issue 696, requests that arrive together share their reads (`apps/server/src/db/share.ts`). Identical reads run once, and reads of one person's rows run as one query for everyone waiting. Nothing is cached: a query starts only after every caller it answers has asked, so nobody gets data older than their request. The burst went from about 2,250 queries to about 210, where one student's six calls alone take about 78. `query-count.test.ts` fails when either number grows.
+
+Measured 2026-12-20 on the same Windows PC, `pnpm load` run before, after, before, after (read p50 / p95; writes for the outage):
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Classroom burst (reads) | 903 / 969 ms, 946 / 1030 ms | 327 / 372 ms, 323 / 372 ms |
+| Morning rush (reads) | 21 / 29 ms, 22 / 30 ms | 21 / 30 ms, 21 / 30 ms |
+| Palette search (reads) | 169 / 330 ms, 149 / 300 ms | 122 / 278 ms, 122 / 278 ms |
+| Outage reconnect (writes) | 190 / 1802 ms, 150 / 895 ms | 118 / 671 ms, 130 / 750 ms |
+
+Most of what is left is the freshly started server itself: the same burst repeated on a warm server answered in 140 to 190 ms (p50), and 180 requests that touch no database took 200 ms on a cold server. When you add a read to a screen many people open at once, use `shared` or `batched`; the query must depend on nothing but their arguments.
+
 ### Staff Hub load and access checks
 
 Run `pnpm db:up` and `pnpm load:staff`. The command seeds separate disposable databases, calls the authenticated procedures, and drops its databases on exit. Use `--small` for the first stage or `--roster` to exercise the largest directory with 10,000 posts. The full run adds 100, 1,000 and 5,000 learners to the demo school in stages. It includes three school years, 400 messages per topic, a mix of common and rare phrases, and one generated PDF reference per 250 messages. One fifth of the topics are outside the reader’s history window.
