@@ -30,7 +30,7 @@ import {
   lineItemFor,
   missingWork,
   recordHandIn,
-  resultOf,
+  seenResultOf,
   resultsOf,
   saveLineItem,
   setLineItemPosted,
@@ -204,11 +204,11 @@ export async function todoFor(context: SignedIn, input: { studentId: PersonId })
     .map(({ result: r, item: row }) => {
       const item = { ...row, dueAt: dueAtFor(row, input.studentId, own) };
       const due = item.dueAt.slice(0, 10);
-      const result = r && toResult(r);
+      const result = r && toResult(r.row);
       const state = todoState(result, due, today);
       return {
         item,
-        result: !result || view.seesHeld || item.posted ? result : heldResult(result),
+        result: !result || view.seesHeld || r?.posted ? result : heldResult(result),
         state,
         due,
       };
@@ -328,13 +328,14 @@ export const assignments = {
     if (!view.sectionIds.includes(section.id)) throw new ORPCError("FORBIDDEN");
     // Work scheduled for a later day stays hidden from students and parents (issue 198).
     if (!view.seesHeld && isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
-    const result = await resultOf(db, row.id, studentId);
+    const seen = await seenResultOf(db, row.id, studentId);
+    const result = seen?.result ?? null;
     const dueAt = dueAtFor(row, studentId, await dueDatesOf(db, row.id, studentId));
     return {
       assignment: { ...assignment, lineItem: { ...assignment.lineItem, dueAt } },
       section,
       submission: await submissionOf(db, row.id, studentId),
-      result: result && !view.seesHeld && !assignment.posted ? heldResult(result) : result,
+      result: result && !view.seesHeld && !seen?.posted ? heldResult(result) : result,
     };
   }),
 
@@ -368,10 +369,12 @@ export const assignments = {
     if (isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     if (row.submission !== "online")
       throw new ORPCError("BAD_REQUEST", { message: "This work is not handed in online." });
-    const { submission, result } = await db.transaction((tx) =>
+    const { submission } = await db.transaction((tx) =>
       handIn(tx, row, viewing.id, { text: input.text, attachments: input.attachments }),
     );
-    return { submission, result: row.posted ? result : heldResult(result) };
+    const seen = await seenResultOf(db, row.id, viewing.id);
+    if (!seen) throw new ORPCError("INTERNAL_SERVER_ERROR");
+    return { submission, result: seen.posted ? seen.result : heldResult(seen.result) };
   }),
 
   queue: os.assignments.queue.handler(async ({ context, input }) => {

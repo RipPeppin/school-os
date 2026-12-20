@@ -27,7 +27,7 @@ import { type SignedIn, authed, can, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
-import { batched, byId, shared } from "./db/share.ts";
+import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
@@ -82,8 +82,16 @@ export async function lineItemFor(db: SchoolDb, id: string) {
 }
 
 export async function resultOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
-  const [row] = await resultRows(db, studentId, [lineItemId]);
-  return row ? toResult(row) : null;
+  return (await seenResultOf(db, lineItemId, studentId))?.result ?? null;
+}
+
+/**
+ * A result with its line item's posted flag, read in one statement: read apart, a teacher who holds
+ * the work and changes the score in between would have the new score shown as posted.
+ */
+export async function seenResultOf(db: SchoolDb, lineItemId: string, studentId: PersonId) {
+  const [found] = await resultRows(db, studentId, [lineItemId]);
+  return found ? { result: toResult(found.row), posted: found.posted } : null;
 }
 
 /** The line items a student's results mark as missing. */
@@ -104,17 +112,18 @@ const missingRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
 /** One student's result rows for these line items, by line item. */
 export async function resultsOf(db: SchoolDb, studentId: PersonId, itemIds: string[]) {
   const rows = await resultRows(db, studentId, itemIds);
-  return new Map(rows.map((r) => [r.lineItemId, r]));
+  return new Map(rows.map((r) => [r.row.lineItemId, r]));
 }
 
-/** Each student's rows for these line items. */
+/** Each student's rows for these line items, each with whether its work is posted. */
 const resultRows = batched(async (db: SchoolDb, ids: PersonId[], itemIds: string[]) =>
   byId(
     await db
-      .select()
+      .select({ row: t.result, posted: t.lineItem.posted })
       .from(t.result)
+      .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
       .where(and(inArray(t.result.lineItemId, itemIds), inArray(t.result.studentId, ids))),
-    (r) => r.studentId,
+    (r) => r.row.studentId,
   ),
 );
 
@@ -517,14 +526,18 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
 
 const classBook = shared(
   async (db: SchoolDb, sectionIds: SectionId[], periodId: string, shownOn?: string) => {
-    const [categories, rules, items] = await Promise.all([
-      // In ID order, which an update doesn't change.
-      db
-        .select()
-        .from(t.category)
-        .where(inArray(t.category.sectionId, sectionIds))
-        .orderBy(asc(t.category.id)),
-      db.select().from(t.gradingRules).where(inArray(t.gradingRules.sectionId, sectionIds)),
+    const [[categories, rules], items] = await both(
+      db,
+      both(
+        db,
+        // In ID order, which an update doesn't change.
+        db
+          .select()
+          .from(t.category)
+          .where(inArray(t.category.sectionId, sectionIds))
+          .orderBy(asc(t.category.id)),
+        db.select().from(t.gradingRules).where(inArray(t.gradingRules.sectionId, sectionIds)),
+      ),
       db
         .select()
         .from(t.lineItem)
@@ -535,7 +548,7 @@ const classBook = shared(
             shownOn ? lt(t.lineItem.assignedAt, addDays(shownOn, 1)) : undefined,
           ),
         ),
-    ]);
+    );
     items.sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
     return [categories, rules, items] as const;
   },
@@ -572,11 +585,15 @@ async function bookOf(
 ) {
   const [categories, rules, items] = await classBook(db, sectionIds, periodId, shownOn);
   const itemIds = items.map((i) => i.id);
-  const [results, dueDates] = items.length
+  const [found, dueDates] = items.length
     ? await Promise.all([
         studentId
           ? resultRows(db, studentId, itemIds)
-          : db.select().from(t.result).where(inArray(t.result.lineItemId, itemIds)),
+          : db
+              .select()
+              .from(t.result)
+              .where(inArray(t.result.lineItemId, itemIds))
+              .then((rows) => rows.map((row) => ({ row, posted: undefined }))),
         // Students' own due dates (issue 197), which the late penalty counts from (issue 265).
         // shortcut: a quiz accommodation's due date (ownDueDates) isn't added here, nor in assignments'
         // to-do or the calendar; read it through quizzes.ts once those reads leave this module.
@@ -584,12 +601,18 @@ async function bookOf(
       ])
     : [[], []];
   const order = new Map(items.map((li, i) => [li.id, i]));
+  // A student's book takes each posted flag from the read that brought the result (seenResultOf).
+  const posted = new Set(
+    studentId
+      ? found.filter((r) => r.posted).map((r) => r.row.lineItemId)
+      : items.filter((i) => i.posted).map((i) => i.id),
+  );
+  const results = found.map((r) => r.row);
   results.sort(
     (a, b) =>
       (order.get(a.lineItemId) ?? 0) - (order.get(b.lineItemId) ?? 0) ||
       a.studentId.localeCompare(b.studentId),
   );
-  const posted = new Set(items.filter((i) => i.posted).map((i) => i.id));
   return {
     categories,
     rules: new Map<string, GradingRules>(

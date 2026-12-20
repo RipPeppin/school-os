@@ -7,6 +7,7 @@ import { Hono, type Context as HonoContext, type MiddlewareHandler } from "hono"
 import { createMiddleware } from "hono/factory";
 import { clientIp, crossOrigin, inlineScriptHashes, rateLimit } from "./request-guards.ts";
 import { secureHeaders } from "hono/secure-headers";
+import { routePath } from "hono/route";
 import { bodyLimit } from "hono/body-limit";
 import { authFor, connectClassroom, googleToken, signedInPerson, signedInViewer } from "./auth.ts";
 import { incidents, saveIncident } from "./incidents.ts";
@@ -139,6 +140,14 @@ export const allowPageScripts = (html: string) => {
 
 // Before every route, so API, sign-in and file responses carry them too. Resources load from this
 // origin only (Cross-Origin-Resource-Policy: same-origin, the default).
+// Hono's own handler prints the error, and a failed query's message holds its parameters, such as
+// session tokens. log.error keeps only the error's kind.
+app.onError((error, c) => {
+  if ("getResponse" in error) return error.getResponse();
+  log.error("request failed", { path: routePath(c), error });
+  return c.json({ message: "Something went wrong." }, 500);
+});
+
 app.use("*", secureHeaders());
 app.use("*", async (c, next) => {
   await next();

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { batched, byId, shared } from "./share.ts";
+import { batched, byId, MAX_BATCH, shared } from "./share.ts";
 
 /** A table whose rows the test changes, and a log of what each read asked for. */
 function table() {
@@ -66,4 +66,60 @@ it("gives a failure to everyone waiting on it, and reads again next time", async
   expect(rows).toEqual([1]);
   // Callers share the array, so changing it in place fails.
   expect(() => rows.push(2)).toThrow(TypeError);
+});
+
+it("fails only the caller whose ID the database refuses", async () => {
+  const reads: number[] = [];
+  const get = batched(async (_db: object, ids: string[]) => {
+    reads.push(ids.length);
+    if (ids.includes("bad")) throw new Error("Failed query", { cause: { code: "22021" } });
+    return (id: string) => id.toUpperCase();
+  });
+  const db = {};
+  const got = await Promise.allSettled([get(db, "a"), get(db, "bad"), get(db, "b")]);
+  expect(got.map((r) => (r.status === "fulfilled" ? r.value : r.status))).toEqual([
+    "A",
+    "rejected",
+    "B",
+  ]);
+  expect(reads).toEqual([3, 1, 1, 1]);
+});
+
+it("doesn't ask again one by one when the database is down", async () => {
+  let reads = 0;
+  const get = batched(async (_db: object, _ids: string[]) => {
+    reads++;
+    throw new Error("timeout");
+  });
+  const db = {};
+  const got = await Promise.allSettled([get(db, "a"), get(db, "b")]);
+  expect(got.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+  expect(reads).toBe(1);
+});
+
+it("splits a long queue into queries of a bounded size", async () => {
+  const sizes: number[] = [];
+  const get = batched(async (_db: object, ids: number[]) => {
+    sizes.push(ids.length);
+    return (id: number) => id;
+  });
+  const db = {};
+  const ids = Array.from({ length: MAX_BATCH + 2 }, (_, i) => i);
+  expect(await Promise.all(ids.map((id) => get(db, id)))).toEqual(ids);
+  expect(sizes).toEqual([MAX_BATCH, 2]);
+});
+
+it("freezes shared answers all the way down", async () => {
+  const sections = shared(async (_db: object) => [{ studentIds: ["a"] }]);
+  const rows = batched(async (_db: object, ids: string[]) =>
+    byId(
+      ids.map((id) => ({ id, tags: ["x"] })),
+      (r) => r.id,
+    ),
+  );
+  const db = {};
+  const [section] = await sections(db);
+  const [row] = await rows(db, "a");
+  expect(() => section?.studentIds.push("b")).toThrow(TypeError);
+  expect(() => row?.tags.push("y")).toThrow(TypeError);
 });

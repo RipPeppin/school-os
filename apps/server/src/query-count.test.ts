@@ -6,7 +6,7 @@ import { DEMO } from "@school-os/fake-data";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
-import { describePostgres } from "./testing.ts";
+import { describePostgres, wrapQueries } from "./testing.ts";
 
 describePostgres("query count on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -52,6 +52,38 @@ describePostgres("query count on PostgreSQL", () => {
       spy.mockRestore();
     }
   };
+
+  /**
+   * Watches `run`'s queries, each held back `delay` ms so that which requests arrive together does
+   * not depend on how fast the database answers. `atOnce` is the most one connection had running.
+   */
+  async function watch<T>(run: () => Promise<T>, delay = 0) {
+    const running = new Map<unknown, number>();
+    let count = 0;
+    let atOnce = 0;
+    const restore = wrapQueries(Client.prototype, ({ client, args }, send) => {
+      count++;
+      const now = (running.get(client) ?? 0) + 1;
+      running.set(client, now);
+      atOnce = Math.max(atOnce, now);
+      const end = () => running.set(client, (running.get(client) ?? 1) - 1);
+      const done = args.at(-1);
+      const later = new Promise((go) => setTimeout(go, delay));
+      if (typeof done !== "function") return later.then(() => send()).finally(end);
+      const answered = (...result: unknown[]) => {
+        end();
+        Reflect.apply(done, undefined, result);
+      };
+      void later.then(() => send([...args.slice(0, -1), answered]));
+      return undefined;
+    });
+    try {
+      const value = await run();
+      return { value, count, atOnce };
+    } finally {
+      restore();
+    }
+  }
 
   it("a register saves in the same queries for one student as for the whole class", async () => {
     const teacher = as(DEMO.teacher);
@@ -213,30 +245,42 @@ describePostgres("query count on PostgreSQL", () => {
     const { addDays } = await import("./clock.ts");
     const assignmentId = work.find((w) => w.assignment.lineItem.assignedAt <= today)!.assignment
       .lineItem.id;
-    const calls = (studentId: PersonId) => {
-      const student = as(studentId);
+    const calls = (studentId: PersonId, keyed = false) => {
+      // A keyed request runs in a transaction, on one connection.
+      const student = () => as(studentId, keyed ? { "idempotency-key": crypto.randomUUID() } : {});
       return [
-        () => student.core.me(),
-        () => student.assignments.todo({ studentId }),
-        () => student.gradebook.studentGrades({ studentId }),
-        () => student.announcements.list({ studentId }),
-        () => student.calendar.events({ from: today, to: addDays(today, 21), studentId }),
-        () => student.assignments.get({ assignmentId }),
+        () => student().core.me(),
+        () => student().assignments.todo({ studentId }),
+        () => student().gradebook.studentGrades({ studentId }),
+        () => student().announcements.list({ studentId }),
+        () => student().calendar.events({ from: today, to: addDays(today, 21), studentId }),
+        () => student().assignments.get({ assignmentId }),
       ];
     };
     // Sign-ins and the school-wide cache are not what this counts.
     for (const { id } of roster) await as(id).core.me();
     const oneByOne = async (studentId: PersonId) => {
-      for (const call of calls(studentId)) await call();
+      const replies: unknown[] = [];
+      for (const call of calls(studentId)) replies.push(await call());
+      return replies;
     };
-    const alone = await queriesIn(() => oneByOne(roster[0]!.id));
-    const together = await queriesIn(() =>
-      Promise.all(roster.flatMap(({ id }) => calls(id).map((call) => call()))),
-    );
+    const everyone = (keyed?: boolean) => () =>
+      Promise.all(roster.map(({ id }) => Promise.all(calls(id, keyed).map((call) => call()))));
     expect(roster.length).toBeGreaterThan(10);
-    // One student's six calls, one after another: raise this only for a read the screen needs.
-    expect(alone).toBeLessThanOrEqual(80);
-    // The whole class at once (about 115, against 15 x 78 when nothing is shared).
-    expect(together).toBeLessThan(alone * 2.5);
+
+    const alone = await watch(() => oneByOne(roster[0]!.id));
+    const together = await watch(everyone(), 20);
+    // Sharing a read changes nobody's answer.
+    for (const [i, { id }] of roster.entries())
+      expect({ id, replies: together.value[i] }).toEqual({ id, replies: await oneByOne(id) });
+    // Measured 78 for one student's six calls and about 115 for the whole class at once, against
+    // 15 x 78 when nothing is shared. Raise these only for a read the screen needs.
+    expect(alone.count).toBeLessThanOrEqual(80);
+    expect(together.count).toBeLessThanOrEqual(122);
+
+    // In a transaction the reads take turns: pg 9 refuses a second query while one is running.
+    const keyed = await watch(everyone(true), 5);
+    expect(keyed.value).toEqual(together.value);
+    expect(keyed.atOnce).toBe(1);
   });
 });

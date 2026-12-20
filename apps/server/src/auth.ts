@@ -13,7 +13,7 @@ import { CLASSROOM_SCOPES, PersonId } from "@school-os/contract";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as z from "zod";
 import { config } from "./config.ts";
-import { devPrint } from "./log.ts";
+import { devPrint, errorKind, log } from "./log.ts";
 import { configuredEmail } from "./notifications.ts";
 import {
   controlDb,
@@ -158,6 +158,16 @@ export function createAuth(school: SchoolConnection, { rateLimit = !config.dev }
     trustedOrigins:
       listSetting(config.TRUSTED_ORIGINS) ?? (baseURL ? [baseURL] : ["http://localhost:5173"]),
     rateLimit: { enabled: rateLimit },
+    // Better Auth prints a failed query whole, with its parameters such as the session token.
+    logger: {
+      log: (level, message, ...details) => {
+        if (level !== "error" && level !== "warn") return;
+        log[level]("sign-in", {
+          note: message.split("Failed query")[0],
+          errors: details.filter((d) => d instanceof Error).map(errorKind),
+        });
+      },
+    },
     // Caddy forwards each family's own address in X-Forwarded-For; without trusting it, every request
     // would share one rate-limit bucket and one busy morning would lock the whole school out.
     advanced: {

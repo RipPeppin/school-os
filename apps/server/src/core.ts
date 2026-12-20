@@ -27,7 +27,7 @@ import {
   withAccess,
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { batched, byId, shared } from "./db/share.ts";
+import { batched, both, byId, shared } from "./db/share.ts";
 import * as audit from "./audit.ts";
 import { STAFF_ROLE, staffRoles } from "./staff-roles.ts";
 import { config } from "./config.ts";
@@ -59,23 +59,22 @@ export const sectionsWhere = (db: SchoolDb, ids?: SectionId[], day?: string) =>
 
 const readSections = shared(
   async (db: SchoolDb, ids?: SectionId[], day?: string): Promise<Section[]> => {
-    const [rows, members] = await Promise.all([
-      db
-        .select()
-        .from(t.section)
-        .where(ids ? inArray(t.section.id, ids) : undefined)
-        .orderBy(asc(t.section.startsAt), asc(t.section.courseName)),
-      db
-        .select()
-        .from(t.sectionMember)
-        .where(
-          and(
-            ids ? inArray(t.sectionMember.sectionId, ids) : undefined,
-            day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined,
-          ),
-        )
-        .orderBy(asc(t.sectionMember.personId)),
-    ]);
+    const sections = db
+      .select()
+      .from(t.section)
+      .where(ids ? inArray(t.section.id, ids) : undefined)
+      .orderBy(asc(t.section.startsAt), asc(t.section.courseName));
+    const inThem = db
+      .select()
+      .from(t.sectionMember)
+      .where(
+        and(
+          ids ? inArray(t.sectionMember.sectionId, ids) : undefined,
+          day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined,
+        ),
+      )
+      .orderBy(asc(t.sectionMember.personId));
+    const [rows, members] = await both(db, sections, inThem);
     return rows.map((row) => {
       const of = (kind: "teacher" | "student") =>
         members.filter((m) => m.sectionId === row.id && m.kind === kind).map((m) => m.personId);
