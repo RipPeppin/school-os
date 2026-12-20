@@ -1,6 +1,11 @@
 import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { Link } from "@tanstack/react-router";
-import type { SectionId, ShownUnit, ShownUnitItem } from "@school-os/contract";
+import {
+  unitSources,
+  type SectionId,
+  type ShownUnit,
+  type ShownUnitItem,
+} from "@school-os/contract";
 import { PracticeQuiz } from "@school-os/module-quizzes";
 import { ClipboardListIcon, FileTextIcon, ListChecksIcon, MessagesSquareIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -52,8 +57,8 @@ export function UnitView({
         <p className="text-sm text-muted-foreground">{t("units.emptyUnit")}</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {unit.items.map((item, i) => (
-            <li key={i} {...target(headingId + "-" + i)}>
+          {unitSources(unit).map(({ item, anchor }, i) => (
+            <li key={i} {...(anchor && target(anchor))}>
               <Item item={item} unitId={unit.id} sectionId={unit.sectionId} reader={reader} />
             </li>
           ))}

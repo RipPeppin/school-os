@@ -1341,7 +1341,7 @@ test("palette sources: a teacher opens a lesson at the phrase, a group, a note a
   page,
 }) => {
   await start(page, "staff-math");
-  await openResult(page, "type:document ruler and a protractor", /What we will learn/);
+  await openResult(page, "type:document two-column proof", /What we will learn/);
   await expect(
     page.locator("details[open]").filter({ hasText: "ruler and a protractor" }),
   ).toBeVisible();
@@ -1355,6 +1355,9 @@ test("palette sources: a teacher opens a lesson at the phrase, a group, a note a
 
 test("palette sources: a student reaches a discussion prompt", async ({ page }) => {
   await start(page, "student-demo-10");
+  await openResult(page, "type:document unit tests 50%", /Geometry/);
+  await expect(page.locator("#syllabus")).toBeFocused();
+  await expect(page.getByText(/Late work loses 10% a day/)).toBeVisible();
   await openResult(page, "type:discussion Congruent shapes", /Congruent shapes around you/);
   await expect(page).toHaveURL(/discussions.*open=/);
   await expect(

@@ -21,5 +21,6 @@ it("extracts a searchable text layer locally and tolerates a damaged PDF", async
   }
   pdf += xref + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + pdf.length + "\n%%EOF";
   expect(await pdfText(bytes(pdf))).toContain("School map reading exercise");
+  await expect(pdfText(bytes(pdf), 1)).rejects.toThrow("timed out");
   expect(await pdfText(bytes("%PDF-1.7 damaged"))).toBe("");
 }, 12_000);

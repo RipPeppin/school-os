@@ -2,6 +2,7 @@ import { or, inArray, type Column, sql, type SQL, type SQLWrapper } from "drizzl
 import { z } from "zod";
 import {
   searchTokens,
+  recentRecord,
   searchKey,
   type SchoolHit,
   type RecentRecord,
@@ -10,22 +11,9 @@ import {
 
 const filters = z.strictObject({
   type: z
-    .enum([
-      "student",
-      "class",
-      "staff",
-      "group",
-      "message",
-      "document",
-      "note",
-      "announcement",
-      "decision",
-      "event",
-      "project",
-      "survey",
-      "discussion",
-      "meal",
-    ])
+    .enum(
+      recentRecord.shape.kind.options.filter((kind) => kind !== "staffGroup" && kind !== "thread"),
+    )
     .optional(),
   grade: z
     .string()
@@ -41,6 +29,26 @@ export type SearchTerms = z.infer<typeof filters> & {
   only?: RecentRecord[];
   intent: "find" | "teacher" | "meeting" | "decision";
 };
+
+/** Filter vocabulary belongs to record kinds, not to a particular search backend. */
+export function accepts(q: SearchTerms, kind: SchoolHit["kind"]) {
+  const type = kind === "thread" ? "message" : kind === "staffGroup" ? "group" : kind;
+  if (q.type && q.type !== type) return false;
+  if (q.grade !== undefined && type !== "student" && type !== "class") return false;
+  if ((q.before || q.from) && type !== "message" && type !== "document") return false;
+  switch (q.intent) {
+    case "teacher":
+      return kind === "class";
+    case "meeting":
+      return kind === "class" || kind === "group";
+    case "decision":
+      return kind === "decision";
+    case "find":
+      return true;
+    default:
+      return false;
+  }
+}
 
 export function selected(q: SearchTerms, kind: RecentRecord["kind"]) {
   return q.only?.filter((r) => r.kind === kind).map((r) => r.id);
@@ -60,19 +68,12 @@ export function parseSearch(query: string, question: boolean): SearchTerms | und
   const f = parsed.data;
   if (f.from && searchKey(f.from).length < 2) return undefined;
   if (f.before && f.before < "1000-01-01") return undefined;
-  if (
-    f.grade !== undefined &&
-    (f.before || f.from || (f.type && f.type !== "student" && f.type !== "class"))
-  )
-    return undefined;
-  if ((f.before || f.from) && f.type && f.type !== "message" && f.type !== "document")
-    return undefined;
-  let text = words.join(" ").replace(/^"|"$/g, "").trim();
+  const phrase = words.join(" ");
+  let text = phrase.replace(/^"|"$/g, "").trim();
+  if (question && !phrase.endsWith('"')) text = text.replace(/[?؟]+$/u, "").trim();
   let intent: SearchTerms["intent"] = "find";
   if (question && !f.before && !f.from) {
-    const q = searchKey(text)
-      .replace(/[?؟]+$/u, "")
-      .trim();
+    const q = searchKey(text);
     const forms = [
       [
         "teacher",
@@ -84,7 +85,7 @@ export function parseSearch(query: string, question: boolean): SearchTerms | und
       ],
       [
         "decision",
-        /^(?:what (?:was decided|did we decide)(?: about| on)?|ما القرار (?:بشان|حول)|ماذا قررنا (?:بشان|حول)|ما الذي تقرر بشان) (.+)$/u,
+        /^(?:what (?:was decided|did we decide)(?: about| on)?|ما القرار (?:بشان|حول)|ماذا قررنا (?:بشان|حول)|ما الذي تقرر بشان) (?:the )?(.+)$/u,
       ],
     ] as const;
     for (const [kind, pattern] of forms) {
@@ -110,15 +111,8 @@ export function parseSearch(query: string, question: boolean): SearchTerms | und
         .replace(/العلوم/gu, "science");
     }
   }
-  if (
-    f.type &&
-    intent !== "find" &&
-    !(intent === "teacher" && f.type === "class") &&
-    !(intent === "meeting" && (f.type === "class" || f.type === "group")) &&
-    !(intent === "decision" && f.type === "decision")
-  )
-    return undefined;
-  return { ...f, text, intent };
+  const terms = { ...f, text, intent };
+  return recentRecord.shape.kind.options.some((kind) => accepts(terms, kind)) ? terms : undefined;
 }
 
 export type Ranked = {
@@ -154,9 +148,17 @@ export const containsText = (field: SQLWrapper, term: string): SQL =>
   sql`search_norm(${field}) like ${"%" + searchKey(term).replace(/[\\%_]/g, "\\$&") + "%"}`;
 
 export function excerpt(text: string, term: string) {
-  const start = Math.max(0, searchKey(text).indexOf(searchKey(term)) - 45);
+  // Long runs of PDF whitespace and Arabic vowel marks can move the folded match
+  // outside a 160-character window. Keep the original spelling in the result.
+  const source = text.replace(/\s+/gu, " ").trim();
+  let match = searchKey(source).indexOf(searchKey(term));
+  for (const mark of source.matchAll(/[\p{M}ـ]/gu)) {
+    if (mark.index > match) break;
+    match += mark[0].length;
+  }
+  const start = Math.max(0, match - 45);
   return (
-    (start ? "…" : "") + text.slice(start, start + 160) + (text.length > start + 160 ? "…" : "")
+    (start ? "…" : "") + source.slice(start, start + 160) + (source.length > start + 160 ? "…" : "")
   );
 }
 

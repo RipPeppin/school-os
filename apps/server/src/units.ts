@@ -14,9 +14,12 @@ import {
   type ShownUnitItem,
   type Unit,
   type UnitItem,
+  plainText,
+  unitSources,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
 import { authed, can, mustExist, type SignedIn } from "./access.ts";
+import type { MaterialSearch } from "./search-materials.ts";
 import { sectionOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -254,3 +257,80 @@ export const units = {
     return { ok: true };
   }),
 };
+
+/** Project readable material only. Never index a practice quiz's answer key. */
+export async function searchUnits(
+  db: SchoolDb,
+  { visible, students, titles, only, keys, add, collect }: MaterialSearch,
+) {
+  function link(sectionId: SectionId, tab: "units" | "syllabus") {
+    const student = students.get(sectionId);
+    const section = encodeURIComponent(sectionId);
+    return student
+      ? "/units?class=" + section + "&student=" + encodeURIComponent(student)
+      : "/classes/" + section + "/" + tab;
+  }
+  const syllabi = await db
+    .select()
+    .from(t.syllabus)
+    .where(
+      and(
+        inArray(t.syllabus.sectionId, visible),
+        only &&
+          inArray(
+            sql`${t.syllabus.sectionId}`,
+            only.flatMap((id) => (id.startsWith("syllabus:") ? [id.slice(9)] : [])),
+          ),
+      ),
+    );
+  for (const { sectionId, body } of syllabi) {
+    const title = titles.get(sectionId);
+    if (title)
+      add(
+        "syllabus:" + sectionId,
+        title,
+        link(sectionId, "syllabus") + (students.has(sectionId) ? "#syllabus" : ""),
+        plainText(body),
+      );
+  }
+  const unit = t.unit;
+  const unitsOpened = only?.flatMap((id) => {
+    if (id.startsWith("unit:")) return [id.slice(5)];
+    const match = /^(?:practice|page):unit-(.+)-\d+$/.exec(id);
+    return match?.[1] ? [match[1]] : [];
+  });
+  const rows = await db
+    .select()
+    .from(unit)
+    .where(
+      and(
+        inArray(unit.sectionId, visible),
+        unitsOpened &&
+          or(
+            inArray(unit.id, unitsOpened),
+            ...keys.map(
+              (key) => sql`${unit.items} @> ${JSON.stringify([{ attachment: { key } }])}::jsonb`,
+            ),
+          ),
+        or(
+          eq(unit.hidden, false),
+          inArray(
+            unit.sectionId,
+            visible.filter((id) => !students.has(id)),
+          ),
+        ),
+      ),
+    )
+    .orderBy(unit.id);
+  for (const u of rows) {
+    const base = link(u.sectionId, "units") + "#";
+    add("unit:" + u.id, u.title, base + "unit-" + encodeURIComponent(u.id));
+    for (const { item, anchor } of unitSources(u)) {
+      if (!anchor) continue;
+      const href = base + encodeURIComponent(anchor);
+      if (item.kind === "page") add("page:" + anchor, item.title, href, plainText(item.body));
+      if (item.kind === "practice") add("practice:" + anchor, item.title, href);
+      if (item.kind === "attachment") collect(item.attachment, href);
+    }
+  }
+}

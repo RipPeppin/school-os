@@ -12,7 +12,7 @@ import {
   type SearchTerms,
 } from "../search-query.ts";
 import { readableMessage, visible, type HubDirectory } from "./access.ts";
-import { activity, receiptLinks, resolutions } from "./read.ts";
+import { activity, decisionPages } from "./read.ts";
 
 const topicLink = (id: string) => "/staff-hub?topic=" + encodeURIComponent(id);
 const messageLink = (id: string) => "/staff-hub?message=" + encodeURIComponent(id);
@@ -45,44 +45,41 @@ async function decisions(
   const byId = new Map(
     d.people.map((person) => [person.id, person.givenName + " " + person.familyName]),
   );
-  const results = await Promise.all(
-    topics.map(async (topic): Promise<Ranked[]> => {
-      // Each history page and its references recheck visibility.
-      const { id, title, summary, resolvedBy, resolvedAt, receipts } = topic;
-      const previous = await resolutions(db, d, { topicId: id });
-      const links = await receiptLinks(db, d, id, receipts);
-      const versions = [
-        ...(resolvedAt
-          ? [{ summary, resolvedAt, resolvedBy, reopenedAt: null, receipts: links(receipts) }]
-          : []),
-        ...previous.items,
-      ];
-      if (!versions.length) return [];
-      const history = versions.map((version) => ({
-        at: version.resolvedAt,
-        resolver: version.resolvedBy ? (byId.get(version.resolvedBy) ?? null) : null,
-        summary: version.summary,
-        reopenedAt: version.reopenedAt,
-        sources: version.receipts.map((source) => ({
-          title: hubPlain(source.excerpt),
-          href: messageLink(source.messageId),
-        })),
-      }));
-      return [
-        {
-          score: rankName(text, title, ...history.map((v) => v.summary)),
-          hit: {
-            kind: "decision",
-            id,
-            title,
-            href: topicLink(id),
-            answer: { kind: "decision", decisions: history },
-          },
+  if (!topics.length) return [];
+  const page = await decisionPages(db, d, topics);
+  return topics.flatMap((topic): Ranked[] => {
+    const { id, title, summary, resolvedBy, resolvedAt } = topic;
+    const { items, current } = page(topic);
+    const versions = [
+      ...(resolvedAt
+        ? [{ summary, resolvedAt, resolvedBy, reopenedAt: null, receipts: current }]
+        : []),
+      ...items,
+    ];
+    if (!versions.length) return [];
+    const history = versions.map((version) => ({
+      at: version.resolvedAt,
+      resolver: version.resolvedBy ? (byId.get(version.resolvedBy) ?? null) : null,
+      summary: version.summary,
+      reopenedAt: version.reopenedAt,
+      sources: version.receipts.map((source) => ({
+        title: source.excerpt,
+        href: messageLink(source.messageId),
+      })),
+    }));
+    return [
+      {
+        score: rankName(text, title, ...history.map((v) => v.summary)),
+        hit: {
+          kind: "decision",
+          id,
+          title,
+          href: topicLink(id),
+          answer: { kind: "decision", decisions: history },
         },
-      ];
-    }),
-  );
-  return results.flat();
+      },
+    ];
+  });
 }
 
 export async function searchHub(db: SchoolDb, d: HubDirectory, q: SearchTerms): Promise<Ranked[]> {
@@ -91,10 +88,10 @@ export async function searchHub(db: SchoolDb, d: HubDirectory, q: SearchTerms): 
   const hits: Ranked[] = [];
   const wanted = selected(q, "decision");
   if (wanted?.length) hits.push(...(await decisions(db, d, text, wanted)));
-  if (!type && !from && !before) {
+  if ((!type || type === "channel") && !from && !before) {
     for (const ch of d.channels) {
       const score = rankName(text, ch.name);
-      if (ch.joined && (q.only ? selected(q, "channel")?.includes(ch.id) : score > 1))
+      if (ch.joined && (q.only ? selected(q, "channel")?.includes(ch.id) : !text || score > 1))
         hits.push({
           score,
           hit: {
@@ -106,6 +103,7 @@ export async function searchHub(db: SchoolDb, d: HubDirectory, q: SearchTerms): 
         });
     }
   }
+  if (type === "channel") return hits;
   const authors = from
     ? d.people
         .filter((p) => rankName(from, p.givenName + " " + p.familyName, p.arabicName) > 1)

@@ -910,7 +910,7 @@ describePostgres("Staff Hub on PostgreSQL", () => {
 
   it("keeps the selected revision through reopening, without leaking changed or private posts", async () => {
     const group = await makeGroup("Rota decisions", [DEMO.teacher, imranId]);
-    const post = await head.send(send(DEMO.principal, toChannel(group), "Meet in the yard"));
+    const post = await head.send(send(DEMO.principal, toChannel(group), "Meet in the **yard**"));
     const topicId = post.topicId!;
     const messageId = post.messageId!;
     const select = { messageId, editedAt: null };
@@ -1987,6 +1987,54 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it("returns after queuing a PDF even when storage has not responded yet", async () => {
+    const { indexUpload } = await import("./attachment-text.ts");
+    let finish!: (value: undefined) => void;
+    const file = new Promise<undefined>((resolve) => {
+      finish = resolve;
+    });
+    const f = index.schoolSchema.fileText;
+    const key = "waiting.pdf";
+    const content = async () => (await db().select().from(f).where(eq(f.key, key)))[0]?.content;
+    try {
+      await indexUpload({ get: () => file }, { db: db(), schoolId }, key);
+      expect(await content()).toBeNull();
+    } finally {
+      finish(undefined);
+    }
+    await expect.poll(content).toBe("");
+  });
+
+  it("retries failed reads, indexes the next file and never revives pruned text", async () => {
+    const { indexAttachments } = await import("./attachment-text.ts");
+    const f = index.schoolSchema.fileText;
+    const school = { db: db(), schoolId };
+    const keys = ["a.txt", "b.txt", "c.txt"];
+    await db()
+      .insert(f)
+      .values(keys.map((key) => ({ key })));
+    const rows = async () =>
+      (await db().select().from(f).where(inArray(f.key, keys)).orderBy(f.key)).map(
+        (row) => row.content,
+      );
+    const file = () => ({ body: new Blob(["example"]).stream(), size: 7, type: "text/plain" });
+    await expect(
+      indexAttachments(
+        {
+          get: async (_, key) => {
+            if (key === "a.txt") throw new Error("Storage interrupted");
+            if (key === "b.txt") await db().update(f).set({ content: "" }).where(eq(f.key, key));
+            return file();
+          },
+        },
+        school,
+      ),
+    ).rejects.toThrow("Attachment read deferred");
+    expect(await rows()).toEqual([null, "", "example"]);
+    await indexAttachments({ get: async () => file() }, school);
+    expect(await rows()).toEqual(["example", "", "example"]);
+  });
 
   it("invalidates abandoned attachments while retaining delivered and scheduled files", async () => {
     const admin = await import("./admin.ts");

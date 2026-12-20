@@ -10,6 +10,8 @@ import {
   type Assignment,
   dueAtFor,
   heldResult,
+  holds,
+  workView,
   isScheduled,
   onTodoList,
   Person,
@@ -19,7 +21,17 @@ import {
   TURNED_IN,
 } from "@school-os/contract";
 import { and, asc, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
-import { can, inForceOn, ownStudentId, sectionIdsOf, authed, type SignedIn } from "./access.ts";
+import type { MaterialSearch } from "./search-materials.ts";
+import { containsText } from "./search-query.ts";
+import {
+  can,
+  factsOf,
+  inForceOn,
+  ownStudentId,
+  sectionIdsOf,
+  authed,
+  type SignedIn,
+} from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -448,3 +460,97 @@ export const assignments = {
     return toAssignment(copy);
   }),
 };
+
+/** Read instructions and linked files under the same rules as assignments.get. */
+export async function searchWork(
+  c: SignedIn,
+  { visible, students, text, only, keys, add, collect }: MaterialSearch,
+) {
+  const { db, viewer, today } = c;
+  const facts = await factsOf(c);
+  const w = t.lineItem;
+  const opened = only?.flatMap((id) => (id.startsWith("work:") ? [id.slice(5)] : []));
+  if (opened && !opened.length && !keys.length) return;
+  const attachment = (key: string) => sql`@> ${JSON.stringify([{ key }])}::jsonb`;
+  const work = await db
+    .select({
+      id: w.id,
+      sectionId: w.sectionId,
+      title: w.title,
+      description: w.description,
+      attachments: w.attachments,
+      assignedAt: w.assignedAt,
+    })
+    .from(w)
+    .where(
+      and(
+        inArray(w.sectionId, visible),
+        opened &&
+          or(
+            inArray(w.id, opened),
+            ...keys.map(
+              (key) =>
+                sql`${w.attachments} ${attachment(key)} or exists(select 1 from ${t.submission} where ${t.submission.lineItemId}=${w.id} and ${t.submission.attachments} ${attachment(key)})`,
+            ),
+          ),
+        text
+          ? or(
+              containsText(w.title, text),
+              containsText(w.description, text),
+              sql`jsonb_array_length(${w.attachments})>0 or exists(select 1 from ${t.submission} where ${t.submission.lineItemId}=${w.id} and jsonb_array_length(${t.submission.attachments})>0)`,
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(w.id);
+  const submitted: string[] = [];
+  for (const row of work) {
+    const { id, sectionId } = row;
+    const student = students.get(sectionId);
+    const staffWork = facts.teaches.has(sectionId) || holds(viewer, "viewWork", sectionId);
+    const view = student && workView(facts, student, [sectionId]);
+    if (!staffWork && !(view && !isScheduled(row, today))) continue;
+    const href =
+      "/work/" +
+      encodeURIComponent(id) +
+      (student && !staffWork ? "?student=" + encodeURIComponent(student) : "");
+    add("work:" + id, row.title, href, row.description ?? "");
+    for (const file of row.attachments) collect(file, href);
+    submitted.push(id);
+  }
+  const sub = t.submission;
+  if (submitted.length && (!only || keys.length)) {
+    const rows = await db
+      .select({
+        student: sub.studentId,
+        id: sub.lineItemId,
+        attachments: sub.attachments,
+        section: w.sectionId,
+        assignedAt: w.assignedAt,
+      })
+      .from(sub)
+      .innerJoin(w, eq(w.id, sub.lineItemId))
+      .innerJoin(
+        t.sectionMember,
+        and(
+          eq(t.sectionMember.sectionId, w.sectionId),
+          eq(t.sectionMember.personId, sub.studentId),
+          eq(t.sectionMember.kind, "student"),
+        ),
+      )
+      .where(
+        and(
+          inArray(sub.lineItemId, submitted),
+          sql`jsonb_array_length(${sub.attachments})>0`,
+          only && or(...keys.map((key) => sql`${sub.attachments} ${attachment(key)}`)),
+        ),
+      );
+    for (const row of rows) {
+      const view = workView(facts, row.student, [row.section]);
+      if (!view || (!view.seesHeld && isScheduled(row, today))) continue;
+      const href =
+        "/work/" + encodeURIComponent(row.id) + "?student=" + encodeURIComponent(row.student);
+      for (const file of row.attachments) collect(file, href);
+    }
+  }
+}

@@ -1,44 +1,57 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { schoolSchema as t, type SchoolConnection } from "./db/index.ts";
+import { errorKind, log } from "./log.ts";
 import { pdfText } from "./pdf-text.ts";
 import { MAX_FILE_BYTES, type FileStorage } from "./storage.ts";
 
 const f = t.fileText;
 let busy = false;
 
-// A null row is a durable work item. Process at most one file per host at a time. If a
+/** Persist the work before acknowledging the upload. A PDF reader can take seconds,
+ * so the person sending it should never have to wait for the worker. */
+export async function indexUpload(
+  storage: Pick<FileStorage, "get">,
+  school: SchoolConnection,
+  key: string,
+) {
+  if (!/\.(?:pdf|txt|csv)$/u.test(key)) return;
+  await school.db.insert(f).values({ key }).onConflictDoNothing();
+  const pending = indexAttachments(storage, school, key).catch((error: unknown) =>
+    log.warn("attachment indexing deferred", { error: errorKind(error) }),
+  );
+  if (!key.endsWith(".pdf")) await pending;
+}
+
+// A null row is a durable work item. Process at most one file per process at a time. If a
 // process stops, storage times out or an upload arrives mid-batch, the next sweep resumes.
 export async function indexAttachments(
-  storage: FileStorage,
+  storage: Pick<FileStorage, "get">,
   school: SchoolConnection,
   key?: string,
 ) {
   const { schoolId, db } = school;
-  if (key) {
-    if (!/\.(?:pdf|txt|csv)$/u.test(key)) return;
-    await db.insert(f).values({ key }).onConflictDoNothing();
-  }
   if (busy) return;
   busy = true;
   try {
+    // Rotate through the backlog even when an older file repeatedly times out. Bound
+    // each school's turn so recovery can move on to the other schools on the host.
+    const deadline = Date.now() + 15_000;
     const pending = await db
       .select({ key: f.key })
       .from(f)
       .where(and(isNull(f.content), key ? eq(f.key, key) : undefined))
-      .orderBy(f.key)
-      .limit(8);
+      .orderBy(sql`random()`)
+      .limit(64);
+    let failed = false;
     async function takeNext(): Promise<void> {
       const item = pending.shift();
-      if (!item) return;
-      const file = await storage.get(schoolId, item.key);
-      let content = "";
-      if (file && file.size <= MAX_FILE_BYTES) {
-        if (file.type === "application/pdf")
-          content = await pdfText(await new Response(file.body).arrayBuffer());
-        else if (file.type === "text/plain" || file.type === "text/csv")
-          content = (await new Response(file.body).text()).slice(0, 256_000);
-        else await file.body.cancel();
-      } else if (file) await file.body.cancel();
+      if (!item || Date.now() > deadline) return;
+      // Leave a failed read pending without blocking every file behind it.
+      const content = await readText(storage, schoolId, item.key).catch(() => undefined);
+      if (content === undefined) {
+        failed = true;
+        return takeNext();
+      }
       await db
         .update(f)
         .set({ content: content.replaceAll("\0", "") })
@@ -47,7 +60,21 @@ export async function indexAttachments(
       return takeNext();
     }
     await takeNext();
+    if (failed) throw new Error("Attachment read deferred");
   } finally {
     busy = false;
   }
+}
+
+async function readText(storage: Pick<FileStorage, "get">, schoolId: string, key: string) {
+  const file = await storage.get(schoolId, key);
+  if (!file) return "";
+  if (file.size <= MAX_FILE_BYTES) {
+    if (file.type === "application/pdf")
+      return pdfText(await new Response(file.body).arrayBuffer());
+    if (file.type === "text/plain" || file.type === "text/csv")
+      return (await new Response(file.body).text()).slice(0, 256_000);
+  }
+  await file.body.cancel();
+  return "";
 }

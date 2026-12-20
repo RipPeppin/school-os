@@ -67,7 +67,7 @@ import {
   type SchoolConnection,
   type SchoolDb,
 } from "./db/index.ts";
-import { indexAttachments } from "./attachment-text.ts";
+import { indexUpload } from "./attachment-text.ts";
 import { errorKind, log } from "./log.ts";
 import {
   ALLOWED_TYPES,
@@ -343,7 +343,7 @@ app.post("/files", async (c) => {
         .insert(schoolSchema.hubUpload)
         .values({ key: stored.key, personId, type, at: stamp() });
     }
-    await indexAttachments(storage(), school, stored.key).catch((error: unknown) =>
+    await indexUpload(storage(), school, stored.key).catch((error: unknown) =>
       log.warn("attachment indexing deferred", { error: errorKind(error) }),
     );
     return c.json(stored, 201);

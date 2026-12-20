@@ -15,8 +15,8 @@ if (!isMainThread && parentPort && workerData instanceof Uint8Array) {
   }
 }
 
-export function pdfText(bytes: ArrayBuffer): Promise<string> {
-  return new Promise((resolve) => {
+export function pdfText(bytes: ArrayBuffer, timeoutMs = 4000): Promise<string> {
+  return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
       workerData: new Uint8Array(bytes),
       transferList: [bytes],
@@ -30,7 +30,10 @@ export function pdfText(bytes: ArrayBuffer): Promise<string> {
     // diagnostics because they can include bytes from the document.
     worker.stdout.resume();
     worker.stderr.resume();
-    const timeout = setTimeout(() => void worker.terminate(), 4000);
+    const timeout = setTimeout(() => {
+      reject(new Error("PDF text extraction timed out"));
+      void worker.terminate();
+    }, timeoutMs);
     worker.once("message", (text: unknown) => resolve(typeof text === "string" ? text : ""));
     worker.once("error", () => resolve(""));
     worker.once("exit", () => {

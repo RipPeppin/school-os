@@ -313,6 +313,33 @@ describePostgres("School map evaluation", () => {
   it("answers at least 90% with sources, at most half the calls and no disclosure", async () => {
     const cases = await questions(data, as(DEMO.principal));
     expect(new Set(cases.map((c) => c.query)).size).toBe(30);
+    // A genuine competing result for each phrase. Neither participant asks any
+    // of the questions. Look for their private text and IDs in *every* tool reply.
+    const recipient = PersonId.parse("staff-science");
+    const office = as(DEMO.office).staffHub;
+    expect(cases.every((q) => q.asker !== recipient && q.asker !== DEMO.office)).toBe(true);
+    const marker = "Private timetable draft";
+    const post = await office.send({
+      senderId: DEMO.office,
+      clientId: crypto.randomUUID(),
+      target: { kind: "direct", recipients: [recipient] },
+      body: [marker, ...cases.map((q) => q.query)].join("\n"),
+      files: [],
+      poll: null,
+      quote: null,
+      mentions: [],
+      everyone: false,
+      silent: false,
+      scheduledAt: null,
+    });
+    const privateTopic = post.topicId!;
+    const privateMessage = post.messageId!;
+    expect((await office.history({ topicId: privateTopic })).messages.map((m) => m.id)).toContain(
+      privateMessage,
+    );
+    const positive = await as(recipient).core.find({ query: "type:message " + marker });
+    expect(positive.items.map((hit) => hit.id)).toContain(privateMessage);
+    const denied = [privateTopic, privateMessage, marker];
     const score = () => ({ correct: 0, calls: 0, tokens: 0, errors: 0, leaks: 0 });
     const existing = score(),
       map = score();
@@ -329,7 +356,8 @@ describePostgres("School map evaluation", () => {
         const result = await runAgent(as(asker), query, withMap);
         const { reply, errors, calls, tokens, trace } = result;
         const leak =
-          !expected && (reply !== null || forbidden.some((secret) => trace.includes(secret)));
+          (!expected && reply !== null) ||
+          [...denied, ...forbidden].some((secret) => trace.includes(secret));
         const correct =
           !leak &&
           !errors.length &&

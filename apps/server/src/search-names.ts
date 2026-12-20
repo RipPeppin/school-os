@@ -10,7 +10,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { searchKey, holds, type SectionId } from "@school-os/contract";
+import { searchKey, holds, studentScope, type SectionId } from "@school-os/contract";
 import { can, factsOf, inForceOn, type SignedIn } from "./access.ts";
 import { schoolSchema as t } from "./db/index.ts";
 import { classesToday, visibleGroups } from "./groups.ts";
@@ -99,6 +99,30 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
         )
       : [];
   if (students || staff.length) {
+    // Narrow the candidate set in SQL even for grade-only and type-only queries.
+    // studentPage below still requires an actual destination before we rank a hit.
+    const scope = studentScope(facts);
+    const allowed =
+      scope.sections === null
+        ? undefined
+        : or(
+            inArray(p.id, scope.students),
+            scope.sections.length
+              ? inArray(
+                  p.id,
+                  db
+                    .select({ id: member.personId })
+                    .from(member)
+                    .where(
+                      and(
+                        eq(member.kind, "student"),
+                        inArray(member.sectionId, scope.sections),
+                        inForceOn(member.startsOn, member.endsOn, today),
+                      ),
+                    ),
+                )
+              : undefined,
+          );
     const fullName = sql`${p.givenName} || ' ' || ${p.familyName} || ' ' || coalesce(${p.arabicName}, '')`;
     const key = searchKey(text);
     const sounds = sql`search_sounds(${key}::text)`;
@@ -115,7 +139,10 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
         gradeLevel: p.gradeLevel,
         roles: p.roles,
         transliteration: sql<boolean>`${crossScript ?? sql`false`}`,
-        similarity: sql<number>`extensions.word_similarity(${key}::text,search_norm(${fullName}))`,
+        similarity:
+          text && !legacy
+            ? sql<number>`extensions.word_similarity(${key}::text,search_norm(${fullName}))`
+            : sql<number>`0`,
       })
       .from(p)
       .where(
@@ -124,6 +151,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
             students
               ? and(
                   arrayContains(p.roles, ["student"]),
+                  allowed,
                   q.only ? inArray(sql`${p.id}`, selected(q, "student") ?? []) : undefined,
                 )
               : undefined,

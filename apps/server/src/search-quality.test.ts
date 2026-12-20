@@ -12,7 +12,8 @@ type Sample = {
   query: string;
   kind: SchoolHit["kind"];
   expected: string;
-  answer?: boolean;
+  answer?: "teachers" | "meeting";
+  blocked?: PersonId;
 };
 function pupilsOf(data: Dataset, teacher: PersonId) {
   const sections = new Set(
@@ -58,10 +59,107 @@ function samples(data: Dataset) {
       query: "من يدرّس " + s.courseName + "؟",
       kind: "class",
       expected: s.id,
-      answer: true,
+      answer: "teachers",
     });
   }
   cases.push({ who: DEMO.principal, query: "سارة منصور", kind: "staff", expected: DEMO.teacher });
+  const { teacher, parent, studentHigh, studentK5, student612, office, homeroomTeacher } = DEMO;
+  const geometry = data.sections.find((s) => s.courseName === "Geometry")!;
+  cases.push(
+    {
+      who: teacher,
+      query: "When does the soccer team meet?",
+      answer: "meeting",
+      kind: "group",
+      expected: "group-soccer",
+      // The team is open to all teachers. A grade 2 pupil outside its roster cannot see it.
+      blocked: studentK5,
+    },
+    {
+      who: parent,
+      query: "type:group reading intervention",
+      kind: "group",
+      expected: "group-reading",
+      blocked: teacher,
+    },
+    {
+      who: parent,
+      query: 'from:"Sara Mansour" before:2026-12-05 "Friday the 18th"',
+      kind: "thread",
+      expected: "thread-geometry-m1",
+      blocked: office,
+    },
+    {
+      who: teacher,
+      query: "type:message two homework assignments missing",
+      kind: "thread",
+      expected: "thread-missing-work-m0",
+      blocked: student612,
+    },
+    {
+      who: teacher,
+      query: "type:announcement quiz moved to Friday",
+      kind: "announcement",
+      expected: "ann-quiz-moved",
+      blocked: studentK5,
+    },
+    {
+      who: parent,
+      query: "slip in the backpack",
+      kind: "announcement",
+      expected: "ann-trip",
+      blocked: studentK5,
+    },
+    {
+      who: teacher,
+      query: "type:note First aid refresher",
+      kind: "note",
+      expected: "link:link-training",
+      blocked: parent,
+    },
+    {
+      who: parent,
+      query: "type:event museum trip",
+      kind: "event",
+      expected: "event-trip",
+      blocked: homeroomTeacher,
+    },
+    {
+      who: studentHigh,
+      query: "type:discussion Congruent shapes",
+      kind: "discussion",
+      expected: "disc-geometry-congruent",
+      blocked: parent,
+    },
+    {
+      who: teacher,
+      query: "Confirm the hall booking",
+      kind: "project",
+      expected: "project-winter-concert",
+      blocked: parent,
+    },
+    {
+      who: parent,
+      query: "type:document unit tests 50%",
+      kind: "document",
+      expected: "syllabus:" + geometry.id,
+      blocked: homeroomTeacher,
+    },
+    {
+      who: studentHigh,
+      query: "type:document two-column proof",
+      kind: "document",
+      expected: "page:unit-unit-" + geometry.id + "-1-0",
+      blocked: homeroomTeacher,
+    },
+    {
+      who: teacher,
+      query: "type:document Notes go up in January",
+      kind: "document",
+      expected: "page:unit-unit-" + geometry.id + "-2-0",
+      blocked: studentHigh,
+    },
+  );
   return cases;
 }
 
@@ -89,6 +187,13 @@ describePostgres("School search quality", () => {
   }, 60_000);
   it("keeps generated English, Arabic, mixed names and class answers accurate and fast", async () => {
     const queries = samples(data);
+    // Check the challenge's expected audience against the original group list.
+    const soccer = (who: PersonId) =>
+      as(who)
+        .groups.list()
+        .then((result) => result.groups.some((group) => group.id === "group-soccer"));
+    expect(await soccer(DEMO.homeroomTeacher)).toBe(true);
+    expect(await soccer(DEMO.studentK5)).toBe(false);
     expect(queries.length).toBeGreaterThanOrEqual(300);
     const find: number[] = [],
       answer: number[] = [];
@@ -96,6 +201,7 @@ describePostgres("School search quality", () => {
       three = 0,
       leaks = 0;
     const misses: string[] = [];
+    let refusals = 0;
     const classes = data.sections.filter((s) => s.teacherIds.includes(DEMO.teacher));
     const pupils = pupilsOf(data, DEMO.teacher);
     const ids = new Set<string>(classes.map((s) => s.id));
@@ -116,24 +222,79 @@ describePostgres("School search quality", () => {
         (hit) =>
           hit.kind === item.kind &&
           hit.id === item.expected &&
-          (!item.answer || hit.answer?.kind === "teachers"),
+          (!item.answer || hit.answer?.kind === item.answer),
       );
+      if (item.blocked) {
+        // Try both the original question and an old identifier, including optional map data.
+        const blocked = as(item.blocked).core;
+        const recent = [{ kind: item.kind, id: item.expected }];
+        const denied = await (item.answer ? blocked.answer : blocked.find)({
+          query: item.query,
+          includeMap: true,
+        });
+        const reopened = await blocked.find({ query: "", recent, includeMap: true });
+        for (const result of [denied, reopened]) {
+          refusals++;
+          if (result.kind !== "NOT_FOUND" || result.items.length || "map" in result) {
+            console.log("Unexpected disclosure", item.blocked, item.kind, item.query);
+            leaks++;
+          }
+        }
+      }
       if (place === 0) first++;
       if (place >= 0 && place < 3) three++;
       else if (misses.length < 12)
         misses.push(item.query + " -> " + (found.items[0]?.title ?? found.kind));
     }
     const count = queries.length;
-    const metrics = { count, first, three, leaks, findP95ms: p95(find), answerP95ms: p95(answer) };
+    const metrics = {
+      count,
+      first,
+      three,
+      refusals,
+      leaks,
+      findP95ms: p95(find),
+      answerP95ms: p95(answer),
+    };
     const report = "School search " + JSON.stringify(metrics);
     console.log(report);
     if (misses.length) console.log("Top-three misses", misses);
     const output = process.env["GITHUB_STEP_SUMMARY"];
     if (output) await appendFile(output, report + "\n\n");
+    expect(refusals).toBeGreaterThanOrEqual(26);
     expect(leaks).toBe(0);
     expect(first / count).toBeGreaterThanOrEqual(0.95);
     expect(three / count).toBeGreaterThanOrEqual(0.98);
     expect(p95(find)).toBeLessThan(150);
     expect(p95(answer)).toBeLessThan(150);
   }, 120_000);
+
+  it("keeps mixed family and staff results separate when the whole pool is busy", async () => {
+    const queries = samples(data);
+    const burst = [
+      ...queries.filter((item) => item.answer).slice(0, 3),
+      ...queries
+        .filter((item) => item.blocked && ["thread", "document", "group"].includes(item.kind))
+        .slice(0, 5),
+    ];
+    expect(burst).toHaveLength(8);
+    const timings = await Promise.all(
+      burst.map(async (item) => {
+        const api = as(item.who).core;
+        const start = performance.now();
+        const result = await (item.answer ? api.answer : api.find)({
+          query: item.query,
+          includeMap: true,
+        });
+        const elapsed = performance.now() - start;
+        expect(result.items.map((hit) => hit.id)).toContain(item.expected);
+        return elapsed;
+      }),
+    );
+    // This burst includes queueing. The per-operation CI budget is measured above.
+    const report = `Concurrent school search (${burst.length} requests) p95 ${p95(timings)} ms`;
+    console.log(report);
+    const output = process.env["GITHUB_STEP_SUMMARY"];
+    if (output) await appendFile(output, report + "\n\n");
+  });
 });

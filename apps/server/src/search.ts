@@ -2,6 +2,7 @@ import {
   SectionId,
   usesStaffHub,
   type RecentRecord,
+  recentRecord,
   searchKey,
   type SchoolHit,
   type SchoolResults,
@@ -18,20 +19,57 @@ import { searchMaterials } from "./search-materials.ts";
 import { searchNotes } from "./search-notes.ts";
 import { withNameTarget } from "./nicknames.ts";
 import { lookup } from "./search-names.ts";
-import { parseSearch, type Ranked } from "./search-query.ts";
+import { accepts, parseSearch, type Ranked, type SearchTerms } from "./search-query.ts";
 import { searchHousehold } from "./messaging.ts";
 import { searchHub } from "./staff-hub/search.ts";
-import { directory } from "./staff-hub/access.ts";
+import { directory, type HubDirectory } from "./staff-hub/access.ts";
 
 export { searchKey } from "@school-os/contract";
 const LIMIT = 10;
-const lists = {
-  event: searchEvents,
-  meal: searchMeals,
-  project: searchProjects,
-  discussion: searchDiscussions,
-  survey: searchSurveys,
+type Owner = (c: SignedIn, q: SearchTerms, hub?: HubDirectory) => Promise<Ranked[]>;
+const searchNames: Owner = (c, q, hub) =>
+  c.db.transaction(async (db) => {
+    // Keep the benchmark's typo threshold local to this read, never on the pool.
+    await db.execute(sql`set local pg_trgm.word_similarity_threshold = 0.48`);
+    return lookup({ ...c, db }, q, hub);
+  });
+const staffHub: Owner = async (c, q, hub) => (hub ? searchHub(c.db, hub, q) : []);
+
+// Adding a kind to the contract requires its owner here and a heading in a module
+// manifest. A module that returns several kinds runs once per search.
+const owners: Record<SchoolHit["kind"], Owner[]> = {
+  student: [searchNames],
+  class: [searchNames],
+  staff: [searchNames],
+  group: [searchNames],
+  staffGroup: [searchNames],
+  channel: [staffHub],
+  decision: [staffHub],
+  message: [staffHub],
+  thread: [searchHousehold],
+  document: [staffHub, searchMaterials],
+  note: [searchNotes],
+  announcement: [searchNotes],
+  event: [searchEvents],
+  meal: [searchMeals],
+  project: [searchProjects],
+  discussion: [searchDiscussions],
+  survey: [searchSurveys],
 };
+
+async function* pages(c: SignedIn, q: SearchTerms) {
+  const kinds = recentRecord.shape.kind.options.filter(
+    (kind) => accepts(q, kind) && (!q.only || q.only.some((r) => r.kind === kind)),
+  );
+  const sources = new Set(kinds.flatMap((kind) => owners[kind]));
+  if (q.from || q.before) sources.delete(searchMaterials);
+  const needsStaff =
+    sources.has(staffHub) || kinds.includes("staff") || kinds.includes("staffGroup");
+  const d = needsStaff && usesStaffHub(c.viewer) ? await directory(c, true) : undefined;
+  const hub = d?.policy.enabled ? d : undefined;
+  // Run one owner at a time. A palette must share the school's pool with the classroom.
+  for (const read of sources) yield read(c, q, hub);
+}
 
 // A broad student match must not crowd the only matching class off the first page.
 function shortlist(
@@ -114,55 +152,23 @@ async function discover(c: SignedIn, input: Request, question: boolean): Promise
   const q = parseSearch(input.query, question);
   if (!q) return { kind: "INVALID_FILTER", items: [], next: "edit" };
   if (recentOnly) q.only = recentOnly;
-  const wants = (...kinds: SchoolHit["kind"][]) =>
-    !q.only || q.only.some((r) => kinds.includes(r.kind));
   const { text, from, before, grade, type, intent } = q;
   if (
     (text && searchKey(text).length < 2) ||
     (!recentOnly && !text && !type && !from && !before && grade === undefined)
   )
     return missing();
-  const d = usesStaffHub(c.viewer) ? await directory(c, true) : undefined;
-  const hub = d?.policy.enabled ? d : undefined;
-  const candidates: Ranked[] = [];
-  if (
-    wants("student", "class", "staff", "group", "staffGroup") &&
-    !from &&
-    !before &&
-    intent !== "decision" &&
-    (!type || ["student", "staff", "class", "group"].includes(type))
-  ) {
-    const records = await c.db.transaction(async (db) => {
-      // Keep the benchmark's typo threshold local to this read, never on the pool.
-      await db.execute(sql`set local pg_trgm.word_similarity_threshold = 0.48`);
-      return lookup({ ...c, db }, q, hub);
-    });
-    candidates.push(...records);
-  }
-  if (grade === undefined && (intent === "find" || intent === "decision")) {
-    if (
-      hub &&
-      wants("decision", "channel", "message", "document") &&
-      (!type || ["message", "document", "decision"].includes(type))
-    )
-      candidates.push(...(await searchHub(c.db, hub, q)));
-    if (wants("thread") && intent === "find" && (!type || type === "message"))
-      candidates.push(...(await searchHousehold(c, q)));
-    if (intent === "find" && !from && !before) {
-      const searches = Object.entries(lists).filter(
-        ([kind]) => (!type || type === kind) && (!q.only || q.only.some((r) => r.kind === kind)),
-      );
-      const more = await Promise.all(searches.map(([, run]) => run(c, q)));
-      candidates.push(...more.flat());
-      if (wants("note", "announcement") && (!type || type === "note" || type === "announcement"))
-        candidates.push(...(await searchNotes(c, q)));
-      if (wants("document") && (!type || type === "document"))
-        candidates.push(...(await searchMaterials(c, q)));
+  const eligible: Ranked[] = [];
+  for await (const page of pages(c, q)) {
+    for (const row of page) {
+      const { kind, id } = row.hit;
+      if (
+        accepts(q, kind) &&
+        (!recentOnly || recentOnly.some((r) => r.kind === kind && r.id === id))
+      )
+        eligible.push(row);
     }
   }
-  const eligible = recentOnly
-    ? candidates.filter(({ hit }) => recentOnly.some((r) => r.kind === hit.kind && r.id === hit.id))
-    : candidates;
   // A single exact answer settles a question. A nickname shared by several records
   // keeps those choices, without weaker lookalikes (Math 1 for "Who teaches Math 7?").
   const exact = intent === "find" ? [] : eligible.filter((row) => row.score === 6);

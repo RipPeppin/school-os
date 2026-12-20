@@ -29,21 +29,32 @@ export const isOwnChild = ({ person, children }: ViewerFacts, studentId: PersonI
 const isSelf = ({ person }: ViewerFacts, studentId: PersonId) =>
   hasRole(person, "student") && person.id === studentId;
 
-/**
- * Can this viewer see this student's classes and attendance? The student, their guardians,
- * Principal and Office, and a teacher of a class the student is enrolled in today. Billing can't.
- */
+/** Students visible directly, or through a current enrolment. A school-wide
+ * grant covers every section. Covering a class does not grant student pages. */
+export function studentScope(v: ViewerFacts) {
+  const { person, children, teaches } = v;
+  return {
+    students: [
+      ...(hasRole(person, "student") ? [person.id] : []),
+      ...(hasRole(person, "parent") ? children.map((child) => child.studentId) : []),
+    ],
+    sections: holds(person, "viewStudents")
+      ? null
+      : [...sectionsHeld(person, "viewStudents"), ...(hasRole(person, "teacher") ? teaches : [])],
+  };
+}
+
+/** Can this viewer see this student's classes and attendance? */
 export function canSeeStudent(
   v: ViewerFacts,
   studentId: PersonId,
   enrolledToday: readonly SectionId[],
 ) {
-  // A teacher-parent sees their own child as a parent, never through the teacher rule.
-  if (isSelf(v, studentId) || isOwnChild(v, studentId) || holds(v.person, "viewStudents"))
-    return true;
-  return enrolledToday.some(
-    (id) =>
-      holds(v.person, "viewStudents", id) || (hasRole(v.person, "teacher") && v.teaches.has(id)),
+  const { students, sections } = studentScope(v);
+  return (
+    sections === null ||
+    students.includes(studentId) ||
+    enrolledToday.some((id) => sections.includes(id))
   );
 }
 

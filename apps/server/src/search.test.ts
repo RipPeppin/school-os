@@ -2,9 +2,15 @@
 // finds exactly the students and classes the older procedures already show them (me, sections,
 // roster), and no one else (docs/privacy.md). The name matching is tested in search-key.test.ts.
 import { ORPCError } from "@orpc/client";
-import { type ApiClient, hasRole, type Person, type PersonId } from "@school-os/contract";
+import {
+  type ApiClient,
+  hasRole,
+  searchKey,
+  type Person,
+  type PersonId,
+} from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
@@ -33,6 +39,33 @@ describePostgres("palette search on PostgreSQL", () => {
   }, 60_000);
 
   const search = (who: string, query: string) => as(who).core.search({ query });
+  it("folds supported spellings the same way in ranking and in the database indexes", async () => {
+    const p = index.schoolSchema.person;
+    const db = index.schoolDb(dbs.url("school"));
+    const values = [
+      "  José ÉMILE  ",
+      "مُحَمَّد",
+      "مـحـمد",
+      "أحمد",
+      "آحمد",
+      "إحمد",
+      "ٱحمد",
+      "فَاطِمَة",
+      " الصفّ  ٨",
+      "أَلِف\t ياء",
+      "سارة Mansour",
+      "حسن ٩",
+    ];
+    const [result] = await db
+      .select({
+        keys: sql<
+          string[]
+        >`array(select search_norm(value) from jsonb_array_elements_text(${JSON.stringify(values)}::jsonb))`,
+      })
+      .from(p)
+      .limit(1);
+    expect(result?.keys).toEqual(values.map(searchKey));
+  });
   const ids = (found: { id: string }[]) => found.map((f) => f.id).toSorted();
 
   /** Every student found by searching each student's full name, and every class by each class name. */
@@ -204,7 +237,8 @@ describePostgres("palette search on PostgreSQL", () => {
       ["type:meal Chicken wrap", "meal", DEMO.parent, DEMO.student612],
       ["type:note First aid refresher", "note", DEMO.teacher, DEMO.parent],
       ["type:event museum trip", "event", DEMO.parent, DEMO.homeroomTeacher],
-      ["type:document ruler and a protractor", "document", DEMO.studentHigh, DEMO.homeroomTeacher],
+      ["type:document two-column proof", "document", DEMO.studentHigh, DEMO.homeroomTeacher],
+      ["type:document unit tests 50%", "document", DEMO.parent, DEMO.homeroomTeacher],
       ["type:group Reading intervention", "group", DEMO.parent, DEMO.teacher],
     ] as const) {
       const [hit] = (await as(who).core.find({ query })).items;
@@ -315,6 +349,43 @@ describePostgres("palette search on PostgreSQL", () => {
       people: [split!.studentId],
       classes: [],
     });
+  });
+
+  it("opens work for the permitted sibling in a shared class and rechecks recent links", async () => {
+    const { parent: guardian, student612: student } = DEMO;
+    const db = index.schoolDb(dbs.url("school"));
+    const { guardianship: g, sectionMember: m } = index.schoolSchema;
+    const family = as(guardian);
+    const sectionId = (await as(DEMO.studentHigh).core.sections({})).find(
+      (row) => row.courseName === "Biology",
+    )!.id;
+    const member = and(eq(m.sectionId, sectionId), eq(m.personId, student));
+    const grant = (child: PersonId) => and(eq(g.guardianId, guardian), eq(g.studentId, child));
+    const settings = await db.select().from(g).where(eq(g.guardianId, guardian));
+    await db
+      .insert(m)
+      .values({ sectionId, personId: student, kind: "student", startsOn: "2026-12-08" });
+    try {
+      await db.update(g).set({ seesGrades: false }).where(grant(student));
+      const query = "type:document Forces and motion";
+      const item = (await family.core.find({ query })).items.find(
+        (hit) => hit.id === "work:section-51-item-1",
+      )!;
+      expect(item.href).toBe("/work/section-51-item-1?student=" + DEMO.studentHigh);
+      const recent = [{ kind: item.kind, id: item.id }];
+      expect((await family.core.find({ query: "", recent })).items).toMatchObject([
+        { href: item.href },
+      ]);
+      await db.update(g).set({ seesGrades: false }).where(grant(DEMO.studentHigh));
+      expect((await family.core.find({ query: "", recent })).items).toEqual([]);
+      await expect(
+        family.assignments.get({ assignmentId: "section-51-item-1", studentId: DEMO.studentHigh }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    } finally {
+      for (const row of settings)
+        await db.update(g).set({ seesGrades: row.seesGrades }).where(eq(g.id, row.id));
+      await db.delete(m).where(member);
+    }
   });
 
   it("a student finds only themself, Billing no one, and staff with no role are refused", async () => {
