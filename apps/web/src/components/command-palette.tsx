@@ -231,12 +231,9 @@ export function CommandPalette({
             </CommandPage>
             {inClass.map((c) => (
               <CommandPage key={c.to} value={c.to}>
-                <ClassChoices
-                  command={c}
-                  person={person}
-                  sections={classes.data ?? []}
-                  onPick={go}
-                />
+                {classes.isSuccess && (
+                  <ClassChoices command={c} person={person} sections={classes.data} onPick={go} />
+                )}
               </CommandPage>
             ))}
           </CommandList>
