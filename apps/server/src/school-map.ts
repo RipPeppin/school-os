@@ -115,7 +115,8 @@ function linksFor(kind: SchoolMapKind) {
     const to = tables.get(foreignTable);
     if (!to) continue;
     for (const [via, column] of Object.entries(getTableColumns(table))) {
-      if (columns.includes(column)) links.push({ via, to });
+      if (columns.includes(column) && Object.hasOwn(records[kind].schema.shape, via))
+        links.push({ via, to });
     }
   }
   for (const [via, to] of Object.entries(projected[kind] ?? {})) links.push({ via, to });
@@ -171,7 +172,10 @@ export function schoolMapSlice(
         .slice(0, 3)
         .map((m) => m.name);
       const keywords = words(records[record.kind].words);
-      const exact = record.terms.some((term) => phrase.includes(" " + words(term).join(" ") + " "));
+      const exact = record.terms.some((term) => {
+        const name = words(term).join(" ");
+        return phrase.includes(" " + name + " ") || phrase.includes(" " + name + "s ");
+      });
       const score =
         (names.length ? 100 : 0) +
         (exact ? 20 : 0) +

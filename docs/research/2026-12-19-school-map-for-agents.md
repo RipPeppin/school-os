@@ -72,3 +72,7 @@ Two read-only operations cover them (`find` and `answer`, #687), served the same
 ## Later
 
 Facts from outside files (Word, Drive, chat exports, email) are a separate spec. That spec should go through imports (`importRef`), keep a source file hash and location on each fact, use the two dates and dispute flags above, and send only free text to a model, under the school's agent policy.
+
+## How a caller gets the map
+
+For [#686](https://github.com/Today20092/school-os/issues/686) we chose a slice per question. The server generates record meanings, fields and links once. Each request selects up to three relevant kinds and supplies only matching, approved names from records the caller can read. Names stay out of the shared map. A link names a field in the published record, and the destination still checks access. This keeps private vocabulary out of static resources and avoids sending every field with each question.

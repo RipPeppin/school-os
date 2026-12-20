@@ -237,6 +237,7 @@ const message = z.object({
 export type HubMessage = z.infer<typeof message>;
 export const hubResolution = z.object({
   id: z.int().describe("Identifier of a past topic resolution."),
+  topicId: key.describe("Topic the decision belongs to."),
   resolvedAt: instant.describe("Time the topic was resolved."),
   resolvedBy: PersonId.nullable().describe("Person who resolved the topic, if recorded."),
   summary: z.string().nullable().describe("Decision summary before reopening, if supplied."),
@@ -248,7 +249,9 @@ const topic = z.object({
   channelId: key.nullable().describe("Containing channel, absent for direct conversations."),
   title: z.string().describe("Topic heading."),
   createdBy: PersonId.describe("Staff member who started the topic."),
-  participants: ids.describe("People in the direct conversation."),
+  participants: ids.describe(
+    "Direct participants or the channel members who can see this topic. Empty when all channel members can see it.",
+  ),
   audience: key.describe("Audience token for sending replies."),
   canReply: z.boolean().describe("Whether the viewer may reply."),
   canManage: z.boolean().describe("Whether the viewer may manage this topic."),

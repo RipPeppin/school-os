@@ -19,6 +19,7 @@ describe("School map", () => {
     for (const record of schoolMap) {
       expect(record.meaning.trim()).not.toBe("");
       expect(record.guard.trim()).not.toBe("");
+      for (const link of record.links) expect(Object.hasOwn(record.fields, link.via)).toBe(true);
       expect(record.terms.length).toBeGreaterThan(0);
       const shape = schemas[record.kind].shape;
       expect(Object.keys(record.fields)).toEqual(Object.keys(shape));
@@ -44,7 +45,6 @@ describe("School map", () => {
         "studentGroup.staffIds -> person",
         "staffGroup.members -> person",
         "staffGroup.roles -> staffRole",
-        "channel.owner -> person",
         "channel.members -> person",
         "topic.channelId -> channel",
         "topic.participants -> person",
@@ -57,7 +57,6 @@ describe("School map", () => {
         "resolution.reopenedBy -> person",
         "message.topicId -> topic",
         "message.authorId -> person",
-        "message.senderId -> person",
         "message.forwardedBy -> person",
         "message.originalId -> message",
         "message.mentions -> person",
@@ -74,6 +73,7 @@ describe("School map", () => {
     ]);
     expect(schoolMapSlice("decision topic channel message teacher class")).toHaveLength(3);
     expect(schoolMapSlice("Staff Hub topic").map((r) => r.kind)).toEqual(["topic"]);
+    expect(schoolMapSlice("Which staff groups can I join?")[0]?.kind).toBe("staffGroup");
     expect(schoolMapSlice("???")).toEqual([]);
     expect(schoolMapSlice("unrelated")).toEqual([]);
   });
