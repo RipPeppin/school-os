@@ -58,7 +58,7 @@ pnpm server       # the server on port 3000
 pnpm --filter @school-os/web dev   # the app alone, passing API calls on to port 3000
 ```
 
-- `pnpm db:up` needs Docker. It is safe to run again: it starts the container if it is stopped and waits until it accepts connections. Every worktree and agent thread shares this one container; don't create your own on another port. Any PostgreSQL 16+ also works through `CONTROL_DATABASE_URL`.
+- `pnpm db:up` needs Docker. It is safe to run again: it starts the container if it is stopped and waits until it accepts connections. Every worktree and agent thread shares this one container; don't create your own on another port. It runs the image `compose.yaml` pins (PostgreSQL 19). If it says the container runs an older major version, remove it as it tells you and run it again; it holds only generated data. Another PostgreSQL 19 server also works through `CONTROL_DATABASE_URL`.
 - `pnpm db:migrate` creates the control database if it is missing, migrates it, then migrates every school database it lists. It is the one command for a clean database. `pnpm db:seed` runs the same migrations first.
 - Set `CONTROL_DATABASE_URL` for another database (default `postgres://postgres:postgres@localhost:5432/school_os_control`). The fake school's database is `school_os_fake` on the same server. Vite passes `/rpc`, `/auth`, `/files`, `/sign-in-methods`, `/api`, `/health` and the `/calendar/….ics` feeds on to `SERVER_URL` (default `http://localhost:3000`).
 - Settings come from environment variables, read once in `apps/server/src/config.ts`; add a new one there. The server counts as production unless `NODE_ENV` is `development` or `test`, so a forgotten variable fails closed. `pnpm server` sets `NODE_ENV=development` (from `apps/server/dev.env`), and Vitest sets `test`. In development `CLOCK_START` (an ISO time) starts the server's clock at that moment, so the fake school's records stay current; production ignores it. Development also skips the per-person request limit, since one person clicking around the fake school is all its traffic. Production refuses to start without `BETTER_AUTH_SECRET` (32 characters or more) and `SMTP_URL`.
@@ -72,9 +72,12 @@ Every browser check runs on the real stack (`apps/web/playwright.config.ts`): it
 
 ## Load tests
 
+`pnpm check` runs the timed PostgreSQL suites one at a time after the rest of the tests. Database setup in a parallel suite can otherwise erase the timing signal for search and the 5,000-job burst. Run `pnpm exec vitest run --project timing` to repeat both with the same limits.
+
 `pnpm load` (`apps/server/load.ts`, issue 443) measures how one server holds up in a school day's busiest moments. It needs `pnpm db:up` and takes a few minutes. It seeds the fake school into its own `school_os_load` and `school_os_load_control` databases, adds four copies of each student to the same classes (290 students, so a class holds 30), then runs each scenario on a freshly started server in development mode:
 
 - **Classroom burst**: 30 signed-in students of one class open their home screen and the same assignment at the same moment.
+- **Palette search** sends 30 simultaneous name lookups, document searches and linked questions in Arabic and English. Staff and students share one school. This includes cold startup and queueing. The separate CI search quality test checks the 150 ms p95 budget for individual calls against the generated school and reports a warm eight-request burst.
 - **Morning rush**: 250 staff and students sign in over 30 seconds, and each opens their home screen.
 - **Outage reconnect**: every teacher's device comes back online at once and sends its queue in order (each class's attendance, a score for each student on one assignment, and a reply in a thread), with idempotency keys as the offline queue sends them. Then every change is sent again at once, as if every answer was lost. Each change must be saved once: no student marked twice, no result saved twice, one message per reply. Marks and scores replace themselves (a fixed mark ID, a unique result), so the message count is what tests the idempotency keys; the other two guard those constraints.
 

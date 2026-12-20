@@ -60,6 +60,7 @@ export const contract = {
 
 export type Contract = typeof contract;
 export type ApiClient = ContractRouterClient<Contract>;
+export { searchTokens, searchKey } from "./search.ts";
 
 /** Every procedure's dotted path, such as "core.roster", so a typo or a rename in a list fails `tsc`. */
 export type ProcedurePath<T = Contract, P extends string = ""> = {

@@ -92,3 +92,16 @@ export type ShownUnitItem = z.infer<typeof ShownUnitItem>;
 export type UnitDraft = z.infer<typeof UnitDraft>;
 export type Unit = z.infer<typeof Unit>;
 export type ShownUnit = z.infer<typeof ShownUnit>;
+
+/** Links to discussions and scheduled assignments can disappear for a reader. Count
+ * only the unit's own material so a link to a later page still opens that page. */
+export function unitSources<T extends Pick<UnitItem, "kind">>(unit: { id: string; items: T[] }) {
+  let number = 0;
+  return unit.items.map((item) => ({
+    item,
+    anchor:
+      item.kind === "assignment" || item.kind === "discussion"
+        ? undefined
+        : "unit-" + unit.id + "-" + number++,
+  }));
+}

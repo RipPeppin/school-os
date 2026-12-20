@@ -218,6 +218,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.teachers": (c) => c.core.teachers(),
     "core.inbox": (c) => c.core.inbox(),
     "core.search": (c) => c.core.search({ query: "Ma" }),
+    "core.find": (c) => c.core.find({ query: "Ma" }),
+    "core.answer": (c) => c.core.answer({ query: "Who teaches Geometry?" }),
+    "core.names": (c) => c.core.names({ kind: "person", id: DEMO.teacher }),
+    "core.changeName": (c) =>
+      c.core.changeName({
+        kind: "add",
+        name: "Test",
+        target: { kind: "person", id: DEMO.teacher },
+      }),
     "core.savePushSubscription": (c) =>
       c.core.savePushSubscription({
         endpoint: "https://fcm.googleapis.com/fcm/send/x",
@@ -1503,6 +1512,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.savePushSubscription": "self-scoped",
     // Filtered to who the viewer may open (search.test.ts); staff with no role are refused.
     "core.search": () => as(DEMO.newStaff).core.search({ query: "Ma" }),
+    "core.find": () => as(DEMO.newStaff).core.find({ query: "Ma" }),
+    "core.answer": () => as(DEMO.newStaff).core.answer({ query: "Who teaches Geometry?" }),
+    "core.names": () => as(DEMO.parent).core.names({ kind: "person", id: DEMO.teacher }),
+    "core.changeName": () =>
+      as(DEMO.parent).core.changeName({
+        kind: "add",
+        name: "Test",
+        target: { kind: "person", id: DEMO.teacher },
+      }),
     "assignments.todo": (f) => as(DEMO.parent).assignments.todo({ studentId: f.notTaught.student }),
     "assignments.toGrade": "self-scoped",
     "assignments.list": (f) => as(DEMO.parent).assignments.list({ sectionId: f.notTaught.id }),
@@ -1949,6 +1967,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.teachers": "read",
     "core.inbox": "read",
     "core.search": "read",
+    "core.find": "read",
+    "core.answer": "read",
+    "core.names": "read",
+    "core.changeName": "nickname.changed",
     "core.savePushSubscription": "self",
     "assignments.todo": "read",
     "assignments.toGrade": "read",
@@ -2731,7 +2753,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       members: { kind: "teachers" },
       roles: [],
     });
+    const { id: nickname } = await fresh(DEMO.principal).core.changeName({
+      kind: "suggest",
+      name: "School office contact",
+      target: { kind: "person", id: DEMO.office },
+    });
     const writers: Record<string, Writer> = {
+      "core.changeName": {
+        actor: DEMO.principal,
+        call: (c) => c.core.changeName({ kind: "approve", id: nickname }),
+        subject: nickname,
+      },
       "core.grantCover": {
         actor: DEMO.office,
         call: (c) => c.core.grantCover(cover(covered.id, "2026-12-03")),

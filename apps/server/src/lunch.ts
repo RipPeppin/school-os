@@ -9,6 +9,7 @@ import { authed, can, childrenOf, type SignedIn } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
+import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 const DEFAULT_ORDERERS: LunchOrderer[] = ["families", "staff"];
 
@@ -292,3 +293,21 @@ export const lunch = {
     return { orderers: value };
   }),
 };
+
+/** Only menu choices the order page still shows. No orders, eaters or prices in results. */
+export async function searchMeals(c: SignedIn, q: SearchTerms) {
+  const meal = t.lunchOption;
+  const rows = await c.db
+    .select()
+    .from(meal)
+    .where(and(gte(meal.date, c.today), recordMatch(q, "meal", meal.id, meal.name, meal.caterer)))
+    .orderBy(asc(meal.date), asc(meal.name));
+  if (!rows.length || !(await eatersOf(c)).length) return [];
+  return rows.map((r) =>
+    rankedText(
+      q,
+      { kind: "meal", id: r.id, title: r.name, href: "/lunch#meal-" + r.date },
+      [r.date, r.caterer].filter(Boolean).join(" · "),
+    ),
+  );
+}

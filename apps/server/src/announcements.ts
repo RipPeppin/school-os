@@ -268,23 +268,32 @@ function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>): SQL |
 export const reachedBy = async (context: SignedIn, a: Column, studentId?: PersonId) =>
   reachFilter(a, await reachArgs(context, studentId));
 
-const newest = shared((db: SchoolDb, f: Awaited<ReturnType<typeof reachArgs>>) =>
+/** The newest announcements in reach that also meet `also`, applied before the limit. */
+const reachedRows = (db: SchoolDb, f: Awaited<ReturnType<typeof reachArgs>>, also?: SQL) =>
   db
     .select()
     .from(t.announcement)
-    .where(reachFilter(t.announcement.audience, f))
+    .where(and(reachFilter(t.announcement.audience, f), also))
     .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
     // shortcut: older announcements can't be reached; add paging when a school needs them.
-    .limit(ANNOUNCEMENT_LIMIT),
+    .limit(ANNOUNCEMENT_LIMIT);
+
+const newest = shared((db: SchoolDb, f: Awaited<ReturnType<typeof reachArgs>>) =>
+  reachedRows(db, f),
 );
 
 /** Announcements the viewer, or one of their students, receives, newest first. */
 export async function announcementsFor(
   context: SignedIn,
-  input: { studentId?: PersonId | undefined },
+  input: { studentId?: PersonId | undefined; announcementId?: string | undefined },
+  match?: SQL,
 ) {
   const { db } = context;
-  const rows = await newest(db, await reachArgs(context, input.studentId));
+  const reach = await reachArgs(context, input.studentId);
+  const only = input.announcementId ? eq(t.announcement.id, input.announcementId) : undefined;
+  // A search or one notice asks its own question; a plain list is shared with others who see it.
+  const rows =
+    match || only ? await reachedRows(db, reach, and(match, only)) : await newest(db, reach);
   return cards(db, rows);
 }
 

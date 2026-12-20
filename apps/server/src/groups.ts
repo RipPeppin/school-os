@@ -12,7 +12,7 @@ import {
   type PersonId,
   StudentGroup,
 } from "@school-os/contract";
-import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 import {
   authed,
   can,
@@ -48,7 +48,7 @@ export async function settingsOf(db: SchoolDb, schoolId: string) {
 const kindsOf = async (db: SchoolDb, schoolId: string) => (await settingsOf(db, schoolId)).kinds;
 
 /** Each student's classes today, for canSeeStudent. */
-async function classesToday(db: SchoolDb, studentIds: PersonId[], today: string) {
+export async function classesToday(db: SchoolDb, studentIds: PersonId[], today: string) {
   const rows = studentIds.length
     ? await db
         .select({ personId: t.sectionMember.personId, sectionId: t.sectionMember.sectionId })
@@ -119,28 +119,34 @@ export async function groupMeetings(
   });
 }
 
+export async function visibleGroups(context: Viewing & { schoolId: string }, where?: SQL) {
+  const { db, schoolId, today } = context;
+  const facts = await factsOf(context);
+  const { kinds, attendance } = await settingsOf(db, schoolId);
+  const rows = (await db.select().from(g).where(where).orderBy(asc(g.name))).map(toGroup);
+  const classes = await classesToday(db, [...new Set(rows.flatMap((r) => r.studentIds))], today);
+  const seen = new Map<PersonId, boolean>();
+  const sees = (id: PersonId) => {
+    let ok = seen.get(id);
+    if (ok === undefined) seen.set(id, (ok = canSeeStudent(facts, id, classes.get(id) ?? [])));
+    return ok;
+  };
+  const visible = rows.flatMap((row) => {
+    const shown = groupFor(
+      facts,
+      row,
+      kinds.find((k) => k.id === row.kindId),
+      sees,
+    );
+    return shown ? [shown] : [];
+  });
+  return { visible, kinds, attendance };
+}
+
 export const groups = {
   list: os.groups.list.handler(async ({ context }) => {
-    const { db, schoolId, viewer, today } = context;
-    const facts = await factsOf(context);
-    const { kinds, attendance } = await settingsOf(db, schoolId);
-    const rows = (await db.select().from(g).orderBy(asc(g.name))).map(toGroup);
-    const classes = await classesToday(db, [...new Set(rows.flatMap((r) => r.studentIds))], today);
-    const seen = new Map<PersonId, boolean>();
-    const sees = (id: PersonId) => {
-      let ok = seen.get(id);
-      if (ok === undefined) seen.set(id, (ok = canSeeStudent(facts, id, classes.get(id) ?? [])));
-      return ok;
-    };
-    const visible = rows.flatMap((row) => {
-      const shown = groupFor(
-        facts,
-        row,
-        kinds.find((k) => k.id === row.kindId),
-        sees,
-      );
-      return shown ? [shown] : [];
-    });
+    const { db, viewer } = context;
+    const { visible, kinds, attendance } = await visibleGroups(context);
     const named = new Set(visible.flatMap((v) => [v.ownerId, ...v.staffIds, ...v.studentIds]));
     const manages = mayManageGroups(viewer);
     const staffGroups = manages ? await db.select().from(t.staffGroup) : [];

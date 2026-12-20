@@ -20,6 +20,8 @@ export const manifest = {
       visible: (p) => hasRole(p, "student"),
     },
   ],
+  commands: [],
+  records: { discussion: "palette.discussions" },
   permissions: ["discussions.read", "discussions.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

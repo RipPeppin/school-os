@@ -40,6 +40,7 @@ import type { Panel } from "./settings.tsx";
 
 const Settings = lazy(() => import("./settings.tsx"));
 type Route = {
+  person?: string | undefined;
   topic?: string | undefined;
   message?: string | undefined;
   channel?: string | undefined;
@@ -155,7 +156,7 @@ function Panes({
   );
 }
 
-function Hub({ topic, message, channel, view }: Route) {
+function Hub({ topic, message, channel, view, person }: Route) {
   const { t, d, channelName, channels } = useHub();
   const navigate = useNavigate();
   const preferences = usePreferences();
@@ -192,7 +193,14 @@ function Hub({ topic, message, channel, view }: Route) {
   const feed = showResults || showActivity;
   const base = { channel, view };
   const go = (route: Route) => void navigate({ to: "/staff-hub", search: route });
-  const close = () => set(null);
+  const recipient =
+    person && d.preferences.acceptDirect
+      ? d.people.find((p) => p.id === person && p.id !== d.viewerId && p.acceptDirect)
+      : undefined;
+  const close = () => {
+    set(null);
+    if (person) go(base);
+  };
   const jump = (id: string, from?: string, passage?: string) => {
     highlight(passage ? { id, passage } : null);
     if (message === id) return;
@@ -633,7 +641,20 @@ function Hub({ topic, message, channel, view }: Route) {
           </div>
         </Panes>
       )}
-      {popup?.kind === "compose" ? (
+      {person ? (
+        <Modal title={t("newMessage")} close={close}>
+          {recipient ? (
+            <NewMessage
+              key={recipient.id}
+              initialPeople={[recipient.id]}
+              close={close}
+              onSent={(id) => go({ topic: id })}
+            />
+          ) : (
+            <p role="alert">{t("noMatches")}</p>
+          )}
+        </Modal>
+      ) : popup?.kind === "compose" ? (
         <Modal title={t("newMessage")} close={close}>
           <NewMessage
             initialChannel={popup.channelId}

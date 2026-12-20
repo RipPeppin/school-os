@@ -33,6 +33,12 @@ const GrantAudit = AuditBase.extend({ roleId: Id, roleName: z.string() });
 /** Who changed what, for changes that must be traceable (ADR 0007, #26, #31). Append-only. */
 export const AuditEntry = z.discriminatedUnion("action", [
   AuditBase.extend({
+    action: z.literal("nickname.changed"),
+    change: z.enum(["add", "suggest", "approve", "revoke"]),
+    targetKind: z.enum(["person", "section", "studentGroup", "staffGroup"]),
+    targetId: Id,
+  }),
+  AuditBase.extend({
     action: z.literal("permissions.changed"),
     before: z.array(AdminPermission),
     after: z.array(AdminPermission),

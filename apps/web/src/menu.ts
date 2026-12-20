@@ -36,6 +36,13 @@ export const manifests: ModuleManifest[] = [
   admin,
 ];
 
+/** A module can contribute search results independently of whether it has its own menu entry. */
+export function recordLabels(modules: readonly ModuleManifest[]) {
+  const labels: ModuleManifest["records"] = {};
+  for (const module of modules) Object.assign(labels, module.records);
+  return labels;
+}
+
 /** "/classes/$sectionId/discussions" covers "/classes/sec-1/discussions" and the pages under it. */
 const covers = (to: string, pathname: string) => {
   const parts = pathname.split("/");

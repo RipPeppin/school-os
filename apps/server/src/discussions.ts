@@ -2,9 +2,9 @@
 // Who may read and join them is access.ts's. A graded discussion's assignment and hand-ins go
 // through the gradebook and assignments, never their tables.
 import { ORPCError } from "@orpc/server";
-import { plainText, wordCount } from "@school-os/contract";
+import { searchKey, plainText, wordCount } from "@school-os/contract";
 import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
-import { authed, can, type SignedIn } from "./access.ts";
+import { discussionAccess, authed, can, type SignedIn } from "./access.ts";
 import { handIn } from "./assignments.ts";
 import { schoolNow } from "./clock.ts";
 import { sectionOf, toPerson } from "./core.ts";
@@ -12,6 +12,7 @@ import { schoolSchema as t } from "./db/index.ts";
 import { lineItemFor, saveLineItem } from "./gradebook.ts";
 import { ALLOWED_TYPES, MAX_FILE_BYTES } from "./storage.ts";
 
+import { editorText, recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 
 /** A discussion this viewer may read and join, and whether they join it as one of its students. */
@@ -201,3 +202,38 @@ export const discussions = {
     });
   }),
 };
+
+/** Only the prompt is public to the class. A post-first discussion must never reveal replies. */
+export async function searchDiscussions(c: SignedIn, q: SearchTerms) {
+  const d = t.discussion;
+  const rows = await c.db
+    .select()
+    .from(d)
+    .where(recordMatch(q, "discussion", d.id, d.title, editorText(d.prompt)))
+    .orderBy(desc(d.createdAt));
+  if (!rows.length) return [];
+  const access = await discussionAccess(c);
+  return rows.flatMap((r) => {
+    const place = access(r.sectionId);
+    if (!place) return [];
+    const prompt = plainText(r.prompt);
+    if (q.text && ![r.title, prompt].some((field) => searchKey(field).includes(searchKey(q.text))))
+      return [];
+    const section = encodeURIComponent(r.sectionId);
+    const path = place.student
+      ? "/discussions?class=" + section + "&"
+      : "/classes/" + section + "/discussions?";
+    return [
+      rankedText(
+        q,
+        {
+          kind: "discussion",
+          id: r.id,
+          title: r.title,
+          href: path + "open=" + encodeURIComponent(r.id),
+        },
+        prompt,
+      ),
+    ];
+  });
+}

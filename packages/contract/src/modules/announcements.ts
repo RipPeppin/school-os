@@ -61,7 +61,7 @@ export const announcementsProcedures = {
         "Announcements the signed-in person, or one of their students, receives, newest first",
     })
     .errors({ FORBIDDEN: {} })
-    .input(ByStudent.partial())
+    .input(ByStudent.partial().extend({ announcementId: id.optional() }))
     .output(z.array(AnnouncementCard)),
   /** How many families, or staff for a staff audience, a post would reach, shown beside Post. */
   reach: api

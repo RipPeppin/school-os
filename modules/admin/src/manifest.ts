@@ -104,6 +104,7 @@ export const manifest = {
       visible: (p) => holds(p, "grantCover"),
     },
   ],
+  records: { note: "palette.notes", staffGroup: "palette.staffGroups" },
   permissions: ["people.write", "people.read", "admin.permissions", "alerts.send"],
   events: { sends: ["student.enrolled", "alert.sent"], receives: [] },
 } as const satisfies ModuleManifest;

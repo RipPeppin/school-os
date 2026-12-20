@@ -42,11 +42,13 @@ export function AnnouncementList({
   items,
   today,
   limit = 3,
+  full = false,
   showAudience = true,
 }: {
   items: AnnouncementCard[];
   today: string;
   limit?: number;
+  full?: boolean;
   /** Off inside a class, where every card is for that class. */
   showAudience?: boolean;
 }) {
@@ -149,7 +151,14 @@ export function AnnouncementList({
                     {a.urgent && <span className="sr-only">{t("announcements.urgent")}: </span>}
                     <bdi>{a.title}</bdi>
                   </span>
-                  <span dir="auto" className="line-clamp-2 text-sm text-muted-foreground">
+                  <span
+                    dir="auto"
+                    className={
+                      full
+                        ? "whitespace-pre-line text-sm"
+                        : "line-clamp-2 text-sm text-muted-foreground"
+                    }
+                  >
                     {a.body}
                   </span>
                   <bdi className="text-xs text-muted-foreground">{meta(a)}</bdi>

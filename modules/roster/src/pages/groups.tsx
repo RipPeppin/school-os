@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -79,6 +80,7 @@ function useKindName() {
  * person sees what the server lets them; whoever manages groups makes and changes them.
  */
 export function GroupsPage() {
+  const target = useSourceTarget();
   const { t, i18n } = useTranslation();
   const me = useMe();
   const groups = useGroups();
@@ -172,7 +174,11 @@ export function GroupsPage() {
             const kind = data.kinds.find((k) => k.id === group.kindId);
             const students = names(group.studentIds);
             return (
-              <li key={group.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+              <li
+                key={group.id}
+                {...target("group-" + group.id)}
+                className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex min-w-0 flex-col gap-1">
                     <h2 className="font-heading text-lg font-semibold">

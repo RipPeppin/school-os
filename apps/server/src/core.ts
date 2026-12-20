@@ -32,7 +32,6 @@ import * as audit from "./audit.ts";
 import { STAFF_ROLE, staffRoles } from "./staff-roles.ts";
 import { config } from "./config.ts";
 import { inbox, savePushSubscription } from "./notifications.ts";
-import { searchPeople } from "./search.ts";
 
 export type { Context };
 
@@ -396,8 +395,6 @@ export const core = {
     await savePushSubscription(context.db, person.id, input);
     return { ok: true };
   }),
-
-  search: searchPeople,
 };
 
 export async function sectionOf(db: SchoolDb, id: SectionId) {

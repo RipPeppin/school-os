@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CheckCheckIcon, InfoIcon, RotateCcwIcon } from "lucide-react";
 import type {
   HubFilter,
+  HubMessage,
   HubOrganise,
   HubStateChange,
   HubTopic,
@@ -27,7 +28,42 @@ import {
 import { MessageMenu } from "./message.tsx";
 import { Media } from "./media.tsx";
 
-function ResolutionHistory({ topicId }: { topicId: string }) {
+type Sources = { messageId: string; excerpt: string }[];
+
+export function DecisionSources({
+  receipts,
+  jump,
+}: {
+  receipts: Sources;
+  jump: Navigation["jump"];
+}) {
+  const { t } = useHub();
+  if (!receipts.length) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer py-1 font-medium">
+        {t("decisionSources", { count: receipts.length })}
+      </summary>
+      <ul className="max-h-36 overflow-y-auto">
+        {receipts.map(({ messageId, excerpt }, i) => (
+          <li key={messageId}>
+            <Button
+              variant="link"
+              className="max-w-full justify-start px-0"
+              onClick={() => jump(messageId)}
+            >
+              <bdi className="truncate">
+                {t("sourceMessage", { number: i + 1 })} · {excerpt}
+              </bdi>
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function ResolutionHistory({ topicId, jump }: { topicId: string; jump: Navigation["jump"] }) {
   const { t, name, dateOf, time } = useHub();
   const [pages, setPages] = useState<number[]>([]);
   const query = useResolutions(topicId, pages.at(-1));
@@ -53,6 +89,7 @@ function ResolutionHistory({ topicId }: { topicId: string }) {
                   {row.summary}
                 </p>
               )}
+              <DecisionSources receipts={row.receipts} jump={jump} />
               <p className="text-xs text-muted-foreground">
                 {t("reopenedBy", {
                   person: name(row.reopenedBy),
@@ -96,6 +133,7 @@ type Navigation = {
 };
 type Props = Navigation & {
   topic: HubTopic;
+  messages: HubMessage[];
   moveAudiences: string[];
   latestSeq: number;
   firstUnread: () => void;
@@ -184,21 +222,26 @@ function FileIndex({ topic, jump }: { topic: HubTopic; jump: Navigation["jump"] 
 
 function TopicDialog({
   topic: h,
+  messages,
   moveAudiences,
   kind,
   close,
   open,
   jump,
   day,
-}: { topic: HubTopic; moveAudiences: string[]; kind: Sheet; close: () => void } & Omit<
-  Navigation,
-  "back"
->) {
+}: {
+  topic: HubTopic;
+  messages: HubMessage[];
+  moveAudiences: string[];
+  kind: Sheet;
+  close: () => void;
+} & Omit<Navigation, "back">) {
   const { t, d, channels, channelName, reach, title, name, dateOf, time } = useHub();
   const c = h.channelId ? channels.get(h.channelId) : undefined;
   const members = h.participants.length ? h.participants : (c?.members ?? []);
   const [text, set] = useState(kind === "rename" ? h.title : "");
   const [summary, summarize] = useState("");
+  const [receipts, select] = useState<{ messageId: string; editedAt: string | null }[]>([]);
   const [other, choose] = useState("");
   const [at, schedule] = useState(h.closesAt);
   const [extra, invite] = useState<PersonId[]>([]);
@@ -239,7 +282,7 @@ function TopicDialog({
         close();
         return;
       case "resolve":
-        return ok({ kind, summary });
+        return ok({ kind, summary, receipts });
       case "rename":
         return ok({ kind, title: text });
       case "closeAt":
@@ -281,7 +324,15 @@ function TopicDialog({
         {h.closesAt && !h.resolvedAt && (
           <p>{t("closeScheduled", { at: dateOf(h.closesAt) + " " + time(h.closesAt) })}</p>
         )}
-        {c && <ResolutionHistory topicId={h.id} />}
+        {c && (
+          <ResolutionHistory
+            topicId={h.id}
+            jump={(id) => {
+              close();
+              jump(id);
+            }}
+          />
+        )}
         {h.related.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <span>{t("related")}</span>
@@ -331,6 +382,32 @@ function TopicDialog({
               onChange={(e) => summarize(e.target.value)}
             />
           </Field>
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-sm font-medium">{t("selectSources")}</legend>
+            <div className="max-h-52 space-y-2 overflow-y-auto px-1 py-1 wrap-anywhere">
+              {messages
+                .filter((m) => !m.deleted && !m.forwardedBy)
+                .map((m) => {
+                  const checked = receipts.some((r) => r.messageId === m.id);
+                  const preview = m.body || m.poll?.question || m.files[0]?.name || "";
+                  return (
+                    <Check
+                      key={m.id}
+                      label={name(m.authorId) + " · " + preview.slice(0, 120)}
+                      checked={checked}
+                      disabled={!checked && receipts.length >= 10}
+                      set={(on) =>
+                        select(
+                          on
+                            ? [...receipts, { messageId: m.id, editedAt: m.editedAt }]
+                            : receipts.filter((r) => r.messageId !== m.id),
+                        )
+                      }
+                    />
+                  );
+                })}
+            </div>
+          </fieldset>
         </>
       )}
       {requireText && (

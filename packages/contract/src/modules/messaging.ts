@@ -89,7 +89,7 @@ export const messagingProcedures = {
       summary: "One page of messages in a household conversation I belong to.",
     })
     .errors({ NOT_FOUND: {} })
-    .input(z.object({ threadId: id, before: cursor.optional() }))
+    .input(z.object({ threadId: id, before: cursor.optional(), anchor: id.optional() }))
     .output(ThreadWithPeople),
   threads: api
     .route({

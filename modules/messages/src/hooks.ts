@@ -32,10 +32,10 @@ export function useThreads({
   });
 }
 
-export function useThread(threadId?: string) {
+export function useThread(threadId?: string, anchor?: string) {
   const api = useApi().messaging.history;
   return useQuery({
-    ...api.queryOptions({ input: { threadId: threadId ?? "" } }),
+    ...api.queryOptions({ input: { threadId: threadId ?? "", ...(anchor && { anchor }) } }),
     enabled: !!threadId,
     retry: false,
     gcTime: 0,

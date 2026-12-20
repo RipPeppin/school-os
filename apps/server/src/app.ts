@@ -54,6 +54,8 @@ import { webhooks } from "./webhooks.ts";
 import { rubrics } from "./rubrics.ts";
 import { units } from "./units.ts";
 import { home } from "./home.ts";
+import { searchPeople, find, answer } from "./search.ts";
+import { names, changeName } from "./nicknames.ts";
 import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
@@ -66,6 +68,7 @@ import {
   type SchoolConnection,
   type SchoolDb,
 } from "./db/index.ts";
+import { indexUpload } from "./attachment-text.ts";
 import { errorKind, log } from "./log.ts";
 import {
   ALLOWED_TYPES,
@@ -81,7 +84,7 @@ import { publicOrigin } from "./origin.ts";
 
 /** The procedures served so far. Other modules join in their own pull requests (issue 108). */
 export const router = {
-  core,
+  core: { ...core, search: searchPeople, names, changeName, find, answer },
   announcements,
   calendar,
   messaging,
@@ -349,6 +352,9 @@ app.post("/files", async (c) => {
         .insert(schoolSchema.hubUpload)
         .values({ key: stored.key, personId, type, at: stamp() });
     }
+    await indexUpload(storage(), school, stored.key).catch((error: unknown) =>
+      log.warn("attachment indexing deferred", { error: errorKind(error) }),
+    );
     return c.json(stored, 201);
   } catch (error) {
     if (error instanceof FileRejected) return refused();
@@ -491,7 +497,23 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     // Hub requests recheck current membership even on replay. The sender's client ID is
     // committed with the message. Never retain a private read or ballot in the replay cache.
     const hub = /^\/(?:rpc\/staffHub|api\/staff-hub)\//.test(new URL(c.req.url).pathname);
-    if (!key || !context.viewerId || c.req.method !== "POST" || anonymous || hub) {
+    // Every search rechecks access. A client-supplied retry key must never preserve a name,
+    // a message excerpt or the answer to a question after membership changes.
+    const discovery = /^\/(?:rpc\/core|api\/me)\/(?:find|answer|search|names)\/*$/.test(
+      new URL(c.req.url).pathname,
+    );
+    const conversation = /^\/(?:rpc\/messaging\/history|api\/me\/threads\/[^/]+\/history)\/*$/.test(
+      new URL(c.req.url).pathname,
+    );
+    if (
+      !key ||
+      !context.viewerId ||
+      c.req.method !== "POST" ||
+      anonymous ||
+      hub ||
+      discovery ||
+      conversation
+    ) {
       const handled = await handler.handle(c.req.raw, { prefix, context });
       if (!handled.matched) return next();
       response = c.newResponse(handled.response.body, handled.response);

@@ -1,7 +1,7 @@
 // `pnpm load`: the school-day load baseline (issue 443). Seeds the fake school into its own databases on
-// the shared PostgreSQL (`pnpm db:up`), tops it up to 290 students, then runs three scenarios, each on a
-// freshly started server: a classroom burst, the morning rush and an outage reconnect. Prints p50/p95
-// read and write latency, the error rate, the server's peak memory, PostgreSQL's peak memory and the
+// the shared PostgreSQL (`pnpm db:up`), tops it up to 290 students, then runs four scenarios on fresh servers.
+// The classroom burst, palette search, morning rush and outage reconnect exercise the school’s pool.
+// It prints p50/p95 read and write latency, errors, the server and PostgreSQL's peak memory and the
 // most connections the school's database held, and exits 1 when a scenario breaks the 2 GB budget, gets
 // an error or saves a resent change twice. See docs/development.md#load-tests.
 import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -357,6 +357,30 @@ const burst = await scenario("classroom burst", async (server) => {
   };
 });
 
+// Mix family-safe material lookup with staff questions on the same eight connections.
+// A new server per scenario keeps the first-use cost in this burst.
+const palette = await scenario("palette search", async (server) => {
+  const questions = [
+    ["core/find", "Geometry"],
+    ["core/find", "type:document proof"],
+    ["core/find", "الصف ٨"],
+    ["core/answer", "Who teaches Geometry?"],
+    ["core/answer", "من يدرس العلوم الصف ٨؟"],
+    ["core/answer", "What did we decide about the courtyard?"],
+  ] as const;
+  const people = [...new Set([...staff, ...burstStudents])].slice(0, BURST_STUDENTS);
+  const cookies = await Promise.all(people.map((id) => signIn(server, id, false)));
+  return async () => {
+    await Promise.all(
+      cookies.map((cookie, i) => {
+        const [path, query] = questions[i % questions.length] ?? questions[0];
+        return call(server, cookie, path, { query });
+      }),
+    );
+    return [];
+  };
+});
+
 // Morning rush: 250 staff and students arrive over 30 seconds, each signing in and opening home.
 const rushPeople = [...staff, ...students].slice(0, RUSH_PEOPLE);
 const rush = await scenario("morning rush", async () => async (server) => {
@@ -464,7 +488,7 @@ await school.end();
 // --- Report ----------------------------------------------------------------------------------------
 
 const ms = (v: number | null) => (v === null ? "-" : `${Math.round(v)} ms`);
-const rows = [burst, rush, outage];
+const rows = [burst, palette, rush, outage];
 process.stdout.write(
   [
     "| Scenario | Requests | Read p50 / p95 | Write p50 / p95 | Errors | Server peak | PostgreSQL peak | School connections | Result |",

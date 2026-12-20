@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom-server
+import { CalendarIcon } from "lucide-react";
 import { mayInClass, navFor } from "@school-os/contract";
 import { act } from "react";
 import { expect, it } from "vitest";
@@ -58,6 +59,42 @@ const searchField = () =>
   );
 
 describeServer("the command palette (issue 473)", () => {
+  it("discovers a new module's screen, command and record heading without a palette edit", async () => {
+    manifests.push({
+      id: "test-module",
+      name: "Test",
+      roles: ["teacher"],
+      pages: [],
+      permissions: [],
+      events: { sends: [], receives: [] },
+      nav: [{ to: "/test", icon: CalendarIcon, labelKey: "nav.schoolSettings", helpSlug: "test" }],
+      commands: [
+        {
+          kind: "navigate",
+          to: "/test/add",
+          labelKey: "palette.command.giveRole",
+          keywordsKey: "palette.command.giveRoleKeywords",
+          icon: CalendarIcon,
+        },
+      ],
+      records: { class: "nav.calendar" },
+    });
+    try {
+      await renderApp("/", DEMO.teacher);
+      await findButton(/Search or jump to/);
+      await press(ctrlK);
+      await palette();
+      expect(options(group("Go to"))).toContain(i18n.t("nav.schoolSettings"));
+      expect(options(group("Actions"))).toContain(i18n.t("palette.command.giveRole"));
+      await type(await searchField(), "Geometry");
+      await waitFor(
+        () => options(group(i18n.t("nav.calendar"))).includes("Geometry"),
+        "a registered record",
+      );
+    } finally {
+      manifests.pop();
+    }
+  });
   it.each([
     ["teacher", DEMO.teacher],
     ["parent", DEMO.parent],

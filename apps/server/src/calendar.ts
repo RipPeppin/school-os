@@ -34,6 +34,7 @@ import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { groupMeetings } from "./groups.ts";
 
+import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 type PersonRow = typeof t.person.$inferSelect;
 type EventRow = typeof t.calendarEvent.$inferSelect;
@@ -481,3 +482,27 @@ export const calendar = {
     return input;
   }),
 };
+
+/** Search real events only. Assignments, projects and groups have their own, more specific links. */
+export async function searchEvents(c: SignedIn, q: SearchTerms) {
+  const e = t.calendarEvent;
+  const rows = await c.db
+    .select()
+    .from(e)
+    .where(recordMatch(q, "event", e.id, e.title))
+    .orderBy(asc(e.startsAt), asc(e.id));
+  if (!rows.length) return [];
+  const reach = await reachOf(c);
+  return rows
+    .filter((row) => (row.ownerId || isSchoolEvent(row)) && seesEvent(c.viewer, row, reach))
+    .map((row) =>
+      rankedText(q, {
+        kind: "event",
+        id: row.id,
+        title: row.title,
+        detail: row.startsAt.slice(0, 10),
+        href:
+          "/calendar?event=" + encodeURIComponent(row.id) + "&date=" + row.startsAt.slice(0, 10),
+      }),
+    );
+}

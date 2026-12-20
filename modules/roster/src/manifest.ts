@@ -64,6 +64,12 @@ export const manifest = {
     { to: "/groups", labelKey: "nav.groups", icon: UsersRoundIcon, helpSlug: "groups" },
   ],
   commands: [gradeCommands.saveNext, gradeCommands.next, gradeCommands.previous],
+  records: {
+    group: "palette.groups",
+    student: "palette.students",
+    class: "palette.classes",
+    announcement: "palette.announcements",
+  },
   permissions: ["sections.read.own", "roster.read.class", "announcements.read"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

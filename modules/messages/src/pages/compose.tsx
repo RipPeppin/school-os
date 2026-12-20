@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { RecipientClass } from "@school-os/contract";
+import { searchKey, type RecipientClass } from "@school-os/contract";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
@@ -66,9 +66,13 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
     );
   };
 
-  const q = filter.trim().toLocaleLowerCase();
-  const shown = students.filter(
-    (r) => !q || [r.student, ...r.guardians].some((p) => name(p).toLocaleLowerCase().includes(q)),
+  const terms = searchKey(filter).split(" ");
+  // Only filter the current class's eligible households. Never suggest a global match here.
+  const shown = students.filter((r) =>
+    [r.student, ...r.guardians].some((p) => {
+      const text = searchKey(p.givenName + " " + p.familyName + " " + (p.arabicName ?? ""));
+      return terms.every((term) => text.includes(term));
+    }),
   );
 
   return (

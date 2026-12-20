@@ -1,3 +1,4 @@
+import type { SchoolHit } from "./modules/core.ts";
 import type { ParseKeys } from "i18next";
 import type { ComponentType, LazyExoticComponent } from "react";
 import { holds, sectionsHeld, type CLASS_ABILITIES } from "./abilities.ts";
@@ -51,11 +52,14 @@ export type ModuleManifest = {
   /** Screens; `helpSlug` names the help page for one reached from inside the module, not the menu. */
   pages: ReadonlyArray<{ path: string; title: string; helpSlug?: string }>;
   /** Menu entries, in menu order within the module. */
-  nav?: readonly ModuleNavItem[];
+  nav: readonly ModuleNavItem[];
   /** Blocks it supplies to the customizable home screens (issue 435). */
   widgets?: readonly ModuleWidget[];
   /** Palette commands beyond the menu entries. */
-  commands?: readonly ModuleCommand[];
+  commands: readonly ModuleCommand[];
+  /** Search result headings. An empty set means the module offers only destinations or commands.
+   * Record access is checked by the owner on the server, including family and section grants. */
+  records: Partial<Record<SchoolHit["kind"], ParseKeys>>;
   permissions: readonly string[];
   events: { sends: readonly string[]; receives: readonly string[] };
 };
@@ -64,7 +68,7 @@ export type ModuleManifest = {
 export function navFor(manifests: readonly ModuleManifest[], person: Person): ModuleNavItem[] {
   return manifests
     .filter((m) => m.roles.some((r) => person.roles.includes(r)))
-    .flatMap((m) => m.nav ?? [])
+    .flatMap((m) => m.nav)
     .filter((item) => item.visible?.(person) ?? true);
 }
 
@@ -148,7 +152,7 @@ export const mayInSomeClass = (person: Person, ability: (typeof CLASS_ABILITIES)
 export function commandsFor(manifests: readonly ModuleManifest[], person: Person): ModuleCommand[] {
   return manifests
     .filter((m) => m.roles.some((r) => person.roles.includes(r)))
-    .flatMap((m) => m.commands ?? [])
+    .flatMap((m) => m.commands)
     .filter(
       (c) =>
         (c.visible?.(person) ?? true) &&

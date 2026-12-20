@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { errorKind, MemoCategory, type MemoAudience, type MemoItem } from "@school-os/contract";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -52,12 +53,12 @@ type Week = { weekOf: string; mayReview: boolean; mayContribute: boolean; gradeL
  * every week and printable. Contributors add items and follow them through review; a reviewer
  * approves, changes, sends back or moves each one, then publishes.
  */
-export function MemoPage() {
+export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) {
   const { t } = useTranslation();
   const me = useMe();
   const print = usePrintSettings();
   const refreshForPrint = useRefreshForPrint();
-  const [weekOf, setWeekOf] = useState<string>();
+  const [weekOf, setWeekOf] = useState(initialWeek);
   const week = useMemoWeek(weekOf);
   const [editing, setEditing] = useState<MemoItem | "new" | null>(null);
 
@@ -201,6 +202,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   const { t } = useTranslation();
   const review = useReviewMemoItem();
   const audience = useAudienceLabel();
+  const target = useSourceTarget();
   const [returning, setReturning] = useState<MemoItem | null>(null);
   const decide = (item: MemoItem, kind: "approve" | "nextWeek") =>
     review.mutate(
@@ -218,7 +220,11 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
       {review.isError && <ErrorText>{t("memo.failed")}</ErrorText>}
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
-          <li key={item.id} className="flex flex-col gap-2 rounded-xl border bg-card p-3">
+          <li
+            key={item.id}
+            {...target("memo-" + item.id)}
+            className="flex flex-col gap-2 rounded-xl border bg-card p-3"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <bdi className="font-medium">{item.heading}</bdi>
               <Badge variant={badge[item.status]}>{t(`memo.status.${item.status}`)}</Badge>
@@ -291,6 +297,7 @@ function PublishedMemo({
 }) {
   const { t } = useTranslation();
   const audience = useAudienceLabel();
+  const target = useSourceTarget();
   const body =
     items.length === 0 ? (
       <Empty>
@@ -314,7 +321,7 @@ function PublishedMemo({
                 {items
                   .filter((i) => i.category === c)
                   .map((i) => (
-                    <article key={i.id} className="break-inside-avoid">
+                    <article key={i.id} {...target("memo-" + i.id)} className="break-inside-avoid">
                       <h3 dir="auto">{i.heading}</h3>
                       <p dir="auto" className="whitespace-pre-line">
                         {i.body}

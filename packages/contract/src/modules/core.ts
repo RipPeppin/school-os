@@ -4,6 +4,7 @@ import { BySection, ByStudent, api } from "../procedure.ts";
 import { AuditEntry } from "../audit-entry.ts";
 import { RoleGrant, RoleScope, StaffGroup, StaffRole } from "../staff-roles.ts";
 import { Ability } from "../abilities.ts";
+import { Id } from "../record.ts";
 import {
   CoverGrant,
   Language,
@@ -44,7 +45,145 @@ const SearchResult = z.discriminatedUnion("kind", [
 export type ClassColor = z.infer<typeof ClassColor>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 
+export const nameTarget = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("person"), id: PersonId }),
+  z.object({ kind: z.literal("section"), id: SectionId }),
+  z.object({ kind: z.literal("studentGroup"), id: Id }),
+  z.object({ kind: z.literal("staffGroup"), id: Id }),
+]);
+export type NameTarget = z.infer<typeof nameTarget>;
+export const nickname = z
+  .string()
+  .trim()
+  .min(2)
+  .max(80)
+  .regex(/^[\p{Script=Arabic}\p{Script=Latin}\p{M}0-9 .'’-]+$/u)
+  .refine((text) => (text.match(/\p{L}/gu)?.length ?? 0) >= 2);
+const nameChange = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("add"), target: nameTarget, name: nickname }),
+  z.object({ kind: z.literal("suggest"), target: nameTarget, name: nickname }),
+  z.object({ kind: z.literal("approve"), id: Id }),
+  z.object({ kind: z.literal("revoke"), id: Id }),
+]);
+
+// Remember identifiers only. A new search always decides whether the viewer may see a name.
+export const recentRecord = z.object({
+  kind: z.enum([
+    "student",
+    "staff",
+    "class",
+    "group",
+    "staffGroup",
+    "message",
+    "thread",
+    "document",
+    "note",
+    "announcement",
+    "channel",
+    "event",
+    "project",
+    "survey",
+    "discussion",
+    "meal",
+    "decision",
+  ]),
+  id: Id.max(160),
+});
+export type RecentRecord = z.infer<typeof recentRecord>;
+
+const searchQuery = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(160)
+    .regex(/^[^\p{Cc}]*$/u),
+  sectionId: SectionId.optional(),
+  recent: z.array(recentRecord).max(10).optional(),
+  includeMap: z
+    .boolean()
+    .optional()
+    .describe("Return a small School map for the records in this answer."),
+});
+const source = z.object({ title: z.string(), href: z.string() });
+const meeting = z.object({
+  days: z.array(z.int()),
+  startsAt: z.int(),
+  endsAt: z.int(),
+  room: z.string().optional(),
+});
+const decision = z.object({
+  summary: z.string().nullable(),
+  resolver: z.string().nullable(),
+  at: z.string(),
+  reopenedAt: z.string().nullable(),
+  sources: z.array(source),
+});
+const hit = source.extend({
+  id: Id,
+  kind: recentRecord.shape.kind,
+  detail: z.string().optional(),
+  nameTarget: nameTarget
+    .optional()
+    .describe("Present only if the caller may review nicknames for this result."),
+  arabicName: z.string().optional(),
+  gradeLevel: z.int().optional(),
+  answer: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("teachers"), names: z.array(z.string()) }),
+      z.object({ kind: z.literal("meeting"), meeting }),
+      z.object({ kind: z.literal("decision"), decisions: z.array(decision) }),
+    ])
+    .optional(),
+});
+export type SchoolHit = z.infer<typeof hit>;
+const map = z
+  .array(
+    z.object({
+      kind: z.string(),
+      terms: z.array(z.string()),
+      meaning: z.string(),
+      fields: z.record(z.string(), z.string()),
+      links: z.array(z.object({ via: z.string(), to: z.string() })),
+      guard: z.string(),
+      names: z.array(z.string()),
+    }),
+  )
+  .max(3)
+  .optional();
+const schoolResults = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("FOUND"), map, items: z.array(hit) }),
+  z.object({ kind: z.literal("AMBIGUOUS"), map, items: z.array(hit), next: z.literal("choose") }),
+  z.object({ kind: z.literal("NOT_FOUND"), items: z.tuple([]), next: z.literal("refine") }),
+  z.object({ kind: z.literal("INVALID_FILTER"), items: z.tuple([]), next: z.literal("edit") }),
+]);
+export type SchoolResults = z.infer<typeof schoolResults>;
+
 export const coreProcedures = {
+  // POST keeps names and search terms out of URLs and access logs.
+  find: api
+    .route({ method: "POST", path: "/me/find", summary: "Find records I may open" })
+    .input(searchQuery)
+    .output(schoolResults),
+  answer: api
+    .route({
+      method: "POST",
+      path: "/me/answer",
+      summary: "Answer a question with readable school records",
+    })
+    .input(searchQuery)
+    .output(schoolResults),
+  names: api
+    .route({ method: "POST", path: "/me/names", summary: "Review nicknames for a record" })
+    .input(nameTarget)
+    .output(z.array(z.object({ id: Id, name: z.string(), approved: z.boolean() }))),
+  changeName: api
+    .route({
+      method: "POST",
+      path: "/me/names/change",
+      summary: "Add, approve or withdraw a nickname",
+    })
+    .input(nameChange)
+    .output(z.object({ id: Id })),
   me: api
     .route({
       method: "GET",

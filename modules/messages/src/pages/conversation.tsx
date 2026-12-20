@@ -27,7 +27,15 @@ import { usePersonName } from "./parts.tsx";
  * (top-14 is the bar's h-14). From md up the sidebar sits beside the page, so it stays in the page.
  */
 /** A reason is present only for an audited, read-only view by Principal or Office. */
-export function Conversation({ thread, reason }: { thread: ThreadWithPeople; reason?: string }) {
+export function Conversation({
+  thread,
+  reason,
+  anchor,
+}: {
+  thread: ThreadWithPeople;
+  reason?: string;
+  anchor?: string | undefined;
+}) {
   const overseen = !!reason;
   const [pages, setPages] = useState<MessageCursor[]>([]);
   const earlier = useEarlier(thread.id, reason);
@@ -68,8 +76,8 @@ export function Conversation({ thread, reason }: { thread: ThreadWithPeople; rea
 
   // Opening a conversation reads it, as in any inbox.
   useEffect(() => {
-    if (thread.unread && !overseen) mutate({ threadId: thread.id, unread: false });
-  }, [thread.unread, thread.id, mutate, overseen]);
+    if (thread.unread && !overseen && !anchor) mutate({ threadId: thread.id, unread: false });
+  }, [thread.unread, thread.id, mutate, overseen, anchor]);
 
   // The newest message sits just above the reply box, on opening and after each send.
   const count = page?.messages.length;
@@ -177,7 +185,11 @@ export function Conversation({ thread, reason }: { thread: ThreadWithPeople; rea
           // A name only where the speaker changes; my own messages need none.
           const showName = !mine && (newDay || prev?.authorId !== m.authorId);
           return (
-            <li key={m.id} className="flex flex-col">
+            <li
+              key={m.id}
+              aria-current={m.id === anchor ? "true" : undefined}
+              className="flex flex-col rounded-lg aria-current:ring-2 aria-current:ring-ring"
+            >
               {newDay && (
                 <p className="my-3 self-center rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground first-letter:uppercase">
                   {dayLabel(day)}
@@ -246,7 +258,14 @@ export function Conversation({ thread, reason }: { thread: ThreadWithPeople; rea
         ))}
       </ol>
 
-      {overseen ? (
+      {anchor ? (
+        <Button
+          variant="outline"
+          onClick={() => void navigate({ to: "/inbox", search: { c: thread.id } })}
+        >
+          {t("messages.latest")}
+        </Button>
+      ) : overseen ? (
         <p className="border-t p-3 text-sm text-muted-foreground">
           {t("messages.oversee.readOnly")}
         </p>
