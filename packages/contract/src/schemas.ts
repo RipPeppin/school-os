@@ -53,10 +53,7 @@ export const Role = z.enum(["parent", "student", "teacher", "admin"]);
 /** The admin permission sets of #26, now the roles a school starts with (STARTER_ROLES, issue 380). */
 export const AdminPermission = z.enum(["principal", "office", "billing"]);
 
-/**
- * One staff role a person holds (issue 380), with its limits worked out: `sectionIds` null is the
- * whole school, otherwise only those classes. `gradeLevels` are the grades it covers whole.
- */
+/** One effective staff role (issue 380). */
 export const Access = z.object({
   roleId: z.string().describe("Staff role identifier."),
   roleName: z.string().describe("School name for this role."),
@@ -70,21 +67,17 @@ export const Access = z.object({
 });
 
 export const Person = SchoolScoped.extend({
-  id: PersonId.describe("Identifier of this person."),
-  givenName: z.string().describe("Given name in the school register."),
-  familyName: z.string().describe("Family name in the school register."),
-  /** Name as the school writes it in Arabic, when it has one. */
-  arabicName: z.string().optional().describe("Full name written in Arabic by the school."),
-  /** Given name in Arabic, for greetings. Compound names like عبد الرحمن stay whole. */
-  arabicGivenName: z.string().optional().describe("Arabic given name for greetings."),
+  id: PersonId.describe("Person identifier."),
+  givenName: z.string().describe("Given name on record."),
+  familyName: z.string().describe("Family name on record."),
+  arabicName: z.string().optional().describe("Full name in Arabic."),
+  arabicGivenName: z
+    .string()
+    .optional()
+    .describe("Arabic given name, keeping compound names whole."),
   email: z.string().optional().describe("Contact email when shared."),
   phone: z.string().optional().describe("Contact phone number when shared."),
-  /**
-   * One account per person: a teacher whose children study here is ["teacher", "parent"] (issue 119).
-   * Empty for staff an import added whom the principal hasn't given a role yet: they see no data (issue 284).
-   */
-  roles: z.array(Role).describe("Account roles held together by this person."),
-  /** Students only. 0 is kindergarten. */
+  roles: z.array(Role).describe("Roles on one account, empty until assigned."),
   gradeLevel: z
     .number()
     .int()
@@ -92,14 +85,11 @@ export const Person = SchoolScoped.extend({
     .max(12)
     .optional()
     .describe("Student grade, with zero for kindergarten."),
-  /** Their staff roles. Filled in only where a check or a label needs them; empty allows nothing. */
   access: z
     .array(Access)
     .default([])
-    .describe("Staff roles with effective abilities and scope when supplied."),
-  /** Staff only, for example "Science teacher". */
+    .describe("Effective staff roles when supplied. Empty grants nothing."),
   title: z.string().optional().describe("Staff job title."),
-  /** The language this person chose; it follows them to every device (#25). */
   language: Language.optional().describe("Preferred interface language."),
 });
 
@@ -140,25 +130,17 @@ export const limitsCustody = (g: { custodyNote?: string | null | undefined; canP
 
 /** A section of a course: what people call "a class". */
 export const Section = SchoolScoped.extend({
-  id: SectionId.describe("Identifier of this class."),
-  courseName: z.string().describe("Course name shown for the class."),
-  subject: z.string().describe("Subject taught in this class."),
+  id: SectionId.describe("Class identifier."),
+  courseName: z.string().describe("Class name."),
+  subject: z.string().describe("Class subject."),
   gradeLevel: z.number().int().min(0).max(12).describe("Class grade, with zero for kindergarten."),
-  teacherIds: z.array(PersonId).describe("People assigned to teach this class."),
-  studentIds: z.array(PersonId).describe("Students ever enrolled, including past enrolments."),
-  room: z.string().describe("Room where the class meets."),
-  /** Minutes after midnight, school time. */
+  teacherIds: z.array(PersonId).describe("Assigned teachers."),
+  studentIds: z.array(PersonId).describe("Current and former students."),
+  room: z.string().describe("Classroom."),
   startsAt: z.number().int().describe("Start in minutes after midnight in school time."),
   endsAt: z.number().int().describe("End in minutes after midnight in school time."),
-  /** Days the class meets, 1 = Monday … 5 = Friday. */
-  days: z
-    .array(z.number().int().min(1).max(7))
-    .describe("Meeting weekdays from Monday (1) to Sunday (7)."),
-  /** The person asking is this class's substitute today; only `core.sections` says so. */
-  covering: z
-    .literal(true)
-    .optional()
-    .describe("Present when the viewer substitutes for this class today."),
+  days: z.array(z.number().int().min(1).max(7)).describe("Meeting days, Monday (1) to Sunday (7)."),
+  covering: z.literal(true).optional().describe("Viewer substitutes today (core.sections only)."),
 });
 
 /**
