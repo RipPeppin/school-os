@@ -28,6 +28,8 @@ A separate [Meilisearch index](https://www.meilisearch.com/docs/learn/relevancy/
 
 ## Separate costs
 
-- Extract plain text from supported documents and attachments at write time with byte, format and time limits. Check the owning record on every read. An unavailable extractor must leave the original file usable.
-- Keep OCR for scans and transcription of audio in separate, bounded background jobs. Measure time per page or minute, index growth, recognition errors in each language and removal after revocation before enabling them. Never send a file to a provider by default.
+- Queue local extraction on upload. The first implementation accepts text and CSV files and PDFs with a text layer, within the 10 MiB upload limit. Keep up to 256,000 characters per file. Skip PDFs over 100 pages. Give each PDF worker four seconds and a 96 MiB old-generation heap. Limit each process to one active extraction. A sweep retries pending work every five minutes, taking up to 64 files or 15 seconds per school before starting another batch. Check the owning record on every read. An unavailable extractor must leave the original file usable.
+- Keep [OCR for scans](https://github.com/Today20092/school-os/issues/694) and transcription of audio in separate, bounded background jobs. Measure time per page or minute, index growth, recognition errors in each language and removal after revocation before enabling them. Never send a file to a provider by default.
 - Measure optional semantic retrieval separately against the same source-linked questions, including storage, model cost, wrong citations and revocation. Keep lexical search and the permission check independent of AI.
+
+The [application evaluation](2026-12-20-school-map-evaluation.md) measures the selected approach through authenticated procedures. It reports individual and concurrent timings separately.

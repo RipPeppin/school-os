@@ -72,9 +72,12 @@ Every browser check runs on the real stack (`apps/web/playwright.config.ts`): it
 
 ## Load tests
 
+`pnpm check` runs the timed PostgreSQL suites one at a time after the rest of the tests. Database setup in a parallel suite can otherwise erase the timing signal for search and the 5,000-job burst. Run `pnpm exec vitest run --project timing` to repeat both with the same limits.
+
 `pnpm load` (`apps/server/load.ts`, issue 443) measures how one server holds up in a school day's busiest moments. It needs `pnpm db:up` and takes a few minutes. It seeds the fake school into its own `school_os_load` and `school_os_load_control` databases, adds four copies of each student to the same classes (290 students, so a class holds 30), then runs each scenario on a freshly started server in development mode:
 
 - **Classroom burst**: 30 signed-in students of one class open their home screen and the same assignment at the same moment.
+- **Palette search** sends 30 simultaneous name lookups, document searches and linked questions in Arabic and English. Staff and students share one school. This includes cold startup and queueing. The separate CI search quality test checks the 150 ms p95 budget for individual calls against the generated school and reports a warm eight-request burst.
 - **Morning rush**: 250 staff and students sign in over 30 seconds, and each opens their home screen.
 - **Outage reconnect**: every teacher's device comes back online at once and sends its queue in order (each class's attendance, a score for each student on one assignment, and a reply in a thread), with idempotency keys as the offline queue sends them. Then every change is sent again at once, as if every answer was lost. Each change must be saved once: no student marked twice, no result saved twice, one message per reply. Marks and scores replace themselves (a fixed mark ID, a unique result), so the message count is what tests the idempotency keys; the other two guard those constraints.
 
