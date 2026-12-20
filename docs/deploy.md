@@ -76,12 +76,71 @@ All commands are in [the admin command line](admin-cli.md).
 
 ## Upgrading
 
+An install made before PostgreSQL 19 needs [one manual step](#moving-from-postgresql-18-to-19) first.
+
 ```sh
 git pull
 docker compose up -d --build
 ```
 
 On a start where a school has new migrations, the app first backs up each school, runs them, and restores every school from that backup if one fails. A start with nothing to migrate backs nothing up, so a crash loop can't fill the disk. If the app doesn't come back, check `docker compose logs app`; the error names the next step.
+
+### Moving from PostgreSQL 18 to 19
+
+A new PostgreSQL major version can't read the old version's data folder, and `school-os upgrade` migrates schemas, not PostgreSQL itself. You move the data once: dump it, then load it into an empty 19 cluster. The school is offline meanwhile.
+
+If you skip this and start the new release, the `db` container stops with `there appears to be PostgreSQL data in: /var/lib/postgresql/18/docker`, the app doesn't start, and the data is untouched. Follow the steps below from there.
+
+Run them in order, in the install's folder, and stop at the first one that fails. You need free disk for a second copy of the database and the dump.
+
+1. Stop everything that writes, and keep the database running. Then get the new release:
+
+   ```sh
+   docker compose stop app backup caddy
+   git pull
+   docker compose build
+   ```
+
+   If the database is not running (you already started the new release), go back first: `git checkout <old commit> && docker compose up -d db`, run step 2, then `git checkout main`.
+
+2. Dump every database, with PostgreSQL 19's `pg_dumpall` reading the running 18 server. The file holds all personal data and password hashes, so keep it private:
+
+   ```sh
+   umask 077
+   docker compose run --rm -T --no-deps db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dumpall -h db -U postgres' > pg18.sql &&
+     tail -n 5 pg18.sql | grep 'database cluster dump complete'
+   ```
+
+3. Copy the 18 volume aside, and only then remove the original:
+
+   ```sh
+   docker compose down &&
+     docker volume create school-os_pgdata18 &&
+     docker run --rm -v school-os_pgdata:/from:ro -v school-os_pgdata18:/to postgres:19.0-alpine cp -a /from/. /to/ &&
+     docker volume rm school-os_pgdata
+   ```
+
+4. Start an empty 19 database, load the dump, then start the rest. The new cluster already has the `postgres` role, so that one line is left out; any other error stops the load:
+
+   ```sh
+   docker compose up -d --wait db &&
+     sed '/^CREATE ROLE postgres;$/d' pg18.sql | docker compose exec -T db psql -q -U postgres -v ON_ERROR_STOP=1 &&
+     docker compose up -d
+   docker compose exec app school-os doctor
+   ```
+
+   If the load fails, run `docker compose down && docker volume rm school-os_pgdata`, fix the cause, and repeat this step.
+
+5. Sign in and check the school's data. After a week or two of normal use, delete the old copy and the dump: `docker volume rm school-os_pgdata18 && rm pg18.sql`.
+
+**Going back to 18:** check out the old commit, then copy the old volume back. Anything written since the move is lost.
+
+```sh
+docker compose down && docker volume rm school-os_pgdata &&
+  docker compose create db &&
+  docker run --rm -v school-os_pgdata18:/from:ro -v school-os_pgdata:/to postgres:19.0-alpine cp -a /from/. /to/ &&
+  docker compose up -d --build
+```
 
 ## Backups
 
