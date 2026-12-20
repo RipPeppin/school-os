@@ -47,9 +47,17 @@ const data = generateDataset();
 // Fresh each run: another branch may have migrated them differently, and seeding would then fail.
 const admin = new Client({ connectionString: dbUrl("postgres"), application_name: HARNESS });
 await admin.connect();
+// One run at a time on the shared server: a second run would drop the first one's databases. The
+// lock ends with this connection, which stays open until the process exits.
+admin.on("error", () => {});
+const [lock] = (await admin.query<{ ok: boolean }>("select pg_try_advisory_lock(443443) as ok"))
+  .rows;
+if (!lock?.ok) {
+  process.stderr.write("load: another `pnpm load` is running on this PostgreSQL. Wait for it.\n");
+  process.exit(1);
+}
 await admin.query(`drop database if exists "${SCHOOL_DB}" with (force)`);
 await admin.query(`drop database if exists "${SCHOOL_DB}_control" with (force)`);
-await admin.end();
 const seeded = spawnSync(process.execPath, ["src/db/seed.ts"], {
   cwd: serverDir,
   env,
