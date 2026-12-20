@@ -736,8 +736,10 @@ export function KindRow({ kind }: { kind: string }) {
     rename.mutateAsync({ kind, to }).then(
       () => {
         toast.success(t("drills.kinds.renamed", { kind: to }));
+        // If the old row renders before the list refreshes, its Rename button must
+        // not take focus back from the heading just before it disappears.
+        opened.current = false;
         setRenaming(false);
-        // The renamed row is a new row, so focus can't go back to its button.
         focusHeading(section);
       },
       // The form shows rename.isError.

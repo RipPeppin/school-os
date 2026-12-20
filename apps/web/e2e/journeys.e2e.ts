@@ -3383,6 +3383,11 @@ test("drill fixes: the principal changes and removes a drill, and renames and re
   await expect(kinds.getByRole("button", { name: `Rename ${renamed}` })).toBeVisible();
   await expect(entry).toContainText(renamed);
 
+  // Following the renamed result should focus this drill in the log.
+  await go(page, "/");
+  await openResult(page, "type:note " + renamed, new RegExp(renamed));
+  await expect(entry.getByText(renamed, { exact: true })).toBeFocused();
+
   // Removing the kind takes it off the list; the drill keeps it.
   await kinds.getByRole("button", { name: `Remove ${renamed}` }).click();
   await expect(toast(page, `${renamed} removed from the list`)).toBeVisible();
