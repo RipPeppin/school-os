@@ -2,7 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import { onlineManager } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { hubSend, navFor, schoolLanguage, usesStaffHub } from "@school-os/contract";
+import { commandsFor, hubSend, navFor, schoolLanguage, usesStaffHub } from "@school-os/contract";
 import { ReadingTopic, StaffStatus, useStaffLive } from "@school-os/module-staff-hub";
 import { useUnreadCount } from "@school-os/module-messages";
 import { CloudOffIcon, SquarePenIcon } from "lucide-react";
@@ -191,7 +191,11 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
               )}
             </>
           )}
-          <CommandPalette goTo={items} />
+          <CommandPalette
+            goTo={items}
+            commands={commandsFor(manifests, me.person)}
+            person={me.person}
+          />
           <HelpButton onShortcuts={showShortcuts} />
           <FeedbackButton />
           <LanguageSwitch />

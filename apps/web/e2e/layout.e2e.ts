@@ -412,6 +412,13 @@ for (const [language, palette, calendar] of [
       await expect(page.getByRole("dialog", { name: palette })).toBeVisible();
       await expect(page.getByRole("option", { name: calendar })).toBeVisible();
       expect(await blockingAxe(page)).toEqual([]);
+      const dialogs = new AxeBuilder({ page }).include('[role="dialog"]');
+      expect((await dialogs.analyze()).violations).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await page.keyboard.press("?");
+      await expect(page.getByRole("dialog").getByRole("checkbox")).toBeVisible();
+      expect((await dialogs.analyze()).violations).toEqual([]);
     });
   }
 }

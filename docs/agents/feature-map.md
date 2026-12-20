@@ -11,6 +11,8 @@ Every route of the web app: who may open it, who may not, and what each of them 
 
 ## Screens in the menu
 
+Open the palette with Ctrl+K or Command+K. Check that `staff-assistant` can take attendance only in Math 7 and has no gradebook command. On a grading screen, `staff-math` can move between students and save, while `staff-office` can only move between students. Calendar offers Add event only while it is open. Check the same commands in Arabic.
+
 | Route | Screen | Allowed | Blocked | Check |
 | --- | --- | --- | --- | --- |
 | `/` | Home | everyone | None | Heading greets the person by name. Staff see today's classes or absences, a Links section ("Add link" for the principal and office only), and staff notices sent to them (the sender of a staff notice sees who has read it; "New announcement" for those the school lets post to all staff, or to their own staff groups such as a Department head, issue 566), a parent sees their own children only, a student sees their own work |

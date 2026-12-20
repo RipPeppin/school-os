@@ -1,6 +1,11 @@
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon, PencilIcon } from "lucide-react";
 import { hasRole, holds } from "@school-os/contract";
-import type { ModuleManifest } from "@school-os/contract";
+import type { ModuleManifest, Person } from "@school-os/contract";
+
+// Billing staff handle money only (#26).
+// A teacher or parent with a staff role as well keeps their own conversations.
+const messages = (p: Person) =>
+  hasRole(p, "teacher") || hasRole(p, "parent") || holds(p, "startConversations");
 
 export const manifest = {
   id: "messages",
@@ -15,11 +20,18 @@ export const manifest = {
       icon: MessageSquareIcon,
       helpSlug: "messages",
       sequence: "m",
-      // Billing staff handle money only (#26).
-      // A teacher or parent with a staff role as well keeps their own conversations.
-      visible: (p) =>
-        hasRole(p, "teacher") || hasRole(p, "parent") || holds(p, "startConversations"),
+      visible: messages,
       badge: "unread-messages",
+    },
+  ],
+  commands: [
+    {
+      kind: "navigate",
+      to: "/inbox?compose=true",
+      labelKey: "messages.compose",
+      keywordsKey: "palette.command.composeKeywords",
+      icon: PencilIcon,
+      visible: messages,
     },
   ],
   permissions: ["messages.read.own", "messages.send.class"],

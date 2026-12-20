@@ -139,3 +139,9 @@ export function usePaletteSearch(text: string) {
     status: !enabled ? "idle" : search.isFetching ? "loading" : search.isError ? "error" : "idle",
   } as const;
 }
+
+/** The classes the viewer may see, for the palette's class step (issue 474); the classes screen reads the same. */
+export function useSections(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.core.sections.queryOptions({ input: {} }), enabled });
+}

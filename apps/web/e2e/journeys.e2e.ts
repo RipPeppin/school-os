@@ -3387,6 +3387,123 @@ test.describe("role isolation", () => {
 });
 
 // The command palette by keyboard, in English and Arabic (issue 477).
+for (const [language, viewer, title] of [
+  ["en", "staff-office", "Keyboard shortcuts"],
+  ["ar", "staff-billing", "اختصارات لوحة المفاتيح"],
+] as const) {
+  test(`palette shortcuts: help, home and disabling single keys (${language})`, async ({
+    page,
+  }) => {
+    await start(page, viewer, language);
+    const sheet = page.getByRole("dialog", { name: title });
+    const home = async () => {
+      if (language === "en") {
+        await page.keyboard.press("g");
+        await page.keyboard.press("h");
+      } else {
+        await page.evaluate(() => {
+          for (const [key, code] of [
+            ["ل", "KeyG"],
+            ["ا", "KeyH"],
+          ] as const)
+            document.body.dispatchEvent(
+              new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true }),
+            );
+        });
+      }
+    };
+    const help = () =>
+      language === "en"
+        ? page.keyboard.press("?")
+        : page.dispatchEvent("body", "keydown", { key: "؟", code: "Slash", shiftKey: true });
+    await go(page, "/calendar");
+    await home();
+    await expect(page).toHaveURL(/\/$/);
+    await go(page, "/calendar");
+    await help();
+    const toggle = sheet.getByRole("checkbox");
+    await expect(toggle).toBeChecked();
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await help();
+    await home();
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("dialog").getByRole("combobox")).toBeFocused();
+    await expect(sheet).toBeHidden();
+    await expect(page).toHaveURL(/\/calendar$/);
+  });
+}
+
+for (const [viewer, action, path] of [
+  ["staff-principal", "Give someone a role", "/permissions"],
+  ["staff-office", "Arrange cover", "/cover"],
+  ["guardian-demo-1", "New message", "/inbox?compose=true"],
+  ["staff-assistant", "Take attendance", "/classes/section-36/attendance"],
+  ["staff-math", "Open a gradebook", "/classes/section-36/grades"],
+] as const) {
+  test(`palette commands: ${viewer} chooses ${action}`, async ({ page }) => {
+    await start(page, viewer);
+    await page.keyboard.press("ControlOrMeta+k");
+    const dialog = page.getByRole("dialog");
+    if (viewer === "staff-assistant") {
+      await expect(dialog.getByRole("option", { name: "Open a gradebook" })).toHaveCount(0);
+    }
+    await dialog.getByRole("option", { name: action, exact: true }).click();
+    if (path.startsWith("/classes/")) {
+      if (viewer === "staff-assistant") await expect(dialog.getByRole("option")).toHaveCount(1);
+      await dialog.getByRole("option", { name: /Math 7/ }).click();
+    }
+    await expect(page).toHaveURL(path);
+    await settled(page);
+    if (viewer === "guardian-demo-1")
+      await expect(page.getByRole("form", { name: action })).toBeVisible();
+  });
+}
+
+test("palette commands: Arabic keywords match with harakat and either alef", async ({ page }) => {
+  await start(page, "guardian-demo-1", "ar");
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog");
+  for (const query of ["إرسال", "ارسال", "إِرْسَال"]) {
+    await dialog.getByRole("combobox").fill(query);
+    await expect(dialog.getByRole("option", { name: "رسالة جديدة" })).toBeVisible();
+  }
+});
+
+test("palette commands: step through students while grading", async ({ page }) => {
+  await start(page, "staff-math");
+  await go(page, "/classes/section-49/assignments/section-49-item-10");
+  await expect(page.getByText(/^1 \/ \d+$/)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("option", { name: /Save and next/ })).toBeVisible();
+  await dialog.getByRole("option", { name: /Next student/ }).click();
+  await expect(page.getByText(/^2 \/ \d+$/)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await dialog.getByRole("option", { name: /Previous student/ }).click();
+  await expect(page.getByText(/^1 \/ \d+$/)).toBeVisible();
+  const score = page.getByRole("spinbutton", { name: "Score" });
+  const nextScore = (await score.inputValue()) === "7" ? "8" : "7";
+  await score.fill(nextScore);
+  await page.keyboard.press("ControlOrMeta+k");
+  await dialog.getByRole("option", { name: /Save and next/ }).click();
+  await expect(page.getByText(/^2 \/ \d+$/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^1 \/ \d+$/)).toBeVisible();
+  await expect(score).toHaveValue(nextScore);
+});
+
+test("palette commands: add an event from Calendar", async ({ page }) => {
+  await start(page, "staff-math");
+  await go(page, "/calendar");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("option", { name: "Add event" }).click();
+  await expect(page.getByRole("dialog", { name: "Add personal event" })).toBeVisible();
+});
+
 for (const [language, palette, search, calendar] of [
   ["en", "Search or jump to", "calend", "Calendar"],
   // With harakat, which the palette's search must ignore.
