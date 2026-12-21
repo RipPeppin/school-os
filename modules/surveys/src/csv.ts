@@ -6,14 +6,14 @@ type Labels = {
   agree: string[];
   /** In place of written answers, which are never exported. */
   written: string;
-  /** For a question too few people answered. */
+  /** For a question too few people answered, or, in a named survey, nobody. */
   hidden: string;
 };
 
 /**
  * A closed survey's results as CSV: how many picked each point or option and the percentage, per
  * question. Written answers are left out, only how many wrote one: each is one person's answer
- * (docs/privacy.md, Surveys). Hidden questions stay hidden.
+ * (docs/privacy.md, Surveys). Hidden questions stay hidden. A named survey exports the same counts, no names.
  */
 export function resultsCsv(questions: SurveyQuestion[], results: QuestionResult[], labels: Labels) {
   const rows = questions.flatMap((q, i) => {

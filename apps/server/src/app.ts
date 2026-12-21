@@ -493,7 +493,11 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     const key = c.req.header("idempotency-key");
     let response: Response;
     // A saved survey answer would keep who sent it with a hash of what they answered (issue 484).
-    const anonymous = /\/surveys\/(?:[^/]+\/)?answer\/*$/.test(new URL(c.req.url).pathname);
+    // The path can't say whether a survey is named, so this holds for every survey.
+    // Nor saved results: a named survey's hold each person's answers, and a replay would skip the access check (issue 594).
+    const survey = /\/surveys\/(?:[^/]+\/)?(?:answer|results)\/*$/.test(
+      new URL(c.req.url).pathname,
+    );
     // Hub requests recheck current membership even on replay. The sender's client ID is
     // committed with the message. Never retain a private read or ballot in the replay cache.
     const hub = /^\/(?:rpc\/staffHub|api\/staff-hub)\//.test(new URL(c.req.url).pathname);
@@ -509,7 +513,7 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
       !key ||
       !context.viewerId ||
       c.req.method !== "POST" ||
-      anonymous ||
+      survey ||
       hub ||
       discovery ||
       conversation

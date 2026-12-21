@@ -118,11 +118,11 @@ export const school = pgTable("school", {
     .array()
     .notNull()
     .default([...STARTER_DRILL_KINDS]),
-  /** Who students may be surveyed in, and the smallest group results show for (issue 516). */
+  /** Which students may be surveyed, whether by name, and the smallest group results show for (issues 516, 594). */
   surveyRules: jsonb("survey_rules")
     .$type<SurveyRules>()
     .notNull()
-    .default({ youngestGrade: null, minGroup: 5 }),
+    .default({ youngestGrade: null, minGroup: 5, namedStudents: false }),
   /** May staff mark themselves present at drills and training (issue 541)? The owner's default: yes. */
   drillSelfMark: boolean("drill_self_mark").notNull().default(true),
   /** Paper size and the confidentiality line on printouts (issue 672); the school changes them. */
@@ -1766,7 +1766,7 @@ export const idempotentRequest = pgTable(
   (t) => [primaryKey({ columns: [t.personId, t.key] }), index().on(t.at)],
 );
 
-/** Anonymous surveys (issue 484). The questions never change once sent: answers are stored by their place. */
+/** Surveys (issue 484), anonymous unless `named`. The questions never change once sent: answers are stored by their place. */
 export const survey = pgTable("survey", {
   id: text().primaryKey(),
   schoolId: schoolId(),
@@ -1782,6 +1782,8 @@ export const survey = pgTable("survey", {
   closedEarly: boolean("closed_early").notNull().default(false),
   /** The school's minimum group when sent: changing the rule later can't uncover a closed survey's small groups. */
   minGroup: integer("min_group").notNull().default(5),
+  /** Answers keep who gave them (issue 594). Set when sent and never changed: people are told before they answer. */
+  named: boolean().notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 });
 
@@ -1799,8 +1801,8 @@ export const surveyInvite = pgTable(
 );
 
 /**
- * One person's answers, with no person, time or order: a random ID only, so nothing ties a row to
- * an invite (docs/privacy.md, Surveys).
+ * One person's answers, with no time or order. In an anonymous survey `personId` stays null, so
+ * only a random ID is left and nothing ties a row to an invite (docs/privacy.md, Surveys).
  */
 export const surveyResponse = pgTable(
   "survey_response",
@@ -1810,6 +1812,10 @@ export const surveyResponse = pgTable(
     surveyId: text("survey_id")
       .notNull()
       .references(() => survey.id, { onDelete: "cascade" }),
+    /** Who answered, only when the survey is named (issue 594). */
+    personId: text("person_id")
+      .$type<PersonId>()
+      .references(() => person.id),
     answers: jsonb().$type<SurveyAnswer[]>().notNull(),
   },
   (t) => [index().on(t.surveyId)],

@@ -66,7 +66,7 @@ export const SCHOOL_ABILITIES = [
   "sendAlerts",
   /** Add and remove the links on the staff home page (issue 486). */
   "shareLinks",
-  /** Send anonymous surveys and read their counts (issue 484). */
+  /** Send surveys and read their results, with names for a named one (issues 484, 594). */
   "runSurveys",
   /** Lunch menus, deadlines, who may order, and the order lists (issue 487). */
   "manageLunch",

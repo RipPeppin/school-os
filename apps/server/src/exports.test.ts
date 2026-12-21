@@ -5,9 +5,10 @@ import { RPCLink } from "@orpc/client/fetch";
 import { type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { desc, eq } from "drizzle-orm";
+import { Client } from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { suiteDatabases } from "./test-databases.ts";
-import { describePostgres } from "./testing.ts";
+import { describePostgres, watchOverlaps } from "./testing.ts";
 
 describePostgres("full export on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -15,10 +16,10 @@ describePostgres("full export on PostgreSQL", () => {
   let schoolDb: import("./db/index.ts").SchoolDb;
   const dbs = suiteDatabases("export");
   const dbUrl = dbs.url;
+  const overlaps = watchOverlaps(Client.prototype);
 
   beforeAll(async () => {
     const control = dbUrl("control");
-    const { Client } = await import("pg");
     const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
     await pg.connect();
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
@@ -32,11 +33,12 @@ describePostgres("full export on PostgreSQL", () => {
   }, 120_000);
 
   afterAll(async () => {
+    overlaps.restore();
     await index.closeAll();
     await dbs.drop();
   }, 60_000);
 
-  const as = async (personId: string): Promise<ApiClient> => {
+  const as = async (personId: string, headers: Record<string, string> = {}): Promise<ApiClient> => {
     const res = await app.fetch(
       new Request("http://localhost/auth/dev/sign-in", {
         method: "POST",
@@ -54,6 +56,7 @@ describePostgres("full export on PostgreSQL", () => {
         fetch: (request, init) => {
           const req = new Request(request, init);
           req.headers.set("cookie", cookie);
+          for (const [name, value] of Object.entries(headers)) req.headers.set(name, value);
           return Promise.resolve(app.fetch(req));
         },
       }),
@@ -64,6 +67,17 @@ describePostgres("full export on PostgreSQL", () => {
       () => "ok",
       (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
     );
+
+  it("gives the same OneRoster files with an Idempotency-Key, which runs on a transaction, and never overlaps queries", async () => {
+    const opts = { email: true, parents: true };
+    const before = overlaps.count();
+    const plain = await (await as(DEMO.principal)).exports.oneRoster(opts);
+    const keyed = await (
+      await as(DEMO.principal, { "idempotency-key": crypto.randomUUID() })
+    ).exports.oneRoster(opts);
+    expect(keyed).toEqual(plain);
+    expect(overlaps.count() - before).toBe(0);
+  });
 
   it("lets only the principal export everything", async () => {
     expect(await code((await as(DEMO.office)).exports.full())).toBe("FORBIDDEN");
