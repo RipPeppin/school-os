@@ -49,15 +49,19 @@ export const noticeText = {
         body: `سُجّل تأخر ${arFull(student)} عن الحضور يوم ${date}.`,
       },
     ),
-  newSurvey: (title: string, closesOn: string) =>
+  newSurvey: (title: string, closesOn: string, named: boolean) =>
     both(
       {
         title: `New survey: ${title}`,
-        body: `Please answer by ${closesOn}. Your answers are anonymous: the school sees only the totals.`,
+        body: named
+          ? `Please answer by ${closesOn}. This survey is not anonymous: staff who read the results see your name with your answers.`
+          : `Please answer by ${closesOn}. Your answers are anonymous: staff see totals and written answers, never your name.`,
       },
       {
         title: `استبيان جديد: ${title}`,
-        body: `يُرجى الإجابة قبل نهاية ${closesOn}. إجاباتك مجهولة الهوية: لا ترى المدرسة إلا المجاميع.`,
+        body: named
+          ? `يُرجى الإجابة قبل نهاية ${closesOn}. هذا الاستبيان ليس مجهول الهوية: يرى الموظفون الذين يقرؤون النتائج اسمك مع إجاباتك.`
+          : `يُرجى الإجابة قبل نهاية ${closesOn}. إجاباتك مجهولة الهوية: يرى الموظفون المجاميع والإجابات المكتوبة، ولا يرون اسمك أبدًا.`,
       },
     ),
 };

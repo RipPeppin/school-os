@@ -19,9 +19,10 @@ export const agreeKeys = [
 ] as const;
 
 /**
- * A closed survey's results laid out for paper (PrintDocument): group totals only, so not personal
- * data. Counts and percentages only, as the CSV: written answers are one person's words, so they are
- * never printed, and hidden questions stay hidden (docs/privacy.md, Surveys).
+ * A closed survey's results laid out for paper (PrintDocument). Counts and percentages only, as the
+ * CSV: written answers are one person's words, so they are never printed, nor are names, and hidden
+ * questions stay hidden (docs/privacy.md, Surveys). An anonymous survey's group totals aren't personal
+ * data; a named one shows groups of any size, so it carries the confidentiality line.
  */
 export function ResultsReport({
   schoolName,
@@ -39,13 +40,18 @@ export function ResultsReport({
   const { t } = useTranslation();
   const text = useSurveyText();
   return (
-    <PrintDocument schoolName={schoolName} title={s.title} settings={settings}>
+    <PrintDocument
+      schoolName={schoolName}
+      title={s.title}
+      settings={settings}
+      personalData={s.named}
+    >
       <div className="typeset">
         <p>
           {text.audience(s.audience)} · {t("surveys.rate", { answered, invited: s.invited })} ·{" "}
           {t("surveys.closed")}
         </p>
-        <p>{t("surveys.resultsNote", { min: s.minGroup })}</p>
+        <p>{s.named ? t("surveys.printNamed") : t("surveys.resultsNote", { min: s.minGroup })}</p>
         {s.questions.map((q, i) => (
           <Fragment key={i}>
             <Counts survey={s} question={q} number={i + 1} result={results[i]} />
@@ -75,7 +81,9 @@ function Counts({
         <h2 dir="auto">{heading}</h2>
         <p>
           {!r || r.kind === "hidden"
-            ? t("surveys.hidden", { min: s.minGroup })
+            ? s.named
+              ? t("surveys.nobody")
+              : t("surveys.hidden", { min: s.minGroup })
             : t("surveys.printWritten", { count: r.answered })}
         </p>
       </>

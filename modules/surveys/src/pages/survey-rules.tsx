@@ -2,8 +2,15 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SURVEY_MIN_GROUP, type SurveyRules } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
+import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { PageSection } from "@school-os/ui/components/page";
 import { gradeName } from "@school-os/ui/lib/format";
@@ -25,8 +32,9 @@ export function SurveyRulesSection({ saved }: { saved: SurveyRules }) {
   const save = useSetSurveyRules();
   const [youngest, setYoungest] = useState(saved.youngestGrade);
   const [minGroup, setMinGroup] = useState(String(saved.minGroup));
+  const [namedStudents, setNamedStudents] = useState(saved.namedStudents);
   const [done, setDone] = useState(false);
-  const draft = { youngestGrade: youngest, minGroup: Number(minGroup) };
+  const draft = { youngestGrade: youngest, minGroup: Number(minGroup), namedStudents };
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
   const items = [
     { value: ANY, label: t("surveys.rules.anyGrade") },
@@ -82,6 +90,25 @@ export function SurveyRulesSection({ saved }: { saved: SurveyRules }) {
             <FieldDescription>
               {t("surveys.rules.minGroupHelp", { min: SURVEY_MIN_GROUP })}
             </FieldDescription>
+          </Field>
+          <Field orientation="horizontal">
+            <Checkbox
+              id="survey-named-students"
+              aria-describedby="survey-named-students-help"
+              checked={namedStudents}
+              onCheckedChange={(on) => {
+                setDone(false);
+                setNamedStudents(on);
+              }}
+            />
+            <FieldContent>
+              <FieldLabel htmlFor="survey-named-students">
+                {t("surveys.rules.namedStudents")}
+              </FieldLabel>
+              <FieldDescription id="survey-named-students-help">
+                {t("surveys.rules.namedStudentsHelp")}
+              </FieldDescription>
+            </FieldContent>
           </Field>
           {changed && (
             <Button type="submit" className="self-start" loading={save.isPending}>
