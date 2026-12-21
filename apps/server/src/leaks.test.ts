@@ -110,6 +110,100 @@ describePostgres("no leaks between reads on PostgreSQL", () => {
     }
   });
 
+  it("a quiz score or rubric pick held and changed between two reads stays hidden", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("a"));
+    const studentId = DEMO.student612;
+    const student = as(studentId);
+    const todo = await student.assignments.todo({ studentId });
+    const item = todo.find((w) => w.lineItem.dueAt > FAKE_SCHOOL_NOW)!.lineItem;
+    const assignmentId = item.id;
+    const itemWhere = eq(t.lineItem.id, assignmentId);
+    await db.update(t.lineItem).set({ submission: "quiz", posted: true }).where(itemWhere);
+    const question = {
+      kind: "choice" as const,
+      id: "q1",
+      prompt: "Pick",
+      options: ["a", "b"],
+      correct: [0],
+      points: 1,
+    };
+    await db.insert(t.quiz).values({
+      lineItemId: assignmentId,
+      schoolId: item.schoolId,
+      questions: [question],
+      attempts: 9,
+      shuffle: false,
+      oneAtATime: false,
+      accommodations: [],
+    });
+    const level = (points: number) => ({ title: "Level", points });
+    await db.insert(t.rubric).values({
+      lineItemId: assignmentId,
+      schoolId: item.schoolId,
+      criteria: [{ title: "Criterion", levels: [level(0), level(1)] }],
+    });
+    await db
+      .insert(t.rubricPicks)
+      .values({ lineItemId: assignmentId, studentId, schoolId: item.schoolId, picks: [0] });
+    const setPosted = (posted: boolean) => db.update(t.lineItem).set({ posted }).where(itemWhere);
+    const attempts = eq(t.quizAttempt.lineItemId, assignmentId);
+    const hold = async () => {
+      await setPosted(false);
+      await db.update(t.quizAttempt).set({ score: 7.125 }).where(attempts);
+      await db
+        .update(t.rubricPicks)
+        .set({ picks: [1] })
+        .where(eq(t.rubricPicks.lineItemId, assignmentId));
+    };
+    const start = () => student.quizzes.start({ assignmentId });
+    const submit = () =>
+      student.quizzes.submit({
+        assignmentId,
+        answers: [{ kind: "choice", picked: [0] }],
+        log: [],
+        logDropped: 0,
+      });
+    await start();
+    await submit();
+    const cases = [
+      // The hand-in reply has no other score read: hold the work as the attempt is saved.
+      {
+        name: "submit",
+        query: 'update "quiz_attempt"',
+        call: submit,
+        before: start,
+        hidden: /"score":1/,
+      },
+      {
+        name: "take",
+        query: 'from "quiz_attempt"',
+        call: () => student.quizzes.take({ assignmentId }),
+        hidden: /7\.125/,
+      },
+      {
+        name: "rubric",
+        query: 'from "rubric_picks"',
+        call: () => student.rubrics.get({ assignmentId }),
+        hidden: /"picks":\[1\]/,
+      },
+    ];
+    const leaked: string[] = [];
+    for (const { name, query, call, before, hidden } of cases) {
+      await setPosted(true);
+      await before?.();
+      const spy = onQuery((sql) => sql.includes(query), hold);
+      try {
+        const reply = JSON.stringify(await call());
+        expect({ name, asked: spy.values.length > 0 }).toEqual({ name, asked: true });
+        if (hidden.test(reply)) leaked.push(name);
+      } finally {
+        spy.restore();
+      }
+    }
+    expect(leaked).toEqual([]);
+  });
+
   it("a session lookup that fails logs no session token", async () => {
     const t = index.schoolSchema;
     const db = index.schoolDb(dbUrl("a"));
