@@ -30,7 +30,8 @@ export const surveys = {
   anonymous: "Anonymous",
   named: "Named",
   yourNameShows: "Shows your name",
-  anonymousHelp: "Answers are saved without names. You see the results, never who gave them.",
+  anonymousHelp:
+    "Answers are saved without names. You see totals and written answers, never who gave them.",
   namedHelp:
     "Results show each person's answers by name. People are told this before they answer. You can't change it once the survey is sent.",
   noNamedStudents:
@@ -38,10 +39,11 @@ export const surveys = {
   namedNote:
     "This survey is not anonymous: staff who read the results see your name with your answers. Skip any question you like.",
   anonymousNote:
-    "Your answers are anonymous: they are saved without your name, and the school sees only totals. Skip any question you like.",
+    "Your answers are anonymous: staff see totals and written answers, never your name. Skip any question you like.",
   send: "Send answers",
   thanks: "Thank you. Your answers were sent.",
   already: "You have already answered this survey.",
+  outdated: "This page is out of date. Reload it, then answer again.",
   notSent: "Your answers weren't sent. Please try again.",
   resultsNote:
     "Counts from everyone who answered. A question fewer than {{min}} people answered is hidden, so nobody can be picked out.",

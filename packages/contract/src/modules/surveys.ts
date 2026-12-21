@@ -170,10 +170,17 @@ export const surveysProcedures = {
     .route({
       method: "POST",
       path: "/surveys/{id}/answer",
-      summary: "Answer an open survey once. Only a named survey keeps who sent the answers",
+      summary:
+        "Answer an open survey once. Only a named survey keeps who sent the answers, and it refuses them unless named says the person was told",
     })
     .errors({ NOT_FOUND: {}, CONFLICT: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(ById.extend({ answers: z.array(SurveyAnswer).max(50) }))
+    .input(
+      ById.extend({
+        answers: z.array(SurveyAnswer).max(50),
+        /** The page told the person their name shows. A page from before named surveys leaves it out. */
+        named: z.boolean().default(false),
+      }),
+    )
     .output(z.object({ ok: z.boolean() })),
   close: api
     .route({

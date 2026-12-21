@@ -4,7 +4,7 @@
 import { ORPCError } from "@orpc/server";
 import { type SurveyQuestion } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -306,7 +306,9 @@ describePostgres("surveys on PostgreSQL", () => {
       JSON.stringify(invites.filter((n) => JSON.stringify(n).includes(title)));
     expect(invite("Named trip")).toContain("your name with your answers");
     expect(invite("Named trip")).not.toContain("answers are anonymous");
-    expect(invite("Anonymous trip")).toContain("Your answers are anonymous");
+    expect(invite("Anonymous trip")).toContain(
+      "Your answers are anonymous: staff see totals and written answers, never your name.",
+    );
 
     const people = (
       await db.select().from(t.surveyInvite).where(eq(t.surveyInvite.surveyId, anonymous.id))
@@ -314,7 +316,23 @@ describePostgres("surveys on PostgreSQL", () => {
     const five = [DEMO.parent, ...people.filter((p) => p !== DEMO.parent)].slice(0, 5);
     for (const p of five)
       await as(p).surveys.answer({ id: anonymous.id, answers: [4, 1, "Same words"] });
-    await parent.surveys.answer({ id: named.id, answers: [3, null, "By bus"] });
+    // A page from before named surveys promised anonymity: nothing is stored, and the parent can still answer.
+    const old = await parent.surveys
+      .answer({ id: named.id, answers: [3, null, "By bus"] })
+      .catch((e: unknown) => e);
+    expect(old).toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("Reload the page"),
+    });
+    expect(
+      await db.select().from(t.surveyResponse).where(eq(t.surveyResponse.surveyId, named.id)),
+    ).toEqual([]);
+    const [invited] = await db
+      .select({ answered: t.surveyInvite.answered })
+      .from(t.surveyInvite)
+      .where(and(eq(t.surveyInvite.surveyId, named.id), eq(t.surveyInvite.personId, DEMO.parent)));
+    expect(invited).toEqual({ answered: false });
+    await parent.surveys.answer({ id: named.id, answers: [3, null, "By bus"], named: true });
 
     // Open, a named survey shows no more than an anonymous one.
     expect(await principal.surveys.results({ id: named.id })).toEqual({ kind: "open" });
@@ -350,6 +368,60 @@ describePostgres("surveys on PostgreSQL", () => {
     expect(JSON.stringify(await db.select().from(t.auditEntry))).not.toContain("By bus");
     expect((await principal.core.find({ query: "By bus" })).items).toEqual([]);
   }, 120_000);
+
+  it("never saves results for a resent request, so each one checks access again (issue 594)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("a"));
+    const principal = as(DEMO.principal);
+    const { id } = await principal.surveys.create({
+      title: "Staff by name",
+      audience: { kind: "staff" },
+      named: true,
+      questions,
+      closesOn: "2026-12-18",
+    });
+    await as(DEMO.teacher).surveys.answer({ id, answers: [4, 0, "Resent"], named: true });
+    await principal.surveys.close({ id });
+    const role = await principal.core.saveRole({
+      name: "Survey reader",
+      abilities: ["runSurveys"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({
+      roleId: role.id,
+      personId: DEMO.office,
+      scope: { kind: "school" },
+    });
+    // The same key each time, on both addresses. A trailing slash reaches the same procedure.
+    const cookie = await as.cookie(DEMO.office);
+    const paths = ["/rpc/surveys/results", "/rpc/surveys/results/", `/api/surveys/${id}/results`];
+    const read = async () =>
+      Promise.all(
+        paths.map(async (path) => {
+          const rpc = path.startsWith("/rpc");
+          const res = await app.fetch(
+            new Request(`http://localhost${path}`, {
+              method: rpc ? "POST" : "GET",
+              headers: {
+                cookie,
+                "idempotency-key": "survey-results-1",
+                "content-type": "application/json",
+                origin: "http://localhost",
+              },
+              ...(rpc && { body: JSON.stringify({ json: { id } }) }),
+            }),
+          );
+          return { path, status: res.status, names: (await res.text()).includes("Resent") };
+        }),
+      );
+    const allowed = await read();
+    for (const first of allowed) expect(first).toMatchObject({ status: 200, names: true });
+    const saved = await db.select().from(t.idempotentRequest);
+    expect(JSON.stringify(saved)).not.toContain("Resent");
+    expect(saved.filter((r) => r.personId === DEMO.office)).toEqual([]);
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.office });
+    for (const again of await read()) expect(again).toMatchObject({ status: 403, names: false });
+  });
 
   it("asks students by name only once the school allows it (issue 594)", async () => {
     const db = index.schoolDb(dbs.url("a"));

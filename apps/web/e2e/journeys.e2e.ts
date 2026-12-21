@@ -1487,7 +1487,9 @@ test("named and anonymous surveys: a parent is told which is which, and the prin
     await card.getByRole("button", { name: "Answer" }).click();
     const sheet = page.getByRole("dialog", { name: s.title });
     await expect(sheet).toContainText(
-      s.named ? "This survey is not anonymous" : "Your answers are anonymous",
+      s.named
+        ? "This survey is not anonymous"
+        : "Your answers are anonymous: staff see totals and written answers, never your name.",
     );
     await sheet.getByRole("textbox").fill(s.answer);
     await sheet.getByRole("button", { name: "Send answers" }).click();

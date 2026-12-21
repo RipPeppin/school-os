@@ -261,6 +261,12 @@ export const surveys = {
         .for("share");
       if (!survey || !isOpen(survey, today)) throw new ORPCError("NOT_FOUND");
       if (asked.answered) throw new ORPCError("CONFLICT");
+      // A page loaded before named surveys existed still promises anonymity: never store a name on that promise.
+      if (survey.named && !input.named)
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            "This survey shows your name with your answers, and your page is out of date. Reload the page, then answer again.",
+        });
       const answers = checkAnswers(survey.questions, input.answers);
       if (!answers)
         throw new ORPCError("BAD_REQUEST", { message: "Answers don't fit the survey." });

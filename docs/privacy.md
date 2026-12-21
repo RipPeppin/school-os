@@ -125,20 +125,20 @@ Anonymous surveys:
 
 - An answer is saved as its own row with a random ID: no person, no time and no order. A separate list records who was asked and whether they answered, for the response rate and one answer each. That list never says what anyone answered.
 - While a survey is open, staff see only how many answered. Results show once it closes: otherwise a total that moved right after one person answered would reveal their answer.
-- An anonymous survey with fewer answers than its minimum group shows no results; a question fewer people answered than that stays hidden. Written answers are listed sorted, not in the order they came.
+- An anonymous survey with fewer answers than its minimum group shows no results; a question fewer people answered than that stays hidden. Above that, staff read each written answer in full, without a name, sorted and not in the order they came. The invite and the survey say so.
 - The minimum group is 5. The principal may raise it for the school, never lower it, and each survey keeps the size it was sent with, so changing the rule later can't uncover a closed survey's small groups (issue 516).
 - Known limit: someone with direct access to the database (the host, or anyone holding a backup) could match an anonymous answer to a person, because the answer and the mark on the invite are saved together. The app, its API and its exports can't. The owner accepted this limit and chose no extra cryptography (issue 594, which replaces #518).
 
 Named surveys:
 
 - Each answer is saved with the person who gave it. Staff who run surveys see each person's answers by name once the survey closes. The minimum group doesn't apply, since there is nobody to hide.
-- The invite (inbox, email and push), the survey's card and the top of the survey itself say that the person's name is shown, before they answer.
+- The invite (inbox, email and push), the survey's card and the top of the survey itself say that the person's name is shown, before they answer. The page sends back that it said so; the server refuses an answer without that, such as from a page loaded before named surveys existed, and stores nothing.
 - Students can be asked by name only when the principal turns on "Allow named surveys of students". It is off to start with, the server enforces it, and turning it off doesn't change surveys already sent. Staff and families can always be asked by name.
 - When a person leaves, their named answers stay until the survey is deleted. The purge of departed people's data, not built yet, must cover them. The app has no way to merge or delete a person.
 
 Every survey:
 
-- Answering writes no audit entry, and the server never saves a replay of it (Idempotency-Key), since that would keep the person beside a hash of the answers. Server logs and search never hold an answer.
+- Answering writes no audit entry, and the server never saves a replay of it (Idempotency-Key), since that would keep the person beside a hash of the answers. Results are never saved for replay either, so each request checks access again. Server logs and search never hold an answer.
 - The principal may set the youngest grade whose students can be asked. Younger students, and students with no grade, aren't asked; their families still can be. Only someone with full access (the Principal) changes these rules, not a role manager or whoever runs surveys, and each change writes an audit entry. A rule applies to surveys sent after it changes: students already asked can still answer an open survey.
 - Staff who run surveys can download a closed survey's results as CSV (issue 517): how many picked each point or option and the percentage, per question. Written answers aren't in it, only how many wrote one, since each is one person's answer; a question the results hide stays hidden. A named survey's CSV holds the same counts and no names: a file leaves the school's control.
 - The printed results report (issue 584) holds the same counts as the CSV: written answers are left out, only how many wrote one, and hidden questions stay hidden. A named survey's report has no names either, but its counts can cover one person, so it carries the confidentiality line.

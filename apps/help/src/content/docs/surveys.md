@@ -8,7 +8,7 @@ Open **Surveys** in the menu.
 
 The survey tells you at the top whether it is anonymous or shows your name:
 
-- **Anonymous:** your answers are saved without your name. The school can see how many people answered, but not who answered what. One limit: a person with direct access to the school's database could match an answer to you.
+- **Anonymous:** your answers are saved without your name. Staff see how many people answered, the totals and the written answers, but never who gave them. One limit: a person with direct access to the school's database could match an answer to you.
 - **Shows your name:** staff who read the results see your name with your answers.
 
 **To send a survey** (staff the principal allows):

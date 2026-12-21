@@ -248,7 +248,7 @@ function AnswerSheet({ survey: s, onClose }: { survey: Survey; onClose: () => vo
             e.preventDefault();
             if (send.isPending) return;
             send.mutate(
-              { id: s.id, answers },
+              { id: s.id, answers, named: s.named },
               {
                 onSuccess: () => {
                   toast.add({ title: t("surveys.thanks") });
@@ -319,7 +319,13 @@ function AnswerSheet({ survey: s, onClose }: { survey: Survey; onClose: () => vo
           <SheetFooter>
             {send.isError && (
               <ErrorText>
-                {t(errorKind(send.error) === "conflict" ? "surveys.already" : "surveys.notSent")}
+                {t(
+                  errorKind(send.error) === "conflict"
+                    ? "surveys.already"
+                    : errorKind(send.error) === "badRequest"
+                      ? "surveys.outdated"
+                      : "surveys.notSent",
+                )}
               </ErrorText>
             )}
             <Button type="submit" loading={send.isPending}>
