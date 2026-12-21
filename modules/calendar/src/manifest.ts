@@ -15,10 +15,7 @@ export const manifest = {
   name: "Calendar",
   // Everyone: families see their children's classes and school events (docs/privacy.md).
   roles: ["parent", "student", "teacher", "admin"],
-  pages: [
-    { path: "/calendar", title: "Calendar" },
-    { path: "/conferences", title: "Conferences" },
-  ],
+  pages: [{ path: "/calendar" }, { path: "/conferences" }],
   nav: [
     {
       to: "/calendar",

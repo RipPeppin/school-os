@@ -6,7 +6,7 @@ export const manifest = {
   id: "surveys",
   name: "Surveys",
   roles: ["parent", "student", "teacher", "admin"],
-  pages: [{ path: "/surveys", title: "Surveys" }],
+  pages: [{ path: "/surveys" }],
   nav: [{ to: "/surveys", labelKey: "nav.surveys", icon: ClipboardListIcon, helpSlug: "surveys" }],
   commands: [],
   records: { survey: "palette.surveys" },

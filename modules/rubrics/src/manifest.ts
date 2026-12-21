@@ -9,7 +9,6 @@ export const manifest = {
   pages: [
     {
       path: "/classes/$sectionId/assignments/$assignmentId/rubric",
-      title: "Rubric",
       helpSlug: "rubrics",
     },
   ],

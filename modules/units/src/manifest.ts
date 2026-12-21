@@ -8,9 +8,9 @@ export const manifest = {
   name: "Units",
   roles: ["teacher", "admin", "parent", "student"],
   pages: [
-    { path: "/units", title: "Units" },
-    { path: "/classes/$sectionId/units", title: "Units", helpSlug: "units" },
-    { path: "/classes/$sectionId/syllabus", title: "Syllabus", helpSlug: "units" },
+    { path: "/units" },
+    { path: "/classes/$sectionId/units", helpSlug: "units" },
+    { path: "/classes/$sectionId/syllabus", helpSlug: "units" },
   ],
   nav: [
     {

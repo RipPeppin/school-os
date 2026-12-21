@@ -5,7 +5,7 @@ export const manifest = {
   id: "staff-hub",
   name: "Staff Hub",
   roles: ["teacher", "admin"],
-  pages: [{ path: "/staff-hub", title: "Staff Hub" }],
+  pages: [{ path: "/staff-hub" }],
   nav: [
     {
       to: "/staff-hub",

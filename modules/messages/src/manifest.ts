@@ -12,7 +12,7 @@ export const manifest = {
   name: "Messages",
   // Students have no messages yet, as in the WIP.
   roles: ["parent", "teacher", "admin"],
-  pages: [{ path: "/inbox", title: "Messages" }],
+  pages: [{ path: "/inbox" }],
   nav: [
     {
       to: "/inbox",
