@@ -1,6 +1,7 @@
 // The demo bar's words. The bar is not part of the app a school installs, so they stay out of the
 // app's translations; `satisfies` makes a missing Arabic one a type error.
 const en = {
+  demo: "Demo",
   frame: "The school-os app",
   day: "Wednesday, December 9",
   nothingSent: "Nothing is really sent",
@@ -30,6 +31,7 @@ const en = {
 };
 
 const ar = {
+  demo: "عرض تجريبي",
   frame: "تطبيق school-os",
   day: "الأربعاء 9 ديسمبر",
   nothingSent: "لا يُرسَل أي شيء فعليًا",

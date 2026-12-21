@@ -86,7 +86,7 @@ export function Demo({ host }: { host: Host }) {
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted px-3 py-1.5 text-sm">
         <p className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-          <strong className="font-semibold">Demo</strong> · {t.day} · {t.nothingSent}
+          <strong className="font-semibold">{t.demo}</strong> · {t.day} · {t.nothingSent}
           {t.draft && ` · ${t.draft}`}
         </p>
         <Select

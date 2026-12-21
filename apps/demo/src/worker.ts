@@ -10,8 +10,8 @@ import { keepCookies } from "./server/cookies.ts";
 import { installNodeGlobals } from "./server/globals.ts";
 import { forget, load, save } from "./storage.ts";
 
-/** How long after a call its changes are saved. Saving pauses the server for about 0.2 s. */
-const SAVE_AFTER_MS = 400;
+/** The latest time of day a saved school opens at, so every visit opens on the demo's day. */
+const LATEST_START = DEMO_START + 3 * 60 * 60 * 1000;
 
 type BetweenTabs =
   | { kind: "hello" }
@@ -30,9 +30,22 @@ const waiting = new Map<string, Call>();
 type Serving = {
   clockOffset: number;
   answer: (call: Call) => Promise<void>;
-  startOver: () => void;
 };
 let serving: Serving | undefined;
+/** The demo couldn't start in this tab, so no other tab would answer for it. */
+let failed = false;
+/** The saved school is being deleted, so nothing may save it again. */
+let over = false;
+
+function startOver() {
+  over = true;
+  void forget()
+    .catch(() => {})
+    .then(() => {
+      tellTabs({ kind: "reload" });
+      tellPage({ kind: "reload" });
+    });
+}
 
 function deliver(answer: Answer) {
   if (waiting.delete(answer.id)) tellPage({ kind: "answer", answer });
@@ -47,7 +60,7 @@ globalThis.addEventListener("message", ({ data: message }: MessageEvent<ToWorker
       else tellTabs(message);
       return;
     case "startOver":
-      if (serving) serving.startOver();
+      if (serving || failed) startOver();
       else tellTabs(message);
       return;
   }
@@ -69,7 +82,7 @@ tabs.addEventListener("message", ({ data: message }: MessageEvent<BetweenTabs>) 
       if (waiting.delete(message.answer.id)) tellPage(message);
       return;
     case "startOver":
-      serving?.startOver();
+      if (serving) startOver();
       return;
     case "reload":
       tellPage(message);
@@ -108,11 +121,11 @@ async function serve(): Promise<Serving> {
     postgresFilesUrl,
     ...(saved ? [] : [schoolUrl]),
   ]);
-  const school = saved?.school ?? fresh;
+  const school = saved ? new Blob([saved.school]) : fresh;
   if (!postgres || !postgresFiles || !school) throw new Error("The demo's files are missing.");
 
-  // The clock picks up where the visitor left, so nothing they did lies in the future.
-  const clockOffset = (saved?.now ?? DEMO_START) - Date.now();
+  // The clock picks up where the visitor left, so what they did does not lie in the future.
+  const clockOffset = Math.min(saved?.now ?? DEMO_START, LATEST_START) - Date.now();
   moveClock(clockOffset);
   installNodeGlobals();
   const { cookies } = keepCookies(saved?.cookies ?? []);
@@ -124,14 +137,22 @@ async function serve(): Promise<Serving> {
   });
 
   let position: string | undefined;
-  let saving: ReturnType<typeof setTimeout> | undefined;
-  let over = false;
   const keep = async () => {
     const taken = await server.snapshot(position);
-    saving = undefined;
     if (!taken || over) return;
     ({ position } = taken);
-    await save({ school: taken.file, cookies: cookies(), now: Date.now() });
+    await save({ school: await taken.file.arrayBuffer(), cookies: cookies(), now: Date.now() });
+  };
+  let saving = Promise.resolve();
+  let next: Promise<void> | undefined;
+  /** Saves what has changed. Calls that end during one save share the next. */
+  const kept = () => {
+    next ??= saving.then(() => {
+      next = undefined;
+      // A save that fails must not stop the next one; the demo goes on.
+      return (saving = keep().catch(() => {}));
+    });
+    return next;
   };
 
   // A call can arrive twice: when it was sent, and again when this tab said it is serving.
@@ -141,17 +162,10 @@ async function serve(): Promise<Serving> {
     async answer(call) {
       if (seen.has(call.id)) return;
       seen.add(call.id);
-      deliver(await server.answer(call));
-      saving ??= setTimeout(() => void keep(), SAVE_AFTER_MS);
-    },
-    startOver() {
-      over = true;
-      void forget()
-        .catch(() => {})
-        .then(() => {
-          tellTabs({ kind: "reload" });
-          tellPage({ kind: "reload" });
-        });
+      const answer = await server.answer(call);
+      // Saved first, so a refresh never loses what the app has shown as done.
+      await kept();
+      deliver(answer);
     },
   };
 }
@@ -162,6 +176,7 @@ void navigator.locks.request("school-os-demo", async () => {
   try {
     serving = await serve();
   } catch {
+    failed = true;
     tellPage({ kind: "failed" });
     return;
   }

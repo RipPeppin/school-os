@@ -9,7 +9,8 @@ import { FRAME_PARAM, startHost } from "./host.ts";
 
 const url = new URL(location.href);
 const host = parent === globalThis.window ? undefined : parent.schoolOsDemo;
-if (host && url.searchParams.has(FRAME_PARAM)) {
+// Not only with the mark: the app also reloads its own page, without it.
+if (host) {
   // The mark is ours; the app never sees it.
   url.searchParams.delete(FRAME_PARAM);
   history.replaceState(history.state, "", url);

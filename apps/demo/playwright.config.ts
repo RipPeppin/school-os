@@ -14,7 +14,12 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   reporter: "list",
-  use: { baseURL: origin, locale: "en-US", trace: "retain-on-failure" },
+  use: {
+    baseURL: origin,
+    locale: "en-US",
+    timezoneId: "America/New_York",
+    trace: "retain-on-failure",
+  },
   projects: [
     { name: "chromium", use: { viewport: { width: 1280, height: 850 } } },
     { name: "phone", testMatch: "demo.e2e.ts", use: { ...devices["Pixel 7"] } },

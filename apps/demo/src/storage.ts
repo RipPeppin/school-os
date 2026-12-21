@@ -1,7 +1,8 @@
 // The visitor's own copy of the school, kept in their browser until they start over.
 import data from "../.data/data.json";
 
-type Saved = { version: string; school: Blob; cookies: [string, string][]; now: number };
+// Bytes, not a Blob, which Safari refuses to store in a private window.
+type Saved = { version: string; school: ArrayBuffer; cookies: [string, string][]; now: number };
 
 const KEY = "school";
 const done = <T>(request: IDBRequest<T>) =>

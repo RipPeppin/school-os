@@ -40,4 +40,22 @@ export function installNodeGlobals() {
       return this;
     },
   });
+  // Firefox has no Request.body, which Better Auth looks at before it reads one.
+  if (!("body" in Request.prototype))
+    Object.defineProperty(Request.prototype, "body", {
+      get(this: Request) {
+        if (["GET", "HEAD"].includes(this.method)) return null;
+        const read = () => this.arrayBuffer();
+        return new ReadableStream(
+          {
+            async pull(stream) {
+              stream.enqueue(new Uint8Array(await read()));
+              stream.close();
+            },
+          },
+          // Nothing is read until someone asks: most callers only check that there is a body.
+          { highWaterMark: 0 },
+        );
+      },
+    });
 }

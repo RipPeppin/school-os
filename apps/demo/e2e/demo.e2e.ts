@@ -42,8 +42,6 @@ test("a teacher's change reaches the student, survives a refresh, and goes with 
   // The page's own address follows the app, so a refresh opens the same screen.
   await expect(page).toHaveURL(/\/work\//);
 
-  // Long enough for the change to be saved (SAVE_AFTER_MS and the save itself).
-  await page.waitForTimeout(1500);
   await page.reload();
   await expect(app.getByRole("heading", { name: title })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole("combobox", { name: "View as" })).toHaveText("Student");
@@ -68,6 +66,67 @@ test("a link opens the demo as its role, and the principal and parent have their
   await viewAs(page, "Principal", "Khadija");
 });
 
+test("a change the app shows is saved, even when the page is refreshed at once", async ({
+  page,
+}) => {
+  await openDemo(page, "/classes?as=staff-math");
+  const app = appIn(page);
+  await app.getByRole("main").getByRole("link", { name: "Math 7" }).first().click();
+  await app.getByRole("link", { name: "Assignments", exact: true }).click();
+  await app.getByRole("button", { name: "New assignment" }).click();
+  const form = app.getByRole("dialog", { name: "New assignment" });
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Due").fill("2026-12-11T15:00");
+  await form.getByRole("button", { name: "Save assignment" }).click();
+  const saved = app.getByRole("main").getByRole("link", { name: title }).first();
+  await saved.waitFor();
+  await page.reload();
+  await expect(saved).toBeVisible({ timeout: 45_000 });
+});
+
+test("a page the app reloads itself stays in the frame, and there is no sign-out", async ({
+  page,
+}) => {
+  await openDemo(page, "/classes?as=staff-principal");
+  await appIn(page)
+    .locator("body")
+    .evaluate(() => location.reload());
+  await page.waitForTimeout(500);
+  await expect(appIn(page).getByRole("main").getByRole("heading").first()).toBeVisible();
+  await expect(appIn(page).getByRole("button", { name: "Start over" })).toHaveCount(0);
+  const account = appIn(page).getByRole("button", { name: /Khadija/ });
+  if (!(await account.isVisible())) await appIn(page).getByRole("button", { name: "Menu" }).click();
+  await account.click();
+  await expect(appIn(page).getByRole("menuitemradio").first()).toBeVisible();
+  await expect(appIn(page).getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
+});
+
+test("Start over rescues a visitor whose saved school is broken", async ({ page }) => {
+  await openDemo(page);
+  // A page of the same site where the demo isn't running, so nothing saves over the broken one.
+  await page.goto("/sw.js");
+  await page.evaluate(async () => {
+    const wait = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve) =>
+        request.addEventListener("success", () => resolve(request.result)),
+      );
+    const db = await wait(indexedDB.open("school-os-demo"));
+    const saved = db.transaction("saved", "readwrite").objectStore("saved");
+    const school: unknown = await wait(saved.get("school"));
+    await wait(saved.put({ ...Object(school), school: new ArrayBuffer(9) }, "school"));
+    db.close();
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "The demo couldn't start" })).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Start over" }).click();
+  await expect(appIn(page).getByRole("heading", { name: "Good morning, Sara" })).toBeVisible({
+    timeout: 45_000,
+  });
+});
+
 test("two tabs share one school, and the second carries on when the first closes", async ({
   page,
   context,
@@ -76,7 +135,6 @@ test("two tabs share one school, and the second carries on when the first closes
   const second = await context.newPage();
   await openDemo(second, "/classes");
   await expect(appIn(second).getByRole("heading", { name: "Your classes" })).toBeVisible();
-  await page.waitForTimeout(1500);
   await page.close();
   await appIn(second).getByRole("main").getByRole("link", { name: "Math 7" }).first().click();
   await expect(appIn(second).getByRole("heading", { name: "Math 7" }).first()).toBeVisible({
