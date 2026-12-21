@@ -86,7 +86,7 @@ export function SurveysPage() {
         description={t("surveys.description")}
         actions={runs && <Button onClick={() => setCreating(true)}>{t("surveys.new")}</Button>}
       />
-      {data.isPending && <ListSkeleton />}
+      {data.isPending && <ListSkeleton announce />}
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && (
         <PageSection title={t("surveys.toAnswer")}>

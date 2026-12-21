@@ -50,7 +50,7 @@ export function WebhooksPage() {
     <Page width="narrow">
       <PageHeader title={t("webhooks.title")} description={t("webhooks.description")} />
       <PageSection title={t("webhooks.endpoints")}>
-        {data.isPending && <ListSkeleton />}
+        {data.isPending && <ListSkeleton announce />}
         {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
         {data.data && endpoints.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("webhooks.none")}</p>
@@ -63,9 +63,11 @@ export function WebhooksPage() {
           ))}
         </ul>
       </PageSection>
-      <PageSection title={t("webhooks.add")}>
-        <AddEndpoint />
-      </PageSection>
+      {!data.isPending && (
+        <PageSection title={t("webhooks.add")}>
+          <AddEndpoint />
+        </PageSection>
+      )}
       {deliveries.length > 0 && (
         <PageSection title={t("webhooks.log")} description={t("webhooks.logHelp")}>
           <ol className="flex flex-col divide-y rounded-xl border bg-card text-sm">

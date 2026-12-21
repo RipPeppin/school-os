@@ -73,7 +73,7 @@ export function DrillsPage() {
   // The organiser comes to record a drill first; their own attendance follows the form.
   const own = (
     <>
-      {mine.isPending && !organiser && <ListSkeleton />}
+      {mine.isPending && !organiser && <ListSkeleton announce />}
       {mine.isLoadingError && <QueryError kind={errorKind(mine.error)} onRetry={mine.refetch} />}
       {mine.data && (
         <MyDrills drills={mine.data.drills} selfMark={mine.data.selfMark} me={me.person.id} />
@@ -95,8 +95,9 @@ export function DrillsPage() {
         title={t("drills.title")}
         description={t(organiser ? "drills.description" : "drills.staffDescription")}
       />
-      {!data.data && own}
-      {organiser && data.isPending && <ListSkeleton />}
+      {/* An organiser's own list waits for the main one, so nothing moves when it arrives. */}
+      {!data.data && !(organiser && data.isPending) && own}
+      {organiser && data.isPending && <ListSkeleton announce />}
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && (
         <>

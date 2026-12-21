@@ -46,7 +46,7 @@ export function FeedbackPage() {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {data.isPending && <ListSkeleton />}
+      {data.isPending && <ListSkeleton announce />}
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && notes.length === 0 && (
         <p className="text-sm text-muted-foreground">{t(`feedbackList.none.${status}`)}</p>
