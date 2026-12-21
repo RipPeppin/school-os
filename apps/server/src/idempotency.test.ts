@@ -237,9 +237,12 @@ describePostgres("idempotency keys on PostgreSQL", () => {
       restore();
     }
     expect(missing).toEqual([]);
-    // Survey answers and Staff Hub changes are never saved either (app.ts: savesReply).
+    // Survey answers, Staff Hub changes and replies that hold a secret are never saved (app.ts: savesReply).
     const saved = procedures.filter(
-      (p) => !p.reads && p.path[0] !== "staffHub" && p.path.join(".") !== "surveys.answer",
+      (p) =>
+        !p.reads &&
+        p.path[0] !== "staffHub" &&
+        !["surveys.answer", "webhooks.create", "calendar.resetFeed"].includes(p.path.join(".")),
     );
     expect(claimed).toEqual(
       saved.flatMap(({ path, method }) => [
@@ -248,5 +251,30 @@ describePostgres("idempotency keys on PostgreSQL", () => {
         ...(method === "POST" ? [`api ${path.join(".")}`] : []),
       ]),
     );
+  });
+
+  it("never saves a reply that holds a secret, and a resend runs again", async () => {
+    const principal = await cookieFor(DEMO.principal);
+    const hook = { url: "https://example.com/hook", events: ["student.enrolled"] };
+    const calls = [
+      ["webhooks/create", hook, "secret"],
+      ["calendar/resetFeed", {}, "url"],
+    ] as const;
+    const client = new Client({ connectionString: dbUrl("a") });
+    await client.connect();
+    try {
+      for (const [path, input, field] of calls) {
+        const first = await rpc(path, input, principal, `secret-${path}`);
+        const again = await rpc(path, input, principal, `secret-${path}`);
+        expect(first.status).toBe(200);
+        expect(again.status).toBe(200);
+        const [a, b] = [first, again].map((r) => String(obj(r.body.json)[field]));
+        expect(a).not.toBe(b);
+        const { rows } = await client.query("select body from idempotent_request");
+        for (const secret of [a, b]) expect(JSON.stringify(rows)).not.toContain(secret);
+      }
+    } finally {
+      await client.end();
+    }
   });
 });

@@ -468,7 +468,9 @@ function savesReply({ path, procedure }: NonNullable<StandardMatchResult>) {
   if (path[0] === "staffHub") return false;
   // A saved survey answer would keep who sent it with a hash of what they answered (issue 484).
   // The path can't say whether a survey is named, so this holds for every survey.
-  return path.join(".") !== "surveys.answer";
+  // A webhook's signing secret and a private feed link are shown once; a saved copy would sit in plain
+  // text for 30 days and in backups. A resend runs again and gives a new one (issue 723).
+  return !["surveys.answer", "webhooks.create", "calendar.resetFeed"].includes(path.join("."));
 }
 
 function mount(
