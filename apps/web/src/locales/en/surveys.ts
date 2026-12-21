@@ -38,6 +38,16 @@ export const surveys = {
   tooFew: "Only {{answered}} answered. Results show when at least {{min}} people answer.",
   hidden: "Hidden: fewer than {{min}} people answered this question.",
   countPercent: "{{count}} · {{percent}}%",
+  downloadCsv: "Download CSV",
+  keptUntil: "Kept until {{date}}, then deleted. Download the counts to keep them.",
+  csvWritten: "Written answers aren't exported",
+  csvHidden: "Hidden: too few answered",
+  printAnswer: "Answer",
+  printCount: "People",
+  printPercent: "Share",
+  percent: "{{percent}}%",
+  printWritten_one: "{{count}} person wrote an answer. Written answers aren't printed.",
+  printWritten_other: "{{count}} people wrote an answer. Written answers aren't printed.",
   agree: {
     stronglyDisagree: "Strongly disagree",
     disagree: "Disagree",
@@ -71,4 +81,19 @@ export const surveys = {
   sentTo_other: "Sent to {{count}} people",
   checkForm:
     "Check the survey: the last day can't have passed, each choice question needs two choices, and someone must be in the group you picked.",
+  rules: {
+    title: "School rules for surveys",
+    description:
+      "These apply to every survey the school sends. Only the principal can change them.",
+    youngest: "Youngest grade students can be asked in",
+    anyGrade: "Any grade",
+    youngestHelp:
+      "Students in younger grades aren't asked. Their families still can be. A student with no grade isn't asked while this is set.",
+    youngestNote: "The school asks students from {{grade}} up.",
+    minGroup: "Smallest group results show for",
+    minGroupHelp:
+      "Results with fewer answers than this stay hidden. It can't be less than {{min}}. Surveys already sent keep the size they were sent with.",
+    save: "Save rules",
+    saved: "Rules saved.",
+  },
 };

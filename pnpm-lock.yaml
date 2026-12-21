@@ -90,6 +90,9 @@ importers:
       pg-boss:
         specifier: ^12.41.0
         version: 12.41.0(@opentelemetry/api@1.10.0)
+      unpdf:
+        specifier: 3.1.0
+        version: 3.1.0
       web-push:
         specifier: ^4.0.0
         version: 4.0.0(supports-color@10.2.2)
@@ -115,6 +118,9 @@ importers:
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
+      gpt-tokenizer:
+        specifier: 4.1.2
+        version: 4.1.2
       smtp-server:
         specifier: ^3.21.9
         version: 3.21.9
@@ -206,6 +212,9 @@ importers:
       '@school-os/module-rubrics':
         specifier: workspace:*
         version: link:../../modules/rubrics
+      '@school-os/module-staff-hub':
+        specifier: workspace:*
+        version: link:../../modules/staff-hub
       '@school-os/module-surveys':
         specifier: workspace:*
         version: link:../../modules/surveys
@@ -295,6 +304,18 @@ importers:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      i18next:
+        specifier: ^27.2.11
+        version: 27.2.11(typescript@7.0.2)
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
 
   modules/attendance:
     dependencies:
@@ -685,6 +706,43 @@ importers:
         specifier: ^19.3.3
         version: 19.3.3
 
+  modules/staff-hub:
+    dependencies:
+      '@school-os/contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
+      '@school-os/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: ^5.108.7
+        version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
+      '@tanstack/react-router':
+        specifier: ^1.171.0
+        version: 1.171.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      cldr-annotations-full:
+        specifier: 49.0.0
+        version: 49.0.0
+      emojibase-data:
+        specifier: 18.0.0
+        version: 18.0.0(emojibase@18.0.0)
+      lucide-react:
+        specifier: ^1.89.0
+        version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-i18next:
+        specifier: ^18.0.3
+        version: 18.0.3(@types/react@19.3.3)(i18next@27.2.11(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+
   modules/surveys:
     dependencies:
       '@school-os/contract':
@@ -705,13 +763,25 @@ importers:
       react:
         specifier: ^19.3.1
         version: 19.3.1
-      react-i18next:
-        specifier: ^18.0.3
-        version: 18.0.3(@types/react@19.3.3)(i18next@27.2.11(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
     devDependencies:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      i18next:
+        specifier: ^27.2.11
+        version: 27.2.11(typescript@7.0.2)
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      react-i18next:
+        specifier: ^18.0.3
+        version: 18.0.3(@types/react@19.3.3)(i18next@27.2.11(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
 
   modules/units:
     dependencies:
@@ -764,6 +834,9 @@ importers:
       i18next:
         specifier: ^27.2.11
         version: 27.2.11(typescript@7.0.2)
+      marked:
+        specifier: 17.0.6
+        version: 17.0.6
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -4247,6 +4320,9 @@ packages:
   class-variance-authority@0.7.1:
     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
 
+  cldr-annotations-full@49.0.0:
+    resolution: {integrity: sha512-AYFll+64o58nWlCq+EEmQE1G+zyw6avVdYlsr4edLEQ3tTb7tVldu2ICD4bbCyx62cchP4j5lUtXLbFqajqgbg==}
+
   cli-cursor@5.0.0:
     resolution: {integrity: sha512-aCj4O5wKyszjMmDT4tZj93kxyydN/K5zPWSCe6/0AV/AA1pqe5ZBIw0a2ZfPQV7lL5/yb5HsUreJ6UFAF1tEQw==}
     engines: {node: '>=18'}
@@ -4686,6 +4762,15 @@ packages:
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
 
+  emojibase-data@18.0.0:
+    resolution: {integrity: sha512-TPPRRYv2zPd0jKI+pTpMquwWNZXYAsC3IVsCMeg2X8y8fEzKwOks4/5bz0YavF5r6d71aGPpb6oDnUEwSLLMoA==}
+    peerDependencies:
+      emojibase: '*'
+
+  emojibase@18.0.0:
+    resolution: {integrity: sha512-5PG+EEt5zQ9qvqdHZw61+T9iz96g+r621QS/w8jEzPg+3mjzAdjl8LPLc+e9ABv/yboNfMwEair7aK9qKnwAbQ==}
+    engines: {node: '>=20.0.0'}
+
   enhanced-resolve@5.27.2:
     resolution: {integrity: sha512-Cpp3nuaI7ZdgEsvVP6zzk08uxrfGTSUnDwijv6PZfe8qHjcUYv5X9bJF71WTt5HwOeaeVandf9zACK4jcWroNw==}
     engines: {node: '>=10.13.0'}
@@ -4932,6 +5017,9 @@ packages:
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
+
+  gpt-tokenizer@4.1.2:
+    resolution: {integrity: sha512-5GwcLcZd6IqCdrGTTPcoKqbJk8cCWHHsoTHR/uQGZKT29CFcnJEg69qisGbKesQpzxRq9yQO4lBgsaZ8SawcGQ==}
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
@@ -6283,6 +6371,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-fest@4.41.0:
     resolution: {integrity: sha512-TeTSQ6H5YHvpqVwBRcnLDCBnDOHWYu7IvGbHT6N8AOymcr9PJGjc1GTtiWZTYg0NCgYwvnYWEkVChQAr9bjfwA==}
@@ -6359,6 +6448,17 @@ packages:
   universalify@2.0.1:
     resolution: {integrity: sha512-gptHNQghINnc/vTGIk0SOFGFNXw7JVrlRUtConJRlvaw6DuX0wO5Jeko9sWrMBhh+PsYAZ7oXAiOnf/UKogyiw==}
     engines: {node: '>= 10.0.0'}
+
+  unpdf@3.1.0:
+    resolution: {integrity: sha512-QR8UEfSvfKoj6dJ94p9Ao91ozcyGQlUHwYs3/ev0fYXW++WMBo7KFQYQ9VAvnDzbx+WHeaf/ZsacUaUqnWfhYg==}
+    peerDependencies:
+      '@napi-rs/canvas': ^0.1.69 || ^1.0.0
+      pdfjs-dist: '*'
+    peerDependenciesMeta:
+      '@napi-rs/canvas':
+        optional: true
+      pdfjs-dist:
+        optional: true
 
   unstorage@1.17.6:
     resolution: {integrity: sha512-gjKtcmn/KwZuJZO9o2sc0esAQnhmTw0LviDHwevTXbJMYs0dRTp8ZEEWXHU0vTpzbN3cA0yxlTeyXssMp3zDqw==}
@@ -9547,6 +9647,8 @@ snapshots:
     dependencies:
       clsx: 2.1.1
 
+  cldr-annotations-full@49.0.0: {}
+
   cli-cursor@5.0.0:
     dependencies:
       restore-cursor: 5.1.0
@@ -9875,6 +9977,12 @@ snapshots:
 
   emoji-regex@10.6.0: {}
 
+  emojibase-data@18.0.0(emojibase@18.0.0):
+    dependencies:
+      emojibase: 18.0.0
+
+  emojibase@18.0.0: {}
+
   enhanced-resolve@5.27.2:
     dependencies:
       graceful-fs: 4.2.12
@@ -10195,6 +10303,8 @@ snapshots:
       picomatch: 4.0.7
 
   gopd@1.2.0: {}
+
+  gpt-tokenizer@4.1.2: {}
 
   graceful-fs@4.2.12: {}
 
@@ -11881,6 +11991,8 @@ snapshots:
       unist-util-visit-parents: 6.1.0
 
   universalify@2.0.1: {}
+
+  unpdf@3.1.0: {}
 
   unstorage@1.17.6:
     dependencies:

@@ -121,6 +121,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "incident",
   // Kept 90 days (docs/privacy.md); a note is about the app, not a school record.
   "feedback",
+  // Only the retention purge, 2 years after the last day (docs/privacy.md); the results sheet says when.
+  "survey",
   // Overrides and choices: no row means "use the default", so clearing one deletes it.
   "rubric",
   "rubricPicks",
@@ -257,7 +259,6 @@ const EMPTY_FALLBACK_ALLOWED: Record<string, number> = {
   "modules/home/src/pages/k5-home.tsx": 1,
   "modules/home/src/pages/office-home.tsx": 1,
   "modules/home/src/pages/parent-home.tsx": 2,
-  "modules/messages/src/pages/inbox.tsx": 2,
   "modules/projects/src/pages/projects.tsx": 3,
   "modules/quizzes/src/pages/accommodations.tsx": 1,
   "modules/quizzes/src/pages/marking.tsx": 2,

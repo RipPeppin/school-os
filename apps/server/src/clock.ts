@@ -2,6 +2,7 @@
 // "today" reads it here, so a test can pin it (to the fake school's 2026-12-09, or past a due date).
 import { ORPCError } from "@orpc/server";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { shared } from "./db/share.ts";
 
 let pinned: Date | undefined;
 let offsetMs = 0;
@@ -39,9 +40,11 @@ export const wallTimeIn = (timeZone: string) =>
 export const addDays = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
+const schoolRows = shared((db: Pick<SchoolDb, "select">) => db.select().from(t.school));
+
 /** The school this database belongs to. */
 export async function school(db: Pick<SchoolDb, "select">) {
-  const [row] = await db.select().from(t.school);
+  const [row] = await schoolRows(db);
   if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "School not seeded." });
   return row;
 }

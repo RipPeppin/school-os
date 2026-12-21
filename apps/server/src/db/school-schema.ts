@@ -3,6 +3,12 @@
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
 import {
   type Ability,
+  type HubChannelSettings,
+  type HubFile,
+  type HubPolicy,
+  type HubPoll,
+  type HubPreferences,
+  type HubSend,
   AdminPermission,
   type GroupMembers,
   type RoleScope,
@@ -49,6 +55,9 @@ import {
   type SurveyAnswer,
   type SurveyAudience,
   type SurveyQuestion,
+  type SurveyRules,
+  DEFAULT_PRINT_SETTINGS,
+  type PrintSettings,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import {
@@ -63,6 +72,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  serial,
   text,
   timestamp,
   unique,
@@ -108,6 +118,18 @@ export const school = pgTable("school", {
     .array()
     .notNull()
     .default([...STARTER_DRILL_KINDS]),
+  /** Who students may be surveyed in, and the smallest group results show for (issue 516). */
+  surveyRules: jsonb("survey_rules")
+    .$type<SurveyRules>()
+    .notNull()
+    .default({ youngestGrade: null, minGroup: 5 }),
+  /** May staff mark themselves present at drills and training (issue 541)? The owner's default: yes. */
+  drillSelfMark: boolean("drill_self_mark").notNull().default(true),
+  /** Paper size and the confidentiality line on printouts (issue 672); the school changes them. */
+  printSettings: jsonb("print_settings")
+    .$type<PrintSettings>()
+    .notNull()
+    .default({ ...DEFAULT_PRINT_SETTINGS }),
 });
 
 const schoolId = () =>
@@ -155,7 +177,21 @@ export const person = pgTable(
   },
   // One person per email address: sign-in finds a person by email, so two rows would make it pick
   // one at random (an imported parent who is also staff, say).
-  (t) => [uniqueIndex("person_email_unique").on(sql`lower(${t.email})`)],
+  (t) => [
+    uniqueIndex("person_email_unique").on(sql`lower(${t.email})`),
+    index("person_search_sounds").using(
+      "gin",
+      sql`search_sounds(${t.givenName} || ' ' || ${t.familyName} || ' ' || coalesce(${t.arabicName}, '')) extensions.gin_trgm_ops`,
+    ),
+    index("person_search_name").using(
+      "gin",
+      sql`search_norm(${t.givenName} || ' ' || ${t.familyName} || ' ' || coalesce(${t.arabicName}, '')) extensions.gin_trgm_ops`,
+    ),
+    // The Staff Hub roster reads active people in name order.
+    index("person_active_staff")
+      .on(t.givenName, t.familyName, t.id)
+      .where(sql`not ${t.disabled}`),
+  ],
 );
 
 export const family = pgTable("family", {
@@ -206,19 +242,28 @@ export const guardianship = pgTable(
   (t) => [unique().on(t.guardianId, t.studentId), index().on(t.studentId)],
 );
 
-export const section = pgTable("section", {
-  id: text().$type<SectionId>().primaryKey(),
-  schoolId: schoolId(),
-  courseName: text("course_name").notNull(),
-  subject: text().notNull(),
-  gradeLevel: integer("grade_level").notNull(),
-  room: text().notNull(),
-  /** Minutes after midnight, school time. */
-  startsAt: integer("starts_at").notNull(),
-  endsAt: integer("ends_at").notNull(),
-  /** 1 = Monday … 7 = Sunday. */
-  days: integer().array().notNull(),
-});
+export const section = pgTable(
+  "section",
+  {
+    id: text().$type<SectionId>().primaryKey(),
+    schoolId: schoolId(),
+    courseName: text("course_name").notNull(),
+    subject: text().notNull(),
+    gradeLevel: integer("grade_level").notNull(),
+    room: text().notNull(),
+    /** Minutes after midnight, school time. */
+    startsAt: integer("starts_at").notNull(),
+    endsAt: integer("ends_at").notNull(),
+    /** 1 = Monday … 7 = Sunday. */
+    days: integer().array().notNull(),
+  },
+  (t) => [
+    index("section_search_name").using(
+      "gin",
+      sql`search_norm(${t.courseName}) extensions.gin_trgm_ops`,
+    ),
+  ],
+);
 
 export const sectionMember = pgTable(
   "section_member",
@@ -292,7 +337,13 @@ export const staffGroup = pgTable(
     members: jsonb().$type<GroupMembers>().notNull(),
     roles: jsonb().$type<StaffGroup["roles"]>().notNull(),
   },
-  (t) => [uniqueIndex("staff_group_name_unique").on(sql`lower(${t.name})`)],
+  (t) => [
+    uniqueIndex("staff_group_name_unique").on(sql`lower(${t.name})`),
+    index("staff_group_search_name").using(
+      "gin",
+      sql`search_norm(${t.name}) extensions.gin_trgm_ops`,
+    ),
+  ],
 );
 
 export const coverGrant = pgTable(
@@ -710,6 +761,9 @@ export const submission = pgTable(
   (t) => [
     primaryKey({ columns: [t.lineItemId, t.studentId] }),
     index().using("gin", t.attachments.op("jsonb_path_ops")),
+    index("submission_search_names")
+      .using("gin", sql`search_norm(attachment_names(${t.attachments})) extensions.gin_trgm_ops`)
+      .where(sql`jsonb_array_length(${t.attachments})>0`),
   ],
 );
 
@@ -1026,21 +1080,73 @@ export const project = pgTable(
  * A group that isn't a class (issue 483). A school has tens, read whole on each request, so its
  * members and schedule stay in the row, as a staff group's do.
  */
-export const studentGroup = pgTable("student_group", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  name: text().notNull(),
-  kindId: text("kind_id").notNull(),
-  ownerId: text("owner_id")
-    .$type<PersonId>()
-    .notNull()
-    .references(() => person.id),
-  studentIds: jsonb("student_ids").$type<PersonId[]>().notNull(),
-  staffIds: jsonb("staff_ids").$type<PersonId[]>().notNull(),
-  schedule: jsonb().$type<GroupSchedule>(),
-  /** Does this group take attendance (issue 511)? Needs the school's groupAttendance too. */
-  takesAttendance: boolean("takes_attendance").notNull().default(false),
-});
+export const studentGroup = pgTable(
+  "student_group",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    kindId: text("kind_id").notNull(),
+    ownerId: text("owner_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    studentIds: jsonb("student_ids").$type<PersonId[]>().notNull(),
+    staffIds: jsonb("staff_ids").$type<PersonId[]>().notNull(),
+    schedule: jsonb().$type<GroupSchedule>(),
+    /** Does this group take attendance (issue 511)? Needs the school's groupAttendance too. */
+    takesAttendance: boolean("takes_attendance").notNull().default(false),
+  },
+  (t) => [
+    index("student_group_search_name").using(
+      "gin",
+      sql`search_norm(${t.name}) extensions.gin_trgm_ops`,
+    ),
+  ],
+);
+
+/** A nickname never grants access. Only an approved, current name participates in lookup. */
+export const nameAlias = pgTable(
+  "name_alias",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    name: text().notNull(),
+    script: text({ enum: ["Arabic", "Latin"] }).notNull(),
+    personId: text("person_id")
+      .$type<PersonId>()
+      .references(() => person.id),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .references(() => section.id),
+    studentGroupId: text("student_group_id").references(() => studentGroup.id, {
+      onDelete: "cascade",
+    }),
+    staffGroupId: text("staff_group_id").references(() => staffGroup.id, { onDelete: "cascade" }),
+    addedBy: text("added_by")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    addedAt: text("added_at").notNull(),
+    approvedBy: text("approved_by")
+      .$type<PersonId>()
+      .references(() => person.id),
+    approvedAt: text("approved_at"),
+    revokedBy: text("revoked_by")
+      .$type<PersonId>()
+      .references(() => person.id),
+    revokedAt: text("revoked_at"),
+  },
+  (t) => [
+    check(
+      "alias_one_target",
+      sql`num_nonnulls(${t.personId},${t.sectionId},${t.studentGroupId},${t.staffGroupId})=1`,
+    ),
+    index("alias_search_name")
+      .using("gin", sql`search_norm(${t.name}) extensions.gin_trgm_ops`)
+      .where(sql`${t.approvedAt} is not null and ${t.revokedAt} is null`),
+  ],
+);
 
 /** An emergency text to every family (#23), with the per-family report of who it reached. */
 export const alert = pgTable(
@@ -1083,8 +1189,39 @@ export const drill = pgTable(
     recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
+    /** Set when staff remove a drill recorded by mistake: hidden, with its attendance, until the purge job. */
+    removedAt: timestamp("removed_at", { withTimezone: true, mode: "string" }),
+    removedById: text("removed_by_id")
+      .$type<PersonId>()
+      .references(() => person.id),
   },
   (t) => [index().on(t.heldOn), check("drill_minutes", sql`${t.minutes} between 1 and 600`)],
+);
+
+/**
+ * A staff member's mark at a drill or training, and their one follow-up action (issue 541). Taking a mark
+ * back sets `present` false and keeps the row, so who marked it and the follow-up stay on record.
+ */
+export const drillAttendance = pgTable(
+  "drill_attendance",
+  {
+    drillId: text("drill_id")
+      .notNull()
+      .references(() => drill.id),
+    personId: text("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    present: boolean().notNull(),
+    /** Empty until they add one. */
+    followUp: text("follow_up").notNull().default(""),
+    markedById: text("marked_by_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    markedAt: timestamp("marked_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.drillId, t.personId] })],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */
@@ -1288,6 +1425,317 @@ export const message = pgTable(
   (t) => [index().on(t.threadId, t.sentAt)],
 );
 
+// Staff Hub (ADR 0014). Keep these separate from household membership and from full exports.
+// Times are canonical UTC ISO strings. An increasing sequence orders simultaneous messages.
+export const hubPolicy = pgTable("hub_policy", {
+  schoolId: schoolId().primaryKey(),
+  policy: jsonb().$type<HubPolicy>().notNull(),
+});
+export const hubProfile = pgTable("hub_profile", {
+  personId: personId().primaryKey(),
+  preferences: jsonb().$type<HubPreferences>(),
+  version: integer().notNull().default(0),
+});
+export const hubChannel = pgTable("hub_channel", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  name: text().notNull(),
+  kind: text().$type<"staff" | "group" | "managed" | "open">().notNull(),
+  owner: text()
+    .$type<PersonId>()
+    .references(() => person.id),
+  settings: jsonb().$type<HubChannelSettings>().notNull(),
+  // Admission order in the same sequence as topic creation, including clock ties.
+  // Automatic membership always comes from current core records.
+  joined: jsonb().$type<Record<string, number>>().notNull().default({}),
+});
+// One counter per channel, raised in the transaction of a change, so a post in All Staff
+// writes one row instead of one per colleague. Not a foreign key: "staff" and "group:<id>"
+// channels have no hub_channel row.
+export const hubChannelVersion = pgTable("hub_channel_version", {
+  channelId: text("channel_id").primaryKey(),
+  version: integer().notNull().default(0),
+});
+const staffId = (name: string) =>
+  text(name)
+    .$type<PersonId>()
+    .references(() => person.id);
+const receiptRefs = () =>
+  jsonb("receipts").$type<{ messageId: string; editedAt: string | null }[]>().notNull().default([]);
+export const hubTopic = pgTable(
+  "hub_topic",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    channelId: text("channel_id"),
+    participants: text().array().$type<PersonId[]>().notNull().default([]),
+    directKey: text("direct_key").unique(),
+    title: text().notNull(),
+    // Generated titles follow their source even when earlier messages are merged in.
+    titleSource: text("title_source"),
+    createdBy: staffId("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    opened: serial().notNull(),
+    lastSeq: integer("last_seq").notNull().default(0),
+    // The sender of the message at last_seq when it is readable by everyone in the topic
+    // (not removed, not a forward), else null. Lets unread counts skip a message scan.
+    lastSenderId: text("last_sender_id").$type<PersonId>(),
+    lastAt: text("last_at").notNull(),
+    pinned: boolean().notNull().default(false),
+    locked: boolean().notNull().default(false),
+    resolvedAt: text("resolved_at"),
+    resolvedBy: staffId("resolved_by"),
+    summary: text(),
+    receipts: receiptRefs(),
+    closesAt: text("closes_at"),
+    mergedInto: text("merged_into"),
+    related: text().array().notNull().default([]),
+  },
+  (t) => [
+    index().on(t.channelId, t.lastSeq),
+    index().using("gin", t.participants),
+    index().on(t.lastSeq),
+    index("hub_topic_active_pin_seq")
+      .on(t.pinned.desc(), t.lastSeq.desc())
+      .where(sql`${t.mergedInto} is null`),
+    index("hub_topic_active_channel_seq")
+      .on(t.channelId, t.lastSeq.desc())
+      .where(sql`${t.mergedInto} is null`),
+    // Topic search. hub_norm is defined in migration 0054.
+    index("hub_topic_search_trgm")
+      .using(
+        "gin",
+        sql`hub_norm(${t.title} || ' ' || coalesce(${t.summary}, '')) extensions.gin_trgm_ops`,
+      )
+      .where(sql`${t.mergedInto} is null`),
+    check("hub_destination", sql`(${t.channelId} is null) = (cardinality(${t.participants}) > 0)`),
+  ],
+);
+const hubTopicId = () =>
+  text("topic_id")
+    .notNull()
+    .references(() => hubTopic.id);
+/** Decisions are visible only through their current topic. The audit log contains no message text. */
+export const hubResolution = pgTable(
+  "hub_resolution",
+  {
+    id: serial().primaryKey(),
+    topicId: hubTopicId(),
+    resolvedAt: text("resolved_at").notNull(),
+    resolvedBy: staffId("resolved_by"),
+    summary: text(),
+    receipts: receiptRefs(),
+    reopenedBy: staffId("reopened_by").notNull(),
+    reopenedAt: text("reopened_at").notNull(),
+  },
+  (t) => [
+    index().on(t.topicId, t.id),
+    index("hub_resolution_summary_trgm")
+      .using("gin", sql`hub_norm(${t.summary}) extensions.gin_trgm_ops`)
+      .where(sql`${t.summary} is not null`),
+  ],
+);
+export const hubState = pgTable(
+  "hub_state",
+  {
+    personId: personId(),
+    topicId: hubTopicId(),
+    readSeq: integer("read_seq").notNull().default(0),
+    pinned: boolean().notNull().default(false),
+    muted: boolean().notNull().default(false),
+    following: boolean().notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.personId, t.topicId] }),
+    index().on(t.topicId),
+    index("hub_state_person_pinned")
+      .on(t.personId, t.topicId)
+      .where(sql`${t.pinned}`),
+    index("hub_state_topic_following")
+      .on(t.topicId, t.personId)
+      .where(sql`${t.following}`),
+  ],
+);
+export const hubMessage = pgTable(
+  "hub_message",
+  {
+    seq: serial().primaryKey(),
+    id: text().notNull().unique(),
+    topicId: hubTopicId(),
+    authorId: staffId("author_id").notNull(),
+    senderId: staffId("sender_id").notNull(),
+    clientId: text("client_id").notNull(),
+    body: text().notNull(),
+    sentAt: text("sent_at").notNull(),
+    files: jsonb().$type<HubFile[]>().notNull().default([]),
+    quote: jsonb().$type<HubSend["quote"]>(),
+    // A forward never owns a second copy. Hydrate the original with today's access rules.
+    forwardedFrom: text("forwarded_from"),
+    mentions: text().array().$type<PersonId[]>().notNull().default([]),
+    everyone: boolean().notNull().default(false),
+    pinned: boolean().notNull().default(false),
+    editedAt: text("edited_at"),
+    deleted: boolean().notNull().default(false),
+    held: boolean().notNull().default(false),
+    poll: jsonb().$type<HubPoll & { minimum?: number }>(),
+    closed: boolean().notNull().default(false),
+  },
+  (t) => [
+    unique().on(t.senderId, t.clientId),
+    // Covers unread counts, which need only these columns: an index-only scan per topic.
+    index("hub_message_topic_seq_cov").on(
+      t.topicId,
+      t.seq.desc(),
+      t.senderId,
+      t.deleted,
+      t.forwardedFrom,
+    ),
+    index().on(t.topicId, t.sentAt),
+    index().on(t.authorId, t.seq),
+    index().using("gin", t.mentions),
+    index("hub_message_media")
+      .on(t.seq)
+      .where(sql`jsonb_array_length(${t.files})>0 or ${t.poll} is not null`),
+    index("hub_message_text").using(
+      "gin",
+      sql`to_tsvector('simple', translate(${t.body}, 'أإآٱىيـًٌٍَُِّْ', 'اااايي'))`,
+    ),
+    // Trigram prefilters for search; the functions are defined in migration 0054.
+    index("hub_message_phrase_trgm").using(
+      "gin",
+      sql`hub_phrase_norm(${t.body}) extensions.gin_trgm_ops`,
+    ),
+    index("hub_message_media_trgm")
+      .using("gin", sql`hub_norm(hub_media_text(${t.files}, ${t.poll})) extensions.gin_trgm_ops`)
+      .where(sql`jsonb_array_length(${t.files})>0 or ${t.poll} is not null`),
+  ],
+);
+const hubMessageId = () =>
+  text("message_id")
+    .notNull()
+    .references(() => hubMessage.id);
+export const hubMark = pgTable(
+  "hub_mark",
+  {
+    messageId: hubMessageId(),
+    personId: personId(),
+    reactions: text().array().notNull().default([]),
+    saved: boolean().notNull().default(false),
+    reminder: text(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.personId] }),
+    index().on(t.personId, t.saved),
+    index().on(t.personId, t.reminder),
+  ],
+);
+// No person on an anonymous ballot. Separate participation allows a voter to replace their own.
+export const hubBallot = pgTable(
+  "hub_ballot",
+  {
+    id: text().primaryKey(),
+    messageId: hubMessageId(),
+    choices: integer().array().notNull(),
+  },
+  (t) => [index().on(t.messageId)],
+);
+export const hubVoter = pgTable(
+  "hub_voter",
+  {
+    messageId: hubMessageId(),
+    personId: personId(),
+    ballotId: text("ballot_id")
+      .notNull()
+      .unique()
+      .references(() => hubBallot.id),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.personId] })],
+);
+// A derived index. A match conveys no access, including to the uploader. Search always
+// joins back through the live owning record and its visibility checks.
+export const fileText = pgTable(
+  "file_text",
+  { key: text().primaryKey(), content: text(), timeouts: integer().notNull().default(0) },
+  (t) => [
+    index("file_text_search").using("gin", sql`search_norm(${t.content}) extensions.gin_trgm_ops`),
+  ],
+);
+
+export const hubUpload = pgTable("hub_upload", {
+  key: text().primaryKey(),
+  personId: personId(),
+  type: text().notNull(),
+  at: text().notNull(),
+  expiredAt: text("expired_at"),
+  messageId: text("message_id").references(() => hubMessage.id),
+});
+export const hubScheduled = pgTable(
+  "hub_scheduled",
+  {
+    personId: personId(),
+    clientId: text("client_id").notNull(),
+    at: text().notNull(),
+    send: jsonb().$type<HubSend>(),
+    failed: boolean().notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.personId, t.clientId] }),
+    index()
+      .on(t.at)
+      .where(sql`${t.send} is not null and not ${t.failed}`),
+  ],
+);
+export const hubReport = pgTable(
+  "hub_report",
+  {
+    id: text().primaryKey(),
+    messageId: hubMessageId(),
+    reporter: staffId("reporter").notNull(),
+    // Preserve evidence for the assigned case even if someone withdraws a reaction or a forward.
+    evidence: jsonb().$type<{
+      forwardedText: string | null;
+      reactions: { emoji: string; personId: PersonId }[];
+    }>(),
+    reportedAt: text("reported_at").notNull(),
+    reason: text().notNull(),
+    reviewed: boolean().notNull().default(false),
+  },
+  (t) => [index().on(t.messageId), index().on(t.reportedAt, t.id)],
+);
+// Private revision bodies never go in the general audit log, notifications or analytics.
+export const hubRevision = pgTable(
+  "hub_revision",
+  {
+    seq: serial().primaryKey(),
+    messageId: hubMessageId(),
+    body: text().notNull(),
+    at: text().notNull(),
+  },
+  (t) => [index().on(t.messageId)],
+);
+export const hubAudit = pgTable(
+  "hub_audit",
+  {
+    seq: serial().primaryKey(),
+    schoolId: schoolId(),
+    actorId: staffId("actor_id").notNull(),
+    at: text().notNull(),
+    target: text().notNull(),
+    action: text().notNull(),
+    reason: text(),
+  },
+  (t) => [index().on(t.target, t.seq)],
+);
+export const hubAlert = pgTable(
+  "hub_alert",
+  {
+    messageId: hubMessageId(),
+    personId: personId(),
+    kind: text().$type<"mention" | "group" | "reply" | "direct" | "follow">().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.messageId] })],
+);
+
 /** A person's secret calendar feed links, their own and one per class; resetting replaces the token (#36). */
 export const calendarFeed = pgTable(
   "calendar_feed",
@@ -1332,6 +1780,8 @@ export const survey = pgTable("survey", {
   /** The last day to answer, in the school's time zone. */
   closesOn: date("closes_on", { mode: "string" }).notNull(),
   closedEarly: boolean("closed_early").notNull().default(false),
+  /** The school's minimum group when sent: changing the rule later can't uncover a closed survey's small groups. */
+  minGroup: integer("min_group").notNull().default(5),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 });
 

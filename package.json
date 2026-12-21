@@ -29,6 +29,8 @@
     "screenshots": "node scripts/screenshots/main.mjs",
     "check:db": "node scripts/check-db.mjs",
     "load": "node apps/server/load.ts",
+    "bench:files": "node scripts/bench-files/run.ts",
+    "load:staff": "node --env-file=apps/server/dev.env apps/server/load-staff.ts",
     "check:rtl": "node scripts/check-logical-direction.mjs apps/web/src apps/site/src modules packages/ui/src",
     "check:fast": "node scripts/check-fast.ts",
     "check:unused": "knip --no-progress",

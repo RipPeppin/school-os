@@ -4,6 +4,7 @@ import { createORPCClient, ORPCError, type ClientLink } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, ProcedurePath } from "@school-os/contract";
 import type { QueryScope } from "@school-os/contract/react";
+import { finishStaffDraft, staffSessionOnly } from "@school-os/module-staff-hub";
 import {
   createOfflineQueue,
   type OfflineQueue,
@@ -64,6 +65,8 @@ export function createServerClient(options: {
       body: JSON.stringify({ personId }),
       signal: timeout(),
     });
+    // Consume the small response so the browser can release the connection immediately.
+    await res.text();
     if (!res.ok) throw new Error(`Couldn't sign in as ${personId} (${res.status}).`);
   };
   const signedInCall = async (
@@ -91,13 +94,18 @@ export function createServerClient(options: {
   };
   const queue = createOfflineQueue({
     storage: options.storage,
-    onSent: options.onSent,
+    onSent: async (changes) => {
+      for (const change of changes) {
+        if (change.path === "staffHub.send") finishStaffDraft(change.input);
+      }
+      await options.onSent?.(changes);
+    },
     send: ({ key, path, input }) =>
       signedInCall(path.split("."), input, { context: { idempotencyKey: key } }),
   });
   const http: ClientLink<object> = {
     call: (path, input, callOptions) =>
-      queueable.has(path.join("."))
+      queueable.has(path.join(".")) && !(path.join(".") === "staffHub.send" && staffSessionOnly())
         ? queue.call(path.join("."), input)
         : signedInCall(path, input, { ...callOptions, context: {} }),
   };
@@ -119,6 +127,13 @@ const QUEUEABLE = {
   "gradebook.setResult": ["gradebook", "assignments", "home"],
   "assignments.grade": ["assignments", "gradebook", "quizzes", "home"],
   "messaging.send": ["messaging", "home"],
+  // The live connection waits for the *next* event. It must not hold up a delivered reply.
+  "staffHub.send": [
+    "staffHub.inbox",
+    "staffHub.history",
+    "staffHub.activity",
+    "staffHub.scheduled",
+  ],
 } as const satisfies Partial<Record<ProcedurePath, readonly QueryScope[]>>;
 
 /** The data a queued change to `path` alters. */

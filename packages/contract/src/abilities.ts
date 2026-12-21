@@ -36,6 +36,8 @@ export const SCHOOL_ABILITIES = [
   "postStaffChannel",
   /** Make new Staff Hub channels. */
   "createStaffChannels",
+  /** Moderate joined channels and redact a reported message when also an independent reviewer. */
+  "moderateStaffChat",
   /** Change or remove notices other people posted. */
   "changeAnnouncements",
   /** Add items to the weekly memo, for review (issue 481). */
@@ -70,6 +72,8 @@ export const SCHOOL_ABILITIES = [
   "manageLunch",
   /** Record safety drills and staff training, and read the log (issue 485). */
   "recordDrills",
+  /** The school's own settings, such as paper size and the confidentiality line on printouts (issue 672). */
+  "changeSchoolSettings",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);

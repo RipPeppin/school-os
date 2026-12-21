@@ -25,6 +25,7 @@ export const ABILITY_AREAS = {
     "postAllStaff",
     "postStaffChannel",
     "createStaffChannels",
+    "moderateStaffChat",
     "changeAnnouncements",
     "contributeToMemo",
     "reviewMemo",
@@ -43,6 +44,7 @@ export const ABILITY_AREAS = {
     "manageWebhooks",
     "manageLunch",
     "recordDrills",
+    "changeSchoolSettings",
   ],
 } as const satisfies Record<string, readonly Ability[]>;
 

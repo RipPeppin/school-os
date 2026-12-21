@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -28,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           # The server suites connect here to create their own databases, in any order.
@@ -46,7 +47,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      # Keep both sets of metrics in the log as well as the run summary. Vitest
+      # can hide successful test output, and a missing suite must fail this job.
+      - name: Check and report search quality
+        run: |
+          pnpm check
+          grep '^{"questions":' "$GITHUB_STEP_SUMMARY"
+          grep '^School search {' "$GITHUB_STEP_SUMMARY"
+          grep '^Concurrent school search ' "$GITHUB_STEP_SUMMARY"
       # Drift guards (#225): migration journals and pending migrations, the OpenAPI export, the help site's types.
       - run: pnpm check:db
       - run: pnpm openapi
@@ -63,7 +71,7 @@ jobs:
         shard: [1, 2]
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control
@@ -114,7 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control
@@ -149,7 +157,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control

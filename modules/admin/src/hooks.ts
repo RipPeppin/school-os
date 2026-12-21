@@ -276,3 +276,106 @@ export function useRecordDrill() {
     }),
   );
 }
+
+export function useChangeDrill() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.change.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useRemoveDrill() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.remove.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useRenameDrillKind() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.renameKind.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useRemoveDrillKind() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.removeKind.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useMyDrills(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.drills.mine.queryOptions(), enabled });
+}
+
+export function useMarkDrill() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.mark.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useDrillFollowUp() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.followUp.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+export function useSetDrillSelfMark() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.drills.setSelfMark.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+/** Saves the school's print settings; core.me carries them, so every printout picks them up. */
+export function useSetPrintSettings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setPrintSettings.mutationOptions({
+      // Applied to the cache at once, so "Saved" never shows over the old settings if the refresh fails.
+      onSuccess: (_, saved) => {
+        queryClient.setQueryData(
+          api.core.me.queryKey(),
+          (me) =>
+            me && {
+              ...me,
+              school: {
+                ...me.school,
+                print: {
+                  paperSize: saved.paperSize ?? me.school.print.paperSize,
+                  confidentialLine: saved.confidentialLine ?? me.school.print.confidentialLine,
+                },
+              },
+            },
+        );
+        return queryClient.invalidateQueries({ queryKey: api.core.me.key() });
+      },
+    }),
+  );
+}

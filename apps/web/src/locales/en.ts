@@ -13,6 +13,7 @@ import { attendance } from "./en/attendance.ts";
 import { announcements } from "./en/announcements.ts";
 import { memo } from "./en/memo.ts";
 import { messages } from "./en/messages.ts";
+import { staffHub } from "./en/staffHub.ts";
 import { projects } from "./en/projects.ts";
 import { groups } from "./en/groups.ts";
 import { importStrings } from "./en/import.ts";
@@ -20,6 +21,7 @@ import { exports } from "./en/exports.ts";
 import { cover } from "./en/cover.ts";
 import { permissions } from "./en/permissions.ts";
 import { feedbackList } from "./en/feedbackList.ts";
+import { schoolSettings } from "./en/schoolSettings.ts";
 import { drills } from "./en/drills.ts";
 import { webhooks } from "./en/webhooks.ts";
 import { alerts } from "./en/alerts.ts";
@@ -44,6 +46,7 @@ export const en = {
   announcements,
   memo,
   messages,
+  staffHub,
   projects,
   groups,
   import: importStrings,
@@ -52,6 +55,7 @@ export const en = {
   permissions,
   webhooks,
   feedbackList,
+  schoolSettings,
   drills,
   alerts,
   conferences,

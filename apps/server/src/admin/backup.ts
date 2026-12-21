@@ -25,6 +25,8 @@ const backupFields = {
   migrations: z.number().int().nonnegative().optional(),
   /** File-storage keys at backup time; the files stay in storage. */
   files: z.array(z.string()),
+  /** Older backups predate numbered staff messages and membership changes. */
+  sequences: z.record(z.string(), z.string().regex(/^\d+$/)).optional(),
   tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
 };
 const BackupFile = z.discriminatedUnion("format", [
@@ -115,7 +117,20 @@ export async function backup(opts: {
     await writeAtomically(file, async (write) => {
       await db.transaction(
         async (tx) => {
-          const head = { format: 2, schoolId: id, takenAt, migrations: await journalLength(tx) };
+          // An admission can consume a number without creating a topic. MAX(opened)
+          // would put a restored school behind its most recent new members.
+          const { rows } = await tx.execute<{ name: string; value: string }>(
+            sql`select sequencename as name, last_value::text as value from pg_sequences
+                where schemaname = 'public' and last_value is not null`,
+          );
+          const sequences = Object.fromEntries(rows.map(({ name, value }) => [name, value]));
+          const head = {
+            format: 2,
+            schoolId: id,
+            takenAt,
+            migrations: await journalLength(tx),
+            sequences,
+          };
           await write(`${JSON.stringify(head).slice(0, -1)},"control":${JSON.stringify(control)}`);
           await write(`,"files":${JSON.stringify(files)},"tables":{`);
           let firstTable = true;
@@ -383,6 +398,14 @@ export async function restoreLocked(opts: RestoreOptions) {
         await tx.execute(
           sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,
         );
+      // Loading explicit numbers does not advance a PostgreSQL sequence. Only
+      // touch sequences in the newly migrated schema, never names from the file.
+      if (backupFile.sequences)
+        await tx.execute(sql`
+          select setval(format('%I.%I', schemaname, sequencename)::regclass, saved.value::bigint)
+          from pg_sequences join jsonb_each_text(${JSON.stringify(backupFile.sequences)}::jsonb) saved
+            on saved.key = sequencename
+          where schemaname = 'public'`);
     });
   }
 }

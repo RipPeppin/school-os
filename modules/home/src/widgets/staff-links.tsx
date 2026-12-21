@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { errorKind, holds, StaffLinkInput, type StaffLink } from "@school-os/contract";
 import { ExternalLinkIcon, PinIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -42,6 +43,7 @@ export function StaffLinks() {
   const { t } = useTranslation();
   const me = useMe();
   const links = useStaffLinks();
+  const target = useSourceTarget();
   const [all, setAll] = useState(false);
   const sharer = holds(me.person, "shareLinks");
   const list = links.data?.links;
@@ -65,7 +67,10 @@ export function StaffLinks() {
       ) : (
         <div className="flex flex-col items-start gap-2">
           <ul className="flex w-full flex-col divide-y rounded-xl border bg-card">
-            {(all ? list : list.slice(0, SHOWN)).map((link) => (
+            {(all
+              ? list
+              : list.filter((link, i) => i < SHOWN || "ref" in target("link-" + link.id))
+            ).map((link) => (
               <LinkRow
                 key={link.id}
                 link={link}
@@ -96,6 +101,7 @@ function LinkRow({
   removable: boolean;
 }) {
   const { t } = useTranslation();
+  const target = useSourceTarget();
   const pin = usePinLink();
   const remove = useRemoveLink();
   const [confirming, setConfirming] = useState(false);
@@ -103,7 +109,7 @@ function LinkRow({
     .filter(Boolean)
     .join(" · ");
   return (
-    <li className="flex items-start gap-1 p-3">
+    <li {...target("link-" + link.id)} className="flex items-start gap-1 p-3">
       <span className="flex min-w-0 flex-1 flex-col">
         <a
           href={link.url}

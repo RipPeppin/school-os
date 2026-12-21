@@ -29,17 +29,70 @@ export async function seed({
     .onConflictDoUpdate({ target: controlSchema.school.id, set: { hostname, databaseUrl } });
   await migrateSchool(databaseUrl);
 
-  const { gradingPeriods, ...school } = data.school;
+  const { gradingPeriods, print, ...school } = data.school;
   await schoolDb(databaseUrl).transaction(async (tx) => {
     await tx.execute(
-      sql`truncate lunch_order, lunch_option, lunch_week, lunch_settings, staff_link_pin, staff_link, incident, student_group, webhook_delivery, webhook_endpoint, alert, project, conference_slot, quiz_score, quiz_attempt, quiz, discussion_reply, discussion, rubric_picks, rubric, unit, syllabus, submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, role_grant, staff_role, person, grading_period, school cascade`,
+      sql`truncate file_text, lunch_order, lunch_option, lunch_week, lunch_settings, staff_link_pin, staff_link, incident, student_group, webhook_delivery, webhook_endpoint, alert, project, conference_slot, quiz_score, quiz_attempt, quiz, discussion_reply, discussion, rubric_picks, rubric, unit, syllabus, submission, result, line_item, category, calendar_feed, message, thread_participant, message_thread, announcement, calendar_event, dev_viewer,cover_grant, section_member, section, guardianship, family_member, family, role_grant, staff_role, person, grading_period, school cascade`,
     );
-    await tx.insert(t.school).values(school);
+    await tx.insert(t.school).values({ ...school, printSettings: print });
     await tx
       .insert(t.gradingPeriod)
       .values(gradingPeriods.map((p) => ({ ...p, schoolId: school.id })));
     await tx.insert(t.person).values(data.people);
     await addStarterRoles(tx, school.id);
+    await tx.insert(t.staffGroup).values({
+      id: "demo-grade-six",
+      schoolId: school.id,
+      name: "Grade 6 team",
+      members: { kind: "gradeTeachers", gradeLevels: [6] },
+      roles: [],
+    });
+    const staffExamples = [
+      {
+        id: "cover",
+        channelId: "group:demo-grade-six",
+        title: "Lunch duty",
+        authorId: DEMO.teacher,
+        body: "Could someone cover the courtyard on Thursday? I can take Friday instead.",
+      },
+      {
+        id: "library",
+        channelId: "staff",
+        title: "Library returns",
+        authorId: DEMO.office,
+        body: "Please bring the reading boxes to the library before lunch.",
+      },
+    ];
+    for (const [i, example] of staffExamples.entries()) {
+      const sentAt = `2026-12-09T1${i + 2}:15:00.000Z`;
+      const topicId = `demo-${example.id}`;
+      await tx.insert(t.hubTopic).values({
+        id: topicId,
+        schoolId: school.id,
+        channelId: example.channelId,
+        title: example.title,
+        createdAt: sentAt,
+        lastAt: sentAt,
+        createdBy: example.authorId,
+      });
+      const [row] = await tx
+        .insert(t.hubMessage)
+        .values({
+          id: `demo-message-${example.id}`,
+          topicId,
+          authorId: example.authorId,
+          senderId: example.authorId,
+          clientId: example.id,
+          sentAt,
+          body: example.body,
+        })
+        .returning();
+      if (row)
+        await tx
+          .update(t.hubTopic)
+          .set({ lastSeq: row.seq, lastSenderId: example.authorId })
+          .where(sql`${t.hubTopic.id} = ${topicId}`);
+    }
     await tx.insert(t.roleGrant).values(
       data.people.flatMap((p) =>
         p.access.map((a) => ({

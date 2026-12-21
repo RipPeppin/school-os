@@ -22,6 +22,11 @@ import { Shell } from "./shell.tsx";
 // Every page is its own download, fetched when its route opens or a link to it is hovered, focused
 // or touched (issue 444), so the first load carries the shell and not every module. Import pages
 // only this way: a static import here puts the page back in the first download.
+const ProjectsPage = lazy(
+  () => import("@school-os/module-projects/pages/projects.tsx"),
+  "ProjectsPage",
+);
+const MemoPage = lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage");
 const HomePage = lazy(() => import("@school-os/module-home/pages/home.tsx"), "HomePage");
 const WorkPage = lazy(() => import("@school-os/module-home/pages/work.tsx"), "WorkPage");
 const GradesPage = lazy(() => import("@school-os/module-gradebook/pages/grades.tsx"), "GradesPage");
@@ -38,6 +43,10 @@ const CalendarPage = lazy(
   "CalendarPage",
 );
 const InboxPage = lazy(() => import("@school-os/module-messages/pages/inbox.tsx"), "InboxPage");
+const StaffHubPage = lazy(
+  () => import("@school-os/module-staff-hub/pages/staff-hub.tsx"),
+  "StaffHubPage",
+);
 const ImportPage = lazy(() => import("@school-os/module-admin/pages/import.tsx"), "ImportPage");
 const EmergencyAlertsPage = lazy(
   () => import("@school-os/module-admin/pages/alerts.tsx"),
@@ -88,10 +97,10 @@ const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   // ?student= is the child a parent picked, so Back and shared links keep it.
-  validateSearch: z.object({ student: id }),
+  validateSearch: z.object({ student: id, announcement: id }),
   component: showing(HomePage, function Home() {
-    const { student } = homeRoute.useSearch();
-    return <HomePage studentId={student} />;
+    const { student, announcement } = homeRoute.useSearch();
+    return <HomePage studentId={student} announcementId={announcement} />;
   }),
 });
 
@@ -112,7 +121,11 @@ const workRoute = createRoute({
 const memoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/memo",
-  component: lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage"),
+  validateSearch: z.object({ week: z.iso.date().optional().catch(undefined) }),
+  component: showing(MemoPage, function Memo() {
+    const { week } = memoRoute.useSearch();
+    return <MemoPage key={week} initialWeek={week} />;
+  }),
 });
 
 const classesRoute = createRoute({
@@ -190,10 +203,29 @@ const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
   // ?c= is the open conversation, ?compose a new message, so phone Back and links work.
-  validateSearch: z.object({ c: id, compose: z.literal(true).optional().catch(undefined) }),
+  validateSearch: z.object({
+    c: id,
+    message: id,
+    compose: z.literal(true).optional().catch(undefined),
+  }),
   component: showing(InboxPage, function Inbox() {
-    const { c, compose } = inboxRoute.useSearch();
-    return <InboxPage threadId={c} compose={compose} />;
+    const { c, compose, message } = inboxRoute.useSearch();
+    return <InboxPage threadId={c} anchor={message} compose={compose} />;
+  }),
+});
+
+const staffHubRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/staff-hub",
+  validateSearch: z.object({
+    topic: id,
+    person: id,
+    message: id,
+    channel: id,
+    view: z.enum(["activity", "mentions", "alerts"]).optional().catch(undefined),
+  }),
+  component: showing(StaffHubPage, function Hub() {
+    return <StaffHubPage {...staffHubRoute.useSearch()} />;
   }),
 });
 
@@ -214,7 +246,11 @@ const groupAttendanceRoute = createRoute({
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects",
-  component: lazy(() => import("@school-os/module-projects/pages/projects.tsx"), "ProjectsPage"),
+  validateSearch: z.object({ open: id }),
+  component: showing(ProjectsPage, function Projects() {
+    const { open } = projectsRoute.useSearch();
+    return <ProjectsPage key={open} initialProject={open} />;
+  }),
 });
 
 const surveysRoute = createRoute({
@@ -268,6 +304,15 @@ const drillsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/drills",
   component: lazy(() => import("@school-os/module-admin/pages/drills.tsx"), "DrillsPage"),
+});
+
+const schoolSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/school-settings",
+  component: lazy(
+    () => import("@school-os/module-admin/pages/school-settings.tsx"),
+    "SchoolSettingsPage",
+  ),
 });
 
 const alertsRoute = createRoute({
@@ -368,6 +413,7 @@ const routeTree = rootRoute.addChildren([
   lunchRoute,
   lunchManageRoute,
   inboxRoute,
+  staffHubRoute,
   projectsRoute,
   groupsRoute,
   surveysRoute,
@@ -382,6 +428,7 @@ const routeTree = rootRoute.addChildren([
   webhooksRoute,
   feedbackRoute,
   drillsRoute,
+  schoolSettingsRoute,
   alertsRoute,
   classRoute.addChildren([
     classTab(

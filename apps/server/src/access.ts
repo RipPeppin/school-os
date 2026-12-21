@@ -23,6 +23,7 @@ import * as policy from "@school-os/contract";
 import { and, asc, desc, eq, inArray, isNull, lte, or, gte, sql, type Column } from "drizzle-orm";
 import { school as schoolRow, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { batched, byId, shared } from "./db/share.ts";
 import type { NewNotice } from "./notifications.ts";
 import type { ServerFault } from "./server-errors.ts";
 
@@ -36,8 +37,22 @@ export type Context = {
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
   /** Queues the host's email about new feedback, once the request commits; unset where none is configured. */
   tellHost?: (() => Promise<unknown>) | undefined;
-  /** Call after changing staff roles or groups: the school's cached reads are dropped once the request commits. */
-  schoolWideChanged?: (() => void) | undefined;
+  /** Apply dependent access changes in the role transaction, then drop cached reads after commit. */
+  schoolWideChanged?: ((tx: SchoolDb) => Promise<void>) | undefined;
+  /** Invalidate active Staff Hub views only once a change commits. */
+  staffChanged?: ((people: PersonId[], meta?: StaffChange) => void) | undefined;
+  /** The signed-in person's row, when the session lookup already read it (auth.ts). */
+  viewerRow?: PersonRow | undefined;
+  /** Staff Hub calls: the viewer from the cached, current roster (staff-hub/access.ts). */
+  staffViewer?:
+    | ((
+        c: { db: SchoolDb; schoolId: string },
+        today: string,
+        row: PersonRow,
+      ) => Promise<{ viewer: Viewer | undefined; rosterStamp: RosterStamp }>)
+    | undefined;
+  /** The roster version signedIn read, for the request's first Staff Hub directory only. */
+  rosterStamp?: RosterStamp | undefined;
   /** Keeps an unexpected error for the incident list, saved once the request is over; unset in some tests. */
   recordFault?: ((fault: ServerFault) => unknown) | undefined;
   /** The signed-in person's Google token for the Classroom import (auth.ts: googleToken); unset in tests. */
@@ -46,6 +61,17 @@ export type Context = {
     | undefined;
 };
 type PersonRow = typeof t.person.$inferSelect;
+/** What a committed Staff Hub change touched, for live updates. Never any message text. */
+export type StaffChange = {
+  scope: "topic" | "directory" | "personal" | "policy" | "report";
+  topicId?: string | null | undefined;
+  channelId?: string | null | undefined;
+  structural?: boolean | undefined;
+  actorId?: PersonId | null | undefined;
+  versionHint?: number | null | undefined;
+};
+/** hub_roster_stamp() as read on one connection; `used` once a directory has relied on it. */
+export type RosterStamp = { db: SchoolDb; version: string; settled: boolean; used: boolean };
 /** A person with their staff roles, which every ability check needs. */
 export type Viewer = PersonRow & { access: Access[] };
 
@@ -60,13 +86,22 @@ export const open = implement(contract).$context<Context>();
 export const signedIn = open.middleware(async ({ context, next, path }) => {
   const { db, viewerId } = context;
   if (!viewerId) throw new ORPCError("UNAUTHORIZED");
-  const [row] = await db.select().from(t.person).where(eq(t.person.id, viewerId));
+  // The session lookup reads the person in the same query; read it here only without one.
+  const [row] =
+    context.viewerRow?.id === viewerId
+      ? [context.viewerRow]
+      : await db.select().from(t.person).where(eq(t.person.id, viewerId));
   if (!row) throw new ORPCError("UNAUTHORIZED");
   const hot = await schoolWide(db, context.schoolId);
-  const viewer = mustExist((await withAccess(db, [row], { hot }))[0]);
+  const today = todayIn(hot.timeZone);
+  // A Staff Hub call reads the roster's version anyway: when the cached roster is current and
+  // holds this person, it already has their access.
+  const fast =
+    path[0] === "staffHub" ? await context.staffViewer?.(context, today, row) : undefined;
+  const viewer = fast?.viewer ?? mustExist((await withAccess(db, [row], { hot, today }))[0]);
   // Staff with no role yet see no school data until the principal gives them one (issue 284).
   if (policy.refusedWithoutRole(viewer, path)) throw new ORPCError("FORBIDDEN");
-  return next({ context: { viewer, today: todayIn(hot.timeZone) } });
+  return next({ context: { viewer, today, rosterStamp: fast?.rosterStamp } });
 });
 
 type SchoolWide = {
@@ -127,26 +162,14 @@ export async function membersOf(
   db: Pick<SchoolDb, "select">,
   groups: Pick<policy.StaffGroup, "id" | "members">[],
   people: Pick<Person, "id" | "roles">[],
-  { soon = false } = {},
+  { soon = false, today: known }: { soon?: boolean; today?: string | undefined } = {},
 ): Promise<Map<string, Set<PersonId>>> {
   const staff = people.filter((p) => !hasRole(p, "student"));
   const teachers = staff.filter((p) => hasRole(p, "teacher")).map((p) => p.id);
   const byGrade = groups.some((g) => g.members.kind === "gradeTeachers") && teachers.length > 0;
   const teaching = byGrade
-    ? await schoolToday(db).then((today) =>
-        db
-          .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
-          .from(t.sectionMember)
-          .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
-          .where(
-            and(
-              eq(t.sectionMember.kind, "teacher"),
-              inArray(t.sectionMember.personId, teachers),
-              soon
-                ? or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today))
-                : memberOn(today),
-            ),
-          ),
+    ? await (known === undefined ? schoolToday(db) : Promise.resolve(known)).then((today) =>
+        Promise.all(teachers.map((id) => gradesTaughtBy(db, id, soon, today))),
       )
     : [];
   const ids = (members: policy.GroupMembers): PersonId[] => {
@@ -157,6 +180,7 @@ export async function membersOf(
         return teachers;
       case "gradeTeachers":
         return teaching
+          .flat()
           .filter((m) => members.gradeLevels.includes(m.gradeLevel))
           .map((m) => m.personId);
       default:
@@ -165,6 +189,43 @@ export async function membersOf(
   };
   return new Map(groups.map((g) => [g.id, new Set(ids(g.members))]));
 }
+
+const gradesTaughtBy = batched(
+  async (db: Pick<SchoolDb, "select">, ids: PersonId[], soon: boolean, today: string) =>
+    byId(
+      await db
+        .select({ personId: t.sectionMember.personId, gradeLevel: t.section.gradeLevel })
+        .from(t.sectionMember)
+        .innerJoin(t.section, eq(t.section.id, t.sectionMember.sectionId))
+        .where(
+          and(
+            eq(t.sectionMember.kind, "teacher"),
+            sql`${t.sectionMember.personId} = any(${sql.param(ids)}::text[])`,
+            soon
+              ? or(isNull(t.sectionMember.endsOn), gte(t.sectionMember.endsOn, today))
+              : memberOn(today),
+          ),
+        ),
+      (r) => r.personId,
+    ),
+);
+
+/** Every staff group, one read for all who ask at once. */
+export const staffGroupRows = shared((db: Pick<SchoolDb, "select">) =>
+  db.select().from(t.staffGroup),
+);
+const staffRoleRows = shared((db: Pick<SchoolDb, "select">) =>
+  db.select().from(t.staffRole).orderBy(desc(t.staffRole.full), asc(t.staffRole.name)),
+);
+const grantsOf = batched(async (db: Pick<SchoolDb, "select">, ids: PersonId[]) =>
+  byId(
+    await db
+      .select()
+      .from(t.roleGrant)
+      .where(sql`${t.roleGrant.personId} = any(${sql.param(ids)}::text[])`),
+    (g) => g.personId,
+  ),
+);
 
 /** An announcement audience of staff (issue 492). */
 export type StaffAudience = Extract<policy.AnnouncementAudience, { scope: "staff" | "staffGroup" }>;
@@ -192,7 +253,7 @@ export async function staffReached(db: SchoolDb, a: StaffAudience): Promise<Pers
 
 /** The staff audiences this person is in: all staff, and the groups they belong to today. */
 export async function staffAudiencesOf(db: SchoolDb, person: Pick<Person, "id" | "roles">) {
-  const groups = await db.select().from(t.staffGroup);
+  const groups = await staffGroupRows(db);
   if (!isStaffOrNamed(person, namedInGroups(groups))) return { staff: false, groupIds: [] };
   const members = await membersOf(db, groups, [person]);
   return {
@@ -209,23 +270,20 @@ export async function staffAudiencesOf(db: SchoolDb, person: Pick<Person, "id" |
 export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   db: Pick<SchoolDb, "select">,
   people: P[],
-  options: { soon?: boolean; hot?: Pick<SchoolWide, "roles" | "groups"> } = {},
+  options: {
+    soon?: boolean;
+    today?: string | undefined;
+    hot?: Pick<SchoolWide, "roles" | "groups">;
+    memberships?: ReadonlyMap<string, ReadonlySet<PersonId>>;
+  } = {},
 ): Promise<(P & { access: Access[] })[]> {
   if (people.length === 0) return [];
-  const roles =
-    options.hot?.roles ??
-    (await db.select().from(t.staffRole).orderBy(desc(t.staffRole.full), asc(t.staffRole.name)));
-  const own = await db
-    .select()
-    .from(t.roleGrant)
-    .where(
-      inArray(
-        t.roleGrant.personId,
-        people.map((p) => p.id),
-      ),
-    );
-  const groups = options.hot?.groups ?? (await db.select().from(t.staffGroup));
-  const members = await membersOf(db, groups, people, options);
+  const roles = options.hot?.roles ?? (await staffRoleRows(db));
+  const own = (
+    await Promise.all([...new Set(people.map((p) => p.id))].map((id) => grantsOf(db, id)))
+  ).flat();
+  const groups = options.hot?.groups ?? (await staffGroupRows(db));
+  const members = options.memberships ?? (await membersOf(db, groups, people, options));
   const grants = [
     ...own,
     ...groups.flatMap((g) =>
@@ -258,19 +316,30 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
         return scope satisfies never;
     }
   };
+  // Index the grants once: a whole staff roster must not cost people x roles x grants.
+  const byPerson = new Map<PersonId, Map<string, typeof grants>>();
+  for (const g of grants) {
+    const mine = byPerson.get(g.personId) ?? new Map<string, typeof grants>();
+    byPerson.set(g.personId, mine);
+    const list = mine.get(g.roleId);
+    if (list) list.push(g);
+    else mine.set(g.roleId, [g]);
+  }
+  const groupedIds = new Set(
+    groups.flatMap((g) => (g.roles.length > 0 ? [...(members.get(g.id) ?? [])] : [])),
+  );
   return people.map((p) => {
+    const mine = byPerson.get(p.id);
     const access = roles.flatMap((role) =>
-      grants
-        .filter((g) => g.personId === p.id && g.roleId === role.id)
-        .map((g) => ({
-          roleId: role.id,
-          roleName: role.name,
-          full: role.full,
-          abilities: role.full ? [...Ability.options] : role.abilities,
-          ...limits(g.scope),
-        })),
+      (mine?.get(role.id) ?? []).map((g) => ({
+        roleId: role.id,
+        roleName: role.name,
+        full: role.full,
+        abilities: role.full ? [...Ability.options] : role.abilities,
+        ...limits(g.scope),
+      })),
     );
-    const grouped = groups.some((g) => g.roles.length > 0 && members.get(g.id)?.has(p.id));
+    const grouped = groupedIds.has(p.id);
     return {
       ...p,
       roles: grouped && !hasRole(p, "admin") ? [...p.roles, "admin" as const] : p.roles,
@@ -281,14 +350,20 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
 
 /** A parent's children through their guardianships, youngest first. */
 export async function childrenOf(db: SchoolDb, guardianId: PersonId) {
-  const rows = await db
-    .select({ person: t.person })
-    .from(t.guardianship)
-    .innerJoin(t.person, eq(t.person.id, t.guardianship.studentId))
-    .where(eq(t.guardianship.guardianId, guardianId))
-    .orderBy(asc(t.person.gradeLevel), asc(t.person.givenName));
-  return rows.map((r) => r.person);
+  return (await childRows(db, guardianId)).map((r) => r.person);
 }
+
+const childRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
+  byId(
+    await db
+      .select({ guardianId: t.guardianship.guardianId, person: t.person })
+      .from(t.guardianship)
+      .innerJoin(t.person, eq(t.person.id, t.guardianship.studentId))
+      .where(inArray(t.guardianship.guardianId, ids))
+      .orderBy(asc(t.person.gradeLevel), asc(t.person.givenName)),
+    (r) => r.guardianId,
+  ),
+);
 
 /** A dated row is in force on `day`; a missing start or end date is open (issue 121). */
 export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
@@ -304,18 +379,27 @@ export async function sectionIdsOf(
   kind?: "teacher" | "student",
   day?: string,
 ) {
-  const rows = await db
-    .select({ id: t.sectionMember.sectionId })
-    .from(t.sectionMember)
-    .where(
-      and(
-        eq(t.sectionMember.personId, personId),
-        kind ? eq(t.sectionMember.kind, kind) : undefined,
-        memberOn(day),
-      ),
-    );
+  const rows = await memberships(db, personId, kind, day);
   return [...new Set(rows.map((r) => r.id))];
 }
+
+/** One person's rows of section_member: the classes they are or were in. */
+const memberships = batched(
+  async (db: SchoolDb, ids: PersonId[], kind?: "teacher" | "student", day?: string) =>
+    byId(
+      await db
+        .select({ id: t.sectionMember.sectionId, personId: t.sectionMember.personId })
+        .from(t.sectionMember)
+        .where(
+          and(
+            inArray(t.sectionMember.personId, ids),
+            kind ? eq(t.sectionMember.kind, kind) : undefined,
+            memberOn(day),
+          ),
+        ),
+      (r) => r.personId,
+    ),
+);
 
 const facts = new WeakMap<Viewing, Promise<ViewerFacts>>();
 
@@ -329,13 +413,30 @@ export function factsOf(v: Viewing) {
   return f;
 }
 
+const wardsOf = batched(async (db: SchoolDb, ids: PersonId[]) =>
+  byId(
+    await db
+      .select({
+        guardianId: t.guardianship.guardianId,
+        studentId: t.guardianship.studentId,
+        seesGrades: t.guardianship.seesGrades,
+      })
+      .from(t.guardianship)
+      .where(inArray(t.guardianship.guardianId, ids)),
+    (r) => r.guardianId,
+  ),
+);
+
 async function gatherFacts({ db, viewer, today }: Viewing): Promise<ViewerFacts> {
-  const teaches = await sectionIdsOf(db, viewer.id, "teacher", today);
-  const covers = hasRole(viewer, "teacher") ? await coveredSectionIds(db, viewer.id, today) : [];
-  const children = await db
-    .select({ studentId: t.guardianship.studentId, seesGrades: t.guardianship.seesGrades })
-    .from(t.guardianship)
-    .where(eq(t.guardianship.guardianId, viewer.id));
+  const [teaches, covers, wards] = await Promise.all([
+    sectionIdsOf(db, viewer.id, "teacher", today),
+    hasRole(viewer, "teacher") ? coveredSectionIds(db, viewer.id, today) : [],
+    wardsOf(db, viewer.id),
+  ]);
+  const children = wards.map(({ studentId, seesGrades }) => ({
+    studentId,
+    seesGrades,
+  }));
   return { person: viewer, today, teaches: new Set(teaches), covers: new Set(covers), children };
 }
 
@@ -346,25 +447,36 @@ const canSeeStudent = async (v: Viewing, studentId: PersonId) =>
     await sectionIdsOf(v.db, studentId, "student", v.today),
   );
 
-const workView = async (v: Viewing, studentId: PersonId) =>
-  policy.workView(await factsOf(v), studentId, await sectionIdsOf(v.db, studentId, "student"));
+const workView = async (v: Viewing, studentId: PersonId) => {
+  const [mine, sectionIds] = await Promise.all([
+    factsOf(v),
+    sectionIdsOf(v.db, studentId, "student"),
+  ]);
+  return policy.workView(mine, studentId, sectionIds);
+};
 
 const isOwnChild = async (v: Viewing, studentId: PersonId) =>
   policy.isOwnChild(await factsOf(v), studentId);
 
 /** Sections a substitute covers on this day (issue 121). */
 export async function coveredSectionIds(db: SchoolDb, teacherId: PersonId, day: string) {
-  const rows = await db
-    .select({ id: t.coverGrant.sectionId })
-    .from(t.coverGrant)
-    .where(
-      and(
-        eq(t.coverGrant.teacherId, teacherId),
-        inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
-      ),
-    );
-  return rows.map((r) => r.id);
+  return (await coverRows(db, teacherId, day)).map((r) => r.id);
 }
+
+const coverRows = batched(async (db: SchoolDb, ids: PersonId[], day: string) =>
+  byId(
+    await db
+      .select({ id: t.coverGrant.sectionId, teacherId: t.coverGrant.teacherId })
+      .from(t.coverGrant)
+      .where(
+        and(
+          inArray(t.coverGrant.teacherId, ids),
+          inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
+        ),
+      ),
+    (r) => r.teacherId,
+  ),
+);
 
 const allow = (ok: boolean) => {
   if (!ok) throw new ORPCError("FORBIDDEN");
@@ -458,7 +570,18 @@ export async function linkedFileKeys(db: SchoolDb) {
       i.kind === "attachment" && i.attachment.kind === "file" ? [i.attachment.key] : [],
     ),
   );
+  // A held or redacted original still belongs to the record. Scheduled sends keep uploads alive too.
+  const hubFiles = await db
+    .select({ key: t.hubUpload.key })
+    .from(t.hubUpload)
+    .where(sql`${t.hubUpload.messageId} is not null`);
+  const scheduled = await db
+    .select({ send: t.hubScheduled.send })
+    .from(t.hubScheduled)
+    .where(sql`${t.hubScheduled.send} is not null`);
   return new Set([
+    ...hubFiles.map((file) => file.key),
+    ...scheduled.flatMap((row) => row.send?.files.map((file) => file.key) ?? []),
     ...rows.flatMap((r) => r.attachments.flatMap((a) => (a.kind === "file" ? [a.key] : []))),
     ...unitFiles,
   ]);
@@ -494,26 +617,18 @@ export async function gradeStudents(db: SchoolDb, gradeLevel?: number) {
 export const ownStudentId = (viewing: PersonRow) =>
   hasRole(viewing, "student") ? viewing.id : undefined;
 
+/** The person with this ID, or none. */
+export const personRow = batched(async (db: SchoolDb, ids: PersonId[]) =>
+  byId(await db.select().from(t.person).where(inArray(t.person.id, ids)), (p) => p.id),
+);
+
 export async function reachOf(v: Viewing, studentId?: PersonId) {
   const { db, viewer: person, today } = v;
   if (studentId) await can.seeStudent(v, studentId);
-  const students = studentId
-    ? await db.select().from(t.person).where(eq(t.person.id, studentId))
-    : await studentsOf(db, person);
-  const classes = students.length
-    ? await db
-        .select({ id: t.sectionMember.sectionId })
-        .from(t.sectionMember)
-        .where(
-          and(
-            inArray(
-              t.sectionMember.personId,
-              students.map((s) => s.id),
-            ),
-            memberOn(today),
-          ),
-        )
-    : [];
+  const students = studentId ? await personRow(db, studentId) : await studentsOf(db, person);
+  const classes = (
+    await Promise.all(students.map((s) => memberships(db, s.id, undefined, today)))
+  ).flat();
   return policy.reachOf(
     await factsOf(v),
     students,
@@ -579,6 +694,49 @@ export const groupPlace = (
       ? "staff"
       : undefined;
 
+/** Resolve family access once for both the class reader and search. Siblings can
+ * share a class. Prefer the viewer, then a child whose work the guardian may read. */
+export async function familySections(v: Viewing, sectionId?: SectionId) {
+  const { viewer, db, today } = v;
+  const { children } = await factsOf(v);
+  if (!hasRole(viewer, "student") && !children.length) return new Map<SectionId, PersonId>();
+  const family = [viewer.id, ...children.map((c) => c.studentId)];
+  const member = t.sectionMember;
+  const rows = await db
+    .select({ section: member.sectionId, id: member.personId })
+    .from(member)
+    .where(
+      and(
+        sectionId ? eq(member.sectionId, sectionId) : undefined,
+        inArray(member.personId, family),
+        eq(member.kind, "student"),
+        memberOn(today),
+      ),
+    )
+    .orderBy(member.personId);
+  const readers = new Map<SectionId, PersonId>();
+  for (const { section, id } of rows) {
+    const reader = readers.get(section);
+    if (reader === viewer.id) continue;
+    if (!reader || id === viewer.id || children.some((c) => c.studentId === id && c.seesGrades))
+      readers.set(section, id);
+  }
+  return readers;
+}
+
+/** Class discussion access, shared by the list, the reader and search. */
+export async function discussionAccess(v: Viewing) {
+  const { viewer, db, today } = v;
+  const { teaches } = await factsOf(v);
+  const classes = hasRole(viewer, "student")
+    ? new Set(await sectionIdsOf(db, viewer.id, "student", today))
+    : undefined;
+  return (sectionId: SectionId) => {
+    if (classes?.has(sectionId)) return { student: true };
+    if (holds(viewer, "viewWork", sectionId) || teaches.has(sectionId)) return { student: false };
+    return undefined;
+  };
+}
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),
@@ -628,23 +786,9 @@ export const can = {
    * them as family; otherwise staff who may read its assignments.
    */
   readClass: async (v: Viewing, sectionId: SectionId) => {
-    const { db, viewer, today } = v;
-    const family = [viewer.id, ...(await childrenOf(db, viewer.id)).map((c) => c.id)];
-    const [enrolled] = await db
-      .select({ id: t.sectionMember.personId })
-      .from(t.sectionMember)
-      .where(
-        and(
-          eq(t.sectionMember.sectionId, sectionId),
-          eq(t.sectionMember.kind, "student"),
-          inArray(t.sectionMember.personId, family),
-          memberOn(today),
-        ),
-      )
-      .limit(1);
+    const student = (await familySections(v, sectionId)).get(sectionId);
     // A student reads their own due dates; a parent the class's.
-    if (enrolled)
-      return { staff: false, studentId: enrolled.id === viewer.id ? viewer.id : undefined };
+    if (student) return { staff: false, studentId: student === v.viewer.id ? student : undefined };
     await can.readAssignments(v, sectionId);
     return { staff: true, studentId: undefined };
   },
@@ -653,14 +797,9 @@ export const can = {
    * and Office read and reply. Parents and cover teachers don't.
    */
   discuss: async (v: Viewing, sectionId: SectionId) => {
-    const { db, viewer, today } = v;
-    if (
-      hasRole(viewer, "student") &&
-      (await sectionIdsOf(db, viewer.id, "student", today)).includes(sectionId)
-    )
-      return { student: true };
-    allow(holds(viewer, "viewWork", sectionId) || (await teachesToday(v, sectionId)));
-    return { student: false };
+    const access = (await discussionAccess(v))(sectionId);
+    if (!access) throw new ORPCError("FORBIDDEN");
+    return access;
   },
   /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
   gradeWork: async (v: Viewing, sectionId: SectionId, studentId?: PersonId) => {
@@ -732,6 +871,8 @@ export const can = {
   /** Staff order their own lunch, parents their children's, when the school lets them (issue 487). */
   orderLunchForSelf: (person: PersonRow) => isStaff(person),
   orderLunchForChildren: (person: PersonRow) => hasRole(person, "parent"),
+  /** The school's survey rules (issue 516): full access only, not a role manager, nor whoever runs surveys. */
+  setSurveyRules: (actor: Viewer) => allow(policy.hasFullAccess(actor)),
   /** Granting admin permission sets: Principal only (#26). */
   setPermissions: (actor: Viewer) => allow(holds(actor, "manageRoles")),
   /** Substitute cover goes only to teachers, so only teachers have covered classes. */
@@ -770,6 +911,10 @@ export const can = {
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** The drills and training log (issue 485): whoever the school gives `recordDrills`. */
   recordDrills: (person: Viewer) => allow(holds(person, "recordDrills")),
+  /** The School settings page (issue 672): the Principal, and whoever the school gives `changeSchoolSettings`. */
+  changeSchoolSettings: (person: Viewer) => allow(holds(person, "changeSchoolSettings")),
+  /** Staff mark themselves present at drills and add their follow-up action (issue 541). */
+  attendDrills: (person: PersonRow) => allow(isStaff(person)),
   /** Webhooks send the school's events to outside systems (#34): Principal only. */
   manageWebhooks: (person: Viewer) => allow(holds(person, "manageWebhooks")),
   /** The audit log: the Principal reads all of it, other staff their own actions, families none. */

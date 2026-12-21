@@ -1,12 +1,6 @@
 // The shell's data hooks: the only shell file that talks to the API (ADR 0002).
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
-import { PersonId } from "@school-os/contract";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { PersonId, SectionId, type NameTarget, type RecentRecord } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in and their school. Suspends until loaded, so the shell never renders without them. */
@@ -111,31 +105,66 @@ const pause = (ms: number, signal: AbortSignal) =>
     });
   });
 
-/**
- * Students and classes whose name matches the palette's text, from the server under the privacy
- * rules (issue 476), from two letters on. Keeps nothing once the palette closes: no cache (gcTime 0),
- * and nothing in storage.
- */
-export function usePaletteSearch(text: string) {
+/** Search terms never reach URLs or storage. Changing the query immediately removes the previous results. */
+export function usePaletteSearch(
+  text: string,
+  active: boolean,
+  recent: RecentRecord[],
+  pathname: string,
+) {
   const api = useApi();
-  const query = text.trim();
-  const options = api.core.search.queryOptions({ input: { query } });
-  const enabled = query.length >= 2;
+  const query = active ? text.trim() : "";
+  const current = /^\/classes\/([^/]+)/.exec(pathname)?.[1];
+  const input = {
+    query,
+    ...(active && recent.length && { recent }),
+    ...(current && { sectionId: SectionId.parse(current) }),
+  };
+  const question = /(?:[?؟]$|^(?:who|where|when|what|من|أين|اين|متى|ما|ماذا)\s)/iu.test(query);
+  const operation = question ? api.core.answer : api.core.find;
+  const enabled = active && (query.length >= 2 || (!query && recent.length > 0));
   const search = useQuery({
-    ...options,
-    // Waits for typing to pause: the next letter leaves this query, which aborts it while it waits.
-    queryFn: async (context) => {
-      await pause(250, context.signal);
-      return options.queryFn(context);
+    ...operation.queryOptions({ input }),
+    queryFn: async ({ signal }) => {
+      if (query) await pause(220, signal);
+      return operation.call(input, { signal });
     },
     enabled,
     gcTime: 0,
     retry: false,
-    placeholderData: keepPreviousData,
+    refetchOnMount: "always",
+    refetchInterval: 15_000,
   });
   return {
-    // A failed search says so through status (the palette shows it), not as an empty list.
-    results: enabled && search.data ? search.data : [],
-    status: !enabled ? "idle" : search.isFetching ? "loading" : search.isError ? "error" : "idle",
+    results: enabled && search.isSuccess ? search.data.items : [],
+    kind: enabled && search.isSuccess ? search.data.kind : undefined,
+    status: !enabled ? "idle" : search.isPending ? "loading" : search.isError ? "error" : "idle",
+    // Never follow an old hit or receipt if the viewer lost access while the list was open.
+    check: (signal: AbortSignal) => operation.call(input, { signal }),
   } as const;
+}
+
+export function useNicknames(target: NameTarget) {
+  const api = useApi();
+  const names = useQuery({
+    ...api.core.names.queryOptions({ input: target }),
+    gcTime: 0,
+    retry: false,
+  });
+  const change = useMutation(
+    api.core.changeName.mutationOptions({
+      gcTime: 0,
+      meta: { reportsItself: true },
+      onSuccess: async () => {
+        await names.refetch();
+      },
+    }),
+  );
+  return { names, change };
+}
+
+/** The classes the viewer may see, for the palette's class step (issue 474); the classes screen reads the same. */
+export function useSections(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.core.sections.queryOptions({ input: {} }), enabled });
 }

@@ -1,0 +1,40 @@
+---
+title: "How do I send a staff message?"
+---
+
+1. Open **Staff Hub** and select **New message**. You can also select **New staff message** from another screen.
+2. Type a channel name, such as Grade 6. For a private chat, select your colleagues and choose **Start a private chat**.
+3. Open the participant count to check who can read your message. In a channel, check how far back members can read.
+4. Write your message. Leave **Topic title (optional)** blank to use the first line or check the suggested title and change it.
+5. Select **Send**. To send later, open **Delivery**, set **Send at**, check the time zone and select **Done**. Then select **Schedule send**.
+
+On a shared computer, [turn on shared device mode](/staff-hub-shared/) before you write.
+
+For a family, use [Messages](/messages/). Families and students cannot open Staff Hub.
+
+## Reply to the right person
+
+1. In **Activity**, check the channel and topic above the message.
+2. Select **Reply**. To quote one sentence, select the sentence and then **Quote**.
+3. Type **@** and select a name to notify that person. Check the names beside **Notify**.
+4. Select **Send**. You can also use **Shift + Enter** to add a line.
+
+If a topic is **Resolved**, select **Reopen** before you reply. Ask the topic author if you cannot reopen it.
+
+## If the connection drops
+
+Open **More options** and select **Pending and scheduled**. For a waiting message, select **Try again** or **Cancel retry**. For a future message, edit the text or time and select **Save**, or select **Cancel scheduled send**.
+
+If the school already received the message, cancelling the retry does not remove it.
+
+If the participant list changes, check the new list before you send again.
+
+## Who can see a staff message?
+
+Channel membership can change with school assignments. Open **Conversation details** and expand **Participants** to check the current list.
+
+The school keeps a record. An authorised reviewer must give a reason to open a [reported message](/staff-hub-report/).
+
+If you need everyone to choose an option, [add a poll](/staff-hub-poll/).
+
+The principal can [change staff permissions](/staff-permissions/) for channel creation and official notices.

@@ -82,6 +82,7 @@ describePostgres("full export on PostgreSQL", () => {
       "result",
       "audit_entry",
       "drill",
+      "drill_attendance",
     ])
       expect(Object.keys(files)).toContain(`${name}.json`);
     for (const left of [

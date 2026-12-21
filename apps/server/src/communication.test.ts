@@ -7,12 +7,13 @@ import {
   type ApiClient,
   isSchoolEvent,
   type MemoAudience,
+  type MessageCursor,
   type PersonId,
   SectionId,
   STARTER_ROLES,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -243,6 +244,110 @@ describePostgres("communication on PostgreSQL", () => {
     expect((await parent.announcements.list({})).map((a) => a.id)).not.toContain(card.id);
   });
 
+  it("tells no guardian who left the school anything, and counts only current families (issue 537)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const teacher = as(DEMO.teacher);
+    const [mine] = await teacher.calendar.sections();
+    const audience = { scope: "section" as const, sectionId: mine!.id };
+    // One family of the class whose guardians all left, and one guardian who stays.
+    const studentIds = data.sections.find((s) => s.id === mine!.id)!.studentIds;
+    const [goneFamily] = await db
+      .select({ id: t.familyMember.familyId })
+      .from(t.familyMember)
+      .where(and(eq(t.familyMember.kind, "student"), eq(t.familyMember.personId, studentIds[0]!)));
+    const gone = (
+      await db
+        .select({ id: t.familyMember.personId })
+        .from(t.familyMember)
+        .where(
+          and(eq(t.familyMember.familyId, goneFamily!.id), eq(t.familyMember.kind, "guardian")),
+        )
+    ).map((g) => g.id);
+    const stays = data.guardianships.find(
+      (g) => g.studentId !== studentIds[0] && studentIds.includes(g.studentId) && g.receivesNotices,
+    )!.guardianId;
+    expect(gone.length).toBeGreaterThan(0);
+    expect(gone).not.toContain(stays);
+    // At least one of them would hear about the child, so each check below can fail.
+    expect(
+      data.guardianships.some(
+        (g) => g.studentId === studentIds[0] && gone.includes(g.guardianId) && g.receivesNotices,
+      ),
+    ).toBe(true);
+    const goneEmails = data.people.filter((p) => gone.includes(p.id)).map((p) => p.email);
+    const noticesToGone = async () =>
+      (
+        await db
+          .select({ id: t.notice.id })
+          .from(t.notice)
+          .where(inArray(t.notice.recipientId, gone))
+      ).length;
+    const emailsToGone = () => emails.filter((m) => goneEmails.includes(m.to)).length;
+    const principal = as(DEMO.principal);
+    // A conversation with the family from before they left.
+    const [earlier] = await teacher.messaging.start({
+      sectionId: mine!.id,
+      studentIds: [studentIds[0]!],
+      subject: "Reading at home",
+      body: "How is reading going?",
+    });
+    expect(earlier!.participantIds).toEqual(expect.arrayContaining(gone));
+    const before = {
+      reach: (await teacher.announcements.reach({ audience })).families,
+      phones: (await principal.alerts.audience()).phones,
+      notices: await noticesToGone(),
+      emails: emailsToGone(),
+    };
+    const left = inArray(t.person.id, gone);
+    await db.update(t.person).set({ disabled: true }).where(left);
+    const title = "Picture day moved (issue 537)";
+    try {
+      // The announcement's reach line and the emergency text's audience both drop them.
+      expect((await teacher.announcements.reach({ audience })).families).toBe(before.reach - 1);
+      expect((await principal.alerts.audience()).phones).toBeLessThan(before.phones);
+      await teacher.announcements.create({ title, body: "Now on Thursday.", audience });
+      // An absence alert for their child reaches none of them.
+      const today = await teacher.attendance.sectionToday({ sectionId: mine!.id });
+      await teacher.attendance.take({
+        sectionId: mine!.id,
+        date: today.date,
+        entries: [{ studentId: studentIds[0]!, status: "absent" }],
+      });
+      // The office isn't told to call them about the absence.
+      const away = (await as(DEMO.office).attendance.absencesToday()).find(
+        (a) => a.student.id === studentIds[0],
+      )!;
+      for (const g of away.guardians) expect(gone).not.toContain(g.id);
+      // A reply in the earlier conversation tells none of them.
+      await teacher.messaging.send({ threadId: earlier!.id, body: "Thursday works for us." });
+      // With nobody left to write to, the teacher isn't offered the family, and can't start one.
+      const offered = (await teacher.messaging.recipients())
+        .find((r) => r.section.id === mine!.id)!
+        .students.map((r) => r.student.id);
+      expect(offered).not.toContain(studentIds[0]);
+      expect(
+        await code(
+          teacher.messaging.start({
+            sectionId: mine!.id,
+            studentIds: [studentIds[0]!],
+            subject: "Picture day",
+            body: "Is Thursday all right?",
+          }),
+        ),
+      ).toBe("FORBIDDEN");
+    } finally {
+      await db.update(t.person).set({ disabled: false }).where(left);
+    }
+    expect(await noticesToGone()).toBe(before.notices);
+    expect(emailsToGone()).toBe(before.emails);
+    const sentTo = (
+      await db.select({ id: t.notice.recipientId }).from(t.notice).where(eq(t.notice.title, title))
+    ).map((n) => n.id);
+    expect(sentTo).toContain(stays);
+    expect(emails.some((m) => m.subject.includes(title))).toBe(true);
+  });
+
   it("sends a staff notice only to staff, and a group notice only to that group today (issue 492)", async () => {
     const t = index.schoolSchema;
     const db = index.schoolDb(dbUrl("school"));
@@ -326,6 +431,10 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await ids(DEMO.homeroomTeacher)).not.toContain(toGroup.id);
     expect((await outsider.core.inbox()).map((n) => n.title)).not.toContain("Exam proctoring");
     expect(await ids(DEMO.parent)).not.toContain(toGroup.id);
+    // Only the group's members mark it read (issue 613).
+    expect(await teacher.announcements.markRead({ id: toGroup.id })).toEqual({ ok: true });
+    for (const id of [DEMO.homeroomTeacher, DEMO.parent])
+      expect(await code(as(id).announcements.markRead({ id: toGroup.id }))).toBe("NOT_FOUND");
     // Starting to teach the grade today brings the notice; a class that has ended does not.
     const membership = { sectionId: section.id, personId: DEMO.homeroomTeacher };
     await db
@@ -333,6 +442,7 @@ describePostgres("communication on PostgreSQL", () => {
       .values({ ...membership, kind: "teacher", startsOn: "2026-12-01" });
     try {
       expect(await ids(DEMO.homeroomTeacher)).toContain(toGroup.id);
+      expect(await outsider.announcements.markRead({ id: toGroup.id })).toEqual({ ok: true });
       expect((await principal.announcements.reach({ audience })).staff).toBe(before.staff + 1);
       await db
         .update(t.sectionMember)
@@ -406,6 +516,7 @@ describePostgres("communication on PostgreSQL", () => {
     });
     try {
       expect(await head.announcements.staffGroups()).toEqual([
+        { id: "demo-grade-six", name: "Grade 6 team", member: true },
         { id: science.id, name: science.name, member: true },
       ]);
       expect((await head.announcements.reach({ audience: toScience })).staff).toBe(2);
@@ -441,7 +552,9 @@ describePostgres("communication on PostgreSQL", () => {
       // Leaving the group ends the right at once; the role alone posts nowhere.
       await principal.core.saveGroup({ ...science, members: people(DEMO.homeroomTeacher) });
       expect(await post(head, toScience)).toBe("FORBIDDEN");
-      expect(await head.announcements.staffGroups()).toEqual([]);
+      expect(await head.announcements.staffGroups()).toEqual([
+        { id: "demo-grade-six", name: "Grade 6 team", member: true },
+      ]);
       await cannotManage();
       // The author regains membership but loses the grant. The old link still confers no rights.
       await principal.core.saveGroup(science);
@@ -1100,5 +1213,122 @@ describePostgres("communication on PostgreSQL", () => {
       });
     expect(await meeting(parent)).toEqual([]);
     expect(await code(parent.conferences.cancel({ slotId }))).toBe("NOT_FOUND");
+  });
+  it("pages beyond 100 household threads and 200 simultaneous replies, rejecting outsider cursors", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const firstClass = data.sections[0]!;
+    const secondClass = data.sections[1]!;
+    const conversations = Array.from({ length: 113 }, (_, i) => ({
+      id: "page-" + String(i).padStart(3, "0"),
+      schoolId: data.school.id,
+      subject: "Archive exercise " + i,
+      sectionId: i === 0 ? firstClass.id : secondClass.id,
+    }));
+    const sentAt = "2026-11-30T14:05:30.000Z";
+    const target = "page-000";
+    await db.insert(t.messageThread).values(conversations);
+    await db.insert(t.threadParticipant).values(
+      conversations.flatMap((thread) =>
+        [DEMO.teacher, DEMO.parent].map((personId, position) => ({
+          personId,
+          position,
+          threadId: thread.id,
+        })),
+      ),
+    );
+    const messages = conversations.flatMap(({ id }) =>
+      Array.from({ length: id === target ? 225 : 1 }, (_, i) => ({
+        id: id + "-m" + String(i).padStart(3, "0"),
+        threadId: id,
+        authorId: id === target && i === 0 ? DEMO.parent : DEMO.teacher,
+        sentAt,
+        body: id === target && i === 0 ? "دفتر الحساب المفقود" : "Older conversation",
+      })),
+    );
+    await db.insert(t.message).values(messages);
+    const parent = as(DEMO.parent).messaging;
+    await parent.update({ threadId: target, starred: true });
+    await parent.update({ threadId: "page-001", starred: true });
+    let before: MessageCursor | undefined;
+    const found: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const page = await parent.inbox({ before, phrase: "archive exercise" });
+      expect(page.unread).toBeGreaterThanOrEqual(113);
+      expect(page.items.length).toBeLessThanOrEqual(50);
+      found.push(...page.items.map((item) => item.id));
+      if (!page.next) break;
+      before = page.next;
+    }
+    expect(found.toSorted()).toEqual(conversations.map((talk) => talk.id));
+    expect(found.slice(0, 3)).toEqual(["page-001", target, "page-112"]);
+    const match = await parent.inbox({ phrase: "الحساب المفقود" });
+    expect(match.items.map((thread) => thread.id)).toEqual([target]);
+    expect(match.items[0]).toMatchObject({ messageCount: 225 });
+    expect(match.items[0]?.messages).toHaveLength(1);
+    // Class choices do not disappear as search and folders narrow the visible rows.
+    expect(match.classes).toEqual(
+      expect.arrayContaining([
+        { id: firstClass.id, name: firstClass.courseName },
+        { id: secondClass.id, name: secondClass.courseName },
+      ]),
+    );
+    expect(new Set(match.classes.map((c) => c.id)).size).toBe(match.classes.length);
+    const named = await parent.inbox({ phrase: "SARA MANSOUR", sectionId: firstClass.id });
+    expect(named.items.map((thread) => thread.id)).toContain(target);
+    const child = data.people.find((p) => p.arabicName)!;
+    await db
+      .insert(t.threadParticipant)
+      .values({ threadId: target, personId: child.id, position: 2 });
+    expect((await parent.inbox({ phrase: child.arabicName! })).items.map((x) => x.id)).toContain(
+      target,
+    );
+    expect((await parent.inbox({ phrase: "No such generated phrase" })).items).toEqual([]);
+    expect(
+      (await parent.inbox({ phrase: "Archive exercise", sectionId: firstClass.id })).items.map(
+        (x) => x.id,
+      ),
+    ).toEqual([target]);
+    expect(
+      (await parent.inbox({ folder: "sent", phrase: "archive exercise" })).items.map((x) => x.id),
+    ).toEqual([target]);
+    // Save and archive an older conversation. A new page still starts with the remaining star.
+    await parent.update({ threadId: target, archived: true });
+    await parent.update({ threadId: "page-001", unread: false });
+    const inFolder = async (folder: "starred" | "archived" | "unread" | "inbox") =>
+      (await parent.inbox({ folder, phrase: "archive exercise" })).items.map((row) => row.id);
+    expect(await inFolder("starred")).toEqual(["page-001", target]);
+    expect(await inFolder("archived")).toEqual([target]);
+    expect((await inFolder("inbox")).slice(0, 2)).toEqual(["page-001", "page-112"]);
+    expect((await inFolder("unread"))[0]).toBe("page-112");
+    expect(
+      (await as(DEMO.teacher).messaging.inbox({ folder: "starred", phrase: "archive exercise" }))
+        .items,
+    ).toEqual([]);
+    const all: string[] = [];
+    before = undefined;
+    for (let i = 0; i < 6; i++) {
+      const page = await parent.history({ threadId: target, before });
+      all.unshift(...page.messages.map((message) => message.id));
+      if (!page.hasOlder) break;
+      const first = page.messages[0]!;
+      before = { id: first.id, sentAt: first.sentAt };
+    }
+    expect(all).toEqual(messages.filter((row) => row.threadId === target).map((row) => row.id));
+    expect((await as(DEMO.office).messaging.inbox({ phrase: "archive exercise" })).items).toEqual(
+      [],
+    );
+    expect(await code(as(DEMO.office).messaging.history({ threadId: target, before }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(
+      (
+        await as(DEMO.principal).messaging.oversee({
+          threadId: target,
+          before,
+          reason: "Investigating a reported older reply",
+        })
+      ).messages[0]?.body,
+    ).toBe("دفتر الحساب المفقود");
   });
 });

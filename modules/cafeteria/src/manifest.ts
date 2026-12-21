@@ -11,6 +11,8 @@ export const manifest = {
     { path: "/lunch/manage", title: "Lunch menus and orders", helpSlug: "order-lunch" },
   ],
   nav: [{ to: "/lunch", labelKey: "nav.lunch", icon: UtensilsIcon, helpSlug: "order-lunch" }],
+  commands: [],
+  records: { meal: "palette.meals" },
   permissions: ["lunch.order.own", "lunch.manage"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

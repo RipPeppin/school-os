@@ -155,6 +155,16 @@ useShortcut(readOnly ? null : "mod+enter ctrl+enter", save, { description: t("wo
 - The `?` sheet lists every shortcut with a `description` that works on the screen; ones the shell registers go under "Everywhere".
 - Every shortcut needs a visible button or menu route that does the same thing. The shortcut is only a faster way.
 
+### Commands in the palette
+
+A module lists what the palette offers in its manifest's `commands` (issue 474); `commandsFor` filters them by role and ability, like the menu. A `navigate` command goes to a path, a `navigate-in-class` command first asks which of the person's classes, and an `action` command is offered under "On this screen" only while its screen calls `useScreenCommand`:
+
+```tsx
+useScreenCommand(gradeCommands.next, () => move(1), { repeat: true });
+```
+
+That hook registers the command's `shortcut` too, so use it instead of `useShortcut` for anything the palette should list. Each command has a `labelKey` and a `keywordsKey`, comma-separated words in English and Arabic that the search also matches.
+
 ## Theme
 
 System/Light/Dark. An inline script in [`apps/web/index.html`](../apps/web/index.html) resolves it before first paint (no flash), sets `.dark` and `color-scheme` on `<html>`, and exposes `window.__theme`. The choice is stored in `localStorage.theme`; no stored value means System. React reads it with `useTheme()` from `@school-os/ui/hooks/use-theme`. Do not add another theme provider, per-page theme scripts, or a pinned `class="light"`.

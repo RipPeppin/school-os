@@ -1,9 +1,10 @@
 // The life of a school on this host: install, add, set up, migrate and upgrade it, check its health,
 // end every session, prune unlinked files and read its feedback notes.
 import { readFile } from "node:fs/promises";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { addStarterRoles } from "../staff-roles.ts";
 import { linkedFileKeys } from "../access.ts";
+import { guard } from "../staff-hub/access.ts";
 import {
   closeSchoolDb,
   CONTROL_DATABASE_URL,
@@ -226,8 +227,39 @@ export async function pruneFiles(opts: { school?: string | undefined; graceHours
   const schools = [];
   for (const id of await schoolIds(opts.school)) {
     const { db } = await connect(id);
-    const linked = await linkedFileKeys(db);
-    const removed = (await storage.list(id, cutoff)).filter((key) => !linked.has(key));
+    const candidates = await storage.list(id, cutoff);
+    // A pending send can claim an old upload while storage is listing it.
+    // Recheck the links and retire abandoned claims together, before deleting
+    // any bytes. Never hold the lock across a storage request.
+    const removed = candidates.length
+      ? await db.transaction(async (tx) => {
+          await guard(tx, true);
+          const linked = await linkedFileKeys(tx);
+          const expired = candidates.filter((key) => !linked.has(key));
+          if (expired.length) {
+            const f = schoolSchema.fileText;
+            // Clear the derived search text when the file's final link is gone.
+            await tx
+              .update(f)
+              .set({ content: "" })
+              .where(
+                sql`${f.key} in (select jsonb_array_elements_text(${JSON.stringify(expired)}::jsonb))`,
+              );
+            const u = schoolSchema.hubUpload;
+            await tx
+              .update(u)
+              .set({ expiredAt: new Date().toISOString() })
+              .where(
+                and(
+                  isNull(u.messageId),
+                  isNull(u.expiredAt),
+                  sql`${u.key} in (select jsonb_array_elements_text(${JSON.stringify(expired)}::jsonb))`,
+                ),
+              );
+          }
+          return expired;
+        })
+      : [];
     for (const key of removed) await storage.remove(id, key);
     schools.push({ id, removed });
   }

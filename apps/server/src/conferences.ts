@@ -22,6 +22,7 @@ import {
 } from "./access.ts";
 import { addDays, school, schoolNow } from "./clock.ts";
 import { peopleById } from "./core.ts";
+import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { familiesOf, startThreads, type Writer } from "./messaging.ts";
 
@@ -42,6 +43,13 @@ async function namesIn(db: SchoolDb, rows: SlotRow[]) {
   };
 }
 
+const bookedSlots = shared((db: SchoolDb, from: string, to: string) =>
+  db
+    .select()
+    .from(s)
+    .where(and(gte(s.startsAt, from), lt(s.startsAt, addDays(to, 1)), isNotNull(s.studentId))),
+);
+
 /** Booked conferences, as meetings on the teacher's and the child's family's calendar only. */
 export async function conferenceMeetings(
   v: Viewing,
@@ -51,17 +59,11 @@ export async function conferenceMeetings(
 ): Promise<CalendarEvent[]> {
   const { db, viewer } = v;
   const kids = (await childrenOf(db, viewer.id)).map((k) => k.id);
-  const rows = await db
-    .select()
-    .from(s)
-    .where(
-      and(
-        gte(s.startsAt, from),
-        lt(s.startsAt, addDays(to, 1)),
-        studentId ? eq(s.studentId, studentId) : isNotNull(s.studentId),
-        or(eq(s.teacherId, viewer.id), kids.length ? inArray(s.studentId, kids) : undefined),
-      ),
-    );
+  const rows = (await bookedSlots(db, from, to)).filter(
+    (r) =>
+      (!studentId || r.studentId === studentId) &&
+      (r.teacherId === viewer.id || (r.studentId !== null && kids.includes(r.studentId))),
+  );
   const name = await namesIn(db, rows);
   return rows.flatMap((r) =>
     r.studentId

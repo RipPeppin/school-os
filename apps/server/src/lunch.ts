@@ -9,6 +9,7 @@ import { authed, can, childrenOf, type SignedIn } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
+import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 const DEFAULT_ORDERERS: LunchOrderer[] = ["families", "staff"];
 
@@ -251,8 +252,11 @@ export const lunch = {
         personId: t.lunchOrder.personId,
         date: t.lunchOrder.date,
         optionId: t.lunchOrder.optionId,
+        meal: t.lunchOption.name,
+        caterer: t.lunchOption.caterer,
         givenName: t.person.givenName,
         familyName: t.person.familyName,
+        arabicName: t.person.arabicName,
         gradeLevel: t.person.gradeLevel,
       })
       .from(t.lunchOrder)
@@ -264,7 +268,10 @@ export const lunch = {
       personId: r.personId,
       date: r.date,
       optionId: r.optionId,
+      meal: r.meal,
+      caterer: r.caterer,
       name: `${r.givenName} ${r.familyName}`,
+      ...(r.arabicName && { arabicName: r.arabicName }),
       // Staff have no grade, so they list as staff.
       ...(r.gradeLevel !== null && { gradeLevel: r.gradeLevel }),
     }));
@@ -286,3 +293,21 @@ export const lunch = {
     return { orderers: value };
   }),
 };
+
+/** Only menu choices the order page still shows. No orders, eaters or prices in results. */
+export async function searchMeals(c: SignedIn, q: SearchTerms) {
+  const meal = t.lunchOption;
+  const rows = await c.db
+    .select()
+    .from(meal)
+    .where(and(gte(meal.date, c.today), recordMatch(q, "meal", meal.id, meal.name, meal.caterer)))
+    .orderBy(asc(meal.date), asc(meal.name));
+  if (!rows.length || !(await eatersOf(c)).length) return [];
+  return rows.map((r) =>
+    rankedText(
+      q,
+      { kind: "meal", id: r.id, title: r.name, href: "/lunch#meal-" + r.date },
+      [r.date, r.caterer].filter(Boolean).join(" · "),
+    ),
+  );
+}

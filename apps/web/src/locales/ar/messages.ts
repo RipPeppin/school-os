@@ -1,6 +1,11 @@
 export const messages = {
   title: "الرسائل",
   list: "المحادثات",
+  olderConversations: "تحميل المحادثات الأقدم",
+  older: "رسائل أقدم",
+  newer: "رسائل أحدث",
+  latest: "أحدث الرسائل",
+  loadingPage: "جارٍ تحميل الرسائل…",
   compose: "رسالة جديدة",
   newMessage: "رسالة جديدة",
   class: "الفصل",

@@ -217,6 +217,181 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     );
   });
 
+  it("drill attendance: staff mark themselves when allowed, add one follow-up; the organiser sees who missed", async () => {
+    const principal = as(DEMO.principal);
+    const teacher = as(DEMO.teacher);
+    const training = await principal.drills.record({
+      kind: "training",
+      heldOn: "2026-12-04",
+      startsAt: "15:00",
+      ledBy: "Nurse",
+      minutes: 45,
+      notes: "",
+    });
+    const drillId = training.id;
+    expect(await code(as(DEMO.parent).drills.mine())).toBe("FORBIDDEN");
+    expect(
+      await code(as(DEMO.parent).drills.mark({ drillId, personId: DEMO.parent, present: true })),
+    ).toBe("FORBIDDEN");
+    // Self-marking is on by default; marking someone else needs recordDrills.
+    await teacher.drills.mark({ drillId, personId: DEMO.teacher, present: true });
+    expect(await code(teacher.drills.mark({ drillId, personId: DEMO.office, present: true }))).toBe(
+      "FORBIDDEN",
+    );
+    await teacher.drills.followUp({ drillId, followUp: "Restock the first-aid kit in room 4" });
+    expect(await code(as(DEMO.office).drills.followUp({ drillId, followUp: "x" }))).toBe(
+      "BAD_REQUEST",
+    );
+    const mine = (await teacher.drills.mine()).drills.find((d) => d.id === drillId);
+    expect(mine).toMatchObject({ present: true, followUp: "Restock the first-aid kit in room 4" });
+    // Staff see when and what, not the organiser's notes or who ran it.
+    expect(Object.keys(mine ?? {}).toSorted()).toEqual([
+      "followUp",
+      "heldOn",
+      "id",
+      "kind",
+      "present",
+      "startsAt",
+    ]);
+
+    await principal.drills.mark({ drillId, personId: DEMO.office, present: true });
+    expect(
+      await code(principal.drills.mark({ drillId, personId: DEMO.parent, present: true })),
+    ).toBe("BAD_REQUEST");
+    expect(
+      await code(
+        principal.drills.mark({ drillId: "drill-none", personId: DEMO.office, present: true }),
+      ),
+    ).toBe("NOT_FOUND");
+    const list = await principal.drills.list();
+    const marked = list.drills.find((d) => d.id === drillId)?.attendance;
+    expect(marked).toEqual(
+      expect.arrayContaining([
+        { personId: DEMO.teacher, followUp: "Restock the first-aid kit in room 4" },
+        { personId: DEMO.office, followUp: "" },
+      ]),
+    );
+    expect(marked).toHaveLength(2);
+    // Who missed: every current staff member not marked.
+    const staffIds = list.staff.map((s) => s.id);
+    expect(staffIds).toEqual(expect.arrayContaining([DEMO.principal, DEMO.teacher, DEMO.office]));
+    expect(staffIds).not.toContain(DEMO.parent);
+
+    // The school turns self-marking off: the teacher can't change their own mark any more.
+    expect(await code(teacher.drills.setSelfMark({ allowed: false }))).toBe("FORBIDDEN");
+    await principal.drills.setSelfMark({ allowed: false });
+    expect((await teacher.drills.mine()).selfMark).toBe(false);
+    expect(
+      await code(teacher.drills.mark({ drillId, personId: DEMO.teacher, present: false })),
+    ).toBe("FORBIDDEN");
+    await principal.drills.mark({ drillId, personId: DEMO.teacher, present: false });
+    expect((await teacher.drills.mine()).drills.find((d) => d.id === drillId)?.present).toBe(false);
+    // The mark is kept as not present, so the follow-up stays on record but no longer counts.
+    expect(await code(teacher.drills.followUp({ drillId, followUp: "y" }))).toBe("BAD_REQUEST");
+    expect(
+      (await principal.drills.list()).drills
+        .find((d) => d.id === drillId)
+        ?.attendance.map((a) => a.personId),
+    ).toEqual([DEMO.office]);
+    await principal.drills.setSelfMark({ allowed: true });
+  });
+
+  it("print settings: each save changes only what it names, and only changeSchoolSettings may (issue 672)", async () => {
+    const principal = as(DEMO.principal);
+    expect(await code(as(DEMO.office).core.setPrintSettings({ paperSize: "a4" }))).toBe(
+      "FORBIDDEN",
+    );
+    // Two people save different settings from the same old page: both changes stay.
+    await principal.core.setPrintSettings({ paperSize: "a4" });
+    await principal.core.setPrintSettings({ confidentialLine: false });
+    expect((await principal.core.me()).school.print).toEqual({
+      paperSize: "a4",
+      confidentialLine: false,
+    });
+    await principal.core.setPrintSettings({ paperSize: "letter", confidentialLine: true });
+  });
+
+  it("drills: recordDrills fixes or removes a drill, and renames or removes kinds", async () => {
+    const principal = as(DEMO.principal);
+    const teacher = as(DEMO.teacher);
+    const drill = {
+      kind: "weather",
+      heldOn: "2026-12-05",
+      startsAt: "09:00",
+      ledBy: "Office",
+      minutes: 10,
+      notes: "",
+    };
+    const { id: drillId } = await principal.drills.record(drill);
+    await teacher.drills.mark({ drillId, personId: DEMO.teacher, present: true });
+    for (const call of [
+      () => teacher.drills.change({ ...drill, drillId }),
+      () => teacher.drills.remove({ drillId }),
+      () => teacher.drills.renameKind({ kind: "weather", to: "Storm" }),
+      () => teacher.drills.removeKind({ kind: "weather" }),
+    ])
+      expect(await code(call())).toBe("FORBIDDEN");
+
+    // Fixing a drill can give it a new kind, which joins the list.
+    const fixed = await principal.drills.change({
+      ...drill,
+      drillId,
+      kind: "Tornado",
+      minutes: 15,
+    });
+    expect(fixed).toMatchObject({ id: drillId, kind: "Tornado", minutes: 15 });
+    expect((await principal.drills.list()).kinds).toContain("Tornado");
+    expect(await code(principal.drills.change({ ...drill, drillId, heldOn: "2027-06-01" }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(await code(principal.drills.change({ ...drill, drillId: "drill-none" }))).toBe(
+      "NOT_FOUND",
+    );
+
+    // Renaming a kind renames its past drills; renaming onto an existing kind merges the two.
+    await principal.drills.renameKind({ kind: "Tornado", to: "Tornado drill" });
+    await principal.drills.renameKind({ kind: "Tornado drill", to: "weather" });
+    let list = await principal.drills.list();
+    expect(list.kinds.filter((k) => k === "weather")).toHaveLength(1);
+    expect(list.kinds).not.toContain("Tornado drill");
+    expect(list.drills.find((d) => d.id === drillId)?.kind).toBe("weather");
+    expect(await code(principal.drills.renameKind({ kind: "none", to: "x" }))).toBe("NOT_FOUND");
+
+    // A removed kind leaves the list; its past drills keep it.
+    await principal.drills.removeKind({ kind: "weather" });
+    list = await principal.drills.list();
+    expect(list.kinds).not.toContain("weather");
+    expect(list.drills.find((d) => d.id === drillId)?.kind).toBe("weather");
+    // Fixing such a drill without changing its kind doesn't bring the kind back.
+    await principal.drills.change({ ...drill, drillId, kind: "weather", minutes: 11 });
+    expect((await principal.drills.list()).kinds).not.toContain("weather");
+
+    // A removed drill is hidden from everyone and can't be marked; its attendance stays on record.
+    await principal.drills.remove({ drillId });
+    expect((await principal.drills.list()).drills.map((d) => d.id)).not.toContain(drillId);
+    expect((await teacher.drills.mine()).drills.map((d) => d.id)).not.toContain(drillId);
+    expect(await code(principal.drills.remove({ drillId }))).toBe("NOT_FOUND");
+    expect(await code(principal.drills.change({ ...drill, drillId }))).toBe("NOT_FOUND");
+    // A refused change doesn't add its new kind either.
+    expect(await code(principal.drills.change({ ...drill, drillId, kind: "Earthquake" }))).toBe(
+      "NOT_FOUND",
+    );
+    expect((await principal.drills.list()).kinds).not.toContain("Earthquake");
+    expect(
+      await code(teacher.drills.mark({ drillId, personId: DEMO.teacher, present: false })),
+    ).toBe("NOT_FOUND");
+    expect(await code(teacher.drills.followUp({ drillId, followUp: "x" }))).toBe("NOT_FOUND");
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("school"));
+    const [hidden] = await db.select().from(t.drill).where(eq(t.drill.id, drillId));
+    expect(hidden).toMatchObject({ removedById: DEMO.principal, removedAt: expect.any(String) });
+    const marks = await db
+      .select()
+      .from(t.drillAttendance)
+      .where(eq(t.drillAttendance.drillId, drillId));
+    expect(marks).toMatchObject([{ personId: DEMO.teacher, present: true }]);
+  });
+
   it("webhooks: Principal only, a private address only when allowed, signed, sealed and logged", async () => {
     const principal = as(DEMO.principal);
     const add = (url: string, allowPrivate: boolean) =>

@@ -260,7 +260,8 @@ describePostgres("admin command line on PostgreSQL", () => {
     // A good restore still works afterwards: nothing was left half set aside.
     await admin.restore({ file, yes: true });
     expect(await names(b)).toEqual(["Amal"]);
-  });
+    // Two restores: 1.7 to 3.8 s in passing runs, over 5 s on a busy CI runner (issue 712).
+  }, 60_000);
 
   it("refuses to restore over data an interrupted restore set aside", async () => {
     const file = (await admin.backup({ school: b, dir })).schools[0]!.file;
@@ -763,5 +764,6 @@ describePostgres("admin command line on PostgreSQL", () => {
       await dropDatabase(url(c));
       await index.controlDb.execute(sql.raw(`drop role if exists ${role}`));
     }
-  });
+    // Migrates a school database, then restores it: 2 to 4.4 s in passing CI runs, over 5 s on a busy one.
+  }, 60_000);
 });

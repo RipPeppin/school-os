@@ -55092,6 +55092,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -55293,6 +55297,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -55369,6 +55377,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -55576,6 +55588,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -57883,6 +57899,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -57978,6 +57998,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
             "postAllStaff",
             "postStaffChannel",
             "createStaffChannels",
+            "moderateStaffChat",
             "changeAnnouncements",
             "contributeToMemo",
             "reviewMemo",
@@ -57999,6 +58020,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
             "runSurveys",
             "manageLunch",
             "recordDrills",
+            "changeSchoolSettings",
           ],
           "full": true,
           "gradeLevels": [],
@@ -58044,6 +58066,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -59998,6 +60024,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -60490,6 +60520,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -60937,6 +60971,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -61152,6 +61190,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -62099,6 +62141,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -62422,6 +62468,7 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
           "postAllStaff",
           "postStaffChannel",
           "createStaffChannels",
+          "moderateStaffChat",
           "changeAnnouncements",
           "contributeToMemo",
           "reviewMemo",
@@ -62443,6 +62490,7 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
           "runSurveys",
           "manageLunch",
           "recordDrills",
+          "changeSchoolSettings",
         ],
         "full": true,
         "gradeLevels": [],

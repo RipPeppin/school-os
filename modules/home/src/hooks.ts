@@ -2,7 +2,11 @@
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { AnnouncementAudience } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import {
+  useApi,
+  usePrintSettings,
+  useRefreshForPrint as useRefreshScopesForPrint,
+} from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it, so this never suspends in practice. */
 export function useMe() {
@@ -58,9 +62,12 @@ export function useLatestAlert(enabled: boolean) {
   return useQuery({ ...api.alerts.latest.queryOptions(), enabled });
 }
 
-export function useAnnouncements(studentId?: string) {
+export function useAnnouncements(studentId?: string, announcementId?: string) {
   const api = useApi();
-  return useQuery(api.announcements.list.queryOptions({ input: { studentId } }));
+  return useQuery({
+    ...api.announcements.list.queryOptions({ input: { studentId, announcementId } }),
+    ...(announcementId && { gcTime: 0, refetchOnMount: "always" as const }),
+  });
 }
 
 /** How many families, or staff, a post to this audience reaches; nothing is fetched while it is unknown. */
@@ -254,3 +261,8 @@ export function usePublishMemo() {
   const api = useApi();
   return useMutation(api.memo.publish.mutationOptions({ onSuccess: useRefreshMemo() }));
 }
+
+export { usePrintSettings };
+
+/** Asks again for everything this screen's printout shows (issue 672). */
+export const useRefreshForPrint = () => useRefreshScopesForPrint(["memo"]);

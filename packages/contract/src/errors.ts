@@ -9,6 +9,10 @@ export const ErrorReason = z.enum([
   "privateEndpoint",
   /** Attendance taken outside the day it was for (an offline register sent too late). */
   "takeWindowClosed",
+  /** A draft references a file that can no longer be attached. */
+  "attachmentUnavailable",
+  /** A queued reply still points to an earlier conversation. */
+  "topicMerged",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({ reason: ErrorReason });

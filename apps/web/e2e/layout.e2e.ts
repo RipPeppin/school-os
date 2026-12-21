@@ -195,6 +195,12 @@ const screens: Record<string, Screen> = {
   lunch: { route: "/lunch", viewer: parent, path: "/lunch" },
   "lunch menus": { route: "/lunch/manage", viewer: principal, path: "/lunch/manage" },
   inbox: { route: "/inbox", viewer: teacher, path: "/inbox" },
+  "Staff Hub": { route: "/staff-hub", viewer: teacher, path: "/staff-hub" },
+  "Staff Hub discussion": {
+    route: "/staff-hub",
+    viewer: teacher,
+    path: "/staff-hub?topic=demo-cover",
+  },
   "inbox conversation": {
     route: "/inbox",
     viewer: teacher,
@@ -224,6 +230,7 @@ const screens: Record<string, Screen> = {
   feedback: { route: "/feedback", viewer: principal, path: "/feedback" },
   alerts: { route: "/alerts", viewer: principal, path: "/alerts" },
   drills: { route: "/drills", viewer: principal, path: "/drills" },
+  "school settings": { route: "/school-settings", viewer: principal, path: "/school-settings" },
 };
 
 /** Every route path in src/router.tsx, read from its source so a new screen can't be missed. */
@@ -279,6 +286,99 @@ for (const [label, screen] of Object.entries(screens)) {
 }
 
 for (const language of languages) {
+  test(`Staff Hub keyboard and dialog accessibility (${language})`, async ({ page }) => {
+    const ar = language === "ar";
+    await page.setViewportSize(ar ? { width: 360, height: 780 } : { width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: ar ? "dark" : "light", reducedMotion: "reduce" });
+    await open(page, teacher, "/staff-hub", language);
+    const action = (name: string) => page.getByRole("button", { name, exact: true });
+    const check = async (title: string) => {
+      const dialog = page.getByRole("dialog", { name: title, exact: true });
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Tab");
+      await expect
+        .poll(() => dialog.evaluate((d) => d.contains(document.activeElement)))
+        .toBe(true);
+      expect(await blockingAxe(page), title).toEqual([]);
+      expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), title).toBe(true);
+    };
+    const help = action(ar ? "مساعدة" : "Help");
+    await help.press("Enter");
+    await check(ar ? "كيف أرسل رسالة إلى الموظفين؟" : "How do I send a staff message?");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: ar ? "إغلاق" : "Close", exact: true })
+      .press("Enter");
+    await expect(help).toBeFocused();
+    const preferences = action(ar ? "إعدادات ملتقى الموظفين" : "Staff Hub settings");
+    await preferences.press("Enter");
+    await check(ar ? "التفضيلات" : "Preferences");
+    await expect(
+      page.getByRole("heading", {
+        name: ar ? "الإشعارات وأوقات الهدوء" : "Notifications and quiet time",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("dialog").getByRole("button", { name: ar ? "حفظ" : "Save", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(preferences).toBeFocused();
+    const start = ar ? "رسالة جديدة" : "New message";
+    await action(start).press("Enter");
+    await check(start);
+    const to = page.getByRole("searchbox", { name: ar ? "إلى" : "To", exact: true });
+    await to.fill("grade 6");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /Grade 6 team/ })
+      .press("Enter");
+    await expect(
+      page.getByRole("textbox", { name: ar ? "الرسالة" : "Message", exact: true }),
+    ).toBeVisible();
+    await check(start);
+    for (const label of ar ? ["التسليم", "إنشاء استطلاع"] : ["Delivery", "Create a poll"]) {
+      const trigger = action(label);
+      await trigger.press("Enter");
+      await check(label);
+      if (label === (ar ? "إنشاء استطلاع" : "Create a poll")) {
+        await expect(
+          page
+            .getByRole("dialog")
+            .getByRole("button", { name: ar ? "إضافة الاستطلاع" : "Add poll", exact: true }),
+        ).toBeVisible();
+      }
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    }
+    await page.keyboard.press("Escape");
+    await expect(action(start)).toBeFocused();
+  });
+  test(`Staff Hub keeps Send reachable when rotating a short screen (${language})`, async ({
+    page,
+  }) => {
+    await open(page, teacher, "/staff-hub?topic=demo-cover", language);
+    const reply = page.getByRole("textbox", { name: /Lunch duty/ });
+    const send = page.getByRole("button", {
+      name: language === "ar" ? "إرسال" : "Send",
+      exact: true,
+    });
+    const draft = "Can I cover the next shift?\n".repeat(6) + "Please confirm.";
+    await page
+      .getByRole("button", { name: language === "ar" ? "اقتباس" : "Quote", exact: true })
+      .click();
+    await reply.fill(draft);
+    for (const [width, height] of [
+      [568, 320],
+      [740, 360],
+      [768, 1024],
+      [1024, 768],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(reply).toHaveValue(draft);
+      await expect(send).toBeInViewport({ ratio: 1 });
+      await expect(reply).toBeInViewport({ ratio: 1 });
+    }
+  });
   for (const theme of ["light", "dark"] as const) {
     test(`sign-in shows the product's identity in ${language}, ${theme}`, async ({ page }) => {
       await page.addInitScript(
@@ -312,6 +412,24 @@ for (const [language, palette, calendar] of [
       await expect(page.getByRole("dialog", { name: palette })).toBeVisible();
       await expect(page.getByRole("option", { name: calendar })).toBeVisible();
       expect(await blockingAxe(page)).toEqual([]);
+      const dialogs = new AxeBuilder({ page }).include('[role="dialog"]');
+      expect((await dialogs.analyze()).violations).toEqual([]);
+      const search = page.getByRole("dialog").getByRole("combobox");
+      await search.fill(language === "ar" ? "من يدرّس الرياضيات الصف ٨؟" : "Who teaches Math 8?");
+      const result = page.getByRole("option", { name: /Math 8.*Sara Mansour/ });
+      await expect(result).toBeVisible();
+      await expect(search).toBeFocused();
+      await expect(search).toHaveAttribute("aria-activedescendant", /.+/);
+      expect((await dialogs.analyze()).violations).toEqual([]);
+      await search.fill("type:student before:tomorrow");
+      await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+      await expect(result).toHaveCount(0);
+      expect((await dialogs.analyze()).violations).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await page.keyboard.press("?");
+      await expect(page.getByRole("dialog").getByRole("checkbox")).toBeVisible();
+      expect((await dialogs.analyze()).violations).toEqual([]);
     });
   }
 }

@@ -4,6 +4,8 @@
 
 ## First deliverable and milestone (Q159–179, Q222–224)
 
+See the [three-layout comparison](../research/2026-12-18-staff-chat.md) and [Staff Hub verification record](staff-verification.md) for the human messaging milestone.
+
 Start with #418. Compare a Zulip-style topic list, Telegram-style conversation list and hybrid audience-first inbox in the actual app shell with the same generated school. Ask a teacher to find cover, an administrator to create a lunch poll and a colleague to follow a mention back to one quoted sentence. Measure completion without help, misdirected sends, navigation steps and time to resume after interruption. Record tradeoffs before choosing a layout. Defer the assistant workspace portion until human messaging works.
 
 - Desktop supports a compact app rail, resizable conversation and information panels, focus mode, a quick side conversation over unsaved work and rapid switching with drafts. Allow separate browser tabs. Evaluate split views. Prototype grouped staff messages and direct/family bubbles, grouping consecutive senders with breaks for dates, replies and cards.

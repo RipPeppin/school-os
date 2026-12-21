@@ -4,7 +4,7 @@
 //
 // Storage is the source of truth, read afresh on every change, so two open tabs add to one queue
 // instead of overwriting each other, and only one tab at a time sends it (`lock`).
-import { errorKind, ErrorKind } from "@school-os/contract";
+import { errorKind, ErrorKind, newRequestId } from "@school-os/contract";
 import { z } from "zod";
 
 export type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
@@ -42,8 +42,11 @@ const isUnauthorized = (error: unknown) => statusOf(error) === 401;
  * is not "offline": the person must sign in again (see `isUnauthorized`). Any other 4xx, such as
  * 400 or 403, means resending can never work.
  */
-function worthRetrying(error: unknown) {
+function worthRetrying(error: unknown, path: string) {
   const status = statusOf(error);
+  // Staff Hub handles replays inside its own transaction. A 409 here means that the
+  // audience changed, so it needs human review before another send.
+  if (status === 409 && path === "staffHub.send") return false;
   if (typeof status !== "number") return true;
   return status >= 500 || [408, 409, 425, 429].includes(status) || status < 400;
 }
@@ -152,7 +155,13 @@ export function createOfflineQueue(options: {
     notify();
   };
   const refuse = (change: QueuedChange, error: unknown) => {
-    refusals.update((list) => [...list, { change, kind: errorKind(error) }]);
+    // Revocation invalidates quotes, filenames and the body too. Keep only the failure notice.
+    const inaccessible =
+      change.path === "staffHub.send" && (statusOf(error) === 403 || statusOf(error) === 404);
+    refusals.update((list) => [
+      ...list,
+      { change: inaccessible ? { ...change, input: null } : change, kind: errorKind(error) },
+    ]);
   };
 
   const sendAll = async () => {
@@ -170,9 +179,11 @@ export function createOfflineQueue(options: {
           saved.add(change.key);
           sent.push(change);
         } catch (error) {
-          if (worthRetrying(error) || isUnauthorized(error)) return;
+          if (worthRetrying(error, change.path) || isUnauthorized(error)) return;
           // The screen said it was saved, so the refusal must not vanish silently, and screens
           // that showed it as saved refresh to the server's copy (issue 452).
+          // A logout, cancellation or access check may have removed the payload in flight.
+          if (!mine().some((item) => item.key === change.key)) continue;
           refuse(change, error);
           drop(change.key);
           sent.push(change);
@@ -211,8 +222,8 @@ export function createOfflineQueue(options: {
      */
     async call(path: string, input: unknown): Promise<unknown> {
       // Nobody known yet to keep it for: send it, and let a failure show.
-      if (owner === undefined) return send({ key: crypto.randomUUID(), path, input, personId: "" });
-      const change: QueuedChange = { key: crypto.randomUUID(), path, input, personId: owner };
+      if (owner === undefined) return send({ key: newRequestId(), path, input, personId: "" });
+      const change: QueuedChange = { key: newRequestId(), path, input, personId: owner };
       const waiting = mine().length > 0;
       queue.update((list) => [...list, change]);
       notify();
@@ -224,12 +235,44 @@ export function createOfflineQueue(options: {
         return result;
       } catch (error) {
         if (isUnauthorized(error)) throw error;
-        if (worthRetrying(error)) return undefined;
+        if (worthRetrying(error, path)) return undefined;
         drop(change.key);
         throw error;
       }
     },
     flush,
+    // Cancel future attempts only. A request already accepted by the school cannot be recalled.
+    cancel(key: string) {
+      if (mine().some((c) => c.key === key)) drop(key);
+    },
+    /** Check one page of destinations at a time. Re-read the keys after the check in case
+     * another tab sent a reply, and write each list once for the entire page. */
+    retained(path: string) {
+      const person = owner;
+      const current = () =>
+        [...mine(), ...mineRefused().map((r) => r.change)].filter(
+          (c) => c.path === path && c.input !== null,
+        );
+      return {
+        items: current(),
+        clear(outcomes: ReadonlyMap<string, "sent" | "revoked">) {
+          if (!outcomes.size || owner !== person) return;
+          const affected = current().filter((c) => outcomes.has(c.key));
+          if (!affected.length) return;
+          const keys = new Set(affected.map((c) => c.key));
+          const keep = (c: QueuedChange) =>
+            c.personId !== person || c.path !== path || !keys.has(c.key);
+          refusals.update((list) => [
+            ...list.filter((r) => keep(r.change)),
+            ...affected
+              .filter((c) => outcomes.get(c.key) === "revoked")
+              .map((c) => ({ change: { ...c, input: null }, kind: "forbidden" as const })),
+          ]);
+          queue.update((list) => list.filter(keep));
+          notify();
+        },
+      };
+    },
     /** Sets who is signed in; only their changes are sent or shown. Flush to send them. */
     setOwner(personId: string) {
       if (personId === owner) return;
@@ -240,17 +283,20 @@ export function createOfflineQueue(options: {
     pending: (): readonly QueuedChange[] => mine(),
     /** The signed-in person's changes the server refused on resend. The same array until it changes. */
     refused: (): readonly RefusedChange[] => mineRefused(),
-    /** Forgets one refused change. */
-    dismissRefused(key: string) {
-      refusals.update((list) => list.filter((r) => r.change.key !== key));
+    /** Dismiss only the notices the current person saw, including a group of cleared replies. */
+    dismissRefused(keys: readonly string[]) {
+      const selected = new Set(keys);
+      refusals.update((list) =>
+        list.filter((r) => r.change.personId !== owner || !selected.has(r.change.key)),
+      );
       notify();
     },
     /** Queues a refused change again under a new key (the server may remember the old one's refusal). */
     retryRefused(key: string) {
       const refusal = mineRefused().find((r) => r.change.key === key);
-      if (!refusal) return;
+      if (!refusal || refusal.change.input === null) return;
       refusals.update((list) => list.filter((r) => r.change.key !== key));
-      queue.update((list) => [...list, { ...refusal.change, key: crypto.randomUUID() }]);
+      queue.update((list) => [...list, { ...refusal.change, key: newRequestId() }]);
       notify();
       void flush();
     },

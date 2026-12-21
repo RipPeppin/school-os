@@ -200,6 +200,9 @@ function CommandShortcut({
   );
 }
 
+/** Commands shown while this page is on top; a command's `page` opens it. */
+const CommandPage = CommandPrimitive.CommandPage;
+
 export {
   Command,
   CommandDialog,
@@ -208,6 +211,7 @@ export {
   CommandEmpty,
   CommandGroup,
   CommandItem,
+  CommandPage,
   CommandShortcut,
   CommandSeparator,
 };

@@ -23,9 +23,9 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
+import { gradeName } from "@school-os/ui/lib/format";
 
 import { useCreateSurvey, useMe } from "../hooks.ts";
-import { useSurveyText } from "../text.ts";
 
 const kinds = ["agree", "choice", "short", "long"] as const;
 const audiences = ["families", "students", "staff"] as const;
@@ -49,9 +49,17 @@ const toQuestion = (d: Draft): SurveyQuestion =>
     : { kind: d.kind, text: d.text };
 
 /** Writing and sending a survey: who is asked, the last day, and the questions (issue 484). */
-export function NewSurveySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NewSurveySheet({
+  open,
+  youngestGrade,
+  onClose,
+}: {
+  open: boolean;
+  /** The school's youngest grade whose students may be asked; null means any (issue 516). */
+  youngestGrade: number | null;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
-  const text = useSurveyText();
   const today = useMe().data?.today ?? "";
   const create = useCreateSurvey();
   const [title, setTitle] = useState("");
@@ -59,6 +67,9 @@ export function NewSurveySheet({ open, onClose }: { open: boolean; onClose: () =
   const [chosen, setChosen] = useState<number[]>([]);
   const [closesOn, setClosesOn] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([blank()]);
+  // Students younger than the school allows aren't offered; their families still are.
+  const limit = who === "students" ? (youngestGrade ?? 0) : 0;
+  const offered = (gs: number[]) => gs.filter((g) => g >= limit);
   const change = (i: number, d: Partial<Draft>) =>
     setDrafts((all) => all.map((old, j) => (j === i ? { ...old, ...d } : old)));
 
@@ -71,7 +82,7 @@ export function NewSurveySheet({ open, onClose }: { open: boolean; onClose: () =
             e.preventDefault();
             if (create.isPending) return;
             const audience: SurveyAudience =
-              who === "staff" ? { kind: "staff" } : { kind: who, grades: chosen };
+              who === "staff" ? { kind: "staff" } : { kind: who, grades: offered(chosen) };
             create.mutate(
               { title, audience, closesOn, questions: drafts.map(toQuestion) },
               {
@@ -125,16 +136,19 @@ export function NewSurveySheet({ open, onClose }: { open: boolean; onClose: () =
                   multiple
                   variant="outline"
                   className="flex w-full flex-wrap"
-                  value={chosen.map(String)}
+                  value={offered(chosen).map(String)}
                   onValueChange={(v) => setChosen(v.map(Number).toSorted((a, b) => a - b))}
                 >
-                  {grades.map((g) => (
-                    <ToggleGroupItem key={g} value={String(g)} aria-label={text.grade(g)}>
+                  {offered(grades).map((g) => (
+                    <ToggleGroupItem key={g} value={String(g)} aria-label={gradeName(g)}>
                       {g === 0 ? t("surveys.k") : g}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
-                <FieldDescription>{t("surveys.gradesHelp")}</FieldDescription>
+                <FieldDescription>
+                  {t("surveys.gradesHelp")}
+                  {limit > 0 && ` ${t("surveys.rules.youngestNote", { grade: gradeName(limit) })}`}
+                </FieldDescription>
               </Field>
             )}
             <Field>

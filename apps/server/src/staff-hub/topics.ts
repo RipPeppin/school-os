@@ -1,0 +1,430 @@
+import {
+  widensHistory,
+  type HubChannelChange,
+  type HubOrganise,
+  type HubStateChange,
+  type PersonId,
+} from "@school-os/contract";
+import { and, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
+import type { SignedIn } from "../access.ts";
+import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
+import {
+  type HubDirectory,
+  admission,
+  audience,
+  audit,
+  directory,
+  moveChannels,
+  conflict,
+  deny,
+  digest,
+  invalid,
+  missing,
+  ok,
+  readableMessage,
+  stamp,
+  topicFor,
+  type TopicRow,
+} from "./access.ts";
+import { announceTyping, changed, changedChannel } from "./live.ts";
+import { directMembers, readThrough } from "./send.ts";
+
+const { hubChannel: ch, hubTopic: h, hubMessage: m, hubState: s } = t;
+function validateMembers(d: HubDirectory, ids: PersonId[]) {
+  const staff = new Set(d.people.map((p) => p.id));
+  if (ids.some((id) => !staff.has(id))) deny();
+}
+
+export async function channel(c: SignedIn, d: HubDirectory, a: HubChannelChange) {
+  const { db, schoolId } = c;
+  const id = a.kind === "create" ? crypto.randomUUID() : a.channelId;
+  const current = d.channels.find((x) => x.id === id);
+  const [row] = await db.select().from(ch).where(eq(ch.id, id)).for("update");
+  const at = await admission(db);
+  if (
+    (a.kind === "configure" || a.kind === "create") &&
+    a.settings.history === "date" &&
+    (!a.settings.since || a.settings.since > c.today)
+  )
+    invalid();
+  switch (a.kind) {
+    case "create": {
+      if (!d.canCreate) deny();
+      if (d.channels.some((x) => x.name.toLowerCase() === a.name.toLowerCase())) conflict();
+      const members = [...new Set([d.viewerId, ...a.members])];
+      validateMembers(d, members);
+      await db.insert(ch).values({
+        id,
+        schoolId,
+        name: a.name,
+        kind: a.mode,
+        owner: d.viewerId,
+        settings: a.settings,
+        joined: Object.fromEntries(members.map((person) => [person, at])),
+      });
+      break;
+    }
+    case "configure": {
+      if (!current?.canManage) deny();
+      if (current.audience !== a.audience) conflict();
+      if (widensHistory(current, a.settings) && !a.discloseHistory) deny();
+      // Automatic membership always follows core. Keep the original admission order.
+      const joined = Object.fromEntries(
+        current.members.map((person) => [person, row?.joined[person] ?? at]),
+      );
+      const values = { settings: a.settings, joined };
+      await db
+        .insert(ch)
+        .values({ id, schoolId, name: current.name, kind: current.kind, ...values })
+        .onConflictDoUpdate({ target: ch.id, set: values });
+      break;
+    }
+    case "members": {
+      if (!row || !current?.canManage || (row.kind !== "managed" && row.kind !== "open")) deny();
+      if (a.audience !== current.audience) conflict();
+      if (!a.members.includes(d.viewerId)) invalid();
+      validateMembers(d, a.members);
+      if (
+        !a.discloseHistory &&
+        row.settings.history !== "joining" &&
+        a.members.some((person) => !current.members.includes(person))
+      )
+        deny();
+      const joined = Object.fromEntries(
+        a.members.map((person) => [person, row.joined[person] ?? at]),
+      );
+      await db.update(ch).set({ joined }).where(eq(ch.id, id));
+      break;
+    }
+    case "join": {
+      if (
+        !row ||
+        row.kind !== "open" ||
+        !current ||
+        current.archived ||
+        (!a.join && row.owner === d.viewerId)
+      )
+        deny();
+      const joined = { ...row.joined };
+      if (a.join) joined[d.viewerId] ??= at;
+      else delete joined[d.viewerId];
+      await db.update(ch).set({ joined }).where(eq(ch.id, id));
+      break;
+    }
+    default:
+      return a satisfies never;
+  }
+  await audit(c, `channel.${a.kind}`, id);
+  const next = await directoryMembers(db, id);
+  await changed(
+    c,
+    current?.kind === "open" || (a.kind === "create" && a.mode === "open")
+      ? d.people.map((p) => p.id)
+      : [...(current?.members ?? []), ...d.people.filter((p) => next.has(p.id)).map((p) => p.id)],
+    { scope: "directory", channelId: id, structural: true, actorId: d.viewerId },
+  );
+  return { id };
+}
+
+async function directoryMembers(db: SchoolDb, id: string) {
+  const [record] = await db.select({ joined: ch.joined }).from(ch).where(eq(ch.id, id));
+  return new Set(Object.keys(record?.joined ?? {}));
+}
+
+async function refreshLast(db: SchoolDb, id: string) {
+  const [latest] = await db
+    .select({
+      lastSeq: m.seq,
+      lastAt: m.sentAt,
+      senderId: m.senderId,
+      deleted: m.deleted,
+      forwardedFrom: m.forwardedFrom,
+    })
+    .from(m)
+    .where(eq(m.topicId, id))
+    .orderBy(desc(m.seq))
+    .limit(1);
+  if (!latest) invalid();
+  const { lastSeq, lastAt, senderId, deleted, forwardedFrom } = latest;
+  await db
+    .update(h)
+    .set({ lastSeq, lastAt, lastSenderId: !deleted && !forwardedFrom ? senderId : null })
+    .where(eq(h.id, id));
+}
+
+/** Who is typing changes often and is never stored, so it takes no transaction or lock. */
+export async function typingNow(c: SignedIn, id: string, active: boolean) {
+  const d = await directory(c);
+  const topic = await topicFor(c.db, d, id);
+  const rights = audience(d, topic);
+  if (active && (!d.preferences.typing || !rights.canReply)) deny();
+  await announceTyping(c, topic.id, d.viewerId, active, rights.participants);
+  return ok;
+}
+
+export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubOrganise) {
+  const { db } = c;
+  const topic = await topicFor(db, d, id, true);
+  const rights = audience(d, topic);
+  if (!rights.canManage || (topic.locked && a.kind !== "lock")) deny();
+  if (!topic.channelId && a.kind !== "invite" && a.kind !== "promote") deny();
+  const update = (values: Partial<TopicRow>) => db.update(h).set(values).where(eq(h.id, id));
+  let result = id;
+  let notify = rights.participants;
+  switch (a.kind) {
+    case "resolve": {
+      if (rights.resolvedAt) conflict();
+      const receipts = a.receipts ?? [];
+      // The topic lock serializes edits and splits. A forward's original has a separate audience
+      // and revision, so it cannot stand as a receipt for this topic.
+      if (receipts.length) {
+        const rows = await db
+          .select({ id: m.id, editedAt: m.editedAt })
+          .from(m)
+          .where(
+            and(
+              eq(m.topicId, id),
+              inArray(
+                m.id,
+                receipts.map((r) => r.messageId),
+              ),
+              eq(m.deleted, false),
+              isNull(m.forwardedFrom),
+            ),
+          );
+        if (
+          rows.length !== receipts.length ||
+          receipts.some(
+            (r) => !rows.some((row) => row.id === r.messageId && row.editedAt === r.editedAt),
+          )
+        )
+          conflict();
+      }
+      await update({
+        summary: a.summary || null,
+        resolvedAt: stamp(),
+        resolvedBy: d.viewerId,
+        receipts,
+      });
+      break;
+    }
+    case "reopen":
+      if (!rights.resolvedAt) conflict();
+      await db.insert(t.hubResolution).values({
+        topicId: id,
+        resolvedAt: rights.resolvedAt,
+        resolvedBy: topic.resolvedBy,
+        summary: topic.summary,
+        receipts: topic.receipts,
+        reopenedAt: stamp(),
+        reopenedBy: d.viewerId,
+      });
+      await update({
+        resolvedAt: null,
+        resolvedBy: null,
+        summary: null,
+        receipts: [],
+        closesAt: null,
+        lastAt: stamp(),
+      });
+      break;
+    case "closeAt":
+      if (rights.resolvedAt || (a.closesAt && a.closesAt <= stamp())) invalid();
+      await update({ closesAt: a.closesAt });
+      break;
+    case "lock":
+      if (!rights.canModerate) deny();
+      await update({ locked: a.locked });
+      break;
+    case "rename":
+      await update({ title: a.title, titleSource: null });
+      break;
+    case "pin":
+      if (!rights.canModerate) deny();
+      await update({ pinned: a.pinned });
+      break;
+    case "link": {
+      const other = await topicFor(db, d, a.other, true);
+      if (
+        other.id === id ||
+        !other.channelId ||
+        other.channelId !== topic.channelId ||
+        other.locked ||
+        !audience(d, other).canManage
+      )
+        deny();
+      if (topic.related.length >= 50 || other.related.length >= 50) invalid();
+      await update({ related: [...new Set([...topic.related, other.id])] });
+      await db
+        .update(h)
+        .set({ related: [...new Set([...other.related, id])] })
+        .where(eq(h.id, other.id));
+      break;
+    }
+    case "promote":
+    case "move": {
+      if ((a.kind === "move") !== !!topic.channelId) deny();
+      const next = moveChannels(d, topic, rights).find((row) => row.id === a.channelId);
+      if (!next || next.audience !== a.audience) deny();
+      await update({
+        channelId: next.id,
+        title: a.kind === "promote" ? a.title : topic.title,
+        participants: [],
+        directKey: null,
+      });
+      break;
+    }
+    case "invite": {
+      if (topic.channelId || a.audience !== rights.token || !a.discloseHistory) deny();
+      const participants = directMembers(d, [...topic.participants, ...a.participants]);
+      if (participants.length === topic.participants.length) invalid();
+      const directKey = digest(participants);
+      const [exists] = await db.select({ id: h.id }).from(h).where(eq(h.directKey, directKey));
+      if (exists) conflict();
+      await update({ participants, directKey });
+      notify = participants;
+      break;
+    }
+    case "split": {
+      if (!rights.canModerate) deny();
+      const [first] = await db
+        .select()
+        .from(m)
+        .where(and(eq(m.topicId, id), eq(m.id, a.messageId)));
+      if (!first) missing();
+      const [earlier] = await db
+        .select({ id: m.id })
+        .from(m)
+        .where(and(eq(m.topicId, id), lt(m.seq, first.seq)))
+        .limit(1);
+      if (!earlier || topic.related.length >= 50) invalid();
+      result = crypto.randomUUID();
+      await db.insert(h).values({
+        id: result,
+        schoolId: c.schoolId,
+        createdBy: d.viewerId,
+        // History visibility belongs to the original discussion. A later reply
+        // may postdate a new member who was never allowed to read that discussion.
+        createdAt: topic.createdAt,
+        opened: topic.opened,
+        lastAt: topic.lastAt,
+        lastSeq: topic.lastSeq,
+        lastSenderId: topic.lastSenderId,
+        title: a.title,
+        channelId: topic.channelId,
+        related: [id],
+      });
+      await db
+        .update(m)
+        .set({ topicId: result })
+        .where(and(eq(m.topicId, id), gte(m.seq, first.seq)));
+      await refreshLast(db, id);
+      // A merge can put the title's source after the split point. Do not
+      // keep displaying text from a message that now has a separate audience.
+      const [movedTitle] = topic.titleSource
+        ? await db
+            .select({ id: m.id })
+            .from(m)
+            .where(and(eq(m.id, topic.titleSource), eq(m.topicId, result)))
+        : [];
+      await update({
+        related: [...topic.related, result],
+        ...(movedTitle ? { title: "", titleSource: null } : {}),
+      });
+      break;
+    }
+    case "merge": {
+      if (!rights.canModerate || a.into === id || rights.resolvedAt) deny();
+      const other = await topicFor(db, d, a.into, true);
+      const destinationRights = audience(d, other);
+      if (
+        other.channelId !== topic.channelId ||
+        destinationRights.token !== rights.token ||
+        !destinationRights.canReply ||
+        !destinationRights.canModerate
+      )
+        deny();
+      await db.update(m).set({ topicId: other.id }).where(eq(m.topicId, id));
+      await db
+        .update(t.hubResolution)
+        .set({ topicId: other.id })
+        .where(eq(t.hubResolution.topicId, id));
+      // Redirect every earlier link straight to the live topic, including repeated merges.
+      await db.update(h).set({ mergedInto: other.id }).where(eq(h.mergedInto, id));
+      await update({
+        mergedInto: other.id,
+        lastSeq: 0,
+        lastSenderId: null,
+        title: "",
+        titleSource: null,
+      });
+      await db
+        .update(h)
+        .set({
+          createdAt: topic.createdAt < other.createdAt ? topic.createdAt : other.createdAt,
+          opened: Math.min(topic.opened, other.opened),
+        })
+        .where(eq(h.id, other.id));
+      await refreshLast(db, other.id);
+      result = other.id;
+      break;
+    }
+    default:
+      return a satisfies never;
+  }
+  await audit(c, `topic.${a.kind}`, id);
+  const meta = {
+    scope: "topic" as const,
+    topicId: result,
+    structural: ["split", "merge", "move", "promote", "invite", "link"].includes(a.kind),
+    actorId: d.viewerId,
+  };
+  if (topic.channelId) await changedChannel(c, topic.channelId, notify, meta);
+  else await changed(c, notify, meta);
+  return { topicId: result };
+}
+
+export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: HubStateChange) {
+  const { db } = c;
+  const personId = d.viewerId;
+  const topic = await topicFor(db, d, id);
+  const rights = audience(d, topic);
+  if (a.kind === "typing") {
+    if (a.active && (!d.preferences.typing || !rights.canReply)) deny();
+    await announceTyping(c, id, personId, a.active, rights.participants);
+    return ok;
+  }
+  if (a.kind === "read") {
+    if (a.through > topic.lastSeq) invalid();
+    const [row] = await db
+      .select({ seq: m.seq })
+      .from(m)
+      .where(and(eq(m.topicId, id), eq(m.seq, a.through)));
+    if (!row) missing();
+    await readThrough(db, id, personId, a.through);
+  } else {
+    const [lastReceived] =
+      a.kind === "unread"
+        ? await db
+            .select({ seq: m.seq })
+            .from(m)
+            .where(and(eq(m.topicId, id), ne(m.senderId, personId), readableMessage(d)))
+            .orderBy(desc(m.seq))
+            .limit(1)
+        : [];
+    const values =
+      a.kind === "pin"
+        ? { pinned: a.active }
+        : a.kind === "follow"
+          ? { following: a.active, muted: false }
+          : a.kind === "mute"
+            ? { muted: a.active, following: false }
+            : { readSeq: Math.max(0, (lastReceived?.seq ?? 1) - 1) };
+    await db
+      .insert(s)
+      .values({ topicId: id, personId, ...values })
+      .onConflictDoUpdate({ target: [s.personId, s.topicId], set: values });
+  }
+  await changed(c, [personId], { scope: "personal", topicId: id, actorId: personId });
+  return ok;
+}

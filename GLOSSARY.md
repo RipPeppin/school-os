@@ -4,6 +4,15 @@ Domain terms used in school-os. Gradebook terms follow OneRoster 1.2 ([ADR 0005]
 
 | Term | Meaning |
 |---|---|
+| School map | A guide to what school records mean, how they connect and who can read them. Search adds approved local names only for records the person may see. |
+| Nickname / Alias | An extra name for a person, class or group at one school. People can name themselves. A staff member who manages people approves other suggestions before they appear in search. |
+| Person | One member of the school community who can have several roles, such as teacher and parent. |
+| Section / Class | A class taught by one or more teachers, with a roster, room and meeting times. |
+| Staff Hub channel | A space for staff discussions with rules for membership, history and posting. |
+| Staff Hub topic | A conversation in a channel or between staff members. Its identity stays the same when its title changes. |
+| Resolution / Decision | The outcome of a Staff Hub topic. Reopening the topic keeps the previous resolution in its history. |
+| Decision source / Receipt | A message the resolver chose to support a decision. The link points to the chosen revision and appears only while the reader can still see that revision. |
+| Staff Hub message | One contribution to a topic. Access to a forwarded message still depends on access to its source. |
 | Category | A group of line items that counts for a set share of the grade, for example tests or homework. |
 | Line item | One gradebook column. An assignment, quiz, Hifdh session, outside tool or import creates it. Teachers mostly see it as "an assignment". |
 | Result | One student's score on one line item. It records its source and keeps the original if a teacher overrides it. |

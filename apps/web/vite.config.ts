@@ -51,6 +51,8 @@ export default defineConfig({
       "/health": target,
       // Only the .ics feeds: /calendar itself is the app's calendar screen.
       "^/calendar/.+\\.ics": target,
+      // Only the live event stream: /staff-hub itself is the app's Staff Hub screen.
+      "/staff-hub/events": target,
     },
   },
 });

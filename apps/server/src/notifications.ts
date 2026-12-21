@@ -122,7 +122,9 @@ export function createNotifications(deps: {
             receivesNotices: guardianship.receivesNotices,
           })
           .from(guardianship)
-          .where(inArray(guardianship.studentId, students))
+          .innerJoin(person, eq(person.id, guardianship.guardianId))
+          // A guardian who left the school gets nothing more from it, an emergency included (issue 537).
+          .where(and(inArray(guardianship.studentId, students), eq(person.disabled, false)))
       : [];
     // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
     // notice carries no other guardian's contact details (tested with split-household guardians).

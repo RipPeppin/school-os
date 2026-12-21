@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/client";
 import { Procedure } from "@orpc/server";
 import {
   DEFAULT_GROUP_KINDS,
+  hubDefaults,
   AuditEntry,
   IMPORT_COLUMNS,
   PersonId,
@@ -126,11 +127,75 @@ describePostgres("forbidden calls on PostgreSQL", () => {
 
   // One call per served procedure. A procedure added to the router without an entry here fails the
   // first test: write its forbidden cases below too.
+  // Each of these calls must also refuse a signed-in guardian. Keep valid arguments so a bad
+  // request cannot be mistaken for protection of a staff record.
+  const staffCalls: Record<string, (c: ApiClient) => Promise<unknown>> = {
+    "staffHub.directory": (c) => c.staffHub.directory(),
+    "staffHub.policy": (c) =>
+      c.staffHub.policy({
+        enabled: true,
+        editMinutes: 20,
+        holidays: [],
+        anonymousMinimum: 5,
+        allowForward: false,
+      }),
+    "staffHub.preferences": (c) => c.staffHub.preferences(hubDefaults),
+    "staffHub.channel": (c) => c.staffHub.channel({ kind: "join", channelId: "staff", join: true }),
+    "staffHub.inbox": (c) => c.staffHub.inbox({}),
+    "staffHub.activity": (c) => c.staffHub.activity({ phrase: "courtyard" }),
+    "staffHub.destinations": (c) =>
+      c.staffHub.destinations({ addresses: [{ kind: "topic", topicId: "demo-cover" }] }),
+    "staffHub.history": (c) => c.staffHub.history({ topicId: "demo-cover" }),
+    "staffHub.resolutions": (c) => c.staffHub.resolutions({ topicId: "demo-cover" }),
+    "staffHub.send": (c) =>
+      c.staffHub.send({
+        senderId: DEMO.teacher,
+        clientId: crypto.randomUUID(),
+        body: "Test",
+        target: { kind: "direct", recipients: [DEMO.office] },
+        poll: null,
+        quote: null,
+        files: [],
+        mentions: [],
+        everyone: false,
+        silent: false,
+        scheduledAt: null,
+      }),
+    "staffHub.organise": (c) =>
+      c.staffHub.organise({ topicId: "demo-cover", action: { kind: "reopen" } }),
+    "staffHub.act": (c) =>
+      c.staffHub.act({ messageId: "demo-message-cover", action: { kind: "save", saved: true } }),
+    "staffHub.state": (c) =>
+      c.staffHub.state({ topicId: "demo-cover", action: { kind: "unread" } }),
+    "staffHub.forward": (c) =>
+      c.staffHub.forward({
+        topicId: "demo-cover",
+        audience: "old",
+        messageIds: ["demo-message-cover"],
+        clientId: crypto.randomUUID(),
+      }),
+    "staffHub.scheduled": (c) => c.staffHub.scheduled(),
+    "staffHub.reschedule": (c) =>
+      c.staffHub.reschedule({ clientId: crypto.randomUUID(), body: "", at: null }),
+    "staffHub.reports": (c) => c.staffHub.reports(),
+    "staffHub.inspect": (c) =>
+      c.staffHub.inspect({
+        messageId: "demo-message-cover",
+        reason: "Investigate report",
+        purpose: "review",
+      }),
+    "staffHub.review": (c) =>
+      c.staffHub.review({ reportId: "unknown", reason: "Investigate report", decision: "dismiss" }),
+    "staffHub.pulse": (c) => c.staffHub.pulse({ after: "", wait: false }),
+  };
   const unauthenticated: Record<string, ((c: ApiClient) => Promise<unknown>) | "public"> = {
+    ...staffCalls,
     "core.me": (c) => c.core.me(),
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
     "core.setSingleKeyShortcuts": (c) => c.core.setSingleKeyShortcuts({ on: false }),
+    "core.setPrintSettings": (c) =>
+      c.core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
     "core.sections": (c) => c.core.sections({}),
     "core.roster": (c) => c.core.roster({ sectionId: A.section }),
     "core.grantCover": (c) =>
@@ -153,6 +218,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.teachers": (c) => c.core.teachers(),
     "core.inbox": (c) => c.core.inbox(),
     "core.search": (c) => c.core.search({ query: "Ma" }),
+    "core.find": (c) => c.core.find({ query: "Ma" }),
+    "core.answer": (c) => c.core.answer({ query: "Who teaches Geometry?" }),
+    "core.names": (c) => c.core.names({ kind: "person", id: DEMO.teacher }),
+    "core.changeName": (c) =>
+      c.core.changeName({
+        kind: "add",
+        name: "Test",
+        target: { kind: "person", id: DEMO.teacher },
+      }),
     "core.savePushSubscription": (c) =>
       c.core.savePushSubscription({
         endpoint: "https://fcm.googleapis.com/fcm/send/x",
@@ -264,6 +338,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.setFeedSettings": (c) =>
       c.calendar.setFeedSettings({ enabled: true, offForRoles: [], publicFeed: true }),
     "messaging.threads": (c) => c.messaging.threads(),
+    "messaging.inbox": (c) => c.messaging.inbox({}),
+    "messaging.history": (c) => c.messaging.history({ threadId: A.thread }),
     "messaging.recipients": (c) => c.messaging.recipients(),
     "messaging.start": (c) =>
       c.messaging.start({
@@ -383,6 +459,24 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         minutes: 5,
         notes: "",
       }),
+    "drills.mine": (c) => c.drills.mine(),
+    "drills.mark": (c) =>
+      c.drills.mark({ drillId: "drill-none", personId: DEMO.teacher, present: true }),
+    "drills.followUp": (c) => c.drills.followUp({ drillId: "drill-none", followUp: "x" }),
+    "drills.setSelfMark": (c) => c.drills.setSelfMark({ allowed: true }),
+    "drills.change": (c) =>
+      c.drills.change({
+        kind: "fire",
+        heldOn: "2026-12-01",
+        startsAt: "10:00",
+        ledBy: "x",
+        minutes: 5,
+        notes: "",
+        drillId: "drill-none",
+      }),
+    "drills.remove": (c) => c.drills.remove({ drillId: "drill-none" }),
+    "drills.renameKind": (c) => c.drills.renameKind({ kind: "fire", to: "x" }),
+    "drills.removeKind": (c) => c.drills.removeKind({ kind: "fire" }),
     "webhooks.list": (c) => c.webhooks.list(),
     "webhooks.create": (c) =>
       c.webhooks.create({
@@ -409,6 +503,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "surveys.answer": (c) => c.surveys.answer({ id: "any", answers: [] }),
     "surveys.close": (c) => c.surveys.close({ id: "any" }),
     "surveys.results": (c) => c.surveys.results({ id: "any" }),
+    "surveys.setRules": (c) => c.surveys.setRules({ youngestGrade: null, minGroup: 5 }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -929,6 +1024,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(helper.core.setTeacher({ personId: DEMO.newStaff, teacher: true }))).toBe(
       "FORBIDDEN",
     );
+    // Nor loosen the school's survey rules (issue 516).
+    expect(await code(helper.surveys.setRules({ youngestGrade: null, minGroup: 5 }))).toBe(
+      "FORBIDDEN",
+    );
     await principal.core.takeRole({ roleId: role.id, personId: DEMO.newStaff });
     await principal.core.deleteRole({ roleId: role.id });
   });
@@ -1189,9 +1288,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     },
     "GET /auth/*": { public: "sign-in itself (Better Auth checks its own sessions)" },
     "POST /auth/*": { public: "sign-in itself (Better Auth checks its own sessions)" },
+    "POST /auth/sign-out": {
+      public: "Better Auth's sign-out, then this person's Staff Hub streams end",
+    },
     "GET /classroom/connect": { request: "/classroom/connect?returnTo=/import" },
     "POST /files": { request: "/files" },
     "GET /files/:key": { request: "/files/x" },
+    "GET /staff-hub/events": { request: "/staff-hub/events" },
   };
 
   it("refuses every route outside /rpc and /api without a session, unless it is listed public", async () => {
@@ -1211,6 +1314,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "/classroom/*",
       "/files",
       "/files/*",
+      "/staff-hub/events",
     ]);
     const unlisted = app.routes.filter((r) => r.method === "ALL" && !middleware.has(r.path));
     expect(unlisted.map((r) => r.path)).toEqual([]);
@@ -1226,6 +1330,58 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       );
       expect([route, res.status]).toEqual([route, 401]);
     }
+  });
+
+  it("serves Staff Hub live events only to staff, uncached and without chat content", async () => {
+    const open = async (personId?: string) => {
+      const controller = new AbortController();
+      const res = await app.fetch(
+        new Request(`http://${A_HOST}/staff-hub/events`, {
+          headers: personId ? { cookie: await on[A_HOST]!.cookie(personId) } : {},
+          signal: controller.signal,
+        }),
+      );
+      return { res, controller };
+    };
+    const cases = [
+      ["signed out", undefined, 401],
+      ["guardian", DEMO.parent, 403],
+      ["student", DEMO.student612, 403],
+      ["staff with no role", DEMO.newStaff, 403],
+    ] as const;
+    for (const [who, personId, status] of cases) {
+      const { res, controller } = await open(personId);
+      expect([who, res.status, res.headers.get("cache-control")]).toEqual([
+        who,
+        status,
+        "private, no-store",
+      ]);
+      controller.abort();
+      await res.body?.cancel();
+    }
+    const { res, controller } = await open(DEMO.teacher);
+    expect([res.status, res.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(first).toMatch(/^event: status\ndata: \{"kind":"updated"/);
+    // Counts and IDs only: no message, title or file text.
+    expect(
+      Object.keys(
+        z.record(z.string(), z.unknown()).parse(JSON.parse(first.split("data: ")[1]!)),
+      ).toSorted(),
+    ).toEqual([
+      "alerts",
+      "enabled",
+      "kind",
+      "latest",
+      "reminder",
+      "reminders",
+      "unread",
+      "version",
+    ]);
+    controller.abort();
+    await reader.cancel();
   });
 
   /** Records the forbidden cases below act on, made once. */
@@ -1328,6 +1484,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "public",
     "core.setLanguage": "self-scoped",
     "core.setSingleKeyShortcuts": "self-scoped",
+    // School settings (issue 672): the Principal and whoever the school gives changeSchoolSettings.
+    "core.setPrintSettings": () =>
+      as(DEMO.office).core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
     "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),
     "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
     "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
@@ -1353,6 +1512,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.savePushSubscription": "self-scoped",
     // Filtered to who the viewer may open (search.test.ts); staff with no role are refused.
     "core.search": () => as(DEMO.newStaff).core.search({ query: "Ma" }),
+    "core.find": () => as(DEMO.newStaff).core.find({ query: "Ma" }),
+    "core.answer": () => as(DEMO.newStaff).core.answer({ query: "Who teaches Geometry?" }),
+    "core.names": () => as(DEMO.parent).core.names({ kind: "person", id: DEMO.teacher }),
+    "core.changeName": () =>
+      as(DEMO.parent).core.changeName({
+        kind: "add",
+        name: "Test",
+        target: { kind: "person", id: DEMO.teacher },
+      }),
     "assignments.todo": (f) => as(DEMO.parent).assignments.todo({ studentId: f.notTaught.student }),
     "assignments.toGrade": "self-scoped",
     "assignments.list": (f) => as(DEMO.parent).assignments.list({ sectionId: f.notTaught.id }),
@@ -1513,6 +1681,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         publicFeed: true,
       }),
     "messaging.threads": "self-scoped",
+    "messaging.inbox": "self-scoped",
+    "messaging.history": (f) => as(DEMO.office).messaging.history({ threadId: f.thread }),
+    ...Object.fromEntries(
+      Object.entries(staffCalls).map(([path, call]) => [path, () => call(as(DEMO.parent))]),
+    ),
     "messaging.recipients": "self-scoped",
     "messaging.start": (f) =>
       as(DEMO.teacher).messaging.start({
@@ -1701,6 +1874,27 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         minutes: 5,
         notes: "",
       }),
+    // Drill attendance (issue 541): staff only; marking someone else and the setting need recordDrills.
+    "drills.mine": () => as(DEMO.parent).drills.mine(),
+    "drills.mark": () =>
+      as(DEMO.teacher).drills.mark({ drillId: "drill-none", personId: DEMO.office, present: true }),
+    "drills.followUp": () =>
+      as(DEMO.parent).drills.followUp({ drillId: "drill-none", followUp: "x" }),
+    "drills.setSelfMark": () => as(DEMO.office).drills.setSelfMark({ allowed: false }),
+    // Fixing or removing a drill and its kinds need recordDrills.
+    "drills.change": () =>
+      as(DEMO.teacher).drills.change({
+        kind: "fire",
+        heldOn: "2026-12-01",
+        startsAt: "10:00",
+        ledBy: "x",
+        minutes: 5,
+        notes: "",
+        drillId: "drill-none",
+      }),
+    "drills.remove": () => as(DEMO.office).drills.remove({ drillId: "drill-none" }),
+    "drills.renameKind": () => as(DEMO.teacher).drills.renameKind({ kind: "fire", to: "x" }),
+    "drills.removeKind": () => as(DEMO.office).drills.removeKind({ kind: "fire" }),
     "webhooks.list": () => as(DEMO.office).webhooks.list(),
     "webhooks.create": () =>
       as(DEMO.office).webhooks.create({
@@ -1729,6 +1923,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "surveys.answer": () => as(DEMO.teacher).surveys.answer({ id: "any", answers: [] }),
     "surveys.close": () => as(DEMO.office).surveys.close({ id: "any" }),
     "surveys.results": () => as(DEMO.teacher).surveys.results({ id: "any" }),
+    "surveys.setRules": () =>
+      as(DEMO.office).surveys.setRules({ youngestGrade: null, minGroup: 5 }),
   };
 
   it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
@@ -1756,6 +1952,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "read",
     "core.setLanguage": "self",
     "core.setSingleKeyShortcuts": "self",
+    "core.setPrintSettings": "not-logged",
     "core.sections": "read",
     "core.roster": "read",
     "core.grantCover": "cover.granted",
@@ -1770,6 +1967,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.teachers": "read",
     "core.inbox": "read",
     "core.search": "read",
+    "core.find": "read",
+    "core.answer": "read",
+    "core.names": "read",
+    "core.changeName": "nickname.changed",
     "core.savePushSubscription": "self",
     "assignments.todo": "read",
     "assignments.toGrade": "read",
@@ -1822,6 +2023,30 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.saveSchoolEvent": "calendarEvent.saved",
     "calendar.deleteSchoolEvent": "calendarEvent.deleted",
     "messaging.threads": "read",
+    "messaging.inbox": "read",
+    "messaging.history": "read",
+    "staffHub.directory": "read",
+    "staffHub.pulse": "read",
+    "staffHub.inbox": "read",
+    "staffHub.destinations": "read",
+    "staffHub.history": "read",
+    "staffHub.resolutions": "read",
+    "staffHub.activity": "read",
+    "staffHub.scheduled": "read",
+    "staffHub.reports": "read",
+    "staffHub.send": "self",
+    "staffHub.state": "self",
+    "staffHub.preferences": "self",
+    "staffHub.reschedule": "self",
+    // Exceptional access, supervision and shared changes have their own restricted audit trail.
+    // The general school audit log must never include staff message content or review reasons.
+    "staffHub.channel": "not-logged",
+    "staffHub.policy": "not-logged",
+    "staffHub.organise": "not-logged",
+    "staffHub.act": "not-logged",
+    "staffHub.forward": "not-logged",
+    "staffHub.inspect": "not-logged",
+    "staffHub.review": "not-logged",
     "messaging.recipients": "read",
     "messaging.start": "self",
     "messaging.send": "self",
@@ -1894,6 +2119,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "alerts.latest": "read",
     "drills.list": "read",
     "drills.record": "not-logged", // The drill itself is the record, with who recorded it.
+    "drills.mine": "read",
+    "drills.mark": "not-logged", // The mark is the record, with who marked it and when.
+    "drills.followUp": "self",
+    // shortcut: the self-marking switch leaves no entry; give it one if schools ask who turned it off.
+    "drills.setSelfMark": "not-logged",
+    // shortcut: a fixed drill keeps only its new details; log the old ones if schools ask who changed what.
+    "drills.change": "not-logged",
+    "drills.remove": "not-logged", // The hidden drill keeps who removed it and when.
+    "drills.renameKind": "not-logged",
+    "drills.removeKind": "not-logged",
     "webhooks.list": "read",
     "webhooks.create": "not-logged",
     "webhooks.setPaused": "not-logged",
@@ -1909,6 +2144,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "surveys.answer": "not-logged", // Never logged: an entry would tie the person to the moment they answered.
     "surveys.close": "not-logged",
     "surveys.results": "read",
+    "surveys.setRules": "surveyRules.changed",
   };
 
   it("every served procedure declares what it leaves in the audit log", () => {
@@ -2517,7 +2753,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       members: { kind: "teachers" },
       roles: [],
     });
+    const { id: nickname } = await fresh(DEMO.principal).core.changeName({
+      kind: "suggest",
+      name: "School office contact",
+      target: { kind: "person", id: DEMO.office },
+    });
     const writers: Record<string, Writer> = {
+      "core.changeName": {
+        actor: DEMO.principal,
+        call: (c) => c.core.changeName({ kind: "approve", id: nickname }),
+        subject: nickname,
+      },
       "core.grantCover": {
         actor: DEMO.office,
         call: (c) => c.core.grantCover(cover(covered.id, "2026-12-03")),
@@ -2531,7 +2777,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       },
       "core.saveGroup": {
         actor: DEMO.principal,
-        call: (c) => c.core.saveGroup({ ...spareGroup, name: "Grade 6 team" }),
+        call: (c) => c.core.saveGroup({ ...spareGroup, name: "Grade 6 audit team" }),
         subject: spareGroup.id,
       },
       "core.deleteGroup": {
@@ -2662,6 +2908,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.calendar.deleteSchoolEvent({ id: "event-noon" }),
         subject: "event-noon",
+      },
+      "surveys.setRules": {
+        actor: DEMO.principal,
+        call: (c) => c.surveys.setRules({ youngestGrade: null, minGroup: 5 }),
+        subject: schoolA,
       },
       "messaging.oversee": {
         actor: DEMO.office,

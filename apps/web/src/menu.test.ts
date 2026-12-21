@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   type AdminPermission,
+  commandsFor,
   navFor,
+  recentRecord,
+  SectionId,
   PersonId,
   starterAccess,
   type ModuleNavItem,
   type Person,
 } from "@school-os/contract";
-import { helpSlugFor, manifests } from "./menu.ts";
+import { createInstance } from "i18next";
+import { ar } from "./locales/ar.ts";
+import { en } from "./locales/en.ts";
+import { helpSlugFor, manifests, recordLabels } from "./menu.ts";
 
 // #26 "done means": each role and each admin permission set sees only its own menu.
 const person = (
@@ -51,17 +57,20 @@ describe("menus by role (#26)", () => {
       "classes",
       "groups",
       "messages",
+      "staffHub",
       "calendar",
       "conferences",
       "lunch",
       "projects",
       "surveys",
+      "drills",
     ]);
     expect(menu(person("admin", ["principal"]))).toEqual([
       "home",
       "memo",
       "groups",
       "messages",
+      "staffHub",
       "calendar",
       "lunch",
       "projects",
@@ -73,27 +82,32 @@ describe("menus by role (#26)", () => {
       "webhooks",
       "feedback",
       "drills",
+      "schoolSettings",
     ]);
     expect(menu(person("admin", ["office"]))).toEqual([
       "home",
       "memo",
       "groups",
       "messages",
+      "staffHub",
       "calendar",
       "lunch",
       "projects",
       "surveys",
       "import",
       "cover",
+      "drills",
     ]);
     expect(menu(person("admin", ["billing"]))).toEqual([
       "home",
       "memo",
       "groups",
+      "staffHub",
       "calendar",
       "lunch",
       "projects",
       "surveys",
+      "drills",
     ]);
   });
 
@@ -106,12 +120,73 @@ describe("menus by role (#26)", () => {
       "grades",
       "units",
       "messages",
+      "staffHub",
       "calendar",
       "conferences",
       "lunch",
       "projects",
       "surveys",
+      "drills",
     ]);
+  });
+});
+
+// Issue 474: the palette offers each role only what it may do.
+const i18n = createInstance();
+await i18n.init({ resources: { en: { translation: en }, ar: { translation: ar } }, lng: "en" });
+const commands = (p: Person) => commandsFor(manifests, p).map((c) => i18n.t(c.labelKey));
+const SAVE_NEXT = ["Save and next", "Next student", "Previous student"];
+const ATTENDANCE = "Take attendance";
+const GRADEBOOK = "Open a gradebook";
+
+describe("palette commands by role (issue 474)", () => {
+  it("offers each role only what it may do", () => {
+    expect(commands(person("teacher"))).toEqual([
+      ...SAVE_NEXT,
+      GRADEBOOK,
+      ATTENDANCE,
+      "New message",
+      "Add event",
+    ]);
+    expect(commands(person("parent"))).toEqual(["New message", "Add event"]);
+    expect(commands(person("student"))).toEqual(["Add event"]);
+    expect(commands(person("admin", ["principal"]))).toEqual([
+      ...SAVE_NEXT,
+      GRADEBOOK,
+      ATTENDANCE,
+      "New message",
+      "Add event",
+      "Give someone a role",
+      "Arrange cover",
+    ]);
+    expect(commands(person("admin", ["office"]))).toEqual([
+      "Next student",
+      "Previous student",
+      GRADEBOOK,
+      ATTENDANCE,
+      "New message",
+      "Add event",
+      "Arrange cover",
+    ]);
+    // Billing handles money: no class commands and no messages.
+    expect(commands(person("admin", ["billing"]))).toEqual(["Add event"]);
+  });
+
+  it("gives a teaching assistant attendance in their class, and no grade commands", () => {
+    const assistant: Person = {
+      ...person("admin"),
+      access: [{ ...starterAccess("assistant"), sectionIds: [SectionId.parse("section-36")] }],
+    };
+    expect(commands(assistant)).toEqual([ATTENDANCE, "Add event"]);
+  });
+
+  it("has every label and keyword in English and Arabic", () => {
+    for (const c of manifests.flatMap((m) => m.commands ?? [])) {
+      for (const key of [c.labelKey, c.keywordsKey]) {
+        for (const lng of ["en", "ar"])
+          expect([key, i18n.exists(key, { lng })]).toEqual([key, true]);
+      }
+    }
   });
 });
 
@@ -152,4 +227,15 @@ describe("go-to sequences (issue 475)", () => {
     expect(new Set(letters).size).toBe(letters.length);
     for (const l of letters) expect(l).toMatch(/^[a-fh-z]$/);
   });
+});
+
+it("registers every server record kind and both translations through the modules", () => {
+  const labels = recordLabels(manifests);
+  expect(Object.keys(labels).sort()).toEqual([...recentRecord.shape.kind.options].sort());
+  for (const m of manifests) {
+    for (const key of Object.values(m.records))
+      for (const lng of ["en", "ar"]) expect(i18n.exists(key, { lng })).toBe(true);
+    expect(Array.isArray(m.nav)).toBe(true);
+    expect(Array.isArray(m.commands)).toBe(true);
+  }
 });

@@ -1,23 +1,28 @@
 // Anonymous surveys (issue 484). Answers are stored with no person, time or order; the invite
 // records only whether someone answered, for the response rate and one answer each. Results show
 // only once a survey closes, so a count that moves after one person answers can't reveal them, and
-// any question fewer than SURVEY_MIN_GROUP people answered stays hidden (docs/privacy.md, Surveys).
+// any question fewer than the survey's minimum group answered stays hidden (docs/privacy.md, Surveys).
+// Each school sets that minimum and the youngest grade students may be asked in (issue 516).
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import {
   AGREE_POINTS,
   type PersonId,
   type QuestionResult,
-  SURVEY_MIN_GROUP,
   type SurveyAnswer,
   type SurveyAudience,
   type SurveyQuestion,
+  type SurveyRules,
+  SURVEY_KEPT_YEARS,
 } from "@school-os/contract";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { authed, can, isStaff, isStudent } from "./access.ts";
+import { type SQL, and, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { type SignedIn, authed, can, isStaff, isStudent, mustExist } from "./access.ts";
+import * as audit from "./audit.ts";
+import { school, schoolToday } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 
+import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 type Row = typeof t.survey.$inferSelect;
 
@@ -32,8 +37,15 @@ const toSurvey = (s: Row, today: string) => ({
   closed: !isOpen(s, today),
 });
 
-/** Everyone a survey asks, as it stands on the day it is sent. People who left can't answer, so aren't asked. */
-async function audienceOf(db: SchoolDb, audience: SurveyAudience): Promise<PersonId[]> {
+/**
+ * Everyone a survey asks, as it stands on the day it is sent. People who left can't answer, so
+ * aren't asked; nor are students younger than the school's youngest grade, or of no known grade.
+ */
+async function audienceOf(
+  db: SchoolDb,
+  audience: SurveyAudience,
+  { youngestGrade }: SurveyRules,
+): Promise<PersonId[]> {
   const people = await db
     .select({ id: t.person.id, roles: t.person.roles, gradeLevel: t.person.gradeLevel })
     .from(t.person)
@@ -44,7 +56,10 @@ async function audienceOf(db: SchoolDb, audience: SurveyAudience): Promise<Perso
       (p) =>
         isStudent(p) &&
         (audience.grades.length === 0 ||
-          (p.gradeLevel !== null && audience.grades.includes(p.gradeLevel))),
+          (p.gradeLevel !== null && audience.grades.includes(p.gradeLevel))) &&
+        (audience.kind === "families" ||
+          youngestGrade === null ||
+          (p.gradeLevel !== null && p.gradeLevel >= youngestGrade)),
     )
     .map((p) => p.id);
   if (audience.kind === "students" || students.length === 0) return students;
@@ -91,11 +106,15 @@ export function checkAnswers(questions: SurveyQuestion[], answers: SurveyAnswer[
   return checked;
 }
 
-/** Counts per question; a question fewer than SURVEY_MIN_GROUP people answered stays hidden. */
-export function tally(questions: SurveyQuestion[], rows: SurveyAnswer[][]): QuestionResult[] {
+/** Counts per question; a question fewer than `minGroup` people answered stays hidden. */
+export function tally(
+  questions: SurveyQuestion[],
+  rows: SurveyAnswer[][],
+  minGroup: number,
+): QuestionResult[] {
   return questions.map((q, i) => {
     const given = rows.map((r) => r[i] ?? null).filter((a) => a !== null);
-    if (given.length < SURVEY_MIN_GROUP) return { kind: "hidden" };
+    if (given.length < minGroup) return { kind: "hidden" };
     if (q.kind === "short" || q.kind === "long")
       return {
         kind: "texts",
@@ -111,26 +130,44 @@ export function tally(questions: SurveyQuestion[], rows: SurveyAnswer[][]): Ques
   });
 }
 
+/**
+ * Deletes surveys whose last day was SURVEY_KEPT_YEARS or more ago; their invites and answers go
+ * with them (on delete cascade). The server's sweep runs it for every school.
+ */
+export async function purgeOldSurveys(db: SchoolDb) {
+  const gone = await db
+    .delete(t.survey)
+    .where(
+      lt(
+        t.survey.closesOn,
+        sql`${await schoolToday(db)}::date - make_interval(years => ${SURVEY_KEPT_YEARS})`,
+      ),
+    )
+    .returning({ id: t.survey.id });
+  return gone.length;
+}
+
 async function surveyById(db: SchoolDb, id: string) {
   const [row] = await db.select().from(t.survey).where(eq(t.survey.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
   return row;
 }
 
+async function pendingInvitations({ db, viewer, today }: SignedIn, match?: SQL) {
+  const asked = await db
+    .select({ survey: t.survey })
+    .from(t.surveyInvite)
+    .innerJoin(t.survey, eq(t.survey.id, t.surveyInvite.surveyId))
+    .where(and(eq(t.surveyInvite.personId, viewer.id), eq(t.surveyInvite.answered, false), match))
+    .orderBy(t.survey.closesOn);
+  return asked.map((r) => r.survey).filter((s) => isOpen(s, today));
+}
 export const surveys = {
   list: os.surveys.list.handler(async ({ context }) => {
     const { db, viewer, today } = context;
-    const asked = await db
-      .select({ survey: t.survey })
-      .from(t.surveyInvite)
-      .innerJoin(t.survey, eq(t.survey.id, t.surveyInvite.surveyId))
-      .where(and(eq(t.surveyInvite.personId, viewer.id), eq(t.surveyInvite.answered, false)))
-      .orderBy(t.survey.closesOn);
-    const toAnswer = asked
-      .map((r) => r.survey)
-      .filter((s) => isOpen(s, today))
-      .map((s) => toSurvey(s, today));
+    const toAnswer = (await pendingInvitations(context)).map((s) => toSurvey(s, today));
     if (!can.runsSurveys(viewer)) return { toAnswer, run: [] };
+    const { surveyRules: rules } = await school(db);
     const rows = await db
       .select({
         survey: t.survey,
@@ -145,20 +182,30 @@ export const surveys = {
       ...toSurvey(r.survey, today),
       invited: r.invited,
       answered: r.answered,
+      minGroup: r.survey.minGroup,
     }));
-    return { toAnswer, run };
+    return { toAnswer, run, rules };
   }),
   create: os.surveys.create.handler(async ({ context, input }) => {
     const { db, viewer, today, schoolId } = context;
     can.runSurveys(viewer);
     if (input.closesOn < today)
       throw new ORPCError("BAD_REQUEST", { message: "The last day has passed." });
-    const invited = await audienceOf(db, input.audience);
+    const { surveyRules: rules } = await school(db);
+    const { audience } = input;
+    const youngest = rules.youngestGrade ?? 0;
+    if (audience.kind === "students" && audience.grades.some((g) => g < youngest))
+      throw new ORPCError("BAD_REQUEST", {
+        message: "The school doesn't survey students that young.",
+      });
+    const invited = await audienceOf(db, audience, rules);
     if (invited.length === 0)
       throw new ORPCError("BAD_REQUEST", { message: "Nobody is in that audience." });
     const id = `survey-${randomUUID()}`;
     await db.transaction(async (tx) => {
-      await tx.insert(t.survey).values({ ...input, id, schoolId, authorId: viewer.id });
+      await tx
+        .insert(t.survey)
+        .values({ ...input, id, schoolId, authorId: viewer.id, minGroup: rules.minGroup });
       await tx
         .insert(t.surveyInvite)
         .values(invited.map((personId) => ({ surveyId: id, personId })));
@@ -224,7 +271,7 @@ export const surveys = {
       .select({ answers: t.surveyResponse.answers })
       .from(t.surveyResponse)
       .where(eq(t.surveyResponse.surveyId, survey.id));
-    if (rows.length < SURVEY_MIN_GROUP)
+    if (rows.length < survey.minGroup)
       return { kind: "tooFew" as const, invited, answered: rows.length };
     return {
       kind: "shown" as const,
@@ -233,7 +280,50 @@ export const surveys = {
       questions: tally(
         survey.questions,
         rows.map((r) => r.answers),
+        survey.minGroup,
       ),
     };
   }),
+  setRules: os.surveys.setRules.handler(async ({ context, input }) => {
+    const { db, viewer, schoolId } = context;
+    can.setSurveyRules(viewer);
+    await audit.change(db, async (tx) => {
+      const [before] = await tx
+        .select({ surveyRules: t.school.surveyRules })
+        .from(t.school)
+        .where(eq(t.school.id, schoolId))
+        .for("update");
+      await tx.update(t.school).set({ surveyRules: input }).where(eq(t.school.id, schoolId));
+      return {
+        result: null,
+        audit: {
+          schoolId,
+          actorId: viewer.id,
+          subjectId: schoolId,
+          action: "surveyRules.changed",
+          before: mustExist(before).surveyRules,
+          after: input,
+        },
+      };
+    });
+    return input;
+  }),
 };
+
+/** Reuse open invitations. Never look in anonymous answers, tallies or the invitee list. */
+export async function searchSurveys(c: SignedIn, q: SearchTerms) {
+  const s = t.survey;
+  const match = recordMatch(q, "survey", s.id, s.title);
+  const runs = can.runsSurveys(c.viewer);
+  const rows = runs
+    ? await c.db.select().from(s).where(match).orderBy(desc(s.createdAt))
+    : await pendingInvitations(c, match);
+  return rows.map((r) =>
+    rankedText(q, {
+      kind: "survey",
+      id: r.id,
+      title: r.title,
+      href: "/surveys#" + (runs ? "sent-" : "survey-") + encodeURIComponent(r.id),
+    }),
+  );
+}

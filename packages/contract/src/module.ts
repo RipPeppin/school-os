@@ -1,6 +1,8 @@
+import type { SchoolHit } from "./modules/core.ts";
 import type { ParseKeys } from "i18next";
 import type { ComponentType, LazyExoticComponent } from "react";
-import type { Person, Role } from "./schemas.ts";
+import { holds, sectionsHeld, type CLASS_ABILITIES } from "./abilities.ts";
+import { hasRole, type Person, type Role } from "./schemas.ts";
 
 /** One entry in the app's main menu. The shell reads these from every manifest (ADR 0005). */
 export type ModuleNavItem = {
@@ -13,10 +15,33 @@ export type ModuleNavItem = {
   /** Narrower than the module's roles, for example admins with one permission. Default: everyone in `roles`. */
   visible?: (person: Person) => boolean;
   /** Shows the module's unread count beside the label. */
-  badge?: "unread-messages";
+  badge?: "unread-messages" | "unread-staff";
   /** One lowercase letter: `g` then this letter goes here (issue 475). Unique across all manifests. */
   sequence?: string;
 };
+
+/**
+ * Something the command palette offers (issue 474). Each kind says how it runs; `keywordsKey` names
+ * comma-separated words, translated like the label, so a search in either language finds it.
+ */
+export type ModuleCommand = {
+  labelKey: ParseKeys;
+  shortcut?: string;
+  keywordsKey: ParseKeys;
+  icon: ComponentType<{ className?: string }>;
+  /** Narrower than the module's roles. A class command defaults to whoever may do its `ability` somewhere. */
+  visible?: (person: Person) => boolean;
+} & (
+  | { kind: "navigate"; to: string }
+  /** Asks which class first, from the person's own classes where they may do `ability`. */
+  | {
+      kind: "navigate-in-class";
+      to: `/classes/$sectionId${string}`;
+      ability: (typeof CLASS_ABILITIES)[number];
+    }
+  /** Run by the screen that registers it with `useScreenCommand` while it is open. */
+  | { kind: "action"; id: string }
+);
 
 /** What every module declares about itself (ADR 0005). A contract with module authors from 1.0 on. */
 export type ModuleManifest = {
@@ -27,9 +52,14 @@ export type ModuleManifest = {
   /** Screens; `helpSlug` names the help page for one reached from inside the module, not the menu. */
   pages: ReadonlyArray<{ path: string; title: string; helpSlug?: string }>;
   /** Menu entries, in menu order within the module. */
-  nav?: readonly ModuleNavItem[];
+  nav: readonly ModuleNavItem[];
   /** Blocks it supplies to the customizable home screens (issue 435). */
   widgets?: readonly ModuleWidget[];
+  /** Palette commands beyond the menu entries. */
+  commands: readonly ModuleCommand[];
+  /** Search result headings. An empty set means the module offers only destinations or commands.
+   * Record access is checked by the owner on the server, including family and section grants. */
+  records: Partial<Record<SchoolHit["kind"], ParseKeys>>;
   permissions: readonly string[];
   events: { sends: readonly string[]; receives: readonly string[] };
 };
@@ -38,7 +68,7 @@ export type ModuleManifest = {
 export function navFor(manifests: readonly ModuleManifest[], person: Person): ModuleNavItem[] {
   return manifests
     .filter((m) => m.roles.some((r) => person.roles.includes(r)))
-    .flatMap((m) => m.nav ?? [])
+    .flatMap((m) => m.nav)
     .filter((item) => item.visible?.(person) ?? true);
 }
 
@@ -112,4 +142,20 @@ export function homeLayout(
   // Unsaved widgets go after every saved one; the stable sort keeps them in default order.
   const at = (w: ModuleWidget) => rank.get(w.id) ?? Number.MAX_SAFE_INTEGER;
   return available.filter(shown).toSorted((a, b) => at(a) - at(b));
+}
+
+/** May this person do this in at least one class: their own as a teacher, or through a staff role? */
+export const mayInSomeClass = (person: Person, ability: (typeof CLASS_ABILITIES)[number]) =>
+  hasRole(person, "teacher") || holds(person, ability) || sectionsHeld(person, ability).length > 0;
+
+/** The palette commands this person may use, in manifest order, filtered like `navFor`. */
+export function commandsFor(manifests: readonly ModuleManifest[], person: Person): ModuleCommand[] {
+  return manifests
+    .filter((m) => m.roles.some((r) => person.roles.includes(r)))
+    .flatMap((m) => m.commands)
+    .filter(
+      (c) =>
+        (c.visible?.(person) ?? true) &&
+        (c.kind !== "navigate-in-class" || mayInSomeClass(person, c.ability)),
+    );
 }

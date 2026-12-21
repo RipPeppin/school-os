@@ -1,6 +1,7 @@
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { type QueryScope, refreshConfirmed } from "./freshness.ts";
 import type { ApiClient } from "./index.ts";
 
 /** Query keys and options for every procedure; the same keys wherever they are made. */
@@ -15,7 +16,10 @@ export type ApiCache = { api: ApiUtils; queryClient: QueryClient };
 
 /** The school's file storage (POST /files on the server). */
 export type FileStore = {
-  upload: (file: File) => Promise<{ key: string }>;
+  upload: (
+    file: File,
+    options?: { staffHub: boolean; signal: AbortSignal },
+  ) => Promise<{ key: string }>;
   /** Where a stored file downloads from; undefined when there is nowhere to fetch it (tests). */
   url: (key: string) => string | undefined;
 };
@@ -30,7 +34,15 @@ const noStorage: FileStore = {
 export type PendingChanges = {
   subscribe: (onChange: () => void) => () => void;
   /** The same array until it changes. */
-  get: () => readonly { path: string; input: unknown }[];
+  get: () => readonly { key?: string; path: string; input: unknown }[];
+  cancel?: (key: string) => void;
+  retry?: () => void;
+  retained?: (path: string) =>
+    | {
+        items: readonly { key: string; input: unknown }[];
+        clear: (outcomes: ReadonlyMap<string, "sent" | "revoked">) => void;
+      }
+    | undefined;
 };
 const noChanges: readonly { path: string; input: unknown }[] = [];
 const nothingPending: PendingChanges = { subscribe: () => () => {}, get: () => noChanges };
@@ -77,6 +89,11 @@ export function useFiles(): FileStore {
   return useApiContext().files;
 }
 
+/** Module access checks include refused changes that could still be copied or retried. */
+export function useRetainedChanges() {
+  return useApiContext().pending.retained;
+}
+
 /**
  * For module data hooks only: the inputs of changes to `path` (such as "attendance.take") saved on
  * this device and not yet sent, so a screen keeps showing them until the server has them. Unknown
@@ -88,4 +105,47 @@ export function usePendingChanges(path: string): readonly unknown[] {
   return changes.flatMap((c) => (c.path === path ? [c.input] : []));
 }
 
-export { FRESH_FOR, type QueryScope, refresh, setFreshness } from "./freshness.ts";
+/**
+ * The school's print settings, asked for again when a printable screen opens, since the
+ * principal may have changed them since (issue 672). "loading" until that answer is in, "failed"
+ * if it didn't come: a printout never goes out on settings that aren't confirmed.
+ */
+export function usePrintSettings() {
+  const api = useApi();
+  const me = useQuery({ ...api.core.me.queryOptions(), refetchOnMount: "always" });
+  if (me.fetchStatus !== "idle") return "loading" as const;
+  if (me.isError) return "failed" as const;
+  return me.isSuccess ? me.data.school.print : ("loading" as const);
+}
+
+/**
+ * For a Print button: asks again for the school's settings and everything under `scopes`, and
+ * says whether all of it came back by the deadline (issue 672).
+ */
+export function useRefreshForPrint(scopes: readonly QueryScope[]) {
+  const client = useQueryClient();
+  return (deadline: number) => refreshConfirmed(client, ["core.me", ...scopes], deadline);
+}
+
+/** Keep the queue key outside the message payload so another tab can cancel a waiting retry. */
+export function useOutbox(path: string) {
+  const { pending } = useApiContext();
+  const changes = useSyncExternalStore(pending.subscribe, pending.get, pending.get);
+  return changes
+    .filter((c) => c.path === path)
+    .map(({ key, input }) => ({
+      input,
+      cancel: () => {
+        if (key) pending.cancel?.(key);
+      },
+      retry: () => pending.retry?.(),
+    }));
+}
+
+export {
+  FRESH_FOR,
+  type QueryScope,
+  refresh,
+  refreshConfirmed,
+  setFreshness,
+} from "./freshness.ts";

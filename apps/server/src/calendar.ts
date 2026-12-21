@@ -29,9 +29,12 @@ import * as audit from "./audit.ts";
 import { addDays, school, schoolNow as stamp, schoolToday } from "./clock.ts";
 import { conferenceMeetings } from "./conferences.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
+import { studentDueDates } from "./assignments.ts";
+import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { groupMeetings } from "./groups.ts";
 
+import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 type PersonRow = typeof t.person.$inferSelect;
 type EventRow = typeof t.calendarEvent.$inferSelect;
@@ -45,6 +48,20 @@ const toEvent = ({ public: _public, workKind, ownerId, ...e }: EventRow): Calend
 /** The assignment behind a work event: its id is "due-" or, for a test, "event-" and the assignment's. */
 const lineItemIdOf = (e: { id: string; kind: string }) =>
   e.kind === "due" || e.kind === "exam" ? e.id.replace(/^(due|event)-/, "") : undefined;
+
+/** Events in the window, and the work events of line items moved to a student's own date. */
+const eventRows = shared((db: SchoolDb, from: string, to: string, movedIds: string[]) => {
+  // Times are "YYYY-MM-DDTHH:MM:SS" text, so plain comparisons match whole days and use the index.
+  const inWindow = and(
+    gte(t.calendarEvent.endsAt, from),
+    lt(t.calendarEvent.startsAt, addDays(to, 1)),
+  );
+  const moved = movedIds.flatMap((id) => [`due-${id}`, `event-${id}`]);
+  return db
+    .select()
+    .from(t.calendarEvent)
+    .where(moved.length ? or(inWindow, inArray(t.calendarEvent.id, moved)) : inWindow);
+});
 
 /**
  * Calendar events the person sees on school dates from..to, both inclusive, each with the
@@ -64,36 +81,9 @@ async function datedFor(
   const { teaches } = await factsOf(v);
   const studentIds = reach.students.map((s) => s.id);
   // Each child's work sits on their own due date, siblings in one class too (issues 197, 309).
-  const dueDates = studentIds.length
-    ? await db
-        .select({
-          lineItemId: t.dueDate.lineItemId,
-          studentId: t.dueDate.studentId,
-          dueAt: t.dueDate.dueAt,
-        })
-        .from(t.dueDate)
-        .where(inArray(t.dueDate.studentId, studentIds))
-    : [];
+  const dueDates = (await Promise.all(studentIds.map((id) => studentDueDates(db, id)))).flat();
   const movedIds = [...new Set(dueDates.map((d) => d.lineItemId))];
-  // Times are "YYYY-MM-DDTHH:MM:SS" text, so plain comparisons match whole days and use the index.
-  const inWindow = and(
-    gte(t.calendarEvent.endsAt, from),
-    lt(t.calendarEvent.startsAt, addDays(to, 1)),
-  );
-  const rows = await db
-    .select()
-    .from(t.calendarEvent)
-    .where(
-      movedIds.length
-        ? or(
-            inWindow,
-            inArray(
-              t.calendarEvent.id,
-              movedIds.flatMap((id) => [`due-${id}`, `event-${id}`]),
-            ),
-          )
-        : inWindow,
-    );
+  const rows = await eventRows(db, from, to, movedIds.toSorted());
   const items = movedIds.length
     ? await db
         .select({ id: t.lineItem.id, dueAt: t.lineItem.dueAt, sectionId: t.lineItem.sectionId })
@@ -492,3 +482,27 @@ export const calendar = {
     return input;
   }),
 };
+
+/** Search real events only. Assignments, projects and groups have their own, more specific links. */
+export async function searchEvents(c: SignedIn, q: SearchTerms) {
+  const e = t.calendarEvent;
+  const rows = await c.db
+    .select()
+    .from(e)
+    .where(recordMatch(q, "event", e.id, e.title))
+    .orderBy(asc(e.startsAt), asc(e.id));
+  if (!rows.length) return [];
+  const reach = await reachOf(c);
+  return rows
+    .filter((row) => (row.ownerId || isSchoolEvent(row)) && seesEvent(c.viewer, row, reach))
+    .map((row) =>
+      rankedText(q, {
+        kind: "event",
+        id: row.id,
+        title: row.title,
+        detail: row.startsAt.slice(0, 10),
+        href:
+          "/calendar?event=" + encodeURIComponent(row.id) + "&date=" + row.startsAt.slice(0, 10),
+      }),
+    );
+}

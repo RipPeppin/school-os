@@ -11,6 +11,12 @@ Every route of the web app: who may open it, who may not, and what each of them 
 
 ## Screens in the menu
 
+Open the palette with Ctrl+K or Command+K. Check that `staff-assistant` can take attendance only in Math 7 and has no gradebook command. On a grading screen, `staff-math` can move between students and save, while `staff-office` can only move between students. Calendar offers Add event only while it is open. Check the same commands in Arabic.
+
+The palette also searches school records. As `staff-principal`, add a nickname to a class. As `staff-math`, ask who teaches that class, follow the answer to People and open a permitted command. Repeat in Arabic and at phone width. Try `type:student grade:8` and remove a filter by keyboard. Try an invalid date and correct it. Verify the result count, active choice, errors and empty state with assistive technology.
+
+Check a remembered phrase in a permitted announcement, conversation, memo, unit page or decision. The link should focus the matching source. Close and reopen the palette after removing access. The old link, count and excerpt should no longer appear. Check access to the direct link too. [Browser journeys](../../apps/web/e2e/journeys.e2e.ts) cover the generated school.
+
 | Route | Screen | Allowed | Blocked | Check |
 | --- | --- | --- | --- | --- |
 | `/` | Home | everyone | None | Heading greets the person by name. Staff see today's classes or absences, a Links section ("Add link" for the principal and office only), and staff notices sent to them (the sender of a staff notice sees who has read it; "New announcement" for those the school lets post to all staff, or to their own staff groups such as a Department head, issue 566), a parent sees their own children only, a student sees their own work |
@@ -21,8 +27,9 @@ Every route of the web app: who may open it, who may not, and what each of them 
 | `/lunch` | Lunch | `guardian-demo-1`, `staff-math` | `student-demo-10` (no menu entry) | Heading "Lunch"; a parent sees only their own children, staff only themself; `student-demo-10` sees "doesn't take lunch orders from you" |
 | `/lunch/manage` | Lunch menus and orders | `staff-office`, `staff-principal` | `staff-math`, `guardian-demo-1` | Week of December 14 with totals and the hand-out list. Blocked: "Only staff who manage lunch" |
 | `/conferences` | Conferences | `staff-math`, `guardian-demo-1` | `staff-office`, `student-demo-10` | Teacher: "Offer times". Parent: "Book a time". Blocked: "Conferences are for" teachers and parents |
-| `/inbox` | Messages | `staff-math`, `staff-office`, `guardian-demo-1` | `staff-billing`, `student-demo-10` | Heading "Messages"; only the person's own conversations. Blocked: "No conversations" and no New message button |
-| `/surveys` | Surveys | everyone | None | Heading "Surveys"; "For you to answer" lists only surveys the person was asked and hasn't answered. Only `staff-principal` sees "New survey" and "Surveys sent" (counts only, results after closing); `staff-office` and `staff-math` see neither |
+| `/inbox` | Messages | `staff-math`, `staff-office`, `guardian-demo-1` | `staff-billing`, `student-demo-10` | Heading "Messages"; only the person's own conversations. Filter eligible recipients and follow a search result to an older message. Blocked: "No conversations" and no New message button |
+| `/staff-hub` | Staff Hub | `staff-math`, `staff-principal`, `staff-office` | `guardian-demo-1`, `student-demo-10`, `staff-new` | Staff see only their channels and chats. The math teacher sees Grade 6 team. The principal can post to All staff but cannot open a Grade 6 link. Resolve a topic with supporting messages, reopen it and check previous resolutions. Only unchanged, readable sources appear. Blocked viewers see no names or conversations. |
+| `/surveys` | Surveys | everyone | None | Heading "Surveys"; "For you to answer" lists only surveys the person was asked and hasn't answered. Only `staff-principal` sees "New survey", "Surveys sent" (counts only, results after closing, with "Download CSV", "Print" and the date the survey is deleted) and "School rules for surveys"; `staff-office` and `staff-math` see neither |
 | `/projects` | Projects | `staff-principal`, `staff-math` | `guardian-demo-1`, `student-demo-10` | Blocked: "Projects are for school staff." |
 | `/groups` | Groups that aren't classes | `staff-principal`, `staff-homeroom-2`, `guardian-demo-1` | None | Heading "Groups". The principal sees all three groups with every student and the New group and Group kinds buttons (Group kinds: rename, add, remove, mark private; warns before making a private kind open); `staff-math` sees no Reading intervention; `guardian-demo-1` sees only their own children in each |
 | `/groups/$groupId/attendance` | A group's register (issue 511) | `staff-math`, once the principal turns on "Groups can take attendance" on Groups | `staff-principal` (manages groups, doesn't run it) | Heading "Attendance: Soccer team" and a register, or "This group doesn't meet today". With either switch off, its staff get "not found"; anyone who doesn't run the group is refused |
@@ -41,7 +48,8 @@ Every route of the web app: who may open it, who may not, and what each of them 
 | `/webhooks` | Webhooks | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can manage webhooks." |
 | `/feedback` | Feedback received | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can read feedback." |
 | `/alerts` | Emergency alert | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can send emergency alerts." |
-| `/drills` | Drills and training | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | "Record a drill or training", "This school year" and the log. Blocked: "Only staff whose role includes recording drills can open this page." |
+| `/drills` | Drills and training | `staff-principal`, `staff-office`, `staff-math` | `guardian-demo-1` | Every staff member sees "Your drills and training" ("I was there", follow-up action). Only `staff-principal` (`recordDrills`) also sees "Record a drill or training", "This school year", the log with each drill's register, who missed and its "Change" and "Remove" buttons, "Marking attendance" and "Kinds of drill and training" (rename, remove). Blocked: "Only staff can open this page." |
+| `/school-settings` | School settings | `staff-principal` | `staff-office` | Needs `changeSchoolSettings`. "Printouts": "Paper size" (Letter or A4) and "Mark printouts that show student details as confidential", each saved at once with a "Saved" toast. Every printout uses them: the lunch hand-out list at `/lunch/manage` prints marked confidential. Blocked: "Only staff who may change school settings can open this page." and no menu entry. |
 
 ## Inside a class
 

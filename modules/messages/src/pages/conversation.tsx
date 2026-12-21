@@ -7,17 +7,18 @@ import {
   MailIcon,
   StarIcon,
 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { ThreadWithPeople } from "@school-os/contract";
+import { errorKind, type MessageCursor, type ThreadWithPeople } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@school-os/ui/components/tooltip";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { addDays, relativeDay, shortDate, time } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
-import { useMe, usePendingReplies, useSend, useUpdateThread } from "../hooks.ts";
+import { useEarlier, useMe, usePendingReplies, useSend, useUpdateThread } from "../hooks.ts";
 import { usePersonName } from "./parts.tsx";
 
 /**
@@ -25,14 +26,27 @@ import { usePersonName } from "./parts.tsx";
  * Below md, where the sidebar becomes a slide-out menu, it is pinned to the screen under the app bar
  * (top-14 is the bar's h-14). From md up the sidebar sits beside the page, so it stays in the page.
  */
-/** One conversation. `overseen`: Principal or Office reading a thread they are not in, read only. */
+/** A reason is present only for an audited, read-only view by Principal or Office. */
 export function Conversation({
   thread,
-  overseen = false,
+  reason,
+  anchor,
 }: {
   thread: ThreadWithPeople;
-  overseen?: boolean;
+  reason?: string;
+  anchor?: string | undefined;
 }) {
+  const overseen = !!reason;
+  const [pages, setPages] = useState<MessageCursor[]>([]);
+  const earlier = useEarlier(thread.id, reason);
+  const showPage = (next: MessageCursor[]) => {
+    const before = next.at(-1);
+    if (before) earlier.mutate(before);
+    else earlier.reset();
+    setPages(next);
+  };
+  const page = pages.length ? earlier.data : thread;
+  const oldest = page?.messages[0];
   const { t } = useTranslation();
   const me = useMe();
   const meId = me.person.id;
@@ -62,15 +76,17 @@ export function Conversation({
 
   // Opening a conversation reads it, as in any inbox.
   useEffect(() => {
-    if (thread.unread && !overseen) mutate({ threadId: thread.id, unread: false });
-  }, [thread.unread, thread.id, mutate, overseen]);
+    if (thread.unread && !overseen && !anchor) mutate({ threadId: thread.id, unread: false });
+  }, [thread.unread, thread.id, mutate, overseen, anchor]);
 
   // The newest message sits just above the reply box, on opening and after each send.
-  const count = thread.messages.length + waiting.length;
+  const count = page?.messages.length;
+  const newest = page?.messages.at(-1)?.id;
+  const pending = waiting.length;
   useEffect(() => {
     const el = scroller.current;
-    if (el && count) el.scrollTop = el.scrollHeight;
-  }, [count]);
+    if (el && (count || pending) && newest) el.scrollTop = el.scrollHeight;
+  }, [count, newest, pending]);
 
   return (
     <article
@@ -140,15 +156,40 @@ export function Conversation({
       </header>
 
       <ol ref={scroller} className="flex flex-1 flex-col overflow-y-auto px-4 py-3">
-        {thread.messages.map((m, i) => {
+        {page?.hasOlder && oldest && (
+          <li className="flex justify-center py-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => showPage([...pages, { id: oldest.id, sentAt: oldest.sentAt }])}
+            >
+              {t("messages.older")}
+            </Button>
+          </li>
+        )}
+        {earlier.isPending && (
+          <li>
+            <output>{t("messages.loadingPage")}</output>
+          </li>
+        )}
+        {earlier.isError && (
+          <li>
+            <QueryError kind={errorKind(earlier.error)} onRetry={() => showPage(pages)} />
+          </li>
+        )}
+        {page?.messages.map((m, i) => {
           const mine = m.authorId === meId;
-          const prev = thread.messages[i - 1];
+          const prev = page.messages[i - 1];
           const day = m.sentAt.slice(0, 10);
           const newDay = prev?.sentAt.slice(0, 10) !== day;
           // A name only where the speaker changes; my own messages need none.
           const showName = !mine && (newDay || prev?.authorId !== m.authorId);
           return (
-            <li key={m.id} className="flex flex-col">
+            <li
+              key={m.id}
+              aria-current={m.id === anchor ? "true" : undefined}
+              className="flex flex-col rounded-lg aria-current:ring-2 aria-current:ring-ring"
+            >
               {newDay && (
                 <p className="my-3 self-center rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground first-letter:uppercase">
                   {dayLabel(day)}
@@ -183,6 +224,23 @@ export function Conversation({
             </li>
           );
         })}
+        {pages.length > 0 && (
+          <li className="flex flex-wrap justify-center gap-2 py-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={earlier.isPending}
+              onClick={() => showPage(pages.slice(0, -1))}
+            >
+              {t("messages.newer")}
+            </Button>
+            {pages.length > 1 && (
+              <Button size="sm" variant="outline" onClick={() => showPage([])}>
+                {t("messages.latest")}
+              </Button>
+            )}
+          </li>
+        )}
         {waiting.map((reply, i) => (
           <li key={i} className="mt-2 flex flex-col items-end gap-0.5">
             <p
@@ -200,7 +258,14 @@ export function Conversation({
         ))}
       </ol>
 
-      {overseen ? (
+      {anchor ? (
+        <Button
+          variant="outline"
+          onClick={() => void navigate({ to: "/inbox", search: { c: thread.id } })}
+        >
+          {t("messages.latest")}
+        </Button>
+      ) : overseen ? (
         <p className="border-t p-3 text-sm text-muted-foreground">
           {t("messages.oversee.readOnly")}
         </p>
@@ -210,6 +275,7 @@ export function Conversation({
           onSubmit={(e) => {
             e.preventDefault();
             if (!body.trim()) return;
+            showPage([]);
             send.mutate({ threadId: thread.id, body });
             setBody("");
           }}

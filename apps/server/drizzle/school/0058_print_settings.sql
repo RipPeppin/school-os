@@ -1,0 +1,1 @@
+ALTER TABLE "school" ADD COLUMN "print_settings" jsonb DEFAULT '{"paperSize":"letter","confidentialLine":true}'::jsonb NOT NULL;

@@ -35,7 +35,8 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { personName, shortDate } from "@school-os/ui/lib/format";
-import { useShortcut } from "@school-os/ui/lib/shortcuts";
+import { useScreenCommand } from "@school-os/ui/lib/shortcuts";
+import { gradeCommands } from "../manifest.ts";
 import { cn } from "@school-os/ui/lib/utils";
 import { QuizMarking } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
@@ -91,8 +92,14 @@ export function GradePage({
   const move = (by: number) =>
     setIndex((i) => Math.min(Math.max(i + by, 0), Math.max(entries.length - 1, 0)));
   // Repeats, so holding the keys steps through the class.
-  useShortcut("alt+arrowdown", () => move(1), { description: t("work.next"), repeat: true });
-  useShortcut("alt+arrowup", () => move(-1), { description: t("work.previous"), repeat: true });
+  useScreenCommand(gradeCommands.next, () => move(1), {
+    repeat: true,
+    enabled: entries.length > 0,
+  });
+  useScreenCommand(gradeCommands.previous, () => move(-1), {
+    repeat: true,
+    enabled: entries.length > 0,
+  });
 
   if (!queue.data) {
     if (!queue.isError) return <ListSkeleton rows={6} />;
@@ -380,9 +387,8 @@ function GradeForm({
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
   useEffect(() => scoreInput.current?.focus(), []);
   const form = useRef<HTMLFormElement>(null);
-  // Ctrl+Enter on a Mac too: the hint under the form says Ctrl+Enter everywhere.
-  useShortcut(readOnly ? null : "mod+enter ctrl+enter", () => form.current?.requestSubmit(), {
-    description: t("work.saveNext"),
+  useScreenCommand(gradeCommands.saveNext, () => form.current?.requestSubmit(), {
+    enabled: !readOnly && !grade.isPending,
   });
 
   const save = (e: FormEvent) => {

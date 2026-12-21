@@ -12,6 +12,7 @@ import { projectsProcedures } from "./modules/projects.ts";
 import { groupsProcedures } from "./modules/groups.ts";
 import { calendarProcedures } from "./modules/calendar.ts";
 import { messagingProcedures } from "./modules/messaging.ts";
+import { staffHubProcedures } from "./modules/staffHub.ts";
 import { webhooksProcedures } from "./modules/webhooks.ts";
 import { alertsProcedures } from "./modules/alerts.ts";
 import { drillsProcedures } from "./modules/drills.ts";
@@ -41,6 +42,7 @@ export const contract = {
   groups: groupsProcedures,
   calendar: calendarProcedures,
   messaging: messagingProcedures,
+  staffHub: staffHubProcedures,
   webhooks: webhooksProcedures,
   alerts: alertsProcedures,
   drills: drillsProcedures,
@@ -58,6 +60,7 @@ export const contract = {
 
 export type Contract = typeof contract;
 export type ApiClient = ContractRouterClient<Contract>;
+export { searchTokens, searchKey } from "./search.ts";
 
 /** Every procedure's dotted path, such as "core.roster", so a typo or a rename in a list fails `tsc`. */
 export type ProcedurePath<T = Contract, P extends string = ""> = {
@@ -67,13 +70,15 @@ export type ProcedurePath<T = Contract, P extends string = ""> = {
 }[keyof T & string];
 export type {
   HomeKind,
+  ModuleCommand,
   ModuleManifest,
   ModuleNavItem,
   ModuleWidget,
   SavedHomeLayout,
 } from "./module.ts";
-export { homeLayout, navFor, widgetsFor } from "./module.ts";
+export { commandsFor, mayInSomeClass, homeLayout, navFor, widgetsFor } from "./module.ts";
 export * from "./schemas.ts";
+export { newRequestId } from "./request-id.ts";
 export * from "./audit-entry.ts";
 export { isPrivateEndpoint, SafePath } from "./endpoints.ts";
 export * from "./import.ts";
@@ -114,7 +119,7 @@ export { countWords, plainText, wordCount } from "./discussions.ts";
 export { schoolLanguage } from "./languages.ts";
 export * from "./announcements.ts";
 export { SMS_COST_PER_SEGMENT, smsSegments } from "./sms.ts";
-export { type FeedEvent, toICalendar } from "./ical.ts";
+export { type FeedEvent, schoolInstant, toICalendar } from "./ical.ts";
 
 export * from "./modules/core.ts";
 export * from "./modules/gradebook.ts";
@@ -130,6 +135,7 @@ export * from "./modules/projects.ts";
 export * from "./modules/groups.ts";
 export * from "./modules/calendar.ts";
 export * from "./modules/messaging.ts";
+export * from "./modules/staffHub.ts";
 export * from "./modules/webhooks.ts";
 export * from "./modules/alerts.ts";
 export * from "./modules/drills.ts";
