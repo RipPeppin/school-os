@@ -7,6 +7,7 @@ import type { PgDatabase } from "drizzle-orm/pg-core";
 import { Client, Pool, type PoolConfig } from "pg";
 import * as controlSchema from "./control-schema.ts";
 import * as schoolSchema from "./school-schema.ts";
+import { SerialClient } from "./serial-client.ts";
 
 export { controlSchema, schoolSchema };
 export type ControlDb = NodePgDatabase<typeof controlSchema> & { $client: Pool };
@@ -26,6 +27,8 @@ export const CONTROL_DATABASE_URL =
  * The statement timeout is long enough for a school's migrations and restores.
  */
 export const POOL_LIMITS = {
+  // A transaction's queries take turns (issue 707).
+  Client: SerialClient,
   max: 8,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
