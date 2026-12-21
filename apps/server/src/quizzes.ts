@@ -20,7 +20,7 @@ import {
   quizStats,
   shownQuestions,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import { dueDatesOf } from "./assignments.ts";
 import * as audit from "./audit.ts";
@@ -33,7 +33,7 @@ const os = authed;
 type LineItemRow = typeof t.lineItem.$inferSelect;
 type AttemptRow = typeof t.quizAttempt.$inferSelect;
 type HandedIn = AttemptRow & { submittedAt: string };
-const handedIn = (a: AttemptRow): a is HandedIn => a.submittedAt !== null;
+const handedIn = <A extends AttemptRow>(a: A): a is A & HandedIn => a.submittedAt !== null;
 
 /** A quiz assignment, or NOT_FOUND for any other work. */
 async function quizWork(db: SchoolDb, id: string) {
@@ -49,11 +49,16 @@ async function quizOf(db: SchoolDb, lineItemId: string): Promise<Quiz | null> {
   return { assignmentId, ...quiz };
 }
 
-/** One student's attempts at a quiz in their order, the started one last. */
+/**
+ * One student's attempts at a quiz in their order, the started one last. Each carries the work's
+ * posted flag from the same statement: read apart, a teacher who holds the work and changes a score
+ * in between would have the new score shown as posted.
+ */
 const attemptsOf = (db: SchoolDb, lineItemId: string, studentId: PersonId) =>
   db
-    .select()
+    .select({ ...getTableColumns(t.quizAttempt), posted: t.lineItem.posted })
     .from(t.quizAttempt)
+    .innerJoin(t.lineItem, eq(t.lineItem.id, t.quizAttempt.lineItemId))
     .where(and(eq(t.quizAttempt.lineItemId, lineItemId), eq(t.quizAttempt.studentId, studentId)))
     .orderBy(asc(t.quizAttempt.place));
 
@@ -203,7 +208,6 @@ export const quizzes = {
     // Work scheduled for a later day stays hidden from students and parents (issue 198).
     if (!view.seesHeld && isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     const quiz = await quizOf(db, row.id);
-    const shown = view.seesHeld || row.posted;
     // seesHeld is the class's staff: only they see when a student left the tab.
     const staff = view.seesHeld;
     const attempts = await attemptsOf(db, row.id, studentId);
@@ -217,7 +221,9 @@ export const quizzes = {
       dueAt: own.dueAt,
       oneAtATime: quiz?.oneAtATime ?? false,
       needsCode: Boolean(quiz?.accessCode),
-      attempts: attempts.filter(handedIn).map((a) => attemptView(a, shown, staff)),
+      attempts: attempts
+        .filter(handedIn)
+        .map((a) => attemptView(a, view.seesHeld || a.posted, staff)),
       typedScore: staff ? await typedScore(db, row.id, studentId) : null,
       open: open ? openView(open) : null,
     };
@@ -297,7 +303,9 @@ export const quizzes = {
         .returning();
       if (!done || !handedIn(done)) throw new ORPCError("INTERNAL_SERVER_ERROR");
       await scoreResult(tx, row, viewer.id);
-      return attemptView(done, row.posted, false);
+      // Read after the score: a hold saved since the request began hides it.
+      const { posted } = await lineItemFor(tx, row.id);
+      return attemptView(done, posted, false);
     });
   }),
 

@@ -9,9 +9,9 @@ export const manifest = {
   name: "Gradebook",
   roles: ["teacher", "admin", "parent", "student"],
   pages: [
-    { path: "/grades", title: "Grades" },
-    { path: "/classes/$sectionId", title: "Class at a glance" },
-    { path: "/classes/$sectionId/grades", title: "Gradebook", helpSlug: "enter-grades" },
+    { path: "/grades" },
+    { path: "/classes/$sectionId" },
+    { path: "/classes/$sectionId/grades", helpSlug: "enter-grades" },
   ],
   nav: [
     {

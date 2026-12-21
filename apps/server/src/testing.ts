@@ -67,3 +67,17 @@ export function wrapQueries(
   });
   return () => void Reflect.set(proto, "query", real);
 }
+
+/** Counts the queries pg is given while its connection still runs another (a Promise.all on a transaction). */
+export function watchOverlaps(proto: object) {
+  let count = 0;
+  const restore = wrapQueries(proto, ({ client }, send) => {
+    const busy =
+      typeof client === "object" &&
+      client !== null &&
+      (Reflect.get(client, "_activeQuery") || Reflect.get(client, "_queryQueue")?.length);
+    if (busy) count++;
+    return send();
+  });
+  return { count: () => count, restore };
+}

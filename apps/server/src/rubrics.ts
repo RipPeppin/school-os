@@ -30,13 +30,16 @@ export const rubrics = {
     // Work scheduled for a later day stays hidden from students and parents (issue 198).
     if (!view.seesHeld && isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     const rubric = await rubricOf(db, row.id);
-    // Picked levels are held from the student and parents until the grades are posted.
-    if (!view.seesHeld && !row.posted) return { rubric, picks: null };
+    // The posted flag comes from the same statement as the picks: read apart, a teacher who holds the
+    // work and changes them in between would have the new picks shown as posted.
     const [picked] = await db
-      .select({ picks: t.rubricPicks.picks })
+      .select({ picks: t.rubricPicks.picks, posted: t.lineItem.posted })
       .from(t.rubricPicks)
+      .innerJoin(t.lineItem, eq(t.lineItem.id, t.rubricPicks.lineItemId))
       .where(and(eq(t.rubricPicks.lineItemId, row.id), eq(t.rubricPicks.studentId, studentId)));
-    return { rubric, picks: picked?.picks ?? null };
+    // Picked levels are held from the student and parents until the grades are posted.
+    if (!picked || (!view.seesHeld && !picked.posted)) return { rubric, picks: null };
+    return { rubric, picks: picked.picks };
   }),
 
   save: os.rubrics.save.handler(async ({ context, input }) => {
