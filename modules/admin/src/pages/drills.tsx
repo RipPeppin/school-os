@@ -18,6 +18,7 @@ import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
@@ -72,6 +73,7 @@ export function DrillsPage() {
   // The organiser comes to record a drill first; their own attendance follows the form.
   const own = (
     <>
+      {mine.isPending && !organiser && <ListSkeleton />}
       {mine.isLoadingError && <QueryError kind={errorKind(mine.error)} onRetry={mine.refetch} />}
       {mine.data && (
         <MyDrills drills={mine.data.drills} selfMark={mine.data.selfMark} me={me.person.id} />
@@ -94,6 +96,7 @@ export function DrillsPage() {
         description={t(organiser ? "drills.description" : "drills.staffDescription")}
       />
       {!data.data && own}
+      {organiser && data.isPending && <ListSkeleton />}
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && (
         <>

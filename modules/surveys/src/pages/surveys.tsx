@@ -33,6 +33,7 @@ import {
   FieldSet,
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { PrintButton, PrintPlaceholder } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
@@ -85,6 +86,7 @@ export function SurveysPage() {
         description={t("surveys.description")}
         actions={runs && <Button onClick={() => setCreating(true)}>{t("surveys.new")}</Button>}
       />
+      {data.isPending && <ListSkeleton />}
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && (
         <PageSection title={t("surveys.toAnswer")}>

@@ -8,6 +8,7 @@ import { Button } from "@school-os/ui/components/button";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useFormat } from "../format.ts";
@@ -49,6 +50,7 @@ export function WebhooksPage() {
     <Page width="narrow">
       <PageHeader title={t("webhooks.title")} description={t("webhooks.description")} />
       <PageSection title={t("webhooks.endpoints")}>
+        {data.isPending && <ListSkeleton />}
         {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
         {data.data && endpoints.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("webhooks.none")}</p>
