@@ -334,6 +334,7 @@ const endpoint = api.errors({
   BAD_REQUEST: apiErrors.BAD_REQUEST,
   CONFLICT: {},
 });
+const readEndpoint = endpoint.meta({ reads: true });
 const channelChange = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("create"),
@@ -439,11 +440,11 @@ export const staffHubProcedures = {
     .route({ method: "POST", path: "/staff-hub/channel" })
     .input(channelChange)
     .output(z.object({ id: key })),
-  inbox: endpoint
+  inbox: readEndpoint
     .route({ method: "POST", path: "/staff-hub/inbox" })
     .input(hubFilter)
     .output(page.extend({ ...timed.shape, topics: z.array(topic) })),
-  activity: endpoint
+  activity: readEndpoint
     .route({ method: "POST", path: "/staff-hub/activity" })
     .input(hubFilter)
     .output(
@@ -462,7 +463,7 @@ export const staffHubProcedures = {
         ),
       }),
     ),
-  history: endpoint
+  history: readEndpoint
     .route({ method: "POST", path: "/staff-hub/history" })
     .input(history)
     .output(
@@ -477,7 +478,7 @@ export const staffHubProcedures = {
         focus: z.int().nullable(),
       }),
     ),
-  resolutions: endpoint
+  resolutions: readEndpoint
     .route({ method: "POST", path: "/staff-hub/resolutions" })
     .input(byTopic.extend({ before: z.int().positive().optional() }))
     .output(
@@ -509,7 +510,7 @@ export const staffHubProcedures = {
       }),
     )
     .output(done),
-  destinations: endpoint
+  destinations: readEndpoint
     .route({ method: "POST", path: "/staff-hub/destinations" })
     .input(z.object({ addresses: z.array(hubAddress).min(1).max(250) }))
     .output(
@@ -556,7 +557,7 @@ export const staffHubProcedures = {
         .optional(),
     )
     .output(z.object({ items: z.array(report), more: z.boolean() })),
-  inspect: endpoint
+  inspect: readEndpoint
     .route({ method: "POST", path: "/staff-hub/inspect" })
     .input(oversight)
     .output(
@@ -582,7 +583,7 @@ export const staffHubProcedures = {
       }),
     )
     .output(done),
-  pulse: endpoint
+  pulse: readEndpoint
     .route({ method: "POST", path: "/staff-hub/pulse" })
     .input(z.object({ after: z.string().max(80), wait: z.boolean(), watch: key.optional() }))
     .output(

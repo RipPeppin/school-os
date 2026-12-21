@@ -8,7 +8,7 @@ import { desc, eq } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { suiteDatabases } from "./test-databases.ts";
-import { describePostgres, watchOverlaps } from "./testing.ts";
+import { describePostgres } from "./testing.ts";
 
 describePostgres("full export on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -16,7 +16,6 @@ describePostgres("full export on PostgreSQL", () => {
   let schoolDb: import("./db/index.ts").SchoolDb;
   const dbs = suiteDatabases("export");
   const dbUrl = dbs.url;
-  const overlaps = watchOverlaps(Client.prototype);
 
   beforeAll(async () => {
     const control = dbUrl("control");
@@ -33,7 +32,6 @@ describePostgres("full export on PostgreSQL", () => {
   }, 120_000);
 
   afterAll(async () => {
-    overlaps.restore();
     await index.closeAll();
     await dbs.drop();
   }, 60_000);
@@ -68,15 +66,31 @@ describePostgres("full export on PostgreSQL", () => {
       (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
     );
 
-  it("gives the same OneRoster files with an Idempotency-Key, which runs on a transaction, and never overlaps queries", async () => {
+  it("runs a resent export again: logged each time, no copy saved, refused once access is gone (issue 720)", async () => {
+    const principal = await as(DEMO.principal);
+    const role = await principal.core.saveRole({
+      name: "Exporter",
+      abilities: ["exportRecords"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({
+      roleId: role.id,
+      personId: DEMO.office,
+      scope: { kind: "school" },
+    });
+    const office = await as(DEMO.office, { "idempotency-key": "export-1" });
     const opts = { email: true, parents: true };
-    const before = overlaps.count();
-    const plain = await (await as(DEMO.principal)).exports.oneRoster(opts);
-    const keyed = await (
-      await as(DEMO.principal, { "idempotency-key": crypto.randomUUID() })
-    ).exports.oneRoster(opts);
-    expect(keyed).toEqual(plain);
-    expect(overlaps.count() - before).toBe(0);
+    const first = await office.exports.oneRoster(opts);
+    expect(await office.exports.oneRoster(opts)).toEqual(first);
+    const { auditEntry, idempotentRequest } = index.schoolSchema;
+    const logged = await schoolDb
+      .select()
+      .from(auditEntry)
+      .where(eq(auditEntry.action, "records.exported"));
+    expect(logged.map((e) => e.actorId)).toEqual([DEMO.office, DEMO.office]);
+    expect(await schoolDb.select().from(idempotentRequest)).toEqual([]);
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.office });
+    expect(await code(office.exports.oneRoster(opts))).toBe("FORBIDDEN");
   });
 
   it("lets only the principal export everything", async () => {
