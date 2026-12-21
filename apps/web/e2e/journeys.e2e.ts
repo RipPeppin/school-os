@@ -3588,8 +3588,7 @@ test("projects: a teacher adds one, comments and moves it; the principal sees th
   await page.getByRole("menuitem", { name: "Doing" }).click();
   await page.getByLabel("What's the next step?").fill("Book the hall");
   await page.getByRole("button", { name: "Move to Doing" }).click();
-  await expect(page.getByRole("dialog").getByText(/^Doing · Owner: /)).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // The card itself, not the line about it under Recent changes.
   const card = page
     .getByRole("main")
