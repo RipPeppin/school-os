@@ -59,10 +59,13 @@ export function offerReport(error: unknown, meta: MutationMeta | undefined) {
     title: i18n.t("feedback.error.title"),
     description: errorRef,
     type: "error",
-    action: {
-      label: i18n.t("feedback.error.report"),
-      onAction: () => openFeedback({ category: "broken", errorRef }),
-    },
+    // The demo has no feedback sheet to open.
+    ...(!import.meta.env.VITE_DEMO && {
+      action: {
+        label: i18n.t("feedback.error.report"),
+        onAction: () => openFeedback({ category: "broken", errorRef }),
+      },
+    }),
   });
 }
 

@@ -17,6 +17,7 @@ export const roles = [
   {
     id: "teacher",
     name: "Teacher",
+    demoPerson: "staff-math",
     line: "Type a score and press Enter. It saves and moves to the next student.",
     shot: { light: teacherLight, dark: teacherDark, phone: teacherPhone },
     alt: "A Math 7 gradebook: one row per student with their average, final grade and scores, and missing work marked in red.",
@@ -24,6 +25,7 @@ export const roles = [
   {
     id: "parent",
     name: "Parent",
+    demoPerson: "guardian-demo-1",
     line: "See how each child is doing, and what would raise a grade.",
     shot: { light: parentLight, dark: parentDark, phone: parentPhone },
     alt: "A parent's grades page with a button for each of three children, a grade for every class, a chart of one grade over time, and the work due next.",
@@ -31,6 +33,7 @@ export const roles = [
   {
     id: "student",
     name: "Student",
+    demoPerson: "student-demo-7",
     line: "See what is missing, what is due next and recent grades.",
     shot: { light: studentLight, dark: studentDark, phone: studentPhone },
     alt: "A grade 7 student's home screen: a to-do list with missing work first, then work by due date, beside recent grades and announcements.",
@@ -38,6 +41,7 @@ export const roles = [
   {
     id: "principal",
     name: "Principal",
+    demoPerson: "staff-principal",
     line: "See today's absences, post announcements and export the register.",
     shot: { light: principalLight, dark: principalDark, phone: principalPhone },
     alt: "A principal's home screen: today's absences (everyone is here) with an Export register button, a Send emergency alert button, announcements with a New announcement button, and upcoming events.",

@@ -164,6 +164,21 @@ The data has the hard cases: Arabic names, long names, a family with four childr
 
 **Port in progress.** The data is moving to a new model (`packages/contract/src/schemas.ts`, `packages/fake-data/src/generate.ts`). Today every screen (home, messages, calendar, the class pages, gradebook, attendance, Grades and projects) follows the viewer through it.
 
+## The public demo
+
+`apps/demo` is the demo at <https://school-os-demo.ayoub-abedrabbo.workers.dev> ([#717](https://github.com/Today20092/school-os/issues/717)). Each visitor gets their own fake school, and all of it runs in their browser: no server, no cost per visitor, and nothing they type leaves their device.
+
+- The page (`src/demo.tsx`) shows the demo bar and the app, `apps/web`, in a frame. The frame's `fetch` goes to a worker (`src/worker.ts`) that runs `apps/server` as it is, on [PGlite](https://pglite.dev), PostgreSQL compiled for browsers. `src/server/` holds the browser stand-ins for `pg` and the Node modules the server imports. When the server starts to use another one, the demo's build or tests fail; add the stand-in there, not in the server.
+- `pnpm --filter @school-os/demo seed` makes the starting database, already migrated and seeded, so a visitor waits for a download of about 7 MB and no migration.
+- The clock always opens at the fake school's day. Changes are saved in the browser (IndexedDB) until "Start over", or until a deploy changes the migrations or the fake school.
+- Several tabs share one school: one tab runs it, and another takes over when that tab closes.
+- `VITE_DEMO` marks the build. The app reads it only to hide its feedback buttons, which nobody would read.
+- Links pick a person: `?as=<personId>` on any route.
+
+`pnpm --filter @school-os/demo test` builds it and runs its browser tests: a visitor's tasks in Chromium, a phone, Firefox and WebKit, and every route in the feature map in Chromium. They live in `apps/demo/e2e`, not in `apps/web/e2e`, because they need the demo's build. `.github/workflows/deploy-demo.yml` deploys it after every push to `main`.
+
+What doesn't work there: file uploads (refused with a message), opening attached files and calendar feed links, and live updates, which arrive by the app's regular refresh instead. Messages, emails and notifications are saved but never sent.
+
 ## How a screen gets its data
 
 1. The **contract** (`packages/contract`) defines every request and response with Zod and oRPC. The real server (`apps/server`) answers the same contract.
