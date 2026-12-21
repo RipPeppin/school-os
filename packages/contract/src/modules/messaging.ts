@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { api, id } from "../procedure.ts";
+import { api, id, postRead } from "../procedure.ts";
 import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
 import { Person, PersonId, Section, SectionId } from "../schemas.ts";
 
@@ -66,7 +66,7 @@ const inboxFilter = z.object({
 export type MessageFilter = z.infer<typeof inboxFilter>;
 
 export const messagingProcedures = {
-  inbox: api
+  inbox: postRead
     .route({
       method: "POST",
       path: "/me/threads/inbox",
@@ -82,7 +82,7 @@ export const messagingProcedures = {
         classes: z.array(z.object({ id: SectionId, name: z.string() })),
       }),
     ),
-  history: api
+  history: postRead
     .route({
       method: "POST",
       path: "/me/threads/{threadId}/history",
@@ -143,7 +143,7 @@ export const messagingProcedures = {
     )
     .output(ThreadWithPeople),
   /** Principal and Office open a thread they are not in, with a recorded reason (docs/privacy.md). */
-  oversee: api
+  oversee: postRead
     .route({
       method: "POST",
       path: "/threads/{threadId}/oversee",

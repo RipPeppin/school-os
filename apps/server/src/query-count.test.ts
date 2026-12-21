@@ -136,6 +136,12 @@ describePostgres("query count on PostgreSQL", () => {
     const one = await queriesIn(commit(file(1, 2)));
     const many = await queriesIn(commit(file(2, 12)));
     expect(many).toBe(one);
+    // A keyed change runs in a transaction, where the import's Promise.all of reads takes turns: pg 9
+    // refuses a second query while one is running (issue 707).
+    const keyed = as(DEMO.office, { "idempotency-key": crypto.randomUUID() });
+    const sent = await watch(() => keyed.imports.commit({ csv: file(12, 13), decisions: {} }), 5);
+    expect(sent.value.studentsAdded).toBe(1);
+    expect(sent.atOnce).toBe(1);
   });
 
   it("a register with many absences, sent once with a key, takes the same queries as with one", async () => {
@@ -245,16 +251,15 @@ describePostgres("query count on PostgreSQL", () => {
     const { addDays } = await import("./clock.ts");
     const assignmentId = work.find((w) => w.assignment.lineItem.assignedAt <= today)!.assignment
       .lineItem.id;
-    const calls = (studentId: PersonId, keyed = false) => {
-      // A keyed request runs in a transaction, on one connection.
-      const student = () => as(studentId, keyed ? { "idempotency-key": crypto.randomUUID() } : {});
+    const calls = (studentId: PersonId) => {
+      const student = as(studentId);
       return [
-        () => student().core.me(),
-        () => student().assignments.todo({ studentId }),
-        () => student().gradebook.studentGrades({ studentId }),
-        () => student().announcements.list({ studentId }),
-        () => student().calendar.events({ from: today, to: addDays(today, 21), studentId }),
-        () => student().assignments.get({ assignmentId }),
+        () => student.core.me(),
+        () => student.assignments.todo({ studentId }),
+        () => student.gradebook.studentGrades({ studentId }),
+        () => student.announcements.list({ studentId }),
+        () => student.calendar.events({ from: today, to: addDays(today, 21), studentId }),
+        () => student.assignments.get({ assignmentId }),
       ];
     };
     // Sign-ins and the school-wide cache are not what this counts.
@@ -264,12 +269,12 @@ describePostgres("query count on PostgreSQL", () => {
       for (const call of calls(studentId)) replies.push(await call());
       return replies;
     };
-    const everyone = (keyed?: boolean) => () =>
-      Promise.all(roster.map(({ id }) => Promise.all(calls(id, keyed).map((call) => call()))));
+    const everyone = () =>
+      Promise.all(roster.map(({ id }) => Promise.all(calls(id).map((call) => call()))));
     expect(roster.length).toBeGreaterThan(10);
 
     const alone = await watch(() => oneByOne(roster[0]!.id));
-    const together = await watch(everyone(), 20);
+    const together = await watch(everyone, 20);
     // Sharing a read changes nobody's answer.
     for (const [i, { id }] of roster.entries())
       expect({ id, replies: together.value[i] }).toEqual({ id, replies: await oneByOne(id) });
@@ -277,10 +282,5 @@ describePostgres("query count on PostgreSQL", () => {
     // 15 x 78 when nothing is shared. Raise these only for a read the screen needs.
     expect(alone.count).toBeLessThanOrEqual(80);
     expect(together.count).toBeLessThanOrEqual(122);
-
-    // In a transaction the reads take turns: pg 9 refuses a second query while one is running.
-    const keyed = await watch(everyone(true), 5);
-    expect(keyed.value).toEqual(together.value);
-    expect(keyed.atOnce).toBe(1);
   });
 });
