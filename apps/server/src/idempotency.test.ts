@@ -1,12 +1,20 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 127 (ADR 0003): a change resent from the
 // offline queue with the same Idempotency-Key is saved once.
+import { contract } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
+import { Client } from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { describePostgres } from "./testing.ts";
+import { describePostgres, wrapQueries } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import * as z from "zod";
 
 const Body = z.object({ json: z.unknown() });
+const Procedure = z.object({
+  "~orpc": z.object({
+    route: z.object({ method: z.string().default("POST"), path: z.string() }),
+    meta: z.object({ reads: z.boolean().default(false) }),
+  }),
+});
 const obj = (v: unknown) => z.record(z.string(), z.unknown()).parse(v);
 
 describePostgres("idempotency keys on PostgreSQL", () => {
@@ -127,9 +135,11 @@ describePostgres("idempotency keys on PostgreSQL", () => {
   it("keeps one person's key away from another person", async () => {
     const office = await cookieFor(DEMO.office);
     const teacher = await cookieFor(DEMO.teacher);
-    const { body } = await rpc("core/me", undefined, office, "shared-key");
-    const mine = await rpc("core/me", undefined, teacher, "shared-key");
-    expect(obj(mine.body.json)["person"]).not.toEqual(obj(body.json)["person"]);
+    const note = { page: "/inbox", note: "Same words", category: "idea" };
+    const { body } = await rpc("feedback/send", note, office, "shared-key");
+    const mine = await rpc("feedback/send", note, teacher, "shared-key");
+    expect(mine.status).toBe(200);
+    expect(obj(mine.body.json)["id"]).not.toBe(obj(body.json)["id"]);
   });
 
   it("forgets a failed change, so a retry runs it again", async () => {
@@ -146,11 +156,11 @@ describePostgres("idempotency keys on PostgreSQL", () => {
 
   it("counts a key once per procedure, so reusing it elsewhere never replays another answer", async () => {
     const office = await cookieFor(DEMO.office);
-    const me = await rpc("core/me", undefined, office, "same-key");
-    const sections = await rpc("core/sections", {}, office, "same-key");
-    expect(sections.status).toBe(200);
-    expect(Array.isArray(sections.body.json)).toBe(true);
-    expect(sections.body.json).not.toEqual(me.body.json);
+    const note = { page: "/inbox", note: "Same key", category: "idea" };
+    const sent = await rpc("feedback/send", note, office, "same-key");
+    const language = await rpc("core/setLanguage", { language: "en" }, office, "same-key");
+    expect([sent.status, language.status]).toEqual([200, 200]);
+    expect(language.body.json).not.toEqual(sent.body.json);
   });
 
   it("forgets saved answers past their retention", async () => {
@@ -158,15 +168,85 @@ describePostgres("idempotency keys on PostgreSQL", () => {
     const r = index.schoolSchema.idempotentRequest;
     const db = index.schoolDb(dbUrl("a"));
     const office = await cookieFor(DEMO.office);
-    const key = "/rpc/core/me old";
-    expect((await rpc("core/me", undefined, office, "old")).status).toBe(200);
+    const key = "/rpc/core/setLanguage old";
+    const change = (k: string) => rpc("core/setLanguage", { language: "en" }, office, k);
+    expect((await change("old")).status).toBe(200);
     expect(await db.select().from(r).where(eq(r.key, key))).toHaveLength(1);
     // A saved answer older than 30 days is deleted (docs/privacy.md, Retention).
     await db
       .update(r)
       .set({ at: sql`now() - interval '31 days'` })
       .where(eq(r.key, key));
-    await rpc("core/me", undefined, office, "another");
+    await change("another");
     expect(await db.select().from(r).where(eq(r.key, key))).toEqual([]);
+  });
+
+  // Issue 720. Every procedure in the contract, so a new one is covered without a list here. A claim
+  // comes before the input is checked, so an empty input shows whether the key would be saved.
+  it("claims a key for changes only, never for a read, on /rpc and /api", async () => {
+    const cookie = await cookieFor(DEMO.principal);
+    const procedures: { path: string[]; method: string; url: string; reads: boolean }[] = [];
+    const walk = (node: object, path: string[]) => {
+      for (const [name, value] of Object.entries(node)) {
+        const found = Procedure.safeParse(value);
+        if (!found.success) {
+          walk(value, [...path, name]);
+          continue;
+        }
+        const { route, meta } = found.data["~orpc"];
+        procedures.push({
+          path: [...path, name],
+          method: route.method,
+          url: route.path.replace(/\{[^}]+\}/g, "x"),
+          reads: route.method === "GET" || meta.reads,
+        });
+      }
+    };
+    walk(contract, []);
+    expect(procedures.length).toBeGreaterThan(190);
+
+    let claims = 0;
+    const restore = wrapQueries(Client.prototype, ({ sql }, send) => {
+      if (sql.startsWith('insert into "idempotent_request"')) claims++;
+      return send();
+    });
+    const claimed: string[] = [];
+    const missing: string[] = [];
+    try {
+      for (const { path, method, url } of procedures)
+        for (const [name, verb, to] of [
+          ["rpc", "POST", `/rpc/${path.join("/")}`],
+          // A trailing slash reaches the same procedure.
+          ["rpc/", "POST", `/rpc/${path.join("/")}/`],
+          ["api", method, `/api${url}`],
+        ] as const) {
+          const before = claims;
+          const res = await app.fetch(
+            new Request(`http://localhost${to}`, {
+              method: verb,
+              headers: { cookie, "content-type": "application/json", "idempotency-key": "walk" },
+              ...(verb !== "GET" && { body: name === "api" ? "{}" : '{"json":{}}' }),
+            }),
+          );
+          // Not a procedure's own NOT_FOUND: the request must reach the procedure.
+          if (res.status === 404 && !(await res.text()).includes("NOT_FOUND"))
+            missing.push(`${name} ${path.join(".")}`);
+          if (claims > before) claimed.push(`${name} ${path.join(".")}`);
+        }
+    } finally {
+      restore();
+    }
+    expect(missing).toEqual([]);
+    // Survey answers and Staff Hub changes are never saved either (app.ts: savesReply).
+    const saved = procedures.filter(
+      (p) => !p.reads && p.path[0] !== "staffHub" && p.path.join(".") !== "surveys.answer",
+    );
+    expect(claimed).toEqual(
+      saved.flatMap(({ path, method }) => [
+        `rpc ${path.join(".")}`,
+        `rpc/ ${path.join(".")}`,
+        ...(method === "POST" ? [`api ${path.join(".")}`] : []),
+      ]),
+    );
   });
 });

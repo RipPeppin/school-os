@@ -1,7 +1,13 @@
 // The HTTP server: the contract over oRPC's RPC protocol at /rpc (the web app) and as REST at /api
 // (OpenAPI clients and the contract tests). Each request is served from its school's database.
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import { StandardOpenAPIMatcher } from "@orpc/openapi/standard";
 import { RPCHandler } from "@orpc/server/fetch";
+import {
+  type StandardMatcher,
+  type StandardMatchResult,
+  StandardRPCMatcher,
+} from "@orpc/server/standard";
 import { createHash } from "node:crypto";
 import { Hono, type Context as HonoContext, type MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -449,7 +455,28 @@ app.get("/staff-hub/events", async (c) => {
   }
 });
 
-function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandler<Context>) {
+/**
+ * Whether a resent Idempotency-Key gets this procedure's saved reply. Never for a read: its reply would
+ * be a second copy of student data, and a replay would skip the access check (issue 720).
+ */
+function savesReply({ path, procedure }: NonNullable<StandardMatchResult>) {
+  const { route, meta }: { route: { method?: string }; meta: { reads?: boolean } } =
+    procedure["~orpc"];
+  if (route.method === "GET" || meta.reads) return false;
+  // Hub changes recheck current membership even on replay. The sender's client ID is
+  // committed with the message, so a resend never posts twice.
+  if (path[0] === "staffHub") return false;
+  // A saved survey answer would keep who sent it with a hash of what they answered (issue 484).
+  // The path can't say whether a survey is named, so this holds for every survey.
+  return path.join(".") !== "surveys.answer";
+}
+
+function mount(
+  prefix: `/${string}`,
+  handler: RPCHandler<Context> | OpenAPIHandler<Context>,
+  matcher: StandardMatcher,
+) {
+  matcher.init(router);
   app.use(`${prefix}/*`, withSchool, async (c, next) => {
     const { school } = c.var;
     const sender = notifications;
@@ -492,32 +519,15 @@ function mount(prefix: `/${string}`, handler: RPCHandler<Context> | OpenAPIHandl
     if (config.NODE_ENV !== "development" && !rpcCalls(caller)) return tooMany(c);
     const key = c.req.header("idempotency-key");
     let response: Response;
-    // A saved survey answer would keep who sent it with a hash of what they answered (issue 484).
-    // The path can't say whether a survey is named, so this holds for every survey.
-    // Nor saved results: a named survey's hold each person's answers, and a replay would skip the access check (issue 594).
-    const survey = /\/surveys\/(?:[^/]+\/)?(?:answer|results)\/*$/.test(
-      new URL(c.req.url).pathname,
-    );
-    // Hub requests recheck current membership even on replay. The sender's client ID is
-    // committed with the message. Never retain a private read or ballot in the replay cache.
-    const hub = /^\/(?:rpc\/staffHub|api\/staff-hub)\//.test(new URL(c.req.url).pathname);
-    // Every search rechecks access. A client-supplied retry key must never preserve a name,
-    // a message excerpt or the answer to a question after membership changes.
-    const discovery = /^\/(?:rpc\/core|api\/me)\/(?:find|answer|search|names)\/*$/.test(
-      new URL(c.req.url).pathname,
-    );
-    const conversation = /^\/(?:rpc\/messaging\/history|api\/me\/threads\/[^/]+\/history)\/*$/.test(
-      new URL(c.req.url).pathname,
-    );
-    if (
-      !key ||
-      !context.viewerId ||
-      c.req.method !== "POST" ||
-      survey ||
-      hub ||
-      discovery ||
-      conversation
-    ) {
+    // The procedure the handler will run, found with its own matcher and path rule.
+    const match =
+      key && c.req.method === "POST"
+        ? await matcher.match(
+            "POST",
+            `/${new URL(c.req.url).pathname.replace(prefix, "").replace(/^\/|\/$/g, "")}`,
+          )
+        : undefined;
+    if (!key || !context.viewerId || !match || !savesReply(match)) {
       const handled = await handler.handle(c.req.raw, { prefix, context });
       if (!handled.matched) return next();
       response = c.newResponse(handled.response.body, handled.response);
@@ -641,5 +651,13 @@ async function once(
   }
 }
 
-mount("/rpc", new RPCHandler(router, { clientInterceptors: [logServerErrors] }));
-mount("/api", new OpenAPIHandler(router, { clientInterceptors: [logServerErrors] }));
+mount(
+  "/rpc",
+  new RPCHandler(router, { clientInterceptors: [logServerErrors] }),
+  new StandardRPCMatcher(),
+);
+mount(
+  "/api",
+  new OpenAPIHandler(router, { clientInterceptors: [logServerErrors] }),
+  new StandardOpenAPIMatcher(),
+);

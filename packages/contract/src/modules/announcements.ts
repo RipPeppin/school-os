@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { ByStudent, api, id } from "../procedure.ts";
+import { ByStudent, api, id, postRead } from "../procedure.ts";
 import { IsoDateTime, SchoolScoped } from "../record.ts";
 import { Audience, Person, PersonId } from "../schemas.ts";
 
@@ -64,7 +64,7 @@ export const announcementsProcedures = {
     .input(ByStudent.partial().extend({ announcementId: id.optional() }))
     .output(z.array(AnnouncementCard)),
   /** How many families, or staff for a staff audience, a post would reach, shown beside Post. */
-  reach: api
+  reach: postRead
     .route({
       method: "POST",
       path: "/announcements/reach",

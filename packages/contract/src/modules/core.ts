@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
-import { BySection, ByStudent, api } from "../procedure.ts";
+import { BySection, ByStudent, api, postRead } from "../procedure.ts";
 import { AuditEntry } from "../audit-entry.ts";
 import { RoleGrant, RoleScope, StaffGroup, StaffRole } from "../staff-roles.ts";
 import { Ability } from "../abilities.ts";
@@ -160,11 +160,11 @@ export type SchoolResults = z.infer<typeof schoolResults>;
 
 export const coreProcedures = {
   // POST keeps names and search terms out of URLs and access logs.
-  find: api
+  find: postRead
     .route({ method: "POST", path: "/me/find", summary: "Find records I may open" })
     .input(searchQuery)
     .output(schoolResults),
-  answer: api
+  answer: postRead
     .route({
       method: "POST",
       path: "/me/answer",
@@ -172,7 +172,7 @@ export const coreProcedures = {
     })
     .input(searchQuery)
     .output(schoolResults),
-  names: api
+  names: postRead
     .route({ method: "POST", path: "/me/names", summary: "Review nicknames for a record" })
     .input(nameTarget)
     .output(z.array(z.object({ id: Id, name: z.string(), approved: z.boolean() }))),
@@ -400,7 +400,7 @@ export const coreProcedures = {
     })
     .input(PushSubscription)
     .output(z.object({ ok: z.boolean() })),
-  search: api
+  search: postRead
     .route({
       // POST, so the search text stays out of URLs and the logs that keep them (docs/privacy.md).
       method: "POST",

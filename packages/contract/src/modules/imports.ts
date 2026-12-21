@@ -3,7 +3,7 @@ import { SafePath } from "../endpoints.ts";
 import { apiErrors } from "../errors.ts";
 import { ClassroomDecisions } from "../classroom.ts";
 import { DECISIONS, IMPORT_PROBLEMS, IMPORT_REASONS } from "../import.ts";
-import { api } from "../procedure.ts";
+import { api, postRead } from "../procedure.ts";
 import { SectionId } from "../schemas.ts";
 
 /** The largest import file (owner, 2026-12-10), in UTF-8 bytes. */
@@ -139,7 +139,7 @@ export type ImportPreview = z.infer<typeof ImportPreview>;
 export type ImportReport = z.infer<typeof ImportReport>;
 
 export const importsProcedures = {
-  preview: api
+  preview: postRead
     .route({
       method: "POST",
       path: "/imports/preview",
@@ -159,7 +159,7 @@ export const importsProcedures = {
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(ImportInput.extend({ decisions: Decisions }))
     .output(ImportReport),
-  previewRecords: api
+  previewRecords: postRead
     .route({
       method: "POST",
       path: "/imports/records/preview",
@@ -198,7 +198,7 @@ export const importsProcedures = {
         ClassroomFailed,
       ]),
     ),
-  classroomConnect: api
+  classroomConnect: postRead
     .route({
       method: "POST",
       path: "/imports/classroom/connect",
@@ -212,7 +212,7 @@ export const importsProcedures = {
       }),
     )
     .output(z.object({ url: z.string() })),
-  previewClassroom: api
+  previewClassroom: postRead
     .route({
       method: "POST",
       path: "/imports/classroom/preview",
