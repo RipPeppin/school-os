@@ -16,7 +16,6 @@ describePostgres("full export on PostgreSQL", () => {
   let schoolDb: import("./db/index.ts").SchoolDb;
   const dbs = suiteDatabases("export");
   const dbUrl = dbs.url;
-  // Before the pools exist: SerialClient binds the query method it finds when a connection is made.
   const overlaps = watchOverlaps(Client.prototype);
 
   beforeAll(async () => {
