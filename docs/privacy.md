@@ -83,7 +83,7 @@ Also:
 | Attendance: only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
 | Groups (#483): a private kind's group shows each student only to its staff, people who manage groups, and people who already see that student; an open kind's group shows whole to teachers and people who see every student, and to everyone else (Billing, families) only the students they already see; only manageGroups changes groups or kinds, each change audit-logged | `apps/server/src/groups.test.ts` |
 | Group meetings (#510): only the group's staff, its students and their families get its meetings on their own calendar; managing groups or seeing the group isn't enough; a shared calendar never shows them | `apps/server/src/groups.test.ts` |
-| Surveys: answers are stored with no person, time or order, and never reach the audit log, the saved-replay table or the full export; results show only after a survey closes, to staff who run surveys, and any question fewer than 5 people answered is hidden; the results CSV and the printed report hold no written answer; surveys are deleted 2 years after their last day | `apps/server/src/surveys.test.ts`, `modules/surveys/src/csv.test.ts`, `modules/surveys/src/pages/results-report.test.tsx` |
+| Surveys: an anonymous survey's answers are stored with no person, time or order, and any question fewer than 5 people answered is hidden; only a survey sent as named stores and shows who answered, everyone asked is told first, and students can be asked by name only when the school allows it (#594); no survey's answers reach the audit log, the saved-replay table or the full export; results show only after a survey closes, to staff who run surveys; the results CSV and the printed report hold no written answer and no name; surveys are deleted 2 years after their last day | `apps/server/src/surveys.test.ts`, `modules/surveys/src/csv.test.ts`, `modules/surveys/src/pages/results-report.test.tsx` |
 | Posting to staff (#566): the school decides who posts to all staff and who to their own staff groups; a head posts only to the groups they are in today and loses that the moment they leave; nobody posts to staff through being a member, a teacher or sending family announcements | `apps/server/src/communication.test.ts`: "posts to staff only as the school grants: all staff, or a head's own groups (issue 566)" |
 | Group announcements (#509): a notice to a group's families reaches only the families of its students as the group stands now, and the people who run it; a notice to its staff reaches only those staff; a reader sees the group's name, never who else is in it, so a private kind's group stays private; only those who send family announcements school-wide pick a group's families, and only those who post to all staff its staff | `apps/server/src/groups.test.ts` |
 | A group's attendance (#511): off until someone who manages groups lets groups take it and the group's owner or a manager turns it on, each switch audit-logged; only the staff who run the group read or take its register, only on its meeting days; it never changes the daily register | `apps/server/src/groups.test.ts`: "keeps attendance off until the school and the group turn it on" |
@@ -117,19 +117,34 @@ See the [staff verification record](communications/staff-verification.md) and [s
 
 ### Surveys
 
-Anonymous surveys (issue 484). A survey asks families (each guardian who gets notices), students or staff, optionally by grade. Staff with the "Send surveys" ability (the Principal to start with) send them and read the results.
+Surveys (issue 484). A survey asks families (each guardian who gets notices), students or staff, optionally by grade. Staff with the "Send surveys" ability (the Principal to start with) send them and read the results.
+
+The sender makes each survey **anonymous** or **named** (issue 594). Anonymous is the default. The choice is fixed when the survey is sent: there is no way to edit a sent survey. Surveys sent before the choice existed stay anonymous.
+
+Anonymous surveys:
 
 - An answer is saved as its own row with a random ID: no person, no time and no order. A separate list records who was asked and whether they answered, for the response rate and one answer each. That list never says what anyone answered.
-- Answering writes no audit entry, and the server never saves a replay of it (Idempotency-Key), since that would keep the person beside a hash of the answers.
 - While a survey is open, staff see only how many answered. Results show once it closes: otherwise a total that moved right after one person answered would reveal their answer.
-- A survey with fewer answers than its minimum group shows no results; a question fewer people answered than that stays hidden. Written answers are listed sorted, not in the order they came.
+- An anonymous survey with fewer answers than its minimum group shows no results; a question fewer people answered than that stays hidden. Written answers are listed sorted, not in the order they came.
 - The minimum group is 5. The principal may raise it for the school, never lower it, and each survey keeps the size it was sent with, so changing the rule later can't uncover a closed survey's small groups (issue 516).
+- Known limit: someone with direct access to the database (the host, or anyone holding a backup) could match an anonymous answer to a person, because the answer and the mark on the invite are saved together. The app, its API and its exports can't. The owner accepted this limit and chose no extra cryptography (issue 594, which replaces #518).
+
+Named surveys:
+
+- Each answer is saved with the person who gave it. Staff who run surveys see each person's answers by name once the survey closes. The minimum group doesn't apply, since there is nobody to hide.
+- The invite (inbox, email and push), the survey's card and the top of the survey itself say that the person's name is shown, before they answer.
+- Students can be asked by name only when the principal turns on "Allow named surveys of students". It is off to start with, the server enforces it, and turning it off doesn't change surveys already sent. Staff and families can always be asked by name.
+- When a person leaves, their named answers stay until the survey is deleted. The purge of departed people's data, not built yet, must cover them. The app has no way to merge or delete a person.
+
+Every survey:
+
+- Answering writes no audit entry, and the server never saves a replay of it (Idempotency-Key), since that would keep the person beside a hash of the answers. Server logs and search never hold an answer.
 - The principal may set the youngest grade whose students can be asked. Younger students, and students with no grade, aren't asked; their families still can be. Only someone with full access (the Principal) changes these rules, not a role manager or whoever runs surveys, and each change writes an audit entry. A rule applies to surveys sent after it changes: students already asked can still answer an open survey.
-- Staff who run surveys can download a closed survey's results as CSV (issue 517): how many picked each point or option and the percentage, per question. Written answers aren't in it, only how many wrote one, since each is one person's answer; a question the results hide stays hidden.
-- The printed results report (issue 584) holds the same counts as the CSV: written answers are left out, only how many wrote one, and hidden questions stay hidden.
-- Survey tables stay out of the full data export (decided in issue 517): the answer rows are single responses and the invites say who answered. The results CSV is how a school keeps a survey's counts.
+- Staff who run surveys can download a closed survey's results as CSV (issue 517): how many picked each point or option and the percentage, per question. Written answers aren't in it, only how many wrote one, since each is one person's answer; a question the results hide stays hidden. A named survey's CSV holds the same counts and no names: a file leaves the school's control.
+- The printed results report (issue 584) holds the same counts as the CSV: written answers are left out, only how many wrote one, and hidden questions stay hidden. A named survey's report has no names either, but its counts can cover one person, so it carries the confidentiality line.
+- Survey tables stay out of the full data export (decided in issue 517): the answer rows are single responses, with the person's name for a named survey, and the invites say who answered. The results CSV is how a school keeps a survey's counts.
 - A survey, its invites and its answers are deleted 2 years after its last day (`SURVEY_KEPT_YEARS`). The results sheet says until when it is kept.
-- Known limit: someone with direct access to the database (the host, or a backup) could match an answer to the invite marked in the same transaction. The app, its API and its exports can't. A stronger promise is an open question in issue 484.
+- Backups hold the whole database, named answers and who gave them included, and a restore brings back each survey as it was sent, anonymous or named.
 
 ## Retention
 

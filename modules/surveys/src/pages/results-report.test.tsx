@@ -22,6 +22,7 @@ const survey: RunSurvey = {
     { kind: "long", text: "Anything else?" },
     { kind: "agree", text: "Lunch is long enough" },
   ],
+  named: false,
   closesOn: "2026-12-01",
   closed: true,
   invited: 20,
@@ -64,6 +65,33 @@ it("prints counts and percentages, never a written answer or a hidden question",
   expect(text).toContain("surveys.hidden");
   await act(async () => root.unmount());
   expect(document.body.querySelector("[data-print-report]")).toBeNull();
+});
+
+it("prints a named survey's counts as personal data, with no written answer", async () => {
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <I18nextProvider i18n={i18n}>
+        <ResultsReport
+          schoolName="Test School"
+          settings={DEFAULT_PRINT_SETTINGS}
+          survey={{ ...survey, named: true }}
+          answered={1}
+          results={[
+            { kind: "counts", answered: 1, counts: [1, 0] },
+            { kind: "texts", answered: 1, texts: ["I hate fish"] },
+            { kind: "hidden" },
+          ]}
+        />
+      </I18nextProvider>,
+    ),
+  );
+  const text = document.body.querySelector("[data-print-report]")?.textContent ?? "";
+  expect(text).toContain("print.confidential");
+  expect(text).toContain("surveys.printNamed");
+  expect(text).toContain("surveys.nobody");
+  expect(text).not.toContain("fish");
+  await act(async () => root.unmount());
 });
 
 it("prints no results while the school's print settings load or after they fail", async () => {

@@ -1132,7 +1132,12 @@ test("survey: the principal sends a staff survey, five answer, and the counts do
       await viewAs(page, person);
       await go(page, "/surveys");
     }
-    await page.getByRole("button", { name: "Answer" }).click();
+    // Staff who are also parents may have a family survey from another journey beside it.
+    await page
+      .getByRole("article")
+      .filter({ hasText: title })
+      .getByRole("button", { name: "Answer" })
+      .click();
     const sheet = page.getByRole("dialog", { name: title });
     await sheet.getByRole("radio", { name: "Agree", exact: true }).check();
     await sheet.getByRole("textbox").fill(i === 0 ? secret : `Answer ${i}`);
@@ -1436,6 +1441,111 @@ test("palette sources: a student reaches a discussion prompt", async ({ page }) 
   await expect(
     page.getByText("Congruent shapes around you", { exact: true }).first(),
   ).toBeVisible();
+});
+
+test("named and anonymous surveys: a parent is told which is which, and the principal sees a name only on the named one (issue 594)", async ({
+  page,
+}) => {
+  const lastDay = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const surveys = [
+    { title: "Journey: field trip, named", named: true, answer: "Journey: I can drive" },
+    { title: "Journey: lunch, anonymous", named: false, answer: "Journey: less salt" },
+  ];
+  const form = page.getByRole("dialog", { name: "New survey" });
+  const choice = form.getByRole("group", { name: "Names on answers" });
+  await start(page, "staff-principal");
+  await go(page, "/surveys");
+  for (const s of surveys) {
+    await page.getByRole("button", { name: "New survey" }).click();
+    await form.getByLabel("Title").fill(s.title);
+    // Anonymous until the principal picks otherwise, also after sending a named survey.
+    await expect(choice.getByRole("button", { name: "Anonymous" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // The school keeps student surveys anonymous until the principal allows named ones.
+    await form.getByRole("button", { name: "Students", exact: true }).click();
+    await expect(choice.getByRole("button", { name: "Named" })).toBeDisabled();
+    await expect(form.getByText("The school keeps student surveys anonymous.")).toBeVisible();
+    await form.getByRole("button", { name: "Families", exact: true }).click();
+    if (s.named) await choice.getByRole("button", { name: "Named" }).click();
+    await form.getByLabel("Last day to answer").fill(lastDay);
+    await form
+      .getByRole("group", { name: "Question 1" })
+      .getByRole("button", { name: "Short answer" })
+      .click();
+    await form.locator("#survey-text-0").fill("What should we know?");
+    await form.getByRole("button", { name: "Send survey" }).click();
+    await expect(form).toBeHidden();
+  }
+
+  await viewAs(page, parent);
+  await go(page, "/surveys");
+  for (const s of surveys) {
+    const card = page.getByRole("article").filter({ hasText: s.title });
+    await expect(card).toContainText(s.named ? "Shows your name" : "Anonymous");
+    await card.getByRole("button", { name: "Answer" }).click();
+    const sheet = page.getByRole("dialog", { name: s.title });
+    await expect(sheet).toContainText(
+      s.named ? "This survey is not anonymous" : "Your answers are anonymous",
+    );
+    await sheet.getByRole("textbox").fill(s.answer);
+    await sheet.getByRole("button", { name: "Send answers" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(card).toHaveCount(0);
+  }
+  await expect(page.getByRole("heading", { name: "Surveys sent" })).toHaveCount(0);
+
+  await viewAs(page, principal);
+  await go(page, "/surveys");
+  for (const s of surveys) {
+    const card = page.getByRole("article").filter({ hasText: s.title });
+    await card.getByRole("button", { name: "Close now" }).click();
+    const confirm = page.getByRole("dialog", { name: "Close this survey now?" });
+    await confirm.getByRole("button", { name: "Close now" }).click();
+    await expect(confirm).toBeHidden();
+    await card.getByRole("button", { name: "Results" }).click();
+    const results = page.getByRole("dialog", { name: s.title });
+    if (s.named) {
+      const row = results.getByRole("list", { name: "Answers by name" }).getByRole("listitem");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(parent);
+      await expect(row).toContainText(s.answer);
+      // The download keeps to counts: no names, no written answers.
+      const downloading = page.waitForEvent("download");
+      await results.getByRole("button", { name: "Download CSV" }).click();
+      const file = await readFile(await (await downloading).path(), "utf8");
+      expect(file).not.toContain(parent);
+      expect(file).not.toContain(s.answer);
+    } else {
+      await expect(
+        results.getByText("Only 1 answered. Results show when at least 5 people answer."),
+      ).toBeVisible();
+      await expect(results).not.toContainText(parent);
+      await expect(results).not.toContainText(s.answer);
+    }
+    await page.keyboard.press("Escape");
+    await expect(results).toBeHidden();
+  }
+
+  // The principal allows named student surveys, and the form then offers them.
+  const allow = page.getByRole("checkbox", { name: "Allow named surveys of students" });
+  const save = page.getByRole("button", { name: "Save rules" });
+  await allow.click();
+  await save.click();
+  await expect(page.getByText("Rules saved.")).toBeVisible();
+  try {
+    await page.getByRole("button", { name: "New survey" }).click();
+    await form.getByRole("button", { name: "Students", exact: true }).click();
+    await choice.getByRole("button", { name: "Named" }).click();
+    await expect(form.getByText("People are told this before they answer.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(form).toBeHidden();
+  } finally {
+    await allow.click();
+    await save.click();
+    await expect(save).toHaveCount(0);
+  }
 });
 
 test("survey rules: the principal sets the youngest grade, the survey form follows it, office can't change it (issue 516)", async ({

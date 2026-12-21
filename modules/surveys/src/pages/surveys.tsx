@@ -6,6 +6,7 @@ import {
   errorKind,
   hasFullAccess,
   holds,
+  type NamedAnswers,
   type QuestionResult,
   type RunSurvey,
   type SurveyResults,
@@ -93,7 +94,10 @@ export function SurveysPage() {
             <ul className="flex flex-col gap-3">
               {data.data.toAnswer.map((s) => (
                 <li key={s.id} {...target("survey-" + s.id)}>
-                  <SurveyCard survey={s}>
+                  <SurveyCard
+                    survey={s}
+                    names={t(s.named ? "surveys.yourNameShows" : "surveys.anonymous")}
+                  >
                     <Button onClick={() => setAnswering(s)}>{t("surveys.answer")}</Button>
                   </SurveyCard>
                 </li>
@@ -124,6 +128,7 @@ export function SurveysPage() {
         <NewSurveySheet
           open={creating}
           youngestGrade={rules?.youngestGrade ?? null}
+          namedStudents={rules?.namedStudents ?? false}
           onClose={() => setCreating(false)}
         />
       )}
@@ -131,7 +136,16 @@ export function SurveysPage() {
   );
 }
 
-function SurveyCard({ survey: s, children }: { survey: Survey; children?: React.ReactNode }) {
+function SurveyCard({
+  survey: s,
+  names,
+  children,
+}: {
+  survey: Survey;
+  /** Whether answers carry names, in the reader's terms. */
+  names: string;
+  children?: React.ReactNode;
+}) {
   const { t } = useTranslation();
   return (
     <article className="flex flex-col gap-3 rounded-xl border bg-card p-4">
@@ -143,6 +157,8 @@ function SurveyCard({ survey: s, children }: { survey: Survey; children?: React.
           {s.closed ? t("surveys.closed") : t("surveys.closesOn", { date: shortDate(s.closesOn) })}
           {" · "}
           {t("surveys.questions", { count: s.questions.length })}
+          {" · "}
+          {names}
         </p>
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
@@ -156,7 +172,7 @@ function RunCard({ survey: s, onResults }: { survey: RunSurvey; onResults: () =>
   const close = useCloseSurvey();
   const [confirming, setConfirming] = useState(false);
   return (
-    <SurveyCard survey={s}>
+    <SurveyCard survey={s} names={t(s.named ? "surveys.named" : "surveys.anonymous")}>
       <div className="flex w-full flex-wrap items-center gap-2">
         <Badge variant="secondary">{text.audience(s.audience)}</Badge>
         <span className="text-sm">
@@ -244,7 +260,9 @@ function AnswerSheet({ survey: s, onClose }: { survey: Survey; onClose: () => vo
         >
           <SheetHeader className="pe-12">
             <SheetTitle dir="auto">{s.title}</SheetTitle>
-            <SheetDescription>{t("surveys.anonymous")}</SheetDescription>
+            <SheetDescription className={s.named ? "font-medium text-foreground" : ""}>
+              {t(s.named ? "surveys.namedNote" : "surveys.anonymousNote")}
+            </SheetDescription>
           </SheetHeader>
           <FieldGroup className="flex-1 overflow-y-auto px-4">
             {s.questions.map((q, i) => {
@@ -331,7 +349,7 @@ function ResultsSheet({
     const csv = resultsCsv(s.questions, r.questions, {
       agree: agreeKeys.map((k) => t(`surveys.agree.${k}`)),
       written: t("surveys.csvWritten"),
-      hidden: t("surveys.csvHidden"),
+      hidden: t(s.named ? "surveys.nobody" : "surveys.csvHidden"),
     });
     downloadCsv(`survey-results-${s.closesOn}.csv`, csv);
   };
@@ -340,20 +358,31 @@ function ResultsSheet({
       <SheetContent>
         <SheetHeader className="pe-12">
           <SheetTitle dir="auto">{s?.title}</SheetTitle>
-          <SheetDescription>{t("surveys.resultsNote", { min: s?.minGroup })}</SheetDescription>
+          <SheetDescription>
+            {s?.named ? t("surveys.resultsNamed") : t("surveys.resultsNote", { min: s?.minGroup })}
+          </SheetDescription>
         </SheetHeader>
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
           {data.isError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
           {r?.kind === "open" && <p className="text-sm">{t("surveys.stillOpen")}</p>}
           {r?.kind === "tooFew" && (
             <p className="text-sm">
-              {t("surveys.tooFew", { answered: r.answered, min: s?.minGroup })}
+              {s?.named
+                ? t("surveys.nobody")
+                : t("surveys.tooFew", { answered: r.answered, min: s?.minGroup })}
             </p>
           )}
           {r?.kind === "shown" &&
             s &&
             r.questions.map((result, i) => (
-              <Result key={i} number={i + 1} survey={s} index={i} result={result} />
+              <Result
+                key={i}
+                number={i + 1}
+                survey={s}
+                index={i}
+                result={result}
+                people={r.people}
+              />
             ))}
         </div>
         {s && (
@@ -414,13 +443,17 @@ function Result({
   survey,
   index,
   result,
+  people,
 }: {
   number: number;
   survey: RunSurvey;
   index: number;
   result: QuestionResult;
+  /** Who answered what, for a named survey; empty for an anonymous one. */
+  people: NamedAnswers[];
 }) {
   const { t } = useTranslation();
+  const { personName } = useSurveyText();
   const q = survey.questions[index];
   if (!q) return null;
   const heading = (
@@ -428,13 +461,36 @@ function Result({
       {number}. {q.text}
     </h3>
   );
+  const labels =
+    q.kind === "choice"
+      ? q.options
+      : agreeKeys.slice(0, AGREE_POINTS).map((k) => t(`surveys.agree.${k}`));
+  const byName = survey.named && (
+    <ul className="flex flex-col gap-2" aria-label={t("surveys.byName")}>
+      {people.map(({ person, answers }) => {
+        const a = answers[index] ?? null;
+        return (
+          a !== null && (
+            <li key={person.id} className="flex flex-col rounded-lg border p-2 text-sm">
+              <span dir="auto" className="font-medium">
+                {personName(person)}
+              </span>
+              <span dir="auto" className="wrap-anywhere whitespace-pre-wrap">
+                {typeof a === "number" ? labels[a] : a}
+              </span>
+            </li>
+          )
+        );
+      })}
+    </ul>
+  );
   switch (result.kind) {
     case "hidden":
       return (
         <section className="flex flex-col gap-2">
           {heading}
           <p className="text-sm text-muted-foreground">
-            {t("surveys.hidden", { min: survey.minGroup })}
+            {survey.named ? t("surveys.nobody") : t("surveys.hidden", { min: survey.minGroup })}
           </p>
         </section>
       );
@@ -442,22 +498,24 @@ function Result({
       return (
         <section className="flex flex-col gap-2">
           {heading}
-          <ul className="flex flex-col gap-2">
-            {result.texts.map((text, i) => (
-              <li key={i} dir="auto" className="rounded-lg border p-2 text-sm whitespace-pre-wrap">
-                {text}
-              </li>
-            ))}
-          </ul>
+          {byName || (
+            <ul className="flex flex-col gap-2">
+              {result.texts.map((text, i) => (
+                <li
+                  key={i}
+                  dir="auto"
+                  className="rounded-lg border p-2 text-sm whitespace-pre-wrap"
+                >
+                  {text}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       );
     case "counts":
       break;
   }
-  const labels =
-    q.kind === "choice"
-      ? q.options
-      : agreeKeys.slice(0, AGREE_POINTS).map((k) => t(`surveys.agree.${k}`));
   return (
     <section className="flex flex-col gap-2">
       {heading}
@@ -480,6 +538,7 @@ function Result({
           );
         })}
       </ul>
+      {byName}
     </section>
   );
 }

@@ -1,12 +1,14 @@
-// Anonymous surveys (issue 484). Answers are stored with no person, time or order; the invite
-// records only whether someone answered, for the response rate and one answer each. Results show
-// only once a survey closes, so a count that moves after one person answers can't reveal them, and
-// any question fewer than the survey's minimum group answered stays hidden (docs/privacy.md, Surveys).
+// Surveys, anonymous unless sent as named (issues 484, 594). Anonymous answers are stored with no
+// person, time or order; the invite records only whether someone answered, for the response rate and
+// one answer each. Results show only once a survey closes, so a count that moves after one person
+// answers can't reveal them, and any question fewer than the survey's minimum group answered stays
+// hidden (docs/privacy.md, Surveys). A named survey also stores and shows who gave each answer.
 // Each school sets that minimum and the youngest grade students may be asked in (issue 516).
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import {
   AGREE_POINTS,
+  type NamedAnswers,
   type PersonId,
   type QuestionResult,
   type SurveyAnswer,
@@ -33,6 +35,7 @@ const toSurvey = (s: Row, today: string) => ({
   title: s.title,
   audience: s.audience,
   questions: s.questions,
+  named: s.named,
   closesOn: s.closesOn,
   closed: !isOpen(s, today),
 });
@@ -153,6 +156,26 @@ async function surveyById(db: SchoolDb, id: string) {
   return row;
 }
 
+/** Who answered what in a named survey, by family name. */
+async function namedAnswers(db: SchoolDb, surveyId: string): Promise<NamedAnswers[]> {
+  const rows = await db
+    .select({
+      id: t.person.id,
+      givenName: t.person.givenName,
+      familyName: t.person.familyName,
+      arabicName: t.person.arabicName,
+      answers: t.surveyResponse.answers,
+    })
+    .from(t.surveyResponse)
+    .innerJoin(t.person, eq(t.person.id, t.surveyResponse.personId))
+    .where(eq(t.surveyResponse.surveyId, surveyId))
+    .orderBy(t.person.familyName, t.person.givenName, t.person.id);
+  return rows.map(({ answers, arabicName, ...p }) => ({
+    person: { ...p, arabicName: arabicName ?? undefined },
+    answers,
+  }));
+}
+
 async function pendingInvitations({ db, viewer, today }: SignedIn, match?: SQL) {
   const asked = await db
     .select({ survey: t.survey })
@@ -198,6 +221,10 @@ export const surveys = {
       throw new ORPCError("BAD_REQUEST", {
         message: "The school doesn't survey students that young.",
       });
+    if (audience.kind === "students" && input.named && !rules.namedStudents)
+      throw new ORPCError("BAD_REQUEST", {
+        message: "The school doesn't allow named surveys of students.",
+      });
     const invited = await audienceOf(db, audience, rules);
     if (invited.length === 0)
       throw new ORPCError("BAD_REQUEST", { message: "Nobody is in that audience." });
@@ -211,7 +238,7 @@ export const surveys = {
         .values(invited.map((personId) => ({ surveyId: id, personId })));
     });
     await context.notify?.({
-      ...noticeText.newSurvey(input.title, input.closesOn),
+      ...noticeText.newSurvey(input.title, input.closesOn, input.named),
       people: invited,
     });
     return { id, invited: invited.length };
@@ -242,6 +269,7 @@ export const surveys = {
         id: randomUUID(),
         schoolId,
         surveyId: survey.id,
+        personId: survey.named ? viewer.id : null,
         answers,
       });
     });
@@ -271,8 +299,9 @@ export const surveys = {
       .select({ answers: t.surveyResponse.answers })
       .from(t.surveyResponse)
       .where(eq(t.surveyResponse.surveyId, survey.id));
-    if (rows.length < survey.minGroup)
-      return { kind: "tooFew" as const, invited, answered: rows.length };
+    // Everyone asked by a named survey was told their name shows, so only what nobody answered is hidden.
+    const minGroup = survey.named ? 1 : survey.minGroup;
+    if (rows.length < minGroup) return { kind: "tooFew" as const, invited, answered: rows.length };
     return {
       kind: "shown" as const,
       invited,
@@ -280,8 +309,9 @@ export const surveys = {
       questions: tally(
         survey.questions,
         rows.map((r) => r.answers),
-        survey.minGroup,
+        minGroup,
       ),
+      people: survey.named ? await namedAnswers(db, survey.id) : [],
     };
   }),
   setRules: os.surveys.setRules.handler(async ({ context, input }) => {
@@ -310,7 +340,7 @@ export const surveys = {
   }),
 };
 
-/** Reuse open invitations. Never look in anonymous answers, tallies or the invitee list. */
+/** Reuse open invitations. Never look in answers, tallies or the invitee list. */
 export async function searchSurveys(c: SignedIn, q: SearchTerms) {
   const s = t.survey;
   const match = recordMatch(q, "survey", s.id, s.title);

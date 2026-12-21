@@ -4,7 +4,7 @@
 import { ORPCError } from "@orpc/server";
 import { type SurveyQuestion } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -26,9 +26,22 @@ describePostgres("surveys on PostgreSQL", () => {
     ({ setNow } = await import("./clock.ts"));
     setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
-    ({ app } = await import("./app.ts"));
+    const appModule = await import("./app.ts");
+    ({ app } = appModule);
+    const { createNotifications } = await import("./notifications.ts");
     const { seed } = await import("./db/seed.ts");
     await seed({ hostname: "localhost", databaseUrl: dbs.url("a") });
+    // Invites land in the inbox; nothing is delivered.
+    appModule.setNotifications(
+      createNotifications({
+        schoolFor: async () => {
+          throw new Error("not delivering in this test");
+        },
+        enqueue: async () => {},
+        email: async () => {},
+        signInLink: async () => "",
+      }),
+    );
   }, 120_000);
 
   afterAll(async () => {
@@ -102,9 +115,11 @@ describePostgres("surveys on PostgreSQL", () => {
     expect(Object.keys(responses[0]!).toSorted()).toEqual([
       "answers",
       "id",
+      "personId",
       "schoolId",
       "surveyId",
     ]);
+    expect(responses[0]!.personId).toBeNull();
     expect(JSON.stringify(responses)).not.toContain(first!);
 
     // While it is open, only the rate: a total that moves after one answer would reveal it.
@@ -162,6 +177,7 @@ describePostgres("surveys on PostgreSQL", () => {
           { kind: "counts", answered: 5, counts: [0, 5] },
           { kind: "hidden" },
         ],
+        people: [],
       });
     } finally {
       setNow(FAKE_SCHOOL_NOW);
@@ -198,7 +214,11 @@ describePostgres("surveys on PostgreSQL", () => {
     const t = index.schoolSchema;
     const db = index.schoolDb(dbs.url("a"));
     const principal = as(DEMO.principal);
-    expect((await principal.surveys.list()).rules).toEqual({ youngestGrade: null, minGroup: 5 });
+    expect((await principal.surveys.list()).rules).toEqual({
+      youngestGrade: null,
+      minGroup: 5,
+      namedStudents: false,
+    });
     expect((await as(DEMO.parent).surveys.list()).rules).toBeUndefined();
     // Never below five, whoever asks.
     expect(await code(principal.surveys.setRules({ youngestGrade: null, minGroup: 4 }))).toBe(
@@ -257,6 +277,107 @@ describePostgres("surveys on PostgreSQL", () => {
       await as(person).surveys.answer({ id, answers: [4, 1, null] });
     await principal.surveys.close({ id });
     expect(await principal.surveys.results({ id })).toMatchObject({ kind: "tooFew", answered: 5 });
+  });
+
+  it("shows a named survey's answers by name, only to who runs surveys, and never stores a name for an anonymous one (issue 594)", async () => {
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("a"));
+    const principal = as(DEMO.principal);
+    const send = (named?: boolean) =>
+      principal.surveys.create({
+        title: named ? "Named trip" : "Anonymous trip",
+        audience: { kind: "families", grades: [10] },
+        questions,
+        closesOn: "2026-12-18",
+        ...(named !== undefined && { named }),
+      });
+    const named = await send(true);
+    // Left out, the choice is anonymous.
+    const anonymous = await send();
+    const parent = as(DEMO.parent);
+    const asked = (await parent.surveys.list()).toAnswer;
+    expect(asked.find((s) => s.id === named.id)?.named).toBe(true);
+    expect(asked.find((s) => s.id === anonymous.id)?.named).toBe(false);
+    const invites = await db
+      .select({ title: t.notice.title, body: t.notice.body })
+      .from(t.notice)
+      .where(eq(t.notice.recipientId, DEMO.parent));
+    const invite = (title: string) =>
+      JSON.stringify(invites.filter((n) => JSON.stringify(n).includes(title)));
+    expect(invite("Named trip")).toContain("your name with your answers");
+    expect(invite("Named trip")).not.toContain("answers are anonymous");
+    expect(invite("Anonymous trip")).toContain("Your answers are anonymous");
+
+    const people = (
+      await db.select().from(t.surveyInvite).where(eq(t.surveyInvite.surveyId, anonymous.id))
+    ).map((i) => i.personId);
+    const five = [DEMO.parent, ...people.filter((p) => p !== DEMO.parent)].slice(0, 5);
+    for (const p of five)
+      await as(p).surveys.answer({ id: anonymous.id, answers: [4, 1, "Same words"] });
+    await parent.surveys.answer({ id: named.id, answers: [3, null, "By bus"] });
+
+    // Open, a named survey shows no more than an anonymous one.
+    expect(await principal.surveys.results({ id: named.id })).toEqual({ kind: "open" });
+    for (const id of [named.id, anonymous.id]) await principal.surveys.close({ id });
+    for (const refused of [DEMO.parent, DEMO.teacher, DEMO.office, DEMO.studentHigh])
+      expect(await code(as(refused).surveys.results({ id: named.id }))).toBe("FORBIDDEN");
+
+    // One answer is enough: the minimum group protects only anonymous answers.
+    expect(await principal.surveys.results({ id: named.id })).toMatchObject({
+      kind: "shown",
+      answered: 1,
+      questions: [
+        { kind: "counts", answered: 1, counts: [0, 0, 0, 1, 0] },
+        { kind: "hidden" },
+        { kind: "texts", answered: 1, texts: ["By bus"] },
+      ],
+      people: [{ person: { id: DEMO.parent }, answers: [3, null, "By bus"] }],
+    });
+    const hidden = await principal.surveys.results({ id: anonymous.id });
+    expect(hidden).toMatchObject({ kind: "shown", answered: 5, people: [] });
+    for (const p of five) expect(JSON.stringify(hidden)).not.toContain(p);
+    const stored = await db
+      .select({ surveyId: t.surveyResponse.surveyId, personId: t.surveyResponse.personId })
+      .from(t.surveyResponse)
+      .where(inArray(t.surveyResponse.surveyId, [named.id, anonymous.id]));
+    expect(stored.filter((r) => r.surveyId === anonymous.id).map((r) => r.personId)).toEqual(
+      five.map(() => null),
+    );
+    expect(stored.filter((r) => r.surveyId === named.id)).toEqual([
+      { surveyId: named.id, personId: DEMO.parent },
+    ]);
+    // Neither the audit log nor search says what a named person answered.
+    expect(JSON.stringify(await db.select().from(t.auditEntry))).not.toContain("By bus");
+    expect((await principal.core.find({ query: "By bus" })).items).toEqual([]);
+  }, 120_000);
+
+  it("asks students by name only once the school allows it (issue 594)", async () => {
+    const db = index.schoolDb(dbs.url("a"));
+    const t = index.schoolSchema;
+    const principal = as(DEMO.principal);
+    const send = (named: boolean) =>
+      code(
+        principal.surveys.create({
+          title: "Student voice",
+          audience: { kind: "students", grades: [10] },
+          named,
+          questions,
+          closesOn: "2026-12-18",
+        }),
+      );
+    // Rules saved before the setting existed don't have it: that means no.
+    await db.execute(sql`update ${t.school} set survey_rules = survey_rules - 'namedStudents'`);
+    expect((await principal.surveys.list()).rules?.namedStudents).toBe(false);
+    expect(await send(true)).toBe("BAD_REQUEST");
+    expect(await send(false)).toBe("ok");
+    const rules = { youngestGrade: null, minGroup: 5 };
+    expect(await code(as(DEMO.office).surveys.setRules({ ...rules, namedStudents: true }))).toBe(
+      "FORBIDDEN",
+    );
+    await principal.surveys.setRules({ ...rules, namedStudents: true });
+    expect(await send(true)).toBe("ok");
+    await principal.surveys.setRules({ ...rules, namedStudents: false });
+    expect(await send(true)).toBe("BAD_REQUEST");
   });
 
   it("deletes a survey, its invites and its answers the day after its 2 years are up, by the school's date", async () => {
