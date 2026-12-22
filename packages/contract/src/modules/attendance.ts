@@ -110,11 +110,20 @@ export const attendanceProcedures = {
     .route({
       method: "GET",
       path: "/attendance/absences/today",
-      summary: "The office's list of today's unexcused absences, unexplained first",
+      summary:
+        "Today's unexcused absences, unexplained first, and whether the class registers are all in",
     })
     .errors({ FORBIDDEN: {} })
     .output(
-      z.array(z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) })),
+      z.object({
+        absences: z.array(
+          z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) }),
+        ),
+        /** Class registers expected today, and how many of them aren't in. None on a day off. */
+        registers: z.object({ expected: z.number().int(), missing: z.number().int() }),
+        /** Students marked absent or excused today, in any register, who aren't in `absences`. */
+        otherAway: z.number().int(),
+      }),
     ),
   correct: api
     .route({

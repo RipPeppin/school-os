@@ -18,7 +18,7 @@ import {
   type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
-import { can, mustExist, authed, type SignedIn } from "./access.ts";
+import { can, inForceOn, mustExist, authed, type SignedIn } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
@@ -103,6 +103,52 @@ const groupStudents = async (db: SchoolDb, group: StudentGroup) =>
         (a, b) => a.familyName.localeCompare(b.familyName),
       )
     : [];
+
+/**
+ * The class registers expected on `day`, and how many aren't in (issue 764). Only class registers
+ * fill the daily register (`take`), so one is expected from each class that meets that weekday and
+ * has students, unless a school-wide all-day holiday covers the day. It is in once each of those
+ * students has a mark in it. A group's register never counts.
+ */
+async function registersOn(db: SchoolDb, day: string) {
+  const holidays = await db
+    .select({ audience: t.calendarEvent.audience })
+    .from(t.calendarEvent)
+    .where(
+      and(
+        eq(t.calendarEvent.kind, "holiday"),
+        eq(t.calendarEvent.allDay, true),
+        lte(t.calendarEvent.startsAt, `${day}T23:59:59`),
+        gte(t.calendarEvent.endsAt, `${day}T00:00:00`),
+      ),
+    );
+  if (holidays.some((h) => h.audience.scope === "school")) return { expected: 0, missing: 0 };
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
+  const enrolled = await db
+    .select({ sectionId: t.section.id, markId: m.id })
+    .from(t.section)
+    .innerJoin(
+      t.sectionMember,
+      and(
+        eq(t.sectionMember.sectionId, t.section.id),
+        eq(t.sectionMember.kind, "student"),
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+      ),
+    )
+    .leftJoin(
+      m,
+      and(
+        eq(m.sectionId, t.section.id),
+        eq(m.studentId, t.sectionMember.personId),
+        eq(m.date, day),
+      ),
+    )
+    .where(sql`${weekday} = any(${t.section.days})`);
+  return {
+    expected: new Set(enrolled.map((r) => r.sectionId)).size,
+    missing: new Set(enrolled.filter((r) => r.markId === null).map((r) => r.sectionId)).size,
+  };
+}
 
 /** The longest register export, so one request can't read every year at once. */
 const REGISTER_MAX_DAYS = 366;
@@ -264,13 +310,21 @@ export const attendance = {
     const { db } = context;
     can.keepRegister(context.viewer);
     const today = context.today;
+    // Class marks too: a student present first period can be marked absent later. Not groups'.
     const rows = await db
       .select({ mark: m, person: t.person })
       .from(m)
       .innerJoin(t.person, eq(t.person.id, m.studentId))
-      .where(and(eq(m.date, today), daily()));
+      .where(and(eq(m.date, today), isNull(m.groupId)));
     // Unexcused absences only: late and excused students are in school or accounted for (issue 130).
-    const away = rows.filter((r) => r.mark.status === "absent");
+    const away = rows.filter((r) => r.mark.sectionId === null && r.mark.status === "absent");
+    const listed = new Set(away.map((r) => r.person.id));
+    const otherAway = new Set(
+      rows
+        .filter((r) => r.mark.status === "absent" || r.mark.status === "excused")
+        .map((r) => r.person.id)
+        .filter((id) => !listed.has(id)),
+    ).size;
     const links = away.length
       ? await db
           .select({ studentId: t.guardianship.studentId, person: t.person })
@@ -287,7 +341,7 @@ export const attendance = {
             ),
           )
       : [];
-    return away
+    const absences = away
       .map((r) => ({
         record: toRecord(r.mark),
         student: toPerson(r.person),
@@ -298,6 +352,7 @@ export const attendance = {
           Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)) ||
           a.student.familyName.localeCompare(b.student.familyName),
       );
+    return { absences, registers: await registersOn(db, today), otherAway };
   }),
 
   correct: os.attendance.correct.handler(async ({ context, input }) => {
