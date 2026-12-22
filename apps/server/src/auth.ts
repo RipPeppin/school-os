@@ -48,12 +48,14 @@ export const devOutbox: { email: string; url: string }[] = [];
  */
 async function sendMagicLink(db: SchoolDb, { email, url }: { email: string; url: string }) {
   if (!(await personWithEmail(db, email))) return;
-  if (configuredEmail)
-    return configuredEmail({
+  if (configuredEmail) {
+    await configuredEmail({
       to: email,
       subject: "Your sign-in link",
       text: `Open this link to sign in. It works once, for a few minutes.\n\n${url}\n`,
     });
+    return;
+  }
   if (!config.dev)
     throw new APIError("NOT_IMPLEMENTED", { message: "Email sign-in is not set up." });
   devOutbox.push({ email, url });

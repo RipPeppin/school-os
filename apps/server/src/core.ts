@@ -149,6 +149,7 @@ export const core = {
       students: students.map(toPerson),
       today: context.today,
       singleKeyShortcuts: person.singleKeyShortcuts,
+      enterToSend: person.enterToSend,
     };
   }),
 
@@ -187,6 +188,14 @@ export const core = {
     await context.db
       .update(t.person)
       .set({ singleKeyShortcuts: input.on })
+      .where(eq(t.person.id, context.viewer.id));
+    return { ok: true };
+  }),
+
+  setEnterToSend: os.core.setEnterToSend.handler(async ({ context, input }) => {
+    await context.db
+      .update(t.person)
+      .set({ enterToSend: input.on })
       .where(eq(t.person.id, context.viewer.id));
     return { ok: true };
   }),

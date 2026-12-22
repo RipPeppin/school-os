@@ -260,14 +260,20 @@ function GiveRoleDialog({
     !!grant && !!role?.full && grants.filter((g) => g.roleId === role.id).length === 1;
 
   const submit = () => {
-    if (!role) return setMissing(t("permissions.pickRole"));
+    if (!role) {
+      setMissing(t("permissions.pickRole"));
+      return;
+    }
     const { scope, missing: pick } = finishScope(role.full ? draftOf() : draft);
-    if (!scope) return setMissing(t(pick));
+    if (!scope) {
+      setMissing(t(pick));
+      return;
+    }
     give.mutate(
       { roleId: role.id, personId: person.id, scope },
       {
         onSuccess: () => {
-          toast.add({ title: t("permissions.saved", { name }) });
+          toast.add({ title: t("permissions.saved", { name }), type: "success" });
           onClose();
         },
       },
@@ -366,7 +372,7 @@ function GiveRoleDialog({
                     { roleId: grant.roleId, personId: person.id },
                     {
                       onSuccess: () => {
-                        toast.add({ title: t("permissions.saved", { name }) });
+                        toast.add({ title: t("permissions.saved", { name }), type: "success" });
                         onClose();
                       },
                     },

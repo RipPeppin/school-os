@@ -194,6 +194,11 @@ const screens: Record<string, Screen> = {
   },
   "parent grades": { route: "/grades", viewer: parent, path: "/grades" },
   "parent units": { route: "/units", viewer: parent, path: "/units" },
+  "family class page": {
+    route: `${inClass}/student/$studentId`,
+    viewer: parent,
+    path: "/classes/section-55/student/student-demo-10",
+  },
   "student discussions": { route: "/discussions", viewer: student, path: "/discussions" },
   calendar: { route: "/calendar", viewer: teacher, path: "/calendar" },
   conferences: { route: "/conferences", viewer: parent, path: "/conferences" },

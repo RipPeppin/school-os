@@ -194,7 +194,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | `health` | core | 1.0 |
 | `documents` | core | 1.0 |
 | `state-reports` | `attendance`, `report-cards` | 1.0 |
-| `lesson-planning` | `courses` | 1.0 |
+| `lesson-planning` | `courses` | pilot |
 | `quizzes` | `courses`, `gradebook` | 1.0 |
 | `reports` | core | 1.0 |
 | `discussions` | `courses` | later |
@@ -443,6 +443,7 @@ Florida and scholarship reports. What each report must contain is in the roles n
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
+| Today's lesson plan | A goal, steps with minutes, and files ready to open on the class's Today tab. Students and guardians see the goal and the files the teacher shares. | T, P, 612 | new | pilot | Planned |
 | Lesson plans | Teachers write weekly lesson plans for each section. | T | School Pro | 1.0 | Planned |
 | Plan review | The principal reads plans and leaves comments. | A, T | new | 1.0 | Planned |
 | AI drafting help | Drafts lesson plans, grading feedback and report card comments for the teacher to change. Same rules as agents: off until the school turns it on, school-approved AI vendors only, student data only under a no-training contract, and a teacher reviews everything before a student or parent sees it. | T | School Pro, Classroom | 1.0 | Planned |

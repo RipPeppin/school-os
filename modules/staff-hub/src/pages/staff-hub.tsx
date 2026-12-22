@@ -16,7 +16,6 @@ import {
   ChevronDownIcon,
   HashIcon,
   ListFilterIcon,
-  MessagesSquareIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
@@ -28,6 +27,7 @@ import {
 import type { HubAddress, HubFilter, PersonId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@school-os/ui/components/input-group";
+import { senderIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
 import { draftKey, forgetDraft } from "../draft.ts";
 import { StaffStatus, useDraftList, usePending, usePreferences } from "../hooks.ts";
@@ -246,7 +246,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
         set({ kind: "compose", people: address.recipients });
         break;
       default:
-        return address satisfies never;
+        address satisfies never;
     }
   };
   const compose = () => set({ kind: "compose", channelId: c?.canStart ? c.id : undefined });
@@ -628,14 +628,19 @@ function Hub({ topic, message, channel, view, person }: Route) {
               {!feed && !isHub && !c ? (
                 <EmptyView />
               ) : (
-                <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5">
+                <section
+                  aria-label={t("activity")}
+                  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+                  tabIndex={0}
+                  className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
+                >
                   <Activity
                     {...props}
                     key={JSON.stringify(query)}
                     filter={query}
                     active={!expanded}
                   />
-                </div>
+                </section>
               )}
             </section>
           </div>
@@ -783,7 +788,7 @@ function EmptyView() {
   const { t } = useHub();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <MessagesSquareIcon aria-hidden className="size-9 text-muted-foreground" />
+      <senderIcon.staff aria-hidden className="size-9 text-muted-foreground" />
       <p className="text-sm text-muted-foreground">{t("startHere")}</p>
     </div>
   );

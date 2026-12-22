@@ -33,8 +33,11 @@ export function SignIn() {
   const [error, setError] = useState<string | undefined>(() =>
     new URLSearchParams(location.search).has("sign-in-error") ? t("signIn.notLinked") : undefined,
   );
-  // Back to the page they opened, without the error flag.
-  const callbackURL = location.pathname;
+  // Back to the page they opened, such as one conversation, without the error flags.
+  const opened = new URL(location.href);
+  opened.searchParams.delete("error");
+  opened.searchParams.delete("sign-in-error");
+  const callbackURL = opened.pathname + opened.search;
 
   // The server's own error text is English-only and technical, so each action has its own message.
   const run = async (action: () => Promise<void>, failed: string) => {

@@ -4,10 +4,11 @@ import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
+import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { addDays, firstName, percent, shortDate } from "@school-os/ui/lib/format";
+import { firstName, percent, shortDate } from "@school-os/ui/lib/format";
 
 import { GradeTrendChart } from "../charts.tsx";
 import { ChildSwitcher, TodoList } from "@school-os/module-home";
@@ -82,21 +83,13 @@ function ClassDetails({
   const current = grades.data.find((g) => g.section.id === selected) ?? grades.data[0];
   const pointsFor = (sectionId: string) =>
     trend.data?.find((x) => x.sectionId === sectionId)?.points ?? [];
-  /** Change over the last two weeks of graded work, in percentage points. */
-  const change = (sectionId: string) => {
-    const pts = pointsFor(sectionId);
-    const recent = pts.at(-1);
-    const before = [...pts].reverse().find((p) => p.date <= addDays(me.today, -14)) ?? pts[0];
-    if (pts.length < 2 || !recent || !before) return null;
-    return Math.round((recent.percent - before.percent) * 10) / 10;
-  };
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[2fr_3fr]">
       <PageSection title={t("classes.grades.classes")}>
         <ul className="flex flex-col gap-2">
           {grades.data.map((g) => {
-            const delta = change(g.section.id);
+            const delta = trend.data?.find((x) => x.sectionId === g.section.id)?.change ?? null;
             const active = g.section.id === current?.section.id;
             return (
               <li key={g.section.id}>
@@ -133,6 +126,19 @@ function ClassDetails({
           <PageSection
             title={current.section.courseName}
             description={current.teacherNames.join(", ")}
+            actions={
+              <Button
+                variant="outline"
+                render={
+                  <Link
+                    to="/classes/$sectionId/student/$studentId"
+                    params={{ sectionId: current.section.id, studentId }}
+                  />
+                }
+              >
+                {t("classes.grades.openClass")}
+              </Button>
+            }
           >
             <div className="flex items-baseline gap-3">
               <span className="text-5xl font-semibold">{current.letter ?? "–"}</span>

@@ -736,7 +736,10 @@ export function KindRow({ kind }: { kind: string }) {
     const to = typeof value === "string" ? value.trim() : "";
     // The box starts with the name in the viewer's language: saving it unchanged would replace a
     // translated starter kind with that text for everyone.
-    if (to === name) return setRenaming(false);
+    if (to === name) {
+      setRenaming(false);
+      return;
+    }
     const section = e.currentTarget.closest("section");
     // mutateAsync, as in removing: the reload replaces this row before mutate's callbacks would run.
     rename.mutateAsync({ kind, to }).then(

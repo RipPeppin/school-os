@@ -40,7 +40,7 @@ export function TodoList({
   if (all.length === 0) {
     return (
       <p className="flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-        <statusIcon.success className="size-4 text-success" aria-hidden />
+        <statusIcon.done className="size-4 text-muted-foreground" aria-hidden />
         {t("todo.allDone")}
       </p>
     );

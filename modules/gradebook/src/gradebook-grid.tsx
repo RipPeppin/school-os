@@ -334,7 +334,7 @@ function GradeCell({
             setValue(saved);
           }
         }}
-        className="h-9 w-full rounded-md border border-transparent bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground hover:border-input data-[missing=true]:placeholder:text-destructive focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60 data-[waiting=true]:bg-info/10"
+        className="h-9 w-full rounded-md border border-transparent bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground hover:border-input data-[missing=true]:placeholder:text-destructive focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60 data-[waiting=true]:bg-muted"
         data-missing={status === "missing"}
         data-waiting={waiting}
         data-saving={save.isPending}
@@ -358,7 +358,7 @@ function GradeCell({
       {(waiting || (status === "excused" && !value)) && (
         <statusIcon.info
           aria-hidden
-          className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-info"
+          className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
         />
       )}
       {countsAs !== null && (

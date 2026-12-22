@@ -174,14 +174,19 @@ function GroupDialog({
       document.getElementById("group-name")?.focus();
       return;
     }
-    if (kind === "gradeTeachers" && gradeLevels.length === 0)
-      return setMissing(t("permissions.pickGrade"));
+    if (kind === "gradeTeachers" && gradeLevels.length === 0) {
+      setMissing(t("permissions.pickGrade"));
+      return;
+    }
     const given: StaffGroup["roles"] = [];
     for (const role of roles) {
       const draft = scopes[role.id];
       if (!draft) continue;
       const { scope, missing: pick } = finishScope(draft);
-      if (!scope) return setMissing(`${text.roleName(role)}: ${t(pick)}`);
+      if (!scope) {
+        setMissing(`${text.roleName(role)}: ${t(pick)}`);
+        return;
+      }
       given.push({ roleId: role.id, scope });
     }
     const members: GroupMembers =
@@ -194,7 +199,7 @@ function GroupDialog({
       { ...(group && { id: group.id }), name: wanted, members, roles: given },
       {
         onSuccess: () => {
-          toast.add({ title: t("permissions.roleSaved", { role: wanted }) });
+          toast.add({ title: t("permissions.roleSaved", { role: wanted }), type: "success" });
           onClose();
         },
       },

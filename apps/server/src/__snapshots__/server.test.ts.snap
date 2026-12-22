@@ -4133,6 +4133,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -4170,6 +4171,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": -0.8,
           "points": [
             {
               "date": "2026-11-01",
@@ -4954,6 +4956,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-11-04",
@@ -4995,6 +4998,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": 2.7,
           "points": [
             {
               "date": "2026-11-01",
@@ -5776,6 +5780,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 3.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -5813,6 +5818,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-01",
@@ -8521,6 +8527,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 9.9,
           "points": [
             {
               "date": "2026-10-30",
@@ -8558,6 +8565,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-10-29",
@@ -8595,6 +8603,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 2.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -8628,6 +8637,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -0.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -8661,6 +8671,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-05",
@@ -8702,6 +8713,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.4,
           "points": [
             {
               "date": "2026-11-01",
@@ -11129,6 +11141,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 8.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -11162,6 +11175,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 3.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -11199,6 +11213,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -3.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -11232,6 +11247,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 2.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -11265,6 +11281,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -3.8,
           "points": [
             {
               "date": "2026-11-05",
@@ -11306,6 +11323,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": 0.1,
           "points": [
             {
               "date": "2026-11-01",
@@ -13732,6 +13750,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 2,
           "points": [
             {
               "date": "2026-10-30",
@@ -13761,6 +13780,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -13794,6 +13814,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -13827,6 +13848,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -3.7,
           "points": [
             {
               "date": "2026-11-04",
@@ -13860,6 +13882,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -11.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -13901,6 +13924,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -17570,6 +17594,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -17607,6 +17632,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": -0.8,
           "points": [
             {
               "date": "2026-11-01",
@@ -17644,6 +17670,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-11",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-08",
@@ -17677,6 +17704,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-12",
         },
         {
+          "change": -0.5,
           "points": [
             {
               "date": "2026-11-05",
@@ -17718,6 +17746,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-13",
         },
         {
+          "change": 0.5,
           "points": [
             {
               "date": "2026-10-31",
@@ -19751,6 +19780,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -19784,6 +19814,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -19821,6 +19852,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 7.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -19854,6 +19886,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 8.5,
           "points": [
             {
               "date": "2026-11-04",
@@ -19891,6 +19924,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -19932,6 +19966,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.9,
           "points": [
             {
               "date": "2026-11-01",
@@ -22636,6 +22671,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 6.7,
           "points": [
             {
               "date": "2026-10-31",
@@ -22669,6 +22705,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-49",
         },
         {
+          "change": 1.1,
           "points": [
             {
               "date": "2026-11-02",
@@ -22702,6 +22739,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-51",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -22743,6 +22781,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-53",
         },
         {
+          "change": -4.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -22772,6 +22811,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-55",
         },
         {
+          "change": -3.1,
           "points": [
             {
               "date": "2026-10-30",
@@ -22805,6 +22845,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-57",
         },
         {
+          "change": 1.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -22846,6 +22887,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-58",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -25380,6 +25422,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 9.9,
           "points": [
             {
               "date": "2026-10-30",
@@ -25417,6 +25460,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-10-29",
@@ -25454,6 +25498,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 2.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -25487,6 +25532,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -0.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -25520,6 +25566,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-05",
@@ -25561,6 +25608,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.4,
           "points": [
             {
               "date": "2026-11-01",
@@ -27988,6 +28036,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 8.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -28021,6 +28070,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 3.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -28058,6 +28108,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -3.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -28091,6 +28142,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 2.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -28124,6 +28176,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -3.8,
           "points": [
             {
               "date": "2026-11-05",
@@ -28165,6 +28218,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": 0.1,
           "points": [
             {
               "date": "2026-11-01",
@@ -30591,6 +30645,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 2,
           "points": [
             {
               "date": "2026-10-30",
@@ -30620,6 +30675,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -30653,6 +30709,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -30686,6 +30743,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -3.7,
           "points": [
             {
               "date": "2026-11-04",
@@ -30719,6 +30777,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -11.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -30760,6 +30819,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -34623,6 +34683,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -34656,6 +34717,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -34693,6 +34755,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 7.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -34726,6 +34789,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 8.5,
           "points": [
             {
               "date": "2026-11-04",
@@ -34763,6 +34827,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -34804,6 +34869,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.9,
           "points": [
             {
               "date": "2026-11-01",
@@ -37533,6 +37599,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 6.7,
           "points": [
             {
               "date": "2026-10-31",
@@ -37566,6 +37633,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-49",
         },
         {
+          "change": 1.1,
           "points": [
             {
               "date": "2026-11-02",
@@ -37599,6 +37667,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-51",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -37640,6 +37709,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-53",
         },
         {
+          "change": -4.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -37669,6 +37739,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-55",
         },
         {
+          "change": -3.1,
           "points": [
             {
               "date": "2026-10-30",
@@ -37702,6 +37773,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-57",
         },
         {
+          "change": 1.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -37743,6 +37815,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-58",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -40089,6 +40162,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -40126,6 +40200,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": -0.8,
           "points": [
             {
               "date": "2026-11-01",
@@ -40163,6 +40238,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-11",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-08",
@@ -40196,6 +40272,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-12",
         },
         {
+          "change": -0.5,
           "points": [
             {
               "date": "2026-11-05",
@@ -40237,6 +40314,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-13",
         },
         {
+          "change": 0.5,
           "points": [
             {
               "date": "2026-10-31",
@@ -41490,6 +41568,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -41862,6 +41941,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -42343,6 +42423,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -44986,6 +45067,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -10,
           "points": [
             {
               "date": "2026-11-01",
@@ -45027,6 +45109,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-0",
         },
         {
+          "change": -1.4,
           "points": [
             {
               "date": "2026-11-01",
@@ -45072,6 +45155,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-1",
         },
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-11-01",
@@ -45109,6 +45193,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-2",
         },
         {
+          "change": 2.8,
           "points": [
             {
               "date": "2026-11-04",
@@ -45150,6 +45235,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-3",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-01",
@@ -47078,6 +47164,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 1,
           "points": [
             {
               "date": "2026-11-04",
@@ -47119,6 +47206,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-20",
         },
         {
+          "change": -1.5,
           "points": [
             {
               "date": "2026-11-01",
@@ -47160,6 +47248,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-21",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -47205,6 +47294,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-22",
         },
         {
+          "change": -10,
           "points": [
             {
               "date": "2026-10-30",
@@ -47246,6 +47336,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-23",
         },
         {
+          "change": 5,
           "points": [
             {
               "date": "2026-11-04",
@@ -49386,6 +49477,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -49427,6 +49519,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-42",
         },
         {
+          "change": 2.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -49460,6 +49553,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-43",
         },
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -49493,6 +49587,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-44",
         },
         {
+          "change": -2.1,
           "points": [
             {
               "date": "2026-11-04",
@@ -49526,6 +49621,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-45",
         },
         {
+          "change": -0.5,
           "points": [
             {
               "date": "2026-10-30",
@@ -49559,6 +49655,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-46",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -51842,6 +51939,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -51875,6 +51973,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-50",
         },
         {
+          "change": 1.6,
           "points": [
             {
               "date": "2026-11-05",
@@ -51908,6 +52007,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-52",
         },
         {
+          "change": -1.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -51941,6 +52041,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-54",
         },
         {
+          "change": 3.7,
           "points": [
             {
               "date": "2026-11-04",
@@ -51974,6 +52075,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-56",
         },
         {
+          "change": -5.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -52003,6 +52105,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-57",
         },
         {
+          "change": -1.7,
           "points": [
             {
               "date": "2026-11-01",
@@ -52044,6 +52147,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-58",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-10-31",
@@ -55162,6 +55266,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -55372,6 +55477,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -55464,6 +55570,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "leila.barakat@cedarhill.example",
@@ -55651,6 +55758,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -57988,6 +58096,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "nadia.haddad-al-rashidi@example.com",
@@ -58111,6 +58220,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -60114,6 +60224,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "عبد الرحمن",
@@ -60611,6 +60722,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "ليلى",
@@ -61064,6 +61176,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "مريم",
@@ -61285,6 +61398,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "sara.mansour@cedarhill.example",
@@ -62236,6 +62350,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "daniel.toure@cedarhill.example",

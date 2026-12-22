@@ -59,6 +59,8 @@ export type NewNotice = {
   body: string;
   /** The same notice in other languages; each recipient gets the one for their language (ADR 0011). */
   translations?: Partial<Record<Language, { title: string; body: string }>>;
+  /** The app page the email's sign-in link opens; the home page when not set. */
+  path?: string;
   /** Goes to every guardian whatever their settings, and by SMS as well (issue 23). */
   emergency?: boolean;
   people?: PersonId[];
@@ -106,7 +108,7 @@ export function createNotifications(deps: {
   email: EmailSender;
   sms?: SmsSender | undefined;
   push?: PushSender | undefined;
-  signInLink: (school: SchoolConnection, email: string) => Promise<string>;
+  signInLink: (school: SchoolConnection, email: string, path?: string) => Promise<string>;
 }) {
   /**
    * Stores one notice per recipient for each of `inputs`, not queued yet, in a few queries however
@@ -160,6 +162,7 @@ export function createNotifications(deps: {
         recipientId,
         ...pick(input, languages.get(recipientId)),
         emergency: input.emergency ?? false,
+        path: input.path,
       })),
     );
     await inBatches(rows, (batch) => db.insert(notice).values(batch));
@@ -274,7 +277,7 @@ export function createNotifications(deps: {
       if (row.email && !done.has("email")) {
         const to = row.email;
         try {
-          const link = await deps.signInLink(school, to);
+          const link = await deps.signInLink(school, to, n.path ?? undefined);
           await deps.email({
             to,
             subject: n.title,

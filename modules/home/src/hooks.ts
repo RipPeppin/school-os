@@ -1,6 +1,13 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+import {
+  onlineManager,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import type { AnnouncementAudience } from "@school-os/contract";
 import {
   useApi,
@@ -50,6 +57,12 @@ export function useAbsencesToday() {
   const api = useApi();
   return useQuery(api.attendance.absencesToday.queryOptions());
 }
+
+const subscribeOnline = (onChange: () => void) => onlineManager.subscribe(onChange);
+
+/** Whether calls reach the server now, or wait for the connection. */
+export const useOnline = () =>
+  useSyncExternalStore(subscribeOnline, () => onlineManager.isOnline());
 
 export function useThreads() {
   const api = useApi();

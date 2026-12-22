@@ -41,6 +41,10 @@ export function useCoverage(sectionId: SectionId) {
   );
 }
 
+/** Is it still unknown whether to show the picker? It would push a form's Save button down mid-click. */
+export const useStandardsLoading = (sectionId: SectionId) =>
+  useStandardChoices(sectionId).isLoading;
+
 /** Does the school have standards to pick? False until known. */
 export const useStandardsOn = (sectionId: SectionId) =>
   (useStandardChoices(sectionId).data?.pages[0]?.total ?? 0) > 0;

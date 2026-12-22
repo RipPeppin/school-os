@@ -1,16 +1,21 @@
 // Each home screen in one request, built from the same reads as the screens they link to, so the
 // same permission checks apply (issue 445). Lists are cut to what the screen shows (HOME_LIMITS).
-import { HOME_LIMITS } from "@school-os/contract";
-import { and, eq, inArray } from "drizzle-orm";
-import { authed } from "./access.ts";
+import { HOME_LIMITS, usesStaffHub, type HomeMeeting, type HomeMessage } from "@school-os/contract";
+import { hubPlain } from "@school-os/contract/staff-text";
+import { inArray } from "drizzle-orm";
+import { authed, isStaff, schoolWide, type SignedIn } from "./access.ts";
 import { announcementsFor } from "./announcements.ts";
 import { todoFor, toGradeFor } from "./assignments.ts";
 import { eventsFor } from "./calendar.ts";
-import { addDays } from "./clock.ts";
-import { sectionsFor } from "./core.ts";
+import { registersOf } from "./attendance.ts";
+import { addDays, wallTimeIn } from "./clock.ts";
+import { peopleById, sectionsFor } from "./core.ts";
 import { schoolSchema as t } from "./db/index.ts";
 import { studentGradesFor } from "./gradebook.ts";
-import { threadsOf } from "./messaging.ts";
+import { groupMeetings } from "./groups.ts";
+import { familiesOf, threadsOf } from "./messaging.ts";
+import { directory } from "./staff-hub/access.ts";
+import { waiting } from "./staff-hub/read.ts";
 
 const os = authed;
 
@@ -38,39 +43,128 @@ export const home = {
   }),
 
   teacher: os.home.teacher.handler(async ({ context }) => {
-    const { db, today } = context;
+    const { db, today, schoolId } = context;
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay() || 7;
-    const [sections, toGrade, threads, events] = await Promise.all([
+    const [{ timeZone }, sections, groups, events, toGrade, threads, mentions] = await Promise.all([
+      schoolWide(db, schoolId),
       sectionsFor(context, {}),
+      groupMeetings(context, today, today),
+      eventsFor(context, today, today),
       toGradeFor(context),
       threadsOf(context),
-      eventsFor(context, today, addDays(today, 14)),
+      staffHubWaiting(context),
     ]);
-    const meeting = sections
-      .filter((s) => s.days.includes(weekday))
-      .sort((a, b) => a.startsAt - b.startsAt);
-    const marked = meeting.length
-      ? await db
-          .selectDistinct({ id: t.attendanceMark.sectionId })
-          .from(t.attendanceMark)
-          .where(
-            and(
-              eq(t.attendanceMark.date, today),
-              inArray(
-                t.attendanceMark.sectionId,
-                meeting.map((s) => s.id),
-              ),
-            ),
-          )
-      : [];
-    const taken = new Set(marked.map((r) => r.id));
+    const holiday = events.some(
+      (e) => e.kind === "holiday" && e.allDay && e.audience.scope === "school",
+    );
+    const taking = sections
+      // Only the classes they take today: a staff role can also show them every other class.
+      .filter((s) => s.teacherIds.includes(context.viewer.id) || s.covering)
+      .filter((s) => !holiday && s.days.includes(weekday));
+    // A class without students has no register.
+    const registers = taking.length
+      ? await registersOf(
+          db,
+          today,
+          inArray(
+            t.section.id,
+            taking.map((s) => s.id),
+          ),
+        )
+      : undefined;
+    const classes: HomeMeeting[] = taking.map((section) => {
+      const register = registers?.get(section.id);
+      return {
+        kind: "class",
+        section,
+        register: !register ? "none" : register.taken ? "taken" : "missing",
+      };
+    });
+    // Only the groups they run: a meeting for their own child carries that child's ID.
+    const run: HomeMeeting[] = groups
+      .filter((e) => !e.studentIds)
+      .map((e) => ({
+        kind: "group",
+        id: e.id,
+        title: e.title,
+        startsAt: minutesOf(e.startsAt),
+        endsAt: minutesOf(e.endsAt),
+      }));
+    const startsAt = (x: HomeMeeting) => (x.kind === "class" ? x.section.startsAt : x.startsAt);
     return {
-      today: meeting.map((section) => ({ section, taken: taken.has(section.id) })),
-      toGrade: toGrade.slice(0, HOME_LIMITS.toGrade),
-      unread: threads
-        .filter((th) => th.unread && !th.archived)
-        .map((th) => ({ id: th.id, subject: th.subject, last: th.messages.at(-1)?.body ?? "" })),
-      events: events.slice(0, HOME_LIMITS.events),
+      now: wallTimeIn(timeZone),
+      meetings: [...classes, ...run].sort((a, b) => startsAt(a) - startsAt(b)),
+      grading: {
+        waiting: toGrade.reduce((n, g) => n + g.waiting, 0),
+        oldest: toGrade[0],
+      },
+      messages: [...(await familyMessages(context, threads)), ...mentions],
     };
   }),
 };
+
+const minutesOf = (at: string) => Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16));
+const excerpt = (body: string) => body.slice(0, 200);
+const nameOf = (p: { givenName: string; familyName: string }) => ({
+  givenName: p.givenName,
+  familyName: p.familyName,
+});
+
+/** Unread conversations the viewer takes part in, each with who last wrote and about which child. */
+async function familyMessages(
+  { db, viewer }: SignedIn,
+  threads: Awaited<ReturnType<typeof threadsOf>>,
+): Promise<HomeMessage[]> {
+  const unread = threads.flatMap((th) => {
+    const last = th.messages.findLast((m) => m.authorId !== viewer.id);
+    const from = th.participants.find((p) => p.id === last?.authorId);
+    return th.unread && !th.archived && last && from ? [{ th, last, from }] : [];
+  });
+  const studentIds = unread.flatMap((u) => u.th.studentId ?? []);
+  const [students, families] = await Promise.all([
+    peopleById(db, studentIds),
+    familiesOf(db, studentIds),
+  ]);
+  return unread.map(({ th, last, from }) => {
+    const student = th.studentId && students.get(th.studentId);
+    const guardian = families.some(
+      (f) => th.studentId && f.studentIds.includes(th.studentId) && f.guardianIds.includes(from.id),
+    );
+    return {
+      kind: "family",
+      threadId: th.id,
+      from: nameOf(from),
+      // A staff member who is also the child's guardian writes as the parent.
+      role: guardian
+        ? "parent"
+        : isStaff(from)
+          ? "staff"
+          : from.id === th.studentId
+            ? "student"
+            : "parent",
+      ...(student && { about: nameOf(student) }),
+      excerpt: excerpt(last.body),
+    };
+  });
+}
+
+/** Staff Hub mentions and direct messages not read yet; none where the school has Staff Hub off. */
+async function staffHubWaiting(context: SignedIn): Promise<HomeMessage[]> {
+  if (!usesStaffHub(context.viewer)) return [];
+  const directoryNow = await directory(context, true);
+  if (!directoryNow.policy.enabled) return [];
+  return (await waiting(context.db, directoryNow)).flatMap((w) => {
+    const from = directoryNow.people.find((p) => p.id === w.authorId);
+    return from
+      ? [
+          {
+            kind: "staffHub" as const,
+            topicId: w.topicId,
+            messageId: w.messageId,
+            from: nameOf(from),
+            excerpt: excerpt(hubPlain(w.body)),
+          },
+        ]
+      : [];
+  });
+}

@@ -49,6 +49,7 @@ import { projects } from "./data/projects.ts";
 import { staffLinks } from "./data/links.ts";
 import { buildStandards, buildStandardTags } from "./data/standards.ts";
 import { buildGroups } from "./data/groups.ts";
+import { buildStaffHub, type StaffHubRecords } from "./data/staff-hub.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
 import { buildSyllabi, buildUnits } from "./data/units.ts";
@@ -633,22 +634,32 @@ export function generateDataset(seed = 20261209): Dataset {
     [students[22]!.id, "absent", "Parent called: family trip"],
     [students[30]!.id, "tardy", undefined],
   ];
-  for (const s of students) {
-    const today = absentToday.find(([id]) => id === s.id);
-    attendance.push({
-      id: `att-${s.id}-${TODAY}`,
+  // Today has a row only where someone marked: the five above, and the demo teacher's first two
+  // classes, which she has taken.
+  const markToday = (studentId: PersonId) => {
+    const marked = absentToday.find(([id]) => id === studentId);
+    const record: AttendanceRecord = {
+      id: `att-${studentId}-${TODAY}`,
       schoolId: SCHOOL_ID,
-      studentId: s.id,
+      studentId,
       date: TODAY,
       sectionId: null,
-      status: today?.[1] ?? "present",
-      reason: today?.[2],
-    });
-  }
-  // The demo teacher has taken attendance in her first two classes today.
-  for (const section of sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).slice(0, 2)) {
-    for (const studentId of section.studentIds) {
-      const daily = attendance.find((a) => a.studentId === studentId && a.date === TODAY)!;
+      status: marked?.[1] ?? "present",
+      reason: marked?.[2],
+    };
+    attendance.push(record);
+    return record;
+  };
+  for (const [studentId] of absentToday) markToday(PersonId.parse(studentId));
+  const taken = sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).slice(0, 2);
+  for (const section of taken) {
+    // Not the student who moved away (below): they aren't on the first class's register any more.
+    for (const studentId of section === taken[0]
+      ? section.studentIds.slice(0, -1)
+      : section.studentIds) {
+      const daily =
+        attendance.find((a) => a.studentId === studentId && a.date === TODAY && !a.sectionId) ??
+        markToday(studentId);
       attendance.push({
         ...daily,
         id: `att-${studentId}-${section.id}-${TODAY}`,
@@ -759,6 +770,7 @@ export function generateDataset(seed = 20261209): Dataset {
     standardSets: buildStandards(),
     standardTags: buildStandardTags(units),
     groups: buildGroups(people),
+    staffHub: buildStaffHub(),
     auditLog: [],
     finalGrades: [],
     gradingRules: {},
@@ -813,6 +825,7 @@ export type Dataset = {
   standardTags: ReturnType<typeof buildStandardTags>;
   /** Groups that aren't classes (issue 483). */
   groups: StudentGroup[];
+  staffHub: StaffHubRecords;
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
   /** A teacher's final grade for one student, class and grading period (issue 203). */
