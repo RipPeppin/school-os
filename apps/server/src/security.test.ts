@@ -205,6 +205,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         startsOn: "2026-12-01",
         endsOn: "2026-12-01",
       }),
+    "core.covers": (c) => c.core.covers(),
+    "core.takeCoverBack": (c) => c.core.takeCoverBack({ id: "cover-none" }),
     "core.permissions": (c) => c.core.permissions(),
     "core.saveRole": (c) => c.core.saveRole({ name: "Anyone", abilities: ["viewStudents"] }),
     "core.saveGroup": (c) =>
@@ -1496,6 +1498,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),
     "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
     "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
+    "core.covers": () => as(DEMO.teacher).core.covers(),
+    "core.takeCoverBack": () => as(DEMO.teacher).core.takeCoverBack({ id: "cover-none" }),
     "core.permissions": () => as(DEMO.teacher).core.permissions(),
     "core.saveRole": () =>
       as(DEMO.office).core.saveRole({ name: "Mine", abilities: ["changeGrades"], confirmed: true }),
@@ -1971,6 +1975,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.sections": "read",
     "core.roster": "read",
     "core.grantCover": "cover.granted",
+    "core.covers": "read",
+    "core.takeCoverBack": "cover.takenBack",
     "core.permissions": "read",
     "core.saveRole": "staffRole.saved",
     "core.deleteRole": "staffRole.deleted",
@@ -2778,6 +2784,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       name: "School office contact",
       target: { kind: "person", id: DEMO.office },
     });
+    const spareCover = await fresh(DEMO.office).core.grantCover(cover(covered.id, today));
     const writers: Record<string, Writer> = {
       "core.changeName": {
         actor: DEMO.principal,
@@ -2787,6 +2794,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "core.grantCover": {
         actor: DEMO.office,
         call: (c) => c.core.grantCover(cover(covered.id, "2026-12-03")),
+        subject: DEMO.homeroomTeacher,
+      },
+      "core.takeCoverBack": {
+        actor: DEMO.office,
+        call: (c) => c.core.takeCoverBack({ id: spareCover.id }),
         subject: DEMO.homeroomTeacher,
       },
       "core.saveRole": {

@@ -9,7 +9,8 @@ import {
   type School,
   type Section,
 } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   type Context,
   type SignedIn,
@@ -272,7 +273,63 @@ export const core = {
     });
   }),
 
-  /** Staff roles, who holds them, and the log of changes to them and of cover grants. */
+  covers: os.core.covers.handler(async ({ context }) => {
+    can.grantCover(context.viewer);
+    const teacher = alias(t.person, "teacher");
+    const grantedBy = alias(t.person, "granted_by");
+    const rows = await context.db
+      .select({ grant: t.coverGrant, section: t.section, teacher, grantedBy })
+      .from(t.coverGrant)
+      .innerJoin(t.section, eq(t.section.id, t.coverGrant.sectionId))
+      .innerJoin(teacher, eq(teacher.id, t.coverGrant.teacherId))
+      .innerJoin(grantedBy, eq(grantedBy.id, t.coverGrant.grantedBy))
+      .where(gte(t.coverGrant.endsOn, context.today))
+      .orderBy(
+        asc(t.coverGrant.startsOn),
+        asc(t.coverGrant.endsOn),
+        asc(t.section.courseName),
+        asc(t.coverGrant.id),
+      );
+    // The contract's output schema keeps only the names (CoverEntry).
+    return rows.map((r) => ({
+      id: r.grant.id,
+      sectionId: r.grant.sectionId,
+      courseName: r.section.courseName,
+      room: r.section.room,
+      teacher: toPerson(r.teacher),
+      startsOn: r.grant.startsOn,
+      endsOn: r.grant.endsOn,
+      grantedBy: toPerson(r.grantedBy),
+    }));
+  }),
+
+  /** Every access check reads the grants afresh, so this reaches the substitute's next request. */
+  takeCoverBack: os.core.takeCoverBack.handler(async ({ context, input }) => {
+    const { db, schoolId, today } = context;
+    const actor = context.viewer;
+    can.grantCover(actor);
+    return audit.change<{ takenBack: boolean }>(db, async (tx) => {
+      const mine = eq(t.coverGrant.id, input.id);
+      const [grant] = await tx.select().from(t.coverGrant).where(mine).for("update");
+      if (!grant || grant.endsOn < today) return { result: { takenBack: false }, audit: null };
+      // Started or not: days already covered close too, so nothing more is sent for them.
+      await tx.delete(t.coverGrant).where(mine);
+      return {
+        result: { takenBack: true },
+        audit: {
+          schoolId,
+          actorId: actor.id,
+          action: "cover.takenBack",
+          subjectId: grant.teacherId,
+          sectionId: grant.sectionId,
+          startsOn: grant.startsOn,
+          endsOn: grant.endsOn,
+        },
+      };
+    });
+  }),
+
+  /** Staff roles, who holds them, and the log of changes to them and of cover. */
   permissions: os.core.permissions.handler(async ({ context }) => {
     const { db } = context;
     const actor = context.viewer;

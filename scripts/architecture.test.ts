@@ -139,6 +139,9 @@ const HARD_DELETE_ALLOWED = new Set([
   "staffRole",
   "roleGrant",
   "staffGroup",
+  // The same: access to a class for some days, never a record of the class. Its cover.takenBack audit
+  // entry keeps who, which class and which days (issue 732).
+  "coverGrant",
   // A shared event names no one, and its calendarEvent.deleted audit entry keeps all of it (issue 360).
   "calendarEvent",
   // A group that isn't a class: its audit entry keeps the whole group (issue 483).

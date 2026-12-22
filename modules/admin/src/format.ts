@@ -9,12 +9,18 @@ export function useFormat() {
   const ar = i18n.language === "ar";
   // Western digits in Arabic too: dates must match what the school prints in English.
   const locale = ar ? "ar-u-nu-latn" : "en-US";
+  /** "Wed, Dec 9" */
+  const shortDate = (iso: string) =>
+    new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }).format(
+      parse(iso),
+    );
   return {
-    /** "Wed, Dec 9" */
-    shortDate: (iso: string) =>
-      new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }).format(
-        parse(iso),
-      ),
+    shortDate,
+    /** "on Wed, Dec 9" or "from Wed, Dec 9 to Fri, Dec 11" */
+    coverDays: ({ startsOn, endsOn }: { startsOn: string; endsOn: string }) =>
+      startsOn === endsOn
+        ? t("cover.oneDay", { day: shortDate(startsOn) })
+        : t("cover.manyDays", { startsOn: shortDate(startsOn), endsOn: shortDate(endsOn) }),
     /** "Dec 9, 2026" */
     date: (iso: string) =>
       new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" }).format(

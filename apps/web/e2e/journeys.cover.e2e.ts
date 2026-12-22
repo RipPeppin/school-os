@@ -1,8 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 import { open, test, toast } from "./people.ts";
 
-// Cover for an absent teacher (issue 595). The app has no way to take a grant back, so each test
-// covers with a teacher and a class that no other test looks at. The fake school's today is Dec 9.
+// Cover for an absent teacher (issues 595, 732). Each test covers with a teacher and a class that no
+// other test looks at, and takes its cover back at the end. The fake school's today is Dec 9.
 test.describe.configure({ timeout: 90_000 });
 
 /** The office gives `substitute` the class for some days on the open Cover screen. */
@@ -19,6 +19,27 @@ async function grantCover(
   await office.getByLabel("First day").fill(days[0]);
   await office.getByLabel("Last day").fill(days[1]);
   await office.getByRole("button", { name: "Grant cover" }).click();
+}
+
+/** The Cover page's entries for a class. */
+const entriesFor = (office: Page, course: string) =>
+  office.getByRole("main").getByRole("listitem").filter({ hasText: course });
+
+/** Takes back the class's cover for `days` by keyboard; focus ends on the result, which it returns. */
+async function takeBack(office: Page, course: string, days: string) {
+  const entries = entriesFor(office, course);
+  const count = await entries.count();
+  await entries
+    .filter({ hasText: days })
+    .getByRole("button", { name: /^Take cover back: / })
+    .press("Enter");
+  const dialog = office.getByRole("dialog", { name: `Take back cover for ${course}?` });
+  await dialog.getByRole("button", { name: "Take cover back" }).press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(entries).toHaveCount(count - 1);
+  const result = office.getByText(/^Done\. .+ is taken back\./);
+  await expect(result).toBeFocused();
+  return result;
 }
 
 test("the office covers a class: the substitute takes its register that day only, and nothing else", async ({
@@ -94,6 +115,98 @@ test("the office covers a class: the substitute takes its register that day only
   await expect(main.getByText("Your role doesn't include this part of the class.")).toBeVisible();
   await open(substitute, "/classes/section-53/attendance");
   await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
+
+  // The office sees today's and tomorrow's cover, not the one that ended, and what was typed stays.
+  const entries = entriesFor(office, course);
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toContainText("Grace Okafor, on Wed, Dec 9");
+  await expect(entries.first()).toContainText("Arranged by");
+  await expect(entries.last()).toContainText("Grace Okafor, from Thu, Dec 10 to Fri, Dec 11");
+  await office.getByLabel("Last day").fill("2026-12-18");
+
+  // Changing her mind keeps the cover and puts the keyboard back on the button.
+  const button = entries.first().getByRole("button", { name: /^Take cover back: / });
+  await button.press("Enter");
+  const dialog = office.getByRole("dialog", { name: `Take back cover for ${course}?` });
+  await expect(dialog).toContainText("Any other cover for this class stays");
+  await dialog.getByRole("button", { name: "Keep cover" }).press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(button).toBeFocused();
+  await expect(entries).toHaveCount(2);
+
+  // The substitute has the register open when the office takes today's cover back.
+  await open(substitute, `${classPath}/attendance`);
+  await expect(late).toHaveAttribute("aria-pressed", "true");
+  const result = await takeBack(office, course, "on Wed, Dec 9");
+  await expect(result).toContainText("from Thu, Dec 10 to Fri, Dec 11. It stays until");
+  await expect(office.getByLabel("Last day")).toHaveValue("2026-12-18");
+  await main.getByRole("button", { name: /^Save: / }).click();
+  await expect(toast(substitute, /^Attendance wasn't saved/)).toBeVisible();
+  // The page may keep what it had loaded; opened again, the class is gone.
+  await expectRefused();
+
+  // The register she saved stays.
+  await open(office, `${classPath}/attendance`);
+  await expect(
+    office.getByRole("main").getByRole("group").first().getByRole("button", { name: "Late" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // Then cover for the later days, which leaves none for this class.
+  await open(office, "/cover");
+  await takeBack(office, course, "from Thu, Dec 10 to Fri, Dec 11");
+  await open(office, "/cover");
+  await expect(office.getByRole("heading", { name: "Cover now and coming up" })).toBeVisible();
+  await expect(entries).toHaveCount(0);
+
+  // The principal's log says who had cover, and when, after it is gone.
+  const principal = await as("staff-principal");
+  await open(principal, "/permissions");
+  const log = principal.getByRole("region", { name: "Recent changes" }).getByRole("listitem");
+  for (const said of [
+    `gave Grace Okafor cover for ${course} on Wed, Dec 9`,
+    `took back Grace Okafor's cover for ${course} on Wed, Dec 9`,
+    `took back Grace Okafor's cover for ${course} from Thu, Dec 10 to Fri, Dec 11`,
+  ])
+    await expect(log.filter({ hasText: said })).not.toHaveCount(0);
+});
+
+test("two people take back the same cover: the second is told nothing changed", async ({ as }) => {
+  const course = "Arabic 8";
+  const office = await as("staff-office");
+  const principal = await as("staff-principal");
+  await open(office, "/cover");
+  await grantCover(office, course, "Grace Okafor", ["2026-12-16", "2026-12-16"]);
+  await expect(entriesFor(office, course)).toHaveCount(1);
+  await open(principal, "/cover");
+  await expect(entriesFor(principal, course)).toHaveCount(1);
+
+  // The office double-clicks on a slow line: one request, and the dialog waits for its answer.
+  let requests = 0;
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await office.route("**/rpc/core/takeCoverBack", async (route) => {
+    requests += 1;
+    await answered;
+    await route.continue();
+  });
+  await entriesFor(office, course).getByRole("button").click();
+  const dialog = office.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Take cover back" }).dblclick();
+  await expect(dialog.getByRole("button", { name: "Keep cover" })).toBeDisabled();
+  await office.keyboard.press("Escape");
+  await office.mouse.click(5, 5);
+  await office.waitForTimeout(500);
+  await expect(dialog).toBeVisible();
+  answer();
+  await expect(dialog).toBeHidden();
+  await expect(office.getByText(/^Done\. .+ is taken back\./)).toBeFocused();
+  await expect(entriesFor(office, course)).toHaveCount(0);
+  expect(requests).toBe(1);
+
+  await entriesFor(principal, course).getByRole("button").click();
+  await principal.getByRole("dialog").getByRole("button", { name: "Take cover back" }).click();
+  await expect(principal.getByText(/^Nothing changed: this cover had already ended/)).toBeFocused();
+  await expect(entriesFor(principal, course)).toHaveCount(0);
 });
 
 test("on Arabic phones the office gives cover for today and the substitute opens the register", async ({
@@ -124,7 +237,24 @@ test("on Arabic phones the office gives cover for today and the substitute opens
       .getByText("تغطية", { exact: true }),
   ).toBeVisible();
   await covered.click();
-  await main.getByRole("link", { name: "الحضور", exact: true }).click();
+  await main
+    .getByRole("navigation", { name: `صفحات ${course}` })
+    .getByRole("link", { name: "الحضور", exact: true })
+    .click();
   await expect(main.getByRole("heading", { name: "حضور اليوم" })).toBeVisible();
   await expect(main.getByRole("button", { name: "حفظ: الجميع حاضرون" })).toBeVisible();
+
+  // The office takes it back on the phone; the register that is already open is refused.
+  const entry = entriesFor(office, course);
+  await entry.getByRole("button", { name: /^سحب التغطية: / }).click();
+  await office
+    .getByRole("dialog", { name: `أتريد سحب تغطية ${course}؟` })
+    .getByRole("button", { name: "سحب التغطية" })
+    .click();
+  await expect(office.getByText(/^تم\. سُحبت تغطية .+ من James Whitaker/)).toBeFocused();
+  await expect(entry).toHaveCount(0);
+  await main.getByRole("button", { name: "حفظ: الجميع حاضرون" }).click();
+  await expect(toast(substitute, /^لم يُحفظ الحضور/)).toBeVisible();
+  await open(substitute, "/classes");
+  await expect(covered).toHaveCount(0);
 });

@@ -44,7 +44,7 @@ Check a remembered phrase in a permitted announcement, conversation, memo, unit 
 | `/import` | Import | `staff-principal`, `staff-office` | `staff-billing`, `guardian-demo-1` | Students, staff and classes from a spreadsheet. A teacher (`staff-math`) gets only "Import from Google Classroom". Blocked: "Only the office and the principal can import." |
 | `/exports` | Data exports | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can export data" |
 | `/permissions` | Staff permissions | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can change staff permissions." |
-| `/cover` | Cover | `staff-principal`, `staff-office` | `staff-billing`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal and office staff can arrange cover." |
+| `/cover` | Cover | `staff-principal`, `staff-office` | `staff-billing`, `staff-math`, `guardian-demo-1` | The form, then "Cover now and coming up" with "Take cover back" on each entry. Blocked: "Only the principal and office staff can arrange cover." and no list |
 | `/webhooks` | Webhooks | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can manage webhooks." |
 | `/feedback` | Feedback received | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can read feedback." |
 | `/alerts` | Emergency alert | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can send emergency alerts." |
