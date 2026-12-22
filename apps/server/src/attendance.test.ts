@@ -97,7 +97,7 @@ describePostgres("attendance on PostgreSQL", () => {
     expect(after.entries.find((e) => e.student.id === student.id)?.status).toBe("absent");
 
     const office = as(DEMO.office);
-    const absences = await office.attendance.absencesToday();
+    const { absences } = await office.attendance.absencesToday();
     expect(absences.map((a) => [a.record.studentId, a.record.status])).toEqual([
       [student.id, "absent"],
     ]);
@@ -286,7 +286,7 @@ describePostgres("attendance on PostgreSQL", () => {
       status: "absent",
       reason: "Ill",
     });
-    const absences = await office.attendance.absencesToday();
+    const { absences } = await office.attendance.absencesToday();
     expect(absences.find((a) => a.record.studentId === student.id)?.record.reason).toBe("Ill");
   });
 
@@ -421,7 +421,7 @@ describePostgres("attendance on PostgreSQL", () => {
     expect(
       registerAfter.find((row) => row.record.studentId === recipient.student.id)?.record.status,
     ).toBe("absent");
-    const absencesAfter = await office.attendance.absencesToday();
+    const { absences: absencesAfter } = await office.attendance.absencesToday();
     expect(absencesAfter.some((row) => row.record.studentId === recipient.student.id)).toBe(true);
 
     const inboxAfter = await guardianClient.core.inbox();
@@ -429,5 +429,93 @@ describePostgres("attendance on PostgreSQL", () => {
     const newNotices = inboxAfter.filter((notice) => !priorNoticeIds.has(notice.id));
     expect(newNotices).toHaveLength(1);
     expect(newNotices[0]?.title).toContain(recipient.student.givenName);
+  });
+
+  it("says whether today's class registers are all in, and never counts a day off", async () => {
+    const t = index.schoolSchema;
+    await schoolDb.delete(t.attendanceMark);
+    const office = as(DEMO.office);
+    const principal = as(DEMO.principal);
+    const status = () => office.attendance.absencesToday();
+    const { today } = await office.core.me();
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    const meeting = (await principal.core.sections({})).filter((s) => s.days.includes(weekday));
+    const registers = await Promise.all(
+      meeting.map((s) => principal.attendance.sectionToday({ sectionId: s.id })),
+    );
+    const classes = meeting
+      .map((s, i) => ({
+        sectionId: s.id,
+        students: registers[i]!.entries.map((e) => e.student.id),
+      }))
+      .filter((c) => c.students.length > 0);
+    const take = (c: (typeof classes)[number], students = c.students) =>
+      principal.attendance.take({
+        sectionId: c.sectionId,
+        date: today,
+        entries: students.map((studentId) => ({ studentId, status: "present" as const })),
+      });
+    const expected = classes.length;
+    expect(expected).toBeGreaterThan(1);
+
+    // Nothing taken: the empty absence list says nothing about who is here.
+    expect(await status()).toEqual({
+      absences: [],
+      registers: { expected, missing: expected },
+      otherAway: 0,
+    });
+
+    // All but one, and one mark short in the last: that register is still missing.
+    const [last, ...rest] = classes;
+    for (const c of rest) await take(c);
+    expect((await status()).registers).toEqual({ expected, missing: 1 });
+    await take(last!, last!.students.slice(1));
+    expect((await status()).registers).toEqual({ expected, missing: 1 });
+
+    await take(last!);
+    expect(await status()).toEqual({
+      absences: [],
+      registers: { expected, missing: 0 },
+      otherAway: 0,
+    });
+
+    // Excused for the day, or marked absent by a later class: not everyone is here.
+    const [first, second] = last!.students;
+    await office.attendance.correct({
+      studentId: first!,
+      date: today,
+      sectionId: null,
+      status: "excused",
+      reason: "Appointment",
+    });
+    await office.attendance.correct({
+      studentId: second!,
+      date: today,
+      sectionId: last!.sectionId,
+      status: "absent",
+      reason: "Left early",
+    });
+    expect(await status()).toMatchObject({ absences: [], otherAway: 2 });
+
+    // A school-wide holiday, then a weekend: no register is expected.
+    await schoolDb.insert(t.calendarEvent).values({
+      id: "event-day-off",
+      schoolId: (await office.core.me()).school.id,
+      title: "Day off",
+      startsAt: `${today}T00:00:00`,
+      endsAt: `${today}T23:59:00`,
+      allDay: true,
+      audience: { scope: "school" },
+      kind: "holiday",
+    });
+    expect((await status()).registers).toEqual({ expected: 0, missing: 0 });
+    await schoolDb.delete(t.calendarEvent).where(eq(t.calendarEvent.id, "event-day-off"));
+    const { setNow } = await import("./clock.ts");
+    setNow("2026-12-12T15:00:00Z");
+    try {
+      expect((await status()).registers).toEqual({ expected: 0, missing: 0 });
+    } finally {
+      setNow(FAKE_SCHOOL_NOW);
+    }
   });
 });
