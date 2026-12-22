@@ -1097,6 +1097,38 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     ).rejects.toBe(undo);
   });
 
+  it("the Enter-sends migration keeps the choice saved in Staff Hub (issue 747)", async () => {
+    const db = index.schoolDb(dbUrl("a"));
+    const { person, hubProfile } = index.schoolSchema;
+    const file = new URL("../drizzle/school/0065_enter_to_send.sql", import.meta.url);
+    const copy = (await readFile(file, "utf8"))
+      .split("--> statement-breakpoint")
+      .filter((s) => /^UPDATE/m.test(s));
+    expect(copy).toHaveLength(1);
+    const undo = new Error("undo");
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.delete(hubProfile);
+        // What the release before this one stored: turned off, left on, and never saved.
+        for (const [personId, enterToSend] of [
+          [DEMO.teacher, false],
+          [DEMO.office, true],
+        ] as const)
+          await tx.execute(
+            sql`insert into hub_profile (person_id, preferences) values (${personId}, ${JSON.stringify({ enterToSend })}::jsonb)`,
+          );
+        await tx.execute(sql`insert into hub_profile (person_id) values (${DEMO.principal})`);
+        for (const statement of copy) await tx.execute(sql.raw(statement));
+        const off = await tx
+          .select({ id: person.id })
+          .from(person)
+          .where(eq(person.enterToSend, false));
+        expect(off).toEqual([{ id: DEMO.teacher }]);
+        throw undo;
+      }),
+    ).rejects.toBe(undo);
+  });
+
   it("the full-access role can be renamed, never limited, reduced or deleted (issue 285)", async () => {
     const principal = as(DEMO.principal);
     const id = "role-principal";

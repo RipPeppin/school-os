@@ -163,11 +163,7 @@ function Preferences({ close }: Close) {
           checked={p.previews}
           set={(previews) => change({ previews })}
         />
-        <Check
-          label={t("enterSend")}
-          checked={enter}
-          set={setEnter}
-        />
+        <Check label={t("enterSend")} checked={enter} set={setEnter} />
         <div className="flex flex-col gap-2">
           <Check
             label={t("sessionOnly")}

@@ -209,7 +209,9 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
             e.currentTarget.form?.requestSubmit();
           }}
           aria-invalid={!!errors.body || undefined}
-          aria-describedby={errors.body ? "compose-body-hint compose-body-error" : "compose-body-hint"}
+          aria-describedby={
+            errors.body ? "compose-body-hint compose-body-error" : "compose-body-hint"
+          }
         />
         <EnterHint id="compose-body-hint" />
         <FieldError id="compose-body-error">{errors.body}</FieldError>

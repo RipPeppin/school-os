@@ -125,8 +125,7 @@ export function useSetEnterToSend() {
   const key = api.core.me.queryKey();
   return useMutation(
     api.core.setEnterToSend.mutationOptions({
-      onMutate: ({ on }) =>
-        queryClient.setQueryData(key, (me) => me && { ...me, enterToSend: on }),
+      onMutate: ({ on }) => queryClient.setQueryData(key, (me) => me && { ...me, enterToSend: on }),
       // Offline, the refetch below fails too and would leave the unsaved value showing.
       onError: (_error, { on }) =>
         queryClient.setQueryData(key, (me) => me && { ...me, enterToSend: !on }),

@@ -283,35 +283,35 @@ export function Conversation({
           }}
         >
           <div className="flex items-end gap-2">
-          <label htmlFor="reply" className="sr-only">
-            {t("messages.reply")}
-          </label>
-          <Textarea
-            id="reply"
-            dir="auto"
-            rows={1}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (!isSendKey(e, enterSends)) return;
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }}
-            aria-describedby="reply-hint"
-            placeholder={t("messages.replyPlaceholder")}
-            className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl"
-          />
-          {/* Send shows once there is something to send, so it never sits there looking broken. */}
-          {body.trim() && (
-            <Button
-              type="submit"
-              size="icon-lg"
-              className="rounded-full"
-              aria-label={t("messages.send")}
-            >
-              <ArrowUpIcon aria-hidden="true" />
-            </Button>
-          )}
+            <label htmlFor="reply" className="sr-only">
+              {t("messages.reply")}
+            </label>
+            <Textarea
+              id="reply"
+              dir="auto"
+              rows={1}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => {
+                if (!isSendKey(e, enterSends)) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
+              aria-describedby="reply-hint"
+              placeholder={t("messages.replyPlaceholder")}
+              className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl"
+            />
+            {/* Send shows once there is something to send, so it never sits there looking broken. */}
+            {body.trim() && (
+              <Button
+                type="submit"
+                size="icon-lg"
+                className="rounded-full"
+                aria-label={t("messages.send")}
+              >
+                <ArrowUpIcon aria-hidden="true" />
+              </Button>
+            )}
           </div>
           <EnterHint id="reply-hint" />
         </form>
