@@ -753,6 +753,7 @@ function pendingMessage(input: HubSend, topicId: string, data: HistoryData): Hub
   const quoted = input.quote && data.messages.find((m) => m.id === input.quote?.messageId);
   return {
     id: "pending:" + input.clientId,
+    clientId: input.clientId,
     // Shares the last real number, so it is never sent as a read marker.
     seq: data.messages.at(-1)?.seq ?? 0,
     topicId,
@@ -823,6 +824,8 @@ export function useSend(savedKey: string) {
         let shown: HubMessage | undefined;
         client.setQueriesData<HistoryData>({ queryKey: history }, (data) => {
           if (!data || data.topic.id !== target.topicId || data.newer) return data;
+          // A retry after a lost receipt: the school's copy is already on this page.
+          if (data.messages.some((m) => m.clientId === input.clientId)) return data;
           shown ??= pendingMessage(input, target.topicId, data);
           return { ...data, messages: [...data.messages, shown] };
         });
