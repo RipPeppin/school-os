@@ -17,6 +17,7 @@ import {
 } from "../testing/app.tsx";
 
 const GRACE = "Grace Okafor";
+const TODAYS = /^Take cover back: .*, on Wed, Dec 9$/;
 /** A class covered today by Grace (staff-homeroom-1), and the way to take the cover back. */
 async function covered(courseName: string) {
   const school = fakeSchool(DEMO.office);
@@ -106,28 +107,46 @@ describeServer("the Cover page's list", () => {
       await school.client.core.takeCoverBack({ id: c.id });
   });
 
-  /** Office's Cover page with two covers for Grace in one class, the first about to be taken back. */
-  async function twoCovers(courseName: string) {
+  /** Office's Cover page with two covers for Grace in one class: today's, and one for `days`. */
+  async function twoCovers(
+    courseName: string,
+    days = { startsOn: "2027-01-11", endsOn: "2027-01-11" },
+  ) {
     const { school, section, takeBack } = await covered(courseName);
     const [grant] = await school.client.core.covers();
-    const later = await school.client.core.grantCover({
+    const other = await school.client.core.grantCover({
       sectionId: section.id,
       teacherId: grant!.teacher.id,
-      startsOn: "2027-01-11",
-      endsOn: "2027-01-11",
+      ...days,
     });
     await renderApp("/cover", school);
-    await click(await findButton(/^Take cover back: .*, on Wed, Dec 9$/));
-    const dialog = await findText(/^Grace Okafor has other cover for this class, .*Jan 11/);
-    expect(dialog.closest("[role=dialog]")).not.toBeNull();
-    const takeLaterBack = () => school.client.core.takeCoverBack({ id: later.id });
-    return { school, takeBack, takeLaterBack };
+    await findButton(TODAYS);
+    const takeOtherBack = () => school.client.core.takeCoverBack({ id: other.id });
+    return { school, takeBack, takeOtherBack };
   }
 
+  it("never says in the dialog which other cover stays, as the list may be old", async () => {
+    const { takeBack } = await twoCovers("Arabic 7", {
+      startsOn: "2026-12-08",
+      endsOn: "2026-12-10",
+    });
+    // The principal takes today's back elsewhere; this page still lists it.
+    await takeBack();
+    await click(await findButton(/^Take cover back: .*, from Tue, Dec 8 to Thu, Dec 10$/));
+    const body = await findText(/^This cover ends at once\. Any other cover for this class stays/);
+    const dialog = body.closest("[role=dialog]")!;
+    expect(dialog.textContent).toContain("from Tue, Dec 8 to Thu, Dec 10");
+    expect(dialog.textContent).not.toMatch(/Dec 9|has other cover/);
+    await click(await findButton("Take cover back"));
+    await findText(/^Done\. .* is taken back\.$/);
+    await findText("No one is covering a class now");
+  });
+
   it("says which other cover stays from the list as it is after taking one back", async () => {
-    const { takeLaterBack } = await twoCovers("Arabic 6");
+    const { takeOtherBack } = await twoCovers("Arabic 6");
+    await click(await findButton(TODAYS));
     // Someone else takes the later cover back while the question is open.
-    await takeLaterBack();
+    await takeOtherBack();
     await click(await findButton("Take cover back"));
     await findText(/^Done\. .* is taken back\.$/);
     expect(queryText("has other cover")).toBe(false);
@@ -135,7 +154,8 @@ describeServer("the Cover page's list", () => {
   });
 
   it("doesn't say what other cover stays when the list can't be refreshed", async () => {
-    const { school, takeLaterBack } = await twoCovers("Arabic 5");
+    const { school, takeOtherBack } = await twoCovers("Arabic 5");
+    await click(await findButton(TODAYS));
     school.network.fail = "core/covers";
     await click(await findButton("Take cover back"));
     await findText(/^Done\. .* is taken back\.$/);
@@ -146,6 +166,6 @@ describeServer("the Cover page's list", () => {
     school.network.fail = undefined;
     await click(await findButton("Try again"));
     await findText(/^Done\. .* is taken back\. Grace Okafor has other cover/);
-    await takeLaterBack();
+    await takeOtherBack();
   });
 });

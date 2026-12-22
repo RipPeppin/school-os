@@ -128,7 +128,7 @@ test("the office covers a class: the substitute takes its register that day only
   const button = entries.first().getByRole("button", { name: /^Take cover back: / });
   await button.press("Enter");
   const dialog = office.getByRole("dialog", { name: `Take back cover for ${course}?` });
-  await expect(dialog).toContainText("It stays until you take it back too.");
+  await expect(dialog).toContainText("Any other cover for this class stays");
   await dialog.getByRole("button", { name: "Keep cover" }).press("Enter");
   await expect(dialog).toBeHidden();
   await expect(button).toBeFocused();

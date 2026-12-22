@@ -203,7 +203,8 @@ function CoverList({
   });
   /**
    * The same teacher can hold the same class through a second grant, which taking one back leaves.
-   * Read from the list as it is now, and not said when the list couldn't be refreshed.
+   * Read from the list as refreshed after the removal, and not said when that failed. The dialog
+   * says nothing about it: its list may be old.
    */
   const staysAfter = (entry: CoverEntry) => {
     if (!covers.isSuccess || covers.isPaused) return "";
@@ -217,7 +218,6 @@ function CoverList({
       days: new Intl.ListFormat(i18n.language).format(others.map(coverDays)),
     });
   };
-  const stays = asked && staysAfter(asked);
 
   const confirm = (entry: CoverEntry) => {
     if (sending.current) return;
@@ -302,7 +302,6 @@ function CoverList({
               </DialogDescription>
             </DialogHeader>
             <p>{t("cover.confirmBody", { teacher: personName(asked.teacher) })}</p>
-            {stays && <p className="font-medium">{stays}</p>}
             {takeBack.isError && <ErrorText>{t("cover.takeBackFailed")}</ErrorText>}
             <DialogFooter>
               <Button

@@ -23,7 +23,8 @@ export const cover = {
   takeBack: "Take cover back",
   takeBackOne: "Take cover back: {{teacher}}, {{course}}, {{days}}",
   confirmTitle: "Take back cover for {{course}}?",
-  confirmBody: "This cover ends at once. Attendance {{teacher}} already saved stays.",
+  confirmBody:
+    "This cover ends at once. Any other cover for this class stays, and so does attendance {{teacher}} already saved.",
   others:
     "{{teacher}} has other cover for this class, {{days}}. It stays until you take it back too.",
   keep: "Keep cover",
