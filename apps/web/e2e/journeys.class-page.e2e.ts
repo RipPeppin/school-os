@@ -28,6 +28,8 @@ async function readClass(page: Page, who: { child?: string; size: "computer" | "
   );
   const scores = main.getByRole("region", { name: "Scores" });
   await expect(scores.getByText("Excellent work!").first()).toBeVisible();
+  // Each comment is signed by the person who wrote it.
+  await expect(scores.getByText(/^\S+ .+: Excellent work!$/).first()).toBeVisible();
   // Nobody in a family can start a message yet (issue 650).
   await expect(main.getByText("Message teacher")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

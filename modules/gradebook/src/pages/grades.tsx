@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { countedScore, errorKind, gradeMove, hasRole, periodOn } from "@school-os/contract";
+import { countedScore, errorKind, hasRole, periodOn } from "@school-os/contract";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
@@ -83,14 +83,13 @@ function ClassDetails({
   const current = grades.data.find((g) => g.section.id === selected) ?? grades.data[0];
   const pointsFor = (sectionId: string) =>
     trend.data?.find((x) => x.sectionId === sectionId)?.points ?? [];
-  const change = (sectionId: string) => gradeMove(pointsFor(sectionId), me.today);
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[2fr_3fr]">
       <PageSection title={t("classes.grades.classes")}>
         <ul className="flex flex-col gap-2">
           {grades.data.map((g) => {
-            const delta = change(g.section.id);
+            const delta = trend.data?.find((x) => x.sectionId === g.section.id)?.change ?? null;
             const active = g.section.id === current?.section.id;
             return (
               <li key={g.section.id}>

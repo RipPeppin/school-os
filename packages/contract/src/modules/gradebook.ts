@@ -97,6 +97,9 @@ export const ClassGrade = z.object({
 
 export type ClassGrade = z.infer<typeof ClassGrade>;
 
+/** A posted comment and who wrote it; `by` is null when that isn't known (an import, an older one). */
+const SignedComment = z.object({ text: z.string(), by: z.string().nullable() });
+
 /** One student's page for one class (issue 799): only that student's own results. */
 export const ClassPage = z.object({
   section: Section.pick({ id: true, courseName: true }),
@@ -104,7 +107,7 @@ export const ClassPage = z.object({
   /** Null until something counts. Never show a missing grade as 0. */
   percent: z.number().nullable(),
   letter: z.string().nullable(),
-  /** Percentage points moved in the last two weeks of graded work; null with nothing to compare. */
+  /** Percentage points moved by work due in the last two weeks (`gradeMove`); null with nothing to compare. */
   change: z.number().nullable(),
   /** Work marked missing, oldest first, with the student's own due time. */
   missing: z.array(
@@ -112,7 +115,7 @@ export const ClassPage = z.object({
       lineItem: LineItem,
       /** "online" when the student can still hand it in in the app; else the teacher decides. */
       turnIn: z.enum(["online", "teacher"]),
-      comment: z.string().nullable(),
+      comment: SignedComment.nullable(),
     }),
   ),
   /** Posted scores, latest due first. */
@@ -124,7 +127,7 @@ export const ClassPage = z.object({
       /** The teacher's score, when a late penalty changed it. */
       beforePenalty: z.number().nullable(),
       late: z.boolean(),
-      comment: z.string().nullable(),
+      comment: SignedComment.nullable(),
     }),
   ),
 });
@@ -233,6 +236,8 @@ export const gradebookProcedures = {
       z.array(
         z.object({
           sectionId: SectionId,
+          /** Percentage points moved by work due in the last two weeks (`gradeMove`). */
+          change: z.number().nullable(),
           points: z.array(z.object({ date: z.string(), percent: z.number() })),
         }),
       ),

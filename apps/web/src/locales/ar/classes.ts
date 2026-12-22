@@ -202,6 +202,7 @@ export const classes = {
     scores: "الدرجات",
     noScores: "تظهر الدرجات هنا عندما ينشرها المعلم.",
     turnedInLate: "سُلّم متأخرًا",
+    teachersComment: "تعليق المعلم",
     excused: "معفى",
     about: "عن هذه المادة",
     units: "الوحدات وخطة المادة",

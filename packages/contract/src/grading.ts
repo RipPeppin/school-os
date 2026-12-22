@@ -185,15 +185,31 @@ export function recentGrades(results: Result[], lineItems: LineItem[]) {
     });
 }
 
-/** How far a grade moved, in percentage points, over the last two weeks of its trend (`gradeTrend`). */
-export function gradeMove(points: readonly { date: string; percent: number }[], today: string) {
+/**
+ * How far work due in the last two weeks moved a grade, in percentage points; null when nothing that
+ * counts was due before, or when a teacher's final grade replaces the calculated one. Both sides use
+ * today's scores, so a regraded old score is never a move.
+ */
+export function gradeMove(
+  book: SectionBook,
+  own: Result[],
+  final: number | undefined,
+  today: string,
+) {
+  if (final !== undefined) return null;
+  const { categories, lineItems, rules, dueDates } = book;
   const from = new Date(`${today}T00:00:00Z`);
   from.setUTCDate(from.getUTCDate() - 14);
   const cutoff = from.toISOString().slice(0, 10);
-  const now = points.at(-1);
-  const before = [...points].reverse().find((p) => p.date <= cutoff) ?? points[0];
-  if (points.length < 2 || !now || !before) return null;
-  return Math.round((now.percent - before.percent) * 10) / 10;
+  const percentOf = (results: Result[]) =>
+    weightedPercent(categories, lineItems, results, rules, dueDates);
+  const older = own.filter((r) => {
+    const li = lineItems.find((x) => x.id === r.lineItemId);
+    return li && dueAtFor(li, r.studentId, dueDates).slice(0, 10) <= cutoff;
+  });
+  const now = percentOf(own);
+  const before = percentOf(older);
+  return now === null || before === null ? null : Math.round((now - before) * 10) / 10;
 }
 
 /**

@@ -171,6 +171,7 @@ export const classes = {
     scores: "Scores",
     noScores: "Scores show here when the teacher posts them.",
     turnedInLate: "turned in late",
+    teachersComment: "Teacher's comment",
     excused: "Excused",
     about: "About this class",
     units: "Units and syllabus",

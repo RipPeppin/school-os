@@ -332,13 +332,25 @@ describe("trendWithFinal (issue 203)", () => {
 });
 
 describe("gradeMove (issue 799)", () => {
-  const point = (date: string, percent: number) => ({ date, percent });
-  it("compares with the last point from two weeks ago or earlier", () => {
-    const points = [point("2026-11-01", 50), point("2026-11-25", 70), point("2026-12-01", 62.5)];
-    expect(gradeMove(points, "2026-12-09")).toBe(-7.5);
+  const due = (id: string, date: string) => ({ ...item(id, "hw"), dueAt: `${date}T23:59:00` });
+  const book = {
+    categories: [cat("hw", 1)],
+    lineItems: [due("old", "2026-11-20"), due("new", "2026-12-05")],
+    rules: noRules,
+    dueDates: [],
+  };
+  const today = "2026-12-09";
+  it("compares with the grade from work due two weeks ago or earlier", () => {
+    expect(gradeMove(book, [result("old", 9), result("new", 6)], undefined, today)).toBe(-15);
   });
-  it("compares with the first point when all are newer, and needs two", () => {
-    expect(gradeMove([point("2026-12-07", 80), point("2026-12-08", 90)], "2026-12-09")).toBe(10);
-    expect(gradeMove([point("2026-12-08", 90)], "2026-12-09")).toBeNull();
+  it("doesn't call a regraded old score a move", () => {
+    const regraded = { ...result("old", 10), gradedAt: "2026-12-08T10:00:00" };
+    expect(gradeMove(book, [regraded], undefined, today)).toBe(0);
+    expect(gradeMove(book, [regraded, result("new", 10)], undefined, today)).toBe(0);
+  });
+  it("needs older work that counts, and a calculated grade", () => {
+    expect(gradeMove(book, [result("old", 9), result("new", 6)], 95, today)).toBeNull();
+    expect(gradeMove(book, [result("new", 6)], undefined, today)).toBeNull();
+    expect(gradeMove(book, [result("old", null), result("new", 6)], undefined, today)).toBeNull();
   });
 });

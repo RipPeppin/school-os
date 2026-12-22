@@ -3,7 +3,14 @@
 // recorded when the server still matched the old in-browser fake school (issue 305); after an
 // intended change, check the diff and re-record them with `vitest -u`.
 import { ORPCError } from "@orpc/client";
-import { hasRole, HOME_LIMITS, PersonId, starterAccess, unitSources } from "@school-os/contract";
+import {
+  hasRole,
+  HOME_LIMITS,
+  PersonId,
+  SectionId,
+  starterAccess,
+  unitSources,
+} from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
@@ -226,6 +233,11 @@ describePostgres("server on PostgreSQL", () => {
     );
     const sectionId = math!.id;
     const page = () => student.gradebook.classPage({ studentId, sectionId });
+    const nameOf = async (who: typeof teacher) => {
+      const { person } = await who.core.me();
+      return `${person.givenName} ${person.familyName}`;
+    };
+    const author = await nameOf(teacher);
     const before = await page();
     expect(before.scores.length).toBeGreaterThan(0);
     const { lineItem } = before.scores[0]!;
@@ -238,8 +250,20 @@ describePostgres("server on PostgreSQL", () => {
     await teacher.assignments.grade({ assignmentId, studentId, score: 1, comment: "See me" });
     try {
       expect((await page()).scores).toContainEqual(
-        expect.objectContaining({ score: 1, comment: "See me" }),
+        expect.objectContaining({ score: 1, comment: { text: "See me", by: author } }),
       );
+      // The comment stays its writer's when someone else changes only the score; new words are theirs.
+      const office = server(DEMO.principal);
+      const commentNow = async () =>
+        (await page()).scores.find((s) => s.lineItem.id === assignmentId)?.comment;
+      await office.assignments.grade({ assignmentId, studentId, score: 2, comment: "See me" });
+      expect(await commentNow()).toEqual({ text: "See me", by: author });
+      await office.assignments.grade({ assignmentId, studentId, score: 2, comment: "Well done" });
+      expect(await commentNow()).toEqual({ text: "Well done", by: await nameOf(office) });
+      // An older or imported comment has no known writer, so the page names nobody.
+      await db.update(t.result).set({ commentBy: null }).where(cell);
+      expect(await commentNow()).toEqual({ text: "Well done", by: null });
+      await teacher.assignments.grade({ assignmentId, studentId, score: 1, comment: "See me" });
       // Held: neither the score nor the comment shows, and the grade is worked out without it.
       await teacher.assignments.setPosted({ assignmentId, posted: false });
       const held = await page();
@@ -277,6 +301,30 @@ describePostgres("server on PostgreSQL", () => {
     } finally {
       await db.update(t.result).set(seeded!).where(cell);
       await teacher.assignments.setPosted({ assignmentId, posted: true });
+    }
+  });
+
+  it("doesn't offer turning in online once the student has left the class (issue 799)", async () => {
+    const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+    const db = schoolDb(seedUrl);
+    const studentId = PersonId.parse("student-demo-10");
+    const student = server(studentId);
+    const sectionId = SectionId.parse("section-55");
+    const page = () => student.gradebook.classPage({ studentId, sectionId });
+    const missing = (await page()).missing;
+    expect(missing.map((m) => m.turnIn)).toContain("online");
+    const membership = and(
+      eq(t.sectionMember.sectionId, sectionId),
+      eq(t.sectionMember.personId, studentId),
+    );
+    const [seeded] = await db.select().from(t.sectionMember).where(membership);
+    await db.update(t.sectionMember).set({ endsOn: "2026-12-01" }).where(membership);
+    try {
+      const left = (await page()).missing;
+      expect(left).toHaveLength(missing.length);
+      expect(left.map((m) => m.turnIn)).not.toContain("online");
+    } finally {
+      await db.update(t.sectionMember).set(seeded!).where(membership);
     }
   });
 

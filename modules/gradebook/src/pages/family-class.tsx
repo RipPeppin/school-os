@@ -111,7 +111,6 @@ export function FamilyClassPage({
                 )}
                 end={<Badge variant="destructive">{t("classes.family.missing")}</Badge>}
                 comment={comment}
-                teacher={teacher}
               />
             ))}
           </ul>
@@ -148,7 +147,6 @@ export function FamilyClassPage({
                   </span>
                 }
                 comment={comment}
-                teacher={teacher}
               />
             ))}
           </ul>
@@ -222,16 +220,15 @@ function WorkRow({
   note,
   end,
   comment,
-  teacher,
 }: {
   lineItem: ClassPage["scores"][number]["lineItem"];
   studentId: string;
   meta: string;
   note?: string;
   end: ReactNode;
-  comment: string | null;
-  teacher: string;
+  comment: ClassPage["scores"][number]["comment"];
 }) {
+  const { t } = useTranslation();
   return (
     <li>
       <Link
@@ -250,10 +247,10 @@ function WorkRow({
       {comment && (
         <p className="px-3 pb-3 text-sm">
           <span className="font-medium">
-            <bdi>{teacher}</bdi>:{" "}
+            <bdi>{comment.by ?? t("classes.family.teachersComment")}</bdi>:{" "}
           </span>
           <span className="whitespace-pre-wrap" dir="auto">
-            {comment}
+            {comment.text}
           </span>
         </p>
       )}
