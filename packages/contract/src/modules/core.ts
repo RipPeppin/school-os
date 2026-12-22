@@ -213,6 +213,8 @@ export const coreProcedures = {
         today: z.string(),
         /** Whether `?` and the `g` sequences work for this person (WCAG 2.1.4, issue 475). */
         singleKeyShortcuts: z.boolean(),
+        /** Whether Enter alone sends in Messages and Staff Hub, on a physical keyboard (issue 747). */
+        enterToSend: z.boolean(),
       }),
     ),
   viewers: api
@@ -238,6 +240,14 @@ export const coreProcedures = {
       path: "/me/single-key-shortcuts",
       summary:
         "Turn the signed-in person's single-key shortcuts (`?` and the `g` sequences) on or off (issue 475)",
+    })
+    .input(z.object({ on: z.boolean() }))
+    .output(z.object({ ok: z.boolean() })),
+  setEnterToSend: api
+    .route({
+      method: "PUT",
+      path: "/me/enter-to-send",
+      summary: "Choose whether Enter alone sends the signed-in person's messages (issue 747)",
     })
     .input(z.object({ on: z.boolean() }))
     .output(z.object({ ok: z.boolean() })),

@@ -93,7 +93,8 @@ function received(schoolId: string, text: string | null) {
   if (text === null) {
     // The connection closed: anything may have been missed.
     remote.delete(schoolId);
-    return wakeStaff(schoolId);
+    wakeStaff(schoolId);
+    return;
   }
   let parsed: unknown;
   try {
@@ -104,14 +105,20 @@ function received(schoolId: string, text: string | null) {
   const message = wire.safeParse(parsed);
   if (!message.success || message.data.w === WORKER) return;
   const m = message.data;
-  if (m.k === "e") return deliver(schoolId, [m.p], { kind: "end" });
+  if (m.k === "e") {
+    deliver(schoolId, [m.p], { kind: "end" });
+    return;
+  }
   if (m.k === "t") {
     typing(schoolId, m.t, m.p, m.a);
     if (m.to) deliver(schoolId, m.to, { kind: "typing", topicId: m.t, targeted: true });
     return;
   }
   if (m.x) typing(schoolId, m.x[0], m.x[1], false);
-  if (m.p || !m.ch) return wakeStaff(schoolId, m.p, m.c);
+  if (m.p || !m.ch) {
+    wakeStaff(schoolId, m.p, m.c);
+    return;
+  }
   // Senders name the readers when a late joiner may not read the topic. A channel this worker sees
   // as "joining", or does not know, gets no details: its members simply reload.
   const info = cachedChannelInfo(schoolId, m.ch);
@@ -357,7 +364,8 @@ export async function events(
     } catch (error) {
       if (!(error instanceof ORPCError) || error.code !== "FORBIDDEN") throw error;
       emit(frame("revoked", {}));
-      return close();
+      close();
+      return;
     }
     if (ready) {
       const access = accessOf(d);
@@ -412,7 +420,10 @@ export async function events(
     versionHint: null,
   };
   const stop = subscribe(c, (event) => {
-    if (event.kind === "end") return close();
+    if (event.kind === "end") {
+      close();
+      return;
+    }
     if (event.kind === "typing") {
       if (event.topicId === watched?.topicId) sendTyping();
       return;
@@ -456,7 +467,10 @@ export async function events(
         }
       };
       signal.addEventListener("abort", close, { once: true });
-      if (signal.aborted) return close();
+      if (signal.aborted) {
+        close();
+        return;
+      }
       keepalive = setInterval(() => {
         write(": keepalive\n\n");
         ensureRemote(c);

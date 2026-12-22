@@ -184,6 +184,7 @@ export const staffHub = {
   invalidTime: "Choose a time in the future.",
   newLine: "Shift + Enter for a new line",
   enterHelp: "Ctrl + Enter to send",
+  enterAddsLine: "Enter adds a line",
   bold: "Bold",
   italic: "Italic",
   code: "Code",

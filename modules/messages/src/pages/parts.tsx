@@ -3,6 +3,8 @@ import { ArrowLeftIcon } from "lucide-react";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { Person } from "@school-os/contract";
+import { Checkbox } from "@school-os/ui/components/checkbox";
+import { useTouchKeyboard } from "@school-os/ui/lib/send-keys";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import {
   Select,
@@ -11,6 +13,44 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@school-os/ui/components/select";
+
+import { useMe, useSetEnterToSend } from "../hooks.ts";
+
+/** Whether Enter alone sends here: the person's choice, never on a touch keyboard. */
+export function useEnterSends() {
+  const touch = useTouchKeyboard();
+  return useMe().enterToSend && !touch;
+}
+
+/** Under a message box: what Enter does, and the switch for it (issue 747). */
+export function EnterHint({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const { enterToSend } = useMe();
+  const touch = useTouchKeyboard();
+  const save = useSetEnterToSend();
+  const switchId = useId();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 px-1 text-xs text-muted-foreground">
+      {!touch && (
+        <label htmlFor={switchId} className="flex min-h-6 items-center gap-1.5">
+          <Checkbox
+            id={switchId}
+            checked={enterToSend}
+            onCheckedChange={(on) => save.mutate({ on })}
+          />
+          {t("messages.enterSends")}
+        </label>
+      )}
+      <span id={id}>
+        {touch
+          ? t("messages.enterAddsLine")
+          : enterToSend
+            ? t("messages.newLine")
+            : t("messages.ctrlSends")}
+      </span>
+    </div>
+  );
+}
 
 /** Phones only: back from a conversation or a new message to the list. */
 export function BackLink() {

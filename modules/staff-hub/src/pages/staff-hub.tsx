@@ -246,7 +246,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
         set({ kind: "compose", people: address.recipients });
         break;
       default:
-        return address satisfies never;
+        address satisfies never;
     }
   };
   const compose = () => set({ kind: "compose", channelId: c?.canStart ? c.id : undefined });
