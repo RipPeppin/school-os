@@ -177,7 +177,7 @@ The data has the hard cases: Arabic names, long names, a family with four childr
 
 `pnpm --filter @school-os/demo test` builds it and runs its browser tests: a visitor's tasks in Chromium, a phone, Firefox and WebKit, and every route in the feature map in Chromium. They live in `apps/demo/e2e`, not in `apps/web/e2e`, because they need the demo's build. `.github/workflows/deploy-demo.yml` deploys it after every push to `main`.
 
-What doesn't work there: file uploads (refused with a message), opening attached files and calendar feed links, and live updates, which arrive by the app's regular refresh instead. Messages, emails and notifications are saved but never sent.
+What doesn't work there: file uploads (refused with a message), opening attached files and calendar feed links, importing curriculum standards from a link (a file works), and live updates, which arrive by the app's regular refresh instead. Messages, emails and notifications are saved but never sent.
 
 ## How a screen gets its data
 

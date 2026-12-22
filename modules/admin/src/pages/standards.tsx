@@ -18,9 +18,9 @@ import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { Skeleton } from "@school-os/ui/components/skeleton";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { downloadCsv, toCsv } from "@school-os/ui/lib/csv";
@@ -111,7 +111,7 @@ function Standards() {
             </Alert>
           )}
           <PageSection title={t("standards.sets")}>
-            {sets.isPending && <Skeleton className="h-32 w-full rounded-xl" />}
+            {sets.isPending && <ListSkeleton announce />}
             {sets.isLoadingError && (
               <QueryError kind={errorKind(sets.error)} onRetry={sets.refetch} />
             )}
