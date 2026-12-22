@@ -27,7 +27,13 @@ export class Readable {
 
 // node:dns, node:http, node:https, node:net: webhooks. A test delivery shows as failed, never sent.
 export const lookup = refuse;
-export const request = refuse;
+export const request = () => ({
+  on(event: string, listener: (error: Error) => void) {
+    if (event === "error") queueMicrotask(() => listener(new Error("The demo sends nothing.")));
+    return this;
+  },
+  end() {},
+});
 export const isIP = (host: string) =>
   /^\d+(\.\d+){3}$/.test(host) ? 4 : host.includes(":") ? 6 : 0;
 export class BlockList {

@@ -114,7 +114,11 @@ export function Demo({ host }: { host: Host }) {
           </SelectContent>
         </Select>
         <Dialog>
-          <DialogTrigger render={<Button variant="ghost" size="sm" />}>
+          <DialogTrigger
+            // Nothing can be deleted safely while the school is still opening.
+            disabled={stage.kind === "loading"}
+            render={<Button variant="ghost" size="sm" />}
+          >
             <RotateCcwIcon aria-hidden />
             {t.startOver}
           </DialogTrigger>

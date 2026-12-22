@@ -1,6 +1,7 @@
 // Runs in the demo's frame before the app does: points the app at the server in the visitor's
 // browser and at the fake school's day. The app itself is apps/web, unchanged.
 import { moveClock } from "./clock.ts";
+import { VIEWER_KEY } from "./host.ts";
 import type { DemoHost } from "./protocol.ts";
 
 /** The server's own paths (apps/server/src/main.ts); everything else is a file of the demo. */
@@ -50,6 +51,12 @@ export async function openApp(host: DemoHost) {
     };
   }
   globalThis.addEventListener("popstate", () => host.moved());
+
+  // The tabs share one server and so one signed-in person. When another tab changes who that is, this
+  // one opens again as them, instead of showing one person's screen with another's data.
+  globalThis.addEventListener("storage", ({ key, newValue }) => {
+    if (key === VIEWER_KEY && newValue) location.replace("/");
+  });
 
   await import("@school-os/web/main.tsx");
 }

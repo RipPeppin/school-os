@@ -116,7 +116,9 @@ test("Start over rescues a visitor whose saved school is broken", async ({ page 
     await wait(saved.put({ ...Object(school), school: new ArrayBuffer(9) }, "school"));
     db.close();
   });
-  await page.goto("/");
+  // Not while it is loading: there is nothing to delete safely yet.
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.getByRole("button", { name: "Start over" })).toBeDisabled();
   await expect(page.getByRole("heading", { name: "The demo couldn't start" })).toBeVisible({
     timeout: 45_000,
   });
@@ -135,6 +137,11 @@ test("two tabs share one school, and the second carries on when the first closes
   const second = await context.newPage();
   await openDemo(second, "/classes");
   await expect(appIn(second).getByRole("heading", { name: "Your classes" })).toBeVisible();
+  // One signed-in person for both: picking another in one tab reopens the other as them.
+  await viewAs(second, "Student", "Abdur-Rahman");
+  await expect(appIn(page).getByRole("heading", { name: /Abdur-Rahman/ })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "View as" })).toHaveText("Student");
+  await openDemo(second, "/classes?as=staff-math");
   await page.close();
   await appIn(second).getByRole("main").getByRole("link", { name: "Math 7" }).first().click();
   await expect(appIn(second).getByRole("heading", { name: "Math 7" }).first()).toBeVisible({
@@ -177,4 +184,15 @@ test("an upload is refused with a reason", async ({ page }) => {
   });
   expect(status).toBe(403);
   await expect(page.getByRole("status")).toContainText("Uploads are off in the demo.");
+});
+
+test("a webhook test is recorded as failed, because nothing leaves the demo", async ({ page }) => {
+  const outside = outsideRequests(page);
+  await openDemo(page, "/webhooks?as=staff-principal");
+  const app = appIn(page);
+  await app.getByLabel("Address (URL)").fill("https://example.com/hook");
+  await app.getByRole("button", { name: "Add address" }).click();
+  await app.getByRole("button", { name: "Send a test event" }).click();
+  await expect(app.getByText(/^Test failed/)).toBeVisible();
+  expect(outside).toEqual([]);
 });

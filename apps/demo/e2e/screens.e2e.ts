@@ -8,7 +8,7 @@ import { openDemo, outsideRequests } from "./open.ts";
 const visits = mapVisits(
   readFileSync(new URL("../../../docs/agents/feature-map.md", import.meta.url), "utf8"),
 );
-const PARTS = 4;
+const PARTS = 8;
 
 for (let part = 0; part < PARTS; part++)
   test(`feature map, part ${part + 1} of ${PARTS}`, async ({ page }) => {
@@ -22,8 +22,11 @@ for (let part = 0; part < PARTS; part++)
     });
     await openDemo(page);
     // Failures the app hides from the console: the server's own answers.
-    await page.exposeFunction("answered", (status: number, path: string) => {
+    let signedInAs: string | undefined;
+    await page.exposeFunction("answered", (status: number, path: string, body: string) => {
       if (status >= 500) errors.push(`${at}: ${status} ${path}`);
+      if (status === 200 && path === "/rpc/core/me")
+        signedInAs = /"person":\{"id":"([^"]+)"/.exec(body)?.[1];
     });
     await page.evaluate(() => {
       const host = window.schoolOsDemo;
@@ -32,13 +35,17 @@ for (let part = 0; part < PARTS; part++)
       const answered: unknown = Reflect.get(window, "answered");
       host.call = async (request) => {
         const answer = await call(request);
-        if (typeof answered === "function") answered(answer.status, request.path);
+        if (typeof answered === "function") {
+          const me = request.path === "/rpc/core/me";
+          answered(answer.status, request.path, me ? new TextDecoder().decode(answer.body) : "");
+        }
         return answer;
       };
     });
 
     for (const { path, person } of visits.filter((_, i) => i % PARTS === part)) {
       at = `${person} ${path}`;
+      signedInAs = undefined;
       const url = new URL(path, "http://localhost:4392");
       url.searchParams.set("as", person);
       url.searchParams.set("demo-frame", "");
@@ -53,8 +60,15 @@ for (let part = 0; part < PARTS; part++)
         .waitFor({ timeout: 15_000 })
         .catch(() => errors.push(`${at}: not ready`));
       await frame.waitForFunction(() => !document.querySelector('[data-slot="skeleton"]'));
-      if ((await main.count()) && (await main.first().evaluate(nothingBelowHeader)))
-        errors.push(`${at}: empty`);
+      if (signedInAs !== person) errors.push(`${at}: signed in as ${signedInAs ?? "no one"}`);
+      // A screen can show its header before its data: give it 5 seconds to fill, as verify:screen does.
+      await expect
+        .poll(
+          async () => (await main.count()) > 0 && (await main.first().evaluate(nothingBelowHeader)),
+          { timeout: 5000 },
+        )
+        .toBe(false)
+        .catch(() => errors.push(`${at}: empty`));
     }
     expect(errors).toEqual([]);
     expect(outside).toEqual([]);

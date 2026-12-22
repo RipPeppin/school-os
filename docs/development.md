@@ -171,8 +171,8 @@ The data has the hard cases: Arabic names, long names, a family with four childr
 - The page (`src/demo.tsx`) shows the demo bar and the app, `apps/web`, in a frame. The frame's `fetch` goes to a worker (`src/worker.ts`) that runs `apps/server` as it is, on [PGlite](https://pglite.dev), PostgreSQL compiled for browsers. `src/server/` holds the browser stand-ins for `pg` and the Node modules the server imports. When the server starts to use another one, the demo's build or tests fail; add the stand-in there, not in the server.
 - `pnpm --filter @school-os/demo seed` makes the starting database, already migrated and seeded, so a visitor waits for a download of about 7 MB and no migration.
 - The clock always opens at the fake school's day. Changes are saved in the browser (IndexedDB) until "Start over", or until a deploy changes the migrations or the fake school.
-- Several tabs share one school: one tab runs it, and another takes over when that tab closes.
-- `VITE_DEMO` marks the build. The app reads it only to hide its feedback buttons, which nobody would read.
+- Several tabs share one school: one tab runs it, and another takes over when that tab closes. They also share one signed-in person: picking another role in one tab reopens the others as that person.
+- `VITE_DEMO` marks the build. The app reads it only to hide its feedback buttons, whose notes nobody would read, and Sign out, because there is no sign-in page.
 - Links pick a person: `?as=<personId>` on any route.
 
 `pnpm --filter @school-os/demo test` builds it and runs its browser tests: a visitor's tasks in Chromium, a phone, Firefox and WebKit, and every route in the feature map in Chromium. They live in `apps/demo/e2e`, not in `apps/web/e2e`, because they need the demo's build. `.github/workflows/deploy-demo.yml` deploys it after every push to `main`.
