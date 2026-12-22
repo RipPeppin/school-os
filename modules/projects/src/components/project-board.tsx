@@ -107,12 +107,19 @@ export function Board({
   const onDragEnd = (id: UniqueIdentifier) => {
     const project = all.find((p) => p.id === id);
     const dropped = drag ? dropPlace(drag, all, id) : undefined;
-    if (!dropped || !project) return setDrag(null);
+    if (!dropped || !project) {
+      setDrag(null);
+      return;
+    }
     const { stage, position } = dropped;
-    if (project.stage === stage && project.position === position) return setDrag(null);
+    if (project.stage === stage && project.position === position) {
+      setDrag(null);
+      return;
+    }
     if (needsDetail(project, stage)) {
       setDrag(null);
-      return onAsk(project.id, { stage, position });
+      onAsk(project.id, { stage, position });
+      return;
     }
     // Keep showing the drop until the move lands, so the card never jumps back.
     move.mutate({ id: project.id, stage, position }, { onSettled: () => setDrag(null) });

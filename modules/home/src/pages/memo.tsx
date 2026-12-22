@@ -409,7 +409,10 @@ function ItemDialog({
     if (!body.trim()) found.body = t("memo.errors.body");
     setErrors(found);
     const first = Object.keys(found)[0];
-    if (first) return document.getElementById(`memo-${first}`)?.focus();
+    if (first) {
+      document.getElementById(`memo-${first}`)?.focus();
+      return;
+    }
     const item = { heading, body, category, audience: audienceOf(choice) };
     const done = (message: string) => () => {
       toast.add({ title: message });
@@ -561,7 +564,8 @@ function SendBackDialog({ item, onClose }: { item: MemoItem; onClose: () => void
     e.preventDefault();
     if (!note.trim()) {
       setError(t("memo.errors.note"));
-      return document.getElementById("memo-note")?.focus();
+      document.getElementById("memo-note")?.focus();
+      return;
     }
     review.mutate(
       { id: item.id, decision: { kind: "sendBack", note } },

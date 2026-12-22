@@ -222,7 +222,10 @@ function AddLinkButton({ groups }: { groups: { id: string; name: string }[] }) {
     };
     setErrors(found);
     const first = found.title ? "title" : found.url ? "url" : undefined;
-    if (first) return document.getElementById(`link-${first}`)?.focus();
+    if (first) {
+      document.getElementById(`link-${first}`)?.focus();
+      return;
+    }
     add.mutate(
       {
         title: form.title,
