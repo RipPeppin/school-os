@@ -222,6 +222,7 @@ async function cards(
     const own = editable(d, topic, row);
     return {
       id: row.id,
+      clientId: row.senderId === d.viewerId ? row.clientId : null,
       seq: row.seq,
       topicId: row.topicId,
       authorId: deleted ? row.senderId : row.authorId,

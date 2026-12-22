@@ -222,6 +222,10 @@ export function hubScheduleError(at: string | null, ballot: HubPoll | null, now:
 const reaction = z.object({ emoji: z.string(), count: z.int(), mine: z.boolean() });
 const message = z.object({
   id: key.describe("Message identifier."),
+  clientId: z
+    .string()
+    .nullable()
+    .describe("Identifier the viewer's app gave a message the viewer sent, otherwise null."),
   seq: z.int().describe("Message sequence number."),
   topicId: key.describe("Topic containing this message."),
   authorId: PersonId.describe("Person who wrote the message."),

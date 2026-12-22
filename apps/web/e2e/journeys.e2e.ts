@@ -2388,11 +2388,23 @@ test.describe("Staff Hub", () => {
         }),
       ).toBe(true);
     }
+    // Open the photo while the reply still waits for the school's copy, then let that copy replace it.
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route("**/rpc/staffHub/history", async (route) => {
+      await held;
+      await route.continue();
+    });
     await send.click();
     const article = page.locator("article").filter({ hasText: "North and west gates" });
     await expect(article.getByRole("link", { name: "plan.pdf" })).toBeVisible();
     await article.getByRole("button", { name: "Preview gate.png" }).click();
     const gallery = page.getByRole("dialog");
+    await expect(gallery.getByRole("img", { name: "North gate" })).toBeVisible();
+    const waiting = page.locator('[data-message^="pending:"]');
+    await expect(waiting).toHaveCount(1);
+    release();
+    await expect(waiting).toHaveCount(0);
     await expect(gallery.getByRole("img", { name: "North gate" })).toBeVisible();
     // Tab and reverse Tab stay inside the photo viewer, even with a composer underneath.
     for (const key of ["Tab", "Tab", "Tab", "Shift+Tab"]) {
