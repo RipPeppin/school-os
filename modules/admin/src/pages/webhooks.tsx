@@ -42,6 +42,8 @@ export function WebhooksPage() {
       </Page>
     );
 
+  // A retry after a failed load is pending again; only the first load holds the form back.
+  const firstLoad = data.isPending && !data.isFetched;
   const endpoints = data.data?.endpoints ?? [];
   const deliveries = data.data?.deliveries ?? [];
   const urlOf = (id: string) => endpoints.find((e) => e.id === id)?.url ?? "";
@@ -50,7 +52,7 @@ export function WebhooksPage() {
     <Page width="narrow">
       <PageHeader title={t("webhooks.title")} description={t("webhooks.description")} />
       <PageSection title={t("webhooks.endpoints")}>
-        {data.isPending && <ListSkeleton announce />}
+        {firstLoad && <ListSkeleton announce />}
         {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
         {data.data && endpoints.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("webhooks.none")}</p>
@@ -63,7 +65,7 @@ export function WebhooksPage() {
           ))}
         </ul>
       </PageSection>
-      {!data.isPending && (
+      {!firstLoad && (
         <PageSection title={t("webhooks.add")}>
           <AddEndpoint />
         </PageSection>

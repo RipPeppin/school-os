@@ -7,9 +7,13 @@ import {
   DEMO,
   describeServer,
   fakeSchool,
+  findButton,
+  findField,
   findText,
   queryText,
   renderApp,
+  type,
+  click,
   waitFor,
 } from "../testing/app.tsx";
 
@@ -17,6 +21,13 @@ const statuses = () =>
   [...document.querySelectorAll('[role="status"]')].filter((e) =>
     e.textContent?.includes("Loading"),
   );
+/** Presses "Try again" while the server's reply is held, so the screen shows the retry in flight. */
+async function retryHeld(school: ReturnType<typeof fakeSchool>) {
+  school.network.held = new Promise<void>(() => {});
+  await click(await findButton("Try again"));
+  await act(() => new Promise((r) => setTimeout(r, 100)));
+}
+
 const loading = () => statuses().length > 0;
 
 const screens = [
@@ -77,6 +88,65 @@ describeServer("screens that load their data", () => {
     school.network.refuse = "drills/list";
     await renderApp("/drills", school);
     await findText("Your drills and training");
+    await findText("You don't have permission to do that.");
     expect(loading()).toBe(false);
+  });
+
+  it("keeps an organiser's follow-up draft when a retry of the main list fails again", async () => {
+    const school = fakeSchool(DEMO.principal);
+    // The principal was at a drill, so they have a follow-up to write.
+    const drill = await school.client.drills.record({
+      kind: "Fire drill",
+      heldOn: "2026-12-08",
+      startsAt: "09:00",
+      ledBy: "Principal",
+      minutes: 10,
+      notes: "",
+    });
+    await school.client.drills.mark({ drillId: drill.id, personId: DEMO.principal, present: true });
+    school.network.refuse = "drills/list";
+    await renderApp("/drills", school);
+    const draft = await findField("Your follow-up action");
+    await type(draft, "Book a first aid course");
+    await retryHeld(school);
+    expect((await findField("Your follow-up action")).value).toBe("Book a first aid course");
+  });
+
+  it("keeps the signing secret when adding an address after the list failed to load", async () => {
+    const school = fakeSchool(DEMO.principal);
+    school.network.refuse = "webhooks/list";
+    await renderApp("/webhooks", school);
+    await findText("You don't have permission to do that.");
+    await type(await findField("Address (URL)"), "https://example.com/hook");
+    await click(await findButton("Add address"));
+    await findText("Copy the signing secret now");
+    // A retry of the list must not take the form, and the secret in it, off the screen.
+    await retryHeld(school);
+    expect(queryText("Copy the signing secret now")).toBe(true);
+  });
+
+  it("keeps a typed address when the list is retried", async () => {
+    const school = fakeSchool(DEMO.principal);
+    school.network.refuse = "webhooks/list";
+    await renderApp("/webhooks", school);
+    await type(await findField("Address (URL)"), "https://example.com/hook");
+    await retryHeld(school);
+    expect((await findField("Address (URL)")).value).toBe("https://example.com/hook");
+  });
+
+  it("does not announce Loading… on Home, which has several placeholders", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { router } = await renderApp("/surveys", school);
+    await waitFor(() => document.querySelector("nav") && !loading(), "the signed-in app");
+    let open = () => {};
+    school.network.held = new Promise<void>((resolve) => (open = resolve));
+    await act(async () => router.navigate({ to: "/" }));
+    await waitFor(
+      () => document.querySelectorAll('[data-slot="skeleton"]').length > 0,
+      "Home's placeholders",
+    );
+    expect(statuses()).toHaveLength(0);
+    school.network.held = undefined;
+    open();
   });
 });

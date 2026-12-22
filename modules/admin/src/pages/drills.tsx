@@ -69,6 +69,8 @@ export function DrillsPage() {
   const organiser = holds(me.person, "recordDrills");
   const mine = useMyDrills(staff);
   const data = useDrills(organiser);
+  // A retry after a failed load is pending again; only the first load holds the page back.
+  const firstLoad = organiser && data.isPending && !data.isFetched;
 
   // The organiser comes to record a drill first; their own attendance follows the form.
   const own = (
@@ -96,8 +98,8 @@ export function DrillsPage() {
         description={t(organiser ? "drills.description" : "drills.staffDescription")}
       />
       {/* An organiser's own list waits for the main one, so nothing moves when it arrives. */}
-      {!data.data && !(organiser && data.isPending) && own}
-      {organiser && data.isPending && <ListSkeleton announce />}
+      {!data.data && !firstLoad && own}
+      {firstLoad && <ListSkeleton announce />}
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && (
         <>
