@@ -472,6 +472,10 @@ const routeTree = rootRoute.addChildren([
       lazy(() => import("@school-os/module-units/pages/class-units.tsx"), "ClassUnitsPage"),
     ),
     classTab(
+      "/units/coverage",
+      lazy(() => import("@school-os/module-standards/pages/coverage.tsx"), "ClassCoveragePage"),
+    ),
+    classTab(
       "/assignments",
       lazy(() => import("@school-os/module-roster/pages/assignments.tsx"), "AssignmentsPage"),
       preloadAssignments,

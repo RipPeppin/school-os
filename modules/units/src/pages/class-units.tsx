@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { QuestionList } from "@school-os/module-quizzes";
 import {
+  CoverageLink,
   StandardsPicker,
   useStandardsLoading,
   useTickedStandards,
@@ -121,12 +122,16 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
       description={edits && t("units.howTo")}
       className="max-w-3xl"
       actions={
-        edits &&
         editing === null && (
-          <Button onClick={() => setEditing("new")}>
-            <PlusIcon aria-hidden />
-            {t("units.new")}
-          </Button>
+          <>
+            {opensWork && <CoverageLink sectionId={sectionId} />}
+            {edits && (
+              <Button className="max-sm:min-h-11" onClick={() => setEditing("new")}>
+                <PlusIcon aria-hidden />
+                {t("units.new")}
+              </Button>
+            )}
+          </>
         )
       }
     >

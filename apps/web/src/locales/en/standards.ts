@@ -27,6 +27,38 @@ export const standards = {
     nothing: "No standard has all these words. Try fewer words, or part of the code.",
     more: "Show more",
   },
+  /** Which standards a class has covered (issue 608). */
+  coverage: {
+    title: "Standards coverage",
+    back: "Back to units",
+    description:
+      "The standards for this class's subject and grade, and any others its work is tagged with. Worked out from the tags on its units and assignments.",
+    state: {
+      assessed: "Assessed",
+      taught: "Taught",
+      planned: "Planned",
+      notCovered: "Not covered",
+    },
+    means: {
+      assessed: "On an assignment with at least one grade",
+      taught: "On a unit students can see",
+      planned: "Tagged, but not visible or graded yet",
+      notCovered: "Not on any unit or assignment",
+    },
+    untagged: "No units or assignments are tagged yet",
+    untaggedHelp:
+      "Coverage counts only tagged work, so this doesn't mean nothing was taught. To tag work, the teacher edits a unit or assignment and chooses Add standards.",
+    noMatch:
+      "No set that is turned on matches this class's subject and grade, so this shows only the standards its work is tagged with.",
+    none: "No standards to show for this class",
+    noneHelp:
+      "No set that is turned on matches this class's subject and grade, and none of its units or assignments is tagged. This doesn't mean nothing was taught.",
+    old: "What you see below may be out of date.",
+    setOff: "Set turned off",
+    work: "Units and assignments with this standard",
+    unit: "Unit:",
+    assignment: "Assignment:",
+  },
   import: "Import standards",
   sets: "Your sets",
   none: "No standards yet. Import a set from a link or a file to start.",

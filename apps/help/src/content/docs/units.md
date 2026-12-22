@@ -35,3 +35,17 @@ You see this only if your school has turned on a set of standards. It is optiona
 A new assignment can start in a unit: choose it under **Unit (optional)**. The unit's standards are already ticked, and you can untick any. Later changes to the unit's standards don't change its assignments. Hiding a unit doesn't hide its assignments: to hide one, choose a later day under **Show to students on**.
 
 A standard marked **Retired** is no longer in the school's list. It stays on work that has it, but you can't tick it for other work.
+
+## See which standards a class has covered
+
+The class's teachers, the principal and the office can see this. Students and parents can't.
+
+1. Open a class, then **Units**, then **Standards coverage**. The button shows when there are standards for the class's subject and grade, or on its work.
+2. Read the counts at the top. Each standard has one of these:
+   - **Assessed**: it is on an assignment with at least one grade.
+   - **Taught**: it is on a unit students can see.
+   - **Planned**: it is on a unit or assignment, but students can't see the unit and there is no grade yet.
+   - **Not covered**: it is for this class's subject and grade, but not on any unit or assignment.
+3. Tap a unit or assignment under a standard to open it.
+
+A standard that fits more than one shows the first in this list. You don't mark anything yourself: it comes from the standards ticked on units and assignments. Work with no standards ticked doesn't count, so **Not covered** doesn't mean the class never learned it.
