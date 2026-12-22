@@ -61,18 +61,21 @@ function TeacherRows({ data, readAt }: { data: TeacherHomeData; readAt: number }
 
   for (const m of data.messages) {
     const excerpt = <bdi>{m.excerpt}</bdi>;
-    if (m.kind === "family")
+    if (m.kind === "family") {
+      const role = t(`home.needs.role.${m.role}`);
       rows.push({
         id: m.threadId,
         kind: "family",
         icon: messageIcon.message,
-        title: [personName(m.from), t(`home.needs.role.${m.role}`), m.about && personName(m.about)]
-          .filter(Boolean)
-          .join(" · "),
+        // Teachers know the child, not always the parent, so the child's name leads.
+        title: (m.about && m.role !== "student"
+          ? [personName(m.about), role, personName(m.from)]
+          : [personName(m.from), role]
+        ).join(" · "),
         detail: excerpt,
         link: { to: "/inbox", search: { c: m.threadId } },
       });
-    else
+    } else
       rows.push({
         id: m.messageId,
         kind: "staffHub",
