@@ -47,8 +47,11 @@ export function ClassCoveragePage({ sectionId }: { sectionId: SectionId }) {
         description={t("standards.coverage.description")}
       >
         {/* The last answer stays on screen; a failed "Show more" says so at its button. */}
-        {coverage.isRefetchError && (
-          <QueryError kind={errorKind(coverage.error)} onRetry={coverage.refetch} />
+        {coverage.data && coverage.isRefetchError && (
+          <div className="flex flex-col gap-1">
+            <QueryError kind={errorKind(coverage.error)} onRetry={coverage.refetch} />
+            <p className="text-sm text-muted-foreground">{t("standards.coverage.old")}</p>
+          </div>
         )}
         {coverage.data ? (
           <Coverage sectionId={sectionId} coverage={coverage} pages={coverage.data.pages} />

@@ -53,6 +53,7 @@ export const standards = {
     none: "No standards to show for this class",
     noneHelp:
       "No set that is turned on matches this class's subject and grade, and none of its units or assignments is tagged. This doesn't mean nothing was taught.",
+    old: "What you see below may be out of date.",
     setOff: "Set turned off",
     work: "Units and assignments with this standard",
     unit: "Unit:",

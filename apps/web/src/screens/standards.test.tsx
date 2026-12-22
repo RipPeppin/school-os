@@ -179,10 +179,12 @@ describeServer("a class's coverage when a refresh fails", () => {
       await school.sent.refresh();
     });
     await findText("You don't have permission to do that.");
+    await findText("What you see below may be out of date.");
     expect(queryText(lines.code)).toBe(true);
     school.network.refuse = undefined;
     await click(await findButton("Try again"));
     await waitFor(() => !queryText("You don't have permission to do that."), "the error to go");
+    expect(queryText("What you see below may be out of date.")).toBe(false);
     expect(queryText(lines.code)).toBe(true);
   });
 });
@@ -222,13 +224,14 @@ describeServer("Save while the standards load", () => {
 // Last: the sets it imports stay in this file's school.
 describeServer("more standards than one page", () => {
   /** A set of the school's own for the class's subject, turned on. */
-  async function withSet(count: number) {
+  async function withSet(count: number, title = `Long ${count}`, more: string[] = []) {
     const school = fakeSchool(DEMO.principal);
     const { standards } = school.client;
     const rows = Array.from({ length: count }, (_, i) => `,Z.${i},Standard ${i},Math,10,`);
+    rows.unshift(...more);
     const source = {
       kind: "csv" as const,
-      title: `Long ${count}`,
+      title,
       file: ["id,code,text,subject,grade,parent_code", ...rows].join("\n"),
     };
     const preview = await standards.preview({ source });
@@ -264,4 +267,115 @@ describeServer("more standards than one page", () => {
     await waitFor(() => focused().startsWith("Z.25"), "focus on the first new standard");
     expect(focused()).toContain("Standard 25");
   });
+
+  /** The class's coverage page on 120 standards, sorted first, after one for grade 5. */
+  async function openCoverage(title: string) {
+    const school = await withSet(120, title, [",G5.1,Another grade,Math,5,"]);
+    const { client } = school;
+    await renderApp(`/classes/${sectionId}/units/coverage`, school);
+    await findText("Z.99");
+    /** The principal tags a visible unit with this set's standard while the page is open. */
+    const tag = async (code: string) => {
+      const { choices } = await client.standards.choices({
+        sectionId,
+        offset: 0,
+        query: code,
+      });
+      const standard = choices.find((c) => c.code === code && c.setTitle === title);
+      if (!standard) throw new Error(`no ${code}`);
+      school.viewAs(DEMO.principal);
+      const unit = { sectionId, title: `On ${code}`, hidden: false, items: [] };
+      const { id } = await client.units.save({ ...unit, standardIds: [standard.id] });
+      // Signs the teacher in again now, so the page's next call is the one it makes.
+      school.viewAs(DEMO.teacher);
+      await client.core.me();
+      return async () => {
+        school.viewAs(DEMO.principal);
+        await client.units.delete({ id });
+      };
+    };
+    return { school, tag };
+  }
+  const link = (name: string) =>
+    [...document.querySelectorAll("a")].find((a) => a.textContent === name)!;
+  const codes = () =>
+    [...document.querySelectorAll("li[tabindex] bdi:first-child")].map((el) => el.textContent);
+  const taught = () =>
+    Number(
+      [...document.querySelectorAll("dl > div")]
+        .find((el) => el.textContent?.startsWith("Taught"))
+        ?.querySelector("dd")?.textContent,
+    );
+
+  it("counts what was tagged on the next page meanwhile", async () => {
+    const { tag } = await openCoverage("A1");
+    const before = taught();
+    const untag = await tag("Z.110");
+    await click(await findButton("Show more"));
+    await findText("On Z.110");
+    expect(taught()).toBe(before + 1);
+    await waitFor(() => focused().startsWith("Z.100"), "focus on the first new standard");
+    await untag();
+  });
+
+  it("shows each standard once when a new one sorts before the next page", async () => {
+    const { tag } = await openCoverage("A0");
+    const untag = await tag("G5.1");
+    await click(await findButton("Show more"));
+    await findText("On G5.1");
+    expect(codes().slice(0, 121)).toEqual([
+      "G5.1",
+      ...Array.from({ length: 120 }, (_, i) => `Z.${i}`),
+    ]);
+    await waitFor(() => focused().startsWith("Z.100"), "focus after the last one shown before");
+    await untag();
+  });
+
+  it.each([
+    { title: "A", then: "pressing it again" },
+    { title: "9", then: "coming back later" },
+  ])(
+    "keeps the last whole answer when loading again fails, until $then",
+    async ({ title, then }) => {
+      const { school, tag } = await openCoverage(title);
+      const before = taught();
+      const untag = await tag("Z.110");
+      let calls = 0;
+      let fail = () => {};
+      const second = new Promise<void>((resolve) => (fail = resolve));
+      // The next page is answered; loading every page again waits.
+      Object.defineProperty(school.network, "held", {
+        configurable: true,
+        get: () => (++calls > 1 ? second : undefined),
+      });
+      await click(await findButton("Show more"));
+      await waitFor(() => calls > 1, "the second load to start");
+      expect(queryText("Z.110")).toBe(false);
+      expect(taught()).toBe(before);
+      school.network.refuse = "standards/coverage";
+      await act(async () => fail());
+      await findText("What you see below may be out of date.");
+      expect(queryText("Z.110")).toBe(false);
+      expect(taught()).toBe(before);
+      school.network.refuse = undefined;
+      let usedMixed = false;
+      if (then === "pressing it again") await click(await findButton("Show more"));
+      else {
+        let arrive = () => {};
+        const slow = new Promise<void>((resolve) => (arrive = resolve));
+        Object.defineProperty(school.network, "held", { configurable: true, value: slow });
+        await click(link("Back to units"));
+        await findButton("New unit");
+        // The link shows only once there is an answer to use, and the one left behind is mixed.
+        usedMixed = !!link("Standards coverage");
+        await act(async () => arrive());
+        await waitFor(() => !!link("Standards coverage"), "the way back to the coverage");
+        await click(link("Standards coverage"));
+      }
+      expect(usedMixed).toBe(false);
+      await findText("On Z.110");
+      expect(taught()).toBe(before + 1);
+      await untag();
+    },
+  );
 });

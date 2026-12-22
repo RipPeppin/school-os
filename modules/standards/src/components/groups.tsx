@@ -61,14 +61,19 @@ export function ShowMore({
   standards: readonly { id: string }[];
 }) {
   const { t } = useTranslation();
-  // The button goes away on the last page, so the first new standard takes the focus.
-  const asked = useRef<number>(undefined);
+  // The button goes away on the last page, so the standard after the last one shown takes the focus.
+  // Tags changed meanwhile can move or drop that one, or leave nothing after it.
+  const asked = useRef<{ id: string | undefined; count: number }>(undefined);
   useEffect(() => {
-    const first = asked.current === undefined ? undefined : standards[asked.current];
+    if (!asked.current) return;
+    const { id: last, count } = asked.current;
+    const at = standards.findIndex((standard) => standard.id === last);
+    const first =
+      standards[at < 0 ? count - 1 : at + 1] ?? (found.hasNextPage ? undefined : standards.at(-1));
     if (!first) return;
     asked.current = undefined;
     document.getElementById(`${id}-${first.id}`)?.focus();
-  }, [id, standards]);
+  }, [id, standards, found.hasNextPage]);
   return (
     <>
       {found.isFetchNextPageError && <ErrorText>{t(`errors.${errorKind(found.error)}`)}</ErrorText>}
@@ -80,7 +85,7 @@ export function ShowMore({
           aria-busy={found.isFetchingNextPage}
           onClick={() => {
             if (found.isFetchingNextPage) return;
-            asked.current = standards.length;
+            asked.current = { id: standards.at(-1)?.id, count: standards.length };
             void found.fetchNextPage();
           }}
         >
