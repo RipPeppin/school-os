@@ -120,7 +120,7 @@ export function Nicknames({ record, onClose }: { record: Naming; onClose: () => 
         ) : (
           change.isSuccess && (
             <output className="text-sm text-muted-foreground">
-              <statusIcon.done className="me-1 inline size-4" aria-hidden />
+              <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
               {t("palette.nameSaved")}
             </output>
           )

@@ -119,7 +119,7 @@ export function SurveyRulesSection({ saved }: { saved: SurveyRules }) {
           <div aria-live="polite" className="text-sm empty:hidden">
             {done && !changed && (
               <p>
-                <statusIcon.done className="me-1 inline size-4" aria-hidden />
+                <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
                 {t("surveys.rules.saved")}
               </p>
             )}

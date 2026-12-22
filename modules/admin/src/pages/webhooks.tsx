@@ -138,7 +138,7 @@ function EndpointCard({ endpoint: e }: { endpoint: WebhookEndpoint }) {
         {test.data && (
           <p>
             {test.data.status === "delivered" && (
-              <statusIcon.done className="me-1 inline size-4" aria-hidden />
+              <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
             )}
             {test.data.status === "delivered"
               ? t("webhooks.testOk", { code: test.data.responseCode })

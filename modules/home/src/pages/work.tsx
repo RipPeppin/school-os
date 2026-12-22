@@ -118,7 +118,7 @@ export function WorkPage({
         {submission && (
           <div className="flex flex-col gap-2 rounded-lg bg-muted p-3 text-sm">
             <p className="flex items-center gap-1 text-muted-foreground">
-              <statusIcon.done className="size-4 shrink-0" aria-hidden />
+              <statusIcon.done className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <span>
                 {t("work.turnedInOn", { date: shortDate(submission.submittedAt) })}
                 {result?.status === "late" && ` · ${t("work.status.late")}`}
