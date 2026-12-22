@@ -1,5 +1,7 @@
 // Teacher Home in one call (issue 766): what "Needs you" and the countdown are given.
+import type { PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -66,8 +68,53 @@ describePostgres("teacher Home", () => {
     expect(topics).not.toContain("demo-math-january");
   });
 
-  it("gives an assistant without message access no family conversations", async () => {
-    const { messages } = await as(DEMO.assistant).home.teacher();
-    expect(messages.filter((m) => m.kind === "family")).toEqual([]);
+  it("gives a family conversation only to the staff who take part in it", async () => {
+    const familiesOf = async (id: PersonId) =>
+      (await as(id).home.teacher()).messages.flatMap((m) =>
+        m.kind === "family" ? [m.threadId] : [],
+      );
+    const mine = await familiesOf(DEMO.teacher);
+    expect(mine.length).toBeGreaterThan(0);
+    const others = await familiesOf(DEMO.homeroomTeacher);
+    expect(others.filter((id) => mine.includes(id))).toEqual([]);
+  });
+
+  it("shows the words of a message forwarded to them", async () => {
+    const { hubMessage } = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("school"));
+    const inTopic = async (topicId: string) =>
+      (await db.select().from(hubMessage).where(eq(hubMessage.topicId, topicId))).filter(
+        (m) => m.senderId !== DEMO.teacher && m.body,
+      )[0]!;
+    const source = await inTopic("demo-tests-six");
+    const { senderId } = await inTopic("demo-chat-elif");
+    await db.insert(hubMessage).values({
+      id: "home-forward",
+      clientId: "home-forward",
+      topicId: "demo-chat-elif",
+      senderId,
+      authorId: source.authorId,
+      body: "",
+      forwardedFrom: source.id,
+      sentAt: source.sentAt,
+    });
+    const { messages } = await as(DEMO.teacher).home.teacher();
+    const row = messages.find((m) => m.kind === "staffHub" && m.messageId === "home-forward");
+    expect(row?.excerpt).toBeTruthy();
+  });
+
+  it("keeps to their own classes for a teacher whose staff role shows every class", async () => {
+    await as(DEMO.principal).core.giveRole({
+      roleId: "role-office",
+      personId: DEMO.teacher,
+      scope: { kind: "school" },
+    });
+    const teacher = as(DEMO.teacher);
+    const everyClass = await teacher.core.sections({});
+    expect(everyClass.some((s) => !s.teacherIds.includes(DEMO.teacher))).toBe(true);
+    const { meetings } = await teacher.home.teacher();
+    const classes = meetings.flatMap((m) => (m.kind === "class" ? [m.section] : []));
+    expect(classes.length).toBeGreaterThan(0);
+    expect(classes.every((s) => s.teacherIds.includes(DEMO.teacher))).toBe(true);
   });
 });

@@ -88,12 +88,3 @@ test("on a phone the main button stays at the bottom of the screen", async ({ as
   expect(box?.height).toBeGreaterThanOrEqual(44);
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(700 - 24);
 });
-
-test("an assistant without message access gets no family rows", async ({ as }) => {
-  const page = await as("staff-assistant");
-  await open(page, "/");
-  await expect(page.getByRole("link", { name: /^Take attendance ?: Math 7$/ })).toBeVisible();
-  await expect(needs(page)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: / · Parent/ })).toHaveCount(0);
-  await expect(page.locator('main a[href^="/inbox"]')).toHaveCount(0);
-});

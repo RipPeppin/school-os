@@ -58,6 +58,8 @@ export const home = {
       (e) => e.kind === "holiday" && e.allDay && e.audience.scope === "school",
     );
     const classes: HomeMeeting[] = sections
+      // Only the classes they take today: a staff role can also show them every other class.
+      .filter((s) => s.teacherIds.includes(context.viewer.id) || s.covering)
       .filter((s) => !holiday && s.days.includes(weekday))
       .map((section) => ({
         kind: "class",

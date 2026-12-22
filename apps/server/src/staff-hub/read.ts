@@ -551,7 +551,13 @@ export async function activity(
  */
 export async function waiting(db: SchoolDb, d: HubDirectory) {
   const rows = await db
-    .select({ topicId: h.id, messageId: m.id, authorId: m.senderId, body: m.body })
+    .select({
+      topicId: h.id,
+      messageId: m.id,
+      authorId: m.senderId,
+      // A forward has no words of its own; isUnread has checked that its source can be read.
+      body: sql<string>`coalesce((select source.body from ${m} source where source.id = ${m.forwardedFrom}), ${m.body})`,
+    })
     .from(m)
     .innerJoin(h, eq(h.id, m.topicId))
     .leftJoin(s, viewerState(d.viewerId))
