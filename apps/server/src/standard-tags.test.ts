@@ -71,8 +71,17 @@ describePostgres("standards on units and assignments", () => {
       .update(index.schoolSchema.standard)
       .set({ retired })
       .where(eq(index.schoolSchema.standard.id, id));
-  const saveUnit = (over: Partial<Parameters<typeof teacher.units.save>[0]> = {}) =>
-    teacher.units.save({ sectionId: geometry, title: "Tagged", hidden: false, items: [], ...over });
+  const unitNow = async (id: string | undefined) =>
+    (await teacher.units.list({ sectionId: geometry })).find((u) => u.id === id);
+  const saveUnit = async (over: Partial<Parameters<typeof teacher.units.save>[0]> = {}) =>
+    teacher.units.save({
+      sectionId: geometry,
+      title: "Tagged",
+      hidden: false,
+      items: [],
+      version: (await unitNow(over.id))?.version,
+      ...over,
+    });
   const unitTags = async (id: string, who = teacher) =>
     (await who.units.list({ sectionId: geometry }))
       .find((u) => u.id === id)
@@ -194,14 +203,15 @@ describePostgres("standards on units and assignments", () => {
         who,
         "FORBIDDEN",
       ]);
-    const unit = await saveUnit({ standards: { add: [lines], remove: [] } });
+    const unit = await saveUnit({ standardIds: [lines] });
     const change = {
       id: unit.id,
       sectionId: geometry,
       title: "x",
       hidden: false,
       items: [],
-      standards: { add: [], remove: [lines] },
+      standardIds: [],
+      version: "0",
     };
     for (const who of [DEMO.office, DEMO.parent, "student-demo-10", "staff-science"])
       expect(await code(as(who).units.save(change))).toBe("FORBIDDEN");
@@ -210,43 +220,19 @@ describePostgres("standards on units and assignments", () => {
   });
 
   it("shows a unit's standards to its students and parents, and a hidden unit's to neither", async () => {
-    const unit = await saveUnit({ standards: { add: [triangles, lines, lines], remove: [] } });
+    const unit = await saveUnit({ standardIds: [triangles, lines, lines] });
     for (const who of [student, parent, teacher])
       expect(await unitTags(unit.id, who)).toEqual([lines, triangles]);
     await saveUnit({ id: unit.id, hidden: true });
     expect(await unitTags(unit.id, student)).toBeUndefined();
     expect(await unitTags(unit.id, parent)).toBeUndefined();
-    // Saving without `standards` left them alone. Deleting the unit takes its tags.
+    // Saving without `standardIds` left them alone.
     expect(await unitTags(unit.id)).toEqual([lines, triangles]);
-    await teacher.units.delete({ id: unit.id });
-    const { standardTag } = index.schoolSchema;
-    expect(await db().select().from(standardTag).where(eq(standardTag.unitId, unit.id))).toEqual(
-      [],
-    );
-  });
-
-  it("keeps what someone else tagged when an old tab saves, and a save sent twice changes nothing", async () => {
-    const unit = await saveUnit({ standards: { add: [lines, congruence], remove: [] } });
-    // Two tabs open with those two: one swaps a standard, then the other unticks the first.
-    await saveUnit({ id: unit.id, standards: { add: [triangles], remove: [congruence] } });
-    const stale = { id: unit.id, standards: { add: [], remove: [lines] } };
-    await saveUnit(stale);
-    expect(await unitTags(unit.id)).toEqual([triangles]);
-    await saveUnit(stale);
-    await saveUnit({ id: unit.id, standards: { add: [triangles], remove: [congruence] } });
-    expect(await unitTags(unit.id)).toEqual([triangles]);
-    // At the same moment, too.
-    await Promise.all(
-      [lines, congruence, lines].map((id) =>
-        saveUnit({ id: unit.id, standards: { add: [id], remove: [] } }),
-      ),
-    );
-    expect(await unitTags(unit.id)).toEqual([lines, congruence, triangles]);
     await teacher.units.delete({ id: unit.id });
   });
 
   it("refuses a standard that can't be picked, says which, and saves nothing", async () => {
-    const unit = await saveUnit({ standards: { add: [lines], remove: [] } });
+    const unit = await saveUnit({ standardIds: [lines] });
     await retire(triangles, true);
     const wrong = [
       triangles, // retired
@@ -256,9 +242,7 @@ describePostgres("standards on units and assignments", () => {
     ];
     for (const id of wrong)
       expect(
-        await refused(
-          saveUnit({ id: unit.id, title: "No", standards: { add: [congruence, id], remove: [] } }),
-        ),
+        await refused(saveUnit({ id: unit.id, title: "No", standardIds: [congruence, id] })),
       ).toEqual({ reason: "standardUnavailable", ids: [id] });
     const listed = (await teacher.units.list({ sectionId: geometry })).find(
       (u) => u.id === unit.id,
@@ -270,11 +254,10 @@ describePostgres("standards on units and assignments", () => {
   });
 
   it("keeps a tag when its standard retires or its set is turned off, and lets it be taken off", async () => {
-    const unit = await saveUnit({ standards: { add: [lines, triangles], remove: [] } });
+    const unit = await saveUnit({ standardIds: [lines, triangles] });
     await retire(triangles, true);
     await setRow("standards-math", false);
-    // An editor that ticks one already there, from a tab that didn't know, is not refused.
-    await saveUnit({ id: unit.id, standards: { add: [lines, triangles], remove: [] } });
+    await saveUnit({ id: unit.id, standardIds: [lines, triangles] });
     const shown = (await student.units.list({ sectionId: geometry })).find((u) => u.id === unit.id);
     expect(shown?.standards.map((s) => [s.id, s.retired, s.pickable])).toEqual([
       [lines, false, false],
@@ -282,7 +265,7 @@ describePostgres("standards on units and assignments", () => {
     ]);
     // Nothing is on: nothing to pick.
     expect(await teacher.standards.choices({ sectionId: geometry })).toMatchObject({ total: 0 });
-    await saveUnit({ id: unit.id, standards: { add: [], remove: [triangles] } });
+    await saveUnit({ id: unit.id, standardIds: [lines] });
     expect(await unitTags(unit.id)).toEqual([lines]);
     await setRow("standards-math", true);
     await retire(triangles, false);
@@ -290,9 +273,9 @@ describePostgres("standards on units and assignments", () => {
   });
 
   it("starts new work in a unit with its own tags, which later changes to the unit leave alone", async () => {
-    const unit = await saveUnit({ standards: { add: [lines, congruence], remove: [] } });
+    const unit = await saveUnit({ standardIds: [lines, congruence] });
     const saved = await teacher.assignments.save(
-      await work({ unitId: unit.id, standards: { add: [lines], remove: [] } }),
+      await work({ unitId: unit.id, standardIds: [lines] }),
     );
     const id = saved.lineItem.id;
     const inUnit = (await student.units.list({ sectionId: geometry })).find(
@@ -302,7 +285,7 @@ describePostgres("standards on units and assignments", () => {
     await saveUnit({
       id: unit.id,
       items: [{ kind: "assignment", assignmentId: id }],
-      standards: { add: [triangles], remove: [lines] },
+      standardIds: [congruence, triangles],
     });
     const seen = async (who = student) =>
       (
@@ -315,7 +298,7 @@ describePostgres("standards on units and assignments", () => {
     expect((await teacher.assignments.queue({ assignmentId: id })).standards).toMatchObject([
       { id: lines },
     ]);
-    // An edit without `standards` keeps them; only new work starts in a unit.
+    // An edit without `standardIds` keeps them; only new work starts in a unit.
     await teacher.assignments.save(await work({ id }));
     expect(await seen()).toEqual([lines]);
     expect(await code(teacher.assignments.save(await work({ id, unitId: unit.id })))).toBe(
@@ -337,77 +320,6 @@ describePostgres("standards on units and assignments", () => {
     expect(await seen()).toEqual([lines]);
   });
 
-  it("changes only what an old editor sends, and refuses contents written over someone else's", async () => {
-    const page = (title: string) => ({
-      kind: "page" as const,
-      title,
-      body: { type: "doc" as const, content: [{ type: "paragraph" as const }] },
-    });
-    const unit = await saveUnit({ items: [page("Read this")] });
-    const now = async (who = teacher) =>
-      (await who.units.list({ sectionId: geometry })).find((u) => u.id === unit.id);
-    const contents = async () => (await now())?.items.map((i) => ("title" in i ? i.title : i.kind));
-    const edit = (over: Omit<Parameters<typeof teacher.units.save>[0], "id" | "sectionId">) =>
-      teacher.units.save({ id: unit.id, sectionId: geometry, ...over });
-    const opened = (await now())?.itemsVersion ?? "";
-    expect((await now(student))?.itemsVersion).toBeNull();
-    expect((await now(parent))?.itemsVersion).toBeNull();
-
-    // Someone hides the unit and replaces its contents; an older editor then only ticks a standard.
-    await edit({ hidden: true, items: [page("Answers")], itemsVersion: opened });
-    await edit({ standards: { add: [lines], remove: [] } });
-    expect(await now()).toMatchObject({
-      title: "Tagged",
-      hidden: true,
-      standards: [{ id: lines }],
-    });
-    expect(await contents()).toEqual(["Answers"]);
-    expect(await now(student)).toBeUndefined();
-    // Each field on its own leaves the others.
-    await edit({ title: "Renamed" });
-    expect(await now()).toMatchObject({ title: "Renamed", hidden: true });
-    expect(await contents()).toEqual(["Answers"]);
-
-    // Contents changed in the old editor: refused with the version there is now, and nothing lands.
-    const mine = { title: "Mine", items: [page("Mine")], itemsVersion: opened };
-    const told = (await now())?.itemsVersion ?? "";
-    expect(await refused(edit(mine))).toEqual({ reason: "unitChanged", version: told });
-    expect((await now())?.title).toBe("Renamed");
-    // A third change after that refuses the overwrite too; with the newest version it goes through.
-    await edit({ items: [page("Third")], itemsVersion: told });
-    const newest = (await now())?.itemsVersion ?? "";
-    expect(await refused(edit({ ...mine, itemsVersion: told }))).toEqual({
-      reason: "unitChanged",
-      version: newest,
-    });
-    await edit({ ...mine, itemsVersion: newest });
-    expect(await contents()).toEqual(["Mine"]);
-
-    // Its reply was lost and it is sent again: it landed already, so it succeeds and changes nothing.
-    await edit({ ...mine, itemsVersion: newest });
-    expect(await contents()).toEqual(["Mine"]);
-
-    // Two at the same moment from one version: one wins, the other is told.
-    const { itemsVersion } = (await now()) ?? {};
-    const both = await Promise.all(
-      ["One", "Two"].map((title) =>
-        code(edit({ items: [page(title)], itemsVersion: itemsVersion ?? "" })),
-      ),
-    );
-    expect(new Set(both)).toEqual(new Set(["BAD_REQUEST", "ok"]));
-
-    // An app from before the version sends everything, and still saves.
-    await saveUnit({ id: unit.id, items: [page("Old app")] });
-    expect(await now()).toMatchObject({ title: "Tagged", hidden: false });
-    expect(await contents()).toEqual(["Old app"]);
-    await teacher.units.delete({ id: unit.id });
-    expect(await code(edit({ title: "Gone" }))).toBe("NOT_FOUND");
-    // A new unit can't go without a title.
-    expect(await code(teacher.units.save({ sectionId: geometry, hidden: false }))).toBe(
-      "BAD_REQUEST",
-    );
-  });
-
   it("saves no assignment when its unit or a standard is refused", async () => {
     const other = await teacher.units.save({
       sectionId: algebra2,
@@ -418,11 +330,7 @@ describePostgres("standards on units and assignments", () => {
     const count = async () =>
       (await teacher.assignments.list({ sectionId: geometry })).assignments.length;
     const before = await count();
-    for (const over of [
-      { unitId: other.id },
-      { unitId: "gone" },
-      { standards: { add: ["nope"], remove: [] } },
-    ])
+    for (const over of [{ unitId: other.id }, { unitId: "gone" }, { standardIds: ["nope"] }])
       expect(await code(teacher.assignments.save(await work(over)))).toBe(
         "unitId" in over ? "NOT_FOUND" : "BAD_REQUEST",
       );
@@ -432,6 +340,7 @@ describePostgres("standards on units and assignments", () => {
 
   it("puts the tags in the full export", async () => {
     const files = await as(DEMO.principal).exports.full({});
-    expect(files["standard_tag.json"]).toContain(congruence);
+    for (const file of ["unit.json", "line_item.json"] as const)
+      expect(files[file]).toContain(congruence);
   });
 });

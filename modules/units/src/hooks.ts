@@ -38,7 +38,6 @@ export function useLinkableWork(sectionId: string) {
   return {
     assignments: assignments.data?.assignments.map((a) => a.assignment.lineItem) ?? [],
     discussions: discussions.data ?? [],
-    refetch: () => Promise.all([assignments.refetch(), discussions.refetch()]),
   };
 }
 
@@ -51,10 +50,28 @@ function useRefresh() {
 export function useSaveUnit() {
   const api = useApi();
   const refresh = useRefresh();
-  // Refused, the unit may have changed or gone: the screen catches up without holding back the message.
+  // Refused, the unit may have changed or gone; unanswered, it may be saved. The list catches up.
   return useMutation(
     api.units.save.mutationOptions({ onSuccess: refresh, onError: () => void refresh() }),
   );
+}
+
+/** The unit as it is now, for an editor whose save was refused; null once it is deleted. */
+export function useLoadUnit(sectionId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      // It may link work this screen hasn't heard of.
+      void queryClient.invalidateQueries({ queryKey: api.assignments.list.key() });
+      void queryClient.invalidateQueries({ queryKey: api.discussions.list.key() });
+      const units = await queryClient.fetchQuery({
+        ...api.units.list.queryOptions({ input: { sectionId } }),
+        staleTime: 0,
+      });
+      return units.find((u) => u.id === id) ?? null;
+    },
+  });
 }
 
 export function useMoveUnit() {

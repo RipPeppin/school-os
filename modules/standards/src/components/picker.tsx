@@ -31,7 +31,7 @@ export function StandardsPicker({
 }: {
   sectionId: SectionId;
   standards: TickedStandards;
-  /** The ones the last save was refused for. */
+  /** The ones the last save was refused for. The editor says so by its Save button. */
   unavailable: readonly string[];
 }) {
   const { t } = useTranslation();
@@ -64,7 +64,6 @@ export function StandardsPicker({
     <FieldSet className="min-w-0 gap-3">
       <FieldLegend variant="label">{t("standards.title")}</FieldLegend>
       <FieldDescription>{t("standards.tag.help")}</FieldDescription>
-      {refused.length > 0 && <ErrorText>{t("errors.standardUnavailable")}</ErrorText>}
       {none ? (
         <p className="text-sm text-muted-foreground">{t("standards.tag.allOff")}</p>
       ) : mine.isError && !mine.data ? (

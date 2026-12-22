@@ -312,7 +312,7 @@ No unrestricted peer messaging. See the [communications plan](communications/REA
 | Master timetable | The office sets periods, sections, teachers and rooms in one place. | A | School Pro | beta | Planned |
 | Generated views | Teacher, room, class and student timetables come from the master, so no copy is retyped. | all | new | beta | Planned |
 | Today's timetable | Students and teachers see today's classes and rooms on their home screen. | 612, T | School Pro | beta | Planned |
-| Cover list | The office assigns cover for an absent teacher, and the cover teacher sees it. | A, T | new | beta | Working |
+| Cover list | The office assigns cover for an absent teacher, sees who covers what and can take it back. The cover teacher sees the class. | A, T | new | beta | Working |
 | Duty and exam schedules | The office sets duty and exam schedules from the same data. | A, T | new | 1.0 | Planned |
 
 ### islamic-calendar

@@ -105,6 +105,8 @@ export const assignmentsProcedures = {
     .output(
       z.object({
         assignment: Assignment,
+        /** Changes with anything the assignment form saves; for the class's staff only. */
+        version: z.string(),
         section: Section,
         entries: z.array(QueueEntry),
         standards: z.array(TaggedStandard),

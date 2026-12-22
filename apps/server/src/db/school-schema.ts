@@ -679,6 +679,10 @@ export const lineItem = pgTable(
     attachments: jsonb().$type<WorkAttachment[]>().notNull().default([]),
     submission: text().$type<SubmissionMode>().notNull().default("online"),
     posted: boolean().notNull().default(true),
+    /** Curriculum standards (issue 607), as `inOrder` in standard-tags.ts sorts them. They are never deleted. */
+    standardIds: text("standard_ids").array().notNull().default([]),
+    /** Raised by a trigger when what the assignment form saves changes (versions.ts). */
+    revision: integer().notNull().default(0),
   },
   // GIN: a file download finds the records linking its key without reading every row (issue 216).
   (t) => [
@@ -800,6 +804,10 @@ export const unit = pgTable(
     title: text().notNull(),
     hidden: boolean().notNull(),
     items: jsonb().$type<UnitItem[]>().notNull(),
+    /** Curriculum standards (issue 607), as `inOrder` in standard-tags.ts sorts them. They are never deleted. */
+    standardIds: text("standard_ids").array().notNull().default([]),
+    /** Raised by a trigger when what the unit editor saves changes (versions.ts). */
+    revision: integer().notNull().default(0),
   },
   // GIN: a file download finds the units linking its key (access.ts: canReadFile).
   (t) => [unique().on(t.sectionId, t.position), index().using("gin", t.items.op("jsonb_path_ops"))],
@@ -1260,25 +1268,6 @@ export const standard = pgTable(
     retired: boolean().notNull().default(false),
   },
   (t) => [unique().on(t.setId, t.sourceId), index().on(t.parentId)],
-);
-
-/** A curriculum standard on a unit or on an assignment (issue 607). The tag goes with the unit. */
-export const standardTag = pgTable(
-  "standard_tag",
-  {
-    schoolId: schoolId(),
-    standardId: text("standard_id")
-      .notNull()
-      .references(() => standard.id),
-    unitId: text("unit_id").references(() => unit.id, { onDelete: "cascade" }),
-    lineItemId: text("line_item_id").references(() => lineItem.id, { onDelete: "cascade" }),
-  },
-  (t) => [
-    unique().on(t.unitId, t.standardId),
-    unique().on(t.lineItemId, t.standardId),
-    index().on(t.standardId),
-    check("standard_tag_one_target", sql`num_nonnulls(${t.unitId}, ${t.lineItemId}) = 1`),
-  ],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */

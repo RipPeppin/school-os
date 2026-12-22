@@ -21,6 +21,8 @@ A unit puts a class's pages, files, links and work in order. For example: "Unit 
 5. If the unit is not ready, tick **Hide this unit from students and parents**. Only staff see a hidden unit.
 6. Choose **Save unit**.
 
+If the unit changed while you were editing, you are told and nothing is saved yet. Choose which version stays: **Save mine in place of the other version** or **Drop mine and load the other version**. Assignments work the same way.
+
 ## Tag work with curriculum standards
 
 You see this only if your school has turned on a set of standards. It is optional. Students and parents see the standards you tick.

@@ -3,7 +3,7 @@
 import * as z from "zod";
 import { WorkAttachment } from "./assignments.ts";
 import { QuizQuestion, QuizQuestionForStudent, uniqueIds } from "./quizzes.ts";
-import { StandardTagChange, TaggedStandard } from "./modules/standards.ts";
+import { saysVersion, StandardIds, TaggedStandard } from "./modules/standards.ts";
 import { RichText, SectionId } from "./schemas.ts";
 
 const id = z.string().min(1);
@@ -64,31 +64,29 @@ export const ShownUnitItem = z.discriminatedUnion("kind", [
 /** The most items a unit holds. */
 export const MAX_UNIT_ITEMS = 100;
 
-/**
- * Create (no id) or edit a unit. An edit names only what the person changed: what is left out stays as it
- * is now, so an old editor never undoes someone else's change. A new unit needs its title and `hidden`.
- */
-export const UnitDraft = z.object({
-  id: id.optional(),
-  sectionId: SectionId.min(1),
-  title: z.string().trim().min(1).max(200).optional(),
-  /** Hidden units show only to the class's staff, until the teacher is ready. */
-  hidden: z.boolean().optional(),
-  items: z
-    .array(UnitItem)
-    .max(MAX_UNIT_ITEMS)
-    .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
-      message: "Give each practice quiz its own ID.",
-    })
-    .optional(),
-  /**
-   * `itemsVersion` of the items the editor opened with. The save is refused (`unitChanged`) when the unit
-   * holds others by now. Apps from before it leave it out and replace what is there.
-   */
-  itemsVersion: z.string().max(64).optional(),
-  /** Curriculum standards ticked and unticked (issue 607). */
-  standards: StandardTagChange.optional(),
-});
+/** Create (no id) or edit a unit. */
+export const UnitDraft = z
+  .object({
+    id: id.optional(),
+    sectionId: SectionId.min(1),
+    title: z.string().trim().min(1).max(200),
+    /** Hidden units show only to the class's staff, until the teacher is ready. */
+    hidden: z.boolean(),
+    items: z
+      .array(UnitItem)
+      .max(MAX_UNIT_ITEMS)
+      .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
+        message: "Give each practice quiz its own ID.",
+      }),
+    /**
+     * The version the editor opened with. If the record changed since, the save is refused with
+     * `recordChanged`. Without one, the save replaces whatever is stored.
+     */
+    version: z.string().max(64).optional(),
+    /** Curriculum standards (issue 607). */
+    standardIds: StandardIds,
+  })
+  .refine(saysVersion, { message: "Send the version with the standards." });
 
 export const Unit = z.object({
   id,
@@ -102,8 +100,8 @@ export const Unit = z.object({
 /** A unit as the list returns it. Work that was deleted drops out. */
 export const ShownUnit = Unit.extend({
   items: z.array(ShownUnitItem),
-  /** Changes with any change to the items. For the class's staff only. */
-  itemsVersion: z.string().nullable(),
+  /** Changes with anything the unit editor saves; for the class's staff only. */
+  version: z.string().optional(),
   standards: z.array(TaggedStandard),
 });
 

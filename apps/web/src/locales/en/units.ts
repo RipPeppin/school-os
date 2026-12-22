@@ -43,11 +43,7 @@ export const units = {
   pageBody: "Page",
   loading: "Loading…",
   saveFailed: "The unit wasn't saved. Try again.",
-  saveMine: "Save mine in place of theirs",
-  loadTheirs: "Drop mine and load theirs",
-  theirsFailed: "Their version didn't load. Your draft is still here. Try again.",
-  deleted:
-    "This unit was deleted while you were editing, so it can't be saved. Your draft stays here, so you can copy from it.",
+  mineShows: "Yours isn't hidden, so students and parents will see this unit if you save yours.",
   delete: "Delete unit",
   confirmDelete: "Delete for good",
   cancel: "Cancel",

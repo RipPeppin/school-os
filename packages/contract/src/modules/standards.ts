@@ -195,15 +195,14 @@ export const TaggedStandard = Standard.pick({
 });
 export type TaggedStandard = z.infer<typeof TaggedStandard>;
 
-/**
- * What an editor changes on a unit's or an assignment's standards: only what this person ticked and
- * unticked, so saving from an old tab never drops a tag someone else has added since.
- */
-export const StandardTagChange = z.object({
-  add: z.array(NoNul.min(1)).max(500),
-  remove: z.array(NoNul.min(1)).max(500),
-});
-export type StandardTagChange = z.infer<typeof StandardTagChange>;
+/** The standards an editor saves on a unit or an assignment, all of them. Left out, they stay as they are. */
+export const StandardIds = z.array(NoNul.min(1)).max(500).optional();
+/** An edit that lists the standards replaces them, so it says which version it replaces. */
+export const saysVersion = (draft: {
+  id?: string | undefined;
+  standardIds?: string[] | undefined;
+  version?: string | undefined;
+}) => !draft.id || !draft.standardIds || draft.version !== undefined;
 
 /** How many standards the picker loads at a time. */
 export const STANDARDS_PAGE = 25;

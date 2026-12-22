@@ -809,7 +809,7 @@ export type Dataset = {
   /** Links on the staff home page (issue 486). */
   staffLinks: ReturnType<typeof staffLinks>;
   standardSets: ReturnType<typeof buildStandards>;
-  /** Standards on units and assignments (issue 607). */
+  /** The standards on a unit or an assignment, by its ID (issue 607). */
   standardTags: ReturnType<typeof buildStandardTags>;
   /** Groups that aren't classes (issue 483). */
   groups: StudentGroup[];

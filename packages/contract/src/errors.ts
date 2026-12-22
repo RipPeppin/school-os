@@ -13,17 +13,17 @@ export const ErrorReason = z.enum([
   "attachmentUnavailable",
   /** A queued reply still points to an earlier conversation. */
   "topicMerged",
+  /** The record changed after its editor opened (issue 739). `version` is what it holds now. */
+  "recordChanged",
   /** A standard just ticked is retired, in a set that is off, or a heading (issue 607). `ids` says which. */
   "standardUnavailable",
-  /** What is in a unit changed after its editor opened (issue 607). `version` is what it holds now. */
-  "unitChanged",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({
   reason: ErrorReason,
+  version: z.string().optional(),
   /** The records it is about, when the screen can point at them. */
   ids: z.array(z.string()).optional(),
-  version: z.string().optional(),
 });
 export type ErrorData = z.infer<typeof ErrorData>;
 
@@ -58,16 +58,12 @@ export const ErrorKind = z.enum([
 ]);
 export type ErrorKind = z.infer<typeof ErrorKind>;
 
-/** What the server said about a refusal a screen explains in its own words. */
-export const errorData = (error: unknown) =>
-  error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
-
 export function errorKind(error: unknown): ErrorKind {
   // fetch rejects with a TypeError when the request never reached the server.
   if (error instanceof TypeError) return "network";
   if (!(error instanceof ORPCError)) return "unknown";
-  const reason = errorData(error)?.reason;
-  if (reason) return reason;
+  const reason = ErrorData.safeParse(error.data);
+  if (reason.success) return reason.data.reason;
   const status: number = error.status;
   if (status >= 500) return "server";
   switch (status) {
@@ -86,9 +82,20 @@ export function errorKind(error: unknown): ErrorKind {
   }
 }
 
-/** A change that failed without a refusal may have been saved all the same: only its answer is missing. */
-export const mayHaveSaved = (error: unknown) =>
-  !!error && ["network", "server", "unknown"].includes(errorKind(error));
+const errorData = (error: unknown) =>
+  error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
+
+/** The standards a save was refused for: retired, or their set turned off, after the editor opened. */
+export function unavailableStandards(error: unknown): readonly string[] {
+  const data = errorData(error);
+  return data?.reason === "standardUnavailable" ? (data.ids ?? []) : [];
+}
+
+/** What a record holds now, from the server's refusal to save an older editor's form over it. */
+export function changedVersion(error: unknown): string | undefined {
+  const data = errorData(error);
+  return data?.reason === "recordChanged" ? data.version : undefined;
+}
 
 /**
  * TanStack Query's `retry`: try again up to three times, and only when trying again can help (the

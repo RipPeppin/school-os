@@ -1,14 +1,16 @@
 import {
-  errorKind,
-  mayHaveSaved,
   type Assignment,
   type AssignmentDraft,
   type Category,
-  type SectionId,
+  changedVersion,
+  errorKind,
+  isScheduled,
   MAX_UNIT_ITEMS,
+  type SectionId,
   type ShownUnit,
   SubmissionMode,
   type TaggedStandard,
+  unavailableStandards,
   WorkKind,
 } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
@@ -21,7 +23,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@school-os/ui/components/dialog";
-import { ErrorText } from "@school-os/ui/components/error-text";
 import {
   Field,
   FieldDescription,
@@ -31,6 +32,7 @@ import {
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { QueryError } from "@school-os/ui/components/query-error";
+import { SaveProblem } from "@school-os/ui/components/save-problem";
 import {
   Select,
   SelectContent,
@@ -41,42 +43,46 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
 
-import {
-  StandardsPicker,
-  unavailableStandards,
-  useStandardsOn,
-  useTickedStandards,
-} from "@school-os/module-standards";
+import { StandardsPicker, useStandardsOn, useTickedStandards } from "@school-os/module-standards";
 
-import { useFiles, useMe, useSaveAssignment, useUnits } from "../hooks.ts";
+import { useFiles, useLoadAssignment, useMe, useSaveAssignment, useUnits } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
 const NO_UNIT = "none";
 const modes = ["online", "paper", "none", "quiz", "discussion"] as const satisfies SubmissionMode[];
 
+/** An assignment as it was when its form opened. */
+export type OpenedWork = {
+  assignment: Assignment;
+  version: string;
+  standards: TaggedStandard[];
+};
+
 /** Create or edit an assignment. Saving also creates or updates its gradebook column. */
 export function AssignmentForm({
   sectionId,
   categories,
-  editing,
-  standards: saved = [],
+  editing: opened,
+  onReload,
   open,
   onOpenChange,
 }: {
   sectionId: SectionId;
   categories: Category[];
-  editing?: Assignment | undefined;
-  /** The standards on the assignment being edited. */
-  standards?: TaggedStandard[] | undefined;
+  editing?: OpenedWork | undefined;
+  /** Starts the form again from the assignment as it is now; give it a new `key`. */
+  onReload?: (now: OpenedWork) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const save = useSaveAssignment();
+  const theirs = useLoadAssignment();
   const { today } = useMe();
   const files = useFiles();
+  const editing = opened?.assignment;
   const li = editing?.lineItem;
   // The text is kept on the device until saved; the other choices are quick to pick again.
   const draftKey = `assignment:${li?.id ?? `new:${sectionId}`}`;
@@ -85,6 +91,16 @@ export function AssignmentForm({
     `${draftKey}:description`,
     li?.description,
   );
+  // Kept with the text: a draft from last week is no newer than what it was typed over.
+  const [version, setVersion, forgetVersion] = useDraft(`${draftKey}:version`, opened?.version);
+  const keepVersion = (seen: string) => {
+    setVersion(seen);
+    // Without text it would outlive what it belongs to, and refuse the next edit for nothing.
+    const kept = ["title", "description"].some((f) =>
+      readDraft(deviceStorage(), `${draftKey}:${f}`),
+    );
+    if (!kept) forgetVersion();
+  };
   const [fields, setFields] = useState<AssignmentDraft>(() => ({
     ...(li && { id: li.id }),
     sectionId,
@@ -99,10 +115,7 @@ export function AssignmentForm({
     // Only a later day is a schedule; work students already see shows "now".
     assignedAt: li && li.assignedAt.slice(0, 10) > today ? li.assignedAt : null,
   }));
-  const standards = useTickedStandards(
-    saved,
-    mayHaveSaved(save.error) ? save.variables?.standards : undefined,
-  );
+  const standards = useTickedStandards(opened?.standards ?? []);
   const unavailable = unavailableStandards(save.error);
   // Only new work starts in a unit, and only a school with standards needs the choice here.
   const units = useUnits(sectionId);
@@ -123,11 +136,11 @@ export function AssignmentForm({
   };
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const draft: AssignmentDraft = {
+  const draft = {
     ...fields,
     title,
     description,
-    standards: standards.change,
+    standardIds: [...standards.ticked],
     ...(unit && { unitId: unit.id }),
   };
   const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
@@ -142,16 +155,25 @@ export function AssignmentForm({
   };
   const invalid = !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (save.isPending || uploading) return;
+  const changed = changedVersion(save.error);
+  const deleted = !!editing && [save.error, theirs.error].some((e) => errorKind(e) === "notFound");
+  const showsNow = !draft.assignedAt || !isScheduled({ assignedAt: draft.assignedAt }, today);
+
+  const forget = () => {
+    forgetTitle();
+    forgetDescription();
+    forgetVersion();
+  };
+  /** Always the whole form: a field left out could show students work the teacher scheduled. */
+  const send = (over: string) => {
+    if (save.isPending || uploading || theirs.isPending || deleted) return;
     setTried(true);
     if (invalid || unitGone) return;
-    save.mutate(draft, {
+    theirs.reset();
+    save.mutate(editing ? { ...draft, version: over } : draft, {
       onSuccess: () => {
         if (editing) {
-          forgetTitle();
-          forgetDescription();
+          forget();
         } else {
           setTitle("");
           setDescription("");
@@ -159,8 +181,19 @@ export function AssignmentForm({
         toast.add({ title: t("work.saved"), type: "success" });
         onOpenChange(false);
       },
-      // The unit may be gone or full: show the class's units as they are now.
-      onError: () => void units.refetch(),
+    });
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    send(version);
+  };
+  const loadTheirs = () => {
+    if (!li || theirs.isPending) return;
+    theirs.mutate(li.id, {
+      onSuccess: (now) => {
+        forget();
+        onReload?.(now);
+      },
     });
   };
 
@@ -171,14 +204,18 @@ export function AssignmentForm({
           <DialogHeader>
             <DialogTitle>{editing ? t("work.editTitle") : t("work.new")}</DialogTitle>
           </DialogHeader>
-          <FieldGroup>
+          {/* Still while the other version loads: what is typed now would be lost. */}
+          <FieldGroup inert={theirs.isPending}>
             <Field data-invalid={(tried && !draft.title.trim()) || undefined}>
               <FieldLabel htmlFor={ids.title}>{t("work.title")}</FieldLabel>
               <Input
                 id={ids.title}
                 dir="auto"
                 value={draft.title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  keepVersion(version);
+                }}
                 required
                 aria-invalid={(tried && !draft.title.trim()) || undefined}
               />
@@ -243,7 +280,10 @@ export function AssignmentForm({
                 dir="auto"
                 rows={4}
                 value={draft.description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  keepVersion(version);
+                }}
               />
             </Field>
             <Field>
@@ -302,11 +342,22 @@ export function AssignmentForm({
               unavailable={unavailable}
             />
           </FieldGroup>
-          {save.isError && !unavailable.length && !unitGone && (
-            <ErrorText>{t("work.notSaved")}</ErrorText>
+          {save.error && !unitGone && (
+            <SaveProblem
+              kind={deleted ? "notFound" : errorKind(save.error)}
+              isNew={!editing}
+              refused={t(unavailable.length ? "errors.standardUnavailable" : "work.notSaved")}
+              note={showsNow && t("work.mineShows")}
+              theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
+              onSaveMine={() => {
+                if (changed === undefined) return;
+                keepVersion(changed);
+                send(changed);
+              }}
+            />
           )}
           <DialogFooter>
-            <Button type="submit" disabled={save.isPending || uploading}>
+            <Button type="submit" disabled={save.isPending || uploading || !!changed || deleted}>
               {t("work.save")}
             </Button>
           </DialogFooter>

@@ -1,24 +1,14 @@
 // Curriculum standards on units and assignments (issue 607): the tags, and what a teacher can pick from.
 // Callers check access first: whoever may read or edit the unit or assignment may do the same to its tags.
 import { ORPCError } from "@orpc/server";
-import {
-  searchKey,
-  type Section,
-  type StandardTagChange,
-  STANDARDS_PAGE,
-  type TaggedStandard,
-} from "@school-os/contract";
+import { searchKey, type Section, STANDARDS_PAGE, type TaggedStandard } from "@school-os/contract";
 import { and, asc, count, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { byId, shared } from "./db/share.ts";
+import { shared } from "./db/share.ts";
 import { phrasePattern } from "./search-query.ts";
 
 const s = t.standard;
 const set = t.standardSet;
-const tag = t.standardTag;
-type Work = { unitId: string } | { lineItemId: string };
-const on = (work: Work) =>
-  "unitId" in work ? eq(tag.unitId, work.unitId) : eq(tag.lineItemId, work.lineItemId);
 
 /** A heading, such as a strand, has standards under it that people can still pick. */
 const isHeading = sql`exists (select 1 from ${s} child where child.parent_id = ${s.id} and not child.retired)`;
@@ -27,10 +17,9 @@ const pickable = sql<boolean>`(${set.active} and not ${s.retired} and not ${isHe
 const inSetOrder = [asc(set.title), asc(set.id), asc(s.position), asc(s.id)];
 
 const taggedRows = shared(
-  async (db: SchoolDb, kind: "unitId" | "lineItemId", ids: string[]) =>
+  async (db: SchoolDb, ids: string[]) =>
     await db
       .select({
-        workId: sql<string>`${tag[kind]}`,
         id: s.id,
         code: s.code,
         text: s.text,
@@ -38,61 +27,41 @@ const taggedRows = shared(
         pickable,
         notice: set.notice,
       })
-      .from(tag)
-      .innerJoin(s, eq(s.id, tag.standardId))
+      .from(s)
       .innerJoin(set, eq(set.id, s.setId))
-      .where(inArray(tag[kind], ids))
+      .where(inArray(s.id, ids))
       .orderBy(...inSetOrder),
 );
 
+type Tagged = { standardIds: string[] };
 /** The standards on each of these units or assignments, in their sets' order. */
-export async function tagsOf(
+export async function standardsOn(
   db: SchoolDb,
-  kind: "unitId" | "lineItemId",
-  ids: string[],
-): Promise<(id: string) => TaggedStandard[]> {
-  const of = byId(ids.length ? await taggedRows(db, kind, ids) : [], (row) => row.workId);
-  return (id) => of(id).map(({ workId: _w, ...standard }) => standard);
+  work: Tagged[],
+): Promise<(work: Tagged) => TaggedStandard[]> {
+  const ids = inOrder(work.flatMap((w) => w.standardIds));
+  const rows = ids.length ? await taggedRows(db, ids) : [];
+  return ({ standardIds }) => rows.filter((row) => standardIds.includes(row.id));
 }
 
-/** Saves what one person ticked and unticked, in the caller's transaction. */
-export async function tagWork(
-  tx: SchoolDb,
-  schoolId: string,
-  work: Work,
-  change: StandardTagChange | undefined,
-) {
-  if (!change) return;
-  if (change.remove.length)
-    await tx.delete(tag).where(and(on(work), inArray(tag.standardId, change.remove)));
-  if (!change.add.length) return;
-  const tagged = await tx.select({ id: tag.standardId }).from(tag).where(on(work));
-  const before = new Set(tagged.map((x) => x.id));
-  // One that is there already stays, even if it couldn't be picked today.
-  const added = [...new Set(change.add)].filter((id) => !before.has(id));
+/** Each once and always in one order, so saving the same standards again changes nothing. */
+export const inOrder = (ids: string[]) => [...new Set(ids)].sort();
+
+/** Refuses standards that can't be picked today. One that was there `before` stays all the same. */
+export async function checkPickable(db: SchoolDb, ids: string[] = [], before: string[] = []) {
+  const added = ids.filter((id) => !before.includes(id));
   if (!added.length) return;
-  const allowed = await tx
+  const allowed = await db
     .select({ id: s.id })
     .from(s)
     .innerJoin(set, eq(set.id, s.setId))
     .where(and(inArray(s.id, added), pickable));
-  const ok = new Set(allowed.map((x) => x.id));
-  const ids = added.filter((id) => !ok.has(id));
-  if (ids.length)
+  const refused = added.filter((id) => !allowed.some((x) => x.id === id));
+  if (refused.length)
     throw new ORPCError("BAD_REQUEST", {
       message: "Pick current standards from a set that is on.",
-      data: { reason: "standardUnavailable", ids },
+      data: { reason: "standardUnavailable", ids: refused },
     });
-  await tx
-    .insert(tag)
-    .values(added.map((standardId) => ({ schoolId, standardId, ...work })))
-    .onConflictDoNothing();
-}
-
-/** Work copied to another class keeps its standards, retired ones included. */
-export async function copyTags(tx: SchoolDb, from: string, to: string) {
-  const rows = await tx.select().from(tag).where(eq(tag.lineItemId, from));
-  if (rows.length) await tx.insert(tag).values(rows.map((row) => ({ ...row, lineItemId: to })));
 }
 
 const SMALL_WORDS = new Set(["and", "of", "the", "for", "in", "grade", "grades", "standards"]);

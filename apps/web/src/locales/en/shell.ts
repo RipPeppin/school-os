@@ -227,10 +227,10 @@ export const shell = {
     attachmentUnavailable: "An attachment is unavailable. Remove it and attach it again.",
     topicMerged:
       "This topic was merged. Review your reply in the combined conversation before sending.",
-    unitChanged:
-      "Someone else changed what's in this unit while you were editing. Your changes weren't saved, but they are still here. If you save yours, their changes to the unit's contents are lost. If you load theirs, everything you changed here is lost.",
     standardUnavailable:
       "A standard you ticked can't be picked any more: it was retired, or its set changed or was turned off. Untick it and save again.",
+    recordChanged:
+      "This changed after you opened it. Someone else may have changed it, or you in another tab, or your last save may have gone through after all. Nothing was saved just now, and your changes are still here.",
     unauthorized: "You're signed out. Sign in again.",
     forbidden: "You don't have permission to do that.",
     notFound: "We couldn't find that. It may have been deleted.",

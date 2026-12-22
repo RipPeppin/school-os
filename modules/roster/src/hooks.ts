@@ -109,7 +109,24 @@ function useRefreshWork() {
 
 export function useSaveAssignment() {
   const api = useApi();
-  return useMutation(api.assignments.save.mutationOptions({ onSuccess: useRefreshWork() }));
+  const refresh = useRefreshWork();
+  // Refused, the work may have changed; unanswered, it may be saved. The screen catches up.
+  return useMutation(
+    api.assignments.save.mutationOptions({ onSuccess: refresh, onError: () => void refresh() }),
+  );
+}
+
+/** An assignment as it is now, for a form whose save was refused. */
+export function useLoadAssignment() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (assignmentId: string) =>
+      queryClient.fetchQuery({
+        ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
+        staleTime: 0,
+      }),
+  });
 }
 
 export function useGrade() {

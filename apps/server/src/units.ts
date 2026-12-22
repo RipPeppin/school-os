@@ -18,17 +18,18 @@ import {
   plainText,
   unitSources,
 } from "@school-os/contract";
-import { and, asc, eq, getTableColumns, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
 import { authed, can, mustExist, type SignedIn } from "./access.ts";
 import { containsText, editorText, rankName } from "./search-query.ts";
 import type { MaterialSearch } from "./search-materials.ts";
 import { sectionOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { tagsOf, tagWork } from "./standard-tags.ts";
+import { checkPickable, inOrder, standardsOn } from "./standard-tags.ts";
+import { refuseStale, unitForm, versionOf } from "./versions.ts";
 
 const os = authed;
 type UnitRow = typeof t.unit.$inferSelect;
-const toUnit = ({ position: _p, ...unit }: UnitRow): Unit => unit;
+const toUnit = ({ position: _p, revision: _r, standardIds: _s, ...unit }: UnitRow): Unit => unit;
 
 /** A unit whose class this viewer may change: its teacher, or the Principal. */
 async function unitToChange(v: SignedIn, id: string) {
@@ -37,9 +38,6 @@ async function unitToChange(v: SignedIn, id: string) {
   await can.gradeWork(v, row.sectionId);
   return row;
 }
-
-/** Changes with any change to what a unit holds. */
-const itemsVersion = sql<string>`md5(${t.unit.items}::text)`;
 
 /** Changes to one class's units take turns, so positions never collide. */
 const lockUnits = (tx: SchoolDb, sectionId: SectionId) =>
@@ -120,7 +118,7 @@ export const units = {
     // Hidden units are staff-only.
     const { staff, studentId } = await can.readClass(context, input.sectionId);
     const rows = await db
-      .select({ ...getTableColumns(t.unit), itemsVersion })
+      .select()
       .from(t.unit)
       .where(
         and(eq(t.unit.sectionId, input.sectionId), staff ? undefined : eq(t.unit.hidden, false)),
@@ -132,16 +130,12 @@ export const units = {
       staff,
       studentId,
     );
-    const standards = await tagsOf(
-      db,
-      "unitId",
-      rows.map((r) => r.id),
-    );
-    return rows.map(({ itemsVersion: version, ...r }) => ({
+    const standards = await standardsOn(db, rows);
+    return rows.map((r) => ({
       ...toUnit(r),
       items: r.items.flatMap(show),
-      itemsVersion: staff ? version : null,
-      standards: standards(r.id),
+      ...(staff && { version: versionOf(r) }),
+      standards: standards(r),
     }));
   }),
 
@@ -149,15 +143,14 @@ export const units = {
     const { db, schoolId } = context;
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
-    const { id, sectionId, title, hidden, items, standards } = input;
-    const workIds = (items ?? []).flatMap((i) => (i.kind === "assignment" ? [i.assignmentId] : []));
+    const workIds = input.items.flatMap((i) => (i.kind === "assignment" ? [i.assignmentId] : []));
     const works = workIds.length
       ? await db
           .select({ id: t.lineItem.id, sectionId: t.lineItem.sectionId })
           .from(t.lineItem)
           .where(inArray(t.lineItem.id, workIds))
       : [];
-    const discussionIds = (items ?? []).flatMap((i) =>
+    const discussionIds = input.items.flatMap((i) =>
       i.kind === "discussion" ? [i.discussionId] : [],
     );
     const discussions = discussionIds.length
@@ -167,52 +160,31 @@ export const units = {
           .where(inArray(t.discussion.id, discussionIds))
       : [];
     if (
-      workIds.some((workId) => works.find((w) => w.id === workId)?.sectionId !== input.sectionId) ||
+      workIds.some((id) => works.find((w) => w.id === id)?.sectionId !== input.sectionId) ||
       discussionIds.some(
-        (topicId) => discussions.find((d) => d.id === topicId)?.sectionId !== input.sectionId,
+        (id) => discussions.find((d) => d.id === id)?.sectionId !== input.sectionId,
       )
     )
       throw new ORPCError("BAD_REQUEST", { message: "Link only this class's work." });
+    const { id, sectionId, title, hidden, items, version } = input;
+    const standardIds = input.standardIds && inOrder(input.standardIds);
     if (id) {
       const existing = await unitToChange(context, id);
       if (existing.sectionId !== sectionId)
         throw new ORPCError("BAD_REQUEST", { message: "A unit stays in its class." });
       return db.transaction(async (tx) => {
-        const [now] = await tx
-          .select({
-            ...getTableColumns(t.unit),
-            itemsVersion,
-            // Equal: this save landed before, and its reply was lost.
-            sameItems: sql<boolean>`${t.unit.items} = ${JSON.stringify(items ?? [])}::jsonb`,
-          })
-          .from(t.unit)
-          .where(eq(t.unit.id, id))
-          .for("update");
+        const form = { title, hidden, items, standardIds };
+        if (version !== undefined) await refuseStale(tx, t.unit, unitForm, id, form, version);
+        await checkPickable(tx, standardIds, existing.standardIds);
+        const [row] = await tx.update(t.unit).set(form).where(eq(t.unit.id, id)).returning();
         // Deleted meanwhile.
-        if (!now) throw new ORPCError("NOT_FOUND");
-        const stale = input.itemsVersion && input.itemsVersion !== now.itemsVersion;
-        if (items && stale && !now.sameItems)
-          throw new ORPCError("BAD_REQUEST", {
-            message: "This unit's items changed since you read them.",
-            data: { reason: "unitChanged", version: now.itemsVersion },
-          });
-        const [row] = await tx
-          .update(t.unit)
-          .set({
-            title: title ?? now.title,
-            hidden: hidden ?? now.hidden,
-            items: items ?? now.items,
-          })
-          .where(eq(t.unit.id, id))
-          .returning();
-        await tagWork(tx, schoolId, { unitId: id }, standards);
-        return toUnit(mustExist(row));
+        if (!row) throw new ORPCError("NOT_FOUND");
+        return toUnit(row);
       });
     }
-    if (title === undefined || hidden === undefined)
-      throw new ORPCError("BAD_REQUEST", { message: "A new unit needs a title and `hidden`." });
     // A new unit goes last.
     return db.transaction(async (tx) => {
+      await checkPickable(tx, standardIds);
       await lockUnits(tx, sectionId);
       const [last] = await tx
         .select({ position: max(t.unit.position) })
@@ -227,12 +199,11 @@ export const units = {
           position: (last?.position ?? -1) + 1,
           title,
           hidden,
-          items: items ?? [],
+          items,
+          standardIds,
         })
         .returning();
-      const unit = toUnit(mustExist(row));
-      await tagWork(tx, schoolId, { unitId: unit.id }, standards);
-      return unit;
+      return toUnit(mustExist(row));
     });
   }),
 

@@ -1,31 +1,18 @@
-import { errorData, type StandardTagChange, type TaggedStandard } from "@school-os/contract";
+import type { TaggedStandard } from "@school-os/contract";
 import { useState } from "react";
 
 export type TickRow = Pick<TaggedStandard, "id" | "code" | "text" | "retired" | "notice">;
 
-/**
- * What a teacher has ticked in an open editor. It compares with what was saved when the editor opened,
- * not with the newest data, so another person's later change is neither undone nor sent again. `unsure` is
- * a change that may have been saved already, so ticks put back after it are sent too.
- */
-export function useTickedStandards(
-  saved: readonly TaggedStandard[],
-  unsure: StandardTagChange = { add: [], remove: [] },
-) {
-  const [start] = useState(() => saved.map((s) => s.id));
+/** What a teacher has ticked in an open editor, starting from what the work had when it opened. */
+export function useTickedStandards(saved: readonly TaggedStandard[]) {
   // An unticked standard keeps its row, so a slip is one press to undo.
   const [rows, setRows] = useState<readonly TickRow[]>(saved);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(start));
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(saved.map((s) => s.id)));
   /** Ticked by the unit new work starts in, not by hand: they go again with the unit. */
   const [fromUnit, setFromUnit] = useState<ReadonlySet<string>>(new Set());
-  const change: StandardTagChange = {
-    add: [...ticked].filter((id) => !start.includes(id) || unsure.remove.includes(id)),
-    remove: [...start, ...unsure.add].filter((id) => !ticked.has(id)),
-  };
   return {
     rows,
     ticked,
-    change,
     tick: (standard: TickRow, on: boolean) => {
       setRows((all) => (all.some((r) => r.id === standard.id) ? all : [...all, standard]));
       setTicked((all) => {
@@ -50,9 +37,3 @@ export function useTickedStandards(
   };
 }
 export type TickedStandards = ReturnType<typeof useTickedStandards>;
-
-/** The standards a save was refused for: retired, or their set turned off, after the editor opened. */
-export function unavailableStandards(error: unknown): readonly string[] {
-  const refusal = errorData(error);
-  return refusal?.reason === "standardUnavailable" ? (refusal.ids ?? []) : [];
-}

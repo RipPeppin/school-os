@@ -446,6 +446,96 @@ describePostgres("core contract and refusals", () => {
     expect(own).not.toContain(future!.id);
   });
 
+  it("takes cover back: the substitute is refused at once, and a second grant for the class stays (issue 732)", async () => {
+    const now = await today();
+    const office = as(DEMO.office);
+    const sub = as(DEMO.homeroomTeacher);
+    const before = new Set((await office.core.covers()).map((c) => c.id));
+    const mine = async () => (await office.core.covers()).filter((c) => !before.has(c.id));
+    const taken = new Set((await sub.core.sections({})).map((s) => s.id));
+    const section = (await sectionsOf()).find((s) => !taken.has(s.id))!;
+    const grant = async (from: number, to: number) =>
+      (await office.core.grantCover(cover(section.id, day(now, from), day(now, to)))).id;
+    const over = await grant(-3, -2);
+    const later = await grant(3, 4);
+    const running = await grant(-1, 1);
+    const single = await grant(0, 0);
+
+    // Soonest first, without cover that has ended, and with names only.
+    expect((await mine()).map((c) => c.id)).toEqual([running, single, later]);
+    const [entry] = await mine();
+    expect(entry).toMatchObject({
+      sectionId: section.id,
+      courseName: section.courseName,
+      room: section.room,
+      startsOn: day(now, -1),
+      endsOn: day(now, 1),
+    });
+    const names = ["arabicName", "familyName", "givenName", "id"];
+    expect(Object.keys(entry!.teacher).filter((k) => !names.includes(k))).toEqual([]);
+    expect(Object.keys(entry!.grantedBy).filter((k) => !names.slice(0, 3).includes(k))).toEqual([]);
+
+    // Only people who may arrange cover see it or take it back.
+    for (const who of [DEMO.teacher, DEMO.homeroomTeacher, DEMO.billing, DEMO.parent]) {
+      expect([who, await code(as(who).core.covers())]).toEqual([who, "FORBIDDEN"]);
+      expect([who, await code(as(who).core.takeCoverBack({ id: single }))]).toEqual([
+        who,
+        "FORBIDDEN",
+      ]);
+    }
+
+    const roster = await sub.core.roster({ sectionId: section.id });
+    const take = (date: string) =>
+      code(
+        sub.attendance.take({
+          sectionId: section.id,
+          date,
+          entries: [{ studentId: roster[0]!.id, status: "present" }],
+        }),
+      );
+    expect(await take(now)).toBe("ok");
+    expect(await take(day(now, -1))).toBe("ok");
+    // Two grants give today: taking one back leaves the other.
+    expect(await office.core.takeCoverBack({ id: single })).toEqual({ takenBack: true });
+    expect((await mine()).map((c) => c.id)).toEqual([running, later]);
+    expect(await code(sub.core.roster({ sectionId: section.id }))).toBe("ok");
+
+    // The last one for today: list, roster and register close; the saved register stays.
+    expect(await office.core.takeCoverBack({ id: running })).toEqual({ takenBack: true });
+    expect((await sub.core.sections({})).map((s) => s.id)).not.toContain(section.id);
+    expect(await code(sub.core.roster({ sectionId: section.id }))).toBe("FORBIDDEN");
+    expect(await code(sub.attendance.sectionToday({ sectionId: section.id }))).toBe("FORBIDDEN");
+    expect(await take(now)).toBe("FORBIDDEN");
+    expect((await office.attendance.sectionToday({ sectionId: section.id })).taken).toBe(true);
+    // Yesterday closes with it, but cover that ended by itself still lets a late register in.
+    expect(await take(day(now, -1))).toBe("FORBIDDEN");
+    expect(await take(day(now, -2))).toBe("ok");
+
+    // Again, or for cover that has ended: nothing changes and nothing is logged.
+    const log = async () => (await as(DEMO.principal).core.permissions()).log;
+    const entries = (await log()).length;
+    for (const id of [single, running, over, "no-such-cover"])
+      expect([id, await office.core.takeCoverBack({ id })]).toEqual([id, { takenBack: false }]);
+    expect(await log()).toHaveLength(entries);
+
+    // Cover for a later day goes too, and the log keeps who, which class and which days.
+    expect(await office.core.takeCoverBack({ id: later })).toEqual({ takenBack: true });
+    expect(await mine()).toEqual([]);
+    expect((await log()).filter((e) => e.action === "cover.takenBack").slice(0, 3)).toMatchObject(
+      [
+        [3, 4],
+        [-1, 1],
+        [0, 0],
+      ].map(([from, to]) => ({
+        actorId: DEMO.office,
+        subjectId: DEMO.homeroomTeacher,
+        sectionId: section.id,
+        startsOn: day(now, from!),
+        endsOn: day(now, to!),
+      })),
+    );
+  });
+
   it("a teacher stops seeing a student once their enrolment ends", async () => {
     const teacher = as(DEMO.teacher);
     const mine = await teacher.core.sections({});

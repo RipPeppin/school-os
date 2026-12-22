@@ -52,7 +52,7 @@ import {
   useSetDueDate,
   useSetPosted,
 } from "../hooks.ts";
-import { AssignmentForm } from "./assignment-form.tsx";
+import { AssignmentForm, type OpenedWork } from "./assignment-form.tsx";
 import { CopyAssignment } from "./copy-assignment.tsx";
 
 const marks = ["late", "missing", "excused"] as const;
@@ -75,7 +75,8 @@ export function GradePage({
   const list = useAssignments(sectionId);
   const setPosted = useSetPosted();
   const [index, setIndex] = useState(0);
-  const [editing, setEditing] = useState(false);
+  // The work as it was when its form opened; each round starts the form again.
+  const [editing, setEditing] = useState<{ work: OpenedWork; round: number } | null>(null);
   const [copying, setCopying] = useState(false);
   // Here, not in the form: Save and next replaces the form with the next student's.
   const [savedFor, setSavedFor] = useState<string>();
@@ -158,7 +159,7 @@ export function GradePage({
             </Link>
           )}
           {edits && list.data && (
-            <Button variant="outline" onClick={() => setEditing(true)}>
+            <Button variant="outline" onClick={() => setEditing({ work: queue.data, round: 0 })}>
               <PencilIcon data-icon="inline-start" />
               {t("work.edit")}
             </Button>
@@ -192,12 +193,13 @@ export function GradePage({
 
       {editing && list.data && (
         <AssignmentForm
+          key={editing.round}
           sectionId={sectionId}
           categories={list.data.categories}
-          editing={assignment}
-          standards={standards}
+          editing={editing.work}
+          onReload={(work) => setEditing({ work, round: editing.round + 1 })}
           open
-          onOpenChange={setEditing}
+          onOpenChange={() => setEditing(null)}
         />
       )}
       {copying && (

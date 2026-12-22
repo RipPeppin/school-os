@@ -2551,7 +2551,6 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": null,
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -2729,7 +2728,6 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": "725a5f7c917f97361f739f8e6e84715c",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -2751,6 +2749,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
       },
     ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -2775,11 +2774,11 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Coming after the break",
       },
     ],
-    "itemsVersion": "4425241bbb03b4d322ca141e61c5fc10",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -2846,11 +2845,11 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Graphing",
       },
     ],
-    "itemsVersion": "0699f0f2a5f3bcce9b5bba15345d8056",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
     "standards": [],
     "title": "Unit 3: Linear equations",
+    "version": "0",
   },
 ]
 `;
@@ -3001,7 +3000,6 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": "725a5f7c917f97361f739f8e6e84715c",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -3023,6 +3021,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
       },
     ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -3047,11 +3046,11 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Coming after the break",
       },
     ],
-    "itemsVersion": "4425241bbb03b4d322ca141e61c5fc10",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -3118,11 +3117,11 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Graphing",
       },
     ],
-    "itemsVersion": "0699f0f2a5f3bcce9b5bba15345d8056",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
     "standards": [],
     "title": "Unit 3: Linear equations",
+    "version": "0",
   },
 ]
 `;
@@ -3273,7 +3272,6 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": "725a5f7c917f97361f739f8e6e84715c",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -3295,6 +3293,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
       },
     ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -3319,11 +3318,11 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Coming after the break",
       },
     ],
-    "itemsVersion": "4425241bbb03b4d322ca141e61c5fc10",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -3390,11 +3389,11 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Graphing",
       },
     ],
-    "itemsVersion": "0699f0f2a5f3bcce9b5bba15345d8056",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
     "standards": [],
     "title": "Unit 3: Linear equations",
+    "version": "0",
   },
 ]
 `;
@@ -3463,7 +3462,6 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Graphing",
       },
     ],
-    "itemsVersion": null,
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
     "standards": [],
@@ -3575,7 +3573,6 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": null,
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -3706,7 +3703,6 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": null,
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -64313,7 +64309,6 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": null,
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -64485,7 +64480,6 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": "725a5f7c917f97361f739f8e6e84715c",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -64507,6 +64501,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
       },
     ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64531,11 +64526,11 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Coming after the break",
       },
     ],
-    "itemsVersion": "4425241bbb03b4d322ca141e61c5fc10",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -64686,7 +64681,6 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": "725a5f7c917f97361f739f8e6e84715c",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -64708,6 +64702,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
       },
     ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64732,11 +64727,11 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Coming after the break",
       },
     ],
-    "itemsVersion": "4425241bbb03b4d322ca141e61c5fc10",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -64887,7 +64882,6 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": "725a5f7c917f97361f739f8e6e84715c",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [
@@ -64909,6 +64903,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
       },
     ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64933,11 +64928,11 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Coming after the break",
       },
     ],
-    "itemsVersion": "4425241bbb03b4d322ca141e61c5fc10",
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -65045,7 +65040,6 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
         "title": "Practice: congruence shortcuts",
       },
     ],
-    "itemsVersion": null,
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "standards": [

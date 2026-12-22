@@ -120,18 +120,10 @@ export const buildStandards = () => [
 ];
 
 /** The demo teacher's first Geometry unit and the assignment in it, tagged with standards (issue 607). */
-export function buildStandardTags(units: Unit[]) {
+export function buildStandardTags(units: Unit[]): Record<string, string[]> {
   const unit = units.find((u) => u.title.startsWith("Unit 4: Triangles"));
-  if (!unit) return [];
+  if (!unit) return {};
   const work = unit.items.find((i) => i.kind === "assignment");
-  const tag = (code: string, on: { unitId: string } | { lineItemId: string }) => ({
-    schoolId: SCHOOL_ID,
-    standardId: `standards-math-${code}`,
-    ...on,
-  });
-  return [
-    tag("MA.912.GR.1.2", { unitId: unit.id }),
-    tag("MA.912.GR.1.3", { unitId: unit.id }),
-    ...(work ? [tag("MA.912.GR.1.2", { lineItemId: work.assignmentId })] : []),
-  ];
+  const [first, second] = ["standards-math-MA.912.GR.1.2", "standards-math-MA.912.GR.1.3"] as const;
+  return { [unit.id]: [first, second], ...(work && { [work.assignmentId]: [first] }) };
 }

@@ -1,11 +1,11 @@
 import {
-  errorData,
+  changedVersion,
   errorKind,
-  mayHaveSaved,
   type RichText,
   type SectionId,
   type ShownUnit,
   type ShownUnitItem,
+  unavailableStandards,
   type UnitItem,
 } from "@school-os/contract";
 import {
@@ -20,11 +20,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { QuestionList } from "@school-os/module-quizzes";
-import {
-  StandardsPicker,
-  unavailableStandards,
-  useTickedStandards,
-} from "@school-os/module-standards";
+import { StandardsPicker, useTickedStandards } from "@school-os/module-standards";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -57,6 +53,7 @@ import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { RichTextEditor, type RichTextLabels } from "@school-os/ui/components/rich-text-editor";
+import { SaveProblem } from "@school-os/ui/components/save-problem";
 import { AttachmentList, AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { shortDate } from "@school-os/ui/lib/format";
 
@@ -64,12 +61,16 @@ import {
   useDeleteUnit,
   useFiles,
   useLinkableWork,
+  useLoadUnit,
   useMoveUnit,
   useSaveUnit,
   useUnits,
   useMayInClass,
 } from "../hooks.ts";
 import { UnitView } from "./unit-view.tsx";
+
+/** Loading someone else's version replaces the button that had focus. */
+const focus = (el: HTMLElement | null) => el?.focus();
 
 const EMPTY: RichText = { type: "doc" };
 
@@ -99,19 +100,16 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
   const move = useMoveUnit();
   const edits = useMayInClass(sectionId, "changeGrades");
   const opensWork = useMayInClass(sectionId, "viewWork");
-  // "new", or a unit as it was when its editor opened, or nothing.
+  // "new", a unit as it was when its editor opened, or nothing.
   const [editing, setEditing] = useState<"new" | Opened | null>(null);
   const close = () => setEditing(null);
   const opened = editing === "new" ? null : editing;
   const loaded = units.data ?? [];
-  // An open editor keeps its place and its draft when a refresh fails or the unit is deleted.
-  const list = !opened
-    ? units.isError
-      ? []
-      : loaded
-    : loaded.some((u) => u.id === opened.unit.id)
-      ? loaded
-      : loaded.toSpliced(opened.at, 0, opened.unit);
+  // An open editor keeps its place and its draft when a refresh fails or its unit is deleted.
+  const list =
+    opened && !loaded.some((u) => u.id === opened.unit.id)
+      ? loaded.toSpliced(opened.at, 0, opened.unit)
+      : loaded;
 
   return (
     <PageSection
@@ -132,9 +130,9 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
         {editing === "new" && <UnitEditor sectionId={sectionId} onClose={close} />}
         {units.isError && !opened ? (
           <p role="alert">{t("units.loadFailed")}</p>
-        ) : list.length > 0 ? null : !units.data ? (
+        ) : !units.data && !opened ? (
           <ListSkeleton rows={3} />
-        ) : (
+        ) : list.length === 0 ? (
           editing === null && (
             <Empty>
               <EmptyHeader>
@@ -148,61 +146,64 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
               </EmptyHeader>
             </Empty>
           )
-        )}
-        {list.map((unit, i) =>
-          opened?.unit.id === unit.id ? (
-            <UnitEditor
-              key={opened.key}
-              sectionId={sectionId}
-              unit={opened.unit}
-              onClose={close}
-              onReload={(now) =>
-                // Unless the teacher closed it while this loaded.
-                setEditing((is) => (is === opened ? open(now, opened.at) : is))
-              }
-            />
-          ) : (
-            <UnitView
-              key={unit.id}
-              unit={unit}
-              reader={{ kind: "staff", opensWork }}
-              actions={
-                edits && (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("units.moveUp", { title: unit.title })}
-                      disabled={i === 0 || move.isPending}
-                      onClick={() => move.mutate({ id: unit.id, direction: "up" })}
-                    >
-                      <ArrowUpIcon aria-hidden />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("units.moveDown", { title: unit.title })}
-                      disabled={i === list.length - 1 || move.isPending}
-                      onClick={() => move.mutate({ id: unit.id, direction: "down" })}
-                    >
-                      <ArrowDownIcon aria-hidden />
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setEditing(open(unit, i))}>
-                      {t("units.edit")}
-                    </Button>
-                  </div>
-                )
-              }
-            />
-          ),
+        ) : (
+          list.map((unit, i) =>
+            opened?.unit.id === unit.id ? (
+              <UnitEditor
+                key={`${unit.id}:${opened.round}`}
+                sectionId={sectionId}
+                unit={opened.unit}
+                reloaded={opened.round > 0}
+                onReload={(now) => setEditing({ ...opened, unit: now, round: opened.round + 1 })}
+                onClose={close}
+              />
+            ) : (
+              <UnitView
+                key={unit.id}
+                unit={unit}
+                reader={{ kind: "staff", opensWork }}
+                actions={
+                  edits && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("units.moveUp", { title: unit.title })}
+                        disabled={i === 0 || move.isPending}
+                        onClick={() => move.mutate({ id: unit.id, direction: "up" })}
+                      >
+                        <ArrowUpIcon aria-hidden />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("units.moveDown", { title: unit.title })}
+                        disabled={i === list.length - 1 || move.isPending}
+                        onClick={() => move.mutate({ id: unit.id, direction: "down" })}
+                      >
+                        <ArrowDownIcon aria-hidden />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditing({ unit, at: i, round: 0 })}
+                      >
+                        {t("units.edit")}
+                      </Button>
+                    </div>
+                  )
+                }
+              />
+            ),
+          )
         )}
       </div>
     </PageSection>
   );
 }
 
-type Opened = { key: string; unit: ShownUnit; at: number };
-const open = (unit: ShownUnit, at: number): Opened => ({ key: crypto.randomUUID(), unit, at });
+/** A unit in its editor, and its place in the list. Each `round` starts the form again. */
+type Opened = { unit: ShownUnit; at: number; round: number };
 
 /** An item in the editor, with a key that survives reordering. */
 type Row = { key: string; item: UnitItem; unfinished: boolean };
@@ -225,43 +226,43 @@ const saved = (item: ShownUnitItem): UnitItem =>
 function UnitEditor({
   sectionId,
   unit,
-  onClose,
+  reloaded = false,
   onReload,
+  onClose,
 }: {
   sectionId: SectionId;
   /** The unit as it was when this editor opened. */
   unit?: ShownUnit;
-  onClose: () => void;
-  /** Starts again from the unit as it is now. */
+  /** Someone else's version just took this form's place. */
+  reloaded?: boolean;
+  /** Starts the form again from the unit as it is now. */
   onReload?: (now: ShownUnit) => void;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
   const save = useSaveUnit();
   const remove = useDeleteUnit();
-  const units = useUnits(sectionId);
+  const theirs = useLoadUnit(sectionId);
   const work = useLinkableWork(sectionId);
   const files = useFiles();
   const titleId = useId();
   const [title, setTitle] = useState(unit?.title ?? "");
   const [hidden, setHidden] = useState(unit?.hidden ?? false);
-  const [before] = useState(() => (unit?.items ?? []).map(saved));
-  const [rows, setRows] = useState<Row[]>(() => before.map(toRow));
-  /** A save that may have landed. What it sent goes again, even if the teacher has since put it back. */
-  const unsure = mayHaveSaved(save.error) ? save.variables : undefined;
-  const standards = useTickedStandards(unit?.standards ?? [], unsure?.standards);
+  const [rows, setRows] = useState<Row[]>(() =>
+    (unit?.items ?? []).map((item) => toRow(saved(item))),
+  );
   const [adding, setAdding] = useState<"attachment" | null>(null);
+  const standards = useTickedStandards(unit?.standards ?? []);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const titleMissing = title.trim() === "";
+  // What the teacher has seen or been told about.
+  const [version, setVersion] = useState(unit?.version);
+  const changed = changedVersion(save.error);
   const unavailable = unavailableStandards(save.error);
-  const refusal = errorData(save.error);
-  const conflict = refusal?.reason === "unitChanged" ? refusal : undefined;
-  const deleted =
-    !!unit &&
-    !remove.isPending &&
-    ([save.error, remove.error].some((e) => errorKind(e) === "notFound") ||
-      (!!units.data && !units.data.some((u) => u.id === unit.id)));
+  const problem = theirs.data === null ? "notFound" : save.error && errorKind(save.error);
+  const deleted = !!unit && problem === "notFound";
+  const titleMissing = title.trim() === "";
   const itemInvalid = rows.some(
     (r) =>
       r.unfinished ||
@@ -292,46 +293,51 @@ function UnitEditor({
         ? work.discussions.find((d) => d.id === item.discussionId)?.title
         : undefined;
 
-  const loadTheirs = async () => {
-    const [{ data, isSuccess }] = await Promise.all([units.refetch(), work.refetch()]);
-    const now = isSuccess && data.find((u) => u.id === unit?.id);
-    if (now) onReload?.(now);
-  };
-
-  /** Saves what changed here. `itemsVersion` is the contents the teacher knows about. */
-  const send = (itemsVersion: string | null | undefined) => {
-    if (save.isPending || uploading || deleted) return;
+  /** Always the whole form: a field left out could show students what the teacher hid. */
+  const send = (over: string | undefined) => {
+    if (save.isPending || uploading || theirs.isPending || deleted) return;
     setTried(true);
     if (titleMissing || itemInvalid) return;
-    const items = rows.map((r) => r.item);
-    const itemsChanged = JSON.stringify(items) !== JSON.stringify(before) || unsure?.items;
-    const titleChanged = title.trim() !== unit?.title || unsure?.title !== undefined;
-    const hiddenChanged = hidden !== unit?.hidden || unsure?.hidden !== undefined;
+    theirs.reset();
     save.mutate(
-      unit
-        ? {
-            id: unit.id,
-            sectionId,
-            ...(titleChanged && { title: title.trim() }),
-            ...(hiddenChanged && { hidden }),
-            ...(itemsChanged && { items, itemsVersion: itemsVersion ?? undefined }),
-            standards: standards.change,
-          }
-        : { sectionId, title: title.trim(), hidden, items, standards: standards.change },
+      {
+        ...(unit && { id: unit.id }),
+        sectionId,
+        title: title.trim(),
+        hidden,
+        items: rows.map((r) => r.item),
+        standardIds: [...standards.ticked],
+        version: over,
+      },
       { onSuccess: onClose },
     );
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    send(unit?.itemsVersion);
+    send(version);
+  };
+  const loadTheirs = () => {
+    if (!unit || theirs.isPending) return;
+    theirs.mutate(unit.id, { onSuccess: (now) => now && onReload?.(now) });
   };
 
   return (
     <Card>
       <CardContent>
-        <form onSubmit={submit} noValidate aria-labelledby={titleId}>
-          <FieldGroup>
-            <h3 id={titleId} className="font-heading text-lg font-bold">
+        <form
+          onSubmit={submit}
+          noValidate
+          aria-labelledby={titleId}
+          className="flex flex-col gap-5"
+        >
+          {/* Still while the other version loads: what is typed now would be lost. */}
+          <FieldGroup inert={theirs.isPending}>
+            <h3
+              id={titleId}
+              tabIndex={-1}
+              ref={reloaded ? focus : undefined}
+              className="font-heading text-lg font-bold outline-none"
+            >
               {unit ? t("units.editTitle") : t("units.new")}
             </h3>
             <Field data-invalid={tried && titleMissing}>
@@ -498,68 +504,58 @@ function UnitEditor({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-
             <StandardsPicker
               sectionId={sectionId}
               standards={standards}
               unavailable={unavailable}
             />
-
-            {deleted ? (
-              <p role="alert">{t("units.deleted")}</p>
-            ) : conflict ? (
-              <div role="alert" className="flex flex-col items-start gap-2">
-                <p>{t("errors.unitChanged")}</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={uploading}
-                  onClick={() => send(conflict.version)}
-                >
-                  {t("units.saveMine")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={units.isFetching}
-                  onClick={() => void loadTheirs()}
-                >
-                  {t("units.loadTheirs")}
-                </Button>
-                {units.isError && !units.isFetching && <p>{t("units.theirsFailed")}</p>}
-              </div>
-            ) : (
-              ((save.isError && !unavailable.length) || remove.isError) && (
-                <p role="alert">{t("units.saveFailed")}</p>
-              )
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              {unit &&
-                !deleted &&
-                (confirmDelete ? (
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate({ id: unit.id }, { onSuccess: onClose })}
-                  >
-                    {t("units.confirmDelete")}
-                  </Button>
-                ) : (
-                  <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
-                    {t("units.delete")}
-                  </Button>
-                ))}
-              <div className="ms-auto flex gap-2">
-                <Button type="button" variant="outline" onClick={onClose}>
-                  {t("units.cancel")}
-                </Button>
-                <Button type="submit" disabled={save.isPending || uploading || deleted}>
-                  {t("units.save")}
-                </Button>
-              </div>
-            </div>
           </FieldGroup>
+
+          {problem && (
+            <SaveProblem
+              kind={problem}
+              isNew={!unit}
+              refused={t(unavailable.length ? "errors.standardUnavailable" : "units.saveFailed")}
+              note={!hidden && t("units.mineShows")}
+              theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
+              onSaveMine={() => {
+                setVersion(changed);
+                send(changed);
+              }}
+            />
+          )}
+          {remove.isError && <p role="alert">{t("units.saveFailed")}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            {unit &&
+              !deleted &&
+              (confirmDelete ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={remove.isPending || theirs.isPending}
+                  onClick={() => remove.mutate({ id: unit.id }, { onSuccess: onClose })}
+                >
+                  {t("units.confirmDelete")}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={theirs.isPending}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  {t("units.delete")}
+                </Button>
+              ))}
+            <div className="ms-auto flex gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>
+                {t("units.cancel")}
+              </Button>
+              <Button type="submit" disabled={save.isPending || uploading || !!changed || deleted}>
+                {t("units.save")}
+              </Button>
+            </div>
+          </div>
         </form>
       </CardContent>
     </Card>

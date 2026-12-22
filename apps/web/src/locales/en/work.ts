@@ -37,6 +37,8 @@ export const work = {
     "This unit is hidden, but the assignment won't be: students see it in their work. To hide it for now, set a later day above.",
   unitGone:
     '"{{title}}" can\'t take this assignment any more: it was deleted or is full. Choose another unit, or "Not in a unit".',
+  mineShows:
+    'Yours has no later day in "Show to students on", so students and parents will see this assignment if you save yours.',
   addFile: "Add file",
   uploading: "Uploading…",
   uploadFailed: "That file didn't upload. It may be too large or a type the school doesn't accept.",

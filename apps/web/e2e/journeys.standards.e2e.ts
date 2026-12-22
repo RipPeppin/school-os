@@ -138,18 +138,18 @@ async function fillWork(page: Page, title: string, unit: string) {
   return form;
 }
 
-test("two tabs edit one unit: only what changed is saved, the teacher chooses in a conflict, and work whose unit is deleted isn't saved outside it unsaid", async ({
+test("two tabs edit one unit: neither drops the other's standards or work unasked, and work whose unit is deleted isn't saved outside it unsaid", async ({
   as,
 }) => {
   const run = crypto.randomUUID().slice(0, 8);
   const unit = `Journey: two tabs ${run}`;
-  const [first, second, third] = ["first", "second", "third"].map((n) => `Journey: ${n} ${run}`);
-  if (!first || !second || !third) throw new Error("three titles");
+  const [first, third] = ["first", "third"].map((n) => `Journey: ${n} ${run}`);
+  if (!first || !third) throw new Error("two titles");
   const editor = await as("staff-math", { refused: 400 });
   const other = await as("staff-math", { refused: 404 });
   const card = editor.getByRole("region", { name: unit });
-  const picker = editor.getByRole("group", { name: "Curriculum standards" });
-  const tick = async (name: RegExp) => {
+  const tick = async (page: Page, name: RegExp) => {
+    const picker = page.getByRole("group", { name: "Curriculum standards" });
     await picker.getByRole("button", { name: "Add standards" }).click();
     await picker
       .getByRole("list", { name: /MA\.912\.GR\.1 / })
@@ -168,49 +168,42 @@ test("two tabs edit one unit: only what changed is saved, the teacher chooses in
   await editor.getByLabel("Hide this unit from students and parents").check();
   await editor.getByRole("button", { name: "Save unit" }).click();
 
-  // The editor is open while another tab puts work in the unit; only a standard changes here.
+  // The editor is open while another tab puts work in the unit. Only a standard changes here, and
+  // the teacher is told all the same: saving would take the work out again.
+  const told = editor.getByRole("group", { name: /This changed after you opened it/ });
+  const save = editor.getByRole("button", { name: "Save unit" });
+  const chosen = editor.getByRole("list", { name: "Chosen standards" });
   await card.getByRole("button", { name: "Edit" }).click();
   await addWork(first);
-  await tick(lines);
-  await editor.getByRole("button", { name: "Save unit" }).click();
+  await tick(editor, lines);
+  await save.click();
+  await expect(told).toBeVisible();
+  await told.getByRole("button", { name: "Drop mine and load the other version" }).click();
+  await expect(told).toHaveCount(0);
+  await expect(chosen).toHaveCount(0);
+  await tick(editor, lines);
+  await save.click();
   await expect(card.getByText("1 curriculum standard")).toBeVisible();
   await expect(card.getByRole("link", { name: first })).toBeVisible();
 
-  // Now both change the contents. The teacher is told, and nothing is saved or merged by itself.
-  const addPage = async (title: string) => {
-    await editor.getByRole("button", { name: "Add to unit" }).click();
-    await editor.getByRole("menuitem", { name: "Page" }).click();
-    await editor.getByLabel("Page title").fill(title);
-    await editor.getByRole("button", { name: "Save unit" }).click();
-  };
-  const changed = editor.getByText(/^Someone else changed what's in this unit/);
-  await card.getByRole("button", { name: "Edit" }).click();
-  await addWork(second);
-  await addPage("My page");
-  await expect(changed).toBeVisible();
-  await expect(editor.getByLabel("Page title")).toHaveValue("My page");
-  await editor.getByRole("button", { name: "Drop mine and load theirs" }).click();
-  await expect(changed).toHaveCount(0);
-  await expect(editor.getByLabel("Page title")).toHaveCount(0);
-  await tick(congruence);
-  await editor.getByRole("button", { name: "Save unit" }).click();
-  await expect(card.getByText("2 curriculum standards")).toBeVisible();
-  await expect(card.getByRole("link", { name: second })).toBeVisible();
-
-  // The other tab takes the second one out again; this time the teacher keeps their own.
+  // The other way round: the other tab changes only the standards, then this one adds a page.
   await card.getByRole("button", { name: "Edit" }).click();
   await open(other, units);
   const otherCard = other.getByRole("region", { name: unit });
   await otherCard.getByRole("button", { name: "Edit" }).click();
-  await other.getByRole("button", { name: "Remove from unit" }).last().click();
+  await tick(other, congruence);
   await other.getByRole("button", { name: "Save unit" }).click();
-  await expect(otherCard.getByRole("link", { name: second })).toHaveCount(0);
-  await addPage("My page");
-  await expect(changed).toBeVisible();
-  await editor.getByRole("button", { name: "Save mine in place of theirs" }).click();
+  await expect(otherCard.getByText("2 curriculum standards")).toBeVisible();
+  await editor.getByRole("button", { name: "Add to unit" }).click();
+  await editor.getByRole("menuitem", { name: "Page" }).click();
+  await editor.getByLabel("Page title").fill("My page");
+  await save.click();
+  await expect(told).toBeVisible();
+  await open(other, units);
+  await expect(otherCard.getByText("2 curriculum standards")).toBeVisible();
+  await told.getByRole("button", { name: "Save mine in place of the other version" }).click();
   await expect(card.getByText("My page")).toBeVisible();
-  await expect(card.getByRole("link", { name: first })).toBeVisible();
-  await expect(card.getByRole("link", { name: second })).toBeVisible();
+  await expect(card.getByText("1 curriculum standard")).toBeVisible();
 
   // The unit goes while a new assignment is being written for it.
   await open(other, work);
@@ -221,20 +214,20 @@ test("two tabs edit one unit: only what changed is saved, the teacher chooses in
   await editor.getByRole("button", { name: "Delete unit" }).click();
   await editor.getByRole("button", { name: "Delete for good" }).click();
   await expect(card).toHaveCount(0);
-  const save = form.getByRole("button", { name: "Save assignment" });
+  const saveWork = form.getByRole("button", { name: "Save assignment" });
   const choice = form.getByRole("combobox", { name: "Unit (optional)" });
   const gone = form.getByText(/can't take this assignment any more/);
-  await save.click();
+  await saveWork.click();
   await expect(gone).toBeVisible();
   // Saving again is still refused until the teacher chooses, and nothing typed is lost.
-  await save.click();
+  await saveWork.click();
   await expect(choice).toContainText(unit);
   await expect(form.getByLabel("Instructions")).toHaveValue("Show each step.");
   await expect(form.getByRole("checkbox", { name: lines })).toBeChecked();
   await choice.click();
   await other.getByRole("option", { name: "Not in a unit" }).click();
   await expect(gone).toHaveCount(0);
-  await save.click();
+  await saveWork.click();
   await expect(form).toBeHidden();
   await expect(other.getByRole("link", { name: third })).toBeVisible();
 });

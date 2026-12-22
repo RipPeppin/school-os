@@ -1,5 +1,5 @@
 {
-  "id": "48bf89c2-0cb2-43c3-a725-c479faac005b",
+  "id": "49482f92-b64a-43af-a135-46b413f4a0b4",
   "prevId": "6d464e7a-013b-485e-8ad0-bb246a25cbb2",
   "version": "7",
   "dialect": "postgresql",
@@ -4765,6 +4765,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
@@ -7563,23 +7570,7 @@
           "default": false
         }
       },
-      "indexes": {
-        "standard_parent_id_index": {
-          "name": "standard_parent_id_index",
-          "columns": [
-            {
-              "expression": "parent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "standard_school_id_school_id_fk": {
           "name": "standard_school_id_school_id_fk",
@@ -7703,112 +7694,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.standard_tag": {
-      "name": "standard_tag",
-      "schema": "",
-      "columns": {
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "standard_id": {
-          "name": "standard_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unit_id": {
-          "name": "unit_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "line_item_id": {
-          "name": "line_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "standard_tag_standard_id_index": {
-          "name": "standard_tag_standard_id_index",
-          "columns": [
-            {
-              "expression": "standard_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "standard_tag_school_id_school_id_fk": {
-          "name": "standard_tag_school_id_school_id_fk",
-          "tableFrom": "standard_tag",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "standard_tag_standard_id_standard_id_fk": {
-          "name": "standard_tag_standard_id_standard_id_fk",
-          "tableFrom": "standard_tag",
-          "tableTo": "standard",
-          "columnsFrom": ["standard_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "standard_tag_unit_id_unit_id_fk": {
-          "name": "standard_tag_unit_id_unit_id_fk",
-          "tableFrom": "standard_tag",
-          "tableTo": "unit",
-          "columnsFrom": ["unit_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "standard_tag_line_item_id_line_item_id_fk": {
-          "name": "standard_tag_line_item_id_line_item_id_fk",
-          "tableFrom": "standard_tag",
-          "tableTo": "line_item",
-          "columnsFrom": ["line_item_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "standard_tag_unit_id_standard_id_unique": {
-          "name": "standard_tag_unit_id_standard_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["unit_id", "standard_id"]
-        },
-        "standard_tag_line_item_id_standard_id_unique": {
-          "name": "standard_tag_line_item_id_standard_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["line_item_id", "standard_id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "standard_tag_one_target": {
-          "name": "standard_tag_one_target",
-          "value": "num_nonnulls(\"standard_tag\".\"unit_id\", \"standard_tag\".\"line_item_id\") = 1"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.student_group": {
@@ -8476,6 +8361,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
