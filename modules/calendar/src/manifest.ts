@@ -20,6 +20,7 @@ export const manifest = {
     {
       to: "/calendar",
       labelKey: "nav.calendar",
+      hintKey: "navHint.calendar",
       icon: CalendarIcon,
       helpSlug: "add-to-your-calendar",
       sequence: "l",
@@ -27,6 +28,7 @@ export const manifest = {
     {
       to: "/conferences",
       labelKey: "nav.conferences",
+      hintKey: "navHint.conferences",
       icon: CalendarClockIcon,
       helpSlug: "book-a-conference",
       // Teachers offer times and parents book them (issue 205).

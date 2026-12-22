@@ -9,8 +9,21 @@ export const manifest = {
   roles: ["parent", "student", "teacher", "admin"],
   pages: [{ path: "/" }, { path: "/memo" }],
   nav: [
-    { to: "/", labelKey: "nav.home", icon: HouseIcon, helpSlug: "getting-started", sequence: "h" },
-    { to: "/memo", labelKey: "nav.memo", icon: NewspaperIcon, helpSlug: "weekly-memo" },
+    {
+      to: "/",
+      labelKey: "nav.home",
+      hintKey: "navHint.home",
+      icon: HouseIcon,
+      helpSlug: "getting-started",
+      sequence: "h",
+    },
+    {
+      to: "/memo",
+      labelKey: "nav.memo",
+      hintKey: "navHint.memo",
+      icon: NewspaperIcon,
+      helpSlug: "weekly-memo",
+    },
   ],
   widgets: [
     {

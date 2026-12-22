@@ -1,4 +1,5 @@
 import * as React from "react";
+import { CircleUserRoundIcon } from "lucide-react";
 
 import {
   Sidebar,
@@ -19,6 +20,8 @@ import {
   useSidebar,
 } from "./sidebar";
 import { TooltipProvider } from "./tooltip";
+import { useIsMobile } from "../hooks/use-mobile";
+import { cn } from "../lib/utils";
 
 export type NavItem = {
   label: string;
@@ -37,6 +40,12 @@ type AppShellProps = {
   /** School logo and name, top of the sidebar. */
   brand: React.ReactNode;
   nav: NavGroup[];
+  /** Phones: the five places at most on the bottom menu, which replaces `nav` there (issue 840). */
+  bar?: NavItem[];
+  /** Screen-reader name of the bottom menu. */
+  barLabel?: string;
+  /** Phones: the button that still opens the sheet, for the school, theme and account. */
+  accountLabel?: string;
   /**
    * Renders a nav link for the app's router, e.g.
    * `(item) => <Link to={item.href} />`. Defaults to a plain <a>.
@@ -68,6 +77,9 @@ const defaultLink = (item: NavItem) => <a href={item.href} />;
 export function AppShell({
   brand,
   nav,
+  bar = [],
+  barLabel = "Menu",
+  accountLabel = "Account and theme",
   renderLink = defaultLink,
   header,
   headerActions,
@@ -78,6 +90,7 @@ export function AppShell({
   dir = "ltr",
   children,
 }: AppShellProps) {
+  const mobile = useIsMobile();
   // The sidebar's side is physical: put it at the start edge for right-to-left languages.
   const side = dir === "rtl" ? "right" : "left";
   return (
@@ -93,7 +106,7 @@ export function AppShell({
           <SidebarHeader>{brand}</SidebarHeader>
           <SidebarContent>
             {/* The navigation landmark, so screen readers can jump to the menu. */}
-            <nav>
+            <nav className="max-md:hidden">
               {nav.map((group, i) => (
                 <SidebarGroup key={group.label ?? i}>
                   {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
@@ -127,13 +140,24 @@ export function AppShell({
           {sidebarFooter && <SidebarFooter>{sidebarFooter}</SidebarFooter>}
           <SidebarRail />
         </Sidebar>
-        <SidebarInset>
+        <SidebarInset className="min-w-0">
           <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
-            <SidebarTrigger className="-ms-1" label={menuLabel} />
+            <SidebarTrigger className="-ms-1" label={mobile ? accountLabel : menuLabel}>
+              {mobile ? <CircleUserRoundIcon className="size-5" /> : undefined}
+            </SidebarTrigger>
             <div className="min-w-0 flex-1">{header}</div>
-            {headerActions && <div className="flex items-center gap-2">{headerActions}</div>}
+            {/* Scrolls in itself at large text sizes: a wider page would push the phone menu off screen. */}
+            {headerActions && (
+              <div className="relative -m-1 flex min-w-0 items-center gap-2 overflow-x-auto p-1">
+                {headerActions}
+              </div>
+            )}
           </header>
-          <main id="main" tabIndex={-1} className="flex-1 outline-none">
+          <main
+            id="main"
+            tabIndex={-1}
+            className="flex-1 pb-[calc(var(--phone-bar,0px)+var(--phone-dock,0px))] outline-none"
+          >
             {children}
           </main>
           {footer && (
@@ -141,9 +165,89 @@ export function AppShell({
               {footer}
             </footer>
           )}
+          {mobile && <PhoneBar items={bar} label={barLabel} renderLink={renderLink} />}
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
+  );
+}
+
+/** The phone's menu, where a thumb reaches: an icon and a word for each place. */
+function PhoneBar({
+  items,
+  label,
+  renderLink,
+}: {
+  items: NavItem[];
+  label: string;
+  renderLink: (item: NavItem) => React.ReactElement;
+}) {
+  const ref = React.useRef<HTMLElement>(null);
+  // Its height changes with text size and wrapping, so what sits above it reads the measured value.
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(
+      () => root.style.setProperty("--phone-bar", `${el.offsetHeight}px`), // design-system-allow: a measured height, not a theme value
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--phone-bar");
+    };
+  }, []);
+  return (
+    <nav
+      ref={ref}
+      data-phone-bar=""
+      aria-label={label}
+      className="fixed inset-x-0 bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
+    >
+      <ul className="flex">
+        {items.map((item) => {
+          const link = renderLink(item);
+          return (
+            <li key={item.href} className="flex min-w-0 flex-1">
+              {React.cloneElement(
+                link as React.ReactElement<React.ComponentProps<"a">>,
+                {
+                  className:
+                    "flex min-h-14 w-full flex-col items-center justify-start gap-0.5 py-1.5 text-center text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:font-bold aria-[current=page]:text-foreground",
+                  ...(item.isActive && { "aria-current": "page" }),
+                },
+                // The pill and the bold word mark the current place without relying on colour.
+                <span
+                  key="icon"
+                  className={cn(
+                    "relative flex h-7 w-12 max-w-full items-center justify-center rounded-full",
+                    item.isActive && "bg-primary/15 ring-1 ring-primary",
+                  )}
+                >
+                  <item.icon className="size-5" />
+                  {item.badge ? (
+                    <span
+                      aria-hidden={!!item.badgeLabel}
+                      className="absolute -top-1 end-0 rounded-full bg-primary px-1 text-[0.6875rem] leading-4 font-bold text-primary-foreground tabular-nums"
+                    >
+                      {item.badge > 99 ? "99+" : item.badge}
+                    </span>
+                  ) : null}
+                </span>,
+                <span key="label" className="max-w-full wrap-anywhere">
+                  {item.label}
+                </span>,
+                item.badgeLabel && (
+                  <span key="unread" className="sr-only">
+                    {item.badgeLabel}
+                  </span>
+                ),
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 

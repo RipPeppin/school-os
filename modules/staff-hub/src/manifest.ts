@@ -10,6 +10,7 @@ export const manifest = {
     {
       to: "/staff-hub",
       labelKey: "nav.staffHub",
+      hintKey: "navHint.staffHub",
       icon: senderIcon.staff,
       helpSlug: "staff-hub",
       visible: usesStaffHub,

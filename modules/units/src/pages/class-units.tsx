@@ -118,6 +118,7 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
 
   return (
     <PageSection
+      mainAction
       title={t("classes.tabs.units")}
       description={edits && t("units.howTo")}
       className="max-w-3xl"

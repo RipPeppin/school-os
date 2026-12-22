@@ -183,8 +183,8 @@ function Sidebar({
           side={side}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>{t("common.menu")}</SheetTitle>
-            <SheetDescription>{t("common.toggleMenu")}</SheetDescription>
+            <SheetTitle>{t("common.account")}</SheetTitle>
+            <SheetDescription>{t("common.accountHint")}</SheetDescription>
           </SheetHeader>
           <div ref={sheetRef} className="flex h-full w-full flex-col">
             {children}
@@ -244,6 +244,7 @@ function SidebarTrigger({
   className,
   onClick,
   label = "Toggle Sidebar",
+  children,
   ...props
 }: React.ComponentProps<typeof Button> & { label?: string | undefined }) {
   const { toggleSidebar } = useSidebar();
@@ -261,7 +262,7 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <PanelLeftIcon className="rtl:rotate-180" />
+      {children ?? <PanelLeftIcon className="rtl:rotate-180" />}
       <span className="sr-only">{label}</span>
     </Button>
   );
