@@ -387,20 +387,23 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
   return { topicId: result };
 }
 
-/** `x`, with `person`'s state `d` there, is still to be read by them and not set aside or muted. */
+/**
+ * `x`, with `person`'s state `d` there, is a reply still to be read by them: not set aside, or
+ * already carried. Muted ones count too; the mute goes along and keeps them quiet.
+ */
 const unread = (person: SQL) => sql`x.sender_id <> ${person} and not x.deleted
-  and not ${person} = any(x.mentions) and not coalesce(d.muted, false)
-  and x.seq > coalesce(d.read_seq, 0) and x.seq > coalesce(d.done_seq, 0)`;
+  and not ${person} = any(x.mentions) and x.seq > coalesce(d.read_seq, 0)
+  and (x.seq > coalesce(d.done_seq, 0) or x.seq = any(d.kept_seqs))`;
 
 /**
  * A split makes the moderator the new conversation's creator, so the old starter's unread replies
- * are carried. Message numbers don't change, so what was read, set aside or carried before still
- * means the same ones.
+ * are carried. Message numbers don't change, so what was read, set aside, muted or carried before
+ * still means the same ones.
  */
 async function carrySplit(db: SchoolDb, from: string, to: string, startedBy: PersonId) {
   await db.execute(sql`insert into ${s}
-    (person_id, topic_id, read_seq, done_seq, kept_seqs, kept_after)
-    select who.id, ${to}, coalesce(d.read_seq, 0), coalesce(d.done_seq, 0),
+    (person_id, topic_id, read_seq, done_seq, muted, kept_seqs, kept_after)
+    select who.id, ${to}, coalesce(d.read_seq, 0), coalesce(d.done_seq, 0), coalesce(d.muted, false),
       coalesce(d.kept_seqs, '{}') || array(select x.seq from ${m} x
         where x.topic_id = ${to} and who.id = ${startedBy} and ${unread(sql`who.id`)}),
       coalesce(d.kept_after, 0)
@@ -412,9 +415,8 @@ async function carrySplit(db: SchoolDb, from: string, to: string, startedBy: Per
  * Before two conversations become one. A post in one must not answer what waited in the other, and
  * an unread reply to your own must not be lost in someone else's (issue 848), so both are kept
  * waiting: a mention until the person writes after the merge, a reply until they read it. "No reply
- * needed" reaches as far as either conversation's did, but stops short of the first message still
- * waiting, so a merge hides nothing nobody dismissed. Only channel conversations merge (moderators
- * do it), so there are no private chats here.
+ * needed" reaches as far as either conversation's did, but stops short of the first mention still
+ * waiting. Only channel conversations merge (moderators do it), so there are no private chats here.
  */
 async function carryWaiting(db: SchoolDb, from: string, into: string) {
   const both = sql`(${from}, ${into})`;
@@ -422,13 +424,13 @@ async function carryWaiting(db: SchoolDb, from: string, into: string) {
   const unanswered = (person: SQL) => sql`x.sender_id <> ${person} and not x.deleted
     and ${person} = any(x.mentions) and x.seq > coalesce(d.done_seq, 0)
     and not ${answered(person, sql`x`, sql`d`)}`;
-  // An unread reply to a conversation of theirs: one they started, or one already carried.
-  const unreadReply = (person: SQL) => sql`${unread(person)} and (x.seq = any(d.kept_seqs)
-    or ${person} = (select created_by from ${h} where id = x.topic_id))`;
   const state = (person: SQL) =>
     sql`left join ${s} d on d.person_id = ${person} and d.topic_id = x.topic_id`;
-  await db.execute(sql`insert into ${s} (person_id, topic_id, kept_seqs, kept_after)
-    select who.id, ${into}, array_agg(distinct x.seq), (select max(seq) from ${m})
+  // A muted conversation's replies stay quiet: the mute comes with them into someone else's.
+  await db.execute(sql`insert into ${s} (person_id, topic_id, kept_seqs, kept_after, muted)
+    select who.id, ${into}, array_agg(distinct x.seq), (select max(seq) from ${m}),
+      coalesce(bool_or(d.muted and not who.id = any(x.mentions))
+        and who.id <> (select created_by from ${h} where id = ${into}), false)
     from ${m} x
     cross join lateral (select unnest(x.mentions)
       union select created_by from ${h} where id = x.topic_id
@@ -438,16 +440,17 @@ async function carryWaiting(db: SchoolDb, from: string, into: string) {
     where x.topic_id in ${both} and (
       (${unanswered(sql`who.id`)} and exists(select 1 from ${m} mine where mine.topic_id in ${both}
         and mine.sender_id = who.id and mine.seq > x.seq and not mine.deleted))
-      or (${unreadReply(sql`who.id`)}))
+      or (${unread(sql`who.id`)} and (x.seq = any(d.kept_seqs)
+        or who.id = (select created_by from ${h} where id = x.topic_id))))
     group by who.id
     on conflict (person_id, topic_id) do update
-      set kept_seqs = excluded.kept_seqs, kept_after = excluded.kept_after`);
+      set kept_seqs = excluded.kept_seqs, kept_after = excluded.kept_after,
+        muted = ${s}.muted or (excluded.muted and not ${s}.following)`);
   await db.execute(sql`insert into ${s} (person_id, topic_id, done_seq)
     select st.person_id, ${into}, least(max(st.done_seq), coalesce((
       select min(x.seq) - 1 from ${m} x
       ${state(sql`st.person_id`)}
-      where x.topic_id in ${both}
-        and ((${unanswered(sql`st.person_id`)}) or (${unreadReply(sql`st.person_id`)}))
+      where x.topic_id in ${both} and ${unanswered(sql`st.person_id`)}
     ), 2147483647))
     from ${s} st where st.topic_id in ${both}
     group by st.person_id having max(st.done_seq) > 0
