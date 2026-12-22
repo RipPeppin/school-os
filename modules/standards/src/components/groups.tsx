@@ -76,7 +76,7 @@ export function ShowMore({
         <Button
           type="button"
           variant="outline"
-          className="self-start"
+          className="self-start max-sm:min-h-11"
           aria-busy={found.isFetchingNextPage}
           onClick={() => {
             if (found.isFetchingNextPage) return;

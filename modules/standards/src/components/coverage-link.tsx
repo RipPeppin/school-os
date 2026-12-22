@@ -14,7 +14,7 @@ export function CoverageLink({ sectionId }: { sectionId: SectionId }) {
     <Link
       to="/classes/$sectionId/units/coverage"
       params={{ sectionId }}
-      className={buttonVariants({ variant: "outline" })}
+      className={buttonVariants({ variant: "outline", className: "max-sm:min-h-11" })}
     >
       {t("standards.coverage.title")}
     </Link>
