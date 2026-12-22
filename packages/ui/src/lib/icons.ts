@@ -44,11 +44,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-/** Status: always paired with its colour token, so colour is never the only cue. */
+/** Status: always with words, so colour is never the only cue. done and info are gray. */
 export const statusIcon = {
   destructive: CircleAlertIcon,
   warning: TriangleAlertIcon,
-  success: CircleCheckIcon,
+  done: CircleCheckIcon,
   info: InfoIcon,
 } as const satisfies Record<string, LucideIcon>;
 
@@ -60,7 +60,7 @@ export const workKindIcon = {
   classwork: PencilLineIcon,
 } as const satisfies Record<string, LucideIcon>;
 
-/** Attendance marks. Colours: present success, absent destructive, tardy warning, excused info. */
+/** Attendance marks. Only absent (destructive) and tardy (warning) add a colour. */
 export const attendanceIcon = {
   present: CheckIcon,
   absent: XIcon,

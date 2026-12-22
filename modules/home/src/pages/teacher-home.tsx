@@ -187,8 +187,8 @@ function TodayClass({
         </span>
       </span>
       {taken ? (
-        <span className="flex items-center gap-1 text-sm text-success">
-          <statusIcon.success className="size-4" aria-hidden />
+        <span className="flex items-center gap-1 text-sm text-muted-foreground">
+          <statusIcon.done className="size-4" aria-hidden />
           {t("home.teacher.attendanceTaken")}
         </span>
       ) : (

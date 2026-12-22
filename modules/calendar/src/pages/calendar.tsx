@@ -131,8 +131,8 @@ export function CalendarPage({
     {
       key: "personal",
       label: t("calendar.calendars.personal"),
-      bg: "bg-foreground",
-      border: "border-foreground",
+      bg: "bg-foreground/50",
+      border: "border-foreground/50",
     },
   ];
   const calByKey = new Map(cals.map((c) => [c.key, c]));

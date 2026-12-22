@@ -19,7 +19,7 @@ const icons: Record<AttentionItem["tone"], LucideIcon> = {
   warning: statusIcon.warning,
   info: messageIcon.message,
 };
-const tileTone = { urgent: "destructive", warning: "warning", info: "info" } as const;
+const tileTone = { urgent: "destructive", warning: "warning", info: "quiet" } as const;
 
 /**
  * What needs this person now. It is the loudest part of a home screen and only

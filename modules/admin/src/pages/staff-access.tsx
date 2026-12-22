@@ -273,7 +273,7 @@ function GiveRoleDialog({
       { roleId: role.id, personId: person.id, scope },
       {
         onSuccess: () => {
-          toast.add({ title: t("permissions.saved", { name }) });
+          toast.add({ title: t("permissions.saved", { name }), type: "success" });
           onClose();
         },
       },
@@ -372,7 +372,7 @@ function GiveRoleDialog({
                     { roleId: grant.roleId, personId: person.id },
                     {
                       onSuccess: () => {
-                        toast.add({ title: t("permissions.saved", { name }) });
+                        toast.add({ title: t("permissions.saved", { name }), type: "success" });
                         onClose();
                       },
                     },

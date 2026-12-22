@@ -182,7 +182,7 @@ function Absences() {
         )
       ) : absences.data.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <statusIcon.success className="size-4 text-success" aria-hidden />
+          <statusIcon.done className="size-4" aria-hidden />
           {t("home.office.everyoneHere")}
         </p>
       ) : (
@@ -200,9 +200,14 @@ function Absences() {
                 </span>
                 <Badge
                   variant={
-                    record.reason ? "info" : record.status === "tardy" ? "warning" : "destructive"
+                    record.reason
+                      ? "secondary"
+                      : record.status === "tardy"
+                        ? "warning"
+                        : "destructive"
                   }
                 >
+                  {record.reason && <statusIcon.info data-icon="inline-start" aria-hidden />}
                   {record.reason
                     ? t("home.office.explained")
                     : t(`attendance.status.${record.status}`)}

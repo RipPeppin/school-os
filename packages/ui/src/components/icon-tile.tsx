@@ -3,17 +3,14 @@ import { cn } from "@school-os/ui/lib/utils";
 
 /**
  * Contrast says how much a thing matters; hue only says status (docs/design-system.md).
- * strong: needs preparing for or acting on (tests). medium: worth noticing. quiet: routine.
+ * medium: needs preparing for (tests, quizzes). quiet: routine.
  * A status tone replaces emphasis when the thing is itself a status (attention items).
  */
 const tones = {
-  strong: "bg-foreground text-background",
   medium: "bg-foreground/10 text-foreground",
   quiet: "bg-muted text-muted-foreground",
   destructive: "bg-destructive text-destructive-foreground",
   warning: "bg-warning text-warning-foreground",
-  success: "bg-success text-success-foreground",
-  info: "bg-info text-info-foreground",
 } as const;
 
 const sizes = {

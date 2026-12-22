@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { errorKind, hasRole, type WorkAttachment } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldLabel } from "@school-os/ui/components/field";
@@ -75,6 +76,9 @@ export function WorkPage({
         {graded ? (
           <div className="flex flex-col gap-2">
             <p className="text-2xl font-semibold tabular-nums">
+              {result.status === "excused" && (
+                <statusIcon.info className="me-2 inline size-5 text-muted-foreground" aria-hidden />
+              )}
               {result.status === "excused"
                 ? t("work.status.excused")
                 : t("work.scoreOf", { score: result.score, points: item.pointsPossible })}
@@ -113,9 +117,12 @@ export function WorkPage({
         )}
         {submission && (
           <div className="flex flex-col gap-2 rounded-lg bg-muted p-3 text-sm">
-            <p className="text-muted-foreground">
-              {t("work.turnedInOn", { date: shortDate(submission.submittedAt) })}
-              {result?.status === "late" && ` · ${t("work.status.late")}`}
+            <p className="flex items-center gap-1 text-muted-foreground">
+              <statusIcon.done className="size-4 shrink-0" aria-hidden />
+              <span>
+                {t("work.turnedInOn", { date: shortDate(submission.submittedAt) })}
+                {result?.status === "late" && ` · ${t("work.status.late")}`}
+              </span>
             </p>
             {submission.text && (
               <p className="whitespace-pre-wrap" dir="auto">

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { errorKind, holds } from "@school-os/contract";
 import { useTranslation } from "react-i18next";
 import { WebhookEventType, type WebhookDelivery, type WebhookEndpoint } from "@school-os/contract";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
@@ -102,7 +103,7 @@ function EndpointCard({ endpoint: e }: { endpoint: WebhookEndpoint }) {
     <article className="flex flex-col gap-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <Url url={e.url} />
-        <Badge variant={e.paused ? "outline" : "success"}>
+        <Badge variant={e.paused ? "outline" : "done"}>
           {e.paused ? t("webhooks.paused") : t("webhooks.active")}
         </Badge>
       </div>
@@ -136,6 +137,9 @@ function EndpointCard({ endpoint: e }: { endpoint: WebhookEndpoint }) {
       <div aria-live="polite" className="text-sm empty:hidden">
         {test.data && (
           <p>
+            {test.data.status === "delivered" && (
+              <statusIcon.done className="me-1 inline size-4" aria-hidden />
+            )}
             {test.data.status === "delivered"
               ? t("webhooks.testOk", { code: test.data.responseCode })
               : t("webhooks.testFailed", {
@@ -278,7 +282,7 @@ function DeliveryRow({ delivery: d, url }: { delivery: WebhookDelivery; url: str
   return (
     <li className="flex flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={d.status === "delivered" ? "success" : "destructive"}>
+        <Badge variant={d.status === "delivered" ? "done" : "destructive"}>
           {d.status === "delivered" ? t("webhooks.delivered") : t("webhooks.failedDelivery")}
         </Badge>
         <span className="font-medium">

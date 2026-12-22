@@ -15,7 +15,7 @@ export function ReasonForm({ record, name }: { record: AttendanceRecord; name: s
   const { t } = useTranslation();
   const [reason, setReason] = useState("");
   const correct = useCorrectAttendance({
-    onSuccess: () => toast.add({ title: t("home.office.reasonSaved") }),
+    onSuccess: () => toast.add({ title: t("home.office.reasonSaved"), type: "success" }),
     onError: () => toast.add({ title: t("home.office.reasonNotSaved"), type: "error" }),
   });
   return (

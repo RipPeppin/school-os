@@ -15,13 +15,11 @@ import { attendanceIcon } from "@school-os/ui/lib/icons";
 
 import { type RegisterOf, usePendingMarks, useRegister, useTakeAttendance } from "../hooks.ts";
 
-/** Every option shows its shape; only the chosen mark shows its status colour, so the set marks stand out. */
-const markTone = {
-  present: "group-aria-pressed/toggle:bg-success group-aria-pressed/toggle:text-success-foreground",
+/** The chosen mark has the toggle's selected style; only absent and tardy add a colour when chosen. */
+const markTone: Partial<Record<AttendanceStatus, string>> = {
   absent:
     "group-aria-pressed/toggle:bg-destructive group-aria-pressed/toggle:text-destructive-foreground",
   tardy: "group-aria-pressed/toggle:bg-warning group-aria-pressed/toggle:text-warning-foreground",
-  excused: "group-aria-pressed/toggle:bg-info group-aria-pressed/toggle:text-info-foreground",
 };
 
 export function AttendancePage({ sectionId }: { sectionId: string }) {
@@ -57,6 +55,8 @@ function Register({ of }: { of: RegisterOf }) {
     onSuccess: (queued) =>
       toast.add({
         title: t(queued ? "classes.attendance.savedOnDevice" : "classes.attendance.saved"),
+        // Kept on the device isn't finished yet, so it gets no tick.
+        ...(!queued && { type: "success" }),
       }),
     // Refused: the marks go back to unsaved, under any made since, so the teacher can save again.
     onError: (failed) => {
@@ -150,7 +150,7 @@ function Register({ of }: { of: RegisterOf }) {
                       <IconTile
                         icon={attendanceIcon[s]}
                         size="sm"
-                        className={`size-5 rounded-full ${markTone[s]}`}
+                        className={`size-5 rounded-full ${markTone[s] ?? ""}`}
                       />
                       {t(`classes.attendance.status.${s}`)}
                     </ToggleGroupItem>
