@@ -1,5 +1,11 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it, so this never waits. */
@@ -260,6 +266,21 @@ export function useSendAlert() {
       },
     }),
   );
+}
+
+/**
+ * What is still being sent, also from an Alerts page the sender has left: a second page must not
+ * offer to send again. Undefined when nothing is.
+ */
+export function useAlertBeingSent(): "alert" | "test" | undefined {
+  const mutationKey = useApi().alerts.send.mutationKey();
+  const all = useIsMutating({ mutationKey });
+  const tests = useIsMutating({
+    mutationKey,
+    predicate: ({ state }) => Reflect.get(Object(state.variables), "test") === true,
+  });
+  if (all > tests) return "alert";
+  return tests > 0 ? "test" : undefined;
 }
 
 /** Builds the OneRoster files on demand, for download. */

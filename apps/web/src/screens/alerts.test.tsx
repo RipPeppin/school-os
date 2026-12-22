@@ -200,6 +200,107 @@ describeServer("sending an emergency alert", () => {
     expect(queryText("Tell staff another way")).toBe(false);
   });
 
+  const languages = [
+    {
+      language: "en" as const,
+      next: "Review and send",
+      send: /^Send to \d+ phones$/,
+      wait: "The alert is still being sent. This can take a few minutes.",
+      title: "Alert sent",
+      delivered: "Delivered",
+      unsure: "We lost the answer",
+    },
+    {
+      language: "ar" as const,
+      next: "راجع وأرسل",
+      send: /^أرسل إلى/,
+      wait: "ما زال التنبيه يُرسل. قد يستغرق ذلك بضع دقائق.",
+      title: "أُرسل التنبيه",
+      delivered: "وصلت",
+      unsure: "لم يصلنا الرد",
+    },
+  ];
+  it.each(languages)(
+    "ends a send that takes 60 seconds with its report, $language",
+    async (says) => {
+      const school = fakeSchool(DEMO.principal);
+      await school.client.core.setLanguage({ language: says.language });
+      onTestFinished(async () => {
+        await school.client.core.setLanguage({ language: "en" });
+      });
+      await renderApp("/alerts", { client: school.client });
+      const next = await findButton(says.next);
+      await waitFor(() => !next.hasAttribute("disabled"), "the audience");
+      await click(next);
+      const button = await findButton(says.send);
+      // A minute at a hundredth of its length, with the app's limits shortened the same way.
+      const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+      const limit = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => realTimeout(ms / 100));
+      onTestFinished(() => limit.mockRestore());
+      school.network.held = new Promise((r) => setTimeout(r, 600));
+      await click(button);
+      await findText(says.wait);
+      expect(button.hasAttribute("disabled")).toBe(true);
+      await findText(says.title);
+      await findText(says.delivered);
+      expect(queryText(says.unsure)).toBe(false);
+      expect(queryText(says.wait)).toBe(false);
+    },
+  );
+
+  it("says it can't tell as soon as the browser goes offline during a send", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const button = await review(school.client);
+    school.network.held = new Promise(() => {}); // No answer ever comes.
+    await click(button);
+    await findText("The alert is still being sent.");
+    await act(async () => window.dispatchEvent(new Event("offline")));
+    const unsure = "We lost the answer, so we can't tell whether the alert went out.";
+    await findText(unsure);
+    expect(queryText("The alert is still being sent.")).toBe(false);
+    // Back online, nothing is sent again by itself and the warning stays.
+    school.network.held = undefined;
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(queryText("The alert is still being sent.")).toBe(false);
+    expect(queryText(unsure)).toBe(true);
+  });
+
+  it("offers no second send to someone who leaves while an alert is being sent and comes back", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    let calls = 0;
+    const client = withAlerts((real) => ({
+      send: (async (input) => {
+        calls++;
+        await answered;
+        return real.send(input);
+      }) satisfies Send,
+    }));
+    const { router } = await renderApp("/alerts", { client });
+    const next = await findButton("Review and send");
+    await waitFor(() => !next.hasAttribute("disabled"), "the audience");
+    await click(next);
+    await click(await findButton(/^Send to \d+ phones$/));
+    await findText("The alert is still being sent.");
+    await act(() => router.navigate({ to: "/" }));
+    await findText("Announcements");
+    await act(() => router.navigate({ to: "/alerts" }));
+    await findText("The alert is still being sent.");
+    expect(queryText("We lost the answer")).toBe(false);
+    expect((await findButton("Send a test to me")).hasAttribute("disabled")).toBe(true);
+    await click(await findButton("Review and send"));
+    const again = await findButton("Sending…");
+    expect(again.hasAttribute("disabled")).toBe(true);
+    await click(again);
+    answer();
+    // This page never gets the report, so it says to check before sending again.
+    await findText("We lost the answer, so we can't tell whether the alert went out.");
+    expect(queryText("The alert is still being sent.")).toBe(false);
+    expect(calls).toBe(1);
+  });
+
   it("sends once when the button is clicked twice with no gap", async () => {
     let calls = 0;
     const client = withAlerts((real) => ({

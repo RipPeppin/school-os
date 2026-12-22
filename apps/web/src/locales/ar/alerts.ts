@@ -80,6 +80,7 @@ export const alerts = {
   sendNow_many: "أرسل إلى {{count}} هاتفًا",
   sendNow_other: "أرسل إلى {{count}} هاتف",
   sending: "جارٍ الإرسال…",
+  stillSending: "ما زال التنبيه يُرسل. قد يستغرق ذلك بضع دقائق. أبقِ هذه الصفحة مفتوحة لترى التقرير.",
   backToEdit: "عد للتعديل",
   failed: "لم يُرسل التنبيه. حاول مرة أخرى.",
   reportTitle: "أُرسل التنبيه",

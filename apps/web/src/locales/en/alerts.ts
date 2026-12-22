@@ -67,6 +67,8 @@ export const alerts = {
   sendNow_one: "Send to {{count}} phone",
   sendNow_other: "Send to {{count}} phones",
   sending: "Sending…",
+  stillSending:
+    "The alert is still being sent. This can take a few minutes. Keep this page open for the report.",
   backToEdit: "Back to edit",
   failed: "The alert wasn't sent. Please try again.",
   reportTitle: "Alert sent",

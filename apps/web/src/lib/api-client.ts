@@ -22,6 +22,18 @@ export const isSignedOut = (error: unknown) =>
  */
 export const CALL_TIMEOUT_MS = 20_000;
 
+// textAll sends 20 at a time, up to 15 s each: 5 minutes covers 400 phones even if all time out.
+const ALERT_TIMEOUT_MS = 5 * 60_000;
+
+/** Aborts when the browser goes offline, so a lost alert is told then and not at its long limit. */
+function wentOffline() {
+  const lost = new AbortController();
+  window.addEventListener("offline", () => lost.abort(new TypeError("Went offline")), {
+    once: true,
+  });
+  return lost.signal;
+}
+
 /** A client for the school-os server at `url` (its /rpc endpoint). */
 export function createServerClient(options: {
   url: string;
@@ -39,7 +51,7 @@ export function createServerClient(options: {
   onSignedOut?: (() => void) | undefined;
   /** Queued changes were saved: refresh what screens show (once per flush). */
   onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
-  /** Defaults to CALL_TIMEOUT_MS. */
+  /** Defaults to CALL_TIMEOUT_MS. `alerts.send` keeps its own. */
   timeoutMs?: number | undefined;
   /** Defaults to the browser's fetch; the screen tests send to the server in their own process. */
   fetch?: ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) | undefined;
@@ -50,8 +62,13 @@ export function createServerClient(options: {
   const queueable = new Set<string>(Object.keys(QUEUEABLE));
   const rpc = new RPCLink<{ idempotencyKey?: string }>({
     url: options.url,
-    fetch: (request, init) =>
-      send(request, { ...init, signal: AbortSignal.any([request.signal, timeout()]) }),
+    fetch: (request, init, _options, path) => {
+      const limits =
+        path.join(".") === "alerts.send"
+          ? [AbortSignal.timeout(ALERT_TIMEOUT_MS), wentOffline()]
+          : [timeout()];
+      return send(request, { ...init, signal: AbortSignal.any([request.signal, ...limits]) });
+    },
     headers: ({ context }) =>
       context.idempotencyKey ? { "idempotency-key": context.idempotencyKey } : {},
   });

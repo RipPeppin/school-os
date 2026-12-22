@@ -1,6 +1,6 @@
 import { AlertTemplate, SMS_COST_PER_SEGMENT, smsSegments, type Alert } from "@school-os/contract";
 import { errorKind, holds } from "@school-os/contract";
-import { Link } from "@tanstack/react-router";
+import { Link, useBlocker } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -16,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-gr
 import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import { useFormat } from "../format.ts";
-import { useAlertAudience, useMe, useSendAlert } from "../hooks.ts";
+import { useAlertAudience, useAlertBeingSent, useMe, useSendAlert } from "../hooks.ts";
 
 type Lang = "en" | "ar";
 
@@ -38,6 +38,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const allowed = holds(me.person, "sendAlerts");
   const audience = useAlertAudience(allowed);
   const send = useSendAlert();
+  const beingSent = useAlertBeingSent();
   const [template, setTemplate] = useState<AlertTemplate>(search.template ?? "closure");
   const [lang, setLang] = useState<Lang>(i18n.language === "ar" ? "ar" : "en");
   const textFor = (tpl: AlertTemplate, l: Lang) =>
@@ -46,10 +47,17 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
   // An alert to families whose answer was lost: said on both steps until one is sent. A
-  // refused retry says nothing about the first try.
-  const [unsure, setUnsure] = useState(false);
+  // refused retry says nothing about the first try. A page opened while an alert is still being
+  // sent starts unsure: the answer goes to the page that sent it.
+  const [unsure, setUnsure] = useState(beingSent === "alert");
   // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
   const sending = useRef(false);
+  // The browser asks before a reload or a closed tab loses the answer; other screens stay open to visit.
+  useBlocker({
+    shouldBlockFn: () => false,
+    enableBeforeUnload: true,
+    disabled: beingSent !== "alert",
+  });
 
   if (!allowed)
     return (
@@ -118,11 +126,14 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
 
   // Not a failed test's error, which its toast told.
   const refused = send.isError && !send.variables.test && surelyNotSent(send.error);
-  const warning = unsure && (
+  const warning = unsure && beingSent !== "alert" && (
     <ErrorText>
       {refused && `${t("alerts.tryNotSent")} `}
       {t("alerts.unsure")}
     </ErrorText>
+  );
+  const progress = (
+    <output className="empty:sr-only">{beingSent === "alert" && t("alerts.stillSending")}</output>
   );
 
   if (step === "sent" && sent)
@@ -183,13 +194,14 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
             <li>{t("alerts.optedOut", { count: audience.data?.optedOut ?? 0 })}</li>
           </ul>
           <p className="text-sm text-muted-foreground">{t("alerts.cantRecall")}</p>
+          {progress}
           {warning || (refused && <ErrorText>{refusal(send.error)}</ErrorText>)}
           <div className="flex flex-wrap gap-3">
-            <Button variant="danger" onClick={sendAll} disabled={send.isPending}>
+            <Button variant="danger" onClick={sendAll} disabled={!!beingSent}>
               <messageIcon.urgent data-icon="inline-start" />
-              {send.isPending ? t("alerts.sending") : t("alerts.sendNow", { count: sendable })}
+              {beingSent ? t("alerts.sending") : t("alerts.sendNow", { count: sendable })}
             </Button>
-            <Button variant="ghost" onClick={() => setStep("write")} disabled={send.isPending}>
+            <Button variant="ghost" onClick={() => setStep("write")} disabled={!!beingSent}>
               {t("alerts.backToEdit")}
             </Button>
           </div>
@@ -258,6 +270,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
         {audience.isLoadingError && (
           <QueryError kind={errorKind(audience.error)} onRetry={audience.refetch} />
         )}
+        {progress}
         {warning}
         <div className="flex flex-wrap items-center gap-3">
           <Button
@@ -268,7 +281,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
           >
             {t("alerts.review")}
           </Button>
-          <Button variant="outline" disabled={!message.trim() || send.isPending} onClick={sendTest}>
+          <Button variant="outline" disabled={!message.trim() || !!beingSent} onClick={sendTest}>
             {t("alerts.sendTest")}
           </Button>
         </div>

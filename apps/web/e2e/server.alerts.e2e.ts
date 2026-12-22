@@ -19,6 +19,20 @@ async function deleteNotice(principal: Page, title: string) {
   await expect(notice).toHaveCount(0);
 }
 
+/** Holds the answer to an alert until `arrive`, and counts the alerts sent. */
+async function slowAnswer(page: Page) {
+  let arrive = () => {};
+  const answered = new Promise<void>((resolve) => (arrive = resolve));
+  let sent = 0;
+  await page.route("**/rpc/alerts/send", async (route) => {
+    sent++;
+    const response = await route.fetch();
+    await answered;
+    await route.fulfill({ response });
+  });
+  return { arrive, sent: () => sent };
+}
+
 /** The alert is the first thing under the page title on this staff member's Home. */
 async function leadsHome(staff: Page, section: string, message: string) {
   const first = staff.getByRole("main").getByRole("region").first();
@@ -70,8 +84,15 @@ test("the principal tests, sends and closes an emergency alert; families and sta
   await expect(
     principal.getByText("Staff see it in the app too, at the top of Home."),
   ).toBeVisible();
+  // The texts take a while: the page says so and offers no second send.
+  const slow = await slowAnswer(principal);
   await principal.getByRole("button", { name: `Send to ${phones} phones` }).click();
+  await expect(principal.getByText(/^The alert is still being sent\./)).toBeVisible();
+  await expect(principal.getByRole("button", { name: "Sending…" })).toBeDisabled();
+  await expect(principal.getByRole("button", { name: "Back to edit" })).toBeDisabled();
+  slow.arrive();
   await expect(principal.getByRole("heading", { name: "Alert sent" })).toBeVisible();
+  expect(slow.sent()).toBe(1);
 
   // Parent: it leads Home, above everything about the child.
   await open(parent, "/");
@@ -188,7 +209,11 @@ test("on an Arabic phone the principal sends the closure alert; a parent and a t
   await expect(
     principal.getByText("يراه الموظفون أيضًا في التطبيق، في أعلى الصفحة الرئيسية."),
   ).toBeVisible();
+  const slow = await slowAnswer(principal);
   await principal.getByRole("button", { name: /^أرسل إلى/ }).click();
+  await expect(principal.getByText(/^ما زال التنبيه يُرسل\./)).toBeVisible();
+  await expect(principal.getByRole("button", { name: "جارٍ الإرسال…" })).toBeDisabled();
+  slow.arrive();
   await expect(principal.getByRole("heading", { name: "أُرسل التنبيه" })).toBeVisible();
   await open(parent, "/");
   await expect(attention.getByRole("listitem").first()).toContainText(title);
