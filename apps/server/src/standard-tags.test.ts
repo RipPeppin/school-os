@@ -337,65 +337,75 @@ describePostgres("standards on units and assignments", () => {
     expect(await seen()).toEqual([lines]);
   });
 
-  it("keeps work added to a unit while an editor was open on it", async () => {
+  it("changes only what an old editor sends, and refuses contents written over someone else's", async () => {
     const page = (title: string) => ({
       kind: "page" as const,
       title,
-      body: { type: "doc" as const },
+      body: { type: "doc" as const, content: [{ type: "paragraph" as const }] },
     });
     const unit = await saveUnit({ items: [page("Read this")] });
     const now = async (who = teacher) =>
-      (await who.units.list({ sectionId: geometry })).find((u) => u.id === unit.id)!;
-    const opened = await now();
-    expect((await now(student)).itemsVersion).toBeNull();
-    expect((await now(parent)).itemsVersion).toBeNull();
-    const added = await teacher.assignments.save(await work({ unitId: unit.id }));
-    const kinds = async () => (await now()).items.map((i) => i.kind);
+      (await who.units.list({ sectionId: geometry })).find((u) => u.id === unit.id);
+    const contents = async () => (await now())?.items.map((i) => ("title" in i ? i.title : i.kind));
+    const edit = (over: Omit<Parameters<typeof teacher.units.save>[0], "id" | "sectionId">) =>
+      teacher.units.save({ id: unit.id, sectionId: geometry, ...over });
+    const opened = (await now())?.itemsVersion ?? "";
+    expect((await now(student))?.itemsVersion).toBeNull();
+    expect((await now(parent))?.itemsVersion).toBeNull();
 
-    // The editor changed only a standard, so it sends no items.
-    await teacher.units.save({
-      id: unit.id,
-      sectionId: geometry,
+    // Someone hides the unit and replaces its contents; an older editor then only ticks a standard.
+    await edit({ hidden: true, items: [page("Answers")], itemsVersion: opened });
+    await edit({ standards: { add: [lines], remove: [] } });
+    expect(await now()).toMatchObject({
       title: "Tagged",
-      hidden: false,
-      standards: { add: [lines], remove: [] },
+      hidden: true,
+      standards: [{ id: lines }],
     });
-    expect(await kinds()).toEqual(["page", "assignment"]);
-    expect(await unitTags(unit.id)).toEqual([lines]);
+    expect(await contents()).toEqual(["Answers"]);
+    expect(await now(student)).toBeUndefined();
+    // Each field on its own leaves the others.
+    await edit({ title: "Renamed" });
+    expect(await now()).toMatchObject({ title: "Renamed", hidden: true });
+    expect(await contents()).toEqual(["Answers"]);
 
-    // It changed the items too: refused, and none of the save lands.
-    const stale = {
-      id: unit.id,
-      title: "Not saved",
-      items: [page("Read this"), page("And this")],
-      itemsVersion: opened.itemsVersion!,
-      standards: { add: [congruence], remove: [] },
-    };
-    expect(await refused(saveUnit(stale))).toEqual({ reason: "unitChanged" });
-    expect(await kinds()).toEqual(["page", "assignment"]);
-    expect((await now()).title).toBe("Tagged");
-    expect(await unitTags(unit.id)).toEqual([lines]);
+    // Contents changed in the old editor: refused with the version there is now, and nothing lands.
+    const mine = { title: "Mine", items: [page("Mine")], itemsVersion: opened };
+    const told = (await now())?.itemsVersion ?? "";
+    expect(await refused(edit(mine))).toEqual({ reason: "unitChanged", version: told });
+    expect((await now())?.title).toBe("Renamed");
+    // A third change after that refuses the overwrite too; with the newest version it goes through.
+    await edit({ items: [page("Third")], itemsVersion: told });
+    const newest = (await now())?.itemsVersion ?? "";
+    expect(await refused(edit({ ...mine, itemsVersion: told }))).toEqual({
+      reason: "unitChanged",
+      version: newest,
+    });
+    await edit({ ...mine, itemsVersion: newest });
+    expect(await contents()).toEqual(["Mine"]);
 
-    // With what the unit holds now, it saves, and may take the assignment out.
-    const { itemsVersion } = await now();
-    await saveUnit({ ...stale, itemsVersion: itemsVersion! });
-    expect(await kinds()).toEqual(["page", "page"]);
+    // Its reply was lost and it is sent again: it landed already, so it succeeds and changes nothing.
+    await edit({ ...mine, itemsVersion: newest });
+    expect(await contents()).toEqual(["Mine"]);
 
     // Two at the same moment from one version: one wins, the other is told.
-    const same = { ...stale, itemsVersion: (await now()).itemsVersion! };
-    const both = await Promise.all([
-      code(saveUnit({ ...same, items: [page("One")] })),
-      code(saveUnit({ ...same, items: [page("Two")] })),
-    ]);
+    const { itemsVersion } = (await now()) ?? {};
+    const both = await Promise.all(
+      ["One", "Two"].map((title) =>
+        code(edit({ items: [page(title)], itemsVersion: itemsVersion ?? "" })),
+      ),
+    );
     expect(new Set(both)).toEqual(new Set(["BAD_REQUEST", "ok"]));
 
-    // An app from before the version still saves as it did.
-    await saveUnit({
-      id: unit.id,
-      items: [{ kind: "assignment", assignmentId: added.lineItem.id }],
-    });
-    expect(await kinds()).toEqual(["assignment"]);
+    // An app from before the version sends everything, and still saves.
+    await saveUnit({ id: unit.id, items: [page("Old app")] });
+    expect(await now()).toMatchObject({ title: "Tagged", hidden: false });
+    expect(await contents()).toEqual(["Old app"]);
     await teacher.units.delete({ id: unit.id });
+    expect(await code(edit({ title: "Gone" }))).toBe("NOT_FOUND");
+    // A new unit can't go without a title.
+    expect(await code(teacher.units.save({ sectionId: geometry, hidden: false }))).toBe(
+      "BAD_REQUEST",
+    );
   });
 
   it("saves no assignment when its unit or a standard is refused", async () => {

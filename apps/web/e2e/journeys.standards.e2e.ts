@@ -138,7 +138,7 @@ async function fillWork(page: Page, title: string, unit: string) {
   return form;
 }
 
-test("an open unit editor keeps work added meanwhile, and work whose unit is deleted isn't saved outside it unsaid", async ({
+test("two tabs edit one unit: only what changed is saved, the teacher chooses in a conflict, and work whose unit is deleted isn't saved outside it unsaid", async ({
   as,
 }) => {
   const run = crypto.randomUUID().slice(0, 8);
@@ -176,23 +176,40 @@ test("an open unit editor keeps work added meanwhile, and work whose unit is del
   await expect(card.getByText("1 curriculum standard")).toBeVisible();
   await expect(card.getByRole("link", { name: first })).toBeVisible();
 
-  // Again, and this time the items change here too: the save waits for a second look, with both kept.
+  // Now both change the contents. The teacher is told, and nothing is saved or merged by itself.
+  const addPage = async (title: string) => {
+    await editor.getByRole("button", { name: "Add to unit" }).click();
+    await editor.getByRole("menuitem", { name: "Page" }).click();
+    await editor.getByLabel("Page title").fill(title);
+    await editor.getByRole("button", { name: "Save unit" }).click();
+  };
+  const changed = editor.getByText(/^Someone else changed what's in this unit/);
   await card.getByRole("button", { name: "Edit" }).click();
   await addWork(second);
-  await editor.getByRole("button", { name: "Add to unit" }).click();
-  await editor.getByRole("menuitem", { name: "Page" }).click();
-  await editor.getByLabel("Page title").fill("My page");
+  await addPage("My page");
+  await expect(changed).toBeVisible();
+  await expect(editor.getByLabel("Page title")).toHaveValue("My page");
+  await editor.getByRole("button", { name: "Drop mine and load theirs" }).click();
+  await expect(changed).toHaveCount(0);
+  await expect(editor.getByLabel("Page title")).toHaveCount(0);
   await tick(congruence);
   await editor.getByRole("button", { name: "Save unit" }).click();
-  await expect(
-    editor.getByText(/^What's in this unit changed while you were editing/),
-  ).toBeVisible();
-  await expect(editor.getByLabel("Page title")).toHaveValue("My page");
-  await expect(editor.getByRole("listitem").filter({ hasText: second })).toBeVisible();
-  await editor.getByRole("button", { name: "Save unit" }).click();
   await expect(card.getByText("2 curriculum standards")).toBeVisible();
-  await expect(card.getByRole("link", { name: first })).toBeVisible();
+  await expect(card.getByRole("link", { name: second })).toBeVisible();
+
+  // The other tab takes the second one out again; this time the teacher keeps their own.
+  await card.getByRole("button", { name: "Edit" }).click();
+  await open(other, units);
+  const otherCard = other.getByRole("region", { name: unit });
+  await otherCard.getByRole("button", { name: "Edit" }).click();
+  await other.getByRole("button", { name: "Remove from unit" }).last().click();
+  await other.getByRole("button", { name: "Save unit" }).click();
+  await expect(otherCard.getByRole("link", { name: second })).toHaveCount(0);
+  await addPage("My page");
+  await expect(changed).toBeVisible();
+  await editor.getByRole("button", { name: "Save mine in place of theirs" }).click();
   await expect(card.getByText("My page")).toBeVisible();
+  await expect(card.getByRole("link", { name: first })).toBeVisible();
   await expect(card.getByRole("link", { name: second })).toBeVisible();
 
   // The unit goes while a new assignment is being written for it.

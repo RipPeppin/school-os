@@ -1,5 +1,7 @@
 import {
+  errorData,
   errorKind,
+  mayHaveSaved,
   type RichText,
   type SectionId,
   type ShownUnit,
@@ -97,10 +99,19 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
   const move = useMoveUnit();
   const edits = useMayInClass(sectionId, "changeGrades");
   const opensWork = useMayInClass(sectionId, "viewWork");
-  // "new", a unit id being edited, or nothing.
-  const [editing, setEditing] = useState<string | null>(null);
+  // "new", or a unit as it was when its editor opened, or nothing.
+  const [editing, setEditing] = useState<"new" | Opened | null>(null);
   const close = () => setEditing(null);
-  const list = units.data ?? [];
+  const opened = editing === "new" ? null : editing;
+  const loaded = units.data ?? [];
+  // An open editor keeps its place and its draft when a refresh fails or the unit is deleted.
+  const list = !opened
+    ? units.isError
+      ? []
+      : loaded
+    : loaded.some((u) => u.id === opened.unit.id)
+      ? loaded
+      : loaded.toSpliced(opened.at, 0, opened.unit);
 
   return (
     <PageSection
@@ -119,11 +130,11 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
     >
       <div className="flex flex-col gap-4">
         {editing === "new" && <UnitEditor sectionId={sectionId} onClose={close} />}
-        {units.isError ? (
+        {units.isError && !opened ? (
           <p role="alert">{t("units.loadFailed")}</p>
-        ) : !units.data ? (
+        ) : list.length > 0 ? null : !units.data ? (
           <ListSkeleton rows={3} />
-        ) : list.length === 0 ? (
+        ) : (
           editing === null && (
             <Empty>
               <EmptyHeader>
@@ -137,50 +148,61 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
               </EmptyHeader>
             </Empty>
           )
-        ) : (
-          list.map((unit, i) =>
-            editing === unit.id ? (
-              <UnitEditor key={unit.id} sectionId={sectionId} unit={unit} onClose={close} />
-            ) : (
-              <UnitView
-                key={unit.id}
-                unit={unit}
-                reader={{ kind: "staff", opensWork }}
-                actions={
-                  edits && (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t("units.moveUp", { title: unit.title })}
-                        disabled={i === 0 || move.isPending}
-                        onClick={() => move.mutate({ id: unit.id, direction: "up" })}
-                      >
-                        <ArrowUpIcon aria-hidden />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t("units.moveDown", { title: unit.title })}
-                        disabled={i === list.length - 1 || move.isPending}
-                        onClick={() => move.mutate({ id: unit.id, direction: "down" })}
-                      >
-                        <ArrowDownIcon aria-hidden />
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => setEditing(unit.id)}>
-                        {t("units.edit")}
-                      </Button>
-                    </div>
-                  )
-                }
-              />
-            ),
-          )
+        )}
+        {list.map((unit, i) =>
+          opened?.unit.id === unit.id ? (
+            <UnitEditor
+              key={opened.key}
+              sectionId={sectionId}
+              unit={opened.unit}
+              onClose={close}
+              onReload={(now) =>
+                // Unless the teacher closed it while this loaded.
+                setEditing((is) => (is === opened ? open(now, opened.at) : is))
+              }
+            />
+          ) : (
+            <UnitView
+              key={unit.id}
+              unit={unit}
+              reader={{ kind: "staff", opensWork }}
+              actions={
+                edits && (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("units.moveUp", { title: unit.title })}
+                      disabled={i === 0 || move.isPending}
+                      onClick={() => move.mutate({ id: unit.id, direction: "up" })}
+                    >
+                      <ArrowUpIcon aria-hidden />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("units.moveDown", { title: unit.title })}
+                      disabled={i === list.length - 1 || move.isPending}
+                      onClick={() => move.mutate({ id: unit.id, direction: "down" })}
+                    >
+                      <ArrowDownIcon aria-hidden />
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setEditing(open(unit, i))}>
+                      {t("units.edit")}
+                    </Button>
+                  </div>
+                )
+              }
+            />
+          ),
         )}
       </div>
     </PageSection>
   );
 }
+
+type Opened = { key: string; unit: ShownUnit; at: number };
+const open = (unit: ShownUnit, at: number): Opened => ({ key: crypto.randomUUID(), unit, at });
 
 /** An item in the editor, with a key that survives reordering. */
 type Row = { key: string; item: UnitItem; unfinished: boolean };
@@ -200,16 +222,18 @@ const saved = (item: ShownUnitItem): UnitItem =>
         ? { kind: "practice", id: item.id, title: item.title, questions: item.questions ?? [] }
         : item;
 
-const same = (items: UnitItem | UnitItem[]) => JSON.stringify(items);
-
 function UnitEditor({
   sectionId,
   unit,
   onClose,
+  onReload,
 }: {
   sectionId: SectionId;
+  /** The unit as it was when this editor opened. */
   unit?: ShownUnit;
   onClose: () => void;
+  /** Starts again from the unit as it is now. */
+  onReload?: (now: ShownUnit) => void;
 }) {
   const { t } = useTranslation();
   const save = useSaveUnit();
@@ -220,23 +244,24 @@ function UnitEditor({
   const titleId = useId();
   const [title, setTitle] = useState(unit?.title ?? "");
   const [hidden, setHidden] = useState(unit?.hidden ?? false);
-  const [rows, setRows] = useState<Row[]>(() =>
-    (unit?.items ?? []).map((item) => toRow(saved(item))),
-  );
-  /** What the unit held when this editor last read it. */
-  const [read, setRead] = useState(() => ({
-    items: (unit?.items ?? []).map(saved),
-    version: unit?.itemsVersion ?? undefined,
-  }));
-  /** A save was refused because the unit held more by then, and the list now has it. */
-  const [caughtUp, setCaughtUp] = useState(false);
-  const standards = useTickedStandards(unit?.standards ?? []);
+  const [before] = useState(() => (unit?.items ?? []).map(saved));
+  const [rows, setRows] = useState<Row[]>(() => before.map(toRow));
+  /** A save that may have landed. What it sent goes again, even if the teacher has since put it back. */
+  const unsure = mayHaveSaved(save.error) ? save.variables : undefined;
+  const standards = useTickedStandards(unit?.standards ?? [], unsure?.standards);
   const [adding, setAdding] = useState<"attachment" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
   const titleMissing = title.trim() === "";
   const unavailable = unavailableStandards(save.error);
+  const refusal = errorData(save.error);
+  const conflict = refusal?.reason === "unitChanged" ? refusal : undefined;
+  const deleted =
+    !!unit &&
+    !remove.isPending &&
+    ([save.error, remove.error].some((e) => errorKind(e) === "notFound") ||
+      (!!units.data && !units.data.some((u) => u.id === unit.id)));
   const itemInvalid = rows.some(
     (r) =>
       r.unfinished ||
@@ -267,52 +292,38 @@ function UnitEditor({
         ? work.discussions.find((d) => d.id === item.discussionId)?.title
         : undefined;
 
-  /** Adds what the unit got since this editor read it, and keeps everything the teacher did. */
-  const catchUp = async () => {
-    const [{ data }] = await Promise.all([units.refetch(), work.refetch()]);
-    const now = data?.find((u) => u.id === unit?.id);
-    if (!now) return;
-    const items = now.items.map(saved);
-    const seen = new Set(read.items.map(same));
-    setRows((rs) => {
-      const here = new Set(rs.map((r) => same(r.item)));
-      return [
-        ...rs,
-        ...items
-          .filter((item) => !seen.has(same(item)) && !here.has(same(item)))
-          // Two versions of one practice quiz can both stay until the teacher removes one.
-          .map((item) =>
-            toRow(item.kind === "practice" ? { ...item, id: crypto.randomUUID() } : item),
-          ),
-      ];
-    });
-    setRead({ items, version: now.itemsVersion ?? undefined });
-    setCaughtUp(true);
+  const loadTheirs = async () => {
+    const [{ data, isSuccess }] = await Promise.all([units.refetch(), work.refetch()]);
+    const now = isSuccess && data.find((u) => u.id === unit?.id);
+    if (now) onReload?.(now);
   };
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (save.isPending || uploading) return;
+  /** Saves what changed here. `itemsVersion` is the contents the teacher knows about. */
+  const send = (itemsVersion: string | null | undefined) => {
+    if (save.isPending || uploading || deleted) return;
     setTried(true);
     if (titleMissing || itemInvalid) return;
-    setCaughtUp(false);
     const items = rows.map((r) => r.item);
-    // Left alone, they aren't sent, so work someone added meanwhile stays.
-    const itemsChanged = !unit || same(items) !== same(read.items);
+    const itemsChanged = JSON.stringify(items) !== JSON.stringify(before) || unsure?.items;
+    const titleChanged = title.trim() !== unit?.title || unsure?.title !== undefined;
+    const hiddenChanged = hidden !== unit?.hidden || unsure?.hidden !== undefined;
     save.mutate(
-      {
-        ...(unit && { id: unit.id }),
-        sectionId,
-        title: title.trim(),
-        hidden,
-        ...(itemsChanged && { items, itemsVersion: read.version }),
-        standards: standards.change,
-      },
-      {
-        onSuccess: onClose,
-        onError: (error) => errorKind(error) === "unitChanged" && void catchUp(),
-      },
+      unit
+        ? {
+            id: unit.id,
+            sectionId,
+            ...(titleChanged && { title: title.trim() }),
+            ...(hiddenChanged && { hidden }),
+            ...(itemsChanged && { items, itemsVersion: itemsVersion ?? undefined }),
+            standards: standards.change,
+          }
+        : { sectionId, title: title.trim(), hidden, items, standards: standards.change },
+      { onSuccess: onClose },
     );
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    send(unit?.itemsVersion);
   };
 
   return (
@@ -494,11 +505,37 @@ function UnitEditor({
               unavailable={unavailable}
             />
 
-            {((save.isError && !unavailable.length) || remove.isError) && (
-              <p role="alert">{t(caughtUp ? "errors.unitChanged" : "units.saveFailed")}</p>
+            {deleted ? (
+              <p role="alert">{t("units.deleted")}</p>
+            ) : conflict ? (
+              <div role="alert" className="flex flex-col items-start gap-2">
+                <p>{t("errors.unitChanged")}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={uploading}
+                  onClick={() => send(conflict.version)}
+                >
+                  {t("units.saveMine")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={units.isFetching}
+                  onClick={() => void loadTheirs()}
+                >
+                  {t("units.loadTheirs")}
+                </Button>
+                {units.isError && !units.isFetching && <p>{t("units.theirsFailed")}</p>}
+              </div>
+            ) : (
+              ((save.isError && !unavailable.length) || remove.isError) && (
+                <p role="alert">{t("units.saveFailed")}</p>
+              )
             )}
             <div className="flex flex-wrap items-center gap-2">
               {unit &&
+                !deleted &&
                 (confirmDelete ? (
                   <Button
                     type="button"
@@ -517,7 +554,7 @@ function UnitEditor({
                 <Button type="button" variant="outline" onClick={onClose}>
                   {t("units.cancel")}
                 </Button>
-                <Button type="submit" disabled={save.isPending || uploading}>
+                <Button type="submit" disabled={save.isPending || uploading || deleted}>
                   {t("units.save")}
                 </Button>
               </div>

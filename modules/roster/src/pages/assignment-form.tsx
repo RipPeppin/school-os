@@ -1,5 +1,6 @@
 import {
   errorKind,
+  mayHaveSaved,
   type Assignment,
   type AssignmentDraft,
   type Category,
@@ -98,7 +99,10 @@ export function AssignmentForm({
     // Only a later day is a schedule; work students already see shows "now".
     assignedAt: li && li.assignedAt.slice(0, 10) > today ? li.assignedAt : null,
   }));
-  const standards = useTickedStandards(saved);
+  const standards = useTickedStandards(
+    saved,
+    mayHaveSaved(save.error) ? save.variables?.standards : undefined,
+  );
   const unavailable = unavailableStandards(save.error);
   // Only new work starts in a unit, and only a school with standards needs the choice here.
   const units = useUnits(sectionId);
@@ -107,17 +111,14 @@ export function AssignmentForm({
   const classUnits = units.data;
   const openUnits = classUnits?.filter((u) => u.items.length < MAX_UNIT_ITEMS) ?? [];
   const [unit, setUnit] = useState<ShownUnit>();
+  const unitNow = openUnits.find((u) => u.id === unit?.id);
   // Someone deleted or filled it while this was open. The teacher decides again: saving without it
   // would put the work outside the unit unsaid.
-  const unitGone = !!unit && !!classUnits && !openUnits.some((u) => u.id === unit.id);
-  /** What the chosen unit ticked, which goes again when the teacher chooses another. */
-  const [fromUnit, setFromUnit] = useState<TaggedStandard[]>([]);
+  const unitGone = !!unit && !!classUnits && !unitNow;
   const chooseUnit = (id: string) => {
     if (id === unit?.id) return;
     const chosen = openUnits.find((u) => u.id === id);
-    const next = chosen?.standards.filter((s) => s.pickable) ?? [];
-    standards.swap(fromUnit, next);
-    setFromUnit(next);
+    standards.startFrom(chosen?.standards.filter((s) => s.pickable) ?? []);
     setUnit(chosen);
   };
   const [tried, setTried] = useState(false);
@@ -275,11 +276,11 @@ export function AssignmentForm({
             {!editing && standardsOn && units.isError && !units.data && (
               <QueryError kind={errorKind(units.error)} onRetry={units.refetch} />
             )}
-            {!editing && standardsOn && (openUnits.length > 0 || unit) && (
+            {!editing && ((standardsOn && openUnits.length > 0) || unit) && (
               <Choice
                 label={t("work.unit")}
                 hint={
-                  unit?.hidden
+                  unitNow?.hidden
                     ? `${t("work.unitHint")} ${t("work.unitHiddenHint")}`
                     : t("work.unitHint")
                 }

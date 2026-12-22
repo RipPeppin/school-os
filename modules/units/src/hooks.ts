@@ -50,7 +50,11 @@ function useRefresh() {
 
 export function useSaveUnit() {
   const api = useApi();
-  return useMutation(api.units.save.mutationOptions({ onSuccess: useRefresh() }));
+  const refresh = useRefresh();
+  // Refused, the unit may have changed or gone: the screen catches up without holding back the message.
+  return useMutation(
+    api.units.save.mutationOptions({ onSuccess: refresh, onError: () => void refresh() }),
+  );
 }
 
 export function useMoveUnit() {

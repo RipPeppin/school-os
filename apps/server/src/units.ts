@@ -179,26 +179,38 @@ export const units = {
         throw new ORPCError("BAD_REQUEST", { message: "A unit stays in its class." });
       return db.transaction(async (tx) => {
         const [now] = await tx
-          .select({ itemsVersion })
+          .select({
+            ...getTableColumns(t.unit),
+            itemsVersion,
+            // Equal: this save landed before, and its reply was lost.
+            sameItems: sql<boolean>`${t.unit.items} = ${JSON.stringify(items ?? [])}::jsonb`,
+          })
           .from(t.unit)
           .where(eq(t.unit.id, id))
           .for("update");
-        if (items && now && input.itemsVersion && input.itemsVersion !== now.itemsVersion)
+        // Deleted meanwhile.
+        if (!now) throw new ORPCError("NOT_FOUND");
+        const stale = input.itemsVersion && input.itemsVersion !== now.itemsVersion;
+        if (items && stale && !now.sameItems)
           throw new ORPCError("BAD_REQUEST", {
             message: "This unit's items changed since you read them.",
-            data: { reason: "unitChanged" },
+            data: { reason: "unitChanged", version: now.itemsVersion },
           });
         const [row] = await tx
           .update(t.unit)
-          .set({ title, hidden, ...(items && { items }) })
+          .set({
+            title: title ?? now.title,
+            hidden: hidden ?? now.hidden,
+            items: items ?? now.items,
+          })
           .where(eq(t.unit.id, id))
           .returning();
-        // Deleted meanwhile.
-        if (!row) throw new ORPCError("NOT_FOUND");
         await tagWork(tx, schoolId, { unitId: id }, standards);
-        return toUnit(row);
+        return toUnit(mustExist(row));
       });
     }
+    if (title === undefined || hidden === undefined)
+      throw new ORPCError("BAD_REQUEST", { message: "A new unit needs a title and `hidden`." });
     // A new unit goes last.
     return db.transaction(async (tx) => {
       await lockUnits(tx, sectionId);

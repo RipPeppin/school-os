@@ -33,7 +33,7 @@ export function SetNotices({ standards }: { standards: readonly Pick<TickRow, "n
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       <p>{t("standards.notice")}</p>
       {notices.map((notice) => (
-        <p key={notice} dir="auto" className="break-words whitespace-pre-line">
+        <p key={notice} dir="auto" className="wrap-anywhere whitespace-pre-line">
           {notice}
         </p>
       ))}
