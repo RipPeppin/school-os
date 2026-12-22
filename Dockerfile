@@ -19,7 +19,9 @@ RUN pnpm install --frozen-lockfile --offline
 RUN pnpm --filter @school-os/web build
 # The server's production dependencies only, from the same store (no second download).
 RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules modules/*/node_modules \
-  && pnpm install --frozen-lockfile --prod --offline --filter "@school-os/server..."
+  && pnpm install --frozen-lockfile --prod --offline --filter "@school-os/server..." \
+  # The public demo's in-browser PostgreSQL (apps/demo, 27 MB), which pnpm also links to drizzle-orm as an optional peer.
+  && rm -rf node_modules/.pnpm/@electric-sql+pglite@*
 
 # Runtime: Node runs the server's TypeScript source directly (type stripping), so there is no
 # server build step, and no pnpm or corepack either.

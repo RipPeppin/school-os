@@ -203,7 +203,8 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
             person={me.person}
           />
           <HelpButton onShortcuts={showShortcuts} />
-          <FeedbackButton />
+          {/* The demo has nobody to read a note; its own bar links to the owner (apps/demo). */}
+          {!import.meta.env.VITE_DEMO && <FeedbackButton />}
           <LanguageSwitch />
         </>
       }

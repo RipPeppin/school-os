@@ -63,7 +63,7 @@ Agents review these; the owner doesn't read code. A pull request that changes on
 ## What a merge runs
 
 - CI (`.github/workflows/ci.yml`) runs `pnpm check` and `pnpm build` on every pull request and on every push to `main`.
-- Nothing deploys yet, and there are no tags or releases. For version numbers, stages and releases, see [the versioning policy](releasing.md).
+- A push to `main` also deploys the website (`deploy-site.yml`) and [the public demo](development.md#the-public-demo) (`deploy-demo.yml`). No school's server deploys from here, and there are no tags or releases. For version numbers, stages and releases, see [the versioning policy](releasing.md).
 
 ## Weekly look back
 

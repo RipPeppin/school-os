@@ -21,6 +21,16 @@
   // tailscale is a system program; drizzle-kit runs inside apps/server, which lists it.
   "ignoreBinaries": ["tailscale", "drizzle-kit"],
   "workspaces": {
+    "apps/demo": {
+      // Stand-ins for Node's modules, named only as aliases in vite.config.ts.
+      "entry": [
+        "src/server/{crypto,node}.ts",
+        "seed/*.ts",
+        "e2e/*.e2e.ts",
+        "src/main.tsx",
+        "src/worker.ts",
+      ],
+    },
     "apps/help": {
       // astro.config.mjs names its stylesheets as customCss strings, which knip does not follow.
       "ignoreDependencies": ["@school-os/ui"],

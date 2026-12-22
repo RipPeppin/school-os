@@ -10,6 +10,8 @@ export const site = {
   discussionsUrl: `${repoUrl}/discussions`,
   pilotUrl: `${repoUrl}/discussions/58`,
   helpUrl: "https://school-os-help.ayoub-abedrabbo.workers.dev/",
+  // The demo opens as the person in ?as= (apps/demo/src/host.ts); without one, as the teacher.
+  demoUrl: "https://school-os-demo.ayoub-abedrabbo.workers.dev/",
   licenseUrl: `${repoUrl}/blob/main/LICENSE`,
   roadmapUrl: `${docsUrl}/roadmap.md`,
   // The owner chose to publish this address (2026-12-15); the contact section shows it.

@@ -19,7 +19,7 @@ jobs:
   # The image job stays outside it, as before this split.
   check:
     if: always()
-    needs: [test, e2e, e2e-server, screens, site]
+    needs: [test, e2e, e2e-server, screens, site, demo]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
@@ -226,6 +226,26 @@ jobs:
         run: pnpm --filter @school-os/site exec playwright install-deps chromium
       - if: steps.changes.outputs.site == 'true'
         run: pnpm --filter @school-os/site test
+
+  # The public demo (apps/demo): the whole app and server in the browser, in Chromium, Firefox and WebKit,
+  # and every feature-map route in Chromium. Always runs, because any app, server or module change is in it.
+  demo:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @school-os/demo exec playwright install --with-deps chromium-headless-shell firefox webkit
+      - run: pnpm --filter @school-os/demo build
+      - run: pnpm --filter @school-os/demo exec playwright test --shard ${{ matrix.shard }}/3
 
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
   image:
