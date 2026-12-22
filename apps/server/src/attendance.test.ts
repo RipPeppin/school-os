@@ -27,7 +27,9 @@ describePostgres("attendance on PostgreSQL", () => {
       today,
       absences: (await as(DEMO.office).attendance.absencesToday()).absences,
       child: await as(DEMO.parent).attendance.forStudent({ studentId: DEMO.studentK5 }),
-      taken: (await teacher.home.teacher()).today.map((c) => [c.section.id, c.taken] as const),
+      taken: (await teacher.home.teacher()).meetings.flatMap((m) =>
+        m.kind === "class" && m.register === "taken" ? [m.section.id] : [],
+      ),
       firstTwo: classes.slice(0, 2).map((c) => c.id),
       marks: await schoolDb.select().from(index.schoolSchema.attendanceMark),
     };
@@ -98,7 +100,7 @@ describePostgres("attendance on PostgreSQL", () => {
     expect(seeded.absences.map((a) => a.student.id)).toContain(DEMO.studentK5);
     expect(seeded.child.summary.present).toBeGreaterThan(0);
     expect(seeded.child.records[0]).toMatchObject({ date: seeded.today, status: "absent" });
-    expect(seeded.taken.filter(([, taken]) => taken).map(([id]) => id)).toEqual(seeded.firstTwo);
+    expect(seeded.taken).toEqual(seeded.firstTwo);
     // Keyed as `take` keys them, and the daily row follows its class, so saving again replaces both.
     expect(seeded.marks.map((m) => m.id)).toEqual(
       seeded.marks.map((m) => `${m.studentId}:${m.sectionId ?? "day"}:${m.date}`),

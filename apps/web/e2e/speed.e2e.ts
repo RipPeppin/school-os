@@ -30,13 +30,24 @@ type Act = ReturnType<typeof counter>;
 const walked = new Set<string>();
 
 /** Opens home as `viewer`, runs the flow, and holds it to its row in the table. */
-function flow(name: string, viewer: string, walk: (page: Page, act: Act) => Promise<void>) {
+function flow(
+  name: string,
+  viewer: string | { desktop: string; phone: string },
+  walk: (page: Page, act: Act) => Promise<void>,
+) {
   walked.add(name);
   test(name, async ({ page }, info) => {
     const budget = budgets.get(name);
     expect(budget, `no row for \`${name}\` in docs/usability.md`).toBeDefined();
     if (!budget) return;
-    await signIn(page, viewer);
+    await signIn(
+      page,
+      typeof viewer === "string"
+        ? viewer
+        : info.project.name === "phone"
+          ? viewer.phone
+          : viewer.desktop,
+    );
     const act = counter();
     const start = Date.now();
     await page.goto("/");
@@ -74,9 +85,9 @@ flow("staff-cover", "staff-math", async (page, act) => {
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
-flow("attendance", "staff-math", async (page, act) => {
-  // The main button for the class on now; once that one is taken, a row in Needs you.
-  await act.click(page.getByRole("link", { name: /Take attendance|attendance not taken/ }).first());
+// Each size has its own teacher: a class on now has one register to take.
+flow("attendance", { desktop: "staff-math", phone: "staff-science" }, async (page, act) => {
+  await act.click(page.getByRole("link", { name: /^Take attendance: / }));
   await act.click(page.getByRole("button", { name: "Absent" }).first());
   await act.click(page.getByRole("button", { name: "Save: 1 not present" }));
   await expect(
