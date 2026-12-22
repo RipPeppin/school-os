@@ -73,7 +73,7 @@ Messages and Staff Hub keep the list beside the open conversation on a computer.
 
 | Use | When | Why |
 | --- | --- | --- |
-| Main button (filled) | One per page, named with a verb. When the job is done it becomes a quiet line with "Change" or "Undo". On a phone it stays at the bottom of the screen. | Two make people stop and choose, and one that stays loud gets ignored. |
+| Main button (filled) | One per page, named with a verb. When the job is done it becomes a quiet line with "Change" or "Undo". On a phone it stays at the bottom of the screen, just above the phone menu. | Two make people stop and choose, and one that stays loud gets ignored. |
 | Outlined button | Something else you can do on this page. | It looks as strong as it is needed. |
 | Text button in `primary` | A small tool inside one section, such as "Edit plan". | |
 | Row with an arrow | Opens a page, and goes straight to the thing itself: a comment opens that conversation, a score opens that test. | Nobody should have to find it a second time. |
@@ -85,6 +85,8 @@ Messages and Staff Hub keep the list beside the open conversation on a computer.
 | Page | Work people stay in, that leads to more pages or needs the room, such as a class, a student or a conversation. | |
 
 Everything pressable is at least 44px tall on a phone.
+
+**Phone menu**: on a phone, the menu is a bar at the bottom of the screen, where a thumb reaches, with an icon and a word for each place. It has five places at most, and the last one is More, which opens a page with the rest. Computers keep the side menu. The bar goes away while a full-screen dialog is open and while the keyboard is up. Tabs inside a page (Today, Work, Grades) stay under the page title, because they change that page and don't take people somewhere else. Two bars at the bottom would look like one menu. The app still opens its menu from a button at the top until #840 is built.
 
 ### Things that inform
 
