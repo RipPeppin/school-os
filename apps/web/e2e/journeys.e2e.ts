@@ -4006,9 +4006,13 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
       .locator("dd")
       .first();
   const card = (title: string) => main.getByRole("article", { name: title });
-  const casePackage = (items: [id: string, text: string][]) =>
+  const casePackage = (items: [id: string, text: string][], title: string, licence?: string) =>
     JSON.stringify({
-      CFDocument: { identifier: "e2e-science", title: "Science journey" },
+      CFDocument: {
+        identifier: "e2e-science",
+        title,
+        ...(licence && { licenseURI: { identifier: "licence", title: licence } }),
+      },
       CFItems: items.map(([identifier, fullStatement]) => ({
         identifier,
         fullStatement,
@@ -4037,11 +4041,15 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   // A CASE file: preview, save.
   await choose(
     "science.json",
-    casePackage([
-      ["1", "Life science"],
-      ["2", "Name the parts of a plant."],
-      ["3", "Describe a food chain."],
-    ]),
+    casePackage(
+      [
+        ["1", "Life science"],
+        ["2", "Name the parts of a plant."],
+        ["3", "Describe a food chain."],
+      ],
+      "Science draft",
+      "Free to copy",
+    ),
   );
   await expect(main.getByRole("heading", { name: "Check before you save" })).toBeFocused();
   await expect(change("Added")).toHaveText("3");
@@ -4050,21 +4058,30 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   // Each new standard says where it goes.
   await expect(main.getByText(/^Parent: .*SC\.1/)).toHaveCount(2);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(toast(page, "Science journey is saved")).toBeVisible();
-  await expect(card("Science journey")).toContainText("3 standards");
+  await expect(toast(page, "Science draft is saved")).toBeVisible();
+  await expect(card("Science draft")).toContainText("3 standards");
   await expect(page.getByRole("button", { name: "Import standards" })).toBeFocused();
 
-  // A newer file for the set: one reworded, one new, one gone.
-  await card("Science journey").getByRole("button", { name: "Update" }).click();
+  // A newer file for the set: a new name, no licence, one standard reworded, one new, one gone.
+  await card("Science draft").getByRole("button", { name: "Update" }).click();
   await choose(
     "science.json",
-    casePackage([
-      ["1", "Life science"],
-      ["2", "Label the parts of a plant."],
-      ["4", "Explain photosynthesis."],
-    ]),
+    casePackage(
+      [
+        ["1", "Life science"],
+        ["2", "Label the parts of a plant."],
+        ["4", "Explain photosynthesis."],
+      ],
+      "Science journey",
+    ),
   );
-  await expect(main.getByText("This updates Science journey.")).toBeVisible();
+  await expect(main.getByText("This updates Science draft.")).toBeVisible();
+  await expect(
+    main.getByText(/^Name: .*Science journey.* \(before: .*Science draft.*\)$/),
+  ).toBeVisible();
+  await expect(
+    main.getByText(/^Licence or copyright notice: none \(before: .*Free to copy.*\)$/),
+  ).toBeVisible();
   await expect(change("Added")).toHaveText("1");
   await expect(change("Reworded or changed")).toHaveText("1");
   await expect(change("Retired")).toHaveText("1");

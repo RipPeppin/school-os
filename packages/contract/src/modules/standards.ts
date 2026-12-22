@@ -149,16 +149,18 @@ const Listed = Standard.pick({
   /** Its parent's code, or its text when it has none; null at the top. */
   parent: z.string().nullable(),
 });
+/** What an import saves on the set itself, besides the day. */
+const SetFields = StandardSet.pick({ title: true, notice: true, url: true });
 /** `before` holds the old value of each field that changes, and no other. */
 const Revised = Listed.extend({ before: Listed.partial() });
 export type StandardsListed = z.infer<typeof Listed> &
   Partial<Pick<z.infer<typeof Revised>, "before">>;
 const changes = <T extends z.ZodType>(item: T) =>
   z.object({ count: z.number().int(), first: z.array(item).max(PREVIEW_LISTED) });
-export const StandardsPreview = z.object({
+export const StandardsPreview = SetFields.extend({
   kind: z.literal("ready"),
-  title: z.string(),
-  notice: z.string().nullable(),
+  /** The set's old value of each of its own fields that changes. */
+  before: SetFields.partial(),
   /** The set this updates, by its title today; null for a new set. */
   updates: z.string().nullable(),
   added: changes(Listed),
@@ -167,6 +169,8 @@ export const StandardsPreview = z.object({
   returned: changes(Revised),
   retired: changes(Listed),
   unchanged: z.number().int(),
+  /** The order of the standards changes. */
+  moved: z.boolean(),
   /** Codes two or more items share: allowed in CASE, where the ID tells them apart. */
   repeatedCodes: z.array(z.string()),
   /** Saving would change nothing. */

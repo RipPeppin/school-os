@@ -103,11 +103,13 @@ async function idElsewhere(db: SchoolDb, file: StandardsFile, own: Set<string>) 
 
 /**
  * A spreadsheet has no ID of its own, so a new set with a title the school has is that set again: saved
- * twice because the first reply was lost, or by two people at once.
+ * twice because the first reply was lost, or by two people at once. An update may keep the title it has,
+ * even one a CASE set shares, but not take another set's.
  */
-async function titleTaken(db: SchoolDb, title: string) {
+async function titleTaken(db: SchoolDb, title: string, existing: SetRow | undefined) {
   // One letter can be stored two ways, such as Å as one character or as A and a ring.
   const same = (x: string) => x.trim().toLowerCase().normalize("NFC");
+  if (existing && same(existing.title) === same(title)) return undefined;
   const sets = await db.select({ title: set.title }).from(set);
   const found = sets.find((x) => same(x.title) === same(title));
   return found && { code: "titleTaken" as const, detail: found.title };
@@ -123,7 +125,7 @@ async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined
     : [];
   const problem =
     (await idElsewhere(db, file, new Set(before.map((x) => x.sourceId)))) ??
-    (!existing && file.sourceId === null ? await titleTaken(db, file.title) : undefined);
+    (file.sourceId === null ? await titleTaken(db, file.title, existing) : undefined);
   if (problem) return { problem };
   const compared = compare(before, file.standards, () => `standard-${randomUUID()}`);
   if (!compared.ok) return { problem: compared.problem };
@@ -142,19 +144,26 @@ async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined
 
 const listed = <T, U>(rows: T[], item: (row: T) => U) => ({
   count: rows.length,
-  first: rows.slice(0, PREVIEW_LISTED).map(item),
+  first: rows.slice(0, PREVIEW_LISTED).map((row) => item(row)),
 });
 /** Standards as the preview shows them, with parents by name. `rows` holds every parent they can have. */
 function lister(rows: StandardRow[]) {
-  const names = new Map(rows.map((x) => [x.id, x.code ?? x.text]));
-  return ({ code, text, subject, grades, type, parentId }: StandardRow): StandardsListed => ({
-    code,
-    text,
-    subject,
-    grades,
-    type,
-    parent: parentId === null ? null : (names.get(parentId) ?? null),
-  });
+  const byId = new Map(rows.map((x) => [x.id, x]));
+  return (
+    { code, text, subject, grades, type, parentId }: StandardRow,
+    fullParent = false,
+  ): StandardsListed => {
+    const parent = parentId === null ? undefined : byId.get(parentId);
+    const name = parent && (parent.code ?? parent.text);
+    return {
+      code,
+      text,
+      subject,
+      grades,
+      type,
+      parent: (fullParent && parent?.code ? `${parent.code} ${parent.text}` : name) ?? null,
+    };
+  };
 }
 
 export const standards = {
@@ -188,33 +197,45 @@ export const standards = {
     const now = lister(rows);
     const old = lister(before);
     const revised = (x: { row: StandardRow; before: StandardRow }) => {
-      const was = old(x.before);
       const { code, text, subject, grades, type, parentId } = x.row;
+      const reparented = x.before.parentId !== parentId;
+      // Two parents can share a code: their wording then tells the old one from the new.
+      const alike = reparented && now(x.row).parent === old(x.before).parent;
+      const was = old(x.before, alike);
       return {
-        ...now(x.row),
+        ...now(x.row, alike),
         before: {
           ...(was.code !== code && { code: was.code }),
           ...(was.text !== text && { text: was.text }),
           ...(was.subject !== subject && { subject: was.subject }),
           ...(was.grades.join() !== grades.join() && { grades: was.grades }),
-          ...(x.before.parentId !== parentId && { parent: was.parent }),
+          ...(reparented && { parent: was.parent }),
           ...(was.type !== type && { type: was.type }),
         },
       };
     };
+    const { title, notice } = file;
+    const url = input.source.kind === "link" ? input.source.url : (existing?.url ?? null);
+    const setBefore = existing && {
+      ...(existing.title !== title && { title: existing.title }),
+      ...(existing.notice !== notice && { notice: existing.notice }),
+      ...(existing.url !== url && { url: existing.url }),
+    };
     return {
       kind: "ready" as const,
-      title: file.title,
-      notice: file.notice,
+      title,
+      notice,
+      url,
+      before: setBefore ?? {},
       updates: existing?.title ?? null,
       added: listed(added, now),
       changed: listed(changed, revised),
       returned: listed(returned, revised),
       retired: listed(retired, old),
       unchanged: rows.length - added.length - changed.length - returned.length,
+      moved,
       repeatedCodes: file.repeatedCodes.slice(0, PREVIEW_LISTED),
-      upToDate:
-        !touched && !moved && existing?.title === file.title && existing.notice === file.notice,
+      upToDate: !touched && !moved && !!setBefore && Object.keys(setBefore).length === 0,
       fingerprint,
     };
   }),

@@ -372,10 +372,11 @@ function ImportStandards({
   );
 }
 
+/** Text from a file, kept in its own direction inside an Arabic sentence. */
+const isolate = (v: string | undefined) => (v ? `\u2068${v}\u2069` : "");
+
 function Problem({ problem: p }: { problem: StandardsProblem }) {
   const { t } = useTranslation();
-  // Codes and IDs come from the file: kept in their own direction inside an Arabic sentence.
-  const isolate = (v: string | undefined) => (v ? `\u2068${v}\u2069` : "");
   return (
     <Alert variant="destructive">
       <statusIcon.destructive aria-hidden />
@@ -557,14 +558,35 @@ function SheetForm({
 
 const KINDS = ["added", "changed", "returned", "retired"] as const;
 
-/** What saving will change: the counts, then the standards behind each. */
+/** One value an import replaces, new and old. Blank values read as "none". */
+function ChangedField({
+  field,
+  now,
+  was,
+}: {
+  field: "title" | "notice" | "url" | "code" | "subject" | "grades" | "parent" | "type";
+  now: string | null;
+  was: string | null | undefined;
+}) {
+  const { t } = useTranslation();
+  if (was === undefined) return null;
+  const show = (v: string | null) => (v ? isolate(v) : t("standards.noValue"));
+  return (
+    <p>
+      {t("standards.fieldChanged", {
+        field: t(`standards.field.${field}`),
+        now: show(now),
+        before: show(was),
+      })}
+    </p>
+  );
+}
+
 /** A standard in the preview: where a new one goes, or what changes on one the set has. */
 function Listed({ standard: s, added }: { standard: StandardsListed; added: boolean }) {
   const { t } = useTranslation();
   const { gradeName } = useFormat();
   const { list } = useRoleText();
-  // Values come from the file: kept in their own direction inside an Arabic sentence.
-  const show = (v: string | null | undefined) => (v ? `\u2068${v}\u2069` : t("standards.noValue"));
   const grades = (levels: number[]) => list(levels.map(gradeName));
   const { before = {} } = s;
   const fields = [
@@ -583,17 +605,17 @@ function Listed({ standard: s, added }: { standard: StandardsListed; added: bool
       <div className="text-muted-foreground">
         {before.text !== undefined && <p>{t("standards.before", { text: before.text })}</p>}
         {fields.map(({ field, now, was }) => {
-          const name = t(`standards.field.${field}`);
           if (was !== undefined)
-            return (
-              <p key={field}>
-                {t("standards.fieldChanged", { field: name, now: show(now), before: show(was) })}
-              </p>
-            );
+            return <ChangedField key={field} field={field} now={now} was={was} />;
           return (
             added &&
             (field === "subject" || field === "grades" || field === "parent") && (
-              <p key={field}>{t("standards.fieldNow", { field: name, now: show(now) })}</p>
+              <p key={field}>
+                {t("standards.fieldNow", {
+                  field: t(`standards.field.${field}`),
+                  now: now ? isolate(now) : t("standards.noValue"),
+                })}
+              </p>
             )
           );
         })}
@@ -602,6 +624,7 @@ function Listed({ standard: s, added }: { standard: StandardsListed; added: bool
   );
 }
 
+/** What saving will change: the set itself, the counts, then the standards behind each. */
 function Review({
   preview: p,
   stale,
@@ -637,6 +660,14 @@ function Review({
         </Alert>
       )}
       {p.upToDate && <p className="font-medium">{t("standards.upToDate")}</p>}
+      {Object.keys(p.before).length > 0 && (
+        <div className="rounded-xl border bg-card p-3 text-sm break-words">
+          <h3 className="text-base font-medium">{t("standards.setChanges")}</h3>
+          <ChangedField field="title" now={p.title} was={p.before.title} />
+          <ChangedField field="notice" now={p.notice} was={p.before.notice} />
+          <ChangedField field="url" now={p.url} was={p.before.url} />
+        </div>
+      )}
       <dl className="flex flex-col divide-y rounded-xl border bg-card">
         {[
           ...KINDS.map((kind) => ({ kind, count: p[kind].count })),
@@ -653,6 +684,7 @@ function Review({
           </div>
         ))}
       </dl>
+      {p.moved && <p className="text-sm">{t("standards.moved")}</p>}
       {KINDS.map((kind) => {
         const { count, first } = p[kind];
         return (

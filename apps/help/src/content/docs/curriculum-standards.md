@@ -34,7 +34,7 @@ If a row can't be read, school-os names the row and saves nothing. A file can be
 
 1. Tap **Update** on the set.
 2. For a set from a link, tap **Check this link** again. For your own set, choose the changed copy of the spreadsheet you downloaded.
-3. Read what changes, then tap **Save**. Open each kind of change to see the old and new values.
+3. Read what changes, then tap **Save**. Open each kind of change to see the old and new values. A new name, notice or link for the set itself is shown first.
 
 school-os matches standards by their permanent ID, not their code. No standard is deleted: one that is no longer in the file is **Retired**, and it comes back if a later file has it again.
 

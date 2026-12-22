@@ -79,7 +79,12 @@ export const standards = {
   },
   show: "{{change}} ({{count}})",
   before: "قبل ذلك: \u2068{{text}}\u2069",
+  setChanges: "تتغيّر المجموعة نفسها",
+  moved: "يتغيّر ترتيب المعايير أيضًا.",
   field: {
+    title: "الاسم",
+    notice: "إشعار الترخيص أو حقوق النشر",
+    url: "الرابط",
     code: "الرمز",
     subject: "المادة",
     grades: "الصفوف الدراسية",

@@ -634,6 +634,65 @@ describePostgres("standard sets on PostgreSQL", () => {
     expect(pack.added.first[1]).toMatchObject({ parent: "Number sense", type: "Standard" });
   });
 
+  it("shows a new title, notice, link and order before it saves them", async () => {
+    const pack = casePackage([strand, place, round], "doc-renamed", "Old name");
+    const first = await save({ kind: "case", file: JSON.stringify(pack) });
+    expect(first.preview).toMatchObject({ before: {}, moved: false });
+    const renamed = casePackage([strand, round, place], "doc-renamed", "New name");
+    renamed.CFDefinitions.CFLicenses = [];
+    renamed.CFDocument.licenseURI.title = "";
+    answers.set("/renamed.json", { body: JSON.stringify(renamed) });
+    const url = `${base}/renamed.json`;
+    const { preview, set } = await save({ kind: "link", url });
+    expect(counts(preview)).toEqual([0, 0, 0, 0, 3]);
+    expect(preview).toMatchObject({ title: "New name", notice: null, url, moved: true });
+    expect(preview.before).toEqual({ title: "Old name", notice: "May be duplicated.", url: null });
+    expect(set).toMatchObject({ id: first.set.id, title: "New name", notice: null, url });
+    // The same file from a new address is still something to save.
+    answers.set("/elsewhere.json", { body: JSON.stringify(renamed) });
+    const elsewhere = `${base}/elsewhere.json`;
+    expect(await ready({ kind: "link", url: elsewhere })).toMatchObject({
+      before: { url },
+      upToDate: false,
+    });
+    // A file says nothing about the link, so the set keeps it.
+    expect(await ready({ kind: "case", file: JSON.stringify(renamed) })).toMatchObject({
+      url,
+      before: {},
+      upToDate: true,
+    });
+  });
+
+  it("won't rename a spreadsheet's set to another set's title, but lets it keep a shared one", async () => {
+    const sheet = (title: string, wording = "One"): StandardsSource => ({
+      kind: "csv",
+      title,
+      file: `${HEAD}\nr1,R.1,${wording},,,`,
+    });
+    await save(sheet("Rename taken"));
+    const { set } = await save(sheet("Rename me"));
+    expect(
+      await principal.standards.preview({ source: sheet("rename TAKEN"), setId: set.id }),
+    ).toEqual({ kind: "problem", problem: { code: "titleTaken", detail: "Rename taken" } });
+    await save(caseFile([strand], "doc-rename", "Rename me"));
+    const kept = await save(sheet("Rename me", "Two"), set.id);
+    expect(counts(kept.preview)).toEqual([0, 1, 0, 0, 0]);
+    expect((await save(sheet("Renamed", "Two"), set.id)).preview.before).toEqual({
+      title: "Rename me",
+    });
+  });
+
+  it("tells two parents with one code apart by their wording", async () => {
+    const parents = ["Letters", "Sounds"].map((text, i) => ({ id: `t-${i}`, code: "2", text }));
+    const child = (parent: string) => ({ id: "t-c", code: "5", text: "Blend", parent });
+    const { preview } = await save(caseFile([...parents, child("t-0")], "doc-twins", "Twins"));
+    expect(preview.added.first[1]).toMatchObject({ code: "5", parent: "2" });
+    const next = await ready(caseFile([...parents, child("t-1")], "doc-twins", "Twins"));
+    expect(next.changed.first).toMatchObject([
+      { parent: "2 Sounds", before: { parent: "2 Letters" } },
+    ]);
+  });
+
   it("refuses a spreadsheet whose copy with IDs would be too big to import again", async () => {
     const sheet = (rows: number): StandardsSource => ({
       kind: "csv",
