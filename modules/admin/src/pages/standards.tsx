@@ -4,7 +4,8 @@ import {
   errorKind,
   holds,
   STANDARD_COLUMNS,
-  type Standard,
+  standardsCsv,
+  toCsv,
   type StandardSetSummary,
   type StandardsPreview,
   type StandardsProblem,
@@ -23,7 +24,7 @@ import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
-import { downloadCsv, toCsv } from "@school-os/ui/lib/csv";
+import { downloadCsv } from "@school-os/ui/lib/csv";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { DownloadIcon } from "lucide-react";
 
@@ -57,7 +58,7 @@ export function StandardsPage() {
 
 function Standards() {
   const { t } = useTranslation();
-  const sets = useStandardSets(true);
+  const sets = useStandardSets();
   const [target, setTarget] = useState<Target>();
   // A set just imported from a spreadsheet, whose new IDs the school needs for its next update.
   const [filled, setFilled] = useState<StandardSetSummary>();
@@ -219,22 +220,6 @@ function SetCard({ set, onUpdate }: { set: StandardSetSummary; onUpdate: () => v
   );
 }
 
-/** A set as the spreadsheet it came from, with every row's permanent ID filled in. */
-function spreadsheet(standards: Standard[]) {
-  const codes = new Map(standards.map((s) => [s.id, s.code]));
-  return toCsv([
-    [...STANDARD_COLUMNS],
-    ...standards.map((s) => [
-      s.sourceId,
-      s.code,
-      s.text,
-      s.subject,
-      s.grades.map((g) => (g === 0 ? "K" : g)).join("; "),
-      s.parentId && codes.get(s.parentId),
-    ]),
-  ]);
-}
-
 function DownloadSet({ set }: { set: StandardSetSummary }) {
   const { t } = useTranslation();
   const id = useId();
@@ -252,7 +237,7 @@ function DownloadSet({ set }: { set: StandardSetSummary }) {
             onSuccess: (standards) =>
               downloadCsv(
                 `${set.title.replace(/[\\/:*?"<>|]+/g, "-")}.csv`,
-                spreadsheet(standards),
+                standardsCsv(standards),
               ),
           })
         }
@@ -268,7 +253,6 @@ function DownloadSet({ set }: { set: StandardSetSummary }) {
   );
 }
 
-/** Choose a link or a file, check what it changes, then save. */
 /** Each step replaces the one before, so focus moves to the new step's heading. */
 function focusHeading(step: HTMLDivElement | null) {
   const heading = step?.querySelector("h2");
@@ -277,6 +261,7 @@ function focusHeading(step: HTMLDivElement | null) {
   heading.focus();
 }
 
+/** Choose a link or a file, check what it changes, then save. */
 function ImportStandards({
   target,
   onClose,

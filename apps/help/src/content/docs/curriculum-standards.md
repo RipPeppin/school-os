@@ -24,8 +24,10 @@ Use this for Islamic Studies, Arabic, Quran or anything else your school writes 
 1. Tap **Import standards**, then **Download an empty spreadsheet**.
 2. Fill in one row for each standard. **code** and **text** are needed. In **grade**, write K, 5, or K; 1; 2. In **parent_code**, write the code of the heading a standard belongs under. Leave **id** empty.
 3. Save it as a CSV file (in Excel, "CSV UTF-8") and choose it under **Or use a file**.
-4. Name the set, tap **Check this file**, then **Save**.
+4. Name the set. Each spreadsheet needs a name that no other set has. Tap **Check this file**, then **Save**.
 5. Tap **Download spreadsheet** and keep that copy. It has a permanent ID for each standard.
+
+If a row can't be read, school-os names the row and saves nothing. A file can be up to 20 MB, counting the IDs school-os adds.
 
 ## Update a set
 

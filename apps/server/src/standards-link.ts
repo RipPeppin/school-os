@@ -41,6 +41,8 @@ export async function readLink(
   let res: IncomingMessage | undefined;
   try {
     let url = new URL(link);
+    // The link is stored and exported, so it can't carry a password.
+    if (url.username || url.password) return { problem: { code: "linkLogin" } };
     for (let hops = 0; ; hops++) {
       if (!/^https?:$/.test(url.protocol)) return { problem: { code: "linkFailed" } };
       if (guard.isPrivate(url.href)) return { problem: { code: "linkPrivate" } };
@@ -63,7 +65,12 @@ export async function readLink(
       if (size > guard.maxBytes) return { problem: { code: "linkTooBig" } };
       chunks.push(chunk);
     }
-    return { text: new TextDecoder().decode(Buffer.concat(chunks)) };
+    const bytes = Buffer.concat(chunks);
+    try {
+      return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+    } catch {
+      return { problem: { code: "linkNotUtf8" } };
+    }
   } catch (error) {
     const refused = error instanceof Error && "code" in error && error.code === "EPRIVATE";
     return { problem: { code: refused ? "linkPrivate" : "linkFailed" } };

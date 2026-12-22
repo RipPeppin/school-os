@@ -244,7 +244,9 @@ export function readStandardsCsv(
   csv: string,
   { title, notice }: { title: string; notice?: string | undefined },
 ): Read<StandardsFile> {
-  const [header = [], ...body] = parseCsv(csv, true);
+  let badQuote: number | undefined;
+  const [header = [], ...body] = parseCsv(csv, true, (row) => (badQuote ??= row));
+  if (badQuote !== undefined) return no({ code: "badQuotes", row: badQuote });
   const names = header.map((h) =>
     h
       .trim()
@@ -253,6 +255,7 @@ export function readStandardsCsv(
   );
   const missing = STANDARD_COLUMNS.filter((c) => c !== "id" && !names.includes(c));
   if (missing.length) return no({ code: "missingColumns", detail: missing.join(", ") });
+  const width = names.findLastIndex(Boolean) + 1;
 
   const standards: (FileStandard & { code: string; row: number; parentCode: string })[] = [];
   const byCode = new Map<string, number>();
@@ -260,6 +263,9 @@ export function readStandardsCsv(
   for (const [i, cells] of body.entries()) {
     if (cells.every((c) => !c.trim())) continue;
     const row = i + 2;
+    // A comma in an unquoted cell moves the rest along. Fewer cells is normal: Excel leaves out the last
+    // commas of 16 rows at a time when those columns are empty (Microsoft KB 77295).
+    if (cells.slice(width).some((c) => c.trim())) return no({ code: "extraCells", row });
     const cell = (c: Column) =>
       // Our own download marks text such as "-5" with a quote, so a spreadsheet doesn't run it.
       (cells[names.indexOf(c)] ?? "").trim().replace(/^'(?=[=+\-@])/, "");

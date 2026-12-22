@@ -33,7 +33,8 @@ import {
   TableHeader,
   TableRow,
 } from "@school-os/ui/components/table";
-import { downloadCsv, toCsv } from "@school-os/ui/lib/csv";
+import { downloadCsv } from "@school-os/ui/lib/csv";
+import { toCsv } from "@school-os/contract";
 import { addDays, gradeName, longDate } from "@school-os/ui/lib/format";
 import {
   useLunch,

@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { api, id, postRead } from "../procedure.ts";
 import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
+import { toCsv } from "../import.ts";
 import { MAX_IMPORT_BYTES } from "./imports.ts";
 
 /** Columns of a school-written standards spreadsheet (issue 606), in the order the template has them. */
@@ -31,6 +32,27 @@ export const Standard = SchoolScoped.extend({
   retired: z.boolean(),
 });
 export type Standard = z.infer<typeof Standard>;
+
+/** A set as the spreadsheet the school downloads, with every row's permanent ID filled in. */
+export function standardsCsv(
+  standards: Pick<
+    Standard,
+    "id" | "sourceId" | "code" | "text" | "subject" | "grades" | "parentId"
+  >[],
+) {
+  const codes = new Map(standards.map((s) => [s.id, s.code]));
+  return toCsv([
+    [...STANDARD_COLUMNS],
+    ...standards.map((s) => [
+      s.sourceId,
+      s.code,
+      s.text,
+      s.subject,
+      s.grades.map((g) => (g === 0 ? "K" : g)).join("; "),
+      s.parentId && codes.get(s.parentId),
+    ]),
+  ]);
+}
 
 /** A set of curriculum standards, such as one subject of Florida's (issue 606). */
 export const StandardSet = SchoolScoped.extend({
@@ -79,6 +101,8 @@ export const STANDARDS_PROBLEMS = [
   "linkFailed",
   "linkStatus",
   "linkTooBig",
+  "linkLogin",
+  "linkNotUtf8",
   "notJson",
   "notPackage",
   "badFile",
@@ -86,6 +110,8 @@ export const STANDARDS_PROBLEMS = [
   "empty",
   "tooMany",
   "missingColumns",
+  "badQuotes",
+  "extraCells",
   "missingValue",
   "badValue",
   "badGrade",
@@ -98,6 +124,8 @@ export const STANDARDS_PROBLEMS = [
   "codeNeedsId",
   "idInOtherSet",
   "otherSet",
+  "titleTaken",
+  "tooBigWithIds",
 ] as const;
 export const StandardsProblem = z.object({
   code: z.enum(STANDARDS_PROBLEMS),

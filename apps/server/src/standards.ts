@@ -3,7 +3,9 @@
 // keeps pointing at it, so a re-import updates it in place by its permanent ID, or retires it.
 import { ORPCError } from "@orpc/server";
 import {
+  MAX_IMPORT_BYTES,
   PREVIEW_LISTED,
+  standardsCsv,
   type StandardSetSummary,
   type StandardsPreview,
   type StandardsProblem,
@@ -96,18 +98,37 @@ async function idElsewhere(db: SchoolDb, file: StandardsFile, setId: string | un
   return found && { code: "idInOtherSet" as const, detail: found.title, ...(row ? { row } : {}) };
 }
 
+/**
+ * A spreadsheet has no ID of its own, so a new set with a title the school has is that set again: saved
+ * twice because the first reply was lost, or by two people at once.
+ */
+async function titleTaken(db: SchoolDb, title: string) {
+  const same = (x: string) => x.trim().toLowerCase();
+  const sets = await db.select({ title: set.title }).from(set);
+  const found = sets.find((x) => same(x.title) === same(title));
+  return found && { code: "titleTaken" as const, detail: found.title };
+}
+
 /** What a file would change now, with a fingerprint of the file and of the set it was compared with. */
 async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined) {
   const found = await findSet(db, file, setId);
   if ("problem" in found) return found;
   const { existing } = found;
-  const problem = await idElsewhere(db, file, setId);
+  const problem =
+    (await idElsewhere(db, file, setId)) ??
+    (!existing && file.sourceId === null ? await titleTaken(db, file.title) : undefined);
   if (problem) return { problem };
   const before: StandardRow[] = existing
     ? await db.select().from(s).where(eq(s.setId, existing.id)).orderBy(asc(s.position), asc(s.id))
     : [];
   const compared = compare(before, file.standards, () => `standard-${randomUUID()}`);
   if (!compared.ok) return { problem: compared.problem };
+  // The IDs, and the mark downloadCsv starts a file with, can push the school's copy over what it may import.
+  if (
+    file.sourceId === null &&
+    new TextEncoder().encode(`\uFEFF${standardsCsv(compared.value.rows)}`).length > MAX_IMPORT_BYTES
+  )
+    return { problem: { code: "tooBigWithIds" as const } };
   const known = existing && { id: existing.id, title: existing.title, notice: existing.notice };
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([file, known ?? null, before]))

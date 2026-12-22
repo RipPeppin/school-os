@@ -6,6 +6,7 @@ import {
   importPlanFor,
   importRefsFor,
   parseCsv,
+  toCsv,
   proposeFamilies,
   readRows,
 } from "./import.ts";
@@ -13,6 +14,27 @@ import {
 const header =
   "student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone";
 const csv = (...lines: string[]) => [header, ...lines].join("\n");
+
+describe("toCsv", () => {
+  it("quotes cells, doubles quotes and joins rows with CRLF", () => {
+    expect(
+      toCsv([
+        ["a", 'say "hi"'],
+        [1, null],
+      ]),
+    ).toBe('"a","say ""hi"""\r\n"1",""');
+  });
+
+  it("stops a spreadsheet running a cell as a formula", () => {
+    expect(toCsv([["=SUM(A1)", "+1", "-x", "@cmd", "\tx", "\rx"]])).toBe(
+      `"'=SUM(A1)","'+1","'-x","'@cmd","'\tx","'\rx"`,
+    );
+  });
+
+  it("leaves numbers alone, negative ones too", () => {
+    expect(toCsv([[-3, 4.5]])).toBe('"-3","4.5"');
+  });
+});
 
 describe("parseCsv", () => {
   it("handles quotes, commas, newlines and Arabic", () => {

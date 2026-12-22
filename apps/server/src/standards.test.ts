@@ -19,7 +19,10 @@ const { readCase, readStandardsCsv } = await import("./standards-import.ts");
 
 let stub: Server;
 let base = "";
-const answers = new Map<string, { status?: number; location?: string; body?: string }>();
+const answers = new Map<
+  string,
+  { status?: number; location?: string; body?: string | Uint8Array }
+>();
 let hits: string[] = [];
 /** The real checks, with this file's own stub let through. */
 const guard = (over: Partial<LinkGuard> = {}): LinkGuard => ({
@@ -228,6 +231,52 @@ describe("reading a spreadsheet", () => {
   });
 });
 
+describe("a damaged spreadsheet", () => {
+  it("is refused at the row whose quote never closes or doesn't wrap its cell", () => {
+    // Read leniently, row 3 vanishes into row 2, and a re-import would retire it.
+    expect(csvProblem('1,A,"Read,Quran,5,', "2,B,Write,Quran,5,")).toEqual({
+      code: "badQuotes",
+      row: 2,
+    });
+    expect(csvProblem(",Z,z,,,", '1,A,"Read,Quran,5,', '2,B,"Write",Quran,5,')).toEqual({
+      code: "badQuotes",
+      row: 3,
+    });
+    expect(csvProblem('1,A,a 5" line,Quran,5,', '2,B,a 6" line,Quran,5,')).toEqual({
+      code: "badQuotes",
+      row: 2,
+    });
+  });
+
+  it("is refused at the row with more cells than columns", () => {
+    expect(csvProblem(",A,a,,,", ",B,Read, aloud,Quran,5,A")).toEqual({
+      code: "extraCells",
+      row: 3,
+    });
+  });
+
+  it("isn't what Excel, Google Sheets or LibreOffice save", () => {
+    const read = (...rows: string[]) =>
+      readStandardsCsv(`\uFEFF${rows.join("\r\n")}\r\n`, { title: "Ours" });
+    // Quotes doubled and line breaks inside a cell; empty columns after the last; and Excel's rows
+    // without their last commas, where 16 in a row have nothing there (Microsoft KB 77295).
+    const saved = read(
+      `${HEAD},,`,
+      ',Q,"Say ""hi"", then\nread",Quran,5,,,',
+      ",Q.1,Recite,Quran,5,Q,,",
+      ",Q.2,Memorise,Quran",
+      ",Q.3,Review",
+    );
+    if (!saved.ok) throw new Error(saved.problem.code);
+    expect(saved.value.standards.map((s) => [s.code, s.text, s.grades.length])).toEqual([
+      ["Q", 'Say "hi", then\nread', 1],
+      ["Q.1", "Recite", 1],
+      ["Q.2", "Memorise", 0],
+      ["Q.3", "Review", 0],
+    ]);
+  });
+});
+
 describe("reading a link", () => {
   const read = (path: string, over?: Partial<LinkGuard>) => readLink(`${base}${path}`, guard(over));
   const problem = (code: string, detail?: string) => ({
@@ -272,6 +321,20 @@ describe("reading a link", () => {
     hits = [];
     expect(await read("/round")).toEqual(problem("linkFailed"));
     expect(hits).toHaveLength(4);
+  });
+
+  it("refuses a link with a user name or password, which would be stored", async () => {
+    answers.set("/ok", { body: "{}" });
+    for (const login of ["me:secret@", "me@"])
+      expect(
+        await readLink(`${base.replace("//", `//${login}`)}/ok`, guard({ isPrivate: () => false })),
+      ).toEqual(problem("linkLogin"));
+    expect(hits).toEqual([]);
+  });
+
+  it("refuses text that isn't UTF-8 instead of saving it with letters lost", async () => {
+    answers.set("/latin1", { body: Buffer.from('{"title":"Espa\u00f1ol"}', "latin1") });
+    expect(await read("/latin1")).toEqual(problem("linkNotUtf8"));
   });
 
   it("stops at the size and time limits, and gives an error's status but not its text", async () => {
@@ -468,6 +531,22 @@ describePostgres("standard sets on PostgreSQL", () => {
     expect(rows.get("Q.1")?.id).not.toBe(q1.id);
   });
 
+  it("refuses a spreadsheet whose copy with IDs would be too big to import again", async () => {
+    const sheet = (rows: number): StandardsSource => ({
+      kind: "csv",
+      title: "Huge",
+      file: [
+        HEAD,
+        ...Array.from({ length: rows }, (_, i) => `,H.${i},${"x".repeat(20_000)},,,`),
+      ].join("\n"),
+    });
+    expect(await principal.standards.preview({ source: sheet(1_047) })).toEqual({
+      kind: "problem",
+      problem: { code: "tooBigWithIds" },
+    });
+    expect((await ready(sheet(1_000))).added.count).toBe(1_000);
+  }, 60_000);
+
   it("refuses another set's file for this set, and leaves this one alone", async () => {
     const { set } = await save(caseFile([strand, place], "doc-now"));
     expect(
@@ -547,5 +626,45 @@ describePostgres("standard sets on PostgreSQL", () => {
       confirmed: true,
     });
     expect(await code(as(DEMO.office).standards.sets())).toBe("ok");
+  });
+
+  it("makes one set when a new spreadsheet is saved twice, by one person or by two at once", async () => {
+    const sheet = (title: string): StandardsSource => ({
+      kind: "csv",
+      title,
+      file: `${HEAD}\n,F,Fiqh,,5,`,
+    });
+    const named = async (title: string) =>
+      (await principal.standards.sets()).filter((s) => s.title === title);
+    // The reply is lost, so the person presses Save again.
+    const source = sheet("Fiqh twice");
+    const { fingerprint } = await ready(source);
+    expect(await principal.standards.import({ source, fingerprint })).toMatchObject({
+      kind: "saved",
+    });
+    const taken = { kind: "problem", problem: { code: "titleTaken", detail: "Fiqh twice" } };
+    expect(await principal.standards.import({ source, fingerprint })).toEqual(taken);
+    expect(await principal.standards.preview({ source: sheet("  FIQH twice ") })).toEqual(taken);
+    expect(await named("Fiqh twice")).toHaveLength(1);
+
+    // Two people save the same preview.
+    await principal.core.saveRole({
+      id: "role-office",
+      name: "Office",
+      abilities: ["manageStandards"],
+      confirmed: true,
+    });
+    const both = sheet("Fiqh at once");
+    const same = await ready(both);
+    const saved = await Promise.all(
+      [DEMO.principal, DEMO.office].map((who) =>
+        as(who).standards.import({ source: both, fingerprint: same.fingerprint }),
+      ),
+    );
+    expect(saved.map((r) => r.kind).toSorted()).toEqual(["problem", "saved"]);
+    expect(await named("Fiqh at once")).toHaveLength(1);
+
+    // A CASE package has an ID of its own, so its title may repeat.
+    expect((await save(caseFile([strand], "doc-fiqh", "Fiqh twice"))).set.source).toBe("case");
   });
 });

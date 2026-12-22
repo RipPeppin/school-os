@@ -87,6 +87,10 @@ export const standards = {
     linkStatus:
       "The site answered with an error ({{detail}}). Check the link. If it is right, the site may have a problem: try again later.",
     linkTooBig: "The file behind that link is over 20 MB.",
+    linkLogin:
+      "That link has a user name or password in it. Use a link that works without one, or download the file and choose it here.",
+    linkNotUtf8:
+      "The file behind that link isn't saved as UTF-8, so some letters would be lost. Tell the site that publishes it.",
     notJson: "This isn't a CASE file. A CASE file is JSON.",
     notPackage:
       "This isn't a whole set of standards. Use the link or file of one subject's package: its address has CFPackages in it.",
@@ -96,6 +100,10 @@ export const standards = {
     tooMany: "It has more than 20,000 standards. Split it into smaller sets.",
     missingColumns:
       "These columns are missing: {{detail}}. Download the empty spreadsheet to see all the columns.",
+    badQuotes:
+      "a quotation mark is out of place or never closed. In a spreadsheet program, open the file, check this row and save it as CSV again.",
+    extraCells:
+      "it has more cells than there are columns. If the text has a comma, put the text in quotation marks.",
     missingValue: "the {{detail}} column is empty.",
     badValue: "the {{detail}} column is too long or has a character we can't save.",
     badGrade: "we can't read the grade {{detail}}. Write K, 5, or K; 1; 2.",
@@ -110,5 +118,9 @@ export const standards = {
     idInOtherSet:
       "this ID belongs to the set {{detail}}. Go back and choose Update on that set. For a separate set, empty the ID column.",
     otherSet: "This file isn't the one {{detail}} came from. To add it, import it as a new set.",
+    titleTaken:
+      "Your school already has a set called {{detail}}. To change it, go back to your sets and choose Update on it. For a separate set, use another name.",
+    tooBigWithIds:
+      "With an ID in every row, this spreadsheet would be over 20 MB, too big to import again. Split it into smaller sets.",
   },
 };

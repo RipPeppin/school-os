@@ -4071,6 +4071,30 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card("Science journey")).toContainText("1 retired");
 
+  // The answer to a save is lost: the set is in the list, and saving it again is refused.
+  const fiqh = "id,code,text,subject,grade,parent_code\n,F,Purity,Fiqh,5,\n";
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  await page.getByRole("button", { name: "Import standards" }).click();
+  await choose("Fiqh journey.csv", fiqh);
+  await page.getByRole("button", { name: "Check this file" }).click();
+  await page.route("**/rpc/standards/import", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(main.getByRole("alert")).toBeVisible();
+  await page.unroute("**/rpc/standards/import");
+  await back.click();
+  await back.click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(card("Fiqh journey")).toBeVisible();
+  await page.getByRole("button", { name: "Import standards" }).click();
+  await choose("Fiqh journey.csv", fiqh);
+  await page.getByRole("button", { name: "Check this file" }).click();
+  await expect(main.getByText(/already has a set called .*Fiqh journey/)).toBeVisible();
+  await back.click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
   // The school's own spreadsheet: a wrong row is named, then the fixed file saves.
   await page.getByRole("button", { name: "Import standards" }).click();
   const head = "id,code,text,subject,grade,parent_code";

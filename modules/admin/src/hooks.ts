@@ -353,9 +353,9 @@ export function useSetDrillSelfMark() {
 }
 
 /** The school's curriculum standard sets (issue 606). */
-export function useStandardSets(enabled: boolean) {
+export function useStandardSets() {
   const api = useApi();
-  return useQuery({ ...api.standards.sets.queryOptions(), enabled });
+  return useQuery(api.standards.sets.queryOptions());
 }
 
 /** What an import would change. Saves nothing. */
@@ -372,7 +372,11 @@ function useStandardsRefresh() {
 
 export function useImportStandards() {
   const api = useApi();
-  return useMutation(api.standards.import.mutationOptions(useStandardsRefresh()));
+  const { onSuccess } = useStandardsRefresh();
+  // The set may be saved even though the answer was lost, so a failure refreshes the list too.
+  return useMutation(
+    api.standards.import.mutationOptions({ onSuccess, onError: () => void onSuccess() }),
+  );
 }
 
 export function useSetStandardsActive() {
