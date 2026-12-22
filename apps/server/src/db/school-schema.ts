@@ -682,6 +682,8 @@ export const lineItem = pgTable(
     attachments: jsonb().$type<WorkAttachment[]>().notNull().default([]),
     submission: text().$type<SubmissionMode>().notNull().default("online"),
     posted: boolean().notNull().default(true),
+    /** Raised by a trigger when what the assignment form saves changes (versions.ts). */
+    revision: integer().notNull().default(0),
   },
   // GIN: a file download finds the records linking its key without reading every row (issue 216).
   (t) => [
@@ -803,6 +805,8 @@ export const unit = pgTable(
     title: text().notNull(),
     hidden: boolean().notNull(),
     items: jsonb().$type<UnitItem[]>().notNull(),
+    /** Raised by a trigger when what the unit editor saves changes (versions.ts). */
+    revision: integer().notNull().default(0),
   },
   // GIN: a file download finds the units linking its key (access.ts: canReadFile).
   (t) => [unique().on(t.sectionId, t.position), index().using("gin", t.items.op("jsonb_path_ops"))],

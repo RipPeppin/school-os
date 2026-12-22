@@ -28,6 +28,7 @@ import { alerts } from "./ar/alerts.ts";
 import { conferences } from "./ar/conferences.ts";
 import { editor } from "./ar/editor.ts";
 import { discussions } from "./ar/discussions.ts";
+import { saveProblem } from "./ar/saveProblem.ts";
 import { units } from "./ar/units.ts";
 import { rubrics } from "./ar/rubrics.ts";
 import { quizzes } from "./ar/quizzes.ts";
@@ -62,6 +63,7 @@ export const ar = {
   conferences,
   editor,
   discussions,
+  saveProblem,
   units,
   rubrics,
   quizzes,

@@ -1,5 +1,5 @@
 {
-  "id": "1fce04c3-565c-46f7-bae7-d3967dbbd8a0",
+  "id": "49482f92-b64a-43af-a135-46b413f4a0b4",
   "prevId": "6d464e7a-013b-485e-8ad0-bb246a25cbb2",
   "version": "7",
   "dialect": "postgresql",
@@ -169,12 +169,6 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": true
-        },
-        "alert_to": {
-          "name": "alert_to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -4771,6 +4765,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
@@ -6969,13 +6970,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{\"paperSize\":\"letter\",\"confidentialLine\":true}'::jsonb"
-        },
-        "staff_alerts": {
-          "name": "staff_alerts",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         }
       },
       "indexes": {},
@@ -8367,6 +8361,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {

@@ -229,6 +229,8 @@ export const shell = {
       "Nothing was sent: text messages aren't set up on this server. Ask whoever runs it for your school.",
     topicMerged:
       "This topic was merged. Review your reply in the combined conversation before sending.",
+    recordChanged:
+      "This changed after you opened it. Someone else may have changed it, or you in another tab, or your last save may have gone through after all. Nothing was saved just now, and your changes are still here.",
     unauthorized: "You're signed out. Sign in again.",
     forbidden: "You don't have permission to do that.",
     notFound: "We couldn't find that. It may have been deleted.",

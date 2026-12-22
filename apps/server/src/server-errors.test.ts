@@ -15,7 +15,7 @@ const router = {
   // What a refusal with a reason would leak if its data went out whole.
   reasoned: os.handler(() => {
     throw new ORPCError("SERVICE_UNAVAILABLE", {
-      data: { reason: "smsNotSetUp", phone: "+15550100" },
+      data: { reason: "smsNotSetUp", version: "dana@example.org", phone: "+15550100" },
     });
   }),
   otherData: os.handler(() => {

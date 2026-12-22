@@ -13,11 +13,13 @@ export const ErrorReason = z.enum([
   "attachmentUnavailable",
   /** A queued reply still points to an earlier conversation. */
   "topicMerged",
+  /** The record changed after its editor opened (issue 739). `version` is what it holds now. */
+  "recordChanged",
   /** An alert refused before any text: the host has set up no SMS provider. */
   "smsNotSetUp",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
-export const ErrorData = z.object({ reason: ErrorReason });
+export const ErrorData = z.object({ reason: ErrorReason, version: z.string().optional() });
 export type ErrorData = z.infer<typeof ErrorData>;
 
 /**
@@ -73,6 +75,12 @@ export function errorKind(error: unknown): ErrorKind {
     default:
       return "badRequest";
   }
+}
+
+/** What a record holds now, from the server's refusal to save an older editor's form over it. */
+export function changedVersion(error: unknown): string | undefined {
+  const data = error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
+  return data?.reason === "recordChanged" ? data.version : undefined;
 }
 
 /**

@@ -80,14 +80,15 @@ export async function logServerErrors<T>({
       errorCode: causedBy?.code ?? failure.code,
       frames: failure.frames,
     });
-    // The one part of the error's own data that goes out: a reason from the contract's fixed list,
-    // which the schema strips of anything beside it.
-    const reason = error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
+    // The one part of the error's own data that goes out: a reason from the contract's fixed list.
+    // Not `version`, which is free text.
+    const reason =
+      error instanceof ORPCError ? ErrorData.safeParse(error.data).data?.reason : undefined;
     throw new ORPCError(error instanceof ORPCError ? error.code : "INTERNAL_SERVER_ERROR", {
       status: error instanceof ORPCError ? error.status : 500,
       // Written by us for the person, unlike any other error's message.
       message: error instanceof ORPCError ? error.message : "Internal server error",
-      data: { ...reason, errorRef: ref },
+      data: { ...(reason && { reason }), errorRef: ref },
       cause: error,
     });
   }

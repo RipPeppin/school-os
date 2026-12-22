@@ -49,6 +49,7 @@ import {
   toLineItem,
   toResult,
 } from "./gradebook.ts";
+import { versionOf } from "./versions.ts";
 
 const os = authed;
 /** The newest-due assignments a class list returns. */
@@ -355,22 +356,32 @@ export const assignments = {
     const { db, schoolId } = context;
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
-    const { description, assignedAt: scheduled, ...fields } = input;
-    // Null shows it now: a date already past stays, a later one becomes now.
-    const existing = input.id && !scheduled ? await lineItemFor(db, input.id) : undefined;
-    const assignedAt =
-      scheduled ??
-      (existing && !isScheduled(existing, context.today)
-        ? existing.assignedAt
-        : await schoolNow(db));
-    const row = await saveLineItem(
-      db,
-      schoolId,
-      { ...fields, description: description || null, assignedAt },
-      // New work starts held, so the teacher posts scores when the whole class is graded.
-      { assignedAt, source: "assignments", posted: false },
-    );
-    return toAssignment(row);
+    const { description, assignedAt: scheduled, version, ...fields } = input;
+    return db.transaction(async (tx) => {
+      // Locked before its date is read, so the date kept is the one the version is checked against.
+      if (input.id && version !== undefined)
+        await tx
+          .select({ id: t.lineItem.id })
+          .from(t.lineItem)
+          .where(eq(t.lineItem.id, input.id))
+          .for("update");
+      // Null shows it now: a date already past stays, a later one becomes now.
+      const existing = input.id && !scheduled ? await lineItemFor(tx, input.id) : undefined;
+      const assignedAt =
+        scheduled ??
+        (existing && !isScheduled(existing, context.today)
+          ? existing.assignedAt
+          : await schoolNow(tx));
+      const row = await saveLineItem(
+        tx,
+        schoolId,
+        { ...fields, description: description || null, assignedAt },
+        // New work starts held, so the teacher posts scores when the whole class is graded.
+        { assignedAt, source: "assignments", posted: false },
+        version,
+      );
+      return toAssignment(row);
+    });
   }),
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
@@ -413,7 +424,7 @@ export const assignments = {
           submission: s ? toSubmission(s) : null,
         };
       });
-    return { assignment: toAssignment(row), section, entries };
+    return { assignment: toAssignment(row), version: versionOf(row), section, entries };
   }),
 
   grade: os.assignments.grade.handler(async ({ context, input }) => {
