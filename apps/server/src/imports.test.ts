@@ -559,6 +559,38 @@ describePostgres("import on PostgreSQL", () => {
     ]);
   });
 
+  it("saves thousands of grades without a database lock for each, which PostgreSQL has no room for", async () => {
+    const t = index.schoolSchema;
+    const { gradeMany } = await import("./gradebook.ts");
+    const [item] = await schoolDb.select().from(t.lineItem).limit(1);
+    const students = await schoolDb
+      .select({ id: t.person.id })
+      .from(t.person)
+      .where(sql`'student' = any(${t.person.roles})`)
+      .limit(50);
+    const items = Array.from({ length: 60 }, (_, i) => ({ ...item!, id: `many-${i}` }));
+    const grades = items.flatMap((i) =>
+      students.map((s) => ({ lineItemId: i.id, studentId: s.id, edit: { score: 1 } })),
+    );
+    expect(grades.length).toBeGreaterThan(2000);
+    await expect(
+      schoolDb.transaction(async (tx) => {
+        await tx.insert(t.lineItem).values(items);
+        await gradeMany(
+          tx,
+          { schoolId: item!.schoolId, actorId: DEMO.principal, importedFrom: "csv" },
+          grades,
+        );
+        const { rows } = await tx.execute<{ locks: number }>(
+          sql`select count(*)::int as locks from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
+        );
+        expect(rows[0]!.locks).toBeGreaterThan(0);
+        expect(rows[0]!.locks).toBeLessThanOrEqual(1024);
+        throw new Error("undo");
+      }),
+    ).rejects.toThrow("undo");
+  });
+
   it("adds the first of two staff rows sharing an email and leaves out the second", async () => {
     const office = await as(DEMO.office);
     const staff =

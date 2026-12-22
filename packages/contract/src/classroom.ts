@@ -157,8 +157,9 @@ export function planClassroom(
   for (const s of cls.students) {
     const name = `${s.givenName} ${s.familyName}`.trim();
     const email = normalizeEmail(s.email);
+    const importedId = refOf("person", s.userId);
     const known =
-      state.people.find((p) => p.id === refOf("person", s.userId)) ??
+      state.people.find((p) => p.id === importedId) ??
       (email
         ? state.people.find((p) => hasRole(p, "student") && normalizeEmail(p.email) === email)
         : undefined);
@@ -266,15 +267,14 @@ export function planClassroom(
       change({ record: "lineItem", action: known ? "update" : "create", name: w.title });
     } else change({ record: "lineItem", action: "skip", name: w.title, reason: "unchanged" });
 
+    const saved = state.results.filter((r) => r.lineItemId === itemId);
     for (const g of cls.grades.filter((x) => x.courseworkId === w.id)) {
       const score = g.returned ?? g.draft;
       const studentId = studentIds.get(g.userId);
       if (score === undefined || !studentId) continue;
       const who = cls.students.find((s) => s.userId === g.userId);
       const name = `${who ? `${who.givenName} ${who.familyName}` : g.userId} · ${w.title}`;
-      const before = state.results.find(
-        (r) => r.lineItemId === itemId && r.studentId === studentId,
-      );
+      const before = saved.find((r) => r.studentId === studentId);
       const kept = keptScore(before, { score }, closed);
       if (kept?.reason === "readOnly") {
         skip("readOnly", name);

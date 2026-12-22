@@ -131,9 +131,20 @@ const resultRows = batched(async (db: SchoolDb, ids: PersonId[], itemIds: string
 /**
  * Writes to one student's result for one line item take turns until the transaction ends, even
  * while no row exists yet (`for update` locks nothing then), so an audit `before` is never stale.
+ * Results share 1,024 locks: PostgreSQL has room for only so many, and one per grade made a big
+ * import fail. Two results that share one only wait for each other. Locks are taken in order, so
+ * two imports can't block each other for good.
  */
-const lockCell = (tx: Pick<SchoolDb, "execute">, lineItemId: string, studentId: PersonId) =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`result:${lineItemId}:${studentId}`}))`);
+const lockCells = (
+  tx: Pick<SchoolDb, "execute">,
+  cells: { lineItemId: string; studentId: PersonId }[],
+) =>
+  tx.execute(sql`
+    select pg_advisory_xact_lock(hashtext('result'), slot) from (
+      select distinct hashtext(cell) & 1023 as slot
+      from unnest(${sql.param(cells.map((c) => `${c.lineItemId}:${c.studentId}`))}::text[]) as cell
+      order by slot
+    ) as slots`);
 
 /**
  * A teacher's grade edit, from the gradebook grid or the grading queue: one rule for status, gradedAt
@@ -156,7 +167,7 @@ export async function grade(
 ) {
   const now = await schoolNow(db);
   return audit.change(db, async (tx) => {
-    await lockCell(tx, w.lineItemId, w.studentId);
+    await lockCells(tx, [w]);
     const [prev] = await tx
       .select()
       .from(t.result)
@@ -227,11 +238,7 @@ export async function gradeMany(
   if (grades.length === 0) return;
   const now = await schoolNow(tx);
   const cell = (g: { lineItemId: string; studentId: string }) => `${g.lineItemId}:${g.studentId}`;
-  // Sorted, so two imports lock their shared cells in the same order. Same keys as `lockCell`.
-  const keys = [...new Set(grades.map((g) => `result:${cell(g)}`))].toSorted();
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtext(k)) from unnest(${sql.param(keys)}::text[]) as k`,
-  );
+  await lockCells(tx, grades);
   const rows = await tx
     .select()
     .from(t.result)
@@ -338,7 +345,7 @@ export async function recordHandIn(
     dueAt: string;
   },
 ) {
-  await lockCell(tx, input.lineItemId, input.studentId);
+  await lockCells(tx, [input]);
   // The cell is locked, so the status read here is the one the upsert replaces.
   const prev = await resultOf(tx, input.lineItemId, input.studentId);
   const status = handInStatus(prev?.status, input.submittedAt, input.dueAt);
@@ -384,7 +391,7 @@ export async function recordQuizScore(
     placed: number | null;
   },
 ) {
-  await lockCell(tx, input.lineItemId, input.studentId);
+  await lockCells(tx, [input]);
   const [prev] = await tx
     .select()
     .from(t.result)
