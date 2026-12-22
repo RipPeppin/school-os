@@ -30,6 +30,6 @@ You see this only if your school has turned on a set of standards. It is optiona
 3. To find any other standard, type part of its code or some of its words.
 4. Save the unit or assignment.
 
-A new assignment can start in a unit: choose it under **Unit (optional)**. The unit's standards are already ticked, and you can untick any. Later changes to the unit's standards don't change its assignments.
+A new assignment can start in a unit: choose it under **Unit (optional)**. The unit's standards are already ticked, and you can untick any. Later changes to the unit's standards don't change its assignments. Hiding a unit doesn't hide its assignments: to hide one, choose a later day under **Show to students on**.
 
 A standard marked **Retired** is no longer in the school's list. It stays on work that has it, but you can't tick it for other work.

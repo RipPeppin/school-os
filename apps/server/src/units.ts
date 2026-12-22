@@ -18,7 +18,7 @@ import {
   plainText,
   unitSources,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, max, or, sql } from "drizzle-orm";
 import { authed, can, mustExist, type SignedIn } from "./access.ts";
 import { containsText, editorText, rankName } from "./search-query.ts";
 import type { MaterialSearch } from "./search-materials.ts";
@@ -37,6 +37,9 @@ async function unitToChange(v: SignedIn, id: string) {
   await can.gradeWork(v, row.sectionId);
   return row;
 }
+
+/** Changes with any change to what a unit holds. */
+const itemsVersion = sql<string>`md5(${t.unit.items}::text)`;
 
 /** Changes to one class's units take turns, so positions never collide. */
 const lockUnits = (tx: SchoolDb, sectionId: SectionId) =>
@@ -117,7 +120,7 @@ export const units = {
     // Hidden units are staff-only.
     const { staff, studentId } = await can.readClass(context, input.sectionId);
     const rows = await db
-      .select()
+      .select({ ...getTableColumns(t.unit), itemsVersion })
       .from(t.unit)
       .where(
         and(eq(t.unit.sectionId, input.sectionId), staff ? undefined : eq(t.unit.hidden, false)),
@@ -134,9 +137,10 @@ export const units = {
       "unitId",
       rows.map((r) => r.id),
     );
-    return rows.map((r) => ({
+    return rows.map(({ itemsVersion: version, ...r }) => ({
       ...toUnit(r),
       items: r.items.flatMap(show),
+      itemsVersion: staff ? version : null,
       standards: standards(r.id),
     }));
   }),
@@ -145,14 +149,15 @@ export const units = {
     const { db, schoolId } = context;
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
-    const workIds = input.items.flatMap((i) => (i.kind === "assignment" ? [i.assignmentId] : []));
+    const { id, sectionId, title, hidden, items, standards } = input;
+    const workIds = (items ?? []).flatMap((i) => (i.kind === "assignment" ? [i.assignmentId] : []));
     const works = workIds.length
       ? await db
           .select({ id: t.lineItem.id, sectionId: t.lineItem.sectionId })
           .from(t.lineItem)
           .where(inArray(t.lineItem.id, workIds))
       : [];
-    const discussionIds = input.items.flatMap((i) =>
+    const discussionIds = (items ?? []).flatMap((i) =>
       i.kind === "discussion" ? [i.discussionId] : [],
     );
     const discussions = discussionIds.length
@@ -162,21 +167,30 @@ export const units = {
           .where(inArray(t.discussion.id, discussionIds))
       : [];
     if (
-      workIds.some((id) => works.find((w) => w.id === id)?.sectionId !== input.sectionId) ||
+      workIds.some((workId) => works.find((w) => w.id === workId)?.sectionId !== input.sectionId) ||
       discussionIds.some(
-        (id) => discussions.find((d) => d.id === id)?.sectionId !== input.sectionId,
+        (topicId) => discussions.find((d) => d.id === topicId)?.sectionId !== input.sectionId,
       )
     )
       throw new ORPCError("BAD_REQUEST", { message: "Link only this class's work." });
-    const { id, sectionId, title, hidden, items, standards } = input;
     if (id) {
       const existing = await unitToChange(context, id);
       if (existing.sectionId !== sectionId)
         throw new ORPCError("BAD_REQUEST", { message: "A unit stays in its class." });
       return db.transaction(async (tx) => {
+        const [now] = await tx
+          .select({ itemsVersion })
+          .from(t.unit)
+          .where(eq(t.unit.id, id))
+          .for("update");
+        if (items && now && input.itemsVersion && input.itemsVersion !== now.itemsVersion)
+          throw new ORPCError("BAD_REQUEST", {
+            message: "This unit's items changed since you read them.",
+            data: { reason: "unitChanged" },
+          });
         const [row] = await tx
           .update(t.unit)
-          .set({ title, hidden, items })
+          .set({ title, hidden, ...(items && { items }) })
           .where(eq(t.unit.id, id))
           .returning();
         // Deleted meanwhile.
@@ -201,7 +215,7 @@ export const units = {
           position: (last?.position ?? -1) + 1,
           title,
           hidden,
-          items,
+          items: items ?? [],
         })
         .returning();
       const unit = toUnit(mustExist(row));

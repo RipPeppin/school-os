@@ -1,7 +1,7 @@
 import { ErrorData, type StandardTagChange, type TaggedStandard } from "@school-os/contract";
 import { useState } from "react";
 
-export type TickRow = Pick<TaggedStandard, "id" | "code" | "text" | "retired">;
+export type TickRow = Pick<TaggedStandard, "id" | "code" | "text" | "retired" | "notice">;
 
 /**
  * What a teacher has ticked in an open editor. It compares with what was saved when the editor opened,

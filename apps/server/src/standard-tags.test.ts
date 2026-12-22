@@ -116,6 +116,14 @@ describePostgres("standards on units and assignments", () => {
       setTitle: "Mathematics (B.E.S.T.), sample",
       headings: [{ code: "MA.912.GR" }, { code: "MA.912.GR.1" }],
     });
+    // The licence asks for its notice wherever the text is.
+    expect(list.choices[0]?.notice).toContain("Florida State University");
+    // Past its end, the class's list is empty; it doesn't go on to the whole school's.
+    expect(await teacher.standards.choices({ sectionId: geometry, offset: 3 })).toEqual({
+      choices: [],
+      total: 3,
+      forClass: true,
+    });
     // No set is for biology, so the school's sets that are on show instead of nothing.
     const principal = as(DEMO.principal);
     const biology = (await principal.core.sections({})).find((s) => s.courseName === "Biology")!;
@@ -327,6 +335,67 @@ describePostgres("standards on units and assignments", () => {
     await retire(lines, false);
     await teacher.units.delete({ id: unit.id });
     expect(await seen()).toEqual([lines]);
+  });
+
+  it("keeps work added to a unit while an editor was open on it", async () => {
+    const page = (title: string) => ({
+      kind: "page" as const,
+      title,
+      body: { type: "doc" as const },
+    });
+    const unit = await saveUnit({ items: [page("Read this")] });
+    const now = async (who = teacher) =>
+      (await who.units.list({ sectionId: geometry })).find((u) => u.id === unit.id)!;
+    const opened = await now();
+    expect((await now(student)).itemsVersion).toBeNull();
+    expect((await now(parent)).itemsVersion).toBeNull();
+    const added = await teacher.assignments.save(await work({ unitId: unit.id }));
+    const kinds = async () => (await now()).items.map((i) => i.kind);
+
+    // The editor changed only a standard, so it sends no items.
+    await teacher.units.save({
+      id: unit.id,
+      sectionId: geometry,
+      title: "Tagged",
+      hidden: false,
+      standards: { add: [lines], remove: [] },
+    });
+    expect(await kinds()).toEqual(["page", "assignment"]);
+    expect(await unitTags(unit.id)).toEqual([lines]);
+
+    // It changed the items too: refused, and none of the save lands.
+    const stale = {
+      id: unit.id,
+      title: "Not saved",
+      items: [page("Read this"), page("And this")],
+      itemsVersion: opened.itemsVersion!,
+      standards: { add: [congruence], remove: [] },
+    };
+    expect(await refused(saveUnit(stale))).toEqual({ reason: "unitChanged" });
+    expect(await kinds()).toEqual(["page", "assignment"]);
+    expect((await now()).title).toBe("Tagged");
+    expect(await unitTags(unit.id)).toEqual([lines]);
+
+    // With what the unit holds now, it saves, and may take the assignment out.
+    const { itemsVersion } = await now();
+    await saveUnit({ ...stale, itemsVersion: itemsVersion! });
+    expect(await kinds()).toEqual(["page", "page"]);
+
+    // Two at the same moment from one version: one wins, the other is told.
+    const same = { ...stale, itemsVersion: (await now()).itemsVersion! };
+    const both = await Promise.all([
+      code(saveUnit({ ...same, items: [page("One")] })),
+      code(saveUnit({ ...same, items: [page("Two")] })),
+    ]);
+    expect(new Set(both)).toEqual(new Set(["BAD_REQUEST", "ok"]));
+
+    // An app from before the version still saves as it did.
+    await saveUnit({
+      id: unit.id,
+      items: [{ kind: "assignment", assignmentId: added.lineItem.id }],
+    });
+    expect(await kinds()).toEqual(["assignment"]);
+    await teacher.units.delete({ id: unit.id });
   });
 
   it("saves no assignment when its unit or a standard is refused", async () => {

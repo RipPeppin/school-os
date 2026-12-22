@@ -5,6 +5,7 @@ import {
   type Category,
   type SectionId,
   MAX_UNIT_ITEMS,
+  type ShownUnit,
   SubmissionMode,
   type TaggedStandard,
   WorkKind,
@@ -20,7 +21,13 @@ import {
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
@@ -99,16 +106,19 @@ export function AssignmentForm({
   // A failed load says so in place of the choice.
   const classUnits = units.data;
   const openUnits = classUnits?.filter((u) => u.items.length < MAX_UNIT_ITEMS) ?? [];
-  const [unitId, setUnitId] = useState<string>();
-  // Undefined again if someone deletes the unit while this is open.
-  const unit = openUnits.find((u) => u.id === unitId);
+  const [unit, setUnit] = useState<ShownUnit>();
+  // Someone deleted or filled it while this was open. The teacher decides again: saving without it
+  // would put the work outside the unit unsaid.
+  const unitGone = !!unit && !!classUnits && !openUnits.some((u) => u.id === unit.id);
   /** What the chosen unit ticked, which goes again when the teacher chooses another. */
   const [fromUnit, setFromUnit] = useState<TaggedStandard[]>([]);
   const chooseUnit = (id: string) => {
-    const next = openUnits.find((u) => u.id === id)?.standards.filter((s) => s.pickable) ?? [];
+    if (id === unit?.id) return;
+    const chosen = openUnits.find((u) => u.id === id);
+    const next = chosen?.standards.filter((s) => s.pickable) ?? [];
     standards.swap(fromUnit, next);
     setFromUnit(next);
-    setUnitId(id === NO_UNIT ? undefined : id);
+    setUnit(chosen);
   };
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -135,7 +145,7 @@ export function AssignmentForm({
     e.preventDefault();
     if (save.isPending || uploading) return;
     setTried(true);
-    if (invalid) return;
+    if (invalid || unitGone) return;
     save.mutate(draft, {
       onSuccess: () => {
         if (editing) {
@@ -265,14 +275,22 @@ export function AssignmentForm({
             {!editing && standardsOn && units.isError && !units.data && (
               <QueryError kind={errorKind(units.error)} onRetry={units.refetch} />
             )}
-            {!editing && standardsOn && openUnits.length > 0 && (
+            {!editing && standardsOn && (openUnits.length > 0 || unit) && (
               <Choice
                 label={t("work.unit")}
-                hint={t("work.unitHint")}
+                hint={
+                  unit?.hidden
+                    ? `${t("work.unitHint")} ${t("work.unitHiddenHint")}`
+                    : t("work.unitHint")
+                }
+                error={unitGone ? t("work.unitGone", { title: unit.title }) : undefined}
                 value={unit?.id ?? NO_UNIT}
                 options={[
                   { value: NO_UNIT, label: t("work.noUnit") },
-                  ...openUnits.map((u) => ({ value: u.id, label: u.title })),
+                  ...(unitGone ? [unit] : []).concat(openUnits).map((u) => ({
+                    value: u.id,
+                    label: u.hidden ? t("work.unitHidden", { title: u.title }) : u.title,
+                  })),
                 ]}
                 onChange={chooseUnit}
               />
@@ -283,7 +301,9 @@ export function AssignmentForm({
               unavailable={unavailable}
             />
           </FieldGroup>
-          {save.isError && !unavailable.length && <ErrorText>{t("work.notSaved")}</ErrorText>}
+          {save.isError && !unavailable.length && !unitGone && (
+            <ErrorText>{t("work.notSaved")}</ErrorText>
+          )}
           <DialogFooter>
             <Button type="submit" disabled={save.isPending || uploading}>
               {t("work.save")}
@@ -298,20 +318,29 @@ export function AssignmentForm({
 function Choice(props: {
   label: string;
   hint?: string;
+  error?: string | undefined;
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
 }) {
   const id = useId();
   return (
-    <Field>
+    <Field data-invalid={props.error ? true : undefined}>
       <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
       <Select
         items={props.options}
         value={props.value || null}
         onValueChange={(v) => typeof v === "string" && props.onChange(v)}
       >
-        <SelectTrigger id={id} className="w-full" aria-describedby={props.hint && `${id}-hint`}>
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          aria-invalid={props.error ? true : undefined}
+          aria-describedby={
+            [props.error && `${id}-error`, props.hint && `${id}-hint`].filter(Boolean).join(" ") ||
+            undefined
+          }
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -322,6 +351,7 @@ function Choice(props: {
           ))}
         </SelectContent>
       </Select>
+      {props.error && <FieldError id={`${id}-error`}>{props.error}</FieldError>}
       {props.hint && <FieldDescription id={`${id}-hint`}>{props.hint}</FieldDescription>}
     </Field>
   );

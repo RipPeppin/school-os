@@ -227,6 +227,8 @@ export const shell = {
     attachmentUnavailable: "An attachment is unavailable. Remove it and attach it again.",
     topicMerged:
       "This topic was merged. Review your reply in the combined conversation before sending.",
+    unitChanged:
+      "What's in this unit changed while you were editing, for example because someone added an assignment. Your changes are still here, and anything new is at the end of the list. Check it and save again.",
     standardUnavailable:
       "A standard you ticked can't be picked any more: it was retired, or its set changed or was turned off. Untick it and save again.",
     unauthorized: "You're signed out. Sign in again.",

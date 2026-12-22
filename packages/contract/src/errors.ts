@@ -15,6 +15,8 @@ export const ErrorReason = z.enum([
   "topicMerged",
   /** A standard just ticked is retired, in a set that is off, or a heading (issue 607). `ids` says which. */
   "standardUnavailable",
+  /** What is in a unit changed after its editor opened (issue 607). */
+  "unitChanged",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({

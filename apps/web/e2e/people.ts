@@ -5,25 +5,30 @@ type Options = {
   /** Narrow touch screen, for the Arabic phone steps. */
   phone?: boolean;
   language?: "en" | "ar";
+  /** Another refusal this person meets on purpose, besides 403. */
+  refused?: 400 | 404;
 };
 
 /**
  * Tests where several people have the app open at once, each on their own device: `as` signs a
- * person in on a new one. The test fails on any console error except a refused call (403), which is
+ * person in on a new one. The test fails on any console error except a refused call (403, or `refused`), which is
  * how the server turns someone away.
  */
 export const test = base.extend<{ as: (personId: string, options?: Options) => Promise<Page> }>({
   as: async ({ browser }, provide) => {
     const devices: BrowserContext[] = [];
     const problems: string[] = [];
-    await provide(async (personId, { phone = false, language = "en" } = {}) => {
+    await provide(async (personId, { phone = false, language = "en", refused = 403 } = {}) => {
       const device = await browser.newContext(
         phone ? { viewport: { width: 375, height: 700 }, isMobile: true, hasTouch: true } : {},
       );
       devices.push(device);
       const page = await device.newPage();
       page.on("console", (message) => {
-        if (message.type() === "error" && !/status of 403/.test(message.text()))
+        if (
+          message.type() === "error" &&
+          ![403, refused].some((status) => message.text().includes(`status of ${status}`))
+        )
           problems.push(`${personId}: ${message.text()}`);
       });
       page.on("pageerror", (error) => problems.push(`${personId}: ${error.message}`));

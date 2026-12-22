@@ -8,7 +8,7 @@ import {
   STANDARDS_PAGE,
   type TaggedStandard,
 } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { byId, shared } from "./db/share.ts";
 import { phrasePattern } from "./search-query.ts";
@@ -36,6 +36,7 @@ const taggedRows = shared(
         text: s.text,
         retired: s.retired,
         pickable,
+        notice: set.notice,
       })
       .from(tag)
       .innerJoin(s, eq(s.id, tag.standardId))
@@ -160,6 +161,14 @@ export async function choicesFor(
         or(sql`cardinality(${s.grades}) = 0`, sql`${section.gradeLevel} = any(${s.grades})`),
       )
     : undefined;
+  const countOf = async (where: SQL | undefined) => {
+    const [row] = await db
+      .select({ total: count() })
+      .from(s)
+      .innerJoin(set, eq(set.id, s.setId))
+      .where(and(pickable, where));
+    return row?.total ?? 0;
+  };
   const page = async (where: SQL | undefined, ...first: SQL[]) => {
     const rows = await db
       .select({
@@ -168,6 +177,7 @@ export async function choicesFor(
         text: s.text,
         parentId: s.parentId,
         setTitle: set.title,
+        notice: set.notice,
         total: sql<number>`(count(*) over ())::int`,
       })
       .from(s)
@@ -178,7 +188,8 @@ export async function choicesFor(
       .offset(offset);
     const headings = await headingsAbove(db, rows);
     return {
-      total: rows[0]?.total ?? 0,
+      // A page past the end has no row to say how many there are.
+      total: rows[0]?.total ?? (offset ? await countOf(where) : 0),
       choices: rows.map(({ parentId, total: _t, ...row }) => ({
         ...row,
         headings: headings(parentId),

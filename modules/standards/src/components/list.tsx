@@ -5,7 +5,7 @@ import { Badge } from "@school-os/ui/components/badge";
 import type { TickRow } from "../ticked.ts";
 
 /** A standard's code and full wording, both on the side its wording starts from: `dir="auto"` skips a `bdi`. */
-export function StandardText({ code, text, retired }: Omit<TickRow, "id">) {
+export function StandardText({ code, text, retired }: Pick<TickRow, "code" | "text" | "retired">) {
   const { t } = useTranslation();
   return (
     <span dir="auto" className="flex min-w-0 flex-col gap-0.5 text-sm">
@@ -24,16 +24,36 @@ export function StandardText({ code, text, retired }: Omit<TickRow, "id">) {
   );
 }
 
+/** The licence or copyright notices of the sets these standards are from, each once. */
+export function SetNotices({ standards }: { standards: readonly Pick<TickRow, "notice">[] }) {
+  const { t } = useTranslation();
+  const notices = [...new Set(standards.flatMap((s) => s.notice ?? []))];
+  if (notices.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+      <p>{t("standards.notice")}</p>
+      {notices.map((notice) => (
+        <p key={notice} dir="auto" className="break-words whitespace-pre-line">
+          {notice}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** The standards on a unit or an assignment, for whoever may read it. */
 export function StandardsList({ standards }: { standards: readonly TaggedStandard[] }) {
   return (
-    <ul className="flex flex-col gap-3">
-      {standards.map((standard) => (
-        <li key={standard.id}>
-          <StandardText {...standard} />
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-3">
+        {standards.map((standard) => (
+          <li key={standard.id}>
+            <StandardText {...standard} />
+          </li>
+        ))}
+      </ul>
+      <SetNotices standards={standards} />
+    </div>
   );
 }
 

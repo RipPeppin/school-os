@@ -38,6 +38,7 @@ export function useLinkableWork(sectionId: string) {
   return {
     assignments: assignments.data?.assignments.map((a) => a.assignment.lineItem) ?? [],
     discussions: discussions.data ?? [],
+    refetch: () => Promise.all([assignments.refetch(), discussions.refetch()]),
   };
 }
 

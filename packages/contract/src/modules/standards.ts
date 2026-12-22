@@ -190,6 +190,8 @@ export const TaggedStandard = Standard.pick({
 }).extend({
   /** New work may still be tagged with it: current, in a set that is on, and not a heading. */
   pickable: z.boolean(),
+  /** Its set's licence or copyright notice, shown wherever the standard is. */
+  notice: StandardSet.shape.notice,
 });
 export type TaggedStandard = z.infer<typeof TaggedStandard>;
 
@@ -209,6 +211,7 @@ const Named = Standard.pick({ id: true, code: true, text: true });
 /** A standard as the picker lists it, with where it sits in its set. */
 export const StandardChoice = Named.extend({
   setTitle: z.string(),
+  notice: StandardSet.shape.notice,
   /** The headings it is under, the widest first. */
   headings: z.array(Named),
 });

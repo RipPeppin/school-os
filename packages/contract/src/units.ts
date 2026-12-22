@@ -71,12 +71,19 @@ export const UnitDraft = z.object({
   title: z.string().trim().min(1).max(200),
   /** Hidden units show only to the class's staff, until the teacher is ready. */
   hidden: z.boolean(),
+  /** Left out, a unit keeps what it holds, and a new one starts empty. */
   items: z
     .array(UnitItem)
     .max(MAX_UNIT_ITEMS)
     .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
       message: "Give each practice quiz its own ID.",
-    }),
+    })
+    .optional(),
+  /**
+   * `itemsVersion` of the items the editor opened with. The save is refused (`unitChanged`) when the unit
+   * holds others by now. Apps from before it leave it out and replace what is there.
+   */
+  itemsVersion: z.string().max(64).optional(),
   /** Curriculum standards ticked and unticked (issue 607). Left out, they stay as they are. */
   standards: StandardTagChange.optional(),
 });
@@ -93,6 +100,8 @@ export const Unit = z.object({
 /** A unit as the list returns it. Work that was deleted drops out. */
 export const ShownUnit = Unit.extend({
   items: z.array(ShownUnitItem),
+  /** Changes with any change to the items. For the class's staff only. */
+  itemsVersion: z.string().nullable(),
   standards: z.array(TaggedStandard),
 });
 

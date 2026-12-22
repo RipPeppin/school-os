@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { open, test, toast } from "./people.ts";
 
 // Curriculum standards on units and assignments (issue 607), with the sample math set the fake school
@@ -10,6 +10,7 @@ const work = "/classes/section-49/assignments";
 const child = "?student=student-demo-10";
 // The codes stay in Latin letters in both languages.
 const [lines, congruence, triangles] = [/^MA\.912\.GR\.1\.1/, /^MA\.912\.GR\.1\.2/, /GR\.1\.3/];
+const notice = /Florida State University/;
 const codes = (at: Locator) => at.locator("bdi");
 
 test("a teacher tags a unit, makes work in it with those standards ticked and unticks one; the student and parent see them", async ({
@@ -39,7 +40,10 @@ test("a teacher tags a unit, makes work in it with those standards ticked and un
   // Enter in the search box doesn't save the unit around it.
   await search.press("Enter");
   await group.getByRole("checkbox", { name: congruence }).check();
+  // The set's licence notice shows once, under the list and what is ticked.
+  await expect(picker.getByText(notice)).toHaveCount(1);
   await picker.getByRole("button", { name: "Close the list" }).click();
+  await expect(picker.getByText(notice)).toHaveCount(1);
   await expect(chosen.getByRole("checkbox", { checked: true })).toHaveCount(2);
   await teacher.getByRole("button", { name: "Save unit" }).click();
   const card = teacher.getByRole("region", { name: unit });
@@ -70,9 +74,11 @@ test("a teacher tags a unit, makes work in it with those standards ticked and un
   const shown = student.getByRole("region", { name: unit });
   await shown.getByText("2 curriculum standards").click();
   await expect(codes(shown)).toHaveText(["MA.912.GR.1.1", "MA.912.GR.1.2"]);
+  await expect(shown.getByText(notice)).toHaveCount(1);
   await shown.getByRole("link", { name: title }).click();
   const onWork = student.getByRole("region", { name: "Curriculum standards" });
   await expect(onWork.getByRole("listitem")).toHaveText([/^MA\.912\.GR\.1\.1.+lines and angles/]);
+  await expect(onWork.getByText(notice)).toHaveCount(1);
   const workPath = new URL(student.url()).pathname;
 
   // So does the parent, for their child.
@@ -117,4 +123,101 @@ test("a teacher tags a unit, makes work in it with those standards ticked and un
   await teacher.getByRole("button", { name: "Delete unit" }).click();
   await teacher.getByRole("button", { name: "Delete for good" }).click();
   await expect(card).toHaveCount(0);
+});
+
+/** Fills a new assignment on the open Assignments tab and starts it in `unit`. Doesn't save it. */
+async function fillWork(page: Page, title: string, unit: string) {
+  await page.getByRole("button", { name: "New assignment" }).click();
+  const form = page.getByRole("dialog", { name: "New assignment" });
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Due").fill("2026-12-11T15:00");
+  // Nobody but the class's staff sees it, so it needs no cleaning up.
+  await form.getByLabel("Show to students on").fill("2027-05-01");
+  await form.getByRole("combobox", { name: "Unit (optional)" }).click();
+  await page.getByRole("option", { name: unit }).click();
+  return form;
+}
+
+test("an open unit editor keeps work added meanwhile, and work whose unit is deleted isn't saved outside it unsaid", async ({
+  as,
+}) => {
+  const run = crypto.randomUUID().slice(0, 8);
+  const unit = `Journey: two tabs ${run}`;
+  const [first, second, third] = ["first", "second", "third"].map((n) => `Journey: ${n} ${run}`);
+  if (!first || !second || !third) throw new Error("three titles");
+  const editor = await as("staff-math", { refused: 400 });
+  const other = await as("staff-math", { refused: 404 });
+  const card = editor.getByRole("region", { name: unit });
+  const picker = editor.getByRole("group", { name: "Curriculum standards" });
+  const tick = async (name: RegExp) => {
+    await picker.getByRole("button", { name: "Add standards" }).click();
+    await picker
+      .getByRole("list", { name: /MA\.912\.GR\.1 / })
+      .getByRole("checkbox", { name })
+      .check();
+  };
+  const addWork = async (title: string) => {
+    await open(other, work);
+    const form = await fillWork(other, title, unit);
+    await form.getByRole("button", { name: "Save assignment" }).click();
+    await expect(form).toBeHidden();
+  };
+  await open(editor, units);
+  await editor.getByRole("button", { name: "New unit" }).click();
+  await editor.getByLabel("Unit title").fill(unit);
+  await editor.getByLabel("Hide this unit from students and parents").check();
+  await editor.getByRole("button", { name: "Save unit" }).click();
+
+  // The editor is open while another tab puts work in the unit; only a standard changes here.
+  await card.getByRole("button", { name: "Edit" }).click();
+  await addWork(first);
+  await tick(lines);
+  await editor.getByRole("button", { name: "Save unit" }).click();
+  await expect(card.getByText("1 curriculum standard")).toBeVisible();
+  await expect(card.getByRole("link", { name: first })).toBeVisible();
+
+  // Again, and this time the items change here too: the save waits for a second look, with both kept.
+  await card.getByRole("button", { name: "Edit" }).click();
+  await addWork(second);
+  await editor.getByRole("button", { name: "Add to unit" }).click();
+  await editor.getByRole("menuitem", { name: "Page" }).click();
+  await editor.getByLabel("Page title").fill("My page");
+  await tick(congruence);
+  await editor.getByRole("button", { name: "Save unit" }).click();
+  await expect(
+    editor.getByText(/^What's in this unit changed while you were editing/),
+  ).toBeVisible();
+  await expect(editor.getByLabel("Page title")).toHaveValue("My page");
+  await expect(editor.getByRole("listitem").filter({ hasText: second })).toBeVisible();
+  await editor.getByRole("button", { name: "Save unit" }).click();
+  await expect(card.getByText("2 curriculum standards")).toBeVisible();
+  await expect(card.getByRole("link", { name: first })).toBeVisible();
+  await expect(card.getByText("My page")).toBeVisible();
+  await expect(card.getByRole("link", { name: second })).toBeVisible();
+
+  // The unit goes while a new assignment is being written for it.
+  await open(other, work);
+  const form = await fillWork(other, third, `${unit} (hidden from students)`);
+  await expect(form.getByText(/^Puts the assignment last.+This unit is hidden, but/)).toBeVisible();
+  await form.getByLabel("Instructions").fill("Show each step.");
+  await card.getByRole("button", { name: "Edit" }).click();
+  await editor.getByRole("button", { name: "Delete unit" }).click();
+  await editor.getByRole("button", { name: "Delete for good" }).click();
+  await expect(card).toHaveCount(0);
+  const save = form.getByRole("button", { name: "Save assignment" });
+  const choice = form.getByRole("combobox", { name: "Unit (optional)" });
+  const gone = form.getByText(/can't take this assignment any more/);
+  await save.click();
+  await expect(gone).toBeVisible();
+  // Saving again is still refused until the teacher chooses, and nothing typed is lost.
+  await save.click();
+  await expect(choice).toContainText(unit);
+  await expect(form.getByLabel("Instructions")).toHaveValue("Show each step.");
+  await expect(form.getByRole("checkbox", { name: lines })).toBeChecked();
+  await choice.click();
+  await other.getByRole("option", { name: "Not in a unit" }).click();
+  await expect(gone).toHaveCount(0);
+  await save.click();
+  await expect(form).toBeHidden();
+  await expect(other.getByRole("link", { name: third })).toBeVisible();
 });

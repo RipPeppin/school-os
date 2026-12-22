@@ -1,4 +1,11 @@
-import type { RichText, SectionId, ShownUnit, ShownUnitItem, UnitItem } from "@school-os/contract";
+import {
+  errorKind,
+  type RichText,
+  type SectionId,
+  type ShownUnit,
+  type ShownUnitItem,
+  type UnitItem,
+} from "@school-os/contract";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -193,6 +200,8 @@ const saved = (item: ShownUnitItem): UnitItem =>
         ? { kind: "practice", id: item.id, title: item.title, questions: item.questions ?? [] }
         : item;
 
+const same = (items: UnitItem | UnitItem[]) => JSON.stringify(items);
+
 function UnitEditor({
   sectionId,
   unit,
@@ -205,6 +214,7 @@ function UnitEditor({
   const { t } = useTranslation();
   const save = useSaveUnit();
   const remove = useDeleteUnit();
+  const units = useUnits(sectionId);
   const work = useLinkableWork(sectionId);
   const files = useFiles();
   const titleId = useId();
@@ -213,6 +223,13 @@ function UnitEditor({
   const [rows, setRows] = useState<Row[]>(() =>
     (unit?.items ?? []).map((item) => toRow(saved(item))),
   );
+  /** What the unit held when this editor last read it. */
+  const [read, setRead] = useState(() => ({
+    items: (unit?.items ?? []).map(saved),
+    version: unit?.itemsVersion ?? undefined,
+  }));
+  /** A save was refused because the unit held more by then, and the list now has it. */
+  const [caughtUp, setCaughtUp] = useState(false);
   const standards = useTickedStandards(unit?.standards ?? []);
   const [adding, setAdding] = useState<"attachment" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -250,21 +267,51 @@ function UnitEditor({
         ? work.discussions.find((d) => d.id === item.discussionId)?.title
         : undefined;
 
+  /** Adds what the unit got since this editor read it, and keeps everything the teacher did. */
+  const catchUp = async () => {
+    const [{ data }] = await Promise.all([units.refetch(), work.refetch()]);
+    const now = data?.find((u) => u.id === unit?.id);
+    if (!now) return;
+    const items = now.items.map(saved);
+    const seen = new Set(read.items.map(same));
+    setRows((rs) => {
+      const here = new Set(rs.map((r) => same(r.item)));
+      return [
+        ...rs,
+        ...items
+          .filter((item) => !seen.has(same(item)) && !here.has(same(item)))
+          // Two versions of one practice quiz can both stay until the teacher removes one.
+          .map((item) =>
+            toRow(item.kind === "practice" ? { ...item, id: crypto.randomUUID() } : item),
+          ),
+      ];
+    });
+    setRead({ items, version: now.itemsVersion ?? undefined });
+    setCaughtUp(true);
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (save.isPending || uploading) return;
     setTried(true);
     if (titleMissing || itemInvalid) return;
+    setCaughtUp(false);
+    const items = rows.map((r) => r.item);
+    // Left alone, they aren't sent, so work someone added meanwhile stays.
+    const itemsChanged = !unit || same(items) !== same(read.items);
     save.mutate(
       {
         ...(unit && { id: unit.id }),
         sectionId,
         title: title.trim(),
         hidden,
-        items: rows.map((r) => r.item),
+        ...(itemsChanged && { items, itemsVersion: read.version }),
         standards: standards.change,
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: onClose,
+        onError: (error) => errorKind(error) === "unitChanged" && void catchUp(),
+      },
     );
   };
 
@@ -448,7 +495,7 @@ function UnitEditor({
             />
 
             {((save.isError && !unavailable.length) || remove.isError) && (
-              <p role="alert">{t("units.saveFailed")}</p>
+              <p role="alert">{t(caughtUp ? "errors.unitChanged" : "units.saveFailed")}</p>
             )}
             <div className="flex flex-wrap items-center gap-2">
               {unit &&

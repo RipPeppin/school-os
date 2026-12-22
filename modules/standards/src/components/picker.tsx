@@ -1,5 +1,5 @@
 import { errorKind, type SectionId, type StandardChoice } from "@school-os/contract";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
@@ -18,7 +18,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useStandardChoices } from "../hooks.ts";
 import type { TickedStandards, TickRow } from "../ticked.ts";
-import { StandardText } from "./list.tsx";
+import { SetNotices, StandardText } from "./list.tsx";
 
 /**
  * Tags a unit or an assignment with curriculum standards, inside its editor. Shows nothing in a school
@@ -42,6 +42,24 @@ export function StandardsPicker({
   const none = mine.data?.pages[0]?.total === 0;
   if (rows.length === 0 && (none || mine.isPending)) return null;
   const refused = unavailable.filter((id) => ticked.has(id));
+  const chosen = rows.length > 0 && (
+    <div className="flex flex-col gap-3">
+      <p id={`${panel}-chosen`} className="text-sm font-medium">
+        {t("standards.tag.chosen")}
+      </p>
+      <ul aria-labelledby={`${panel}-chosen`} className="flex flex-col gap-3">
+        {rows.map((row) => (
+          <TickRowItem
+            key={row.id}
+            standard={row}
+            checked={ticked.has(row.id)}
+            refused={refused.includes(row.id)}
+            onTick={(on) => tick(row, on)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
   return (
     <FieldSet className="min-w-0 gap-3">
       <FieldLegend variant="label">{t("standards.title")}</FieldLegend>
@@ -63,29 +81,16 @@ export function StandardsPicker({
           {open ? t("standards.tag.close") : t("standards.tag.open")}
         </Button>
       )}
-      {open && !none && (
-        <div id={panel}>
-          <Choices sectionId={sectionId} standards={standards} />
-        </div>
-      )}
-      {/* Under the list, so a tick doesn't move the standards someone is ticking. */}
-      {rows.length > 0 && (
-        <div className="flex flex-col gap-3">
-          <p id={`${panel}-chosen`} className="text-sm font-medium">
-            {t("standards.tag.chosen")}
-          </p>
-          <ul aria-labelledby={`${panel}-chosen`} className="flex flex-col gap-3">
-            {rows.map((row) => (
-              <TickRowItem
-                key={row.id}
-                standard={row}
-                checked={ticked.has(row.id)}
-                refused={refused.includes(row.id)}
-                onTick={(on) => tick(row, on)}
-              />
-            ))}
-          </ul>
-        </div>
+      {/* The chosen ones go under the list, so a tick doesn't move the standards someone is ticking. */}
+      {open && !none ? (
+        <Choices id={panel} sectionId={sectionId} standards={standards}>
+          {chosen}
+        </Choices>
+      ) : (
+        <>
+          {chosen}
+          <SetNotices standards={rows} />
+        </>
       )}
     </FieldSet>
   );
@@ -132,9 +137,19 @@ function grouped(choices: readonly StandardChoice[]) {
 
 const TYPING_MS = 250;
 
-function Choices({ sectionId, standards }: { sectionId: SectionId; standards: TickedStandards }) {
+/** The list to tick from, then `children`, then the notices of every set either shows. */
+function Choices({
+  id,
+  sectionId,
+  standards,
+  children,
+}: {
+  id: string;
+  sectionId: SectionId;
+  standards: TickedStandards;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
-  const id = useId();
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -156,86 +171,90 @@ function Choices({ sectionId, standards }: { sectionId: SectionId; standards: Ti
     setFocusOn(data?.pages.flatMap((page) => page.choices)[choices.length]?.id);
   };
   return (
-    <div className="flex flex-col gap-3">
-      <Field>
-        <FieldLabel htmlFor={`${id}-search`}>{t("standards.tag.search")}</FieldLabel>
-        <Input
-          id={`${id}-search`}
-          type="search"
-          dir="auto"
-          autoComplete="off"
-          maxLength={200}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          // Enter would save the unit or assignment around it.
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.preventDefault();
-          }}
-        />
-      </Field>
-      <output className="block text-sm text-muted-foreground">
-        {!first
-          ? null
-          : query
-            ? first.total === 0
-              ? t("standards.tag.nothing")
-              : t("standards.tag.found", { count: first.total })
-            : first.forClass
-              ? t("standards.tag.forClass", { count: first.total })
-              : t("standards.tag.noMatch", { count: first.total })}
-      </output>
-      {found.isError && !found.data ? (
-        <QueryError kind={errorKind(found.error)} onRetry={found.refetch} />
-      ) : !found.data ? (
-        <ListSkeleton rows={3} announce />
-      ) : (
-        choices.length > 0 && (
-          <div className="flex max-h-96 flex-col gap-4 overflow-y-auto rounded-lg border p-3">
-            {grouped(choices).map((group, i) => (
-              <div key={`${i}-${group.key}`} className="flex flex-col gap-3">
-                <div
-                  id={`${id}-group-${i}`}
-                  className="flex flex-col gap-0.5 rounded-md bg-muted px-2 py-1.5 text-sm"
-                >
-                  <span dir="auto" className="text-xs text-muted-foreground">
-                    {group.first.setTitle}
-                  </span>
-                  {group.first.headings.map((heading) => (
-                    <span key={heading.id} dir="auto" className="font-medium break-words">
-                      {heading.code && <bdi>{heading.code}</bdi>} {heading.text}
+    <>
+      <div id={id} className="flex flex-col gap-3">
+        <Field>
+          <FieldLabel htmlFor={`${id}-search`}>{t("standards.tag.search")}</FieldLabel>
+          <Input
+            id={`${id}-search`}
+            type="search"
+            dir="auto"
+            autoComplete="off"
+            maxLength={200}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            // Enter would save the unit or assignment around it.
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
+          />
+        </Field>
+        <output className="block text-sm text-muted-foreground">
+          {!first
+            ? null
+            : query
+              ? first.total === 0
+                ? t("standards.tag.nothing")
+                : t("standards.tag.found", { count: first.total })
+              : first.forClass
+                ? t("standards.tag.forClass", { count: first.total })
+                : t("standards.tag.noMatch", { count: first.total })}
+        </output>
+        {found.isError && !found.data ? (
+          <QueryError kind={errorKind(found.error)} onRetry={found.refetch} />
+        ) : !found.data ? (
+          <ListSkeleton rows={3} announce />
+        ) : (
+          choices.length > 0 && (
+            <div className="flex max-h-96 flex-col gap-4 overflow-y-auto rounded-lg border p-3">
+              {grouped(choices).map((group, i) => (
+                <div key={`${i}-${group.key}`} className="flex flex-col gap-3">
+                  <div
+                    id={`${id}-group-${i}`}
+                    className="flex flex-col gap-0.5 rounded-md bg-muted px-2 py-1.5 text-sm"
+                  >
+                    <span dir="auto" className="text-xs text-muted-foreground">
+                      {group.first.setTitle}
                     </span>
-                  ))}
+                    {group.first.headings.map((heading) => (
+                      <span key={heading.id} dir="auto" className="font-medium break-words">
+                        {heading.code && <bdi>{heading.code}</bdi>} {heading.text}
+                      </span>
+                    ))}
+                  </div>
+                  <ul aria-labelledby={`${id}-group-${i}`} className="flex flex-col gap-3 ps-2">
+                    {group.choices.map((choice) => (
+                      <TickRowItem
+                        key={choice.id}
+                        id={`${id}-${choice.id}`}
+                        standard={{ ...choice, retired: false }}
+                        checked={standards.ticked.has(choice.id)}
+                        onTick={(on) => standards.tick({ ...choice, retired: false }, on)}
+                      />
+                    ))}
+                  </ul>
                 </div>
-                <ul aria-labelledby={`${id}-group-${i}`} className="flex flex-col gap-3 ps-2">
-                  {group.choices.map((choice) => (
-                    <TickRowItem
-                      key={choice.id}
-                      id={`${id}-${choice.id}`}
-                      standard={{ ...choice, retired: false }}
-                      checked={standards.ticked.has(choice.id)}
-                      onTick={(on) => standards.tick({ ...choice, retired: false }, on)}
-                    />
-                  ))}
-                </ul>
-              </div>
-            ))}
-            {found.isFetchNextPageError && (
-              <ErrorText>{t(`errors.${errorKind(found.error)}`)}</ErrorText>
-            )}
-            {found.hasNextPage && (
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                aria-busy={found.isFetchingNextPage}
-                onClick={() => void more()}
-              >
-                {found.isFetchingNextPage ? t("common.loading") : t("standards.tag.more")}
-              </Button>
-            )}
-          </div>
-        )
-      )}
-    </div>
+              ))}
+              {found.isFetchNextPageError && (
+                <ErrorText>{t(`errors.${errorKind(found.error)}`)}</ErrorText>
+              )}
+              {found.hasNextPage && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start"
+                  aria-busy={found.isFetchingNextPage}
+                  onClick={() => void more()}
+                >
+                  {found.isFetchingNextPage ? t("common.loading") : t("standards.tag.more")}
+                </Button>
+              )}
+            </div>
+          )
+        )}
+      </div>
+      {children}
+      <SetNotices standards={[...choices, ...standards.rows]} />
+    </>
   );
 }
