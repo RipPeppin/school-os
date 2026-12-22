@@ -78,7 +78,9 @@ function Register({ of }: { of: RegisterOf }) {
   const statuses = today.data?.codes ?? [];
   const statusOf = (id: string) =>
     marks[id] ?? waiting[id] ?? entries.find((e) => e.student.id === id)?.status ?? "present";
-  const exceptions = entries.filter((e) => statusOf(e.student.id) !== "present").length;
+  // Staff never mark their own child (issue 119): that row has no marks and isn't sent.
+  const mine = entries.filter((e) => !e.ownChild);
+  const exceptions = mine.filter((e) => statusOf(e.student.id) !== "present").length;
 
   return (
     <PageSection
@@ -116,7 +118,7 @@ function Register({ of }: { of: RegisterOf }) {
             }
             save.mutate({
               date: today.data.date,
-              entries: entries.map((en) => ({
+              entries: mine.map((en) => ({
                 studentId: en.student.id,
                 status: statusOf(en.student.id),
               })),
@@ -125,7 +127,7 @@ function Register({ of }: { of: RegisterOf }) {
           className="flex flex-col gap-4"
         >
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
-            {entries.map(({ student }) => (
+            {entries.map(({ student, ownChild }) => (
               <li
                 key={student.id}
                 className="flex flex-wrap items-center justify-between gap-3 p-3"
@@ -133,39 +135,51 @@ function Register({ of }: { of: RegisterOf }) {
                 <span className="font-medium" id={`name-${student.id}`}>
                   {personName(student)}
                 </span>
-                <ToggleGroup
-                  aria-labelledby={`name-${student.id}`}
-                  value={[statusOf(student.id)]}
-                  onValueChange={(v) => {
-                    const next = statuses.find((s) => s === v[0]);
-                    if (next) setMarks({ ...marks, [student.id]: next });
-                  }}
-                  variant="outline"
-                  size="sm"
-                  // Four labelled marks don't fit a phone row, so they sit two by two there.
-                  className="grid w-full grid-cols-2 *:justify-start sm:flex sm:w-auto"
-                >
-                  {statuses.map((s) => (
-                    <ToggleGroupItem key={s} value={s}>
-                      <IconTile
-                        icon={attendanceIcon[s]}
-                        size="sm"
-                        className={`size-5 rounded-full ${markTone[s]}`}
-                      />
-                      {t(`classes.attendance.status.${s}`)}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
+                {ownChild ? (
+                  <span className="text-sm text-muted-foreground">
+                    {t(
+                      "groupId" in of
+                        ? "classes.attendance.groupStaffMark"
+                        : "classes.attendance.officeMarks",
+                    )}
+                  </span>
+                ) : (
+                  <ToggleGroup
+                    aria-labelledby={`name-${student.id}`}
+                    value={[statusOf(student.id)]}
+                    onValueChange={(v) => {
+                      const next = statuses.find((s) => s === v[0]);
+                      if (next) setMarks({ ...marks, [student.id]: next });
+                    }}
+                    variant="outline"
+                    size="sm"
+                    // Four labelled marks don't fit a phone row, so they sit two by two there.
+                    className="grid w-full grid-cols-2 *:justify-start sm:flex sm:w-auto"
+                  >
+                    {statuses.map((s) => (
+                      <ToggleGroupItem key={s} value={s}>
+                        <IconTile
+                          icon={attendanceIcon[s]}
+                          size="sm"
+                          className={`size-5 rounded-full ${markTone[s]}`}
+                        />
+                        {t(`classes.attendance.status.${s}`)}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                )}
               </li>
             ))}
           </ul>
-          <div className="sticky bottom-4 flex justify-end">
-            <Button type="submit" size="lg">
-              {exceptions === 0
-                ? t("classes.attendance.saveAllPresent")
-                : t("classes.attendance.save", { count: exceptions })}
-            </Button>
-          </div>
+          {mine.length > 0 && (
+            <div className="sticky bottom-4 flex justify-end">
+              <Button type="submit" size="lg">
+                {exceptions === 0
+                  ? t("classes.attendance.saveAllPresent")
+                  : t("classes.attendance.save", { count: exceptions })}
+              </Button>
+            </div>
+          )}
         </form>
       )}
     </PageSection>

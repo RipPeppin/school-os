@@ -17,8 +17,8 @@ import {
   type PersonId,
   type SectionId,
 } from "@school-os/contract";
-import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
-import { can, inForceOn, mustExist, authed, type SignedIn } from "./access.ts";
+import { and, asc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { can, inForceOn, isOwnChild, mustExist, authed, type SignedIn } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
@@ -30,6 +30,7 @@ import { studentsOn as enrolledOn } from "./core.ts";
 const os = authed;
 const m = t.attendanceMark;
 type MarkRow = typeof m.$inferSelect;
+type PersonRow = typeof t.person.$inferSelect;
 
 const markId = (studentId: string, sectionOrGroupId: string | null, date: string) =>
   `${studentId}:${sectionOrGroupId ?? "day"}:${date}`;
@@ -53,6 +54,16 @@ async function sectionOr404(db: SchoolDb, sectionId: SectionId) {
   if (!section) throw new ORPCError("NOT_FOUND");
   return section;
 }
+
+/** A register's rows, saying which of them this viewer may not mark: their own child (issue 119). */
+const entriesOf = (context: SignedIn, students: PersonRow[], marks: MarkRow[]) =>
+  Promise.all(
+    students.map(async (s) => ({
+      student: toPerson(s),
+      status: marks.find((x) => x.studentId === s.id)?.status ?? null,
+      ...((await isOwnChild(context, s.id)) && { ownChild: true as const }),
+    })),
+  );
 
 /** Students enrolled in the class on `day`, by family name. */
 const studentsOn = async (db: SchoolDb, sectionId: SectionId, day: string) =>
@@ -104,28 +115,35 @@ const groupStudents = async (db: SchoolDb, group: StudentGroup) =>
       )
     : [];
 
-/**
- * The class registers expected on `day`, and how many aren't in (issue 764). Only class registers
- * fill the daily register (`take`), so one is expected from each class that meets that weekday and
- * has students, unless a school-wide all-day holiday covers the day. It is in once each of those
- * students has a mark in it. A group's register never counts.
- */
-async function registersOn(db: SchoolDb, day: string) {
-  const holidays = await db
-    .select({ audience: t.calendarEvent.audience })
-    .from(t.calendarEvent)
+/** Those of these students who are a child of one of these staff, as `can.markStudent` sees it. */
+async function childrenAmong(db: SchoolDb, staffIds: PersonId[], studentIds: PersonId[]) {
+  if (!staffIds.length || !studentIds.length) return [];
+  const links = await db
+    .select({
+      staffId: t.guardianship.guardianId,
+      studentId: t.guardianship.studentId,
+      roles: t.person.roles,
+    })
+    .from(t.guardianship)
+    .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
     .where(
       and(
-        eq(t.calendarEvent.kind, "holiday"),
-        eq(t.calendarEvent.allDay, true),
-        lte(t.calendarEvent.startsAt, `${day}T23:59:59`),
-        gte(t.calendarEvent.endsAt, `${day}T00:00:00`),
+        inArray(t.guardianship.guardianId, staffIds),
+        inArray(t.guardianship.studentId, studentIds),
       ),
     );
-  if (holidays.some((h) => h.audience.scope === "school")) return { expected: 0, missing: 0 };
-  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
+  return links.filter((l) => l.roles.includes("parent"));
+}
+
+/**
+ * The one meaning of a class register being taken on `day` (issues 764, 804): every student has a
+ * mark in it, except the children of that class's teachers or substitutes, whom they may not mark.
+ * For each of the classes `which` picks that has students: `taken`, and `ownChildren`, those
+ * still unmarked who are left to the office.
+ */
+export async function registersOf(db: SchoolDb, day: string, which: SQL) {
   const enrolled = await db
-    .select({ sectionId: t.section.id, markId: m.id })
+    .select({ sectionId: t.section.id, studentId: t.sectionMember.personId, markId: m.id })
     .from(t.section)
     .innerJoin(
       t.sectionMember,
@@ -143,10 +161,97 @@ async function registersOn(db: SchoolDb, day: string) {
         eq(m.date, day),
       ),
     )
-    .where(sql`${weekday} = any(${t.section.days})`);
+    .where(which);
+  const unmarked = enrolled.filter((r) => r.markId === null);
+  const sectionIds = [...new Set(unmarked.map((r) => r.sectionId))];
+  const staff = sectionIds.length
+    ? [
+        ...(await db
+          .select({ sectionId: t.sectionMember.sectionId, staffId: t.sectionMember.personId })
+          .from(t.sectionMember)
+          .where(
+            and(
+              inArray(t.sectionMember.sectionId, sectionIds),
+              eq(t.sectionMember.kind, "teacher"),
+              inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+            ),
+          )),
+        ...(await db
+          .select({ sectionId: t.coverGrant.sectionId, staffId: t.coverGrant.teacherId })
+          .from(t.coverGrant)
+          .where(
+            and(
+              inArray(t.coverGrant.sectionId, sectionIds),
+              inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
+            ),
+          )),
+      ]
+    : [];
+  const links = await childrenAmong(
+    db,
+    staff.map((s) => s.staffId),
+    unmarked.map((r) => r.studentId),
+  );
+  const own = (sectionId: SectionId, studentId: PersonId) =>
+    links.some(
+      (l) =>
+        l.studentId === studentId &&
+        staff.some((s) => s.sectionId === sectionId && s.staffId === l.staffId),
+    );
+  return new Map(
+    [...new Set(enrolled.map((r) => r.sectionId))].map((id) => {
+      const left = unmarked.filter((r) => r.sectionId === id);
+      const ownChildren = left.filter((r) => own(id, r.studentId)).map((r) => r.studentId);
+      return [id, { taken: ownChildren.length === left.length, ownChildren }] as const;
+    }),
+  );
+}
+
+/**
+ * The class registers expected on `day`, how many aren't in (issue 764), and the children still
+ * waiting for the office's mark in one that is. Only class registers fill the daily register
+ * (`take`), so one is expected from each class that meets that weekday and has students, unless a
+ * school-wide all-day holiday covers the day. A group's register never counts.
+ */
+async function registersOn(db: SchoolDb, day: string) {
+  const holidays = await db
+    .select({ audience: t.calendarEvent.audience })
+    .from(t.calendarEvent)
+    .where(
+      and(
+        eq(t.calendarEvent.kind, "holiday"),
+        eq(t.calendarEvent.allDay, true),
+        lte(t.calendarEvent.startsAt, `${day}T23:59:59`),
+        gte(t.calendarEvent.endsAt, `${day}T00:00:00`),
+      ),
+    );
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
+  const classes = holidays.some((h) => h.audience.scope === "school")
+    ? []
+    : [...(await registersOf(db, day, sql`${weekday} = any(${t.section.days})`))];
+  const waiting = classes.flatMap(([sectionId, r]) =>
+    r.taken ? r.ownChildren.map((studentId) => ({ sectionId, studentId })) : [],
+  );
+  const people = waiting.length
+    ? await db
+        .select()
+        .from(t.person)
+        .where(
+          inArray(
+            t.person.id,
+            waiting.map((w) => w.studentId),
+          ),
+        )
+    : [];
+  const needsMark = waiting
+    .map((w) => ({
+      sectionId: w.sectionId,
+      student: toPerson(mustExist(people.find((p) => p.id === w.studentId))),
+    }))
+    .sort((a, b) => a.student.familyName.localeCompare(b.student.familyName));
   return {
-    expected: new Set(enrolled.map((r) => r.sectionId)).size,
-    missing: new Set(enrolled.filter((r) => r.markId === null).map((r) => r.sectionId)).size,
+    registers: { expected: classes.length, missing: classes.filter(([, r]) => !r.taken).length },
+    needsMark,
   };
 }
 
@@ -187,14 +292,12 @@ export const attendance = {
       .select()
       .from(m)
       .where(and(eq(m.sectionId, section.id), eq(m.date, today)));
+    const state = await registersOf(db, today, eq(t.section.id, section.id));
     return {
       date: today,
-      taken: marks.length > 0,
+      taken: state.get(section.id)?.taken ?? false,
       codes: await codesOf(db),
-      entries: students.map((s) => ({
-        student: toPerson(s),
-        status: marks.find((x) => x.studentId === s.id)?.status ?? null,
-      })),
+      entries: await entriesOf(context, students, marks),
     };
   }),
 
@@ -352,7 +455,7 @@ export const attendance = {
           Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)) ||
           a.student.familyName.localeCompare(b.student.familyName),
       );
-    return { absences, registers: await registersOn(db, today), otherAway };
+    return { absences, ...(await registersOn(db, today)), otherAway };
   }),
 
   correct: os.attendance.correct.handler(async ({ context, input }) => {
@@ -437,16 +540,21 @@ export const attendance = {
       .select()
       .from(m)
       .where(and(eq(m.groupId, group.id), eq(m.date, today)));
+    const students = await groupStudents(db, group);
+    // Taken as a class register is: every student marked, bar the own children of those who run it.
+    const unmarked = students.filter((s) => !marks.some((x) => x.studentId === s.id));
+    const own = await childrenAmong(
+      db,
+      [group.ownerId, ...group.staffIds],
+      unmarked.map((s) => s.id),
+    );
     return {
       date: today,
       name: group.name,
       meets: meetsOn(group.schedule, today),
-      taken: marks.length > 0,
+      taken: students.length > 0 && unmarked.every((s) => own.some((o) => o.studentId === s.id)),
       codes: await codesOf(db),
-      entries: (await groupStudents(db, group)).map((s) => ({
-        student: toPerson(s),
-        status: marks.find((x) => x.studentId === s.id)?.status ?? null,
-      })),
+      entries: await entriesOf(context, students, marks),
     };
   }),
 

@@ -117,6 +117,8 @@ export const classes = {
     saved: "Attendance saved",
     savedOnDevice: "Saved on this device. It will be sent when the connection comes back.",
     notSaved: "Attendance wasn't saved. Please try again.",
+    officeMarks: "Your child. The office marks this child.",
+    groupStaffMark: "Your child. Someone else who runs this group marks this child.",
   },
   glance: {
     behind: "Falling behind",
