@@ -48,7 +48,7 @@ describePostgres("communication on PostgreSQL", () => {
         emails.push(mail);
         await onEmail();
       },
-      signInLink: async () => "",
+      signInLink: async (_school, _email, path) => `link:${path ?? "/"}`,
     });
     appModule.setNotifications(notifications);
     const { seed } = await import("./db/seed.ts");
@@ -792,7 +792,33 @@ describePostgres("communication on PostgreSQL", () => {
     expect(threads.length).toBeGreaterThan(1);
     // The guardian is told, and replies; someone outside the thread can't even find it.
     const guardian = as(lone);
-    expect((await guardian.core.inbox()).some((n) => n.title.includes("Reading log"))).toBe(true);
+    // The notice and its email name only the sender: no subject, child or message words (issue 790).
+    const [{ email, language } = { email: null, language: null }] = await db
+      .select({ email: t.person.email, language: t.person.language })
+      .from(t.person)
+      .where(eq(t.person.id, lone));
+    const { givenName, familyName, arabicName } = data.people.find((p) => p.id === DEMO.teacher)!;
+    const { noticeText } = await import("./notice-text.ts");
+    const said = noticeText.newMessage({ givenName, familyName, arabicName });
+    expect(said).toMatchObject({
+      title: `New message from ${givenName} ${familyName}`,
+      body: "Sign in to read and reply.",
+      translations: {
+        ar: {
+          title: `رسالة جديدة من ${arabicName || `${givenName} ${familyName}`}`,
+          body: "سجّل الدخول لقراءتها والرد عليها.",
+        },
+      },
+    });
+    const { title, body } = language === "ar" ? said.translations.ar : said;
+    expect(
+      (await guardian.core.inbox()).map((n) => ({ title: n.title, body: n.body })),
+    ).toContainEqual({ title, body });
+    expect(emails.filter((m) => m.to === email).at(-1)).toEqual({
+      to: email,
+      subject: title,
+      text: `${body}\n\nOpen it in the school app: link:/inbox?c=${its.id}\n`,
+    });
     const replied = await guardian.messaging.send({ threadId: its.id, body: "Going well." });
     expect(replied.messages.map((m) => m.body)).toEqual([
       "How is reading going at home?",
