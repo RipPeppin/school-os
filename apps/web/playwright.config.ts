@@ -38,10 +38,10 @@ export default defineConfig({
       testMatch: ["layout.e2e.ts", "accessibility.e2e.ts"],
       fullyParallel: true,
     },
-    // Multi-step journeys across roles (issue 321). Each test is one page session.
+    // Multi-step journeys across roles (issue 321), by area in journeys.<area>.e2e.ts (issue 595).
     {
       name: "journeys",
-      testMatch: "journeys.e2e.ts",
+      testMatch: "journeys*.e2e.ts",
       fullyParallel: true,
       // A journey switches people many times; give each step room.
       expect: { timeout: 20_000 },
