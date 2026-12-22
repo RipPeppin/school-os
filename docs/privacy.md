@@ -69,6 +69,7 @@ Also:
 | Messages: a conversation holds at most one family | `apps/server/src/communication.test.ts`: "starts one thread per household, so a separate-household guardian is alone with the teacher" |
 | Full export: private messages and the reasons for opening threads go in only with a written reason, which the audit entry records | `apps/server/src/exports.test.ts` |
 | A read sent with an Idempotency-Key is never saved: a resend checks access and runs again, and an export or an opened thread is logged again, since the data was given out again (#720) | `apps/server/src/idempotency.test.ts`, `apps/server/src/exports.test.ts` |
+| A new webhook's signing secret and a reset calendar feed link are never saved for an Idempotency-Key. A resend runs again and gives a new one; a resent webhook is a second one that also gets events, so delete the extra in the list (#723) | `apps/server/src/idempotency.test.ts` |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
 | Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `apps/server/src/communication.test.ts`: each person's calendar, pinned in its snapshots |
 | Conferences: a parent sees their children's teachers' open times and only their own children's bookings, never another family's; a booking shows only on the teacher's and that family's calendar | `apps/server/src/contract-suite.test.ts` (conferences), `apps/server/src/communication.test.ts`: "puts a booked conference on both calendars, and a teacher's cancelling messages each guardian (issue 303)" |
@@ -168,7 +169,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Breach records | 5 years |
 | Accounts of people who left | Disabled at once; personal data deleted after 1 year, except permanent-record fields |
 | Surveys, who was asked, and the answers | 2 years after the survey's last day; the server's five-minute sweep deletes them (issue 517) |
-| Saved answers to resent changes (`idempotent_request`: who sent which change, and the reply; never a read's) | 30 days; the server deletes older ones whenever a change comes in |
+| Saved answers to resent changes (`idempotent_request`: who sent which change, and the reply; never a read's, a survey answer's, a new webhook's or a feed link's) | 30 days; the server deletes older ones whenever a change comes in |
 | Admin command runs with `--idempotency-key` (`admin_run` in the control database: the command, a hash of each option value keyed with the server's secret, and the result, which names no person) | 30 days; the command line deletes older ones whenever a key is claimed. Read commands (`doctor`, `feedback`, `incidents`) keep nothing |
 | Unexpected errors (`incident`: code, time, route with IDs masked, error name, stack frames; never a person, an error message or a query value) | 90 days; the server deletes older ones whenever a new one is saved |
 | Feedback notes (who sent it, the note, the page without its query, and the error code, version, language and screen size) | 90 days; the server deletes older ones whenever a new one is saved |
