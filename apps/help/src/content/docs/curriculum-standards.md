@@ -42,4 +42,4 @@ A new version of a state's standards, such as one for a new school year, is a ne
 
 ## Turn a set off
 
-Tap **Turn off** on the set. Its standards are kept, but nobody can pick them for new work. Tap **Turn on** to bring the set back.
+Tap **Turn off** on the set. Its standards are kept, and stay on the units and assignments that have them, but nobody can pick them for new work. Tap **Turn on** to bring the set back.

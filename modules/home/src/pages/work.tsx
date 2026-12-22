@@ -17,6 +17,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 
 import { QuizWork } from "@school-os/module-quizzes";
 import { RubricView } from "@school-os/module-rubrics";
+import { StandardsList } from "@school-os/module-standards";
 import { useAssignment, useFiles, useMe, useSubmitWork } from "../hooks.ts";
 
 /**
@@ -49,7 +50,7 @@ export function WorkPage({
       <QueryError kind={kind} onRetry={query.refetch} />
     );
   }
-  const { assignment, section, submission, result } = query.data;
+  const { assignment, section, submission, result, standards } = query.data;
   const item = assignment.lineItem;
   const own = hasRole(me.person, "student") && (!studentId || studentId === me.person.id);
   const graded = result?.score != null || result?.status === "excused";
@@ -128,6 +129,12 @@ export function WorkPage({
           <HandIn assignmentId={assignmentId} again={Boolean(submission)} />
         )}
       </PageSection>
+
+      {standards.length > 0 && (
+        <PageSection title={t("standards.title")} description={t("standards.tag.familyHelp")}>
+          <StandardsList standards={standards} />
+        </PageSection>
+      )}
     </Page>
   );
 }

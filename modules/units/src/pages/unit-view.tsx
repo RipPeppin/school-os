@@ -7,6 +7,7 @@ import {
   type ShownUnitItem,
 } from "@school-os/contract";
 import { PracticeQuiz } from "@school-os/module-quizzes";
+import { StandardsDetails } from "@school-os/module-standards";
 import { ClipboardListIcon, FileTextIcon, ListChecksIcon, MessagesSquareIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -64,6 +65,7 @@ export function UnitView({
           ))}
         </ul>
       )}
+      <StandardsDetails standards={unit.standards} />
     </section>
   );
 }

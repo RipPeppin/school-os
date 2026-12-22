@@ -11,6 +11,11 @@ import {
   XIcon,
 } from "lucide-react";
 import { QuestionList } from "@school-os/module-quizzes";
+import {
+  StandardsPicker,
+  unavailableStandards,
+  useTickedStandards,
+} from "@school-os/module-standards";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -208,11 +213,13 @@ function UnitEditor({
   const [rows, setRows] = useState<Row[]>(() =>
     (unit?.items ?? []).map((item) => toRow(saved(item))),
   );
+  const standards = useTickedStandards(unit?.standards ?? []);
   const [adding, setAdding] = useState<"attachment" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
   const titleMissing = title.trim() === "";
+  const unavailable = unavailableStandards(save.error);
   const itemInvalid = rows.some(
     (r) =>
       r.unfinished ||
@@ -255,6 +262,7 @@ function UnitEditor({
         title: title.trim(),
         hidden,
         items: rows.map((r) => r.item),
+        standards: standards.change,
       },
       { onSuccess: onClose },
     );
@@ -433,7 +441,15 @@ function UnitEditor({
               </DropdownMenu>
             </div>
 
-            {(save.isError || remove.isError) && <p role="alert">{t("units.saveFailed")}</p>}
+            <StandardsPicker
+              sectionId={sectionId}
+              standards={standards}
+              unavailable={unavailable}
+            />
+
+            {((save.isError && !unavailable.length) || remove.isError) && (
+              <p role="alert">{t("units.saveFailed")}</p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               {unit &&
                 (confirmDelete ? (

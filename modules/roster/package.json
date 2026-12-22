@@ -13,6 +13,7 @@
     "@school-os/module-home": "workspace:*",
     "@school-os/module-quizzes": "workspace:*",
     "@school-os/module-rubrics": "workspace:*",
+    "@school-os/module-standards": "workspace:*",
     "@school-os/ui": "workspace:*",
     "@tanstack/react-table": "^9.3.1",
     "lucide-react": "^1.89.0"

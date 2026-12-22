@@ -130,6 +130,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "finalGrade",
   "conferenceSlot",
   "staffLinkPin",
+  // Which standards a teacher ticked on their own work, not a school record: ticking again redoes it (issue 607).
+  "standardTag",
   // An address of a file kept elsewhere, not a school record; removing it is redone by adding it again.
   "staffLink",
   // A cleared lunch order, and a menu option nobody ordered (issue 487).

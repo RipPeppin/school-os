@@ -3,6 +3,30 @@ export const standards = {
   description:
     "The standards your school teaches to, such as Florida's B.E.S.T. or your own. Import a set, keep it up to date, and turn it on or off.",
   notAllowed: "Only staff who manage curriculum standards can open this page.",
+  /** On units and assignments (issue 607). */
+  tag: {
+    help: "Optional. Students and parents see the standards you tick.",
+    familyHelp: "What this work teaches, from the school's curriculum.",
+    summary_one: "{{count}} curriculum standard",
+    summary_other: "{{count}} curriculum standards",
+    retired: "Retired",
+    refused: "Can't be picked now",
+    open: "Add standards",
+    close: "Close the list",
+    chosen: "Chosen standards",
+    allOff: "No standards are turned on at your school, so you can only untick these.",
+    search: "Search all standards by code or words",
+    forClass_one: "{{count}} standard for this class's subject and grade.",
+    forClass_other: "{{count}} standards for this class's subject and grade.",
+    noMatch_one:
+      "No standards match this class's subject and grade. This is the school's only standard.",
+    noMatch_other:
+      "No standards match this class's subject and grade. These are all {{count}} of the school's standards.",
+    found_one: "{{count}} standard found.",
+    found_other: "{{count}} standards found.",
+    nothing: "No standard has all these words. Try fewer words, or part of the code.",
+    more: "Show more",
+  },
   import: "Import standards",
   sets: "Your sets",
   none: "No standards yet. Import a set from a link or a file to start.",

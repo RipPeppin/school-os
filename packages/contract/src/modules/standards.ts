@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { api, id, postRead } from "../procedure.ts";
-import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
+import { Id, IsoDateTime, NoNul, SchoolScoped } from "../record.ts";
+import { SectionId } from "../schemas.ts";
 import { toCsv } from "../import.ts";
 import { MAX_IMPORT_BYTES } from "./imports.ts";
 
@@ -180,6 +181,39 @@ export const StandardsPreview = SetFields.extend({
 });
 export type StandardsPreview = z.infer<typeof StandardsPreview>;
 
+/** A standard on a unit or an assignment (issue 607), in its current wording. */
+export const TaggedStandard = Standard.pick({
+  id: true,
+  code: true,
+  text: true,
+  retired: true,
+}).extend({
+  /** New work may still be tagged with it: current, in a set that is on, and not a heading. */
+  pickable: z.boolean(),
+});
+export type TaggedStandard = z.infer<typeof TaggedStandard>;
+
+/**
+ * What an editor changes on a unit's or an assignment's standards: only what this person ticked and
+ * unticked, so saving from an old tab never drops a tag someone else has added since.
+ */
+export const StandardTagChange = z.object({
+  add: z.array(NoNul.min(1)).max(500),
+  remove: z.array(NoNul.min(1)).max(500),
+});
+export type StandardTagChange = z.infer<typeof StandardTagChange>;
+
+/** How many standards the picker loads at a time. */
+export const STANDARDS_PAGE = 25;
+const Named = Standard.pick({ id: true, code: true, text: true });
+/** A standard as the picker lists it, with where it sits in its set. */
+export const StandardChoice = Named.extend({
+  setTitle: z.string(),
+  /** The headings it is under, the widest first. */
+  headings: z.array(Named),
+});
+export type StandardChoice = z.infer<typeof StandardChoice>;
+
 /** Curriculum standard sets (issue 606). Staff whose role allows `manageStandards`. */
 export const standardsProcedures = {
   sets: api
@@ -234,4 +268,28 @@ export const standardsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ setId: id, active: z.boolean() }))
     .output(z.object({ ok: z.literal(true) })),
+  choices: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/standards",
+      summary:
+        "Standards the class's teachers can tag its work with, a page at a time: the ones for its subject and grade, or a search of every set that is on",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(
+      z.object({
+        sectionId: SectionId,
+        /** Every word must be in the standard's code or text, or in a heading above it. */
+        query: NoNul.max(200).optional(),
+        offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
+      }),
+    )
+    .output(
+      z.object({
+        choices: z.array(StandardChoice).max(STANDARDS_PAGE),
+        total: z.number().int(),
+        /** Without a search: these match the class. False when none do, so these are all the school's. */
+        forClass: z.boolean(),
+      }),
+    ),
 };

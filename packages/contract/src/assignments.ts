@@ -2,6 +2,7 @@
 // assignment is a gradebook line item (ADR 0005); its results are the gradebook's results.
 import * as z from "zod";
 import { type DueDate, LineItem, Result, ResultStatus } from "./modules/gradebook.ts";
+import { StandardTagChange } from "./modules/standards.ts";
 import { IsoDateTime } from "./record.ts";
 import { Person, PersonId, SectionId, WorkKind } from "./schemas.ts";
 
@@ -61,6 +62,10 @@ export const AssignmentDraft = z.object({
    * a date already past.
    */
   assignedAt: IsoDateTime.nullable().default(null),
+  /** Curriculum standards ticked and unticked (issue 607). Left out, they stay as they are. */
+  standards: StandardTagChange.optional(),
+  /** New work only: the unit of the class it goes into, as its last item. Add its standards yourself. */
+  unitId: id.optional(),
 });
 
 /**

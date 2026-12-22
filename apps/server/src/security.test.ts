@@ -510,6 +510,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "standards.import": (c) =>
       c.standards.import({ source: { kind: "case", file: "{}" }, fingerprint: "x" }),
     "standards.setActive": (c) => c.standards.setActive({ setId: "standards-math", active: false }),
+    "standards.choices": (c) => c.standards.choices({ sectionId: "any" }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -1910,6 +1911,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       as(DEMO.parent).standards.import({ source: { kind: "case", file: "{}" }, fingerprint: "x" }),
     "standards.setActive": () =>
       as(DEMO.office).standards.setActive({ setId: "standards-math", active: false }),
+    "standards.choices": (f) => as(DEMO.teacher).standards.choices({ sectionId: f.notTaught.id }),
     "webhooks.list": () => as(DEMO.office).webhooks.list(),
     "webhooks.create": () =>
       as(DEMO.office).webhooks.create({
@@ -2080,6 +2082,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "standards.preview": "read",
     "standards.import": "standards.imported",
     "standards.setActive": "standards.switched",
+    "standards.choices": "read",
     "exports.oneRoster": "records.exported",
     "exports.full": "records.exported",
     "feedback.send": "self",

@@ -29,6 +29,9 @@ export const work = {
   save: "Save assignment",
   saved: "Assignment saved",
   notSaved: "Couldn't save. Check the fields and try again.",
+  unit: "Unit (optional)",
+  noUnit: "Not in a unit",
+  unitHint: "Puts the assignment last in the unit and ticks the unit's standards below.",
   addFile: "Add file",
   uploading: "Uploading…",
   uploadFailed: "That file didn't upload. It may be too large or a type the school doesn't accept.",
@@ -94,7 +97,7 @@ export const work = {
   copyTitle: "Copy to another class",
   copyTo: "Class",
   copyNote:
-    "The copy keeps the due date and starts with scores held. Students' own due dates aren't copied.",
+    "The copy keeps the due date and starts with scores held. Its curriculum standards are copied. Students' own due dates aren't.",
   copied: "Copied to {{course}}",
   notCopied: "Couldn't copy. Try again.",
   cancel: "Cancel",

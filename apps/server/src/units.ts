@@ -6,6 +6,7 @@ import {
   inQuizOrder,
   isScheduled,
   markQuiz,
+  MAX_UNIT_ITEMS,
   type PersonId,
   practiceLayout,
   quizPoints,
@@ -23,6 +24,7 @@ import { containsText, editorText, rankName } from "./search-query.ts";
 import type { MaterialSearch } from "./search-materials.ts";
 import { sectionOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { tagsOf, tagWork } from "./standard-tags.ts";
 
 const os = authed;
 type UnitRow = typeof t.unit.$inferSelect;
@@ -39,6 +41,21 @@ async function unitToChange(v: SignedIn, id: string) {
 /** Changes to one class's units take turns, so positions never collide. */
 const lockUnits = (tx: SchoolDb, sectionId: SectionId) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`units:${sectionId}`}))`);
+
+/** Puts new work last in one of its class's units (issue 607), in the caller's transaction. */
+export async function addWorkToUnit(
+  tx: SchoolDb,
+  sectionId: SectionId,
+  unitId: string,
+  assignmentId: string,
+) {
+  const [unit] = await tx.select().from(t.unit).where(eq(t.unit.id, unitId)).for("update");
+  if (!unit || unit.sectionId !== sectionId) throw new ORPCError("NOT_FOUND");
+  if (unit.items.length >= MAX_UNIT_ITEMS)
+    throw new ORPCError("BAD_REQUEST", { message: "This unit is full." });
+  const items: UnitItem[] = [...unit.items, { kind: "assignment", assignmentId }];
+  await tx.update(t.unit).set({ items }).where(eq(t.unit.id, unitId));
+}
 
 /** Unit items as people read them: linked work gets its current title; deleted work drops out. */
 async function itemShower(
@@ -112,7 +129,16 @@ export const units = {
       staff,
       studentId,
     );
-    return rows.map((r) => ({ ...toUnit(r), items: r.items.flatMap(show) }));
+    const standards = await tagsOf(
+      db,
+      "unitId",
+      rows.map((r) => r.id),
+    );
+    return rows.map((r) => ({
+      ...toUnit(r),
+      items: r.items.flatMap(show),
+      standards: standards(r.id),
+    }));
   }),
 
   save: os.units.save.handler(async ({ context, input }) => {
@@ -142,19 +168,22 @@ export const units = {
       )
     )
       throw new ORPCError("BAD_REQUEST", { message: "Link only this class's work." });
-    const { id, sectionId, title, hidden, items } = input;
+    const { id, sectionId, title, hidden, items, standards } = input;
     if (id) {
       const existing = await unitToChange(context, id);
       if (existing.sectionId !== sectionId)
         throw new ORPCError("BAD_REQUEST", { message: "A unit stays in its class." });
-      const [row] = await db
-        .update(t.unit)
-        .set({ title, hidden, items })
-        .where(eq(t.unit.id, id))
-        .returning();
-      // Deleted meanwhile.
-      if (!row) throw new ORPCError("NOT_FOUND");
-      return toUnit(row);
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(t.unit)
+          .set({ title, hidden, items })
+          .where(eq(t.unit.id, id))
+          .returning();
+        // Deleted meanwhile.
+        if (!row) throw new ORPCError("NOT_FOUND");
+        await tagWork(tx, schoolId, { unitId: id }, standards);
+        return toUnit(row);
+      });
     }
     // A new unit goes last.
     return db.transaction(async (tx) => {
@@ -175,7 +204,9 @@ export const units = {
           items,
         })
         .returning();
-      return toUnit(mustExist(row));
+      const unit = toUnit(mustExist(row));
+      await tagWork(tx, schoolId, { unitId: unit.id }, standards);
+      return unit;
     });
   }),
 

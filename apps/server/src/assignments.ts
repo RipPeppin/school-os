@@ -49,6 +49,8 @@ import {
   toLineItem,
   toResult,
 } from "./gradebook.ts";
+import { copyTags, tagsOf, tagWork } from "./standard-tags.ts";
+import { addWorkToUnit } from "./units.ts";
 
 const os = authed;
 /** The newest-due assignments a class list returns. */
@@ -330,10 +332,17 @@ export const assignments = {
     const row = await lineItemFor(db, input.assignmentId);
     const section = await sectionOf(db, row.sectionId);
     const assignment = toAssignment(row);
+    const standardsOf = async () => (await tagsOf(db, "lineItemId", [row.id]))(row.id);
     const studentId = input.studentId ?? ownStudentId(viewing);
     if (!studentId) {
       await can.readWork(context, section.id);
-      return { assignment, section, submission: null, result: null };
+      return {
+        assignment,
+        section,
+        submission: null,
+        result: null,
+        standards: await standardsOf(),
+      };
     }
     const view = await can.studentWork(context, studentId);
     if (!(await wasStudentOf(db, section.id, studentId))) throw new ORPCError("NOT_FOUND");
@@ -348,6 +357,7 @@ export const assignments = {
       section,
       submission: await submissionOf(db, row.id, studentId),
       result: result && !view.seesHeld && !seen?.posted ? heldResult(result) : result,
+      standards: await standardsOf(),
     };
   }),
 
@@ -355,7 +365,9 @@ export const assignments = {
     const { db, schoolId } = context;
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
-    const { description, assignedAt: scheduled, ...fields } = input;
+    const { description, assignedAt: scheduled, standards, unitId, ...fields } = input;
+    if (input.id && unitId)
+      throw new ORPCError("BAD_REQUEST", { message: "Only new work can start in a unit." });
     // Null shows it now: a date already past stays, a later one becomes now.
     const existing = input.id && !scheduled ? await lineItemFor(db, input.id) : undefined;
     const assignedAt =
@@ -363,14 +375,18 @@ export const assignments = {
       (existing && !isScheduled(existing, context.today)
         ? existing.assignedAt
         : await schoolNow(db));
-    const row = await saveLineItem(
-      db,
-      schoolId,
-      { ...fields, description: description || null, assignedAt },
-      // New work starts held, so the teacher posts scores when the whole class is graded.
-      { assignedAt, source: "assignments", posted: false },
-    );
-    return toAssignment(row);
+    return db.transaction(async (tx) => {
+      const row = await saveLineItem(
+        tx,
+        schoolId,
+        { ...fields, description: description || null, assignedAt },
+        // New work starts held, so the teacher posts scores when the whole class is graded.
+        { assignedAt, source: "assignments", posted: false },
+      );
+      await tagWork(tx, schoolId, { lineItemId: row.id }, standards);
+      if (unitId) await addWorkToUnit(tx, input.sectionId, unitId, row.id);
+      return toAssignment(row);
+    });
   }),
 
   submit: os.assignments.submit.handler(async ({ context, input }) => {
@@ -395,10 +411,11 @@ export const assignments = {
     await can.readWork(context, row.sectionId);
     const section = await sectionOf(db, row.sectionId);
     const students = await studentsOn(db, section.id, context.today);
-    const [results, submissions, dueDates] = await Promise.all([
+    const [results, submissions, dueDates, standards] = await Promise.all([
       db.select().from(t.result).where(eq(t.result.lineItemId, row.id)),
       db.select().from(t.submission).where(eq(t.submission.lineItemId, row.id)),
       dueDatesOf(db, row.id),
+      tagsOf(db, "lineItemId", [row.id]),
     ]);
     const entries = students
       .map((s) => Person.parse(present(s)))
@@ -413,7 +430,7 @@ export const assignments = {
           submission: s ? toSubmission(s) : null,
         };
       });
-    return { assignment: toAssignment(row), section, entries };
+    return { assignment: toAssignment(row), section, entries, standards: standards(row.id) };
   }),
 
   grade: os.assignments.grade.handler(async ({ context, input }) => {
@@ -499,23 +516,26 @@ export const assignments = {
     if (!category) throw new ORPCError("BAD_REQUEST", { message: "That class has no categories." });
     const assignedAt = isScheduled(row, context.today) ? row.assignedAt : await schoolNow(db);
     // Held like new work; students' own due dates stay with the original.
-    const copy = await saveLineItem(
-      db,
-      schoolId,
-      {
-        sectionId: input.sectionId,
-        categoryId: category.id,
-        title: row.title,
-        kind: row.kind,
-        description: row.description,
-        dueAt: row.dueAt,
-        pointsPossible: row.pointsPossible,
-        submission: row.submission,
-        attachments: row.attachments,
-      },
-      { assignedAt, source: "assignments", posted: false },
-    );
-    return toAssignment(copy);
+    return db.transaction(async (tx) => {
+      const copy = await saveLineItem(
+        tx,
+        schoolId,
+        {
+          sectionId: input.sectionId,
+          categoryId: category.id,
+          title: row.title,
+          kind: row.kind,
+          description: row.description,
+          dueAt: row.dueAt,
+          pointsPossible: row.pointsPossible,
+          submission: row.submission,
+          attachments: row.attachments,
+        },
+        { assignedAt, source: "assignments", posted: false },
+      );
+      await copyTags(tx, row.id, copy.id);
+      return toAssignment(copy);
+    });
   }),
 };
 

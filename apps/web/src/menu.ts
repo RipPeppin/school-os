@@ -13,6 +13,7 @@ import { manifest as discussions } from "@school-os/module-discussions";
 import { manifest as units } from "@school-os/module-units";
 import { manifest as quizzes } from "@school-os/module-quizzes";
 import { manifest as rubrics } from "@school-os/module-rubrics";
+import { manifest as standards } from "@school-os/module-standards";
 import { manifest as surveys } from "@school-os/module-surveys";
 import { manifest as core } from "./core/manifest.ts";
 
@@ -26,6 +27,7 @@ export const manifests: ModuleManifest[] = [
   discussions,
   quizzes,
   rubrics,
+  standards,
   attendance,
   messages,
   staffHub,

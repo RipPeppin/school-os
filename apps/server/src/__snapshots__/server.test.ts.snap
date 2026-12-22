@@ -2553,6 +2553,22 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
@@ -2712,6 +2728,22 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
   {
@@ -2739,6 +2771,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
   },
 ]
@@ -2808,6 +2841,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
   },
 ]
@@ -2961,6 +2995,22 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
   {
@@ -2988,6 +3038,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
   },
 ]
@@ -3057,6 +3108,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
   },
 ]
@@ -3210,6 +3262,22 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
   {
@@ -3237,6 +3305,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
   },
 ]
@@ -3306,6 +3375,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
   },
 ]
@@ -3377,6 +3447,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
   },
 ]
@@ -3487,6 +3558,22 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
@@ -3599,6 +3686,22 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
@@ -64187,6 +64290,22 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
@@ -64340,6 +64459,22 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
   {
@@ -64367,6 +64502,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
   },
 ]
@@ -64520,6 +64656,22 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
   {
@@ -64547,6 +64699,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
   },
 ]
@@ -64700,6 +64853,22 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
   {
@@ -64727,6 +64896,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
   },
 ]
@@ -64837,6 +65007,22 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]

@@ -1,9 +1,12 @@
 import {
+  errorKind,
   type Assignment,
   type AssignmentDraft,
   type Category,
   type SectionId,
+  MAX_UNIT_ITEMS,
   SubmissionMode,
+  type TaggedStandard,
   WorkKind,
 } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
@@ -19,6 +22,7 @@ import {
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
   SelectContent,
@@ -31,9 +35,17 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFiles, useMe, useSaveAssignment } from "../hooks.ts";
+import {
+  StandardsPicker,
+  unavailableStandards,
+  useStandardsOn,
+  useTickedStandards,
+} from "@school-os/module-standards";
+
+import { useFiles, useMe, useSaveAssignment, useUnits } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
+const NO_UNIT = "none";
 const modes = ["online", "paper", "none", "quiz", "discussion"] as const satisfies SubmissionMode[];
 
 /** Create or edit an assignment. Saving also creates or updates its gradebook column. */
@@ -41,12 +53,15 @@ export function AssignmentForm({
   sectionId,
   categories,
   editing,
+  standards: saved = [],
   open,
   onOpenChange,
 }: {
   sectionId: SectionId;
   categories: Category[];
   editing?: Assignment | undefined;
+  /** The standards on the assignment being edited. */
+  standards?: TaggedStandard[] | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -76,9 +91,34 @@ export function AssignmentForm({
     // Only a later day is a schedule; work students already see shows "now".
     assignedAt: li && li.assignedAt.slice(0, 10) > today ? li.assignedAt : null,
   }));
+  const standards = useTickedStandards(saved);
+  const unavailable = unavailableStandards(save.error);
+  // Only new work starts in a unit, and only a school with standards needs the choice here.
+  const units = useUnits(sectionId);
+  const standardsOn = useStandardsOn(sectionId);
+  // A failed load says so in place of the choice.
+  const classUnits = units.data;
+  const openUnits = classUnits?.filter((u) => u.items.length < MAX_UNIT_ITEMS) ?? [];
+  const [unitId, setUnitId] = useState<string>();
+  // Undefined again if someone deletes the unit while this is open.
+  const unit = openUnits.find((u) => u.id === unitId);
+  /** What the chosen unit ticked, which goes again when the teacher chooses another. */
+  const [fromUnit, setFromUnit] = useState<TaggedStandard[]>([]);
+  const chooseUnit = (id: string) => {
+    const next = openUnits.find((u) => u.id === id)?.standards.filter((s) => s.pickable) ?? [];
+    standards.swap(fromUnit, next);
+    setFromUnit(next);
+    setUnitId(id === NO_UNIT ? undefined : id);
+  };
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const draft = { ...fields, title, description };
+  const draft: AssignmentDraft = {
+    ...fields,
+    title,
+    description,
+    standards: standards.change,
+    ...(unit && { unitId: unit.id }),
+  };
   const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
     setFields((d) => ({ ...d, [key]: value }));
   const ids = {
@@ -108,6 +148,8 @@ export function AssignmentForm({
         toast.add({ title: t("work.saved"), type: "success" });
         onOpenChange(false);
       },
+      // The unit may be gone or full: show the class's units as they are now.
+      onError: () => void units.refetch(),
     });
   };
 
@@ -220,8 +262,28 @@ export function AssignmentForm({
                 .map((m) => ({ value: m, label: t(`work.mode.${m}`) }))}
               onChange={(v) => set("submission", SubmissionMode.parse(v))}
             />
+            {!editing && standardsOn && units.isError && !units.data && (
+              <QueryError kind={errorKind(units.error)} onRetry={units.refetch} />
+            )}
+            {!editing && standardsOn && openUnits.length > 0 && (
+              <Choice
+                label={t("work.unit")}
+                hint={t("work.unitHint")}
+                value={unit?.id ?? NO_UNIT}
+                options={[
+                  { value: NO_UNIT, label: t("work.noUnit") },
+                  ...openUnits.map((u) => ({ value: u.id, label: u.title })),
+                ]}
+                onChange={chooseUnit}
+              />
+            )}
+            <StandardsPicker
+              sectionId={sectionId}
+              standards={standards}
+              unavailable={unavailable}
+            />
           </FieldGroup>
-          {save.isError && <ErrorText>{t("work.notSaved")}</ErrorText>}
+          {save.isError && !unavailable.length && <ErrorText>{t("work.notSaved")}</ErrorText>}
           <DialogFooter>
             <Button type="submit" disabled={save.isPending || uploading}>
               {t("work.save")}
@@ -235,6 +297,7 @@ export function AssignmentForm({
 
 function Choice(props: {
   label: string;
+  hint?: string;
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
@@ -248,7 +311,7 @@ function Choice(props: {
         value={props.value || null}
         onValueChange={(v) => typeof v === "string" && props.onChange(v)}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger id={id} className="w-full" aria-describedby={props.hint && `${id}-hint`}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -259,6 +322,7 @@ function Choice(props: {
           ))}
         </SelectContent>
       </Select>
+      {props.hint && <FieldDescription id={`${id}-hint`}>{props.hint}</FieldDescription>}
     </Field>
   );
 }

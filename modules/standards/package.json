@@ -1,0 +1,22 @@
+{
+  "name": "@school-os/module-standards",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@school-os/contract": "workspace:*",
+    "@school-os/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "react": "^19.3.1",
+    "react-i18next": "^18.0.3"
+  }
+}

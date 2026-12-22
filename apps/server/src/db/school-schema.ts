@@ -1259,7 +1259,26 @@ export const standard = pgTable(
     position: integer().notNull(),
     retired: boolean().notNull().default(false),
   },
-  (t) => [unique().on(t.setId, t.sourceId)],
+  (t) => [unique().on(t.setId, t.sourceId), index().on(t.parentId)],
+);
+
+/** A curriculum standard on a unit or on an assignment (issue 607). The tag goes with the unit. */
+export const standardTag = pgTable(
+  "standard_tag",
+  {
+    schoolId: schoolId(),
+    standardId: text("standard_id")
+      .notNull()
+      .references(() => standard.id),
+    unitId: text("unit_id").references(() => unit.id, { onDelete: "cascade" }),
+    lineItemId: text("line_item_id").references(() => lineItem.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    unique().on(t.unitId, t.standardId),
+    unique().on(t.lineItemId, t.standardId),
+    index().on(t.standardId),
+    check("standard_tag_one_target", sql`num_nonnulls(${t.unitId}, ${t.lineItemId}) = 1`),
+  ],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */

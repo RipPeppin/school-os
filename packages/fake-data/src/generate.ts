@@ -47,7 +47,7 @@ import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
 import { staffLinks } from "./data/links.ts";
-import { buildStandards } from "./data/standards.ts";
+import { buildStandards, buildStandardTags } from "./data/standards.ts";
 import { buildGroups } from "./data/groups.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
@@ -700,6 +700,7 @@ export function generateDataset(seed = 20261209): Dataset {
     });
   const quiz = buildQuiz(sections, categories);
   lineItems.push(quiz.lineItem);
+  const units = buildUnits(sections, lineItems);
   const staffProjects = projects();
   const events = buildEvents(sections, lineItems, staffProjects);
 
@@ -746,7 +747,7 @@ export function generateDataset(seed = 20261209): Dataset {
     announcements,
     discussions,
     discussionReplies,
-    units: buildUnits(sections, lineItems),
+    units,
     syllabi: buildSyllabi(sections),
     quizzes: [quiz.quiz],
     rubrics: buildRubrics(sections),
@@ -756,6 +757,7 @@ export function generateDataset(seed = 20261209): Dataset {
     projects: staffProjects,
     staffLinks: staffLinks(),
     standardSets: buildStandards(),
+    standardTags: buildStandardTags(units),
     groups: buildGroups(people),
     auditLog: [],
     finalGrades: [],
@@ -807,6 +809,8 @@ export type Dataset = {
   /** Links on the staff home page (issue 486). */
   staffLinks: ReturnType<typeof staffLinks>;
   standardSets: ReturnType<typeof buildStandards>;
+  /** Standards on units and assignments (issue 607). */
+  standardTags: ReturnType<typeof buildStandardTags>;
   /** Groups that aren't classes (issue 483). */
   groups: StudentGroup[];
   /** Append-only (ADR 0007). */

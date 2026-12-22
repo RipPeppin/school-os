@@ -3,6 +3,7 @@
 import * as z from "zod";
 import { WorkAttachment } from "./assignments.ts";
 import { QuizQuestion, QuizQuestionForStudent, uniqueIds } from "./quizzes.ts";
+import { StandardTagChange, TaggedStandard } from "./modules/standards.ts";
 import { RichText, SectionId } from "./schemas.ts";
 
 const id = z.string().min(1);
@@ -60,6 +61,9 @@ export const ShownUnitItem = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** The most items a unit holds. */
+export const MAX_UNIT_ITEMS = 100;
+
 /** Create (no id) or edit a unit. */
 export const UnitDraft = z.object({
   id: id.optional(),
@@ -69,10 +73,12 @@ export const UnitDraft = z.object({
   hidden: z.boolean(),
   items: z
     .array(UnitItem)
-    .max(100)
+    .max(MAX_UNIT_ITEMS)
     .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
       message: "Give each practice quiz its own ID.",
     }),
+  /** Curriculum standards ticked and unticked (issue 607). Left out, they stay as they are. */
+  standards: StandardTagChange.optional(),
 });
 
 export const Unit = z.object({
@@ -85,7 +91,10 @@ export const Unit = z.object({
 });
 
 /** A unit as the list returns it. Work that was deleted drops out. */
-export const ShownUnit = Unit.extend({ items: z.array(ShownUnitItem) });
+export const ShownUnit = Unit.extend({
+  items: z.array(ShownUnitItem),
+  standards: z.array(TaggedStandard),
+});
 
 export type UnitItem = z.infer<typeof UnitItem>;
 export type ShownUnitItem = z.infer<typeof ShownUnitItem>;

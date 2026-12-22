@@ -13,9 +13,15 @@ export const ErrorReason = z.enum([
   "attachmentUnavailable",
   /** A queued reply still points to an earlier conversation. */
   "topicMerged",
+  /** A standard just ticked is retired, in a set that is off, or a heading (issue 607). `ids` says which. */
+  "standardUnavailable",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
-export const ErrorData = z.object({ reason: ErrorReason });
+export const ErrorData = z.object({
+  reason: ErrorReason,
+  /** The records it is about, when the screen can point at them. */
+  ids: z.array(z.string()).optional(),
+});
 export type ErrorData = z.infer<typeof ErrorData>;
 
 /**

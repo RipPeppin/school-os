@@ -25,6 +25,8 @@ import {
   type StandardsFile,
 } from "./standards-import.ts";
 import { readLink } from "./standards-link.ts";
+import { choicesFor } from "./standard-tags.ts";
+import { sectionOf } from "./core.ts";
 
 const os = authed;
 const set = t.standardSet;
@@ -167,6 +169,13 @@ function lister(rows: StandardRow[]) {
 }
 
 export const standards = {
+  choices: os.standards.choices.handler(async ({ context, input }) => {
+    const section = await sectionOf(context.db, input.sectionId);
+    // Whoever may edit the class's units and assignments.
+    await can.gradeWork(context, section.id);
+    return choicesFor(context.db, section, input.query ?? "", input.offset ?? 0);
+  }),
+
   sets: os.standards.sets.handler(async ({ context }) => {
     can.manageStandards(context.viewer);
     return (await summaries(context.db).orderBy(asc(set.title), asc(set.id))).map(toSummary);
