@@ -276,6 +276,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       }),
     "attendance.register": (c) => c.attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
     "gradebook.studentGrades": (c) => c.gradebook.studentGrades({ studentId: DEMO.student612 }),
+    "gradebook.classPage": (c) =>
+      c.gradebook.classPage({ studentId: DEMO.student612, sectionId: A.section }),
     "gradebook.section": (c) => c.gradebook.section({ sectionId: A.section }),
     "gradebook.setFinalGrade": (c) =>
       c.gradebook.setFinalGrade({ sectionId: A.section, studentId: DEMO.student612, percent: 1 }),
@@ -1641,6 +1643,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       as(DEMO.teacher).attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
     "gradebook.studentGrades": (f) =>
       as(DEMO.parent).gradebook.studentGrades({ studentId: f.notTaught.student }),
+    "gradebook.classPage": (f) =>
+      as(DEMO.parent).gradebook.classPage({
+        studentId: f.notTaught.student,
+        sectionId: f.notTaught.id,
+      }),
     "gradebook.section": (f) => as(DEMO.teacher).gradebook.section({ sectionId: f.notTaught.id }),
     "gradebook.setFinalGrade": (f) =>
       as(DEMO.teacher).gradebook.setFinalGrade({
@@ -2051,6 +2058,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "attendance.correct": "attendance.changed",
     "attendance.register": "read",
     "gradebook.studentGrades": "read",
+    "gradebook.classPage": "read",
     "gradebook.section": "read",
     "gradebook.setFinalGrade": "grade.overridden",
     "gradebook.setGradingRules": "gradingRules.changed",
@@ -2437,6 +2445,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       c.gradebook.studentGrades({ studentId }),
       c.gradebook.trend({ studentId }),
       c.assignments.todo({ studentId }),
+      c.gradebook.classPage({ studentId, sectionId: mathClass.id }),
     ];
     const classReads = (c: ApiClient, sectionId: string) => [
       c.gradebook.section({ sectionId }),
@@ -2447,7 +2456,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
 
     // Billing: no grades, no gradebooks, no grading.
     const billing = as(DEMO.billing);
-    expect(await codes(studentReads(billing, DEMO.student612))).toEqual(refused(3));
+    expect(await codes(studentReads(billing, DEMO.student612))).toEqual(refused(4));
     expect(await codes(classReads(billing, mathClass.id))).toEqual(refused(2));
     expect(await code(billing.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe(
       "FORBIDDEN",
@@ -2457,7 +2466,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     // A parent: only their own children, never a gradebook or a score.
     const parent = as(DEMO.parent);
     const [child] = (await parent.core.me()).students;
-    expect(await codes(studentReads(parent, stranger))).toEqual(refused(3));
+    expect(await codes(studentReads(parent, stranger))).toEqual(refused(4));
     expect(await codes(classReads(parent, mathClass.id))).toEqual(refused(2));
     expect(await code(parent.gradebook.setResult(score(item!.id, child!.id)))).toBe("FORBIDDEN");
 
@@ -2470,11 +2479,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       .where(eq(t.guardianship.seesGrades, false));
     const noGrades = as(limited!.guardianId);
     expect(await code(noGrades.core.sections({ studentId: limited!.studentId }))).toBe("ok");
-    expect(await codes(studentReads(noGrades, limited!.studentId))).toEqual(refused(3));
+    expect(await codes(studentReads(noGrades, limited!.studentId))).toEqual(refused(4));
+
+    // A class the child isn't in reads the same as one that doesn't exist (issue 799).
+    const childsClasses = (await parent.core.sections({ studentId: child!.id })).map((s) => s.id);
+    for (const sectionId of [notTaught.id, SectionId.parse("no-such-class")].filter(
+      (id) => !childsClasses.includes(id),
+    ))
+      expect(await code(parent.gradebook.classPage({ studentId: child!.id, sectionId }))).toBe(
+        "NOT_FOUND",
+      );
 
     // A student: only themself; no class gradebook, no scores, nothing to grade.
     const student = as(DEMO.student612);
-    expect(await codes(studentReads(student, stranger))).toEqual(refused(3));
+    expect(await codes(studentReads(student, stranger))).toEqual(refused(4));
     expect(await codes(classReads(student, mathClass.id))).toEqual(refused(2));
     expect(await code(student.gradebook.setResult(score(item!.id, DEMO.student612)))).toBe(
       "FORBIDDEN",
@@ -2487,7 +2505,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(await code(teacher.gradebook.setResult(score(otherItem!.id, stranger)))).toBe(
       "FORBIDDEN",
     );
-    expect(await codes(studentReads(teacher, stranger))).toEqual(refused(3));
+    expect(await codes(studentReads(teacher, stranger))).toEqual(refused(4));
     // The office reads every gradebook but changes no score.
     const office = as(DEMO.office);
     expect(await codes(classReads(office, notTaught.id))).toEqual(["ok", "ok"]);

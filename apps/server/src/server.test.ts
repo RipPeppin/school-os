@@ -6,7 +6,7 @@ import { ORPCError } from "@orpc/client";
 import { hasRole, HOME_LIMITS, PersonId, starterAccess, unitSources } from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 import { cookieOf, FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -215,6 +215,69 @@ describePostgres("server on PostgreSQL", () => {
         { before: 91, after: null },
       ]),
     );
+  });
+
+  it("gives a class page only posted results, and never a 0 before anything counts (issue 799)", async () => {
+    const teacher = server(DEMO.teacher);
+    const student = server(DEMO.student612);
+    const studentId = DEMO.student612;
+    const [math] = (await teacher.core.sections({})).filter((c) =>
+      c.studentIds.includes(studentId),
+    );
+    const sectionId = math!.id;
+    const page = () => student.gradebook.classPage({ studentId, sectionId });
+    const before = await page();
+    expect(before.scores.length).toBeGreaterThan(0);
+    const { lineItem } = before.scores[0]!;
+    const assignmentId = lineItem.id;
+    // Later tests compare the seeded school with its snapshots, so the row goes back exactly.
+    const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
+    const db = schoolDb(seedUrl);
+    const cell = and(eq(t.result.lineItemId, assignmentId), eq(t.result.studentId, studentId));
+    const [seeded] = await db.select().from(t.result).where(cell);
+    await teacher.assignments.grade({ assignmentId, studentId, score: 1, comment: "See me" });
+    try {
+      expect((await page()).scores).toContainEqual(
+        expect.objectContaining({ score: 1, comment: "See me" }),
+      );
+      // Held: neither the score nor the comment shows, and the grade is worked out without it.
+      await teacher.assignments.setPosted({ assignmentId, posted: false });
+      const held = await page();
+      expect(held.scores.map((s) => s.lineItem.id)).not.toContain(assignmentId);
+      expect(JSON.stringify(held)).not.toContain("See me");
+      const [grade] = (await student.gradebook.studentGrades({ studentId })).filter(
+        (g) => g.section.id === sectionId,
+      );
+      expect(held.percent).toBe(grade!.percent);
+      // Missing work shows even while held, without its comment.
+      await teacher.assignments.grade({ assignmentId, studentId, score: null, status: "missing" });
+      expect((await page()).missing).toContainEqual(
+        expect.objectContaining({ comment: null, turnIn: expect.any(String) }),
+      );
+      // Nothing posted: no grade and no letter, never 0.
+      const inClass = and(eq(t.lineItem.sectionId, sectionId), eq(t.lineItem.posted, true));
+      const posted = await db.update(t.lineItem).set({ posted: false }).where(inClass).returning();
+      try {
+        expect(await page()).toMatchObject({ percent: null, letter: null, scores: [] });
+      } finally {
+        await db
+          .update(t.lineItem)
+          .set({ posted: true })
+          .where(
+            inArray(
+              t.lineItem.id,
+              posted.map((p) => p.id),
+            ),
+          );
+      }
+      // The family sees the same page.
+      expect(await server(DEMO.parent).gradebook.classPage({ studentId, sectionId })).toEqual(
+        await page(),
+      );
+    } finally {
+      await db.update(t.result).set(seeded!).where(cell);
+      await teacher.assignments.setPosted({ assignmentId, posted: true });
+    }
   });
 
   it("grades by a class's late and missing rules and drop-lowest counts, and audits changing them", async () => {

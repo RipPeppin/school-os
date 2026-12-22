@@ -185,6 +185,17 @@ export function recentGrades(results: Result[], lineItems: LineItem[]) {
     });
 }
 
+/** How far a grade moved, in percentage points, over the last two weeks of its trend (`gradeTrend`). */
+export function gradeMove(points: readonly { date: string; percent: number }[], today: string) {
+  const from = new Date(`${today}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 14);
+  const cutoff = from.toISOString().slice(0, 10);
+  const now = points.at(-1);
+  const before = [...points].reverse().find((p) => p.date <= cutoff) ?? points[0];
+  if (points.length < 2 || !now || !before) return null;
+  return Math.round((now.percent - before.percent) * 10) / 10;
+}
+
 /**
  * A student's average in one class on each day it changed, from the results they may see. A teacher's
  * final grade is the whole line instead, ending `today`, so the line never jumps to it (issue 203).

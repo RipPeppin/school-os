@@ -37,6 +37,11 @@ export function useStudentGrades(studentId: string) {
   return useQuery(api.gradebook.studentGrades.queryOptions({ input: { studentId } }));
 }
 
+export function useClassPage(studentId: string, sectionId: string) {
+  const api = useApi();
+  return useQuery(api.gradebook.classPage.queryOptions({ input: { studentId, sectionId } }));
+}
+
 export function useGradeTrend(studentId: string) {
   const api = useApi();
   return useQuery(api.gradebook.trend.queryOptions({ input: { studentId } }));

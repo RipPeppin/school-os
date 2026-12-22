@@ -97,6 +97,40 @@ export const ClassGrade = z.object({
 
 export type ClassGrade = z.infer<typeof ClassGrade>;
 
+/** One student's page for one class (issue 799): only that student's own results. */
+export const ClassPage = z.object({
+  section: Section.pick({ id: true, courseName: true }),
+  teacherNames: z.array(z.string()),
+  /** Null until something counts. Never show a missing grade as 0. */
+  percent: z.number().nullable(),
+  letter: z.string().nullable(),
+  /** Percentage points moved in the last two weeks of graded work; null with nothing to compare. */
+  change: z.number().nullable(),
+  /** Work marked missing, oldest first, with the student's own due time. */
+  missing: z.array(
+    z.object({
+      lineItem: LineItem,
+      /** "online" when the student can still hand it in in the app; else the teacher decides. */
+      turnIn: z.enum(["online", "teacher"]),
+      comment: z.string().nullable(),
+    }),
+  ),
+  /** Posted scores, latest due first. */
+  scores: z.array(
+    z.object({
+      lineItem: LineItem,
+      /** The score as it counts (`countedScore`); null when the work is excused. */
+      score: z.number().nullable(),
+      /** The teacher's score, when a late penalty changed it. */
+      beforePenalty: z.number().nullable(),
+      late: z.boolean(),
+      comment: z.string().nullable(),
+    }),
+  ),
+});
+
+export type ClassPage = z.infer<typeof ClassPage>;
+
 export const gradebookProcedures = {
   studentGrades: api
     .route({
@@ -108,6 +142,16 @@ export const gradebookProcedures = {
     .errors({ FORBIDDEN: {} })
     .input(ByStudent.extend({ gradingPeriodId: id.optional() }))
     .output(z.array(ClassGrade)),
+  classPage: api
+    .route({
+      method: "GET",
+      path: "/students/{studentId}/classes/{sectionId}",
+      summary:
+        "A student's grade, missing work and scores in one class this grading period; students and parents see posted work only",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(ByStudent.extend({ sectionId: SectionId }))
+    .output(ClassPage),
   section: api
     .route({
       method: "GET",

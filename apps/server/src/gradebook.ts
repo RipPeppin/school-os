@@ -4,12 +4,16 @@
 import { ORPCError } from "@orpc/server";
 import {
   classGlance,
+  countedScore,
+  dueAtFor,
   gradeChange,
+  gradeMove,
   gradeTrend,
   type GradeInput,
   type GradingRules,
   type GradingSettings,
   handInStatus,
+  handsInOnline,
   type LineItem,
   LineItem as LineItemSchema,
   letterFor,
@@ -759,6 +763,90 @@ export const gradebook = {
   studentGrades: os.gradebook.studentGrades.handler(({ context, input }) =>
     studentGradesFor(context, input),
   ),
+
+  classPage: os.gradebook.classPage.handler(async ({ context, input }) => {
+    const { db } = context;
+    const { studentId, sectionId } = input;
+    const view = await can.studentWork(context, studentId);
+    // A class the student isn't in and a class that doesn't exist answer the same.
+    if (!view.sectionIds.includes(sectionId)) throw new ORPCError("NOT_FOUND");
+    const [section, { scale, periodId }] = await Promise.all([
+      sectionOf(db, sectionId),
+      scaleAndPeriod(db),
+    ]);
+    const [book, finals, people] = await Promise.all([
+      bookOf(db, [sectionId], periodId, studentId, view.seesHeld ? undefined : context.today),
+      finalGradesOf(db, [sectionId], periodId, studentId),
+      peopleById(db, [studentId, ...section.teacherIds]),
+    ]);
+    const { categories, rules, lineItems, results, dueDates } = forSection(book, sectionId);
+    const isPosted = (r: Result) => view.seesHeld || book.posted.has(r.lineItemId);
+    const shown = results.filter(isPosted);
+    const final = finals(sectionId, studentId);
+    const percent = final ?? weightedPercent(categories, lineItems, shown, rules, dueDates);
+    const points = gradeTrend(forSection(book, sectionId), shown, final, context.today);
+    const resultOfItem = new Map(results.map((r) => [r.lineItemId, r]));
+    const work = lineItems.flatMap((li) => {
+      const result = resultOfItem.get(li.id);
+      const lineItem = { ...li, dueAt: dueAtFor(li, studentId, dueDates) };
+      return result ? [{ lineItem, result }] : [];
+    });
+    const missingIds = work.filter((w) => w.result.status === "missing").map((w) => w.lineItem.id);
+    const modes = new Map(
+      missingIds.length
+        ? (
+            await db
+              .select({ id: t.lineItem.id, submission: t.lineItem.submission })
+              .from(t.lineItem)
+              .where(inArray(t.lineItem.id, missingIds))
+          ).map((r) => [r.id, r.submission])
+        : [],
+    );
+    const inApp = handsInOnline(mustExist(people.get(studentId)));
+    const commentOf = (r: Result) => (isPosted(r) ? (r.comment ?? null) : null);
+    return {
+      section: { id: section.id, courseName: section.courseName },
+      teacherNames: section.teacherIds.flatMap((id) => {
+        const p = people.get(id);
+        return p ? [`${p.givenName} ${p.familyName}`] : [];
+      }),
+      percent,
+      letter: letterFor(percent, scale),
+      change: gradeMove(points, context.today),
+      missing: work
+        .filter((w) => w.result.status === "missing")
+        .map(({ lineItem, result }) => {
+          const mode = modes.get(lineItem.id);
+          return {
+            lineItem,
+            turnIn:
+              inApp && (mode === "online" || mode === "quiz" || mode === "discussion")
+                ? ("online" as const)
+                : ("teacher" as const),
+            comment: commentOf(result),
+          };
+        }),
+      scores: work
+        .filter(
+          ({ result: r }) =>
+            r.status !== "missing" && isPosted(r) && (r.score !== null || r.status === "excused"),
+        )
+        .reverse()
+        .map(({ lineItem, result }) => {
+          const counted =
+            result.status === "excused"
+              ? null
+              : (countedScore(result, lineItem, rules, dueDates) ?? result.score);
+          return {
+            lineItem,
+            score: counted,
+            beforePenalty: counted !== null && counted !== result.score ? result.score : null,
+            late: result.status === "late",
+            comment: commentOf(result),
+          };
+        }),
+    };
+  }),
 
   section: os.gradebook.section.handler(async ({ context, input }) => {
     const { db } = context;
