@@ -20,7 +20,11 @@ import {
   XIcon,
 } from "lucide-react";
 import { QuestionList } from "@school-os/module-quizzes";
-import { StandardsPicker, useTickedStandards } from "@school-os/module-standards";
+import {
+  StandardsPicker,
+  useStandardsLoading,
+  useTickedStandards,
+} from "@school-os/module-standards";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -253,6 +257,7 @@ function UnitEditor({
   );
   const [adding, setAdding] = useState<"attachment" | null>(null);
   const standards = useTickedStandards(unit?.standards ?? []);
+  const growing = useStandardsLoading(sectionId);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -551,7 +556,10 @@ function UnitEditor({
               <Button type="button" variant="outline" onClick={onClose}>
                 {t("units.cancel")}
               </Button>
-              <Button type="submit" disabled={save.isPending || uploading || !!changed || deleted}>
+              <Button
+                type="submit"
+                disabled={save.isPending || uploading || growing || !!changed || deleted}
+              >
                 {t("units.save")}
               </Button>
             </div>

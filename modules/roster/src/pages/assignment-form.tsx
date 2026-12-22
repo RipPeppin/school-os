@@ -45,7 +45,12 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
 
-import { StandardsPicker, useStandardsOn, useTickedStandards } from "@school-os/module-standards";
+import {
+  StandardsPicker,
+  useStandardsLoading,
+  useStandardsOn,
+  useTickedStandards,
+} from "@school-os/module-standards";
 
 import { useFiles, useLoadAssignment, useMe, useSaveAssignment, useUnits } from "../hooks.ts";
 
@@ -120,6 +125,7 @@ export function AssignmentForm({
   // Only new work starts in a unit, and only a school with standards needs the choice here.
   const units = useUnits(sectionId);
   const standardsOn = useStandardsOn(sectionId);
+  const growing = useStandardsLoading(sectionId) || (!editing && units.isLoading);
   // A failed load says so in place of the choice.
   const classUnits = units.data;
   const openUnits = classUnits?.filter((u) => u.items.length < MAX_UNIT_ITEMS) ?? [];
@@ -357,7 +363,10 @@ export function AssignmentForm({
             />
           )}
           <DialogFooter>
-            <Button type="submit" disabled={save.isPending || uploading || !!changed || deleted}>
+            <Button
+              type="submit"
+              disabled={save.isPending || uploading || growing || !!changed || deleted}
+            >
               {t("work.save")}
             </Button>
           </DialogFooter>
