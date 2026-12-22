@@ -2,13 +2,15 @@
 // same permission checks apply (issue 445). Lists are cut to what the screen shows (HOME_LIMITS).
 import { HOME_LIMITS, usesStaffHub, type HomeMeeting, type HomeMessage } from "@school-os/contract";
 import { hubPlain } from "@school-os/contract/staff-text";
+import { inArray } from "drizzle-orm";
 import { authed, isStaff, schoolWide, type SignedIn } from "./access.ts";
 import { announcementsFor } from "./announcements.ts";
 import { todoFor, toGradeFor } from "./assignments.ts";
 import { eventsFor } from "./calendar.ts";
-import { registersOn } from "./attendance.ts";
+import { registersOf } from "./attendance.ts";
 import { addDays, wallTimeIn } from "./clock.ts";
 import { peopleById, sectionsFor } from "./core.ts";
+import { schoolSchema as t } from "./db/index.ts";
 import { studentGradesFor } from "./gradebook.ts";
 import { groupMeetings } from "./groups.ts";
 import { familiesOf, threadsOf } from "./messaging.ts";
@@ -43,33 +45,41 @@ export const home = {
   teacher: os.home.teacher.handler(async ({ context }) => {
     const { db, today, schoolId } = context;
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay() || 7;
-    const [{ timeZone }, sections, registers, groups, events, toGrade, threads, mentions] =
-      await Promise.all([
-        schoolWide(db, schoolId),
-        sectionsFor(context, {}),
-        registersOn(db, today),
-        groupMeetings(context, today, today),
-        eventsFor(context, today, today),
-        toGradeFor(context),
-        threadsOf(context),
-        staffHubWaiting(context),
-      ]);
+    const [{ timeZone }, sections, groups, events, toGrade, threads, mentions] = await Promise.all([
+      schoolWide(db, schoolId),
+      sectionsFor(context, {}),
+      groupMeetings(context, today, today),
+      eventsFor(context, today, today),
+      toGradeFor(context),
+      threadsOf(context),
+      staffHubWaiting(context),
+    ]);
     const holiday = events.some(
       (e) => e.kind === "holiday" && e.allDay && e.audience.scope === "school",
     );
-    const classes: HomeMeeting[] = sections
+    const taking = sections
       // Only the classes they take today: a staff role can also show them every other class.
       .filter((s) => s.teacherIds.includes(context.viewer.id) || s.covering)
-      .filter((s) => !holiday && s.days.includes(weekday))
-      .map((section) => ({
+      .filter((s) => !holiday && s.days.includes(weekday));
+    // A class without students has no register.
+    const registers = taking.length
+      ? await registersOf(
+          db,
+          today,
+          inArray(
+            t.section.id,
+            taking.map((s) => s.id),
+          ),
+        )
+      : undefined;
+    const classes: HomeMeeting[] = taking.map((section) => {
+      const register = registers?.get(section.id);
+      return {
         kind: "class",
         section,
-        register: !registers.expected.has(section.id)
-          ? "none"
-          : registers.missing.has(section.id)
-            ? "missing"
-            : "taken",
-      }));
+        register: !register ? "none" : register.taken ? "taken" : "missing",
+      };
+    });
     // Only the groups they run: a meeting for their own child carries that child's ID.
     const run: HomeMeeting[] = groups
       .filter((e) => !e.studentIds)

@@ -144,7 +144,7 @@ export function Countdown({
       )}
       {register?.register === "taken" && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <statusIcon.success className="size-4" aria-hidden />
+          <statusIcon.done className="size-4" aria-hidden />
           {t("classes.attendanceTaken")}
           <Link
             to="/classes/$sectionId/attendance"

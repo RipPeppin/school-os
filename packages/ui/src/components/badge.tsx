@@ -18,9 +18,9 @@ const badgeVariants = cva(
         ghost: "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",
         // school-os: status pairs (contrast-checked in tokens.css)
-        success: "bg-success text-success-foreground",
+        // Finished or fine: a gray tick and words, not a tag.
+        done: "px-0 text-muted-foreground has-data-[icon=inline-start]:ps-0",
         warning: "bg-warning text-warning-foreground",
-        info: "bg-info text-info-foreground",
       },
     },
     defaultVariants: {
@@ -30,7 +30,7 @@ const badgeVariants = cva(
 );
 
 /**
- * Status variants (destructive, warning, success, info) lead with their status icon, so colour is
+ * Status variants (destructive, warning, done) lead with their status icon, so colour is
  * never the only cue. Pass `icon={false}` only where the same icon already sits beside the badge.
  */
 function Badge({

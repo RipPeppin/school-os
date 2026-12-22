@@ -188,6 +188,7 @@ function Absences() {
           loading={today.fetchStatus === "fetching"}
         />
       )}
+      {today.data && <NeedsMark students={today.data.needsMark} />}
       {absences.length > 0 && (
         <ul className="flex flex-col divide-y rounded-xl border bg-card">
           {absences.map(({ record, student, guardians }) => {
@@ -203,9 +204,14 @@ function Absences() {
                 </span>
                 <Badge
                   variant={
-                    record.reason ? "info" : record.status === "tardy" ? "warning" : "destructive"
+                    record.reason
+                      ? "secondary"
+                      : record.status === "tardy"
+                        ? "warning"
+                        : "destructive"
                   }
                 >
+                  {record.reason && <statusIcon.info data-icon="inline-start" aria-hidden />}
                   {record.reason
                     ? t("home.office.explained")
                     : t(`attendance.status.${record.status}`)}
@@ -251,11 +257,53 @@ function Absences() {
   );
 }
 
+/** Children whose teacher is their parent: the office marks them in that class (issue 804). */
+function NeedsMark({
+  students,
+}: {
+  students: NonNullable<ReturnType<typeof useAbsencesToday>["data"]>["needsMark"];
+}) {
+  const { t } = useTranslation();
+  const sections = useSections();
+  if (students.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="font-medium">{t("home.office.needsMark")}</h3>
+      <p className="text-sm text-muted-foreground">{t("home.office.needsMarkDetail")}</p>
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {students.map(({ student, sectionId }) => {
+          const course = sections.data?.find((s) => s.id === sectionId)?.courseName;
+          return (
+            <li
+              key={`${sectionId}:${student.id}`}
+              className="flex flex-wrap items-center gap-3 p-3"
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium">{personName(student)}</span>
+                <span className="truncate text-sm text-muted-foreground">{course}</span>
+              </span>
+              <Link
+                to="/classes/$sectionId/attendance"
+                params={{ sectionId }}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                {t("home.office.mark")}
+                <span className="sr-only">: {personName(student)}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /** What the absence list can't say by itself: whether it is complete. */
 function RegisterStatus({
   absences,
   registers: { expected, missing },
   otherAway,
+  needsMark,
   fresh,
   loading,
 }: NonNullable<ReturnType<typeof useAbsencesToday>["data"]> & {
@@ -263,7 +311,7 @@ function RegisterStatus({
   loading: boolean;
 }) {
   const { t } = useTranslation();
-  let status: { icon: "success" | "warning" | "info"; text: string };
+  let status: { icon: "done" | "warning" | "info"; text: string };
   if (expected === 0) {
     if (absences.length > 0) return null;
     status = { icon: "info", text: t("home.office.noClasses") };
@@ -275,14 +323,14 @@ function RegisterStatus({
     return null;
   } else if (otherAway > 0) {
     status = { icon: "warning", text: t("home.office.otherAway", { count: otherAway }) };
-  } else if (fresh) {
-    status = { icon: "success", text: t("home.office.everyoneHere") };
+  } else if (fresh && needsMark.length === 0) {
+    status = { icon: "done", text: t("home.office.everyoneHere") };
   } else {
     // Offline or failed: the notice or the error above already says so.
     return loading ? <ListSkeleton rows={1} /> : null;
   }
   const Icon = statusIcon[status.icon];
-  const color = { success: "text-success", warning: "text-warning", info: "" }[status.icon];
+  const color = { done: "", warning: "text-warning", info: "" }[status.icon];
   return (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
       <Icon className={cn("size-4 shrink-0", color)} aria-hidden />

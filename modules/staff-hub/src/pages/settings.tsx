@@ -111,14 +111,14 @@ function Preferences({ close }: Close) {
       storageFailed(error);
       if (error) return;
       if (p === d.preferences && emoji === p.favorites.join(" ")) {
-        toast.add({ title: t("done") });
+        toast.add({ title: t("done"), type: "success" });
         close();
         return;
       }
     }
     action.mutate(preferences, {
       onSuccess: () => {
-        toast.add({ title: t("done") });
+        toast.add({ title: t("done"), type: "success" });
         close();
       },
     });
@@ -318,7 +318,7 @@ function Policy({ close }: Close) {
           onClick={() =>
             action.mutate(p, {
               onSuccess: () => {
-                toast.add({ title: t("done") });
+                toast.add({ title: t("done"), type: "success" });
                 close();
               },
             })

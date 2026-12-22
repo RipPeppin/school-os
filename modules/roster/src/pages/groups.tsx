@@ -404,7 +404,7 @@ function GroupDialog({
       },
       {
         onSuccess: () => {
-          toast.add({ title: t("groups.saved", { name: wanted }) });
+          toast.add({ title: t("groups.saved", { name: wanted }), type: "success" });
           onClose();
         },
       },
@@ -679,7 +679,7 @@ function KindsDialog({
       { kinds: out.kinds },
       {
         onSuccess: () => {
-          toast.add({ title: t("groups.kindsSaved") });
+          toast.add({ title: t("groups.kindsSaved"), type: "success" });
           onClose();
         },
       },

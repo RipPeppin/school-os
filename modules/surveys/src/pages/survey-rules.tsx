@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SURVEY_MIN_GROUP, type SurveyRules } from "@school-os/contract";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -116,7 +117,12 @@ export function SurveyRulesSection({ saved }: { saved: SurveyRules }) {
             </Button>
           )}
           <div aria-live="polite" className="text-sm empty:hidden">
-            {done && !changed && <p>{t("surveys.rules.saved")}</p>}
+            {done && !changed && (
+              <p>
+                <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
+                {t("surveys.rules.saved")}
+              </p>
+            )}
             {save.isError && <ErrorText>{t("surveys.notSaved")}</ErrorText>}
           </div>
         </FieldGroup>

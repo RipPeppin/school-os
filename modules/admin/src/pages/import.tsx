@@ -472,7 +472,7 @@ function Done({
   return (
     <div className="flex flex-col gap-4 rounded-xl border bg-card p-6" aria-live="polite">
       <h2 className="flex items-center gap-2 font-heading text-lg font-bold">
-        <statusIcon.success className="size-5 text-success" aria-hidden />
+        <statusIcon.done className="size-5 text-muted-foreground" aria-hidden />
         {t("import.doneTitle")}
       </h2>
       <ul className="flex flex-col gap-1">
