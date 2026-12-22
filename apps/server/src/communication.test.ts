@@ -799,7 +799,7 @@ describePostgres("communication on PostgreSQL", () => {
       .where(eq(t.person.id, lone));
     const { givenName, familyName, arabicName } = data.people.find((p) => p.id === DEMO.teacher)!;
     const { noticeText } = await import("./notice-text.ts");
-    const said = noticeText.newMessage({ givenName, familyName, arabicName });
+    const said = noticeText.newMessage({ givenName, familyName, arabicName: arabicName ?? null });
     expect(said).toMatchObject({
       title: `New message from ${givenName} ${familyName}`,
       body: "Sign in to read and reply.",
@@ -810,14 +810,14 @@ describePostgres("communication on PostgreSQL", () => {
         },
       },
     });
-    const { title, body } = language === "ar" ? said.translations.ar : said;
+    const notice = language === "ar" ? said.translations.ar : said;
     expect(
       (await guardian.core.inbox()).map((n) => ({ title: n.title, body: n.body })),
-    ).toContainEqual({ title, body });
+    ).toContainEqual({ title: notice.title, body: notice.body });
     expect(emails.filter((m) => m.to === email).at(-1)).toEqual({
       to: email,
-      subject: title,
-      text: `${body}\n\nOpen it in the school app: link:/inbox?c=${its.id}\n`,
+      subject: notice.title,
+      text: `${notice.body}\n\nOpen it in the school app: link:/inbox?c=${its.id}\n`,
     });
     const replied = await guardian.messaging.send({ threadId: its.id, body: "Going well." });
     expect(replied.messages.map((m) => m.body)).toEqual([
@@ -1223,19 +1223,20 @@ describePostgres("communication on PostgreSQL", () => {
           studentId: th.studentId,
           people: th.participants.map((p) => p.id).toSorted(),
         })),
-      notices: (await c.core.inbox()).filter((n) => cancelled.test(n.title)).length,
+      // A message notice doesn't carry the subject (issue 790), so all of them count.
+      notices: (await c.core.inbox()).length,
     });
-    expect(await told(parent)).toEqual({ threads: [], notices: 0 });
-    expect(await told(otherGuardian)).toEqual({ threads: [], notices: 0 });
+    const before = { parent: await told(parent), other: await told(otherGuardian) };
+    expect([before.parent.threads, before.other.threads]).toEqual([[], []]);
     await teacher.conferences.cancel({ slotId });
     // One conversation from the teacher, and one notice, for each of the child's guardians.
-    for (const [guardian, client] of [
-      [DEMO.parent, parent],
-      ["guardian-1", otherGuardian],
+    for (const [guardian, client, had] of [
+      [DEMO.parent, parent, before.parent.notices],
+      ["guardian-1", otherGuardian, before.other.notices],
     ] as const)
       expect(await told(client)).toEqual({
         threads: [{ studentId: DEMO.student612, people: [DEMO.teacher, guardian].toSorted() }],
-        notices: 1,
+        notices: had + 1,
       });
     expect(await meeting(parent)).toEqual([]);
     expect(await code(parent.conferences.cancel({ slotId }))).toBe("NOT_FOUND");
