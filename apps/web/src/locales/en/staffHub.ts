@@ -485,7 +485,7 @@ export const staffHub = {
   groups: "Group mentions",
   newAttention: "New Staff Hub alerts ({{n}})",
   newReminder: "A staff message is due for review",
-  alertsTotal: "Alerts ({{n}})",
+  alertsTotal: "Alerts: {{n}}",
   dueReminders: "Reminders due ({{n}})",
   catchUp: "Catch up",
   quietBriefing: "Unread conversations ({{n}}). Review mentions, replies or all unread messages.",
