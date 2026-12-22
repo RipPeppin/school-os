@@ -4189,6 +4189,12 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   await page.getByRole("button", { name: "Check this link" }).click();
   await expect(main.getByText("That link points to a private network.")).toBeVisible();
 
+  // A file over the standards limit is refused before it is sent, and says what to do instead.
+  await choose("everything.json", "x".repeat(15 * 1024 * 1024 + 1));
+  await expect(
+    main.getByText("This file is over 15 MB. For a spreadsheet, split it into smaller sets."),
+  ).toBeVisible();
+
   // A CASE file: preview, save.
   await choose(
     "science.json",

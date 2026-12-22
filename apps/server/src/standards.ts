@@ -3,7 +3,7 @@
 // keeps pointing at it, so a re-import updates it in place by its permanent ID, or retires it.
 import { ORPCError } from "@orpc/server";
 import {
-  MAX_IMPORT_BYTES,
+  MAX_STANDARDS_BYTES,
   PREVIEW_LISTED,
   standardsCsv,
   type StandardSetSummary,
@@ -134,7 +134,8 @@ async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined
   // The IDs, and the mark downloadCsv starts a file with, can push the school's copy over what it may import.
   if (
     file.sourceId === null &&
-    new TextEncoder().encode(`\uFEFF${standardsCsv(compared.value.rows)}`).length > MAX_IMPORT_BYTES
+    new TextEncoder().encode(`\uFEFF${standardsCsv(compared.value.rows)}`).length >
+      MAX_STANDARDS_BYTES
   )
     return { problem: { code: "tooBigWithIds" as const } };
   const known = existing && { id: existing.id, title: existing.title, notice: existing.notice };

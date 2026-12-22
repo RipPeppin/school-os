@@ -18,6 +18,15 @@ Versions, counts and dates are as of 2026-12-16, read from the live sources name
 - **Common Core is not published machine-readable by its owners.** corestandards.org offers PDFs only. CASE copies exist in Satchel Rosetta Exchange and in the open Learning Commons download (CC BY 4.0 on the compilation). The Common Core public licence allows copying "for purposes that support the Common Core State Standards Initiative" and requires a copyright notice.
 - **Other systems store a tree of groups and outcomes and link work to the leaf.** Canvas uses outcome groups and outcomes, keyed by a `vendor_guid`. Google Classroom (2026) keys every tag on the CASE GUIDs from Rosetta Exchange. Schoology uses "learning objectives" aligned to materials. All three work out a score per standard with a choice of average, decaying average, most recent or highest, and Canvas also has "n times".
 
+## Package sizes (added 2026-12-22)
+
+Measured for [#729](https://github.com/Today20092/school-os/issues/729), to choose a size limit for standards files. The downloads were deleted.
+
+- **Florida's 34 packages that load.** The largest school subject is Social Studies: 1,721 items, 3.0 MiB, read in about 25 ms. Mathematics has 862 items, 1.5 MiB. A package takes 1.8 to 2.3 KB per item.
+- **Florida's career and technical clusters are far larger**: 2.2 to 42 MiB, the largest being Information Technology with 19,488 items. school-os refuses all 18 at any size, because some of their items sit under two parents (`twoParents`).
+- **Other states**, counted in the Learning Commons data (v1.17.0), which has items but no CASE packages: the largest frameworks are Arkansas science (5,542 items), Georgia ELA (4,831) and Maryland ELA (4,351). At Florida's size per item, Arkansas would be about 10 to 12 MiB. That is an estimate; the package itself was not measured.
+- **Time.** On a developer's PC, a preview of a 15 MiB package built like Florida's blocked the server for about 0.2 s. The slow case is a spreadsheet with 20,000 long rows: 2.7 s and 1,050 MB at 20 MiB, 1.8 s and 870 MB at 15 MiB.
+
 ## Could not verify
 
 - **The two new Florida frameworks' content.** The CPALMS API returns HTTP 500 for the packages of "Mathematics (B.E.S.T.) (Effective 2027-2028)" and the new "Science (B.E.S.T.)" (retried once). So this note cannot say whether the 2027 math keeps today's codes or GUIDs. Their document records load.
