@@ -16,6 +16,7 @@ type Go = {
   front: () => void;
   all: () => void;
   browse: () => void;
+  write: () => void;
 };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -26,6 +27,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
+
+/** How much of "Needs you" shows at a time. */
+const PAGE = 40;
 
 const row = "h-auto min-h-11 w-full justify-start gap-2.5 px-2 py-2 text-start font-normal";
 
@@ -70,6 +74,7 @@ function NeedsYou({ open }: { open: Go["open"] }) {
     name: string;
   } | null>(null);
   const [restored, restore] = useState<string | null>(null);
+  const [shown, show] = useState(PAGE);
   // The pressed button leaves the screen, so focus goes to Undo, and from Undo to the row again.
   const focus = useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
   if (front.error)
@@ -106,7 +111,7 @@ function NeedsYou({ open }: { open: Go["open"] }) {
         <p className="px-2 py-2 text-sm text-muted-foreground">{t("nothingWaiting")}</p>
       ) : (
         <ul className="divide-y rounded-xl border">
-          {front.data.items.map((item) => {
+          {front.data.items.slice(0, shown).map((item) => {
             const who = name(item.authorId);
             const place = item.channelId ? channelName(item.channelId) : "";
             const why =
@@ -173,6 +178,19 @@ function NeedsYou({ open }: { open: Go["open"] }) {
           })}
         </ul>
       )}
+      {front.data.items.length > shown && (
+        <Button
+          variant="link"
+          className="min-h-11 self-start px-2"
+          onClick={() => {
+            // The button may leave the screen, so focus moves to the first row it brought in.
+            restore(front.data.items[shown]?.topicId ?? null);
+            show(shown + PAGE);
+          }}
+        >
+          {t("showMore")}
+        </Button>
+      )}
     </Section>
   );
 }
@@ -208,12 +226,19 @@ export function Front({ go }: { go: Go }) {
           {t("browseChannels")}
         </Button>
       </Section>
-      {people.error ? (
-        <QueryError kind={errorKind(people.error)} onRetry={() => void people.refetch()} />
-      ) : !others ? (
-        <Loading />
-      ) : others.length === 0 ? null : (
-        <Section title={t("people")}>
+      <Section title={t("people")}>
+        {people.error ? (
+          <QueryError kind={errorKind(people.error)} onRetry={() => void people.refetch()} />
+        ) : !others ? (
+          <Loading />
+        ) : others.length === 0 ? (
+          // Only the newest are loaded: with older ones beyond them, "all" would not be true.
+          people.data?.more ? null : (
+            <p className="px-2 py-2 text-sm text-muted-foreground">
+              {t(people.data?.topics.length ? "peopleAllWaiting" : "noPrivateChats")}
+            </p>
+          )
+        ) : (
           <ul className="divide-y rounded-xl border">
             {others.map((p) => {
               const other = p.participants.find((id: PersonId) => id !== d.viewerId);
@@ -251,8 +276,15 @@ export function Front({ go }: { go: Go }) {
               );
             })}
           </ul>
-        </Section>
-      )}
+        )}
+        {d.preferences.acceptDirect ? (
+          <Button variant="link" className="min-h-11 self-start px-2" onClick={go.write}>
+            {t("writeColleague")}
+          </Button>
+        ) : (
+          <p className="px-2 text-sm text-muted-foreground">{t("directOff")}</p>
+        )}
+      </Section>
       <Button variant="link" className="min-h-11 self-center" onClick={go.all}>
         {t("seeAll")}
       </Button>
@@ -359,6 +391,14 @@ export function Places({
           {t("needsYou")}
           <Count n={front.data?.items.length ?? 0} />
         </Button>
+        {/* Counts that are missing must not look like nothing is waiting. */}
+        {front.error && (
+          <QueryError
+            className="px-2 py-1"
+            kind={errorKind(front.error)}
+            onRetry={() => void front.refetch()}
+          />
+        )}
         <Button
           variant={all ? "secondary" : "ghost"}
           className={row}

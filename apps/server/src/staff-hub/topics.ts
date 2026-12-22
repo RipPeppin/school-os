@@ -5,7 +5,7 @@ import {
   type HubStateChange,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import type { SignedIn } from "../access.ts";
 import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
 import {
@@ -27,6 +27,7 @@ import {
   type TopicRow,
 } from "./access.ts";
 import { announceTyping, changed, changedChannel } from "./live.ts";
+import { answered } from "./read.ts";
 import { directMembers, readThrough } from "./send.ts";
 
 const { hubChannel: ch, hubTopic: h, hubMessage: m, hubState: s } = t;
@@ -318,9 +319,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         .update(m)
         .set({ topicId: result })
         .where(and(eq(m.topicId, id), gte(m.seq, first.seq)));
-      // Message numbers don't change, so "No reply needed" still means the same ones.
-      await db.execute(sql`insert into ${s} (person_id, topic_id, done_seq)
-        select person_id, ${result}, done_seq from ${s} where topic_id = ${id} and done_seq > 0`);
+      await carrySplit(db, id, result, topic.createdBy);
       await refreshLast(db, id);
       // A merge can put the title's source after the split point. Do not
       // keep displaying text from a message that now has a separate audience.
@@ -347,7 +346,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         !destinationRights.canModerate
       )
         deny();
-      await carryNoReply(db, id, other);
+      await carryWaiting(db, id, other.id);
       await db.update(m).set({ topicId: other.id }).where(eq(m.topicId, id));
       await db
         .update(t.hubResolution)
@@ -388,26 +387,79 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
   return { topicId: result };
 }
 
+/** `x`, with `person`'s state `d` there, is still to be read by them and not set aside or muted. */
+const unread = (person: SQL) => sql`x.sender_id <> ${person} and not x.deleted
+  and not ${person} = any(x.mentions) and not coalesce(d.muted, false)
+  and x.seq > coalesce(d.read_seq, 0) and x.seq > coalesce(d.done_seq, 0)`;
+
 /**
- * "No reply needed" for two conversations about to become one. It reaches as far as either did, but
- * stops short of the first message still waiting, so a merge hides nothing nobody dismissed.
+ * A split makes the moderator the new conversation's creator, so the old starter's unread replies
+ * are carried. Message numbers don't change, so what was read, set aside or carried before still
+ * means the same ones.
  */
-async function carryNoReply(db: SchoolDb, from: string, into: { id: string; channelId: unknown }) {
-  const both = sql`(${from}, ${into.id})`;
-  const direct = into.channelId === null;
+async function carrySplit(db: SchoolDb, from: string, to: string, startedBy: PersonId) {
+  await db.execute(sql`insert into ${s}
+    (person_id, topic_id, read_seq, done_seq, kept_seqs, kept_after)
+    select who.id, ${to}, coalesce(d.read_seq, 0), coalesce(d.done_seq, 0),
+      coalesce(d.kept_seqs, '{}') || array(select x.seq from ${m} x
+        where x.topic_id = ${to} and who.id = ${startedBy} and ${unread(sql`who.id`)}),
+      coalesce(d.kept_after, 0)
+    from (select person_id from ${s} where topic_id = ${from} union select ${startedBy}) who(id)
+    left join ${s} d on d.person_id = who.id and d.topic_id = ${from}`);
+}
+
+/**
+ * Before two conversations become one. A post in one must not answer what waited in the other, and
+ * an unread reply to your own must not be lost in someone else's (issue 848), so both are kept
+ * waiting: a mention until the person writes after the merge, a reply until they read it. "No reply
+ * needed" reaches as far as either conversation's did, but stops short of the first message still
+ * waiting, so a merge hides nothing nobody dismissed. Only channel conversations merge (moderators
+ * do it), so there are no private chats here.
+ */
+async function carryWaiting(db: SchoolDb, from: string, into: string) {
+  const both = sql`(${from}, ${into})`;
+  // A mention of `person` in `x` they haven't answered or set aside.
+  const unanswered = (person: SQL) => sql`x.sender_id <> ${person} and not x.deleted
+    and ${person} = any(x.mentions) and x.seq > coalesce(d.done_seq, 0)
+    and not ${answered(person, sql`x`, sql`d`)}`;
+  // An unread reply to a conversation of theirs: one they started, or one already carried.
+  const unreadReply = (person: SQL) => sql`${unread(person)} and (x.seq = any(d.kept_seqs)
+    or ${person} = (select created_by from ${h} where id = x.topic_id))`;
+  const state = (person: SQL) =>
+    sql`left join ${s} d on d.person_id = ${person} and d.topic_id = x.topic_id`;
+  await db.execute(sql`insert into ${s} (person_id, topic_id, kept_seqs, kept_after)
+    select who.id, ${into}, array_agg(distinct x.seq), (select max(seq) from ${m})
+    from ${m} x
+    cross join lateral (select unnest(x.mentions)
+      union select created_by from ${h} where id = x.topic_id
+      union select person_id from ${s} where topic_id = x.topic_id and x.seq = any(kept_seqs)
+    ) who(id)
+    ${state(sql`who.id`)}
+    where x.topic_id in ${both} and (
+      (${unanswered(sql`who.id`)} and exists(select 1 from ${m} mine where mine.topic_id in ${both}
+        and mine.sender_id = who.id and mine.seq > x.seq and not mine.deleted))
+      or (${unreadReply(sql`who.id`)}))
+    group by who.id
+    on conflict (person_id, topic_id) do update
+      set kept_seqs = excluded.kept_seqs, kept_after = excluded.kept_after`);
   await db.execute(sql`insert into ${s} (person_id, topic_id, done_seq)
-    select st.person_id, ${into.id}, least(max(st.done_seq), coalesce((
+    select st.person_id, ${into}, least(max(st.done_seq), coalesce((
       select min(x.seq) - 1 from ${m} x
-      where x.topic_id in ${both} and x.sender_id <> st.person_id and not x.deleted
-        and (${direct} or st.person_id = any(x.mentions))
-        and x.seq > coalesce((select d.done_seq from ${s} d
-          where d.person_id = st.person_id and d.topic_id = x.topic_id), 0)
-        and not exists (select 1 from ${m} mine where mine.topic_id = x.topic_id
-          and mine.sender_id = st.person_id and mine.seq > x.seq and not mine.deleted)
+      ${state(sql`st.person_id`)}
+      where x.topic_id in ${both}
+        and ((${unanswered(sql`st.person_id`)}) or (${unreadReply(sql`st.person_id`)}))
     ), 2147483647))
     from ${s} st where st.topic_id in ${both}
     group by st.person_id having max(st.done_seq) > 0
     on conflict (person_id, topic_id) do update set done_seq = excluded.done_seq`);
+  // Screens mark read only what counts as unread, so a carried reply must be past the read marker.
+  await db.execute(sql`update ${s} set read_seq = least(read_seq, coalesce((
+      select min(x.seq) - 1 from ${m} x where x.seq = any(${s}.kept_seqs)
+        and x.topic_id in ${both} and not ${s}.person_id = any(x.mentions)
+        and x.seq > coalesce((select d.read_seq from ${s} d
+          where d.person_id = ${s}.person_id and d.topic_id = x.topic_id), 0)
+    ), read_seq))
+    where topic_id = ${into}`);
 }
 
 export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: HubStateChange) {

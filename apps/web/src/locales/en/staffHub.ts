@@ -575,4 +575,7 @@ export const staffHub = {
   undo: "Undo",
   openOnes: "Open",
   recent: "Recent activity",
+  writeColleague: "Write to a colleague",
+  peopleAllWaiting: "All your private chats are in Needs you.",
+  noPrivateChats: "No private chats yet.",
 };

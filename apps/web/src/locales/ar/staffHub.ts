@@ -585,4 +585,7 @@ export const staffHub = {
   undo: "تراجع",
   openOnes: "المفتوحة",
   recent: "النشاط الأخير",
+  writeColleague: "مراسلة أحد الزملاء",
+  peopleAllWaiting: "كل محادثاتك الخاصة ضمن «بانتظارك».",
+  noPrivateChats: "لا توجد محادثات خاصة بعد.",
 };
