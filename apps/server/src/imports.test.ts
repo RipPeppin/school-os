@@ -559,9 +559,9 @@ describePostgres("import on PostgreSQL", () => {
     ]);
   });
 
-  it("saves thousands of grades without a database lock for each, which PostgreSQL has no room for", async () => {
+  it("saves thousands of grades without filling PostgreSQL's lock table, or holding up another grade", async () => {
     const t = index.schoolSchema;
-    const { gradeMany } = await import("./gradebook.ts");
+    const { grade, gradeMany } = await import("./gradebook.ts");
     const [item] = await schoolDb.select().from(t.lineItem).limit(1);
     const students = await schoolDb
       .select({ id: t.person.id })
@@ -584,11 +584,60 @@ describePostgres("import on PostgreSQL", () => {
         const { rows } = await tx.execute<{ locks: number }>(
           sql`select count(*)::int as locks from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
         );
-        expect(rows[0]!.locks).toBeGreaterThan(0);
-        expect(rows[0]!.locks).toBeLessThanOrEqual(1024);
+        expect(rows[0]!.locks).toBeLessThan(10);
+        // Someone else grades other work while the import is still saving.
+        await schoolDb.transaction(async (other) => {
+          await other.execute(sql`set local lock_timeout = '2s'`);
+          const edits = students.map(({ id }) => id).slice(0, 5);
+          for (const studentId of edits) {
+            await grade(other, {
+              schoolId: item!.schoolId,
+              actorId: DEMO.principal,
+              lineItemId: item!.id,
+              studentId,
+              edit: { score: 1 },
+            });
+          }
+        });
         throw new Error("undo");
       }),
     ).rejects.toThrow("undo");
+  });
+
+  it("audits two first grades for one student at the same moment as one after the other", async () => {
+    const t = index.schoolSchema;
+    const { grade } = await import("./gradebook.ts");
+    const [item] = await schoolDb.select().from(t.lineItem).limit(1);
+    const [student] = await schoolDb
+      .select({ id: t.person.id })
+      .from(t.person)
+      .where(sql`'student' = any(${t.person.roles})`)
+      .limit(1);
+    await schoolDb.insert(t.lineItem).values({ ...item!, id: "raced" });
+    const scores = [3, 4, 5, 6];
+    await Promise.all(
+      scores.map((score) =>
+        grade(schoolDb, {
+          schoolId: item!.schoolId,
+          actorId: DEMO.principal,
+          lineItemId: "raced",
+          studentId: student!.id,
+          edit: { score },
+        }),
+      ),
+    );
+    const log = (
+      await schoolDb
+        .select({ details: t.auditEntry.details })
+        .from(t.auditEntry)
+        .where(sql`${t.auditEntry.details}->>'assignmentId' = 'raced'`)
+    ).map((e) => e.details as { before: number | null; after: number });
+    // Each entry starts from the score another one left, and only the first from none.
+    const [saved] = await schoolDb.select().from(t.result).where(eq(t.result.lineItemId, "raced"));
+    expect(log.map((e) => e.after).toSorted()).toEqual(scores);
+    expect(new Set([...log.map((e) => e.before), saved!.score])).toEqual(
+      new Set([null, ...scores]),
+    );
   });
 
   it("adds the first of two staff rows sharing an email and leaves out the second", async () => {

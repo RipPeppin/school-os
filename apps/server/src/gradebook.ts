@@ -128,23 +128,46 @@ const resultRows = batched(async (db: SchoolDb, ids: PersonId[], itemIds: string
   ),
 );
 
+type CellId = { lineItemId: string; studentId: PersonId };
+const cellOf = (c: CellId) => `${c.lineItemId}:${c.studentId}`;
+
 /**
- * Writes to one student's result for one line item take turns until the transaction ends, even
- * while no row exists yet (`for update` locks nothing then), so an audit `before` is never stale.
- * Results share 1,024 locks: PostgreSQL has room for only so many, and one per grade made a big
- * import fail. Two results that share one only wait for each other. Locks are taken in order, so
- * two imports can't block each other for good.
+ * Writes to one student's result for one line item take turns until the transaction ends, so an audit
+ * `before` is never stale. A missing result is added first, since only a row can be locked; the caller
+ * always writes it. Row locks, because PostgreSQL has room for only some thousands of advisory ones and
+ * a big import needs one per grade. Several cells at once: only under the import's own lock, so two
+ * callers can't wait for each other. Returns the results that were already there, by `cellOf`.
  */
-const lockCells = (
-  tx: Pick<SchoolDb, "execute">,
-  cells: { lineItemId: string; studentId: PersonId }[],
-) =>
-  tx.execute(sql`
-    select pg_advisory_xact_lock(hashtext('result'), slot) from (
-      select distinct hashtext(cell) & 1023 as slot
-      from unnest(${sql.param(cells.map((c) => `${c.lineItemId}:${c.studentId}`))}::text[]) as cell
-      order by slot
-    ) as slots`);
+async function lockResults(tx: SchoolDb, schoolId: string, cells: CellId[]) {
+  const added = new Set<string>();
+  await inBatches([...new Map(cells.map((c) => [cellOf(c), c])).values()], async (batch) => {
+    const rows = await tx
+      .insert(t.result)
+      .values(
+        batch.map(({ lineItemId, studentId }) => ({
+          id: `${lineItemId}-${studentId}`,
+          schoolId,
+          lineItemId,
+          studentId,
+          status: "submitted" as const,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ lineItemId: t.result.lineItemId, studentId: t.result.studentId });
+    for (const row of rows) added.add(cellOf(row));
+  });
+  const rows = await tx
+    .select()
+    .from(t.result)
+    .where(
+      and(
+        inArray(t.result.lineItemId, [...new Set(cells.map((c) => c.lineItemId))]),
+        inArray(t.result.studentId, [...new Set(cells.map((c) => c.studentId))]),
+      ),
+    )
+    .for("update");
+  return new Map(rows.filter((r) => !added.has(cellOf(r))).map((r) => [cellOf(r), r]));
+}
 
 /**
  * A teacher's grade edit, from the gradebook grid or the grading queue: one rule for status, gradedAt
@@ -167,12 +190,7 @@ export async function grade(
 ) {
   const now = await schoolNow(db);
   return audit.change(db, async (tx) => {
-    await lockCells(tx, [w]);
-    const [prev] = await tx
-      .select()
-      .from(t.result)
-      .where(and(eq(t.result.lineItemId, w.lineItemId), eq(t.result.studentId, w.studentId)))
-      .for("update");
+    const prev = (await lockResults(tx, w.schoolId, [w])).get(cellOf(w));
     if (prev?.readOnly && !w.readOnly)
       throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
     const before = prev ? toResult(prev) : null;
@@ -237,25 +255,14 @@ export async function gradeMany(
 ) {
   if (grades.length === 0) return;
   const now = await schoolNow(tx);
-  const cell = (g: { lineItemId: string; studentId: string }) => `${g.lineItemId}:${g.studentId}`;
-  await lockCells(tx, grades);
-  const rows = await tx
-    .select()
-    .from(t.result)
-    .where(
-      and(
-        inArray(t.result.lineItemId, [...new Set(grades.map((g) => g.lineItemId))]),
-        inArray(t.result.studentId, [...new Set(grades.map((g) => g.studentId))]),
-      ),
-    )
-    .for("update");
+  const rows = await lockResults(tx, w.schoolId, grades);
   type Cell = Pick<Result, "score" | "status" | "gradedAt"> & {
     comment: string | null;
     readOnly: boolean;
   };
   const cells = new Map<string, Cell>(
-    rows.map((r) => [
-      cell(r),
+    [...rows].map(([key, r]) => [
+      key,
       {
         score: r.score,
         status: r.status,
@@ -268,7 +275,7 @@ export async function gradeMany(
   const entries: audit.NewAuditEntry[] = [];
   const saved = new Map<string, (typeof grades)[number] & { values: Cell }>();
   for (const g of grades) {
-    const before = cells.get(cell(g));
+    const before = cells.get(cellOf(g));
     if (before?.readOnly && !g.readOnly)
       throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
     const values = {
@@ -279,8 +286,8 @@ export async function gradeMany(
       ),
       readOnly: Boolean(before?.readOnly || g.readOnly),
     };
-    cells.set(cell(g), values);
-    saved.set(cell(g), { ...g, values });
+    cells.set(cellOf(g), values);
+    saved.set(cellOf(g), { ...g, values });
     const old = {
       score: before?.score ?? null,
       status: before?.status ?? null,
@@ -345,9 +352,8 @@ export async function recordHandIn(
     dueAt: string;
   },
 ) {
-  await lockCells(tx, [input]);
-  // The cell is locked, so the status read here is the one the upsert replaces.
-  const prev = await resultOf(tx, input.lineItemId, input.studentId);
+  // The result is locked, so this status is the one the upsert replaces.
+  const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
   const status = handInStatus(prev?.status, input.submittedAt, input.dueAt);
   const [r] = await tx
     .insert(t.result)
@@ -391,12 +397,7 @@ export async function recordQuizScore(
     placed: number | null;
   },
 ) {
-  await lockCells(tx, [input]);
-  const [prev] = await tx
-    .select()
-    .from(t.result)
-    .where(and(eq(t.result.lineItemId, input.lineItemId), eq(t.result.studentId, input.studentId)))
-    .for("update");
+  const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
   if (prev?.status === "excused") return null;
   const kept =
     prev !== undefined && (prev.readOnly || (prev.score !== null && prev.score !== input.placed));
