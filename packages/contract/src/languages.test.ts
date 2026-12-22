@@ -39,6 +39,7 @@ describe("School", () => {
       timeZone: "UTC",
       scoreScale: [],
       gradingPeriods: [],
+      staffAlerts: true,
     };
     expect(School.safeParse({ ...base, languages: ["en"], defaultLanguage: "ar" }).success).toBe(
       false,
