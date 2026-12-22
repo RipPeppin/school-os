@@ -229,8 +229,6 @@ export const TaggedWork = z.discriminatedUnion("kind", [
     id: Id,
     title: z.string(),
     hidden: z.boolean(),
-    /** The viewer's Units tab lists it. A teacher whose own child is in the class sees no hidden units there. */
-    opens: z.boolean(),
   }),
   z.object({ kind: z.literal("assignment"), id: Id, title: z.string() }),
 ]);

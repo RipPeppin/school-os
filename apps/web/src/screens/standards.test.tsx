@@ -169,6 +169,25 @@ describeServer("a new assignment in a unit", () => {
   });
 });
 
+describeServer("a class's coverage when a refresh fails", () => {
+  it("says so above the last answer until trying again works", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    await renderApp(`/classes/${sectionId}/units/coverage`, school);
+    await findText(lines.code);
+    school.network.refuse = "standards/coverage";
+    await act(async () => {
+      await school.sent.refresh();
+    });
+    await findText("You don't have permission to do that.");
+    expect(queryText(lines.code)).toBe(true);
+    school.network.refuse = undefined;
+    await click(await findButton("Try again"));
+    await waitFor(() => !queryText("You don't have permission to do that."), "the error to go");
+    expect(queryText(lines.code)).toBe(true);
+  });
+});
+
+// Last: the sets it imports stay in this file's school.
 describeServer("more standards than one page", () => {
   /** A set of the school's own for the class's subject, turned on. */
   async function withSet(count: number) {

@@ -391,7 +391,7 @@ describePostgres("standards on units and assignments", () => {
       expect(after.standard).toMatchObject({
         state: "assessed",
         work: [
-          { kind: "unit", id: unit.id, title: "Tagged", hidden: false, opens: true },
+          { kind: "unit", id: unit.id, title: "Tagged", hidden: false },
           { kind: "assignment", id, title: "Tagged work" },
         ],
       });
@@ -493,7 +493,7 @@ describePostgres("standards on units and assignments", () => {
       });
     });
 
-    it("names a hidden unit without a link for a teacher whose Units tab leaves it out", async () => {
+    it("leaves out what a teacher whose child is in the class can't see, and nothing their Assignments tab lists", async () => {
       const both = as(DEMO.teacherParent);
       const kids = (await both.core.me()).students.map((x) => x.id);
       const own = (await both.core.sections({})).find(
@@ -502,22 +502,40 @@ describePostgres("standards on units and assignments", () => {
           x.studentIds.some((id) => kids.includes(id)),
       )!;
       const principal = as(DEMO.principal);
+      // Work scheduled for a later day is on their Assignments tab, so it is in the coverage too.
+      const { categories } = await principal.assignments.list({ sectionId: own.id });
+      const scheduled = await principal.assignments.save({
+        ...(await work({ standardIds: [congruence], assignedAt: "2027-01-10T00:00:00" })),
+        sectionId: own.id,
+        categoryId: categories[0]!.id,
+      });
+      const { id } = scheduled.lineItem;
+      const listedWork = (await both.assignments.list({ sectionId: own.id })).assignments;
+      expect(listedWork.map((a) => a.assignment.lineItem.id)).toContain(id);
+      const before = await both.standards.coverage({ sectionId: own.id });
+      expect(before.standards.find((x) => x.id === congruence)).toMatchObject({
+        state: "planned",
+        work: [{ kind: "assignment", id }],
+      });
+      // That same work in a hidden unit changes nothing either.
       const unit = await principal.units.save({
         sectionId: own.id,
         title: "Not yet",
         hidden: true,
-        items: [],
-        standardIds: [lines],
+        items: [{ kind: "assignment", assignmentId: id }],
+        standardIds: [lines, congruence],
       });
       const listed = (await both.units.list({ sectionId: own.id })).some((u) => u.id === unit.id);
       expect(listed).toBe(false);
-      for (const [who, opens] of [
-        [both, false],
-        [principal, true],
-      ] as const)
-        expect((await coverageOf(lines, who, own.id)).standard?.work).toEqual([
-          { kind: "unit", id: unit.id, title: "Not yet", hidden: true, opens },
-        ]);
+      expect(await both.standards.coverage({ sectionId: own.id })).toEqual(before);
+      expect((await coverageOf(lines, principal, own.id)).standard).toMatchObject({
+        state: "planned",
+        work: [{ kind: "unit", id: unit.id, title: "Not yet", hidden: true }],
+      });
+      // Students seeing the unit is what puts it in this teacher's coverage.
+      const shown = { id: unit.id, sectionId: own.id, title: "Now", hidden: false, items: [] };
+      await principal.units.save(shown);
+      expect((await coverageOf(lines, both, own.id)).standard?.state).toBe("taught");
       await principal.units.delete({ id: unit.id });
     });
 

@@ -45,6 +45,10 @@ export function ClassCoveragePage({ sectionId }: { sectionId: SectionId }) {
         title={t("standards.coverage.title")}
         description={t("standards.coverage.description")}
       >
+        {/* The last answer stays on screen; a failed "Show more" says so at its button. */}
+        {coverage.isRefetchError && (
+          <QueryError kind={errorKind(coverage.error)} onRetry={coverage.refetch} />
+        )}
         {coverage.data ? (
           <Coverage sectionId={sectionId} coverage={coverage} pages={coverage.data.pages} />
         ) : coverage.isError ? (
@@ -188,12 +192,6 @@ function WorkTitle({ work, sectionId }: { work: TaggedWork; sectionId: SectionId
       >
         {work.title}
       </Link>
-    );
-  if (!work.opens)
-    return (
-      <span dir="auto" className="min-w-0 break-words">
-        {work.title}
-      </span>
     );
   return (
     <Link

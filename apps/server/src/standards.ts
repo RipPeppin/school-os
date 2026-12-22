@@ -180,7 +180,7 @@ export const standards = {
     const section = await sectionOf(context.db, input.sectionId);
     // "Assessed" says that a grade exists, so only whoever may see the class's grades: not an assistant.
     await can.readWork(context, section.id);
-    // Hidden units open only for whoever the Units tab shows them to.
+    // Hidden units count only for whoever the Units tab shows them to: not a teacher whose child is in the class.
     const { staff } = await can.readClass(context, section.id);
     return coverageFor(context.db, section, input.offset ?? 0, staff);
   }),

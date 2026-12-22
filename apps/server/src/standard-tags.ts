@@ -211,7 +211,14 @@ export async function coverageFor(
         standardIds: t.unit.standardIds,
       })
       .from(t.unit)
-      .where(and(eq(t.unit.sectionId, section.id), hasTags(t.unit.standardIds)))
+      .where(
+        and(
+          eq(t.unit.sectionId, section.id),
+          hasTags(t.unit.standardIds),
+          // As in units.list: a unit the Units tab leaves out must not show, or change a count, here.
+          seesHidden ? undefined : eq(t.unit.hidden, false),
+        ),
+      )
       .orderBy(asc(t.unit.position)),
     db
       .select({
@@ -237,11 +244,7 @@ export async function coverageFor(
     }
   };
   for (const { standardIds, ...unit } of units)
-    tag(
-      standardIds,
-      { kind: "unit", ...unit, opens: seesHidden || !unit.hidden },
-      unit.hidden ? undefined : "taught",
-    );
+    tag(standardIds, { kind: "unit", ...unit }, unit.hidden ? undefined : "taught");
   for (const { standardIds, graded, ...work } of works)
     tag(standardIds, { kind: "assignment", ...work }, graded ? "assessed" : undefined);
   const stateOf = (id: string): CoverageState => {
