@@ -455,7 +455,8 @@ const workView = async (v: Viewing, studentId: PersonId) => {
   return policy.workView(mine, studentId, sectionIds);
 };
 
-const isOwnChild = async (v: Viewing, studentId: PersonId) =>
+/** For screens and register counts; `can.markStudent` is what refuses the mark. */
+export const isOwnChild = async (v: Viewing, studentId: PersonId) =>
   policy.isOwnChild(await factsOf(v), studentId);
 
 /** Sections a substitute covers on this day (issue 121). */

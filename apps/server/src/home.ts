@@ -1,9 +1,10 @@
 // Each home screen in one request, built from the same reads as the screens they link to, so the
 // same permission checks apply (issue 445). Lists are cut to what the screen shows (HOME_LIMITS).
 import { HOME_LIMITS } from "@school-os/contract";
-import { and, eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { authed } from "./access.ts";
 import { announcementsFor } from "./announcements.ts";
+import { registersOf } from "./attendance.ts";
 import { todoFor, toGradeFor } from "./assignments.ts";
 import { eventsFor } from "./calendar.ts";
 import { addDays } from "./clock.ts";
@@ -49,23 +50,21 @@ export const home = {
     const meeting = sections
       .filter((s) => s.days.includes(weekday))
       .sort((a, b) => a.startsAt - b.startsAt);
-    const marked = meeting.length
-      ? await db
-          .selectDistinct({ id: t.attendanceMark.sectionId })
-          .from(t.attendanceMark)
-          .where(
-            and(
-              eq(t.attendanceMark.date, today),
-              inArray(
-                t.attendanceMark.sectionId,
-                meeting.map((s) => s.id),
-              ),
-            ),
-          )
-      : [];
-    const taken = new Set(marked.map((r) => r.id));
+    const registers = meeting.length
+      ? await registersOf(
+          db,
+          today,
+          inArray(
+            t.section.id,
+            meeting.map((s) => s.id),
+          ),
+        )
+      : undefined;
     return {
-      today: meeting.map((section) => ({ section, taken: taken.has(section.id) })),
+      today: meeting.map((section) => ({
+        section,
+        taken: registers?.get(section.id)?.taken ?? false,
+      })),
       toGrade: toGrade.slice(0, HOME_LIMITS.toGrade),
       unread: threads
         .filter((th) => th.unread && !th.archived)
