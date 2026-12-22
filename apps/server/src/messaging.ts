@@ -164,6 +164,11 @@ function messageId(threadId: string) {
   return `${threadId}-${lastMs.toString(36).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+/** The app page that opens one conversation. */
+function threadPath(threadId: string) {
+  return "/inbox?c=" + encodeURIComponent(threadId);
+}
+
 /**
  * Adds a message inside the caller's transaction; it brings the thread back to everyone's inbox.
  * Returns the notice to send once the transaction commits.
@@ -188,7 +193,6 @@ async function addMessage(
     .where(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
-  const [thread] = await tx.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
   // Someone who has left the school since the thread began is told nothing more (issue 537).
   const others = (
     await tx
@@ -200,7 +204,7 @@ async function addMessage(
     .map((p) => p.id)
     .filter((id) => id !== author.id);
   // The notice says who wrote, not what: the message stays behind sign-in.
-  return { ...noticeText.newMessage(mustExist(thread).subject, author), people: others };
+  return { ...noticeText.newMessage(author), path: threadPath(threadId), people: others };
 }
 
 /**
@@ -254,7 +258,7 @@ export async function startThreads(
   // The notice says who wrote, not what: the message stays behind sign-in.
   return rows.map((r) => ({
     id: r.id,
-    notice: { ...noticeText.newMessage(r.subject, author), people: r.to },
+    notice: { ...noticeText.newMessage(author), path: threadPath(r.id), people: r.to },
   }));
 }
 
@@ -574,7 +578,7 @@ export async function searchHousehold({ db, viewer }: SignedIn, q: SearchTerms):
       id,
       title: subject,
       detail: excerpt(body, text),
-      href: "/inbox?c=" + encodeURIComponent(threadId) + "&message=" + encodeURIComponent(id),
+      href: threadPath(threadId) + "&message=" + encodeURIComponent(id),
     },
   }));
 }

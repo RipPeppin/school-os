@@ -2731,7 +2731,7 @@ test.describe("Staff Hub", () => {
       await box(page, "Reply to " + subject).fill(followup);
       await button(page, "Send").click();
       await expect(page.locator("article").getByText(followup)).toBeVisible();
-      await teacherPage.getByRole("button", { name: /^Alerts \(/ }).click();
+      await teacherPage.getByRole("button", { name: /^Alerts: / }).click();
       const alerts = teacherPage
         .getByRole("listitem")
         .filter({ hasText: subject })
@@ -3235,7 +3235,7 @@ test.describe("Staff Hub", () => {
     const link = new URL(page.url()).search;
     const reply = box(page, "Reply to " + subject);
     await reply.fill("Keep this until I check Friday.");
-    await colleague.getByRole("button", { name: /^Alerts \(/ }).click();
+    await colleague.getByRole("button", { name: /^Alerts: / }).click();
     const alert = colleague
       .getByRole("listitem")
       .filter({ hasText: subject })

@@ -501,6 +501,8 @@ export const notice = pgTable(
     title: text().notNull(),
     body: text().notNull(),
     emergency: boolean().notNull().default(false),
+    /** The app page its email link opens; null is the home page (issue 790). */
+    path: text(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
