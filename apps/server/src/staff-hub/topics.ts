@@ -394,6 +394,7 @@ export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: H
     await announceTyping(c, id, personId, a.active, rights.participants);
     return ok;
   }
+  if (a.kind === "noReply" && a.through > topic.lastSeq) invalid();
   if (a.kind === "read") {
     if (a.through > topic.lastSeq) invalid();
     const [row] = await db
@@ -419,7 +420,9 @@ export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: H
           ? { following: a.active, muted: false }
           : a.kind === "mute"
             ? { muted: a.active, following: false }
-            : { readSeq: Math.max(0, (lastReceived?.seq ?? 1) - 1) };
+            : a.kind === "noReply"
+              ? { doneSeq: a.through }
+              : { readSeq: Math.max(0, (lastReceived?.seq ?? 1) - 1) };
     await db
       .insert(s)
       .values({ topicId: id, personId, ...values })

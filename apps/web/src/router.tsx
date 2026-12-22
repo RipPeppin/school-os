@@ -222,7 +222,8 @@ const staffHubRoute = createRoute({
     person: id,
     message: id,
     channel: id,
-    view: z.enum(["activity", "mentions", "alerts"]).optional().catch(undefined),
+    // "activity" was a tab until issue 748: an old link lands on the front page.
+    view: z.enum(["activity", "all", "mentions", "alerts"]).optional().catch(undefined),
   }),
   component: showing(StaffHubPage, function Hub() {
     return <StaffHubPage {...staffHubRoute.useSearch()} />;

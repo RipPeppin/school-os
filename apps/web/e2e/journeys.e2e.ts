@@ -2768,6 +2768,7 @@ test.describe("Staff Hub", () => {
       await expect(sheet.getByText("Imran Siddiqui", { exact: true })).toBeVisible();
       await sheet.getByRole("button", { name: "Forward to this topic" }).click();
       await expect(sheet).toBeHidden();
+      await button(teacherPage, "All conversations").click();
       await teacherPage
         .getByRole("list", { name: "Conversations" })
         .getByRole("button", { name: /^Lunch duty\b/ })
@@ -3315,21 +3316,13 @@ test.describe("Staff Hub", () => {
     await button(page, "Add poll").click();
     await button(page, "Send").click();
     await expect(page.getByRole("heading", { name: subject })).toBeVisible();
-    await button(page, "Activity").click();
-    const row = page.getByRole("listitem").filter({
-      has: page.getByRole("button", { name: /All staff · Choose a lunch meeting place/ }),
-    });
+    const row = page.getByRole("article").filter({ hasText: "Where should we meet?" });
     await row.getByRole("button", { name: /Dining hall/ }).click();
     await row.getByRole("button", { name: "Vote", exact: true }).click();
     await expect(row.getByText(/Vote recorded/)).toBeVisible();
     await row.getByRole("button", { name: /South courtyard/ }).click();
     await row.getByRole("button", { name: "Change vote" }).click();
     await expect(row.getByRole("button", { name: /South courtyard.*1 vote$/ })).toBeVisible();
-    await button(page, "Conversations").click();
-    await page
-      .getByRole("list", { name: "Conversations" })
-      .getByRole("button", { name: /Choose a lunch meeting place/ })
-      .click();
     await button(page, "Resolve").click();
     await box(page, "Summary (optional)").fill("Meet in the south courtyard.");
     await page.getByRole("checkbox", { name: /Where should we meet/ }).check();
