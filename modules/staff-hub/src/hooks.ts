@@ -1,5 +1,6 @@
 import {
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -862,6 +863,22 @@ export function useSend(savedKey: string) {
       },
     }),
   );
+}
+const sendInFlight = z.object({ clientId: z.string() });
+/** Whether this reply still waits for the school's receipt. Until then nothing may call it sent. */
+export function useSending(m: HubMessage) {
+  const mutationKey = useApi().staffHub.send.mutationKey();
+  const waiting = useMutationState({
+    filters: {
+      mutationKey,
+      status: "pending",
+      predicate: ({ state }) =>
+        sendInFlight.safeParse(state.variables).data?.clientId === m.clientId,
+    },
+    select: () => true,
+  });
+  // The school's own copy is proof it arrived, even while a lost receipt is asked for again.
+  return m.id.startsWith("pending:") && waiting.length > 0;
 }
 const changedBySend = [
   "staffHub.history",
