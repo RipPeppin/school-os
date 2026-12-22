@@ -9,6 +9,7 @@ export const manifest = {
   roles: ["teacher", "admin", "parent", "student"],
   pages: [
     { path: "/grades" },
+    { path: "/classes/$sectionId/student/$studentId", helpSlug: "see-grades" },
     { path: "/classes/$sectionId" },
     { path: "/classes/$sectionId/grades", helpSlug: "enter-grades" },
   ],

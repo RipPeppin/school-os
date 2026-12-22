@@ -39,8 +39,9 @@ describePostgres("teacher Home", () => {
     expect(meetings.some((m) => m.kind === "group" && m.title.startsWith("Soccer team"))).toBe(
       true,
     );
-    const first = meetings.find((m) => m.kind === "class");
-    if (first?.kind !== "class") throw new Error("Expected a class today");
+    // The seeded school has already taken the day's first two registers.
+    const first = meetings.find((m) => m.kind === "class" && m.register === "missing");
+    if (first?.kind !== "class") throw new Error("Expected a class without a register");
     const sectionId = first.section.id;
     expect(await registerOf(sectionId)).toBe("missing");
     const { entries, date } = await teacher.attendance.sectionToday({ sectionId });
