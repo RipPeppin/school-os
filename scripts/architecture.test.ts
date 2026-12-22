@@ -219,6 +219,64 @@ describe("hard deletes", () => {
   });
 });
 
+// A query on the outer database inside its own transaction asks for a second connection while the
+// first is held: the demo, which has one, then answers nothing, and a full pool stalls (issue 745).
+// It reads only the callback's own text, not the helpers that callback calls.
+const outerDbUses = (file: string, source: string): string[] => {
+  const code = source.replace(
+    /\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+    (m) => m.replace(/[^\n]/g, " "),
+  );
+  // `x.transaction(...)` and audit's `change(db, ...)`.
+  const starts = code.matchAll(/(?:\b([\w.]+)\s*\.transaction\(|\bchange\(\s*((?:\w+\.)?db)\s*,)/g);
+  return [...starts].flatMap((start) => {
+    let end = start.index + start[0].length;
+    for (let depth = 1; end < code.length && depth > 0; end++)
+      depth += code[end] === "(" ? 1 : code[end] === ")" ? -1 : 0;
+    const call = code.slice(start.index + start[0].length, end);
+    const outer = start[1] ?? start[2] ?? "";
+    // A callback that names its transaction `db` hides the outer one, so `db` there is right.
+    const param = /^\s*(?:async\s*)?\(?\s*(\w+)/.exec(call)?.[1];
+    return [...new Set([outer, "context.db"])]
+      .filter((name) => name !== param)
+      .filter((name) =>
+        new RegExp(`(?<![\\w.]|\\.\\.)${name.replaceAll(".", "\\.")}(?!\\w|\\s*:)`).test(call),
+      )
+      .map((name) => {
+        const line = code.slice(0, start.index).split("\n").length;
+        return `${file}:${line}: the transaction uses "${name}" from outside it; use its own handle.`;
+      });
+  });
+};
+
+describe("transactions", () => {
+  it("the server never uses the outer database inside one", () => {
+    const files = globSync("apps/server/src/**/*.ts", { cwd: root })
+      .map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => !f.endsWith(".test.ts"));
+    expect(files).toContain("apps/server/src/lunch.ts");
+    expect(files.flatMap((f) => outerDbUses(f, readFileSync(resolve(root, f), "utf8")))).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a planted use of the outer database", () => {
+    const refused = [
+      "await db.transaction(async (tx) => { await schoolNow(db); });",
+      "await context.db.transaction(async (tx) => context.db.select());",
+      "await db.transaction(async (tx) => save({ db, id }));",
+      "await change(db, async (tx) => read(db));",
+    ];
+    expect(refused.filter((source) => outerDbUses("x.ts", source).length !== 1)).toEqual([]);
+    const allowed = [
+      "await db.transaction(async (tx) => send({ ...c, db: tx }));",
+      "await c.db.transaction(async (db) => { await guard(db); });",
+      'await db.transaction(async (tx) => log("db")); // db\nawait db.select();',
+    ];
+    expect(allowed.flatMap((source) => outerDbUses("x.ts", source))).toEqual([]);
+  });
+});
+
 /** Every path in the web app's router, with the class pages under their parent. */
 const routesIn = (source: string) => [
   ...[...source.matchAll(/getParentRoute: \(\) => (\w+),\s*path: "([^"]+)"/g)].map(

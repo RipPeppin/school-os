@@ -132,7 +132,7 @@ export const lunch = {
         .select()
         .from(t.lunchWeek)
         .where(eq(t.lunchWeek.startsOn, option.startsOn));
-      if (!week || !isOpen(week, await schoolNow(db)) || input.date < today)
+      if (!week || !isOpen(week, await schoolNow(tx)) || input.date < today)
         throw new ORPCError("CONFLICT");
       const key = and(eq(t.lunchOrder.personId, input.personId), eq(t.lunchOrder.date, input.date));
       if (!input.optionId) {
