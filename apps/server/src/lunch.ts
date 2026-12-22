@@ -27,7 +27,7 @@ async function orderers(db: SchoolDb) {
 }
 
 /** Who this viewer may order for: themself as staff, their children as a parent, if the school allows it. */
-async function eatersOf(v: SignedIn): Promise<LunchEater[]> {
+export async function eatersOf(v: SignedIn): Promise<LunchEater[]> {
   const { db, viewer } = v;
   const allowed = await orderers(db);
   const staff = allowed.includes("staff") && can.orderLunchForSelf(viewer) ? [viewer] : [];

@@ -43,6 +43,16 @@ export function longDate(iso: string) {
   }).format(parse(iso));
 }
 
+/** "Dec", "17" and "Thu", for a date block beside a list. */
+export function dayParts(iso: string) {
+  const at = parse(iso.slice(0, 10));
+  return {
+    month: new Intl.DateTimeFormat(locale(), { month: "short" }).format(at),
+    day: new Intl.DateTimeFormat(locale(), { day: "numeric" }).format(at),
+    weekday: new Intl.DateTimeFormat(locale(), { weekday: "short" }).format(at),
+  };
+}
+
 export function time(iso: string) {
   return new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit" }).format(
     parse(iso),

@@ -872,6 +872,13 @@ export const can = {
   /** Staff order their own lunch, parents their children's, when the school lets them (issue 487). */
   orderLunchForSelf: (person: PersonRow) => isStaff(person),
   orderLunchForChildren: (person: PersonRow) => hasRole(person, "parent"),
+  /** Conferences (issue 205): teachers offer times and parents book them. */
+  useConferences: (person: Viewer) => hasRole(person, "teacher") || hasRole(person, "parent"),
+  /** Which of the memo's "parents only" and "students only" parts are theirs (issue 856). */
+  memoReaderGroups: (person: Viewer): ("parents" | "students")[] => [
+    ...(hasRole(person, "parent") ? (["parents"] as const) : []),
+    ...(hasRole(person, "student") ? (["students"] as const) : []),
+  ],
   /** The school's survey rules (issue 516): full access only, not a role manager, nor whoever runs surveys. */
   setSurveyRules: (actor: Viewer) => allow(policy.hasFullAccess(actor)),
   /** Granting admin permission sets: Principal only (#26). */

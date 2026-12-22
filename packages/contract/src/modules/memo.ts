@@ -4,20 +4,28 @@ import { IsoDate, IsoDateTime, SchoolScoped } from "../record.ts";
 import { Person, PersonId } from "../schemas.ts";
 
 /**
- * The weekly memo (issue 481): one set of items a week, each for its own audience, so every reader
- * sees only the items meant for them. Staff the school names contribute; a reviewer publishes.
+ * The weekly memo (issue 481): one set of parts a week, each for its own audience, so every reader
+ * sees only the parts meant for them. Staff the school names contribute; a reviewer publishes.
  */
 
-/** shortcut: the default categories, fixed; the school sets its own in a follow-up to issue 481. */
-export const MemoCategory = z.enum(["general", "academics", "events", "athletics", "reminders"]);
+/** Who of a school or grade a part reaches. "both" also reaches the staff a school notice reaches. */
+export const MemoReaders = z.enum(["parents", "students", "both"]);
 
-/** The whole school's families, one grade's, all staff or one staff group. A memo has no class items. */
+/** The whole school's families, one grade's, all staff or one staff group. A memo has no class parts. */
 export const MemoAudience = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("school") }),
-  z.object({ scope: z.literal("grade"), gradeLevel: z.number().int() }),
+  z.object({ scope: z.literal("school"), to: MemoReaders }),
+  z.object({ scope: z.literal("grade"), gradeLevel: z.number().int(), to: MemoReaders }),
   z.object({ scope: z.literal("staff") }),
   z.object({ scope: z.literal("staffGroup"), groupId: z.string() }),
 ]);
+
+/** The pages a part's one button may open. Never an outside address. */
+export const MemoPlace = z.enum(["surveys", "lunch", "conferences", "calendar"]);
+
+/** When a part happens, as it is saved: a day of its own, or a shared calendar event's. */
+const MemoDay = z.object({ kind: z.literal("day"), day: z.iso.date() });
+const MemoEventLink = z.object({ kind: z.literal("event"), eventId: z.string().min(1) });
+export const MemoWhen = z.discriminatedUnion("kind", [MemoDay, MemoEventLink]);
 
 /** Waiting for review, sent back to its author with a note, approved for the memo, or out. */
 export const MemoStatus = z.enum(["submitted", "returned", "approved", "published"]);
@@ -29,8 +37,26 @@ export const MemoItem = SchoolScoped.extend({
   author: Person.pick({ givenName: true, familyName: true, arabicName: true }),
   heading: z.string(),
   body: z.string(),
-  category: MemoCategory,
   audience: MemoAudience,
+  /**
+   * A linked event's day and time are read from the calendar each time. A reader who may not see
+   * the event, or whose event is gone, gets no `when`; the author and reviewers keep the link.
+   */
+  when: z
+    .discriminatedUnion("kind", [
+      MemoDay,
+      MemoEventLink.extend({
+        event: z
+          .object({ startsAt: z.string(), endsAt: z.string(), allDay: z.boolean() })
+          .optional(),
+      }),
+    ])
+    .optional(),
+  /**
+   * The button, when the signed-in person can use its page. The author and reviewers also get one
+   * they can't use (`usable: false`), so that changing the part keeps it.
+   */
+  button: z.object({ place: MemoPlace, usable: z.boolean() }).optional(),
   /** The staff group's name for a group item. */
   groupName: z.string().optional(),
   status: MemoStatus,
@@ -40,18 +66,20 @@ export const MemoItem = SchoolScoped.extend({
   editedAt: IsoDateTime.optional(),
 });
 
-export type MemoCategory = z.infer<typeof MemoCategory>;
+export type MemoReaders = z.infer<typeof MemoReaders>;
 export type MemoAudience = z.infer<typeof MemoAudience>;
+export type MemoPlace = z.infer<typeof MemoPlace>;
+export type MemoWhen = z.infer<typeof MemoWhen>;
 export type MemoStatus = z.infer<typeof MemoStatus>;
 export type MemoItem = z.infer<typeof MemoItem>;
 
 const ItemInput = z.object({
   heading: z.string().trim().min(1).max(120),
   body: z.string().trim().min(1).max(2000),
-  category: MemoCategory,
   audience: MemoAudience,
+  when: MemoWhen.optional(),
+  button: MemoPlace.optional(),
 });
-
 export const memoProcedures = {
   /** This week's memo, or another week's: what the signed-in person may see of it. */
   week: api
