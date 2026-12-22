@@ -3,6 +3,7 @@
 // in one transaction, so both servers import the same way.
 import {
   type ColumnMapping,
+  firstBy,
   type ImportFlag,
   type ImportProblem,
   type ImportReason,
@@ -240,6 +241,9 @@ export function keptScore(
   return undefined;
 }
 
+/** Two IDs as one map key. The first is never free text, so the line break can't be ambiguous. */
+const pair = (id: string, other: string) => `${id}\n${other}`;
+
 /** Reads the file and works out what importing it will do, changing nothing. */
 export function planRecords(
   kind: RecordKind,
@@ -252,14 +256,25 @@ export function planRecords(
   if (fileProblem) return { ...plan, fileProblem };
   const skip = (line: number, code: ImportProblem, detail?: string) =>
     plan.rowsSkipped.push({ line, code, ...(detail ? { detail } : {}) });
+  // Indexed once: a file can hold thousands of rows, and each one looks up several records.
+  const refs = firstBy(
+    state.refs.filter((r) => r.source === "csv"),
+    (r) => pair(r.kind, r.sourceId),
+  );
+  const people = firstBy(state.people, (p) => p.id);
+  const byEmailAddress = firstBy(state.people, (p) => normalizeEmail(p.email));
+  const sections = firstBy(state.sections, (s) => s.id);
+  const categories = firstBy(state.categories, (c) => pair(c.sectionId, c.name.toLowerCase()));
+  const lineItems = firstBy(state.lineItems, (li) => li.id);
+  const results = firstBy(state.results, (r) => pair(r.lineItemId, r.studentId));
+  /** Everyone in a class already, and those this run adds. */
+  const enrolled = new Set(state.enrolments.map((e) => pair(e.sectionId, e.studentId)));
+  const edited = new Set(state.edited);
   const refOf = (refKind: ImportRef["kind"], sourceId: string) =>
-    state.refs.find((r) => r.kind === refKind && r.source === "csv" && r.sourceId === sourceId)
-      ?.recordId;
-  const personOf = (sourceId: string) =>
-    state.people.find((p) => p.id === refOf("person", sourceId));
+    refs.get(pair(refKind, sourceId))?.recordId;
+  const personOf = (sourceId: string) => people.get(refOf("person", sourceId) ?? "");
   // A class made in school-os has no source ID: its own ID works too.
-  const sectionOf = (sourceId: string) =>
-    state.sections.find((s) => s.id === (refOf("section", sourceId) ?? sourceId));
+  const sectionOf = (sourceId: string) => sections.get(refOf("section", sourceId) ?? sourceId);
   const required = RECORD_TEMPLATES[kind].required;
   const assignments = new Set<string>();
   /** One person per email: a second staff row with the same address waits for a person. */
@@ -293,7 +308,7 @@ export function planRecords(
           continue;
         }
         emails.add(email);
-        const byEmail = state.people.find((p) => normalizeEmail(p.email) === email);
+        const byEmail = byEmailAddress.get(email);
         const known = personOf(sourceId);
         // Someone already here with this email and first name is the same person (a teacher who is
         // also a parent); with another name, it's a typo or a shared address, so a person decides.
@@ -332,7 +347,7 @@ export function planRecords(
           record: "staff",
           action: "update",
           name,
-          ...(state.edited?.includes(same.id) ? { flag: "editedSinceImport" as const } : {}),
+          ...(edited.has(same.id) ? { flag: "editedSinceImport" as const } : {}),
         });
         continue;
       }
@@ -356,9 +371,7 @@ export function planRecords(
         }
         let teacherId: PersonId | undefined;
         if (get("teacher_email")) {
-          const teacher = state.people.find(
-            (p) => normalizeEmail(p.email) === normalizeEmail(get("teacher_email")),
-          );
+          const teacher = byEmailAddress.get(normalizeEmail(get("teacher_email")) ?? "");
           if (!teacher) {
             skip(line, "unknownTeacher", get("teacher_email"));
             continue;
@@ -380,7 +393,7 @@ export function planRecords(
           endsAt,
         };
         const sourceId = get("section_id");
-        const known = state.sections.find((s) => s.id === refOf("section", sourceId));
+        const known = sections.get(refOf("section", sourceId) ?? "");
         if (!known) {
           plan.ops.push({
             op: "createSection",
@@ -435,12 +448,8 @@ export function planRecords(
           continue;
         }
         const name = `${fullName(student)} · ${section.courseName}`;
-        const already =
-          state.enrolments.some((e) => e.sectionId === section.id && e.studentId === student.id) ||
-          plan.ops.some(
-            (o) => o.op === "enrol" && o.sectionId === section.id && o.studentId === student.id,
-          );
-        if (already) {
+        const member = pair(section.id, student.id);
+        if (enrolled.has(member)) {
           plan.changes.push({
             line,
             record: "enrolment",
@@ -450,6 +459,7 @@ export function planRecords(
           });
           continue;
         }
+        enrolled.add(member);
         plan.ops.push({ op: "enrol", sectionId: section.id, studentId: student.id, startsOn });
         plan.changes.push({ line, record: "enrolment", action: "create", name });
         continue;
@@ -465,10 +475,7 @@ export function planRecords(
           skip(line, "unknownStudent", get("student_id"));
           continue;
         }
-        const category = state.categories.find(
-          (c) =>
-            c.sectionId === section.id && c.name.toLowerCase() === get("category").toLowerCase(),
-        );
+        const category = categories.get(pair(section.id, get("category").toLowerCase()));
         if (!category) {
           skip(line, "noCategory", get("category"));
           continue;
@@ -507,7 +514,7 @@ export function planRecords(
         // One line item per assignment: its first row decides, later rows only add scores.
         if (!assignments.has(sourceId)) {
           assignments.add(sourceId);
-          const known = state.lineItems.find((li) => li.id === refOf("lineItem", sourceId));
+          const known = lineItems.get(refOf("lineItem", sourceId) ?? "");
           // A closed period's points possible stay: changing them would change its read-only grades.
           if (known && window.closed) item.pointsPossible = known.pointsPossible;
           const set = known ? changed<typeof item>(known, item) : item;
@@ -537,9 +544,7 @@ export function planRecords(
         // An empty score leaves any score already here alone.
         if (score === undefined) continue;
         const itemId = refOf("lineItem", sourceId);
-        const before = state.results.find(
-          (r) => r.lineItemId === itemId && r.studentId === student.id,
-        );
+        const before = itemId === undefined ? undefined : results.get(pair(itemId, student.id));
         const name = `${fullName(student)} · ${title}`;
         const kept = keptScore(before, { score, comment: get("comment") }, window.closed);
         if (kept?.reason === "readOnly") {
