@@ -4,7 +4,7 @@ import { schoolSchema as t } from "../db/index.ts";
 import { audit, change, deny, directory, guard, ok, stopDirectDeliveries } from "./access.ts";
 import { changed, pulse } from "./live.ts";
 import { act, forward, inspect, reports, review } from "./messages.ts";
-import { activity, destinations, history, inbox, references, resolutions } from "./read.ts";
+import { activity, destinations, front, history, inbox, references, resolutions } from "./read.ts";
 import { reschedule, send } from "./send.ts";
 import { channel, organise, typingNow, updateState } from "./topics.ts";
 
@@ -68,6 +68,7 @@ export const staffHub = {
     change(context, (c, d) => channel(c, d, input), true),
   ),
   inbox: hub.inbox.handler(async ({ context: c, input }) => inbox(c.db, await directory(c), input)),
+  front: hub.front.handler(async ({ context: c }) => front(c.db, await directory(c))),
   activity: hub.activity.handler(async ({ context: c, input }) =>
     activity(c.db, await directory(c), input),
   ),

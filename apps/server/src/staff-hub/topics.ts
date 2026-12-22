@@ -5,7 +5,7 @@ import {
   type HubStateChange,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { SignedIn } from "../access.ts";
 import { schoolSchema as t, type SchoolDb } from "../db/index.ts";
 import {
@@ -318,6 +318,9 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         .update(m)
         .set({ topicId: result })
         .where(and(eq(m.topicId, id), gte(m.seq, first.seq)));
+      // Message numbers don't change, so "No reply needed" still means the same ones.
+      await db.execute(sql`insert into ${s} (person_id, topic_id, done_seq)
+        select person_id, ${result}, done_seq from ${s} where topic_id = ${id} and done_seq > 0`);
       await refreshLast(db, id);
       // A merge can put the title's source after the split point. Do not
       // keep displaying text from a message that now has a separate audience.
@@ -344,6 +347,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         !destinationRights.canModerate
       )
         deny();
+      await carryNoReply(db, id, other);
       await db.update(m).set({ topicId: other.id }).where(eq(m.topicId, id));
       await db
         .update(t.hubResolution)
@@ -384,6 +388,28 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
   return { topicId: result };
 }
 
+/**
+ * "No reply needed" for two conversations about to become one. It reaches as far as either did, but
+ * stops short of the first message still waiting, so a merge hides nothing nobody dismissed.
+ */
+async function carryNoReply(db: SchoolDb, from: string, into: { id: string; channelId: unknown }) {
+  const both = sql`(${from}, ${into.id})`;
+  const direct = into.channelId === null;
+  await db.execute(sql`insert into ${s} (person_id, topic_id, done_seq)
+    select st.person_id, ${into.id}, least(max(st.done_seq), coalesce((
+      select min(x.seq) - 1 from ${m} x
+      where x.topic_id in ${both} and x.sender_id <> st.person_id and not x.deleted
+        and (${direct} or st.person_id = any(x.mentions))
+        and x.seq > coalesce((select d.done_seq from ${s} d
+          where d.person_id = st.person_id and d.topic_id = x.topic_id), 0)
+        and not exists (select 1 from ${m} mine where mine.topic_id = x.topic_id
+          and mine.sender_id = st.person_id and mine.seq > x.seq and not mine.deleted)
+    ), 2147483647))
+    from ${s} st where st.topic_id in ${both}
+    group by st.person_id having max(st.done_seq) > 0
+    on conflict (person_id, topic_id) do update set done_seq = excluded.done_seq`);
+}
+
 export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: HubStateChange) {
   const { db } = c;
   const personId = d.viewerId;
@@ -394,6 +420,7 @@ export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: H
     await announceTyping(c, id, personId, a.active, rights.participants);
     return ok;
   }
+  if (a.kind === "noReply" && a.through > topic.lastSeq) invalid();
   if (a.kind === "read") {
     if (a.through > topic.lastSeq) invalid();
     const [row] = await db
@@ -419,7 +446,9 @@ export async function updateState(c: SignedIn, d: HubDirectory, id: string, a: H
           ? { following: a.active, muted: false }
           : a.kind === "mute"
             ? { muted: a.active, following: false }
-            : { readSeq: Math.max(0, (lastReceived?.seq ?? 1) - 1) };
+            : a.kind === "noReply"
+              ? { doneSeq: a.through }
+              : { readSeq: Math.max(0, (lastReceived?.seq ?? 1) - 1) };
     await db
       .insert(s)
       .values({ topicId: id, personId, ...values })

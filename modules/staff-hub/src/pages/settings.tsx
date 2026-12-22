@@ -128,16 +128,6 @@ function Preferences({ close }: Close) {
       <FieldGroup className="gap-4">
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <Choice
-            label={t("layout")}
-            value={p.layout}
-            set={(layout) => change({ layout })}
-            options={[
-              { value: "inbox", label: t("layoutInbox") },
-              { value: "channels", label: t("layoutChannels") },
-              { value: "chats", label: t("layoutChats") },
-            ]}
-          />
-          <Choice
             label={t("density")}
             value={p.density}
             set={(density) => change({ density })}

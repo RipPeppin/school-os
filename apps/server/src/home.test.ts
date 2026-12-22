@@ -53,7 +53,7 @@ describePostgres("teacher Home", () => {
     expect(await registerOf(sectionId)).toBe("taken");
   });
 
-  it("gives unread family conversations, Staff Hub mentions and direct messages, and nothing else", async () => {
+  it("gives unread family conversations and what needs them in Staff Hub, and nothing else", async () => {
     const { messages } = await as(DEMO.teacher).home.teacher();
     const families = messages.filter((m) => m.kind === "family");
     expect(families.length).toBeGreaterThan(0);
@@ -64,9 +64,11 @@ describePostgres("teacher Home", () => {
     expect(families.every((m) => m.role === "parent")).toBe(true);
     expect(families.find((m) => m.from.givenName === "Elif")?.about?.givenName).toBe("Mariam");
     const topics = messages.flatMap((m) => (m.kind === "staffHub" ? [m.topicId] : []));
-    // A mention and a direct message; an unread channel post that names no one is not one.
-    expect(topics).toEqual(expect.arrayContaining(["demo-tests-six", "demo-chat-elif"]));
-    expect(topics).not.toContain("demo-math-january");
+    // A mention, a direct message and a reply to their own conversation; the same as Staff Hub.
+    expect(topics).toEqual(
+      expect.arrayContaining(["demo-tests-six", "demo-chat-elif", "demo-math-january"]),
+    );
+    expect(topics).toEqual((await as(DEMO.teacher).staffHub.front()).items.map((i) => i.topicId));
   });
 
   it("gives a family conversation only to the staff who take part in it", async () => {

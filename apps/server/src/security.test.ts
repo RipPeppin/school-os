@@ -142,6 +142,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "staffHub.preferences": (c) => c.staffHub.preferences(hubDefaults),
     "staffHub.channel": (c) => c.staffHub.channel({ kind: "join", channelId: "staff", join: true }),
     "staffHub.inbox": (c) => c.staffHub.inbox({}),
+    "staffHub.front": (c) => c.staffHub.front(),
     "staffHub.activity": (c) => c.staffHub.activity({ phrase: "courtyard" }),
     "staffHub.destinations": (c) =>
       c.staffHub.destinations({ addresses: [{ kind: "topic", topicId: "demo-cover" }] }),
@@ -2103,6 +2104,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "staffHub.history": "read",
     "staffHub.resolutions": "read",
     "staffHub.activity": "read",
+    "staffHub.front": "read",
     "staffHub.scheduled": "read",
     "staffHub.reports": "read",
     "staffHub.send": "self",

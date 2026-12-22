@@ -34,7 +34,6 @@ import type { Go } from "./conversation.tsx";
 import { Message } from "./message.tsx";
 import { Choice, Face, Failure, Loading, Modal, useHub } from "./parts.tsx";
 
-type View = NonNullable<HubFilter["filter"]>;
 const filters = [
   "all",
   "unread",
@@ -49,18 +48,6 @@ const filters = [
   "pins",
   "resolved",
 ] as const;
-export function FilterPicker({ value, set }: { value: View; set: (next: View) => void }) {
-  const { t } = useHub();
-  return (
-    <Choice
-      compact
-      label={t("inboxFilter")}
-      value={value}
-      set={set}
-      options={filters.map((item) => ({ value: item, label: t(item) }))}
-    />
-  );
-}
 export function SearchFilters({
   value,
   apply,
@@ -210,8 +197,8 @@ const TopicRow = memo(function TopicRow({
 }) {
   const { t, d, name, channelName, title, when } = useHub();
   const latest = h.latest;
-  const user = h.participants.find((id) => id !== d.viewerId);
-  const chat = d.preferences.layout === "chats";
+  // A conversation between people shows the other one; in a channel, whoever wrote last.
+  const user = h.channelId ? latest?.authorId : h.participants.find((id) => id !== d.viewerId);
   const channel = h.channelId ? channelName(h.channelId) : t("privateChat");
   const body = latest?.body;
   const text = useMemo(() => (body ? hubPlain(body) : ""), [body]);
@@ -235,14 +222,13 @@ const TopicRow = memo(function TopicRow({
         onPointerDown={current ? undefined : () => prefetch.now(h.id)}
         onFocus={current ? undefined : () => prefetch.soon(h.id)}
       >
-        {(chat || !h.channelId) &&
-          (user ? (
-            <Face id={user} />
-          ) : (
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-muted">
-              <HashIcon aria-hidden />
-            </span>
-          ))}
+        {user ? (
+          <Face id={user} />
+        ) : (
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-muted">
+            <HashIcon aria-hidden />
+          </span>
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <bdi
@@ -251,7 +237,7 @@ const TopicRow = memo(function TopicRow({
                 h.unread ? "font-semibold" : "font-medium",
               )}
             >
-              {chat && h.channelId ? channel : title(h)}
+              {title(h)}
             </bdi>
             {(h.personalPin || h.pinned) && (
               <PinIcon aria-label={t("pinned")} className="size-3.5 text-muted-foreground" />
@@ -268,7 +254,7 @@ const TopicRow = memo(function TopicRow({
           <span className="flex min-w-0 items-center justify-between gap-2">
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {h.resolvedAt && t("resolved") + " · "}
-              <bdi>{chat && h.channelId ? title(h) : channel}</bdi>
+              <bdi>{channel}</bdi>
               {latest &&
                 " · " + (latest.authorId === d.viewerId ? t("you") : name(latest.authorId))}
             </span>
@@ -280,12 +266,10 @@ const TopicRow = memo(function TopicRow({
             </bdi>
           )}
         </span>
-        {!chat && (
-          <ChevronRightIcon
-            aria-hidden
-            className="mt-0.5 hidden text-muted-foreground rtl:rotate-180"
-          />
-        )}
+        <ChevronRightIcon
+          aria-hidden
+          className="mt-0.5 hidden text-muted-foreground rtl:rotate-180"
+        />
       </Button>
     </li>
   );
@@ -295,28 +279,33 @@ export function Topics({
   filter,
   current,
   open,
+  heading,
 }: {
   filter: HubFilter;
   current: string | undefined;
   open: Go["open"];
+  /** A second list under its own heading: nothing at all while it is empty. */
+  heading?: string;
 }) {
   const { t } = useHub();
   const [pages, set] = useState<Pick<HubFilter, "before" | "beforePinned">[]>([]);
   const q = useInbox({ ...filter, ...pages.at(-1) });
   const prefetch = usePrefetchTopic();
   if (q.error) return <QueryError className="p-4" kind={errorKind(q.error)} onRetry={q.refetch} />;
-  if (!q.data) return <Loading />;
+  if (!q.data) return heading ? null : <Loading />;
   const rows = q.data.topics;
+  if (heading && !rows.length && !pages.length) return null;
   const last = rows.at(-1);
   const cursor = last?.latest
     ? { before: last.latest.seq, beforePinned: last.personalPin || last.pinned }
     : undefined;
   return (
     <>
+      {heading && <h3 className="px-4 pt-5 pb-1 text-sm font-semibold">{heading}</h3>}
       {!rows.length ? (
         <EmptyList filter={filter} />
       ) : (
-        <ul className="min-w-0 divide-y" aria-label={t("conversations")}>
+        <ul className="min-w-0 divide-y" aria-label={heading ?? t("conversations")}>
           {rows.map((h) => (
             <TopicRow key={h.id} h={h} current={current === h.id} open={open} prefetch={prefetch} />
           ))}
