@@ -84,8 +84,8 @@ const notifications = createNotifications({
           from: config.TWILIO_FROM,
         })
       : undefined,
-  signInLink: async (school, email) =>
-    signInLinkFor(school, email, publicOrigin((await schoolById(school.schoolId)).hostname)),
+  signInLink: async (school, email, path) =>
+    signInLinkFor(school, email, publicOrigin((await schoolById(school.schoolId)).hostname), path),
 });
 
 setNotifications(notifications, async (schoolId) => {
