@@ -315,7 +315,7 @@ describePostgres("communication on PostgreSQL", () => {
         entries: [{ studentId: studentIds[0]!, status: "absent" }],
       });
       // The office isn't told to call them about the absence.
-      const away = (await as(DEMO.office).attendance.absencesToday()).find(
+      const away = (await as(DEMO.office).attendance.absencesToday()).absences.find(
         (a) => a.student.id === studentIds[0],
       )!;
       for (const g of away.guardians) expect(gone).not.toContain(g.id);

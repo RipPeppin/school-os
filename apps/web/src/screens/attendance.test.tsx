@@ -50,7 +50,7 @@ describeServer("taking attendance", () => {
 describeServer("absences the office and parents see", () => {
   async function unexplainedAbsence() {
     const school = fakeSchool(DEMO.office);
-    const absences = await school.client.attendance.absencesToday({});
+    const { absences } = await school.client.attendance.absencesToday({});
     const absence = absences.find((a) => !a.record.reason && a.record.status === "absent");
     if (!absence) throw new Error("The fake school has no unexplained absence today.");
     return { school, ...absence };
@@ -75,7 +75,7 @@ describeServer("absences the office and parents see", () => {
     await act(async () => form.requestSubmit());
     // The reason may be saved as the day's record rather than the class's, so look by student.
     const reasonOf = async () =>
-      (await school.client.attendance.absencesToday({}))
+      (await school.client.attendance.absencesToday({})).absences
         .filter((a) => a.student.id === student.id && a.record.date === record.date)
         .map((a) => a.record.reason)
         .find(Boolean);
