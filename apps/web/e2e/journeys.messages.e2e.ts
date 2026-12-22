@@ -60,7 +60,7 @@ test("a teacher and a parent send with Enter, and the parent can turn it off", a
   await box(parent).press("ControlOrMeta+Enter");
   await expect(box(parent)).toHaveValue("");
   await expect(sent(parent, "Kept")).toBeVisible();
-  await enterSends(parent).check();
+  await enterSends(parent).click();
   await expect(parent.getByText("Shift + Enter adds a line")).toBeVisible();
 });
 
@@ -80,7 +80,8 @@ test("staff have one choice for Messages and Staff Hub", async ({ as }) => {
   await save(false);
   await open(page, "/inbox?compose=true");
   await expect(enterSends(page)).not.toBeChecked();
-  await enterSends(page).check();
+  await enterSends(page).click(); // check() reads before the choice re-renders
+  await expect(enterSends(page)).toBeChecked();
   await expect(page.getByText("Shift + Enter adds a line")).toBeVisible();
   const dialog = await openSettings();
   await expect(dialog.getByRole("checkbox", { name: "Send with Enter" })).toBeChecked();
