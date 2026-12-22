@@ -790,6 +790,11 @@ describePostgres("communication on PostgreSQL", () => {
       [DEMO.teacher, lone].toSorted((a, b) => a.localeCompare(b)),
     );
     expect(threads.length).toBeGreaterThan(1);
+    // Each household's conversation names only its own guardians, never the other home's.
+    for (const th of threads) {
+      expect(th.about?.guardianIds.length).toBeGreaterThan(0);
+      expect(th.about?.guardianIds.every((id) => th.participantIds.includes(id))).toBe(true);
+    }
     // The guardian is told, and replies; someone outside the thread can't even find it.
     const guardian = as(lone);
     // The notice and its email name only the sender: no subject, child or message words (issue 790).
