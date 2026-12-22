@@ -212,7 +212,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   const badge = {
     submitted: "secondary",
     returned: "warning",
-    approved: "success",
+    approved: "done",
     published: "secondary",
   } as const;
   return (
@@ -415,7 +415,7 @@ function ItemDialog({
     }
     const item = { heading, body, category, audience: audienceOf(choice) };
     const done = (message: string) => () => {
-      toast.add({ title: message });
+      toast.add({ title: message, type: "success" });
       onClose();
     };
     if (editing) change.mutate({ id: editing.id, ...item }, { onSuccess: done(t("memo.saved")) });

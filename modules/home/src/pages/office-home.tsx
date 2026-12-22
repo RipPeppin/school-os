@@ -204,9 +204,14 @@ function Absences() {
                 </span>
                 <Badge
                   variant={
-                    record.reason ? "info" : record.status === "tardy" ? "warning" : "destructive"
+                    record.reason
+                      ? "secondary"
+                      : record.status === "tardy"
+                        ? "warning"
+                        : "destructive"
                   }
                 >
+                  {record.reason && <statusIcon.info data-icon="inline-start" aria-hidden />}
                   {record.reason
                     ? t("home.office.explained")
                     : t(`attendance.status.${record.status}`)}
@@ -306,7 +311,7 @@ function RegisterStatus({
   loading: boolean;
 }) {
   const { t } = useTranslation();
-  let status: { icon: "success" | "warning" | "info"; text: string };
+  let status: { icon: "done" | "warning" | "info"; text: string };
   if (expected === 0) {
     if (absences.length > 0) return null;
     status = { icon: "info", text: t("home.office.noClasses") };
@@ -319,13 +324,13 @@ function RegisterStatus({
   } else if (otherAway > 0) {
     status = { icon: "warning", text: t("home.office.otherAway", { count: otherAway }) };
   } else if (fresh && needsMark.length === 0) {
-    status = { icon: "success", text: t("home.office.everyoneHere") };
+    status = { icon: "done", text: t("home.office.everyoneHere") };
   } else {
     // Offline or failed: the notice or the error above already says so.
     return loading ? <ListSkeleton rows={1} /> : null;
   }
   const Icon = statusIcon[status.icon];
-  const color = { success: "text-success", warning: "text-warning", info: "" }[status.icon];
+  const color = { done: "", warning: "text-warning", info: "" }[status.icon];
   return (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
       <Icon className={cn("size-4 shrink-0", color)} aria-hidden />

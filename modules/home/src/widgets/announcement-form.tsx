@@ -139,7 +139,7 @@ export function AnnouncementDialog({
     }
     if (!audience) return;
     const done = (message: string) => () => {
-      toast.add({ title: message });
+      toast.add({ title: message, type: "success" });
       if (editing) {
         forgetTitle();
         forgetBody();

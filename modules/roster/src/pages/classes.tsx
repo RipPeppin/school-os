@@ -198,7 +198,7 @@ function ClassRow({
         ) : (
           taken && (
             <span className="me-1 hidden items-center gap-1 text-xs text-muted-foreground md:flex">
-              <statusIcon.success aria-hidden="true" className="size-3.5 text-success" />
+              <statusIcon.done aria-hidden="true" className="size-3.5 text-muted-foreground" />
               {t("classes.attendanceTaken")}
             </span>
           )
@@ -309,12 +309,12 @@ function ClassPreview({ section: s, colour }: { section: Section; colour: ClassC
                       className={cn(
                         "h-full",
                         [
-                          "bg-foreground",
-                          "bg-foreground/70",
-                          "bg-foreground/45",
-                          "bg-foreground/25",
-                          "bg-foreground/15",
-                        ][i] ?? "bg-foreground/10",
+                          "bg-muted-foreground",
+                          "bg-muted-foreground/70",
+                          "bg-muted-foreground/45",
+                          "bg-muted-foreground/25",
+                          "bg-muted-foreground/15",
+                        ][i] ?? "bg-muted-foreground/10",
                       )}
                       style={{ width: `${(d.count / total) * 100}%` }}
                     />

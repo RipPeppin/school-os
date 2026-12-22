@@ -47,14 +47,14 @@ function OtherTeachersButton({
 const kindIcon = (e: CalendarEvent) =>
   e.workKind ? workKindIcon[e.workKind] : eventKindIcon[e.kind];
 
-/** The event's kind as a tile. Exams are tests, so they get the strong tile like tests elsewhere. */
+/** The event's kind as a tile. Exams are tests, so they get the same tile as tests elsewhere. */
 export function KindTile({ event, size }: { event: CalendarEvent; size?: "sm" | "md" }) {
   return event.workKind ? (
     <WorkKindIcon kind={event.workKind} size={size} />
   ) : (
     <IconTile
       icon={eventKindIcon[event.kind]}
-      tone={event.kind === "exam" ? "strong" : "quiet"}
+      tone={event.kind === "exam" ? "medium" : "quiet"}
       size={size}
     />
   );

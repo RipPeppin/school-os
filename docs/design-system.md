@@ -17,9 +17,7 @@ Tier 1 primitives (`--neutral-*`, `--brand-*`, `--red-*`, `--green-*`, `--amber-
 | `primary` / `primary-foreground` | Main action, links, active nav | `brand-600` / `neutral-0` | `brand-400` / `neutral-950` |
 | `secondary`, `muted`, `accent` (+ `-foreground`) | Quiet buttons, subdued surfaces, hover | `neutral-100` / `neutral-900` (muted text `neutral-600`) | `neutral-800` / `neutral-50` (muted text `neutral-400`) |
 | `destructive` / `-foreground` | Errors, absent, delete | `red-600` / `neutral-0` | `red-400` / `neutral-950` |
-| `success` / `-foreground` | Present, done, passing | `green-700` / `neutral-0` | `green-300` / `neutral-950` |
 | `warning` / `-foreground` | Late, due soon | `amber-300` / `amber-800` | `amber-300` / `neutral-950` |
-| `info` / `-foreground` | Excused, notices | `blue-700` / `neutral-0` | `blue-300` / `neutral-950` |
 | `border`, `input`, `ring` | Dividers, field edges (3:1), focus | `neutral-200`, `neutral-500`, `brand-600` | `neutral-800`, `neutral-500`, `brand-400` |
 | `overlay` | Scrim behind sheets and dialogs | black 30% | black 30% |
 | `chart-1`…`chart-5` | Chart series | brand, green, amber, blue, red | lighter steps of the same |
@@ -104,8 +102,6 @@ Everything pressable is at least 44px tall on a phone.
 
 Every visual property carries one meaning, the same on every screen, so people learn it once. If a property has no meaning in a place, leave it neutral.
 
-**Not built yet:** some screens still use green for done, blue for notices and the near-black tile for tests. [#793](https://github.com/Today20092/school-os/issues/793) changes them. New work follows the tables below.
-
 **Hue says status, nothing else.** A status colour always appears with its status icon (`statusIcon` in `@school-os/ui/lib/icons`), so colour is never the only cue. `<Badge>` adds the icon for you.
 
 | Hue | Means | Examples |
@@ -137,9 +133,9 @@ Type sizes: `h1` page title (`PageHeader`), `h2` section (`PageSection`), row ti
 | --- | --- |
 | `workKindIcon` | test clipboard-check, quiz list-checks, homework backpack, classwork pencil |
 | `eventKindIcon` | event, holiday sun, exam (the test shape), due clock, trip bus, meeting, project kanban, personal |
-| `attendanceIcon` | present check, absent x, tardy clock, excused file |
+| `attendanceIcon` | present check, absent x (red), tardy clock (amber), excused file |
 | `messageIcon` | announcement megaphone, urgent siren, message speech bubble (also the Messages nav icon) |
-| `statusIcon` | destructive circle-alert, warning triangle-alert, success circle-check, info |
+| `statusIcon` | destructive circle-alert, warning triangle-alert, done circle-check (gray), info (gray) |
 
 A row that lists things of mixed kinds starts with an `IconTile` (or `WorkKindIcon`) and names the kind in its meta line, so the tile stays decorative (`aria-hidden`). Rows that are all the same kind don't need a tile.
 
