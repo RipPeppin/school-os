@@ -263,8 +263,13 @@ export async function seed({
             .slice(i, i + 2000)
             .map((li) => ({ ...li, standardIds: data.standardTags[li.id] })),
         );
-    for (let i = 0; i < data.results.length; i += 4000)
-      await tx.insert(t.result).values(data.results.slice(i, i + 4000));
+    const teacherOf = new Map(data.sections.map((s) => [s.id, s.teacherIds[0]]));
+    const markerOf = new Map(data.lineItems.map((li) => [li.id, teacherOf.get(li.sectionId)]));
+    const results = data.results.map((r) =>
+      r.comment ? { ...r, commentBy: markerOf.get(r.lineItemId) } : r,
+    );
+    for (let i = 0; i < results.length; i += 4000)
+      await tx.insert(t.result).values(results.slice(i, i + 4000));
     const submissions = data.submissions.map((s) => ({ ...s, schoolId: data.school.id }));
     for (let i = 0; i < submissions.length; i += 4000)
       await tx.insert(t.submission).values(submissions.slice(i, i + 4000));

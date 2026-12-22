@@ -39,11 +39,14 @@ test("a teacher takes attendance from Home and opens exactly what waits for them
   await expect(countdown(page).getByRole("link", { name: "Change: Math 8" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Take attendance: Math 8" })).toHaveCount(0);
   await expect(needs(page).getByRole("link", { name: /Math 8: attendance/ })).toHaveCount(0);
-  // Earlier classes are still missing theirs, and each row opens that register.
-  await needs(page)
-    .getByRole("link", { name: /^Math 6: attendance not taken/ })
+  // An earlier class that still misses its register is a row that opens it. Sara took hers already.
+  await expect(needs(page).getByRole("link", { name: /attendance not taken/ })).toHaveCount(0);
+  const colleague = await as("staff-english");
+  await open(colleague, "/");
+  await needs(colleague)
+    .getByRole("link", { name: /^English 6: attendance not taken/ })
     .click();
-  await expect(page).toHaveURL(/\/classes\/section-30\/attendance$/);
+  await expect(colleague).toHaveURL(/\/classes\/section-32\/attendance$/);
 
   // A family's row says who wrote, and opens that conversation.
   await open(page, "/");

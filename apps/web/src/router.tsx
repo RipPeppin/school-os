@@ -30,6 +30,10 @@ const ProjectsPage = lazy(
 const MemoPage = lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage");
 const HomePage = lazy(() => import("@school-os/module-home/pages/home.tsx"), "HomePage");
 const WorkPage = lazy(() => import("@school-os/module-home/pages/work.tsx"), "WorkPage");
+const FamilyClassPage = lazy(
+  () => import("@school-os/module-gradebook/pages/family-class.tsx"),
+  "FamilyClassPage",
+);
 const GradesPage = lazy(() => import("@school-os/module-gradebook/pages/grades.tsx"), "GradesPage");
 const FamilyUnitsPage = lazy(
   () => import("@school-os/module-units/pages/family-units.tsx"),
@@ -143,6 +147,16 @@ const gradesRoute = createRoute({
   component: showing(GradesPage, function Grades() {
     const search = gradesRoute.useSearch();
     return <GradesPage studentId={search.student} classId={search.class} />;
+  }),
+});
+
+// One student's page for one class (issue 799), beside the staff's pages inside a class.
+const familyClassRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/classes/$sectionId/student/$studentId",
+  component: showing(FamilyClassPage, function FamilyClass() {
+    const { sectionId, studentId } = familyClassRoute.useParams();
+    return <FamilyClassPage sectionId={sectionId} studentId={studentId} />;
   }),
 });
 
@@ -427,6 +441,7 @@ const routeTree = rootRoute.addChildren([
   surveysRoute,
   groupAttendanceRoute,
   gradesRoute,
+  familyClassRoute,
   unitsRoute,
   studentDiscussionsRoute,
   importRoute,

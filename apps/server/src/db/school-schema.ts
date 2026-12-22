@@ -717,6 +717,10 @@ export const result = pgTable(
     submittedAt: text("submitted_at"),
     gradedAt: text("graded_at"),
     comment: text(),
+    /** Who wrote the comment; null when nobody knows (an import, or saved before this was kept). */
+    commentBy: text("comment_by")
+      .$type<PersonId>()
+      .references(() => person.id),
     // Imported into a closed grading period: the grade procedures refuse to change it (#22).
     readOnly: boolean("read_only").notNull().default(false),
     /** Where an imported score came from and the score it brought (#22); null when entered here. */
