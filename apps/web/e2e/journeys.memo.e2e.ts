@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import * as z from "zod";
 import { signIn } from "./sign-in.ts";
 
 // The weekly memo (issues 481 and 856) across the roles that write, review and read it.
@@ -66,6 +67,7 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   const forConferences = "Journey: conference times";
   const forCalendar = "Journey: report cards";
   const january = "Journey: January report day";
+  const forGrade2 = "Journey: grade 2 library day";
   await start(page, "staff-principal");
   // Set up: a school-wide event in a later month than the memo's.
   const added = await page.request.post("/rpc/calendar/saveSchoolEvent", {
@@ -82,6 +84,41 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
     },
   });
   expect(added.status(), await added.text()).toBe(200);
+
+  // A part linked to a grade's event from before the memo's week still warns when it is for more.
+  const post = async (path: string, json: object) => {
+    const response = await page.request.post(`/rpc/${path}`, {
+      headers: { origin: new URL(page.url()).origin },
+      data: { json },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+    return z.object({ json: z.object({ id: z.string() }) }).parse(await response.json()).json.id;
+  };
+  const eventId = await post("calendar/saveSchoolEvent", {
+    title: "Journey: grade 7 museum trip",
+    kind: "event",
+    startsAt: "2026-11-10T09:00:00",
+    endsAt: "2026-11-10T12:00:00",
+    allDay: false,
+    audience: { scope: "grade", gradeLevel: 7 },
+  });
+  await post("memo/add", {
+    weekOf: "2026-11-30",
+    heading: "Journey: museum thank-you",
+    body: "Thank you, drivers.",
+    audience: { scope: "school", to: "both" },
+    when: { kind: "event", eventId },
+  });
+  await go(page, "/memo?week=2026-11-30");
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Journey: museum thank-you" })
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const widened = page.getByRole("dialog", { name: "Edit item" });
+  await expect(widened.getByText(/Some readers can’t see this event/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(widened).toHaveCount(0);
 
   // Principal: lets a new staff member contribute to the memo (beyond the usual limits, so "Save anyway").
   await go(page, "/permissions");
@@ -105,6 +142,7 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
     [forFamilies, "Grade 7", "Parents only", "Order lunch", "2026-12-11"],
     [forStudents, "Grade 7", "Students only", "Answer the survey", undefined],
     [forStaff, "All staff", undefined, undefined, undefined],
+    [forGrade2, "Grade 2", "Parents only", undefined, undefined],
     [forConferences, "Whole school", "Parents only", "Pick your times", undefined],
   ] as const) {
     await page.getByRole("button", { name: "Add item" }).click();
@@ -150,10 +188,10 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(toast(page, "Saved.")).toBeVisible();
   await expect(returned.getByText("Waiting for review")).toBeVisible();
 
-  // Principal: approves all four and publishes.
+  // Principal: approves all five and publishes.
   await viewAs(page, principal);
   await go(page, "/memo");
-  for (const heading of [forFamilies, forStudents, forStaff, forConferences]) {
+  for (const heading of [forFamilies, forStudents, forStaff, forConferences, forGrade2]) {
     await page
       .getByRole("listitem")
       .filter({ hasText: heading })
@@ -203,10 +241,10 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(page.locator("[data-print-report]")).not.toContainText(forFamilies);
   await expect(page.locator("[data-print-report]")).not.toContainText(forStaff);
   await page.emulateMedia({ media: "screen" });
-  await page.getByRole("button", { name: "Publish 5 items" }).click();
-  await expect(toast(page, "5 items published.")).toBeVisible();
+  await page.getByRole("button", { name: "Publish 6 items" }).click();
+  await expect(toast(page, "6 items published.")).toBeVisible();
 
-  // Parent of a grade 7 student: the parents' part, under Dates, and neither other one.
+  // A parent with children in grades 2 and 7: their parts, and neither staff's nor students'.
   await viewAs(page, parent);
   await go(page, "/memo");
   await expect(page.getByRole("main").getByText(forFamilies)).toBeVisible();
@@ -216,6 +254,12 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   const uniforms = page.getByRole("article").filter({ hasText: forFamilies });
   await expect(page.getByRole("heading", { name: "Dates" })).toBeVisible();
   await expect(uniforms).toContainText("Friday, December 11");
+  // Each grade's part says which child it is about; a whole-school part says nothing.
+  await expect(uniforms.getByText("Grade 7", { exact: true })).toBeVisible();
+  const library = page.getByRole("article").filter({ hasText: forGrade2 });
+  await expect(library.getByText("Grade 2", { exact: true })).toBeVisible();
+  const everyone = page.getByRole("article").filter({ hasText: forConferences });
+  await expect(everyone).not.toContainText(/Grade|All parents|families/);
   await expect(uniforms).not.toContainText("parents");
   await uniforms.getByRole("link", { name: "Order lunch" }).click();
   await expect(page).toHaveURL(/\/lunch$/);

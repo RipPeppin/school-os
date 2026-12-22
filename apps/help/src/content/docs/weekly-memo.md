@@ -12,7 +12,7 @@ The memo has two parts. **Dates** lists what happens on a day, soonest first. **
 2. To see another week, tap **Previous week** or **Next week**.
 3. To get the memo on paper, tap **Print**.
 
-Some items have a button, such as **Order lunch** or **Pick your times**. It opens that page. You see it only if you can use that page. If you write or check items, you also see who each item is for, and the name of a button you can’t use yourself.
+Some items have a button, such as **Order lunch** or **Pick your times**. It opens that page. You see it only if you can use that page. An item for one grade or one staff group says which, under its heading. If you write or check items, you see who every item is for, and the name of a button you can’t use yourself.
 
 An item marked **Updated** changed after the memo went out.
 

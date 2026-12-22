@@ -150,7 +150,13 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
 
       {/* On paper: what a reader gets, this week's published items, without the review tools. */}
       <PrintDocument schoolName={me.school.name} title={title} settings={print}>
-        <PublishedMemo items={published} onEdit={undefined} titled={false} printed />
+        <PublishedMemo
+          items={published}
+          onEdit={undefined}
+          titled={false}
+          printed
+          forWriters={data.mayReview || data.mayContribute}
+        />
       </PrintDocument>
 
       {editing && (
@@ -390,7 +396,7 @@ function PublishedMemo({
   onEdit: Edit | undefined;
   titled: boolean;
   printed?: boolean;
-  /** People who write or check parts also see who each part is for. */
+  /** People who write or check parts see who every part is for, on screen and on paper. */
   forWriters?: boolean;
 }) {
   const { t } = useTranslation();
@@ -437,12 +443,14 @@ function PublishedMemo({
                 const full = i.when?.kind === "day" ? longDate(i.when.day) : event?.day;
                 // Paper never carries the writer's "linked event" line.
                 const gone = !printed && i.when?.kind === "event" && !i.when.event;
-                const who = [
-                  forWriters && !printed && audience(i.audience, i.groupName),
-                  i.editedAt && t("memo.updated"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
+                // Readers are told only what tells parts apart: one grade's, or one staff group's.
+                const who = forWriters
+                  ? audience(i.audience, i.groupName)
+                  : i.audience.scope === "grade"
+                    ? gradeName(i.audience.gradeLevel)
+                    : i.audience.scope === "staffGroup"
+                      ? i.groupName
+                      : undefined;
                 return (
                   <li key={i.id} className="break-inside-avoid">
                     <article
@@ -472,6 +480,7 @@ function PublishedMemo({
                             </Button>
                           )}
                         </div>
+                        {who && <p className="text-xs font-medium text-muted-foreground">{who}</p>}
                         {/* The tile is hidden from screen readers, which get the whole date here. */}
                         {(full || event?.more) && (
                           <p className={event?.more ? "text-sm text-muted-foreground" : "sr-only"}>
@@ -504,7 +513,9 @@ function PublishedMemo({
                             })}
                           </p>
                         )}
-                        {who && <p className="text-xs text-muted-foreground">{who}</p>}
+                        {i.editedAt && (
+                          <p className="text-xs text-muted-foreground">{t("memo.updated")}</p>
+                        )}
                       </div>
                     </article>
                   </li>
@@ -588,6 +599,10 @@ function ItemDialog({
   // The shared events this person sees from the memo's week on (the calendar gives 100 days at most).
   const events = useEvents(week.weekOf, addDays(week.weekOf, 90));
   const placeLabel = usePlaceLabel();
+  // A part already linked to an event before that list: its own day finds it too.
+  const linkedDay =
+    editing?.when?.kind === "event" ? editing.when.event?.startsAt.slice(0, 10) : undefined;
+  const linked = useEvents(linkedDay ?? week.weekOf, linkedDay ?? addDays(week.weekOf, 90));
   const [errors, setErrors] = useState<Errors>({});
 
   const submit = (e: FormEvent) => {
@@ -641,7 +656,16 @@ function ItemDialog({
     value: k,
     label: t(`memo.dateKinds.${k}`),
   }));
-  const shared = events.isSuccess ? events.data.filter(isSchoolEvent) : [];
+  const listed = events.isSuccess ? events.data.filter(isSchoolEvent) : [];
+  const older = (linked.data ?? [])
+    .filter(isSchoolEvent)
+    .filter(
+      (e) =>
+        editing?.when?.kind === "event" &&
+        e.id === editing.when.eventId &&
+        !listed.some((l) => l.id === e.id),
+    );
+  const shared = [...older, ...listed];
   const eventOptions = [
     ...shared.map((e) => ({ value: e.id, label: `${shortDate(e.startsAt)} · ${e.title}` })),
     // A kept link to an event outside the list stays chosen.
