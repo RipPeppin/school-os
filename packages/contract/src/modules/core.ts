@@ -4,7 +4,7 @@ import { BySection, ByStudent, api, postRead } from "../procedure.ts";
 import { AuditEntry } from "../audit-entry.ts";
 import { RoleGrant, RoleScope, StaffGroup, StaffRole } from "../staff-roles.ts";
 import { Ability } from "../abilities.ts";
-import { Id } from "../record.ts";
+import { Id, IsoDate } from "../record.ts";
 import {
   CoverGrant,
   Language,
@@ -42,6 +42,19 @@ const SearchResult = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("class"), id: SectionId, name: z.string(), href: z.string() }),
 ]);
 
+/** Cover running today or still to come (issue 732). Names only: nothing else about either person. */
+const CoverEntry = z.object({
+  id: Id,
+  sectionId: SectionId,
+  courseName: z.string(),
+  room: z.string(),
+  teacher: Person.pick({ id: true, givenName: true, familyName: true, arabicName: true }),
+  startsOn: IsoDate,
+  endsOn: IsoDate,
+  grantedBy: Person.pick({ givenName: true, familyName: true, arabicName: true }),
+});
+
+export type CoverEntry = z.infer<typeof CoverEntry>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 
@@ -377,6 +390,30 @@ export const coreProcedures = {
         .refine((r) => r.startsOn <= r.endsOn, "startsOn must not be after endsOn"),
     )
     .output(CoverGrant),
+  covers: api
+    .route({
+      method: "GET",
+      path: "/cover",
+      summary: "Cover running today or still to come, soonest first. Principal and office",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(z.array(CoverEntry)),
+  takeCoverBack: api
+    .route({
+      method: "DELETE",
+      path: "/cover/{id}",
+      summary:
+        "Take cover back: the substitute loses the class from the next request. Principal and office; logged (issue 732)",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ id: Id }))
+    .output(
+      z.object({
+        takenBack: z
+          .boolean()
+          .describe("False when it had already ended or been taken back: nothing changed."),
+      }),
+    ),
   teachers: api
     .route({
       method: "GET",

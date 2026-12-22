@@ -1,10 +1,20 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
-import { Page, PageHeader } from "@school-os/ui/components/page";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
   SelectContent,
@@ -13,13 +23,23 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 
-import { holds } from "@school-os/contract";
+import { type CoverEntry, errorKind, holds } from "@school-os/contract";
 import { useFormat } from "../format.ts";
-import { useAllSections, useGrantCover, useMe, useTeachers } from "../hooks.ts";
+import {
+  useAllSections,
+  useCovers,
+  useGrantCover,
+  useMe,
+  useTakeCoverBack,
+  useTeachers,
+} from "../hooks.ts";
 
 type Option = { value: string; label: string };
 
-/** Principal and office give a substitute a class's roster and register for some days (issue 121). */
+/**
+ * Principal and office give a substitute a class's roster and register for some days (issue 121),
+ * see who covers what, and take it back (issue 732).
+ */
 export function CoverPage() {
   const { t } = useTranslation();
   const { personName, shortDate } = useFormat();
@@ -33,6 +53,8 @@ export function CoverPage() {
   const [startsOn, setStartsOn] = useState(me.today);
   const [endsOn, setEndsOn] = useState(me.today);
   const [done, setDone] = useState("");
+  // What the list last did. Each result clears the other, so two never contradict each other.
+  const [listDone, setListDone] = useState("");
 
   if (!allowed)
     return (
@@ -48,11 +70,13 @@ export function CoverPage() {
   }));
   const teacherOptions = (teachers.data ?? []).map((p) => ({ value: p.id, label: personName(p) }));
   const backwards = endsOn < startsOn;
+  const loadingForm = sections.isPending || teachers.isPending;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!sectionId || !teacherId || backwards) return;
     setDone("");
+    setListDone("");
     grant.mutate(
       { sectionId, teacherId, startsOn, endsOn },
       {
@@ -72,9 +96,7 @@ export function CoverPage() {
   return (
     <Page width="narrow">
       <PageHeader title={t("cover.title")} description={t("cover.description")} />
-      {(sections.isPending || teachers.isPending) && (
-        <p className="text-muted-foreground">{t("cover.loading")}</p>
-      )}
+      {loadingForm && <ListSkeleton rows={4} announce />}
       {(sections.isError || teachers.isError) && <ErrorText>{t("cover.failed")}</ErrorText>}
       {sections.data && teachers.data && (
         <form onSubmit={submit} className="flex flex-col gap-6">
@@ -132,7 +154,135 @@ export function CoverPage() {
           </div>
         </form>
       )}
+      {/* Below the form, and only once it shows, so the list never moves it. */}
+      {!loadingForm && (
+        <CoverList
+          done={listDone}
+          onDone={(message) => {
+            setDone("");
+            setListDone(message);
+          }}
+        />
+      )}
     </Page>
+  );
+}
+
+/** Cover running today or still to come, each with a way to take it back. */
+function CoverList({ done, onDone }: { done: string; onDone: (message: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const { personName, coverDays } = useFormat();
+  const covers = useCovers(true);
+  const takeBack = useTakeCoverBack();
+  const [asked, setAsked] = useState<CoverEntry | null>(null);
+  const [open, setOpen] = useState(false);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+
+  // The same teacher can hold the same class through a second grant, which taking one back leaves.
+  const others = covers.data?.filter(
+    (c) =>
+      asked &&
+      c.id !== asked.id &&
+      c.sectionId === asked.sectionId &&
+      c.teacher.id === asked.teacher.id,
+  );
+  const words = (c: CoverEntry) => ({
+    teacher: personName(c.teacher),
+    course: c.courseName,
+    days: coverDays(c),
+  });
+  const stays =
+    asked && others?.length
+      ? t("cover.others", {
+          teacher: personName(asked.teacher),
+          days: new Intl.ListFormat(i18n.language).format(others.map(coverDays)),
+        })
+      : "";
+
+  const confirm = (entry: CoverEntry) =>
+    takeBack.mutate(
+      { id: entry.id },
+      {
+        onSuccess: ({ takenBack }) => {
+          const result = takenBack ? t("cover.takenBack", words(entry)) : t("cover.alreadyOver");
+          onDone([result, stays].filter(Boolean).join(" "));
+          setOpen(false);
+        },
+      },
+    );
+
+  return (
+    <PageSection title={t("cover.list")} description={t("cover.listHelp")}>
+      {/* Takes the focus when a row goes, so it is read out and the next Tab reaches the list. */}
+      {done && (
+        <p ref={doneRef} tabIndex={-1} className="text-sm outline-none">
+          {done}
+        </p>
+      )}
+      {covers.isPending && !covers.isFetched && <ListSkeleton announce />}
+      {covers.isLoadingError && (
+        <QueryError kind={errorKind(covers.error)} onRetry={covers.refetch} />
+      )}
+      {covers.data?.length === 0 && (
+        <p className="text-sm text-muted-foreground">{t("cover.none")}</p>
+      )}
+      {covers.data && covers.data.length > 0 && (
+        <ul className="flex flex-col divide-y rounded-xl border bg-card">
+          {covers.data.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+              <div className="min-w-0">
+                <p className="font-medium">
+                  {t("cover.sectionOption", { course: c.courseName, room: c.room })}
+                </p>
+                <p className="text-sm">
+                  {t("cover.entry", { teacher: personName(c.teacher), days: coverDays(c) })}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {t("cover.arrangedBy", { name: personName(c.grantedBy) })}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={t("cover.takeBackOne", words(c))}
+                onClick={() => {
+                  // An old result would take the focus back from this button on "Keep cover".
+                  onDone("");
+                  takeBack.reset();
+                  setAsked(c);
+                  setOpen(true);
+                }}
+              >
+                {t("cover.takeBack")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Dialog open={open} onOpenChange={setOpen}>
+        {asked && (
+          <DialogContent finalFocus={() => doneRef.current}>
+            <DialogHeader>
+              <DialogTitle>{t("cover.confirmTitle", { course: asked.courseName })}</DialogTitle>
+              <DialogDescription>
+                {t("cover.entry", { teacher: personName(asked.teacher), days: coverDays(asked) })}
+              </DialogDescription>
+            </DialogHeader>
+            <p>{t("cover.confirmBody", { teacher: personName(asked.teacher) })}</p>
+            {stays && <p className="font-medium">{stays}</p>}
+            {takeBack.isError && <ErrorText>{t("cover.takeBackFailed")}</ErrorText>}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setOpen(false)}>
+                {t("cover.keep")}
+              </Button>
+              <Button variant="danger" disabled={takeBack.isPending} onClick={() => confirm(asked)}>
+                {t("cover.takeBack")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
+    </PageSection>
   );
 }
 

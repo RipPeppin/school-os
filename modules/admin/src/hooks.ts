@@ -122,6 +122,28 @@ export function useGrantCover() {
   );
 }
 
+/** Cover running today or still to come. */
+export function useCovers(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.core.covers.queryOptions(), enabled });
+}
+
+export function useTakeCoverBack() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.takeCoverBack.mutationOptions({
+      onSuccess: (_result, { id }) => {
+        // Off the list at once, even if the refresh below fails.
+        queryClient.setQueryData(api.core.covers.queryKey(), (list) =>
+          list?.filter((c) => c.id !== id),
+        );
+        return queryClient.invalidateQueries({ queryKey: api.core.key() });
+      },
+    }),
+  );
+}
+
 export function useWebhooks(enabled: boolean) {
   const api = useApi();
   return useQuery({ ...api.webhooks.list.queryOptions(), enabled });

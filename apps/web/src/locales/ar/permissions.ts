@@ -30,6 +30,8 @@ export const permissions = {
   logSavedRole: "غيّر {{actor}} دور {{role}}",
   logDeletedRole: "حذف {{actor}} دور {{role}}",
   logTookTeacher: "أزال {{actor}} دور المعلم عن {{subject}}",
+  logGaveCover: "منح {{actor}} {{subject}} تغطية {{course}} {{days}}",
+  logTookCover: "سحب {{actor}} تغطية {{course}} من {{subject}}، وكانت {{days}}",
   canDo: "ما يستطيع {{name}} فعله",
   from: "{{role}}: {{scope}}",
   ownOnTop: "يُضاف إلى ذلك صفوفه كمعلم وأبناؤه كولي أمر.",

@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AttendanceStatus, type Person, type PersonId } from "@school-os/contract";
+import { AttendanceStatus, errorKind, type Person, type PersonId } from "@school-os/contract";
 import { useApi, usePendingChanges, type ApiCache } from "@school-os/contract/react";
 import { z } from "zod";
 
@@ -72,8 +72,13 @@ export function useTakeAttendance(
       options.onSaving();
       return { queryKey, before, marks };
     },
-    onError: (_error, _input, context) => {
+    onError: (error, _input, context) => {
       if (context) queryClient.setQueryData(context.queryKey, context.before);
+      // Refused: cover may have been taken back (issue 732), so ask again which classes are theirs.
+      if (errorKind(error) === "forbidden") {
+        void queryClient.invalidateQueries({ queryKey: api.core.sections.key() });
+        void queryClient.invalidateQueries({ queryKey: api.core.roster.key() });
+      }
       options.onError(context?.marks ?? {});
     },
     onSuccess: async (result) => {

@@ -101,6 +101,13 @@ export const AuditEntry = z.discriminatedUnion("action", [
     startsOn: IsoDate,
     endsOn: IsoDate,
   }),
+  /** Cover ended early or never started (issue 732); the days are the ones it was granted for. */
+  AuditBase.extend({
+    action: z.literal("cover.takenBack"),
+    sectionId: SectionId,
+    startsOn: IsoDate,
+    endsOn: IsoDate,
+  }),
   AuditBase.extend({
     action: z.literal("grade.changed"),
     assignmentId: Id,
@@ -213,4 +220,5 @@ export const PERMISSION_LOG_ACTIONS = [
   "role.granted",
   "role.removed",
   "cover.granted",
+  "cover.takenBack",
 ] as const satisfies readonly AuditEntry["action"][];

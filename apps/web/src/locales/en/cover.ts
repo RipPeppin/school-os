@@ -3,7 +3,6 @@ export const cover = {
   description:
     "Let a substitute take a class on certain days. They see its roster and take the register on those days only, never the gradebook. Each grant is recorded in the audit log.",
   notAllowed: "Only the principal and office staff can arrange cover.",
-  loading: "Loading classes and teachers…",
   failed: "Couldn't load classes or teachers. Reload the page to try again.",
   section: "Class",
   sectionOption: "{{course}}, room {{room}}",
@@ -14,4 +13,22 @@ export const cover = {
   submit: "Grant cover",
   granted: "Done. {{teacher}} can take {{course}} from {{startsOn}} to {{endsOn}}.",
   grantFailed: "Couldn't grant cover. Nothing was changed; try again.",
+  oneDay: "on {{day}}",
+  manyDays: "from {{startsOn}} to {{endsOn}}",
+  list: "Cover now and coming up",
+  listHelp: "Cover that has ended isn't shown.",
+  none: "No one is covering a class now, and no cover is planned.",
+  entry: "{{teacher}}, {{days}}",
+  arrangedBy: "Arranged by {{name}}",
+  takeBack: "Take cover back",
+  takeBackOne: "Take cover back: {{teacher}}, {{course}}, {{days}}",
+  confirmTitle: "Take back cover for {{course}}?",
+  confirmBody:
+    "This cover ends at once, on every device. Attendance {{teacher}} already saved stays.",
+  others:
+    "{{teacher}} has other cover for this class, {{days}}. It stays until you take it back too.",
+  keep: "Keep cover",
+  takeBackFailed: "Couldn't take cover back. Try again.",
+  takenBack: "Done. {{teacher}}'s cover for {{course}} {{days}} is taken back.",
+  alreadyOver: "Nothing changed: this cover had already ended or been taken back.",
 };

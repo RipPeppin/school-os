@@ -30,6 +30,8 @@ export const permissions = {
   logSavedRole: "{{actor}} changed the role {{role}}",
   logDeletedRole: "{{actor}} deleted the role {{role}}",
   logTookTeacher: "{{actor}} removed the teacher role from {{subject}}",
+  logGaveCover: "{{actor}} gave {{subject}} cover for {{course}} {{days}}",
+  logTookCover: "{{actor}} took back {{subject}}'s cover for {{course}} {{days}}",
   canDo: "What {{name}} can do",
   from: "{{role}}: {{scope}}",
   ownOnTop:
