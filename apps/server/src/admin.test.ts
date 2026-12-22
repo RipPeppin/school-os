@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PersonId, SectionId } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { describePostgres } from "./testing.ts";
 
 describePostgres("admin command line on PostgreSQL", () => {
@@ -665,10 +665,31 @@ describePostgres("admin command line on PostgreSQL", () => {
         await expect(admin.restore({ file: f, yes: true })).rejects.toMatchObject({
           reason: "bad_backup",
         });
-      // The damaged files in the folder don't stop the next backup.
+      // The damaged files in the folder don't stop the next backup, which names them and only them.
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
       expect((await admin.backup({ school: b, dir: out })).schools).toHaveLength(1);
+      const skipped = log.mock.calls.map(([line]) => String(line).split(":")[0]);
+      log.mockRestore();
+      expect(new Set(skipped)).toEqual(
+        new Set([`Skipping ${b}-cut.json`, `Skipping ${b}-edited.json`]),
+      );
       expect(await names(b)).toContain("Amal");
     } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("backs up every row of a table longer than one page, in order", async () => {
+    const { db } = await admin.connect(b);
+    // Two whole pages, so the last read finds nothing left.
+    await db.execute(sql`create table two_pages as select generate_series(1, 2000) as n`);
+    const out = await mkdtemp(join(tmpdir(), "school-os-pages-"));
+    try {
+      const { file } = (await admin.backup({ school: b, dir: out })).schools[0]!;
+      const { tables } = await admin.readBackup(file);
+      expect(tables["two_pages"]).toEqual(Array.from({ length: 2000 }, (_, i) => ({ n: i + 1 })));
+    } finally {
+      await db.execute(sql`drop table two_pages`);
       await rm(out, { recursive: true, force: true });
     }
   });
