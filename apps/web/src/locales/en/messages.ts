@@ -39,6 +39,8 @@ export const messages = {
   },
   back: "Back to conversations",
   onlyYou: "Only you",
+  parent: "Parent",
+  parentOf: "Parent · {{child}}",
   unread: "Unread",
   starred: "Starred",
   you: "You",

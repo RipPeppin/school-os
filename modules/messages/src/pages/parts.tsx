@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import type { Person } from "@school-os/contract";
+import { hasRole, type Person, type ThreadWithPeople } from "@school-os/contract";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { useTouchKeyboard } from "@school-os/ui/lib/send-keys";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
@@ -81,6 +81,28 @@ export function usePersonName() {
   const { i18n } = useTranslation();
   return (p: Pick<Person, "givenName" | "familyName" | "arabicName">) =>
     i18n.language === "ar" && p.arabicName ? p.arabicName : `${p.givenName} ${p.familyName}`;
+}
+
+/** For staff: what to say beside the name of a parent, such as "Parent · Amal Idris". */
+export function useWriterWords() {
+  const { t } = useTranslation();
+  const name = usePersonName();
+  const me = useMe();
+  const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
+  return ({ about, participants }: ThreadWithPeople, ids: string[]) => {
+    if (!staff) return null;
+    if (about && ids.some((id) => about.guardianIds.some((g) => g === id)))
+      return t("messages.parentOf", { child: name(about) });
+    // A conversation that names no child still says a parent wrote it.
+    const parent = participants.some(
+      (p) =>
+        ids.includes(p.id) &&
+        hasRole(p, "parent") &&
+        !hasRole(p, "teacher") &&
+        !hasRole(p, "admin"),
+    );
+    return parent ? t("messages.parent") : null;
+  };
 }
 
 /** Today: the time. This week: the weekday. Older: the date. */

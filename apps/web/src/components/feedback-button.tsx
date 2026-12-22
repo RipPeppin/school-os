@@ -1,7 +1,7 @@
+import { feedbackIcon as FeedbackIcon } from "@school-os/ui/lib/icons";
 import { useEffect, useState } from "react";
 import { errorRefOf, FeedbackCategory, Language } from "@school-os/contract";
 import { useRouterState } from "@tanstack/react-router";
-import { MessageSquareHeartIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -92,7 +92,7 @@ export function FeedbackButton() {
       }}
     >
       <SheetTrigger className={buttonVariants({ variant: "ghost", size: "sm" })}>
-        <MessageSquareHeartIcon />
+        <FeedbackIcon />
         <span className="max-sm:sr-only">{t("feedback.button")}</span>
       </SheetTrigger>
       <SheetContent>
