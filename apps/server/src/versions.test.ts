@@ -381,6 +381,72 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(await sees(id)).toBe(false);
   });
 
+  const standard = (n: number) => `standards-math-MA.912.GR.1.${n}`;
+  const [a, b, c] = [standard(1), standard(2), standard(3)] as const;
+  type Edit = { title?: string; standardIds?: string[] | undefined; version?: string | undefined };
+  /** A unit or an assignment tagged with `a`, as an editor opened it. `edit` saves the whole form. */
+  const tagged = {
+    unit: async () => {
+      const { form, stored } = await newUnit({ standardIds: [a] });
+      const edit = (who: typeof teacher, over: Edit) =>
+        outcome(who.units.save({ ...form, ...over }));
+      return { edit, stored, title: async () => (await stored()).title };
+    },
+    assignment: async () => {
+      const { form, stored } = await newWork({ standardIds: [a] });
+      const edit = (who: typeof teacher, over: Edit) =>
+        outcome(who.assignments.save({ ...form, ...over }));
+      return { edit, stored, title: async () => (await stored()).assignment.lineItem.title };
+    },
+  };
+
+  it.each(["unit", "assignment"] as const)(
+    "keeps two editors of one %s from dropping each other's standards, in both orders",
+    async (kind) => {
+      const { edit, stored, title } = await tagged[kind]();
+      const tags = async () => (await stored()).standards.map((s) => s.id);
+      const first = Number((await stored()).version);
+      // The same standards, in any order and twice, change nothing.
+      expect(await edit(teacher, { standardIds: [a, a] })).toBe("saved");
+      expect((await stored()).version).toBe(String(first));
+      // Only the standards change: one more version, however many were ticked and unticked.
+      const retagged = { standardIds: [c, b] };
+      expect(await edit(principal, retagged)).toBe("saved");
+      expect((await stored()).version).toBe(String(first + 1));
+      // Sent again after a lost reply, or in another order, it is the same save.
+      expect(await edit(principal, retagged)).toBe("saved");
+      expect(await edit(principal, { standardIds: [b, c] })).toBe("saved");
+      expect((await stored()).version).toBe(String(first + 1));
+      // The older editor changed the title, or other standards: refused, and nothing lands.
+      for (const over of [{ title: "Mine" }, { standardIds: [a, b] }])
+        expect(await edit(teacher, over)).toBe(String(first + 1));
+      expect(await tags()).toEqual([b, c]);
+
+      // The other order: the title changes first, then the older editor changes only standards.
+      const { version } = await stored();
+      expect(await edit(principal, { title: "Theirs", standardIds: [b, c], version })).toBe(
+        "saved",
+      );
+      const told = (await stored()).version;
+      expect(await edit(teacher, { standardIds: [a, b, c], version })).toBe(told);
+      expect([await title(), await tags()]).toEqual(["Theirs", [b, c]]);
+      // Told and choosing their own, they get exactly their list.
+      expect(await edit(teacher, { standardIds: [a], version: told })).toBe("saved");
+      expect(await tags()).toEqual([a]);
+
+      // An app that doesn't know about standards leaves them alone, with a version or without.
+      const old = { title: "Old app", standardIds: undefined };
+      const now = (await stored()).version;
+      expect(await edit(teacher, { ...old, version: now })).toBe("saved");
+      expect(await edit(teacher, { ...old, version: now })).toBe("saved");
+      expect(await edit(teacher, { ...old, version: undefined })).toBe("saved");
+      expect(await tags()).toEqual([a]);
+      // Listing them without a version would replace whatever is there unasked.
+      expect(await edit(teacher, { standardIds: [], version: undefined })).toBe("BAD_REQUEST");
+      expect(await tags()).toEqual([a]);
+    },
+  );
+
   it("gives versions to the class's staff only, also in a refusal", async () => {
     const { id } = await newUnit();
     for (const who of ["student-demo-10", DEMO.parent]) {
@@ -398,7 +464,7 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     const [own] = await other.core.sections({});
     if (!own) throw new Error("no class");
     const { categories } = await other.assignments.list({ sectionId: own.id });
-    const theirs = { sectionId: own.id, version: "guess" };
+    const theirs = { sectionId: own.id, version: "guess", standardIds: ["guess"] };
     expect(
       await outcome(
         other.assignments.save({ ...work.form, ...theirs, categoryId: categories[0]!.id }),

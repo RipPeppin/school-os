@@ -40,6 +40,7 @@ import { gradeCommands } from "../manifest.ts";
 import { cn } from "@school-os/ui/lib/utils";
 import { QuizMarking } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
+import { StandardsDetails } from "@school-os/module-standards";
 
 import {
   useAssignments,
@@ -111,7 +112,7 @@ export function GradePage({
       <QueryError kind={kind} onRetry={queue.refetch} />
     );
   }
-  const { assignment } = queue.data;
+  const { assignment, standards } = queue.data;
   const item = assignment.lineItem;
   const current = entries[index];
   const done = entries.filter(isGraded).length;
@@ -187,6 +188,7 @@ export function GradePage({
       <p className="text-sm" aria-live="polite">
         {assignment.posted ? t("work.posted") : t("work.held")}
       </p>
+      <StandardsDetails standards={standards} />
       {setPosted.isError && <ErrorText>{t("work.postFailed")}</ErrorText>}
 
       {editing && list.data && (

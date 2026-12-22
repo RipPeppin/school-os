@@ -5,6 +5,7 @@ import {
   type SectionId,
   type ShownUnit,
   type ShownUnitItem,
+  unavailableStandards,
   type UnitItem,
 } from "@school-os/contract";
 import {
@@ -19,6 +20,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { QuestionList } from "@school-os/module-quizzes";
+import { StandardsPicker, useTickedStandards } from "@school-os/module-standards";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -250,12 +252,14 @@ function UnitEditor({
     (unit?.items ?? []).map((item) => toRow(saved(item))),
   );
   const [adding, setAdding] = useState<"attachment" | null>(null);
+  const standards = useTickedStandards(unit?.standards ?? []);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
   // What the teacher has seen or been told about.
   const [version, setVersion] = useState(unit?.version);
   const changed = changedVersion(save.error);
+  const unavailable = unavailableStandards(save.error);
   const problem = theirs.data === null ? "notFound" : save.error && errorKind(save.error);
   const deleted = !!unit && problem === "notFound";
   const titleMissing = title.trim() === "";
@@ -302,6 +306,7 @@ function UnitEditor({
         title: title.trim(),
         hidden,
         items: rows.map((r) => r.item),
+        standardIds: [...standards.ticked],
         version: over,
       },
       { onSuccess: onClose },
@@ -499,13 +504,18 @@ function UnitEditor({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+            <StandardsPicker
+              sectionId={sectionId}
+              standards={standards}
+              unavailable={unavailable}
+            />
           </FieldGroup>
 
           {problem && (
             <SaveProblem
               kind={problem}
               isNew={!unit}
-              refused={t("units.saveFailed")}
+              refused={t(unavailable.length ? "errors.standardUnavailable" : "units.saveFailed")}
               note={!hidden && t("units.mineShows")}
               theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
               onSaveMine={() => {

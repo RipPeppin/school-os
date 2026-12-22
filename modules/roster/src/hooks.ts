@@ -6,6 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
+import type { SectionId } from "@school-os/contract";
 import { useApi, type ApiCache } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
@@ -74,6 +75,12 @@ export function useAssignments(sectionId: string) {
   return useQuery(api.assignments.list.queryOptions({ input: { sectionId } }));
 }
 
+/** The class's units, for putting new work in one. */
+export function useUnits(sectionId: SectionId) {
+  const api = useApi();
+  return useQuery(api.units.list.queryOptions({ input: { sectionId } }));
+}
+
 /** One assignment's grading queue: each student on the register with their work and result. */
 export function useGradingQueue(assignmentId: string) {
   const api = useApi();
@@ -95,6 +102,8 @@ function useRefreshWork() {
       queryClient.invalidateQueries({ queryKey: api.assignments.key() }),
       queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
       queryClient.invalidateQueries({ queryKey: api.quizzes.key() }),
+      // New work can start in a unit, and a unit shows its work's title and due date.
+      queryClient.invalidateQueries({ queryKey: api.units.key() }),
     ]);
 }
 

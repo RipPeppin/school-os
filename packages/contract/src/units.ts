@@ -3,6 +3,7 @@
 import * as z from "zod";
 import { WorkAttachment } from "./assignments.ts";
 import { QuizQuestion, QuizQuestionForStudent, uniqueIds } from "./quizzes.ts";
+import { saysVersion, StandardIds, TaggedStandard } from "./modules/standards.ts";
 import { RichText, SectionId } from "./schemas.ts";
 
 const id = z.string().min(1);
@@ -60,25 +61,32 @@ export const ShownUnitItem = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** The most items a unit holds. */
+export const MAX_UNIT_ITEMS = 100;
+
 /** Create (no id) or edit a unit. */
-export const UnitDraft = z.object({
-  id: id.optional(),
-  sectionId: SectionId.min(1),
-  title: z.string().trim().min(1).max(200),
-  /** Hidden units show only to the class's staff, until the teacher is ready. */
-  hidden: z.boolean(),
-  items: z
-    .array(UnitItem)
-    .max(100)
-    .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
-      message: "Give each practice quiz its own ID.",
-    }),
-  /**
-   * The version the editor opened with. If the record changed since, the save is refused with
-   * `recordChanged`. Without one, the save replaces whatever is stored.
-   */
-  version: z.string().max(64).optional(),
-});
+export const UnitDraft = z
+  .object({
+    id: id.optional(),
+    sectionId: SectionId.min(1),
+    title: z.string().trim().min(1).max(200),
+    /** Hidden units show only to the class's staff, until the teacher is ready. */
+    hidden: z.boolean(),
+    items: z
+      .array(UnitItem)
+      .max(MAX_UNIT_ITEMS)
+      .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
+        message: "Give each practice quiz its own ID.",
+      }),
+    /**
+     * The version the editor opened with. If the record changed since, the save is refused with
+     * `recordChanged`. Without one, the save replaces whatever is stored.
+     */
+    version: z.string().max(64).optional(),
+    /** Curriculum standards (issue 607). */
+    standardIds: StandardIds,
+  })
+  .refine(saysVersion, { message: "Send the version with the standards." });
 
 export const Unit = z.object({
   id,
@@ -94,6 +102,7 @@ export const ShownUnit = Unit.extend({
   items: z.array(ShownUnitItem),
   /** Changes with anything the unit editor saves; for the class's staff only. */
   version: z.string().optional(),
+  standards: z.array(TaggedStandard),
 });
 
 export type UnitItem = z.infer<typeof UnitItem>;

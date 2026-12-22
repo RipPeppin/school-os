@@ -5,8 +5,12 @@ import {
   changedVersion,
   errorKind,
   isScheduled,
+  MAX_UNIT_ITEMS,
   type SectionId,
+  type ShownUnit,
   SubmissionMode,
+  type TaggedStandard,
+  unavailableStandards,
   WorkKind,
 } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
@@ -19,8 +23,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@school-os/ui/components/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { SaveProblem } from "@school-os/ui/components/save-problem";
 import {
   Select,
@@ -34,13 +45,20 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFiles, useLoadAssignment, useMe, useSaveAssignment } from "../hooks.ts";
+import { StandardsPicker, useStandardsOn, useTickedStandards } from "@school-os/module-standards";
+
+import { useFiles, useLoadAssignment, useMe, useSaveAssignment, useUnits } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
+const NO_UNIT = "none";
 const modes = ["online", "paper", "none", "quiz", "discussion"] as const satisfies SubmissionMode[];
 
 /** An assignment as it was when its form opened. */
-export type OpenedWork = { assignment: Assignment; version: string };
+export type OpenedWork = {
+  assignment: Assignment;
+  version: string;
+  standards: TaggedStandard[];
+};
 
 /** Create or edit an assignment. Saving also creates or updates its gradebook column. */
 export function AssignmentForm({
@@ -97,9 +115,34 @@ export function AssignmentForm({
     // Only a later day is a schedule; work students already see shows "now".
     assignedAt: li && li.assignedAt.slice(0, 10) > today ? li.assignedAt : null,
   }));
+  const standards = useTickedStandards(opened?.standards ?? []);
+  const unavailable = unavailableStandards(save.error);
+  // Only new work starts in a unit, and only a school with standards needs the choice here.
+  const units = useUnits(sectionId);
+  const standardsOn = useStandardsOn(sectionId);
+  // A failed load says so in place of the choice.
+  const classUnits = units.data;
+  const openUnits = classUnits?.filter((u) => u.items.length < MAX_UNIT_ITEMS) ?? [];
+  const [unit, setUnit] = useState<ShownUnit>();
+  const unitNow = openUnits.find((u) => u.id === unit?.id);
+  // Someone deleted or filled it while this was open. The teacher decides again: saving without it
+  // would put the work outside the unit unsaid.
+  const unitGone = !!unit && !!classUnits && !unitNow;
+  const chooseUnit = (id: string) => {
+    if (id === unit?.id) return;
+    const chosen = openUnits.find((u) => u.id === id);
+    standards.startFrom(chosen?.standards.filter((s) => s.pickable) ?? []);
+    setUnit(chosen);
+  };
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const draft = { ...fields, title, description };
+  const draft = {
+    ...fields,
+    title,
+    description,
+    standardIds: [...standards.ticked],
+    ...(unit && { unitId: unit.id }),
+  };
   const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
     setFields((d) => ({ ...d, [key]: value }));
   const ids = {
@@ -125,7 +168,7 @@ export function AssignmentForm({
   const send = (over: string) => {
     if (save.isPending || uploading || theirs.isPending || deleted) return;
     setTried(true);
-    if (invalid) return;
+    if (invalid || unitGone) return;
     theirs.reset();
     save.mutate(editing ? { ...draft, version: over } : draft, {
       onSuccess: () => {
@@ -270,12 +313,40 @@ export function AssignmentForm({
                 .map((m) => ({ value: m, label: t(`work.mode.${m}`) }))}
               onChange={(v) => set("submission", SubmissionMode.parse(v))}
             />
+            {!editing && standardsOn && units.isError && !units.data && (
+              <QueryError kind={errorKind(units.error)} onRetry={units.refetch} />
+            )}
+            {!editing && ((standardsOn && openUnits.length > 0) || unit) && (
+              <Choice
+                label={t("work.unit")}
+                hint={
+                  unitNow?.hidden
+                    ? `${t("work.unitHint")} ${t("work.unitHiddenHint")}`
+                    : t("work.unitHint")
+                }
+                error={unitGone ? t("work.unitGone", { title: unit.title }) : undefined}
+                value={unit?.id ?? NO_UNIT}
+                options={[
+                  { value: NO_UNIT, label: t("work.noUnit") },
+                  ...(unitGone ? [unit] : []).concat(openUnits).map((u) => ({
+                    value: u.id,
+                    label: u.hidden ? t("work.unitHidden", { title: u.title }) : u.title,
+                  })),
+                ]}
+                onChange={chooseUnit}
+              />
+            )}
+            <StandardsPicker
+              sectionId={sectionId}
+              standards={standards}
+              unavailable={unavailable}
+            />
           </FieldGroup>
-          {save.error && (
+          {save.error && !unitGone && (
             <SaveProblem
               kind={deleted ? "notFound" : errorKind(save.error)}
               isNew={!editing}
-              refused={t("work.notSaved")}
+              refused={t(unavailable.length ? "errors.standardUnavailable" : "work.notSaved")}
               note={showsNow && t("work.mineShows")}
               theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
               onSaveMine={() => {
@@ -298,20 +369,30 @@ export function AssignmentForm({
 
 function Choice(props: {
   label: string;
+  hint?: string;
+  error?: string | undefined;
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
 }) {
   const id = useId();
   return (
-    <Field>
+    <Field data-invalid={props.error ? true : undefined}>
       <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
       <Select
         items={props.options}
         value={props.value || null}
         onValueChange={(v) => typeof v === "string" && props.onChange(v)}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          aria-invalid={props.error ? true : undefined}
+          aria-describedby={
+            [props.error && `${id}-error`, props.hint && `${id}-hint`].filter(Boolean).join(" ") ||
+            undefined
+          }
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -322,6 +403,8 @@ function Choice(props: {
           ))}
         </SelectContent>
       </Select>
+      {props.error && <FieldError id={`${id}-error`}>{props.error}</FieldError>}
+      {props.hint && <FieldDescription id={`${id}-hint`}>{props.hint}</FieldDescription>}
     </Field>
   );
 }

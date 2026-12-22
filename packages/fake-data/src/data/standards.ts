@@ -1,9 +1,15 @@
 // A few of Florida's public B.E.S.T. mathematics standards (their terms allow copying) and a made-up set of
 // the school's own. Never load a real school's standards here (AGENTS.md).
-import type { Standard, StandardSet } from "@school-os/contract";
+import type { Standard, StandardSet, Unit } from "@school-os/contract";
 import { SCHOOL_ID, TODAY, addDays } from "./base.ts";
 
-type Row = [code: string, text: string, type: string | null, parent?: string];
+type Row = [
+  code: string,
+  text: string,
+  type: string | null,
+  parent?: string | undefined,
+  grades?: number[],
+];
 
 function set(
   fields: Omit<StandardSet, "schoolId" | "importedAt"> & { sourceId: string | null },
@@ -14,7 +20,7 @@ function set(
   const id = (code: string) => `${fields.id}-${code}`;
   return {
     set: { ...fields, schoolId: SCHOOL_ID, importedAt: `${addDays(TODAY, -60)}T09:00:00Z` },
-    standards: rows.map(([code, text, type, parent], position): Standard => ({
+    standards: rows.map(([code, text, type, parent, own], position): Standard => ({
       id: id(code),
       schoolId: SCHOOL_ID,
       setId: fields.id,
@@ -22,7 +28,7 @@ function set(
       code,
       text,
       subject,
-      grades,
+      grades: own ?? grades,
       type,
       parentId: parent ? id(parent) : null,
       position,
@@ -30,6 +36,8 @@ function set(
     })),
   };
 }
+
+const HIGH = [9, 10, 11, 12];
 
 /** The school's standard sets (issue 606): one from a CASE file, and one it wrote, turned off. */
 export const buildStandards = () => [
@@ -60,6 +68,35 @@ export const buildStandards = () => [
         "Standard",
         "MA.5.NSO.1",
       ],
+      ["MA.912.GR", "Geometric Reasoning", "Strand", undefined, HIGH],
+      [
+        "MA.912.GR.1",
+        "Prove and apply geometric theorems to solve problems.",
+        "Cluster",
+        "MA.912.GR",
+        HIGH,
+      ],
+      [
+        "MA.912.GR.1.1",
+        "Prove relationships and theorems about lines and angles. Solve mathematical and real-world problems involving postulates, relationships and theorems of lines and angles.",
+        "Standard",
+        "MA.912.GR.1",
+        HIGH,
+      ],
+      [
+        "MA.912.GR.1.2",
+        "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+        "Standard",
+        "MA.912.GR.1",
+        HIGH,
+      ],
+      [
+        "MA.912.GR.1.3",
+        "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+        "Standard",
+        "MA.912.GR.1",
+        HIGH,
+      ],
     ],
   ),
   set(
@@ -81,3 +118,12 @@ export const buildStandards = () => [
     ],
   ),
 ];
+
+/** The demo teacher's first Geometry unit and the assignment in it, tagged with standards (issue 607). */
+export function buildStandardTags(units: Unit[]): Record<string, string[]> {
+  const unit = units.find((u) => u.title.startsWith("Unit 4: Triangles"));
+  if (!unit) return {};
+  const work = unit.items.find((i) => i.kind === "assignment");
+  const [first, second] = ["standards-math-MA.912.GR.1.2", "standards-math-MA.912.GR.1.3"] as const;
+  return { [unit.id]: [first, second], ...(work && { [work.assignmentId]: [first] }) };
+}

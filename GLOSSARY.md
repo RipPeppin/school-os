@@ -29,6 +29,8 @@ Domain terms used in school-os. Gradebook terms follow OneRoster 1.2 ([ADR 0005]
 | Full access | The one staff role that can do everything, including what is added later. It can be renamed, never reduced or deleted, and someone always holds it. |
 | Standard set | A list of curriculum standards a school imported, such as one subject of Florida's B.E.S.T. or its own Islamic Studies list. A school turns a set on or off ([#606](https://github.com/Today20092/school-os/issues/606)). |
 | Standard | One thing students should learn, with a code, its wording and its grades, or a heading above some, such as a strand. Its permanent ID stays the same when it is reworded. |
+| Heading | A current standard with other current standards under it, such as a strand. It says where a standard sits; nobody can tag work with it. |
 | Retired standard | A standard that is no longer in its source's file. It is kept, never deleted, and comes back if a later file has it again. |
+| Standard tag | A standard a teacher ticked on a unit or an assignment ([#607](https://github.com/Today20092/school-os/issues/607)). A unit's tags are ticked for new work started in it, and after that the two are separate. |
 | CASE | The 1EdTech format states publish standards in. A CASE package holds one subject. |
 | Emergency alert | An urgent message to families by text, push and email that ignores quiet hours and personal settings ([#23](https://github.com/Today20092/school-os/issues/23)). Staff see it in the app unless the school turns that off ([#734](https://github.com/Today20092/school-os/issues/734)). |

@@ -11,7 +11,12 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 type Form = Record<string, PgColumn>;
 
 /** What the unit editor saves. */
-export const unitForm = { title: t.unit.title, hidden: t.unit.hidden, items: t.unit.items };
+export const unitForm = {
+  title: t.unit.title,
+  hidden: t.unit.hidden,
+  items: t.unit.items,
+  standardIds: t.unit.standardIds,
+};
 
 /** What the assignment form saves. The grading period follows from the due date. */
 export const lineItemForm = {
@@ -24,6 +29,7 @@ export const lineItemForm = {
   pointsPossible: t.lineItem.pointsPossible,
   submission: t.lineItem.submission,
   attachments: t.lineItem.attachments,
+  standardIds: t.lineItem.standardIds,
 };
 
 /** The version an editor opens with. For the class's staff only. */
@@ -32,6 +38,7 @@ export const versionOf = (row: { revision: number }) => String(row.revision);
 /**
  * Locks the record until the transaction ends and refuses the save if it changed since `version`,
  * unless it already holds what is `sent`: then an earlier save landed and only its reply was lost.
+ * What isn't sent stays as it is, so it isn't compared.
  * Check first that the person may change the record: the refusal names its version.
  */
 export async function refuseStale<F extends Form>(
@@ -43,8 +50,10 @@ export async function refuseStale<F extends Form>(
   version: string,
 ) {
   // Compared as jsonb, which ignores the order of keys.
-  const mine = JSON.stringify(Object.keys(form).map((name) => sent[name]));
-  const stored = sql`jsonb_build_array(${sql.join(Object.values(form), sql.raw(", "))})`;
+  const fields = Object.entries(form).filter(([name]) => sent[name] !== undefined);
+  const mine = JSON.stringify(fields.map(([name]) => sent[name]));
+  const columns = fields.map(([, column]) => column);
+  const stored = sql`jsonb_build_array(${sql.join(columns, sql.raw(", "))})`;
   const [now] = await tx
     .select({ revision: table.revision, same: sql<boolean>`${stored} = ${mine}::jsonb` })
     .from(table)

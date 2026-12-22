@@ -29,6 +29,14 @@ export const work = {
   save: "Save assignment",
   saved: "Assignment saved",
   notSaved: "Couldn't save. Check the fields and try again.",
+  unit: "Unit (optional)",
+  noUnit: "Not in a unit",
+  unitHint: "Puts the assignment last in the unit and ticks the unit's standards below.",
+  unitHidden: "{{title}} (hidden from students)",
+  unitHiddenHint:
+    "This unit is hidden, but the assignment won't be: students see it in their work. To hide it for now, set a later day above.",
+  unitGone:
+    '"{{title}}" can\'t take this assignment any more: it was deleted or is full. Choose another unit, or "Not in a unit".',
   mineShows:
     'Yours has no later day in "Show to students on", so students and parents will see this assignment if you save yours.',
   addFile: "Add file",
@@ -96,7 +104,7 @@ export const work = {
   copyTitle: "Copy to another class",
   copyTo: "Class",
   copyNote:
-    "The copy keeps the due date and starts with scores held. Students' own due dates aren't copied.",
+    "The copy keeps the due date and starts with scores held. Its curriculum standards are copied. Students' own due dates aren't.",
   copied: "Copied to {{course}}",
   notCopied: "Couldn't copy. Try again.",
   cancel: "Cancel",

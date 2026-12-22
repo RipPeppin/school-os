@@ -158,7 +158,13 @@ export async function seed({
           : li,
     );
     for (let i = 0; i < lineItems.length; i += 2000)
-      await tx.insert(t.lineItem).values(lineItems.slice(i, i + 2000));
+      await tx
+        .insert(t.lineItem)
+        .values(
+          lineItems
+            .slice(i, i + 2000)
+            .map((li) => ({ ...li, standardIds: data.standardTags[li.id] })),
+        );
     for (let i = 0; i < data.results.length; i += 4000)
       await tx.insert(t.result).values(data.results.slice(i, i + 4000));
     const submissions = data.submissions.map((s) => ({ ...s, schoolId: data.school.id }));
@@ -166,7 +172,13 @@ export async function seed({
       await tx.insert(t.submission).values(submissions.slice(i, i + 4000));
     // Positions from the fake school's order, which is each class's order.
     if (data.units.length > 0)
-      await tx.insert(t.unit).values(data.units.map((u, position) => ({ ...u, position })));
+      await tx.insert(t.unit).values(
+        data.units.map((u, position) => ({
+          ...u,
+          position,
+          standardIds: data.standardTags[u.id],
+        })),
+      );
     if (data.rubrics.length > 0)
       await tx.insert(t.rubric).values(
         data.rubrics.map((r) => ({

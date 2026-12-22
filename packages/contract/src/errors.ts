@@ -15,11 +15,18 @@ export const ErrorReason = z.enum([
   "topicMerged",
   /** The record changed after its editor opened (issue 739). `version` is what it holds now. */
   "recordChanged",
+  /** A standard just ticked is retired, in a set that is off, or a heading (issue 607). `ids` says which. */
+  "standardUnavailable",
   /** An alert refused before any text: the host has set up no SMS provider. */
   "smsNotSetUp",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
-export const ErrorData = z.object({ reason: ErrorReason, version: z.string().optional() });
+export const ErrorData = z.object({
+  reason: ErrorReason,
+  version: z.string().optional(),
+  /** The records it is about, when the screen can point at them. */
+  ids: z.array(z.string()).optional(),
+});
 export type ErrorData = z.infer<typeof ErrorData>;
 
 /**
@@ -77,9 +84,18 @@ export function errorKind(error: unknown): ErrorKind {
   }
 }
 
+const errorData = (error: unknown) =>
+  error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
+
+/** The standards a save was refused for: retired, or their set turned off, after the editor opened. */
+export function unavailableStandards(error: unknown): readonly string[] {
+  const data = errorData(error);
+  return data?.reason === "standardUnavailable" ? (data.ids ?? []) : [];
+}
+
 /** What a record holds now, from the server's refusal to save an older editor's form over it. */
 export function changedVersion(error: unknown): string | undefined {
-  const data = error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
+  const data = errorData(error);
   return data?.reason === "recordChanged" ? data.version : undefined;
 }
 

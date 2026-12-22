@@ -2,6 +2,7 @@
 // assignment is a gradebook line item (ADR 0005); its results are the gradebook's results.
 import * as z from "zod";
 import { type DueDate, LineItem, Result, ResultStatus } from "./modules/gradebook.ts";
+import { saysVersion, StandardIds } from "./modules/standards.ts";
 import { IsoDateTime } from "./record.ts";
 import { Person, PersonId, SectionId, WorkKind } from "./schemas.ts";
 
@@ -45,28 +46,34 @@ export const Submission = z.object({
 });
 
 /** Create (no id) or edit an assignment. */
-export const AssignmentDraft = z.object({
-  id: id.optional(),
-  sectionId: SectionId.min(1),
-  categoryId: id,
-  title: z.string().trim().min(1).max(200),
-  kind: WorkKind,
-  description: z.string().max(10_000),
-  dueAt: IsoDateTime,
-  pointsPossible: z.number().positive().max(10_000),
-  submission: SubmissionMode,
-  attachments: z.array(WorkAttachment).max(10),
-  /**
-   * The day students and parents first see the work (issue 198). Null shows it now; an edit keeps
-   * a date already past.
-   */
-  assignedAt: IsoDateTime.nullable().default(null),
-  /**
-   * The version the editor opened with. If the record changed since, the save is refused with
-   * `recordChanged`. Without one, the save replaces whatever is stored.
-   */
-  version: z.string().max(64).optional(),
-});
+export const AssignmentDraft = z
+  .object({
+    id: id.optional(),
+    sectionId: SectionId.min(1),
+    categoryId: id,
+    title: z.string().trim().min(1).max(200),
+    kind: WorkKind,
+    description: z.string().max(10_000),
+    dueAt: IsoDateTime,
+    pointsPossible: z.number().positive().max(10_000),
+    submission: SubmissionMode,
+    attachments: z.array(WorkAttachment).max(10),
+    /**
+     * The day students and parents first see the work (issue 198). Null shows it now; an edit keeps
+     * a date already past.
+     */
+    assignedAt: IsoDateTime.nullable().default(null),
+    /**
+     * The version the editor opened with. If the record changed since, the save is refused with
+     * `recordChanged`. Without one, the save replaces whatever is stored.
+     */
+    version: z.string().max(64).optional(),
+    /** Curriculum standards (issue 607). */
+    standardIds: StandardIds,
+    /** New work only: the unit of the class it goes into, as its last item. Add its standards yourself. */
+    unitId: id.optional(),
+  })
+  .refine(saysVersion, { message: "Send the version with the standards." });
 
 /**
  * Work its teacher scheduled for a later day: hidden from students and parents, and from their

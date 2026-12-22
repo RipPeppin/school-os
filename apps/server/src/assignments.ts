@@ -49,6 +49,8 @@ import {
   toLineItem,
   toResult,
 } from "./gradebook.ts";
+import { checkPickable, inOrder, standardsOn } from "./standard-tags.ts";
+import { addWorkToUnit } from "./units.ts";
 import { versionOf } from "./versions.ts";
 
 const os = authed;
@@ -334,7 +336,13 @@ export const assignments = {
     const studentId = input.studentId ?? ownStudentId(viewing);
     if (!studentId) {
       await can.readWork(context, section.id);
-      return { assignment, section, submission: null, result: null };
+      return {
+        assignment,
+        section,
+        submission: null,
+        result: null,
+        standards: (await standardsOn(db, [row]))(row),
+      };
     }
     const view = await can.studentWork(context, studentId);
     if (!(await wasStudentOf(db, section.id, studentId))) throw new ORPCError("NOT_FOUND");
@@ -349,6 +357,7 @@ export const assignments = {
       section,
       submission: await submissionOf(db, row.id, studentId),
       result: result && !view.seesHeld && !seen?.posted ? heldResult(result) : result,
+      standards: (await standardsOn(db, [row]))(row),
     };
   }),
 
@@ -356,7 +365,10 @@ export const assignments = {
     const { db, schoolId } = context;
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
-    const { description, assignedAt: scheduled, version, ...fields } = input;
+    const { description, assignedAt: scheduled, version, unitId, ...fields } = input;
+    if (input.id && unitId)
+      throw new ORPCError("BAD_REQUEST", { message: "Only new work can start in a unit." });
+    const standardIds = input.standardIds && inOrder(input.standardIds);
     return db.transaction(async (tx) => {
       // Locked before its date is read, so the date kept is the one the version is checked against.
       if (input.id && version !== undefined)
@@ -366,7 +378,7 @@ export const assignments = {
           .where(eq(t.lineItem.id, input.id))
           .for("update");
       // Null shows it now: a date already past stays, a later one becomes now.
-      const existing = input.id && !scheduled ? await lineItemFor(tx, input.id) : undefined;
+      const existing = input.id ? await lineItemFor(tx, input.id) : undefined;
       const assignedAt =
         scheduled ??
         (existing && !isScheduled(existing, context.today)
@@ -375,11 +387,14 @@ export const assignments = {
       const row = await saveLineItem(
         tx,
         schoolId,
-        { ...fields, description: description || null, assignedAt },
+        { ...fields, standardIds, description: description || null, assignedAt },
         // New work starts held, so the teacher posts scores when the whole class is graded.
         { assignedAt, source: "assignments", posted: false },
         version,
       );
+      // After the version, which decides whether this person's list still counts.
+      await checkPickable(tx, standardIds, existing?.standardIds);
+      if (unitId) await addWorkToUnit(tx, input.sectionId, unitId, row.id);
       return toAssignment(row);
     });
   }),
@@ -406,10 +421,11 @@ export const assignments = {
     await can.readWork(context, row.sectionId);
     const section = await sectionOf(db, row.sectionId);
     const students = await studentsOn(db, section.id, context.today);
-    const [results, submissions, dueDates] = await Promise.all([
+    const [results, submissions, dueDates, standards] = await Promise.all([
       db.select().from(t.result).where(eq(t.result.lineItemId, row.id)),
       db.select().from(t.submission).where(eq(t.submission.lineItemId, row.id)),
       dueDatesOf(db, row.id),
+      standardsOn(db, [row]),
     ]);
     const entries = students
       .map((s) => Person.parse(present(s)))
@@ -424,7 +440,13 @@ export const assignments = {
           submission: s ? toSubmission(s) : null,
         };
       });
-    return { assignment: toAssignment(row), version: versionOf(row), section, entries };
+    return {
+      assignment: toAssignment(row),
+      version: versionOf(row),
+      section,
+      entries,
+      standards: standards(row),
+    };
   }),
 
   grade: os.assignments.grade.handler(async ({ context, input }) => {
@@ -523,6 +545,7 @@ export const assignments = {
         pointsPossible: row.pointsPossible,
         submission: row.submission,
         attachments: row.attachments,
+        standardIds: row.standardIds,
       },
       { assignedAt, source: "assignments", posted: false },
     );

@@ -12,6 +12,7 @@ import { apiErrors } from "../errors.ts";
 import { IsoDateTime } from "../record.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
 import { Category, LineItem, Result } from "./gradebook.ts";
+import { TaggedStandard } from "./standards.ts";
 import { PersonId, Section, SectionId } from "../schemas.ts";
 
 /** One piece of a student's work, with where it stands. */
@@ -72,6 +73,7 @@ export const assignmentsProcedures = {
         section: Section,
         submission: Submission.nullable(),
         result: Result.nullable(),
+        standards: z.array(TaggedStandard),
       }),
     ),
   save: api
@@ -107,6 +109,7 @@ export const assignmentsProcedures = {
         version: z.string(),
         section: Section,
         entries: z.array(QueueEntry),
+        standards: z.array(TaggedStandard),
       }),
     ),
   grade: api

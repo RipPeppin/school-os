@@ -6,6 +6,7 @@ import {
   inQuizOrder,
   isScheduled,
   markQuiz,
+  MAX_UNIT_ITEMS,
   type PersonId,
   practiceLayout,
   quizPoints,
@@ -23,11 +24,12 @@ import { containsText, editorText, rankName } from "./search-query.ts";
 import type { MaterialSearch } from "./search-materials.ts";
 import { sectionOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { checkPickable, inOrder, standardsOn } from "./standard-tags.ts";
 import { refuseStale, unitForm, versionOf } from "./versions.ts";
 
 const os = authed;
 type UnitRow = typeof t.unit.$inferSelect;
-const toUnit = ({ position: _p, revision: _r, ...unit }: UnitRow): Unit => unit;
+const toUnit = ({ position: _p, revision: _r, standardIds: _s, ...unit }: UnitRow): Unit => unit;
 
 /** A unit whose class this viewer may change: its teacher, or the Principal. */
 async function unitToChange(v: SignedIn, id: string) {
@@ -40,6 +42,21 @@ async function unitToChange(v: SignedIn, id: string) {
 /** Changes to one class's units take turns, so positions never collide. */
 const lockUnits = (tx: SchoolDb, sectionId: SectionId) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`units:${sectionId}`}))`);
+
+/** Puts new work last in one of its class's units (issue 607), in the caller's transaction. */
+export async function addWorkToUnit(
+  tx: SchoolDb,
+  sectionId: SectionId,
+  unitId: string,
+  assignmentId: string,
+) {
+  const [unit] = await tx.select().from(t.unit).where(eq(t.unit.id, unitId)).for("update");
+  if (!unit || unit.sectionId !== sectionId) throw new ORPCError("NOT_FOUND");
+  if (unit.items.length >= MAX_UNIT_ITEMS)
+    throw new ORPCError("BAD_REQUEST", { message: "This unit is full." });
+  const items: UnitItem[] = [...unit.items, { kind: "assignment", assignmentId }];
+  await tx.update(t.unit).set({ items }).where(eq(t.unit.id, unitId));
+}
 
 /** Unit items as people read them: linked work gets its current title; deleted work drops out. */
 async function itemShower(
@@ -113,10 +130,12 @@ export const units = {
       staff,
       studentId,
     );
+    const standards = await standardsOn(db, rows);
     return rows.map((r) => ({
       ...toUnit(r),
       items: r.items.flatMap(show),
       ...(staff && { version: versionOf(r) }),
+      standards: standards(r),
     }));
   }),
 
@@ -148,13 +167,15 @@ export const units = {
     )
       throw new ORPCError("BAD_REQUEST", { message: "Link only this class's work." });
     const { id, sectionId, title, hidden, items, version } = input;
+    const standardIds = input.standardIds && inOrder(input.standardIds);
     if (id) {
       const existing = await unitToChange(context, id);
       if (existing.sectionId !== sectionId)
         throw new ORPCError("BAD_REQUEST", { message: "A unit stays in its class." });
       return db.transaction(async (tx) => {
-        const form = { title, hidden, items };
+        const form = { title, hidden, items, standardIds };
         if (version !== undefined) await refuseStale(tx, t.unit, unitForm, id, form, version);
+        await checkPickable(tx, standardIds, existing.standardIds);
         const [row] = await tx.update(t.unit).set(form).where(eq(t.unit.id, id)).returning();
         // Deleted meanwhile.
         if (!row) throw new ORPCError("NOT_FOUND");
@@ -163,6 +184,7 @@ export const units = {
     }
     // A new unit goes last.
     return db.transaction(async (tx) => {
+      await checkPickable(tx, standardIds);
       await lockUnits(tx, sectionId);
       const [last] = await tx
         .select({ position: max(t.unit.position) })
@@ -178,6 +200,7 @@ export const units = {
           title,
           hidden,
           items,
+          standardIds,
         })
         .returning();
       return toUnit(mustExist(row));

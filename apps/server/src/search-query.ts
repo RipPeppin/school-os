@@ -146,8 +146,10 @@ export function rankName(term: string, ...names: (string | undefined | null)[]) 
 }
 
 /** Literal phrase, including spaces and punctuation. Never let user input become a wildcard. */
+export const phrasePattern = (term: string) =>
+  "%" + searchKey(term).replace(/[\\%_]/g, "\\$&") + "%";
 export const containsText = (field: SQLWrapper, term: string): SQL =>
-  sql`search_norm(${field}) like ${"%" + searchKey(term).replace(/[\\%_]/g, "\\$&") + "%"}`;
+  sql`search_norm(${field}) like ${phrasePattern(term)}`;
 
 /** Project editor text in document order. Searching raw JSON would miss phrases
  * that cross a formatting change and match editor attributes. The reader still

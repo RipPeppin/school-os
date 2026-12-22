@@ -12,6 +12,7 @@
     "@school-os/contract": "workspace:*",
     "@school-os/module-home": "workspace:*",
     "@school-os/module-quizzes": "workspace:*",
+    "@school-os/module-standards": "workspace:*",
     "@school-os/ui": "workspace:*",
     "lucide-react": "^1.89.0"
   },

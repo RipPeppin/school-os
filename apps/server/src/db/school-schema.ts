@@ -682,6 +682,8 @@ export const lineItem = pgTable(
     attachments: jsonb().$type<WorkAttachment[]>().notNull().default([]),
     submission: text().$type<SubmissionMode>().notNull().default("online"),
     posted: boolean().notNull().default(true),
+    /** Curriculum standards (issue 607), as `inOrder` in standard-tags.ts sorts them. They are never deleted. */
+    standardIds: text("standard_ids").array().notNull().default([]),
     /** Raised by a trigger when what the assignment form saves changes (versions.ts). */
     revision: integer().notNull().default(0),
   },
@@ -805,6 +807,8 @@ export const unit = pgTable(
     title: text().notNull(),
     hidden: boolean().notNull(),
     items: jsonb().$type<UnitItem[]>().notNull(),
+    /** Curriculum standards (issue 607), as `inOrder` in standard-tags.ts sorts them. They are never deleted. */
+    standardIds: text("standard_ids").array().notNull().default([]),
     /** Raised by a trigger when what the unit editor saves changes (versions.ts). */
     revision: integer().notNull().default(0),
   },
@@ -1266,7 +1270,7 @@ export const standard = pgTable(
     position: integer().notNull(),
     retired: boolean().notNull().default(false),
   },
-  (t) => [unique().on(t.setId, t.sourceId)],
+  (t) => [unique().on(t.setId, t.sourceId), index().on(t.parentId)],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */
