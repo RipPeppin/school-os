@@ -25,6 +25,9 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  CircleDashedIcon,
+  CircleDotIcon,
+  CircleIcon,
   ClipboardCheckIcon,
   ClockIcon,
   FileTextIcon,
@@ -134,4 +137,12 @@ export const memoCategoryIcon = {
   events: CalendarDaysIcon,
   athletics: TrophyIcon,
   reminders: BellIcon,
+} as const satisfies Record<string, LucideIcon>;
+
+/** How far a class is with a curriculum standard (CoverageState in the contract): the circle fills up. */
+export const coverageIcon = {
+  assessed: CircleCheckIcon,
+  taught: CircleDotIcon,
+  planned: CircleDashedIcon,
+  notCovered: CircleIcon,
 } as const satisfies Record<string, LucideIcon>;

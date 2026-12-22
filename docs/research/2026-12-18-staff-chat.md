@@ -4,6 +4,8 @@ Checked 18 December 2026 for [#619](https://github.com/Today20092/school-os/issu
 
 **Recommendation.** Open on an inbox with recent activity. Show the audience and the people who can read the discussion before sending. A teacher can skip the title, quote a sentence, mark a topic resolved and follow a link back to the decision. Keep the channel and recent chat views available as personal preferences.
 
+**Replaced on 2026-12-22 (issue #748).** The three layouts and the Activity tab are gone: Staff Hub opens on one front page. The measurements below are of the earlier screen.
+
 **Limits.** The vendor comparisons below trace first-party instructions. We did not sign into other services, test their current Arabic mobile builds or check their compliance. Some WhatsApp Help pages returned only indexed excerpts. A licence or a free plan does not settle a school's total operating cost. The browser runs below used the local application and generated people. They do not measure how long a new teacher takes to learn it or what a screen reader actually announces.
 
 ## One change of duty

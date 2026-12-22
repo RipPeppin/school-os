@@ -2768,6 +2768,7 @@ test.describe("Staff Hub", () => {
       await expect(sheet.getByText("Imran Siddiqui", { exact: true })).toBeVisible();
       await sheet.getByRole("button", { name: "Forward to this topic" }).click();
       await expect(sheet).toBeHidden();
+      await button(teacherPage, "All conversations").click();
       await teacherPage
         .getByRole("list", { name: "Conversations" })
         .getByRole("button", { name: /^Lunch duty\b/ })
@@ -3082,6 +3083,54 @@ test.describe("Staff Hub", () => {
     await writer.close();
   });
 
+  test("on a shared device, sending again after a lost receipt shows the reply once", async ({
+    page,
+    browser,
+  }) => {
+    await start(page, "staff-principal");
+    const source = "Return the library trolley";
+    const link = await postToAllStaff(page, source);
+    const writer = await browser.newPage();
+    await start(writer, "staff-math");
+    await go(writer, link);
+    // A shared device keeps no outbox, so the unconfirmed reply stays in the box to send again.
+    await button(writer, "Staff Hub settings").click();
+    await writer.getByRole("checkbox", { name: "Shared device mode until sign-out" }).click();
+    await writer.getByRole("checkbox", { name: /Clear my saved Staff Hub drafts/ }).click();
+    await button(writer, "Save").click();
+    await expect(writer.getByText(/Shared device\. Send while connected/)).toBeVisible();
+    const body = "I will return it before lunch.";
+    const reply = box(writer, "Reply to " + source);
+    const sent = writer.getByRole("article").filter({ hasText: body });
+    await loseReceipt(writer);
+    await reply.fill(body);
+    await button(writer, "Send").click();
+    await expect(button(writer, "Send")).toBeEnabled();
+    await expect(reply).toHaveValue(body);
+    await expect(sent).toHaveCount(1);
+    await expect(writer.locator('[data-message^="pending:"]')).toHaveCount(0);
+    await writer.unroute("**/rpc/staffHub/send");
+    // Hold the second attempt, so the page is read while the reply waits for its receipt.
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await writer.route("**/rpc/staffHub/send", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const again = writer.waitForRequest("**/rpc/staffHub/send");
+    await button(writer, "Send").click();
+    await again;
+    await writer.evaluate(
+      () => new Promise((drawn) => setTimeout(() => requestAnimationFrame(drawn))),
+    );
+    expect(await sent.count()).toBe(1);
+    release();
+    await expect(reply).toHaveValue("");
+    await expect(sent).toHaveCount(1);
+    await expect(page.getByRole("article").filter({ hasText: body })).toHaveCount(1);
+    await writer.close();
+  });
+
   test("removing a merged post clears its title, draft quote and scheduled quote but keeps a decision searchable", async ({
     page,
     browser,
@@ -3315,21 +3364,13 @@ test.describe("Staff Hub", () => {
     await button(page, "Add poll").click();
     await button(page, "Send").click();
     await expect(page.getByRole("heading", { name: subject })).toBeVisible();
-    await button(page, "Activity").click();
-    const row = page.getByRole("listitem").filter({
-      has: page.getByRole("button", { name: /All staff · Choose a lunch meeting place/ }),
-    });
+    const row = page.getByRole("article").filter({ hasText: "Where should we meet?" });
     await row.getByRole("button", { name: /Dining hall/ }).click();
     await row.getByRole("button", { name: "Vote", exact: true }).click();
     await expect(row.getByText(/Vote recorded/)).toBeVisible();
     await row.getByRole("button", { name: /South courtyard/ }).click();
     await row.getByRole("button", { name: "Change vote" }).click();
     await expect(row.getByRole("button", { name: /South courtyard.*1 vote$/ })).toBeVisible();
-    await button(page, "Conversations").click();
-    await page
-      .getByRole("list", { name: "Conversations" })
-      .getByRole("button", { name: /Choose a lunch meeting place/ })
-      .click();
     await button(page, "Resolve").click();
     await box(page, "Summary (optional)").fill("Meet in the south courtyard.");
     await page.getByRole("checkbox", { name: /Where should we meet/ }).check();

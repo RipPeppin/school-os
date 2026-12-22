@@ -1600,6 +1600,8 @@ export const hubState = pgTable(
     personId: personId(),
     topicId: hubTopicId(),
     readSeq: integer("read_seq").notNull().default(0),
+    /** "No reply needed": mentions and direct messages up to here no longer wait (issue 748). */
+    doneSeq: integer("done_seq").notNull().default(0),
     pinned: boolean().notNull().default(false),
     muted: boolean().notNull().default(false),
     following: boolean().notNull().default(false),

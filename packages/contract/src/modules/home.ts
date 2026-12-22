@@ -43,7 +43,7 @@ export const HomeMeeting = z.discriminatedUnion("kind", [
 ]);
 export type HomeMeeting = z.infer<typeof HomeMeeting>;
 
-/** An unread message on a teacher's Home, newest writer first in its own kind. */
+/** A message that needs the teacher, on their Home. */
 export const HomeMessage = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("family"),
@@ -74,7 +74,7 @@ export const TeacherHomeData = z.object({
     waiting: z.number().int(),
     oldest: z.object({ lineItem: LineItem, section: Section }).optional(),
   }),
-  /** Unread family conversations, then unread Staff Hub mentions and direct messages. */
+  /** Unread family conversations, then what Staff Hub's "Needs you" holds. */
   messages: z.array(HomeMessage),
 });
 export type TeacherHomeData = z.infer<typeof TeacherHomeData>;
