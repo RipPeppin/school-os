@@ -22,6 +22,7 @@ import { cover } from "./en/cover.ts";
 import { permissions } from "./en/permissions.ts";
 import { feedbackList } from "./en/feedbackList.ts";
 import { schoolSettings } from "./en/schoolSettings.ts";
+import { standards } from "./en/standards.ts";
 import { drills } from "./en/drills.ts";
 import { webhooks } from "./en/webhooks.ts";
 import { alerts } from "./en/alerts.ts";
@@ -56,6 +57,7 @@ export const en = {
   webhooks,
   feedbackList,
   schoolSettings,
+  standards,
   drills,
   alerts,
   conferences,

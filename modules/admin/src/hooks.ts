@@ -375,6 +375,51 @@ export function useSetStaffAlerts() {
   );
 }
 
+/** The school's curriculum standard sets (issue 606). */
+export function useStandardSets() {
+  const api = useApi();
+  return useQuery(api.standards.sets.queryOptions());
+}
+
+/** What an import would change. Saves nothing. */
+export function usePreviewStandards() {
+  const api = useApi();
+  return useMutation(api.standards.preview.mutationOptions());
+}
+
+function useStandardsRefresh() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return { onSuccess: () => queryClient.invalidateQueries({ queryKey: api.standards.key() }) };
+}
+
+export function useImportStandards() {
+  const api = useApi();
+  const { onSuccess } = useStandardsRefresh();
+  // The set may be saved even though the answer was lost, so a failure refreshes the list too.
+  return useMutation(
+    api.standards.import.mutationOptions({ onSuccess, onError: () => void onSuccess() }),
+  );
+}
+
+export function useSetStandardsActive() {
+  const api = useApi();
+  return useMutation(api.standards.setActive.mutationOptions(useStandardsRefresh()));
+}
+
+/** Reads one set's standards when asked, for its download. */
+export function useReadStandards() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (setId: string) =>
+      queryClient.fetchQuery({
+        ...api.standards.list.queryOptions({ input: { setId } }),
+        staleTime: 0,
+      }),
+  });
+}
+
 /** Saves the school's print settings; core.me carries them, so every printout picks them up. */
 export function useSetPrintSettings() {
   const api = useApi();

@@ -59,6 +59,7 @@ import {
   type SurveyRules,
   DEFAULT_PRINT_SETTINGS,
   type PrintSettings,
+  type StandardSet,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
 import {
@@ -1225,6 +1226,43 @@ export const drillAttendance = pgTable(
     markedAt: timestamp("marked_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.drillId, t.personId] })],
+);
+
+/** A set of curriculum standards the school imported (issue 606). Never deleted, only turned off. */
+export const standardSet = pgTable("standard_set", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  title: text().notNull(),
+  source: text().$type<StandardSet["source"]>().notNull(),
+  /** The CASE document's GUID, which finds the set again on a re-import; null for a spreadsheet. */
+  sourceId: text("source_id").unique(),
+  url: text(),
+  notice: text(),
+  active: boolean().notNull().default(true),
+  importedAt: timestamp("imported_at", { withTimezone: true, mode: "string" }).notNull(),
+});
+
+/** One standard, or a heading above some. A re-import updates it in place or retires it, and never deletes it. */
+export const standard = pgTable(
+  "standard",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    setId: text("set_id")
+      .notNull()
+      .references(() => standardSet.id),
+    /** The permanent ID a re-import matches on. */
+    sourceId: text("source_id").notNull(),
+    code: text(),
+    text: text().notNull(),
+    subject: text(),
+    grades: integer().array().notNull(),
+    type: text(),
+    parentId: text("parent_id").references((): AnyPgColumn => standard.id),
+    position: integer().notNull(),
+    retired: boolean().notNull().default(false),
+  },
+  (t) => [unique().on(t.setId, t.sourceId)],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */

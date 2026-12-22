@@ -198,3 +198,24 @@ test("a webhook test is recorded as failed, because nothing leaves the demo", as
   await expect(app.getByText(/^Test failed/)).toBeVisible();
   expect(outside).toEqual([]);
 });
+
+test("curriculum standards import from a file, and a link is refused, because nothing leaves the demo", async ({
+  page,
+}) => {
+  const outside = outsideRequests(page);
+  await openDemo(page, "/standards?as=staff-principal");
+  const app = appIn(page);
+  await app.getByRole("button", { name: "Import standards" }).click();
+  await app.getByLabel("CASE link").fill("https://example.com/standards.json");
+  await app.getByRole("button", { name: "Check this link" }).click();
+  await expect(app.getByText("This can't be imported yet")).toBeVisible();
+  await app.locator('input[type="file"]').setInputFiles({
+    name: "Fiqh.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("id,code,text,subject,grade,parent_code\n,A,Text,Fiqh,5,\n"),
+  });
+  await app.getByRole("button", { name: "Check this file" }).click();
+  await app.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(app.getByRole("article", { name: "Fiqh" })).toContainText("1 standard");
+  expect(outside).toEqual([]);
+});

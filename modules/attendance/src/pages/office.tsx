@@ -6,7 +6,8 @@ import type { AttendanceRecord } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Input } from "@school-os/ui/components/input";
 import { toast } from "@school-os/ui/components/toast";
-import { downloadCsv, toCsv } from "@school-os/ui/lib/csv";
+import { downloadCsv } from "@school-os/ui/lib/csv";
+import { toCsv } from "@school-os/contract";
 import { useCorrectAttendance, useFetchRegister } from "../hooks.ts";
 
 /** Records why a student is away; the server keeps the change in the audit log. */

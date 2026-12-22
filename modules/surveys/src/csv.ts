@@ -1,5 +1,5 @@
 import type { QuestionResult, SurveyQuestion } from "@school-os/contract";
-import { toCsv } from "@school-os/ui/lib/csv";
+import { toCsv } from "@school-os/contract";
 
 type Labels = {
   /** The agree scale's points, in order. */
