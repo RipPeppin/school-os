@@ -73,6 +73,7 @@ describe("server client", () => {
         vi.useRealTimers();
       });
       const page = new EventTarget();
+      const removed = vi.spyOn(page, "removeEventListener");
       vi.stubGlobal("window", page);
       let requests = 0;
       const { client } = createServerClient({
@@ -85,7 +86,7 @@ describe("server client", () => {
           });
         },
       });
-      return { client, page, requests: () => requests };
+      return { client, page, removed, requests: () => requests };
     }
     /** How a call ended, or "waiting". */
     function outcome(call: Promise<unknown>) {
@@ -110,12 +111,13 @@ describe("server client", () => {
     });
 
     it("ends an alert at once when the browser goes offline, without sending it again", async () => {
-      const { client, page, requests } = silentServer();
+      const { client, page, removed, requests } = silentServer();
       const sent = outcome(client.alerts.send(alert));
       await vi.advanceTimersByTimeAsync(1000);
       page.dispatchEvent(new Event("offline"));
       await vi.advanceTimersByTimeAsync(0);
       expect(errorKind(sent())).toBe("network");
+      expect(removed).toHaveBeenCalledWith("offline", expect.any(Function));
       page.dispatchEvent(new Event("online"));
       await vi.advanceTimersByTimeAsync(5 * 60_000);
       expect(requests()).toBe(1);

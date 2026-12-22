@@ -16,16 +16,16 @@ import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-gr
 import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import { useFormat } from "../format.ts";
-import { useAlertAudience, useAlertBeingSent, useMe, useSendAlert } from "../hooks.ts";
+import { useAlertMarker } from "../alert-marker.ts";
+import {
+  surelyNotSent,
+  useAlertAudience,
+  useAlertBeingSent,
+  useMe,
+  useSendAlert,
+} from "../hooks.ts";
 
 type Lang = "en" | "ar";
-
-/**
- * Did the server turn the alert away before the first text? A lost answer (a dropped connection, a
- * timeout, a proxy's error) says nothing about that: the texts may be out.
- */
-const surelyNotSent = (error: unknown) =>
-  !["network", "server", "unknown"].includes(errorKind(error));
 
 /**
  * Emergency texts to every family (#23). Write, check who it reaches and what it
@@ -33,12 +33,12 @@ const surelyNotSent = (error: unknown) =>
  */
 export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefined }) {
   const { t, i18n } = useTranslation();
-  const { time } = useFormat();
+  const { shortDate, time } = useFormat();
   const me = useMe();
   const allowed = holds(me.person, "sendAlerts");
   const audience = useAlertAudience(allowed);
   const send = useSendAlert();
-  const beingSent = useAlertBeingSent();
+  const beingSent = useAlertBeingSent(me.person.id);
   const [template, setTemplate] = useState<AlertTemplate>(search.template ?? "closure");
   const [lang, setLang] = useState<Lang>(i18n.language === "ar" ? "ar" : "en");
   const textFor = (tpl: AlertTemplate, l: Lang) =>
@@ -46,10 +46,12 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [message, setMessage] = useState(() => textFor(template, lang));
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
-  // An alert to families whose answer was lost: said on both steps until one is sent. A
-  // refused retry says nothing about the first try. A page opened while an alert is still being
-  // sent starts unsure: the answer goes to the page that sent it.
-  const [unsure, setUnsure] = useState(beingSent === "alert");
+  // This page is waiting for the report itself. Otherwise an alert to families without a definite
+  // answer is warned about on both steps, until one is sent or the person has checked.
+  const waiting = send.isPending && !send.variables.test;
+  const { startedAt, dismiss } = useAlertMarker(me.school.id, me.person.id);
+  const unsure = !!startedAt && !waiting;
+  const body = useRef<HTMLDivElement>(null);
   // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
   const sending = useRef(false);
   // The browser asks before a reload or a closed tab loses the answer; other screens stay open to visit.
@@ -112,12 +114,8 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
       { template, message, test: false },
       {
         onSuccess: (alert) => {
-          setUnsure(false);
           setSent(alert);
           setStep("sent");
-        },
-        onError: (error) => {
-          if (!surelyNotSent(error)) setUnsure(true);
         },
         onSettled,
       },
@@ -126,15 +124,26 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
 
   // Not a failed test's error, which its toast told.
   const refused = send.isError && !send.variables.test && surelyNotSent(send.error);
-  const warning = unsure && beingSent !== "alert" && (
-    <ErrorText>
-      {refused && `${t("alerts.tryNotSent")} `}
-      {t("alerts.unsure")}
-    </ErrorText>
+  const warning = unsure && (
+    <div className="flex flex-col items-start gap-3">
+      <ErrorText>
+        {refused && `${t("alerts.tryNotSent")} `}
+        {t("alerts.unsure", { date: shortDate(startedAt), time: time(startedAt) })}
+      </ErrorText>
+      {beingSent !== "alert" && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            dismiss();
+            body.current?.focus(); // The button goes, so keyboard focus needs a place.
+          }}
+        >
+          {t("alerts.checked")}
+        </Button>
+      )}
+    </div>
   );
-  const progress = (
-    <output className="empty:sr-only">{beingSent === "alert" && t("alerts.stillSending")}</output>
-  );
+  const progress = <output className="empty:sr-only">{waiting && t("alerts.stillSending")}</output>;
 
   if (step === "sent" && sent)
     return (
@@ -170,7 +179,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
     return (
       <Page width="narrow">
         <PageHeader title={t("alerts.confirmTitle")} />
-        <div className="flex flex-col gap-6">
+        <div ref={body} tabIndex={-1} className="flex flex-col gap-6 outline-none">
           <p className="text-xl font-semibold">
             {t("alerts.confirmReach", {
               phones: sendable,
@@ -212,7 +221,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   return (
     <Page width="narrow">
       <PageHeader title={t("alerts.title")} description={t("alerts.description")} />
-      <div className="flex flex-col gap-6">
+      <div ref={body} tabIndex={-1} className="flex flex-col gap-6 outline-none">
         <PageSection title={t("alerts.whatHappened")}>
           <ToggleGroup
             aria-label={t("alerts.whatHappened")}

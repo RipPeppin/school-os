@@ -22,16 +22,19 @@ export const isSignedOut = (error: unknown) =>
  */
 export const CALL_TIMEOUT_MS = 20_000;
 
-// textAll sends 20 at a time, up to 15 s each: 5 minutes covers 400 phones even if all time out.
+// textAll sends 20 at a time, up to 15 s each: 380 phones that all time out leave 15 s to save the report.
 const ALERT_TIMEOUT_MS = 5 * 60_000;
 
-/** Aborts when the browser goes offline, so a lost alert is told then and not at its long limit. */
-function wentOffline() {
+/** Runs `call` until the browser goes offline, so a lost alert is told then and not at its long limit. */
+async function whileOnline<T>(call: (offline: AbortSignal) => Promise<T>) {
   const lost = new AbortController();
-  window.addEventListener("offline", () => lost.abort(new TypeError("Went offline")), {
-    once: true,
-  });
-  return lost.signal;
+  const drop = () => lost.abort(new TypeError("Went offline"));
+  window.addEventListener("offline", drop);
+  try {
+    return await call(lost.signal);
+  } finally {
+    window.removeEventListener("offline", drop);
+  }
 }
 
 /** A client for the school-os server at `url` (its /rpc endpoint). */
@@ -63,11 +66,11 @@ export function createServerClient(options: {
   const rpc = new RPCLink<{ idempotencyKey?: string }>({
     url: options.url,
     fetch: (request, init, _options, path) => {
-      const limits =
-        path.join(".") === "alerts.send"
-          ? [AbortSignal.timeout(ALERT_TIMEOUT_MS), wentOffline()]
-          : [timeout()];
-      return send(request, { ...init, signal: AbortSignal.any([request.signal, ...limits]) });
+      const sendWithin = (...limits: AbortSignal[]) =>
+        send(request, { ...init, signal: AbortSignal.any([request.signal, ...limits]) });
+      return path.join(".") === "alerts.send"
+        ? whileOnline((offline) => sendWithin(AbortSignal.timeout(ALERT_TIMEOUT_MS), offline))
+        : sendWithin(timeout());
     },
     headers: ({ context }) =>
       context.idempotencyKey ? { "idempotency-key": context.idempotencyKey } : {},

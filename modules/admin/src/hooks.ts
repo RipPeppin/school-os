@@ -6,7 +6,9 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
+import { errorKind } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
+import { alertMarker } from "./alert-marker.ts";
 
 /** Who is signed in. The shell has already loaded it, so this never waits. */
 export function useMe() {
@@ -252,12 +254,47 @@ export function useAlertAudience(enabled: boolean) {
   return useQuery({ ...api.alerts.audience.queryOptions(), enabled });
 }
 
-/** Sends an emergency alert (or a test to the sender). */
+/**
+ * Did the server turn the alert away before the first text? A lost answer (a dropped connection, a
+ * timeout, a proxy's error) says nothing about that: the texts may be out.
+ */
+export const surelyNotSent = (error: unknown) =>
+  !["network", "server", "unknown"].includes(errorKind(error));
+
+/** Per person, so View as never shows one sender another's alert. */
+const alertKey = (api: ReturnType<typeof useApi>, personId: string) => [
+  ...api.alerts.send.mutationKey(),
+  personId,
+];
+
+/**
+ * Sends an emergency alert (or a test to the sender). An alert leaves its marker (alert-marker.ts)
+ * until there is a definite answer, also when the page that sent it has closed.
+ */
 export function useSendAlert() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation(
-    api.alerts.send.mutationOptions({
+  const { school, person } = useMe();
+  const marker = alertMarker(school.id, person.id);
+  return useMutation({
+    ...api.alerts.send.mutationOptions({
+      onMutate: ({ test }) => {
+        if (test) return undefined;
+        const mine = { before: marker.read(), at: new Date().toISOString() };
+        marker.write(mine.at);
+        return mine;
+      },
+      onSuccess: (_alert, _input, mine) => {
+        // Not one that another tab started later.
+        if (mine && marker.read() <= mine.at) marker.write("");
+      },
+      onError: (error, _input, mine) => {
+        if (!mine) return;
+        if (!surelyNotSent(error)) {
+          // Another tab may have dismissed it before this answer was lost.
+          if (marker.read() < mine.at) marker.write(mine.at);
+        } else if (marker.read() === mine.at) marker.write(mine.before); // Says nothing about an earlier try.
+      },
       // The sender's own Home shows the alert's notice too, and is where they check after a lost
       // answer. Not awaited: the report must show even when these can't load.
       onSettled: () => {
@@ -265,15 +302,16 @@ export function useSendAlert() {
         void queryClient.invalidateQueries({ queryKey: api.announcements.key() });
       },
     }),
-  );
+    mutationKey: alertKey(api, person.id),
+  });
 }
 
 /**
- * What is still being sent, also from an Alerts page the sender has left: a second page must not
- * offer to send again. Undefined when nothing is.
+ * What this person is still sending from this tab, also from an Alerts page they have left: a
+ * second page must not offer to send again. Undefined when nothing is.
  */
-export function useAlertBeingSent(): "alert" | "test" | undefined {
-  const mutationKey = useApi().alerts.send.mutationKey();
+export function useAlertBeingSent(personId: string): "alert" | "test" | undefined {
+  const mutationKey = alertKey(useApi(), personId);
   const all = useIsMutating({ mutationKey });
   const tests = useIsMutating({
     mutationKey,

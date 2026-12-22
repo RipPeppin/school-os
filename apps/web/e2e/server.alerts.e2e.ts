@@ -28,7 +28,7 @@ async function slowAnswer(page: Page) {
     sent++;
     const response = await route.fetch();
     await answered;
-    await route.fulfill({ response });
+    await route.fulfill({ response }).catch(() => {}); // A reload no longer waits for it.
   });
   return { arrive, sent: () => sent };
 }
@@ -186,6 +186,56 @@ test("with the school setting off, families get the alert and a teacher sees not
   await open(parent, "/");
   await expect(attention).toBeVisible();
   await expect(parent.getByText(title)).toHaveCount(0);
+});
+
+test("after a reload during a send, the principal is warned before sending again, until they have checked", async ({
+  as,
+}) => {
+  const title = "Journey: smoke in the kitchen";
+  const principal = await as("staff-principal");
+  const warning = principal.getByText(
+    /^We can't tell whether the alert you started on .+ went out\. It may still be going out\./,
+  );
+  await open(principal, "/alerts?template=custom");
+  await principal.getByRole("textbox", { name: "Message" }).fill(`${title}. Stay outside.`);
+  await principal.getByRole("button", { name: "Review and send" }).click();
+  const slow = await slowAnswer(principal);
+  await principal.getByRole("button", { name: /^Send to \d+ phones$/ }).click();
+  await expect(principal.getByText(/^The alert is still being sent\./)).toBeVisible();
+  await expect.poll(slow.sent).toBe(1);
+
+  // The browser asks first; the principal reloads all the same.
+  const asked: string[] = [];
+  principal.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void dialog.accept();
+  });
+  await principal.reload();
+  expect(asked).toEqual(["beforeunload"]);
+  slow.arrive();
+  await expect(warning).toBeVisible();
+  await expect(principal.getByText(/^The alert is still being sent\./)).toHaveCount(0);
+  // A warning, not a lock: in an emergency they can still go on.
+  await principal.getByRole("textbox", { name: "Message" }).fill(`${title}. Stay outside.`);
+  await principal.getByRole("button", { name: "Review and send" }).click();
+  await expect(warning).toBeVisible();
+  await expect(principal.getByRole("button", { name: /^Send to \d+ phones$/ })).toBeEnabled();
+  expect(slow.sent()).toBe(1);
+
+  // Home shows it went out, so they hide the warning, with the keyboard, and it stays hidden.
+  await open(principal, "/");
+  await expect(
+    principal.getByRole("region", { name: "Announcements" }).getByRole("button", { name: title }),
+  ).toBeVisible();
+  await open(principal, "/alerts");
+  await principal.getByRole("button", { name: "I've checked, hide this" }).focus();
+  await principal.keyboard.press("Enter");
+  await expect(warning).toHaveCount(0);
+  await open(principal, "/alerts");
+  await expect(warning).toHaveCount(0);
+
+  await open(principal, "/");
+  await deleteNotice(principal, title);
 });
 
 test("on an Arabic phone the principal sends the closure alert; a parent and a teacher read it in Arabic", async ({

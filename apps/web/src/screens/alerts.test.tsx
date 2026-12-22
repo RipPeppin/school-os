@@ -69,7 +69,7 @@ describeServer("sending an emergency alert", () => {
     for (const way of ["timeout", "dropped"] as const) {
       answer = way;
       await click(button);
-      await findText("We lost the answer, so we can't tell whether the alert went out.");
+      await findText("We can't tell whether the alert you started on");
       await waitFor(() => !button.hasAttribute("disabled"), "the answer");
       expect(queryText("wasn't sent")).toBe(false);
     }
@@ -83,7 +83,7 @@ describeServer("sending an emergency alert", () => {
         return real.send(input);
       }) satisfies Send,
     }));
-    const warned = () => queryText("We lost the answer, so we can't tell whether the alert went");
+    const warned = () => queryText("We can't tell whether the alert you started on");
     await click(await review(client));
     await waitFor(warned, "the warning");
     await click(await findButton("Back to edit"));
@@ -103,7 +103,7 @@ describeServer("sending an emergency alert", () => {
     expect(warned()).toBe(false);
   });
 
-  const lost = "We lost the answer, so we can't tell whether the alert went out.";
+  const lost = "We can't tell whether the alert you started on";
   const refusedToo = `This try wasn't sent, but an earlier one may have gone out. ${lost}`;
   /** A send whose answer is lost, then one the server refuses; returns the Send button. */
   async function lostThenRefused(school: ReturnType<typeof fakeSchool>) {
@@ -140,7 +140,7 @@ describeServer("sending an emergency alert", () => {
     await findText("Alert sent");
     await click(await findButton("Write “All clear”"));
     await findButton("Review and send");
-    expect(queryText("We lost the answer")).toBe(false);
+    expect(queryText("We can't tell whether the alert")).toBe(false);
     expect(queryText("This try wasn't sent")).toBe(false);
   });
 
@@ -156,7 +156,11 @@ describeServer("sending an emergency alert", () => {
     });
     const only = async () => {
       await findText("Nothing was sent: text messages aren't set up on this server.");
-      for (const other of ["We lost the answer", "Please try again", "Something went wrong on our"])
+      for (const other of [
+        "We can't tell whether the alert",
+        "Please try again",
+        "Something went wrong on our",
+      ])
         expect(queryText(other)).toBe(false);
     };
     await click(button);
@@ -173,7 +177,7 @@ describeServer("sending an emergency alert", () => {
     school.network.refuse = "alerts/send";
     await click(button);
     await findText("The alert wasn't sent. Please try again.");
-    expect(queryText("We lost the answer")).toBe(false);
+    expect(queryText("We can't tell whether the alert")).toBe(false);
   });
 
   it("shows the report from the answer, with what failed, while nothing else loads", async () => {
@@ -208,7 +212,7 @@ describeServer("sending an emergency alert", () => {
       wait: "The alert is still being sent. This can take a few minutes.",
       title: "Alert sent",
       delivered: "Delivered",
-      unsure: "We lost the answer",
+      unsure: "We can't tell whether the alert",
     },
     {
       language: "ar" as const,
@@ -217,7 +221,7 @@ describeServer("sending an emergency alert", () => {
       wait: "ما زال التنبيه يُرسل. قد يستغرق ذلك بضع دقائق.",
       title: "أُرسل التنبيه",
       delivered: "وصلت",
-      unsure: "لم يصلنا الرد",
+      unsure: "لا نعرف هل أُرسل التنبيه",
     },
   ];
   it.each(languages)(
@@ -257,48 +261,198 @@ describeServer("sending an emergency alert", () => {
     await click(button);
     await findText("The alert is still being sent.");
     await act(async () => window.dispatchEvent(new Event("offline")));
-    const unsure = "We lost the answer, so we can't tell whether the alert went out.";
-    await findText(unsure);
+    await findText(lost);
     expect(queryText("The alert is still being sent.")).toBe(false);
     // Back online, nothing is sent again by itself and the warning stays.
     school.network.held = undefined;
     await act(async () => window.dispatchEvent(new Event("online")));
     expect(queryText("The alert is still being sent.")).toBe(false);
-    expect(queryText(unsure)).toBe(true);
+    expect(queryText(lost)).toBe(true);
   });
 
-  it("offers no second send to someone who leaves while an alert is being sent and comes back", async () => {
-    let answer = () => {};
-    const answered = new Promise<void>((resolve) => (answer = resolve));
+  const unsure = "We can't tell whether the alert you started on";
+  const sending = "The alert is still being sent.";
+  /** Resolves or rejects when the test says, standing in for the server's answer. */
+  function slowSend(school = fakeSchool(DEMO.principal)) {
     let calls = 0;
-    const client = withAlerts((real) => ({
-      send: (async (input) => {
-        calls++;
-        await answered;
-        return real.send(input);
-      }) satisfies Send,
-    }));
-    const { router } = await renderApp("/alerts", { client });
+    let settle = (_error?: unknown) => {};
+    const answered = new Promise<void>((resolve, reject) => {
+      settle = (error) => (error ? reject(error) : resolve());
+    });
+    answered.catch(() => {}); // It may come before anyone waits for it.
+    const alerts = new Proxy(school.client.alerts, {
+      get: (target, key) =>
+        key === "send"
+          ? ((async (input) => {
+              calls++;
+              const sent = await school.client.alerts.send(input);
+              await answered;
+              return sent;
+            }) satisfies Send)
+          : Reflect.get(target, key),
+    });
+    const client = new Proxy(school.client, {
+      get: (target, key) => (key === "alerts" ? alerts : Reflect.get(target, key)),
+    });
+    return {
+      client,
+      answer: (error?: unknown) => act(async () => settle(error)),
+      calls: () => calls,
+    };
+  }
+  /** Sends a closure alert, then opens Home while it is still going out. */
+  async function sendAndLeave(client: ApiClient) {
+    const app = await renderApp("/alerts", { client });
     const next = await findButton("Review and send");
     await waitFor(() => !next.hasAttribute("disabled"), "the audience");
     await click(next);
     await click(await findButton(/^Send to \d+ phones$/));
-    await findText("The alert is still being sent.");
-    await act(() => router.navigate({ to: "/" }));
+    await findText(sending);
+    await act(() => app.router.navigate({ to: "/" }));
     await findText("Announcements");
-    await act(() => router.navigate({ to: "/alerts" }));
-    await findText("The alert is still being sent.");
-    expect(queryText("We lost the answer")).toBe(false);
-    expect((await findButton("Send a test to me")).hasAttribute("disabled")).toBe(true);
+    return { ...app, back: () => act(() => app.router.navigate({ to: "/alerts" })) };
+  }
+  const enabled = async (name: string | RegExp) =>
+    !(await findButton(name)).hasAttribute("disabled");
+
+  it("offers no second send, and promises no report, to someone who leaves during a send and comes back", async () => {
+    const { client, answer, calls } = slowSend();
+    const { back } = await sendAndLeave(client);
+    await back();
+    await findText(unsure);
+    expect(queryText(sending)).toBe(false);
+    expect(queryText("I've checked, hide this")).toBe(false);
+    expect(await enabled("Send a test to me")).toBe(false);
     await click(await findButton("Review and send"));
     const again = await findButton("Sending…");
     expect(again.hasAttribute("disabled")).toBe(true);
     await click(again);
-    answer();
-    // This page never gets the report, so it says to check before sending again.
-    await findText("We lost the answer, so we can't tell whether the alert went out.");
-    expect(queryText("The alert is still being sent.")).toBe(false);
-    expect(calls).toBe(1);
+    expect(calls()).toBe(1);
+    await answer();
+    await waitFor(() => !queryText(unsure), "the warning to go");
+    expect(await enabled(/^Send to \d+ phones$/)).toBe(true);
+  });
+
+  it("warns someone who left before the answer was lost, until they dismiss it", async () => {
+    const lostReply = slowSend();
+    const lostApp = await sendAndLeave(lostReply.client);
+    await lostReply.answer(new TypeError("Failed to fetch"));
+    await lostApp.back();
+    await findText(unsure);
+    await click(await findButton("I've checked, hide this")); // Offered once nothing is being sent.
+    expect(await enabled("Send a test to me")).toBe(true);
+    expect(queryText(unsure)).toBe(false);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("doesn't warn someone who left before the alert was refused", async () => {
+    const school = fakeSchool(DEMO.principal);
+    school.network.refuse = "alerts/send";
+    const refusal = await school.client.alerts
+      .send({ template: "closure", message: "Burst pipe.", test: false })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    school.network.refuse = undefined;
+    const refused = slowSend(school);
+    const refusedApp = await sendAndLeave(refused.client);
+    await refused.answer(refusal);
+    await refusedApp.back();
+    await findButton("Review and send");
+    await waitFor(() => !queryText(unsure), "the warning to go");
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("warns a second tab without blocking it, keeps only the time, and follows the first tab", async () => {
+    const first = slowSend();
+    await sendAndLeave(first.client);
+    // Another tab shares only the device's storage, not the first one's running send.
+    const saved = Object.fromEntries(
+      Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? "").map((k) => [
+        k,
+        localStorage.getItem(k),
+      ]),
+    );
+    expect(Object.keys(saved)).toEqual([
+      expect.stringMatching(/^school-os:draft:staff-principal:alert-started:/),
+    ]);
+    expect(Object.values(saved)).toEqual([expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/)]);
+    document.body.replaceChildren();
+    const button = await review(fakeSchool(DEMO.principal).client);
+    await findText(unsure);
+    expect(queryText(sending)).toBe(false);
+    expect(button.hasAttribute("disabled")).toBe(false);
+    // The first tab gets its report; the browser tells this one that the marker went.
+    await first.answer();
+    await waitFor(() => localStorage.length === 0, "the marker to go");
+    await act(async () => window.dispatchEvent(new Event("storage")));
+    expect(queryText(unsure)).toBe(false);
+  });
+
+  it("clears an old warning once a later alert is sent, and never trips over a damaged one", async () => {
+    const { client } = fakeSchool(DEMO.principal);
+    const { school } = await client.core.me();
+    const key = `school-os:draft:staff-principal:alert-started:${school.id}`;
+    localStorage.setItem(key, "not a time");
+    const button = await review(client);
+    expect(queryText(unsure)).toBe(false);
+    localStorage.setItem(key, "2026-12-08T09:30:00Z");
+    await act(async () => window.dispatchEvent(new Event("storage")));
+    await findText(/We can't tell whether the alert you started on Tue, Dec 8 at /);
+    await click(button);
+    await findText("Alert sent");
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("shows another sender nothing of the first one's alert", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { id: roleId } = await school.client.core.saveRole({
+      name: "Alert senders",
+      abilities: ["sendAlerts"],
+      confirmed: true,
+    });
+    const scope = { kind: "school" } as const;
+    const personId = (await school.client.core.teachers()).find((p) => p.id === DEMO.teacher)!.id;
+    await school.client.core.giveRole({ roleId, personId, scope });
+    onTestFinished(async () => {
+      school.viewAs(DEMO.principal);
+      await school.client.core.takeRole({ roleId, personId });
+    });
+    const { client, answer } = slowSend(school);
+    const { queryClient, back } = await sendAndLeave(client);
+    // As the View as switch does.
+    const viewAs = async (id: string) => {
+      school.viewAs(id);
+      await act(() => queryClient.resetQueries());
+    };
+    await viewAs(personId);
+    await back();
+    const next = await findButton("Review and send");
+    await waitFor(() => !next.hasAttribute("disabled"), "the audience");
+    await click(next);
+    expect(await enabled(/^Send to \d+ phones$/)).toBe(true);
+    for (const text of [unsure, sending]) expect(queryText(text)).toBe(false);
+    // The answer clears the principal's marker, not whoever is viewed when it arrives.
+    expect(localStorage.length).toBe(1);
+    await answer();
+    await waitFor(() => localStorage.length === 0, "the marker to go");
+  });
+
+  it("still sends, and still warns, where the browser blocks storage", async () => {
+    const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    onTestFinished(() => blocked.mockRestore());
+    const school = fakeSchool(DEMO.principal);
+    const button = await review(school.client);
+    school.network.lost = "alerts/send";
+    await click(button);
+    await findText(unsure);
+    school.network.lost = undefined;
+    await click(button);
+    await findText("Alert sent");
+    expect(queryText(unsure)).toBe(false);
   });
 
   it("sends once when the button is clicked twice with no gap", async () => {
