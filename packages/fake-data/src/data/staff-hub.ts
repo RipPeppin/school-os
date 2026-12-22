@@ -5,7 +5,7 @@
 import { PersonId } from "@school-os/contract";
 import { DEMO } from "./base.ts";
 
-export interface HubSeedMessage {
+interface HubSeedMessage {
   id: string;
   authorId: PersonId;
   body: string;
@@ -17,7 +17,7 @@ export interface HubSeedMessage {
   poll?: { question: string; options: [string, PersonId[]][] };
 }
 
-export interface HubSeedTopic {
+interface HubSeedTopic {
   id: string;
   /** Null for a private chat between `participants`. */
   channelId: string | null;
@@ -34,7 +34,7 @@ export interface HubSeedTopic {
   alerts?: [PersonId, "mention" | "direct"][];
 }
 
-export interface HubSeedChannel {
+interface HubSeedChannel {
   id: string;
   name: string;
   kind: "staff" | "group" | "managed" | "open";
