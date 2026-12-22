@@ -1,0 +1,20 @@
+---
+import PageIntro from "@/components/sections/PageIntro.astro";
+import Sponsor from "@/components/sections/Sponsor.astro";
+import TakePart from "@/components/sections/TakePart.astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="Support the project"
+  description="Sponsor school-os, or help in another way. It is free, open-source school software that starts with Islamic schools and is open to every school."
+>
+  <PageIntro title="Help schools spend less time on software">
+    <p>
+      school-os is free and open source. We want teachers to teach, families to stay informed, and
+      the software to stay out of the way.
+    </p>
+  </PageIntro>
+  <Sponsor />
+  <TakePart title="Other ways to help" />
+</BaseLayout>
