@@ -895,7 +895,7 @@ describePostgres("communication on PostgreSQL", () => {
 
   it("the memo migration keeps who an old family part reached (issue 856)", async () => {
     const db = index.schoolDb(dbUrl("school"));
-    const file = new URL("../drizzle/school/0069_memo_letter.sql", import.meta.url);
+    const file = new URL("../drizzle/school/0070_memo_letter.sql", import.meta.url);
     const update = (await readFile(file, "utf8"))
       .split("--> statement-breakpoint")
       .filter((s) => /^UPDATE/m.test(s));

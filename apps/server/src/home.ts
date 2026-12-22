@@ -15,7 +15,7 @@ import { studentGradesFor } from "./gradebook.ts";
 import { groupMeetings } from "./groups.ts";
 import { familiesOf, threadsOf } from "./messaging.ts";
 import { directory } from "./staff-hub/access.ts";
-import { waiting } from "./staff-hub/read.ts";
+import { PAGE, waiting } from "./staff-hub/read.ts";
 
 const os = authed;
 
@@ -153,18 +153,16 @@ async function staffHubWaiting(context: SignedIn): Promise<HomeMessage[]> {
   if (!usesStaffHub(context.viewer)) return [];
   const directoryNow = await directory(context, true);
   if (!directoryNow.policy.enabled) return [];
-  return (await waiting(context.db, directoryNow)).flatMap((w) => {
+  // The rows of Staff Hub's first page of "Needs you".
+  return (await waiting(context.db, directoryNow)).slice(0, PAGE).map((w) => {
     const from = directoryNow.people.find((p) => p.id === w.authorId);
-    return from
-      ? [
-          {
-            kind: "staffHub" as const,
-            topicId: w.topicId,
-            messageId: w.messageId,
-            from: nameOf(from),
-            excerpt: excerpt(hubPlain(w.body)),
-          },
-        ]
-      : [];
+    return {
+      kind: "staffHub" as const,
+      topicId: w.topicId,
+      messageId: w.messageId,
+      // No name for someone off the staff list, as in Staff Hub.
+      ...(from && { from: nameOf(from) }),
+      excerpt: excerpt(hubPlain(w.body)),
+    };
   });
 }

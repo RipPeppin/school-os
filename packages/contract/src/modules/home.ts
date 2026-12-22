@@ -58,7 +58,7 @@ export const HomeMessage = z.discriminatedUnion("kind", [
     kind: z.literal("staffHub"),
     topicId: z.string(),
     messageId: z.string(),
-    from: PersonName,
+    from: PersonName.optional().describe("Absent once the writer has left the staff list."),
     excerpt: z.string(),
   }),
 ]);

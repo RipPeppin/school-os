@@ -106,6 +106,22 @@ describePostgres("teacher Home", () => {
     expect(row?.excerpt).toBeTruthy();
   });
 
+  it("shows the same rows as Staff Hub when the writer has left the staff list (issue 848)", async () => {
+    const teacher = as(DEMO.teacher);
+    const before = (await teacher.staffHub.front()).items;
+    const { person } = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("school"));
+    const writer = before[0]!.authorId;
+    await db.update(person).set({ disabled: true }).where(eq(person.id, writer));
+    const rows = (await teacher.staffHub.front()).items;
+    expect(rows.map((i) => i.authorId)).toContain(writer);
+    const home = (await teacher.home.teacher()).messages.filter((m) => m.kind === "staffHub");
+    expect(home.map((m) => m.topicId)).toEqual(rows.map((i) => i.topicId));
+    // Named no further than Staff Hub names them.
+    expect(home.find((m) => m.messageId === before[0]!.messageId)?.from).toBeUndefined();
+    await db.update(person).set({ disabled: false }).where(eq(person.id, writer));
+  });
+
   it("keeps to their own classes for a teacher whose staff role shows every class", async () => {
     await as(DEMO.principal).core.giveRole({
       roleId: "role-office",

@@ -231,6 +231,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
       go({ view: "all" });
     },
     browse: () => set({ kind: "browse" }),
+    write: () => set({ kind: "compose" }),
   };
   const open = (id: string, nextChannel?: string | null) => {
     previous.current = [];

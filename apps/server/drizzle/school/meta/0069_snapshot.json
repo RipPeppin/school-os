@@ -1,5 +1,5 @@
 {
-  "id": "5afbdf69-56e6-4f7e-91d2-f94e4c68157e",
+  "id": "dea47481-0a00-48e1-8e0a-1431c5b27b5e",
   "prevId": "c508fbfd-2775-4d30-b467-7f6e3f0d5608",
   "version": "7",
   "dialect": "postgresql",
@@ -3302,7 +3302,7 @@
           "name": "hub_message_text",
           "columns": [
             {
-              "expression": "to_tsvector('simple', translate(\"body\", '\u0623\u0625\u0622\u0671\u0649\u064a\u0640\u064e\u064b\u064f\u064c\u0650\u064d\u0652\u0651', '\u0627\u0627\u0627\u0627\u064a\u064a'))",
+              "expression": "to_tsvector('simple', translate(\"body\", 'أإآٱىيـًٌٍَُِّْ', 'اااايي'))",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -3872,6 +3872,20 @@
         },
         "done_seq": {
           "name": "done_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "kept_seqs": {
+          "name": "kept_seqs",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "kept_after": {
+          "name": "kept_after",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -5217,23 +5231,17 @@
           "primaryKey": false,
           "notNull": true
         },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "audience": {
           "name": "audience",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
-        },
-        "when": {
-          "name": "when",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "button": {
-          "name": "button",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
