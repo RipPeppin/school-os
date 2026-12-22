@@ -37,6 +37,7 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   useAbsencesToday,
+  useOnline,
   useAnnouncements,
   useEvents,
   useLatestAlert,
@@ -159,6 +160,7 @@ function Absences() {
   const { t } = useTranslation();
   const me = useMe();
   const today = useAbsencesToday();
+  const online = useOnline();
   const absences = today.data?.absences ?? [];
   const unexplained = absences.filter((a) => !a.record.reason);
   return (
@@ -181,8 +183,9 @@ function Absences() {
       ) : (
         <RegisterStatus
           {...today.data}
-          // Only a fresh answer may say everyone is here: not a cached, refetching or offline one.
-          fresh={!today.isError && today.fetchStatus === "idle"}
+          // Only a current answer may say everyone is here: not a failed, refetching or offline one.
+          fresh={online && !today.isError && today.fetchStatus === "idle"}
+          loading={today.fetchStatus === "fetching"}
         />
       )}
       {absences.length > 0 && (
@@ -254,7 +257,11 @@ function RegisterStatus({
   registers: { expected, missing },
   otherAway,
   fresh,
-}: NonNullable<ReturnType<typeof useAbsencesToday>["data"]> & { fresh: boolean }) {
+  loading,
+}: NonNullable<ReturnType<typeof useAbsencesToday>["data"]> & {
+  fresh: boolean;
+  loading: boolean;
+}) {
   const { t } = useTranslation();
   let status: { icon: "success" | "warning" | "info"; text: string };
   if (expected === 0) {
@@ -271,7 +278,8 @@ function RegisterStatus({
   } else if (fresh) {
     status = { icon: "success", text: t("home.office.everyoneHere") };
   } else {
-    return <ListSkeleton rows={1} />;
+    // Offline or failed: the notice or the error above already says so.
+    return loading ? <ListSkeleton rows={1} /> : null;
   }
   const Icon = statusIcon[status.icon];
   const color = { success: "text-success", warning: "text-warning", info: "" }[status.icon];

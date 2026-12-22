@@ -5,8 +5,8 @@ type Options = {
   /** Narrow touch screen, for the Arabic phone steps. */
   phone?: boolean;
   language?: "en" | "ar";
-  /** Another refusal this person meets on purpose, besides 403. */
-  refused?: 400 | 404;
+  /** Another refusal or failure this person meets on purpose, besides 403. */
+  refused?: 400 | 404 | 500;
 };
 
 /**

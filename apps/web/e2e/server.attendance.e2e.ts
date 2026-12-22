@@ -59,4 +59,28 @@ test("the office sees attendance isn't taken, then what is missing, then that ev
   await open(office, "/");
   await expect(everyone).toBeVisible();
   await expect(home.getByText(/still missing|hasn't been taken/)).toHaveCount(0);
+
+  // Without a connection the last answer may be out of date, so Home stops saying it.
+  await office.context().setOffline(true);
+  await expect(office.getByText("You're offline")).toBeVisible();
+  await expect(everyone).toHaveCount(0);
+  await expect(home.locator("[data-slot=skeleton]")).toHaveCount(0);
+  await office.context().setOffline(false);
+  await expect(everyone).toBeVisible();
+
+  // A minute later the answer is old, and asking again fails: an error, not endless loading.
+  const later = await as("staff-office", { refused: 500 });
+  const laterHome = later.getByRole("main");
+  await open(later, "/");
+  await expect(laterHome.getByText("Everyone is here today.")).toBeVisible();
+  await later.route("**/rpc/attendance/absencesToday*", (route) => route.fulfill({ status: 500 }));
+  const nav = later.getByRole("navigation").first();
+  await nav.getByRole("link", { name: "Messages" }).click();
+  await later.clock.setFixedTime(Date.now() + 60_000);
+  await nav.getByRole("link", { name: "Home" }).click();
+  await expect(laterHome.getByRole("button", { name: "Try again" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(laterHome.getByText("Everyone is here today.")).toHaveCount(0);
+  await expect(laterHome.locator("[data-slot=skeleton]")).toHaveCount(0);
 });
