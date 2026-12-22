@@ -626,16 +626,15 @@ describePostgres("import on PostgreSQL", () => {
         }),
       ),
     );
-    const log = (
-      await schoolDb
-        .select({ details: t.auditEntry.details })
-        .from(t.auditEntry)
-        .where(sql`${t.auditEntry.details}->>'assignmentId' = 'raced'`)
-    ).map((e) => e.details as { before: number | null; after: number });
-    // Each entry starts from the score another one left, and only the first from none.
+    const log = await schoolDb
+      .select({ details: t.auditEntry.details })
+      .from(t.auditEntry)
+      .where(sql`${t.auditEntry.details}->>'assignmentId' = 'raced'`);
     const [saved] = await schoolDb.select().from(t.result).where(eq(t.result.lineItemId, "raced"));
-    expect(log.map((e) => e.after).toSorted()).toEqual(scores);
-    expect(new Set([...log.map((e) => e.before), saved!.score])).toEqual(
+    expect(log).toHaveLength(4);
+    expect(new Set(log.map((e) => e.details["after"]))).toEqual(new Set(scores));
+    // Each entry starts from the score another one left, and only the first from none.
+    expect(new Set([...log.map((e) => e.details["before"]), saved!.score])).toEqual(
       new Set([null, ...scores]),
     );
   });
