@@ -18,6 +18,7 @@ Each record here is a decision we made, and the pull request that made it. Open 
 | [0012](0012-ui-sdk-instead-of-base-ui.md) | UI SDK instead of Base UI under shadcn | [#83](https://github.com/Today20092/school-os/pull/83) |
 | [0013](0013-theme-seeds-for-schools-classes-and-people.md) | Theme seeds for schools, classes and people | [#98](https://github.com/Today20092/school-os/pull/98) |
 | [0014](0014-communications.md) | Built-in staff conversations and shared records | [#666](https://github.com/Today20092/school-os/pull/666) |
+| [0015](0015-one-interface-vocabulary.md) | One interface vocabulary: each cue means one thing on every screen | [#796](https://github.com/Today20092/school-os/pull/796) |
 
 ## Built on these decisions
 
