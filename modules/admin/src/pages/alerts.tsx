@@ -13,7 +13,7 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { Badge } from "@school-os/ui/components/badge";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
-import { messageIcon } from "@school-os/ui/lib/icons";
+import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import { useFormat } from "../format.ts";
 import { useAlertAudience, useMe, useSendAlert } from "../hooks.ts";
@@ -124,6 +124,9 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
               families: audience.data?.families ?? 0,
             })}
           </p>
+          {audience.data && (
+            <p>{t(audience.data.staff ? "alerts.staffSee" : "alerts.staffDont")}</p>
+          )}
           <blockquote
             className="rounded-xl border bg-card p-4 whitespace-pre-wrap"
             dir={lang === "ar" ? "rtl" : "ltr"}
@@ -251,6 +254,17 @@ function Report({ alert }: { alert: Alert }) {
           </div>
         ))}
       </dl>
+      {r.inApp === "failed" ? (
+        <Callout variant="destructive">
+          <statusIcon.destructive aria-hidden />
+          <AlertTitle>{t("alerts.notInApp")}</AlertTitle>
+          <AlertDescription>{t("alerts.notInAppHelp")}</AlertDescription>
+        </Callout>
+      ) : (
+        r.inApp && (
+          <p>{t(r.inApp === "familiesAndStaff" ? "alerts.staffSee" : "alerts.staffDont")}</p>
+        )
+      )}
       <PageSection
         title={t("alerts.notReached", { count: r.notReached.length })}
         description={r.notReached.length ? t("alerts.notReachedHelp") : undefined}

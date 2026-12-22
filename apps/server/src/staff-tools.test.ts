@@ -3,8 +3,9 @@
 // refuses what access.ts forbids. Nothing is texted: tests use the dry-run sender, and webhooks
 // go only to a server on this machine.
 import { ORPCError } from "@orpc/client";
+import { alertNoticeId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { describePostgres } from "./testing.ts";
@@ -180,6 +181,118 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
       title: "School is closed today",
       urgent: true,
     });
+  });
+
+  it("alerts: staff see them when the school says so at the moment of sending (issue 734)", async () => {
+    const principal = as(DEMO.principal);
+    const { schoolSchema: t } = index;
+    const db = index.schoolDb(dbs.url("school"));
+    /** What this person's notices say about an alert: who it was for, or "none". */
+    const seen = async (who: string, alertId: string) => {
+      const mine = await as(who).announcements.list({});
+      return mine.filter((a) => a.id === alertNoticeId(alertId)).map((a) => a.alertTo);
+    };
+    const send = (template: "closure" | "allClear", message: string, test = false) =>
+      principal.alerts.send({ template, message, test });
+    const family = [DEMO.parent, DEMO.studentHigh];
+    // Teachers, a teacher who is also a parent, a class assistant, billing, the office and the sender.
+    const mayReadAll = [DEMO.billing, DEMO.office, DEMO.principal];
+    const otherStaff = [DEMO.teacher, DEMO.homeroomTeacher, DEMO.assistant];
+    const everyone = [...family, ...mayReadAll, ...otherStaff, DEMO.teacherParent];
+
+    // On by default. A test reaches nobody, the sender's own Home included.
+    expect((await principal.alerts.audience()).staff).toBe(true);
+    const test = await send("closure", "Only a test.", true);
+    expect(test.report.inApp).toBeUndefined();
+    for (const who of everyone) expect(await seen(who, test.id)).toEqual([]);
+
+    // The alert and its all clear each reach everyone once.
+    const on = await send("closure", "Closed for a burst pipe.");
+    const clear = await send("allClear", "The pipe is fixed.");
+    for (const { id, report } of [on, clear]) {
+      expect(report.inApp).toBe("familiesAndStaff");
+      for (const who of everyone) expect(await seen(who, id)).toEqual(["familiesAndStaff"]);
+    }
+    // Staff get the text, and nothing about families or delivery.
+    const card = (await as(DEMO.teacher).announcements.list({})).find(
+      (a) => a.id === alertNoticeId(on.id),
+    );
+    expect(Object.keys(card ?? {}).toSorted()).toEqual([
+      "alertTo",
+      "audience",
+      "author",
+      "authorId",
+      "body",
+      "id",
+      "postedAs",
+      "publishedAt",
+      "schoolId",
+      "title",
+      "urgent",
+    ]);
+    // Staff with no role yet, and staff who left, see nothing at all.
+    expect(await code(as(DEMO.newStaff).announcements.list({}))).toBe("FORBIDDEN");
+    const billing = eq(t.person.id, DEMO.billing);
+    await db.update(t.person).set({ disabled: true }).where(billing);
+    expect(await code(as(DEMO.billing).announcements.list({}))).toBe("UNAUTHORIZED");
+    await db.update(t.person).set({ disabled: false }).where(billing);
+
+    // Only whoever may change school settings turns it off.
+    for (const who of [DEMO.office, DEMO.teacher, DEMO.parent])
+      expect(await code(as(who).core.setStaffAlerts({ on: false }))).toBe("FORBIDDEN");
+    await principal.core.setStaffAlerts({ on: false });
+    expect((await principal.core.me()).school.staffAlerts).toBe(false);
+    const reach = await principal.alerts.audience();
+    expect([reach.staff, reach.families, reach.phones]).toEqual([false, 37, 63]);
+    const off = await send("closure", "Closed for snow.");
+    expect(off.report).toMatchObject({ inApp: "families", delivered: on.report.delivered });
+    const whileOff = async () => {
+      // A staff member who is a parent gets it as a parent; readNotices still reads every notice.
+      for (const who of [...family, ...mayReadAll, DEMO.teacherParent])
+        expect(await seen(who, off.id)).toEqual(["families"]);
+      for (const who of otherStaff) {
+        expect(await seen(who, off.id)).toEqual([]);
+        // Nor by its link, nor in search.
+        const link = { announcementId: alertNoticeId(off.id) };
+        expect(await as(who).announcements.list(link)).toEqual([]);
+        expect((await as(who).core.find({ query: "Closed for snow" })).items).toEqual([]);
+      }
+      // The earlier alert stays with those it was sent to.
+      for (const who of everyone) expect(await seen(who, on.id)).toEqual(["familiesAndStaff"]);
+    };
+    await whileOff();
+    // Switching later changes no earlier alert.
+    await principal.core.setStaffAlerts({ on: true });
+    await whileOff();
+  });
+
+  it("alerts: a notice that can't be posted still texts families and tells the sender (issue 734)", async () => {
+    const principal = as(DEMO.principal);
+    const { schoolSchema: t } = index;
+    const db = index.schoolDb(dbs.url("school"));
+    const logged = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    await db.execute(
+      sql`alter table announcement add constraint no_alerts check (alert_to is null) not valid`,
+    );
+    onTestFinished(async () => {
+      logged.mockRestore();
+      await db.execute(sql`alter table announcement drop constraint no_alerts`);
+    });
+    const message = "Closed: the notice table is broken.";
+    // With a key too, as the app sends it: the failed notice doesn't undo the saved report.
+    for (const sender of [
+      principal,
+      as(DEMO.principal, { "idempotency-key": "alert-no-notice" }),
+    ]) {
+      const sent = await sender.alerts.send({ template: "closure", message, test: false });
+      expect(sent.report).toMatchObject({ inApp: "failed", delivered: 63 });
+      const saved = db.select().from(t.alert).where(eq(t.alert.id, sent.id));
+      expect(await saved).toEqual([sent]);
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining(sent.id));
+    }
+    expect((await as(DEMO.parent).announcements.list({})).map((a) => a.body)).not.toContain(
+      message,
+    );
   });
 
   it("drills: recordDrills only; a new kind joins the school's list", async () => {

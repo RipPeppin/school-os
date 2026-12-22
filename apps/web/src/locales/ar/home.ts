@@ -9,6 +9,7 @@ export const home = {
   dueSoon: "واجبات {{name}} القادمة",
   grades: "الدرجات",
   announcements: "الإعلانات",
+  emergencyAlerts: "تنبيهات الطوارئ",
   comingUp: "قريبًا",
   attendance: "الحضور",
   thisQuarter: "هذا الربع",

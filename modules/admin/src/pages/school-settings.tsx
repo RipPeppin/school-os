@@ -12,9 +12,9 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
-import { useMe, useSetPrintSettings } from "../hooks.ts";
+import { useMe, useSetPrintSettings, useSetStaffAlerts } from "../hooks.ts";
 
-/** The school's own settings (issue 672): for now, how its printouts look. Each change saves at once. */
+/** The school's own settings (issue 672): its printouts, and who sees emergency alerts. Each change saves at once. */
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const me = useMe();
@@ -29,6 +29,7 @@ export function SchoolSettingsPage() {
     <Page width="narrow">
       <PageHeader title={t("schoolSettings.title")} description={t("schoolSettings.description")} />
       <PrintSection settings={me.school.print} />
+      <AlertSection staffAlerts={me.school.staffAlerts} />
     </Page>
   );
 }
@@ -72,24 +73,73 @@ function PrintSection({ settings }: { settings: PrintSettings }) {
             </SelectContent>
           </Select>
         </Field>
-        <div className="flex items-start gap-2 text-sm">
-          <Checkbox
-            id={`${id}-confidential`}
-            aria-describedby={`${id}-confidential-help`}
-            checked={settings.confidentialLine}
-            disabled={save.isPending}
-            onCheckedChange={(on) => change({ confidentialLine: on })}
-          />
-          <div>
-            <label htmlFor={`${id}-confidential`} className="font-medium">
-              {t("schoolSettings.print.confidentialLine")}
-            </label>
-            <p id={`${id}-confidential-help`} className="text-muted-foreground">
-              {t("schoolSettings.print.confidentialHelp")}
-            </p>
-          </div>
-        </div>
+        <CheckSetting
+          label={t("schoolSettings.print.confidentialLine")}
+          help={t("schoolSettings.print.confidentialHelp")}
+          checked={settings.confidentialLine}
+          disabled={save.isPending}
+          onChange={(on) => change({ confidentialLine: on })}
+        />
       </div>
     </PageSection>
+  );
+}
+
+function AlertSection({ staffAlerts }: { staffAlerts: boolean }) {
+  const { t } = useTranslation();
+  const save = useSetStaffAlerts();
+  return (
+    <PageSection title={t("schoolSettings.alerts.title")}>
+      <CheckSetting
+        label={t("schoolSettings.alerts.staff")}
+        help={t("schoolSettings.alerts.staffHelp")}
+        checked={staffAlerts}
+        disabled={save.isPending}
+        onChange={(on) =>
+          save.mutate(
+            { on },
+            {
+              onSuccess: () => toast.success(t("schoolSettings.saved")),
+              onError: () => toast.error(t("schoolSettings.failed")),
+            },
+          )
+        }
+      />
+    </PageSection>
+  );
+}
+
+function CheckSetting({
+  label,
+  help,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  help: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-2 text-sm">
+      <Checkbox
+        id={id}
+        aria-describedby={`${id}-help`}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+      />
+      <div>
+        <label htmlFor={id} className="font-medium">
+          {label}
+        </label>
+        <p id={`${id}-help`} className="text-muted-foreground">
+          {help}
+        </p>
+      </div>
+    </div>
   );
 }

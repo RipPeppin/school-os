@@ -55,6 +55,7 @@ export const school: School = {
   shortName: "Cedar Hill",
   accentHue: 165,
   print: DEFAULT_PRINT_SETTINGS,
+  staffAlerts: true,
   timeZone: "America/New_York",
   languages: ["en", "ar"],
   defaultLanguage: "en",

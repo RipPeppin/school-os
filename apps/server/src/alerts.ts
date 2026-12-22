@@ -3,12 +3,13 @@
 // use one that sends nothing, and production with no provider set up refuses before anything is
 // saved. Which provider a school uses is #23's decision; this file only takes the configured one.
 import { ORPCError } from "@orpc/server";
-import { type Alert, smsSegments } from "@school-os/contract";
+import { type Alert, alertNoticeId, smsSegments } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { authed, can } from "./access.ts";
-import { schoolNow } from "./clock.ts";
+import { school, wallTimeIn } from "./clock.ts";
 import { config, type Config } from "./config.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { errorKind, log } from "./log.ts";
 import { type SmsSender, twilioSms } from "./notifications.ts";
 import { emit } from "./webhooks.ts";
 
@@ -90,6 +91,7 @@ export const alerts = {
       phones: families.reduce((n, f) => n + f.phones.length, 0),
       noMobile: families.filter((f) => f.phones.length === 0).length,
       optedOut: 0,
+      staff: (await school(context.db)).staffAlerts,
     };
   }),
 
@@ -101,7 +103,10 @@ export const alerts = {
         message:
           "No text was sent: no SMS provider is set up. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM.",
       });
-    const sentAt = await schoolNow(db);
+    // Read before the first text, so a failed read stops here and the sender may safely try again.
+    const { timeZone, staffAlerts } = await school(db);
+    const sentAt = wallTimeIn(timeZone);
+    const alertTo = staffAlerts ? "familiesAndStaff" : "families";
     // A test goes only to the sender's own phone.
     const families = input.test
       ? [{ id: me.id, name: me.familyName, phones: me.phone ? [me.phone] : [] }]
@@ -132,21 +137,34 @@ export const alerts = {
           })),
       },
     };
-    await db.transaction(async (tx) => {
-      await tx.insert(t.alert).values(alert);
-      // Families also see it at the top of the app, so a missed text still reaches them.
-      if (!input.test)
-        await tx.insert(t.announcement).values({
-          id: `announcement-${alert.id}`,
-          schoolId,
-          authorId: me.id,
-          audience: { scope: "school" },
-          title: (input.message.split(/[.!?\n]/)[0] || input.message).slice(0, 80),
-          body: input.message,
-          publishedAt: sentAt,
-          urgent: true,
+    // Families, and staff when the school shows them alerts, also see it at the top of the app, so a
+    // missed text still reaches them. The texts are out by now: a notice that can't be saved is
+    // reported to the sender, never an error that says nothing was sent.
+    if (!input.test)
+      try {
+        // Its own transaction (a savepoint in a resendable request), so the report still saves.
+        await db.transaction((tx) =>
+          tx.insert(t.announcement).values({
+            id: alertNoticeId(alert.id),
+            schoolId,
+            authorId: me.id,
+            audience: { scope: "school" },
+            title: (input.message.split(/[.!?\n]/)[0] || input.message).slice(0, 80),
+            body: input.message,
+            publishedAt: sentAt,
+            urgent: true,
+            alertTo,
+          }),
+        );
+        alert.report.inApp = alertTo;
+      } catch (error) {
+        alert.report.inApp = "failed";
+        log.error("posting an alert's notice failed", {
+          alertId: alert.id,
+          error: errorKind(error),
         });
-    });
+      }
+    await db.insert(t.alert).values(alert);
     if (!input.test) await emit(db, "alert.sent", { alertId: alert.id, template: input.template });
     return alert;
   }),

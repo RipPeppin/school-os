@@ -10,9 +10,17 @@ An alert tells families and staff what is happening. It does not call 911 or any
 2. Choose what happened, for example **Weather** or **Lockdown**. The message fills in. You can change it.
 3. Choose English or العربية for the text. A message of 160 characters or fewer (70 in Arabic) goes as one text.
 4. If you have time, tap **Send a test to me**.
-5. Tap **Review and send**. Check how many phones it reaches, and the cost.
+5. Tap **Review and send**. Check how many phones it reaches, whether staff see it in the app, and the cost.
 6. You can't take a text back after you send it. Tap **Send**.
 
-The report shows the families the text did not reach. Ask the office to phone them.
+The report shows the families the text did not reach. Ask the office to phone them. If the report says the notice in the app wasn't posted, tell staff another way.
+
+## Who sees it in the app
+
+Families and staff see the alert at the top of their home page that day. Staff do not get a text. A test goes only to you.
+
+To stop showing alerts to staff, open **School settings** and clear **Show emergency alerts to staff**. This counts from the next alert. Staff who may read every notice, such as the office, still find alerts under **Announcements**.
+
+## When it is over
 
 When the emergency is over, send **All clear**.

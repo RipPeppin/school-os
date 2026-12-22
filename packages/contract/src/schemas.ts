@@ -43,6 +43,8 @@ export const School = z
     /** The language for people who haven't chosen one. Must be one of `languages`. */
     defaultLanguage: Language,
     print: PrintSettings.default(DEFAULT_PRINT_SETTINGS),
+    /** Staff see emergency alerts in the app (issue 734). */
+    staffAlerts: z.boolean().default(true),
   })
   .refine((s) => s.languages.includes(s.defaultLanguage), {
     message: "defaultLanguage must be one of languages",

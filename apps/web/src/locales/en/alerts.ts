@@ -36,6 +36,12 @@ export const alerts = {
   testSent: "Test sent to your phone.",
   confirmTitle: "Send this alert?",
   confirmReach: "This goes to {{phones}} phones in {{families}} families.",
+  staffSee: "Staff see it in the app too, at the top of Home.",
+  staffDont:
+    "Staff don't see it in the app, except those who may read every notice, such as the office.",
+  notInApp: "The notice in the app wasn't posted",
+  notInAppHelp:
+    "The texts went out, but families and staff don't see the alert in the app. Tell staff another way.",
   segments_one: "{{count}} text per phone",
   segments_other: "{{count}} texts per phone",
   cost: "Costs about {{cost}}",

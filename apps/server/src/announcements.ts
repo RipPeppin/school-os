@@ -29,6 +29,7 @@ import {
   mustExist,
   reachOf,
   authed,
+  can,
 } from "./access.ts";
 import { schoolNow as stamp } from "./clock.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
@@ -193,7 +194,7 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
         groupIds.includes(g.id),
       )
     : [];
-  return rows.map(({ editedAt, ...a }): AnnouncementCard => {
+  return rows.map(({ editedAt, alertTo, ...a }): AnnouncementCard => {
     const author = mustExist(authors.get(a.authorId));
     const signedAs = postedAs(author, a.audience);
     const sectionId = a.audience.scope === "section" ? a.audience.sectionId : undefined;
@@ -206,6 +207,7 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
     return {
       ...a,
       ...(editedAt && { editedAt }),
+      ...(alertTo && { alertTo }),
       author: {
         givenName: author.givenName,
         familyName: author.familyName,
@@ -228,6 +230,7 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   const groups = await groupAudiencesOf(context, studentId);
   return {
     everything: reach.everything,
+    familyAlerts: can.seeFamilyAlerts(context.viewer),
     staff: staff.staff,
     staffGroupIds: staff.groupIds,
     families: groups.families,
@@ -273,7 +276,13 @@ const reachedRows = (db: SchoolDb, f: Awaited<ReturnType<typeof reachArgs>>, als
   db
     .select()
     .from(t.announcement)
-    .where(and(reachFilter(t.announcement.audience, f), also))
+    .where(
+      and(
+        reachFilter(t.announcement.audience, f),
+        f.familyAlerts ? undefined : sql`${t.announcement.alertTo} is distinct from 'families'`,
+        also,
+      ),
+    )
     .orderBy(desc(t.announcement.publishedAt), desc(t.announcement.id))
     // shortcut: older announcements can't be reached; add paging when a school needs them.
     .limit(ANNOUNCEMENT_LIMIT);
