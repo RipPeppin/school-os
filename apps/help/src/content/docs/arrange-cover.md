@@ -20,7 +20,7 @@ Under the form, **Cover now and coming up** lists each cover with its class, sub
 2. Tap **Take cover back**.
 3. Tap **Take cover back** again to confirm.
 
-The substitute loses the class straight away. Attendance they already saved stays. To change the days or the substitute, take the cover back and arrange it again.
+The substitute loses the class straight away. Attendance they already saved stays. This includes days they already covered: if they took attendance offline and it was not sent yet, it is not saved, and the office enters it. To change the days or the substitute, take the cover back and arrange it again.
 
 The same substitute can have two covers for one class. If you take one back, the other stays. The page tells you when this happens.
 

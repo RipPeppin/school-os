@@ -114,9 +114,9 @@ export function createOfflineQueue(options: {
   send: (change: QueuedChange) => Promise<unknown>;
   /**
    * Once per flush that saved or refused changes, before saved ones leave the queue: refresh what
-   * screens show.
+   * screens show. `forbidden`: one was refused with a 403.
    */
-  onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
+  onSent?: ((changes: readonly QueuedChange[], forbidden: boolean) => Promise<unknown>) | undefined;
   lock?: Lock | undefined;
 }) {
   const { storage, send, onSent, lock = browserLock } = options;
@@ -169,6 +169,7 @@ export function createOfflineQueue(options: {
     // server's value without them, and 30 queued scores mean one refresh, not 30 (issue 528).
     const saved = new Set<string>();
     const sent: QueuedChange[] = [];
+    let forbidden = false;
     const next = () => mine().find((c) => !saved.has(c.key));
     try {
       // Reads the queue afresh each time, so a change added during the flush (here or in another
@@ -182,6 +183,7 @@ export function createOfflineQueue(options: {
           if (worthRetrying(error, change.path) || isUnauthorized(error)) return;
           // The screen said it was saved, so the refusal must not vanish silently, and screens
           // that showed it as saved refresh to the server's copy (issue 452).
+          forbidden ||= errorKind(error) === "forbidden";
           // A logout, cancellation or access check may have removed the payload in flight.
           if (!mine().some((item) => item.key === change.key)) continue;
           refuse(change, error);
@@ -191,7 +193,7 @@ export function createOfflineQueue(options: {
       }
     } finally {
       if (sent.length) {
-        await onSent?.(sent).catch(() => undefined);
+        await onSent?.(sent, forbidden).catch(() => undefined);
         queue.update((list) => list.filter((c) => !saved.has(c.key)));
         notify();
       }

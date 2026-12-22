@@ -31,7 +31,6 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import * as audit from "./audit.ts";
 import { STAFF_ROLE, staffRoles } from "./staff-roles.ts";
-import { addDays } from "./clock.ts";
 import { config } from "./config.ts";
 import { inbox, savePushSubscription } from "./notifications.ts";
 
@@ -313,13 +312,8 @@ export const core = {
       const mine = eq(t.coverGrant.id, input.id);
       const [grant] = await tx.select().from(t.coverGrant).where(mine).for("update");
       if (!grant || grant.endsOn < today) return { result: { takenBack: false }, audit: null };
-      // Days already covered stay on record, so a register taken offline then still arrives.
-      if (grant.startsOn < today)
-        await tx
-          .update(t.coverGrant)
-          .set({ endsOn: addDays(today, -1) })
-          .where(mine);
-      else await tx.delete(t.coverGrant).where(mine);
+      // Started or not: days already covered close too, so nothing more is sent for them.
+      await tx.delete(t.coverGrant).where(mine);
       return {
         result: { takenBack: true },
         audit: {

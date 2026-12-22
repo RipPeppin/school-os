@@ -456,7 +456,7 @@ describePostgres("core contract and refusals", () => {
     const section = (await sectionsOf()).find((s) => !taken.has(s.id))!;
     const grant = async (from: number, to: number) =>
       (await office.core.grantCover(cover(section.id, day(now, from), day(now, to)))).id;
-    const over = await grant(-2, -1);
+    const over = await grant(-3, -2);
     const later = await grant(3, 4);
     const running = await grant(-1, 1);
     const single = await grant(0, 0);
@@ -494,6 +494,7 @@ describePostgres("core contract and refusals", () => {
         }),
       );
     expect(await take(now)).toBe("ok");
+    expect(await take(day(now, -1))).toBe("ok");
     // Two grants give today: taking one back leaves the other.
     expect(await office.core.takeCoverBack({ id: single })).toEqual({ takenBack: true });
     expect((await mine()).map((c) => c.id)).toEqual([running, later]);
@@ -506,8 +507,9 @@ describePostgres("core contract and refusals", () => {
     expect(await code(sub.attendance.sectionToday({ sectionId: section.id }))).toBe("FORBIDDEN");
     expect(await take(now)).toBe("FORBIDDEN");
     expect((await office.attendance.sectionToday({ sectionId: section.id })).taken).toBe(true);
-    // Yesterday was really covered, so a register taken offline then still arrives.
-    expect(await take(day(now, -1))).toBe("ok");
+    // Yesterday closes with it, but cover that ended by itself still lets a late register in.
+    expect(await take(day(now, -1))).toBe("FORBIDDEN");
+    expect(await take(day(now, -2))).toBe("ok");
 
     // Again, or for cover that has ended: nothing changes and nothing is logged.
     const log = async () => (await as(DEMO.principal).core.permissions()).log;

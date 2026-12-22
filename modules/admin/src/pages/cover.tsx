@@ -177,6 +177,8 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
   const [asked, setAsked] = useState<CoverEntry | null>(null);
   const [open, setOpen] = useState(false);
   const doneRef = useRef<HTMLParagraphElement>(null);
+  // isPending lags a render, so a double-click would send twice; this flag doesn't.
+  const sending = useRef(false);
 
   // The same teacher can hold the same class through a second grant, which taking one back leaves.
   const others = covers.data?.filter(
@@ -199,7 +201,9 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
         })
       : "";
 
-  const confirm = (entry: CoverEntry) =>
+  const confirm = (entry: CoverEntry) => {
+    if (sending.current) return;
+    sending.current = true;
     takeBack.mutate(
       { id: entry.id },
       {
@@ -208,8 +212,12 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
           onDone([result, stays].filter(Boolean).join(" "));
           setOpen(false);
         },
+        onSettled: () => {
+          sending.current = false;
+        },
       },
     );
+  };
 
   return (
     <PageSection title={t("cover.list")} description={t("cover.listHelp")}>
@@ -220,13 +228,12 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
         </p>
       )}
       {covers.isPending && !covers.isFetched && <ListSkeleton announce />}
-      {covers.isLoadingError && (
-        <QueryError kind={errorKind(covers.error)} onRetry={covers.refetch} />
-      )}
-      {covers.data?.length === 0 && (
+      {/* The list from before a failed refresh may be wrong, so the error replaces it. */}
+      {covers.isError && <QueryError kind={errorKind(covers.error)} onRetry={covers.refetch} />}
+      {covers.isSuccess && covers.data.length === 0 && (
         <p className="text-sm text-muted-foreground">{t("cover.none")}</p>
       )}
-      {covers.data && covers.data.length > 0 && (
+      {covers.isSuccess && covers.data.length > 0 && (
         <ul className="flex flex-col divide-y rounded-xl border bg-card">
           {covers.data.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
@@ -259,7 +266,13 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
           ))}
         </ul>
       )}
-      <Dialog open={open} onOpenChange={setOpen}>
+      {/* It closes with the list when the server refuses it, and stays open while it takes cover back. */}
+      <Dialog
+        open={open && covers.data !== undefined}
+        onOpenChange={(next) => {
+          if (!sending.current) setOpen(next);
+        }}
+      >
         {asked && (
           <DialogContent finalFocus={() => doneRef.current}>
             <DialogHeader>
@@ -272,7 +285,11 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
             {stays && <p className="font-medium">{stays}</p>}
             {takeBack.isError && <ErrorText>{t("cover.takeBackFailed")}</ErrorText>}
             <DialogFooter>
-              <Button variant="outline" onClick={() => setOpen(false)}>
+              <Button
+                variant="outline"
+                disabled={takeBack.isPending}
+                onClick={() => setOpen(false)}
+              >
                 {t("cover.keep")}
               </Button>
               <Button variant="danger" disabled={takeBack.isPending} onClick={() => confirm(asked)}>

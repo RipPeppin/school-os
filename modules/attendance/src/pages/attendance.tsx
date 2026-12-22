@@ -43,8 +43,6 @@ function Register({ of }: { of: RegisterOf }) {
   // Unsaved marks stay on the device, so a refresh or a lost tab keeps them (ADR 0003).
   const [draft, setDraft] = useDraft(`attendance:${"groupId" in of ? of.groupId : of.sectionId}`);
   const marks = readMarks(draft, today.data?.date);
-  // The names go as soon as the server refuses them, such as when cover is taken back (issue 732).
-  const refused = today.isError && errorKind(today.error) === "forbidden";
   const date = today.data?.date;
   const draftOf = (next: MarksDraft["marks"]) =>
     Object.keys(next).length && date
@@ -95,7 +93,7 @@ function Register({ of }: { of: RegisterOf }) {
       }
       className="max-w-3xl"
     >
-      {!today.data || refused ? (
+      {!today.data ? (
         today.isError ? (
           <QueryError kind={errorKind(today.error)} onRetry={today.refetch} />
         ) : (

@@ -180,11 +180,76 @@ test("two people take back the same cover: the second is told nothing changed", 
   await expect(entriesFor(office, course)).toHaveCount(1);
   await open(principal, "/cover");
   await expect(entriesFor(principal, course)).toHaveCount(1);
-  await takeBack(office, course, "on Wed, Dec 16");
+
+  // The office double-clicks on a slow line: one request, and the dialog waits for its answer.
+  let requests = 0;
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await office.route("**/rpc/core/takeCoverBack", async (route) => {
+    requests += 1;
+    await answered;
+    await route.continue();
+  });
+  await entriesFor(office, course).getByRole("button").click();
+  const dialog = office.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Take cover back" }).dblclick();
+  await expect(dialog.getByRole("button", { name: "Keep cover" })).toBeDisabled();
+  await office.keyboard.press("Escape");
+  await office.mouse.click(5, 5);
+  await office.waitForTimeout(500);
+  await expect(dialog).toBeVisible();
+  answer();
+  await expect(dialog).toBeHidden();
+  await expect(office.getByText(/^Done\. .+ is taken back\./)).toBeFocused();
+  await expect(entriesFor(office, course)).toHaveCount(0);
+  expect(requests).toBe(1);
+
   await entriesFor(principal, course).getByRole("button").click();
   await principal.getByRole("dialog").getByRole("button", { name: "Take cover back" }).click();
   await expect(principal.getByText(/^Nothing changed: this cover had already ended/)).toBeFocused();
   await expect(entriesFor(principal, course)).toHaveCount(0);
+});
+
+test("a register taken offline is refused once cover is taken back, and the class closes", async ({
+  as,
+}) => {
+  const course = "Islamic Studies 8";
+  const office = await as("staff-office");
+  const substitute = await as("staff-homeroom-1"); // Grace Okafor
+  const main = substitute.getByRole("main");
+  await open(office, "/cover");
+  await grantCover(office, course, "Grace Okafor", ["2026-12-08", "2026-12-09"]);
+  await expect(entriesFor(office, course)).toHaveCount(1);
+
+  // She opens the class list, then takes the register without a connection.
+  await open(substitute, "/classes");
+  await main.getByRole("link", { name: course, exact: true }).click();
+  const tabs = main.getByRole("navigation", { name: `${course} pages` });
+  await tabs.getByRole("link", { name: "People" }).click();
+  const student = main.getByRole("listitem").first();
+  await expect(student).toBeVisible();
+  const people = new URL(substitute.url()).pathname;
+  await tabs.getByRole("link", { name: "Attendance" }).click();
+  await expect(main.getByRole("button", { name: /^Save: / })).toBeVisible();
+  const name = await main.getByRole("group").first().getAttribute("aria-labelledby");
+  const studentName = await main.locator(`[id="${name}"]`).innerText();
+  await substitute.context().setOffline(true);
+  await main.getByRole("button", { name: /^Save: / }).click();
+  await expect(toast(substitute, /^Saved on this device/)).toBeVisible();
+
+  await takeBack(office, course, "from Tue, Dec 8 to Wed, Dec 9");
+  await substitute.context().setOffline(false);
+
+  // Without a reload: the refusal is said, and the class, its people and its register are gone.
+  await expect(substitute.getByText("Some changes were not saved")).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
+  await substitute.goBack();
+  await expect(substitute).toHaveURL(new RegExp(`${people}$`));
+  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
+  await expect(main.getByText(studentName)).toHaveCount(0);
+  await substitute.getByRole("link", { name: "Classes", exact: true }).first().click();
+  await expect(main.getByRole("link", { name: "Math 1", exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: course, exact: true })).toHaveCount(0);
 });
 
 test("on Arabic phones the office gives cover for today and the substitute opens the register", async ({
