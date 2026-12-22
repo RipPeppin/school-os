@@ -39,6 +39,8 @@ export const messages = {
   },
   back: "العودة إلى المحادثات",
   onlyYou: "أنت فقط",
+  parent: "ولي أمر",
+  parentOf: "ولي أمر · {{child}}",
   unread: "غير مقروءة",
   starred: "مميزة بنجمة",
   you: "أنت",

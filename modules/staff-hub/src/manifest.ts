@@ -1,5 +1,5 @@
-import { MessagesSquareIcon } from "lucide-react";
 import { usesStaffHub, type ModuleManifest } from "@school-os/contract";
+import { senderIcon } from "@school-os/ui/lib/icons";
 
 export const manifest = {
   id: "staff-hub",
@@ -10,7 +10,7 @@ export const manifest = {
     {
       to: "/staff-hub",
       labelKey: "nav.staffHub",
-      icon: MessagesSquareIcon,
+      icon: senderIcon.staff,
       helpSlug: "staff-hub",
       visible: usesStaffHub,
       badge: "unread-staff",

@@ -16,7 +16,6 @@ import {
   ChevronDownIcon,
   HashIcon,
   ListFilterIcon,
-  MessagesSquareIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
@@ -28,6 +27,7 @@ import {
 import type { HubAddress, HubFilter, PersonId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@school-os/ui/components/input-group";
+import { senderIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
 import { draftKey, forgetDraft } from "../draft.ts";
 import { StaffStatus, useDraftList, usePending, usePreferences } from "../hooks.ts";
@@ -783,7 +783,7 @@ function EmptyView() {
   const { t } = useHub();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <MessagesSquareIcon aria-hidden className="size-9 text-muted-foreground" />
+      <senderIcon.staff aria-hidden className="size-9 text-muted-foreground" />
       <p className="text-sm text-muted-foreground">{t("startHere")}</p>
     </div>
   );

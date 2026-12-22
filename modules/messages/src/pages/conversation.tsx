@@ -20,7 +20,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { addDays, relativeDay, shortDate, time } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 import { useEarlier, useMe, usePendingReplies, useSend, useUpdateThread } from "../hooks.ts";
-import { EnterHint, usePersonName, useEnterSends } from "./parts.tsx";
+import { EnterHint, usePersonName, useEnterSends, useWriterWords } from "./parts.tsx";
 
 /**
  * A chat: a top bar, the messages scrolling in the middle, and the reply box held at the bottom.
@@ -73,6 +73,11 @@ export function Conversation({
     const p = thread.participants.find((x) => x.id === id);
     return p ? name(p) : "";
   };
+  const writerWords = useWriterWords();
+  const whoOthers = writerWords(
+    thread,
+    others.map((p) => p.id),
+  );
   const dayLabel = (day: string) =>
     day === me.today || day === addDays(me.today, -1) ? relativeDay(day, me.today) : shortDate(day);
 
@@ -110,6 +115,7 @@ export function Conversation({
           <p className="truncate text-sm text-muted-foreground">
             {thread.sectionName && `${thread.sectionName} · `}
             {others.length ? others.map(name).join(", ") : t("messages.onlyYou")}
+            {whoOthers && ` · ${whoOthers}`}
           </p>
         </div>
         {/* Same-size icon buttons, so they line up; each names itself on hover and focus. */}
@@ -186,6 +192,7 @@ export function Conversation({
           const newDay = prev?.sentAt.slice(0, 10) !== day;
           // A name only where the speaker changes; my own messages need none.
           const showName = !mine && (newDay || prev?.authorId !== m.authorId);
+          const who = showName && writerWords(thread, [m.authorId]);
           return (
             <li
               key={m.id}
@@ -206,7 +213,8 @@ export function Conversation({
               >
                 {showName && (
                   <span className="px-1 text-xs font-medium text-muted-foreground">
-                    {nameOf(m.authorId)}
+                    <bdi>{nameOf(m.authorId)}</bdi>
+                    {who && ` · ${who}`}
                   </span>
                 )}
                 <p

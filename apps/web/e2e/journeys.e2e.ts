@@ -361,6 +361,14 @@ test.describe("announcements on Home", () => {
       await expect(page.getByText("Nothing matches your search.")).toBeVisible();
     }
 
+    // Teacher: sees the reply, and in words that a parent wrote it.
+    await viewAs(page, "staff-math");
+    await go(page, "/inbox");
+    const fromParent = new RegExp(`Parent · ${student}`);
+    await expect(conversation).toContainText(fromParent);
+    await conversation.click();
+    await expect(page.getByRole("article").getByText(fromParent).first()).toBeVisible();
+
     // Principal: opens the conversation with a reason and reads it, without replying.
     await viewAs(page, principal);
     await go(page, threadPath);
@@ -3684,9 +3692,11 @@ test("syllabus and discussions: the teacher writes both, the student reads and r
   // Teacher: sees the reply counted.
   await viewAs(page, teacher);
   await openClass(page, "Discussions");
-  await expect(page.getByRole("main").getByRole("link", { name: new RegExp(topic) })).toContainText(
-    "1 reply",
-  );
+  const counted = page.getByRole("main").getByRole("link", { name: new RegExp(topic) });
+  await expect(counted).toContainText("1 reply");
+  // The teacher is told in words that a student wrote the reply.
+  await counted.click();
+  await expect(page.getByRole("main").getByText(/· Student/)).toBeVisible();
 });
 
 test("projects: a teacher adds one, comments and moves it; the principal sees the change; a parent can't open them (issue 595)", async ({
