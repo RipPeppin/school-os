@@ -66,7 +66,9 @@ async function openClass(page: Page, tab?: string) {
   await settled(page);
   const classPath = new URL(page.url()).pathname.replace(/\/$/, "");
   if (tab) {
-    await page.getByRole("link", { name: tab, exact: true }).click();
+    // The class list can still be on screen, with a link of the same name for every class.
+    const link = page.getByRole("link", { name: tab, exact: true });
+    await link.and(page.locator(`[href^="${classPath}/"]`)).click();
     await settled(page);
   }
   return classPath;
