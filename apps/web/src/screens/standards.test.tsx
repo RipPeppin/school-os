@@ -168,3 +168,35 @@ describeServer("a new assignment in a unit", () => {
     await findText("Stranded");
   });
 });
+
+// The sections that load last push Save down, so a click at that moment would miss it (issue 807).
+describeServer("Save while the standards load", () => {
+  const open = async (kind: "unit" | "assignment", school: ReturnType<typeof fakeSchool>) => {
+    await renderApp(`/classes/${sectionId}/${kind}s`, school);
+    const add = await findButton(`New ${kind}`);
+    return () => click(add);
+  };
+
+  it.each(["unit", "assignment"] as const)("waits for them in a new %s", async (kind) => {
+    const school = fakeSchool(DEMO.teacher);
+    const openForm = await open(kind, school);
+    let arrive = () => {};
+    school.network.held = new Promise<void>((resolve) => (arrive = resolve));
+    await openForm();
+    const save = await findButton(`Save ${kind}`);
+    expect(save.hasAttribute("disabled")).toBe(true);
+    arrive();
+    await findButton("Add standards");
+    await waitFor(() => !save.hasAttribute("disabled"), "Save to be ready");
+  });
+
+  it.each(["unit", "assignment"] as const)("can save a new %s when they fail", async (kind) => {
+    const school = fakeSchool(DEMO.teacher);
+    const openForm = await open(kind, school);
+    school.network.refuse = "standards/choices";
+    await openForm();
+    const save = await findButton(`Save ${kind}`);
+    await waitFor(() => !save.hasAttribute("disabled"), "Save to work without the standards");
+    expect(queryText("Add standards")).toBe(false);
+  });
+});
