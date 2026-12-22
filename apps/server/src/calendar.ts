@@ -140,6 +140,18 @@ export const eventsFor = async (
     ({ event, studentIds }) => (studentIds ? { ...event, studentIds } : event),
   );
 
+/** Which of these ids are shared events (the kind staff add by hand) this person sees. */
+export async function seenSchoolEvents(v: Viewing, ids: string[]) {
+  if (!ids.length) return new Map<string, CalendarEvent>();
+  const rows = await v.db.select().from(t.calendarEvent).where(inArray(t.calendarEvent.id, ids));
+  const reach = await reachOf(v);
+  return new Map(
+    rows
+      .filter((row) => isSchoolEvent(toEvent(row)) && seesEvent(v.viewer, row, reach))
+      .map((row) => [row.id, toEvent(row)]),
+  );
+}
+
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
 async function feedTokenOf(db: SchoolDb, personId: PersonId, sectionId: string, reset: boolean) {
   const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");

@@ -2,13 +2,17 @@
 title: "How does the weekly memo work?"
 ---
 
-The weekly memo is one memo for the whole school. Each person sees only the items meant for them. A parent sees the items for their children's grades. Staff see the staff items.
+The weekly memo is one memo for the whole school. Each person sees only the items meant for them. A parent sees the items for parents, for their children's grades. A student sees the items for students, for their grade. Staff see the staff items.
+
+The memo has two parts. **Dates** lists what happens on a day, soonest first. **Good to know** is everything else.
 
 ## Read the memo
 
 1. In the menu, tap **Weekly memo**. This week's memo opens.
 2. To see another week, tap **Previous week** or **Next week**.
 3. To get the memo on paper, tap **Print**.
+
+Some items have a button, such as **Order lunch** or **Pick your times**. It opens that page. You see it only if you can use that page.
 
 An item marked **Updated** changed after the memo went out.
 
@@ -17,7 +21,8 @@ An item marked **Updated** changed after the memo went out.
 You can add items only if the principal gave you a role that allows it.
 
 1. Tap **Add item**.
-2. Write a short heading and the text. Choose a category, and choose who the item is for.
+2. Write a short heading and the text. Choose who the item is for. For the whole school or one grade, also choose **Parents and students**, **Parents only** or **Students only**.
+   If it happens on a day, choose **A day**, or **A calendar event** to show that event's own day and time. If people have something to do, choose a button.
 3. Tap **Send for review**.
 
 Your item shows under **Your items** with its state. If the principal sends it back, read the note, tap **Edit**, make the change and send it again.

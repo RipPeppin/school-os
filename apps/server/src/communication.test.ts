@@ -13,7 +13,8 @@ import {
   STARTER_ROLES,
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -675,13 +676,14 @@ describePostgres("communication on PostgreSQL", () => {
       weekOf: "2026-12-09",
       heading,
       body: "Text.",
-      category: "general" as const,
       audience,
     });
 
     // Only staff the school names contribute.
     for (const id of [DEMO.teacher, DEMO.parent, DEMO.student612])
-      expect(await code(as(id).memo.add(item("x", { scope: "school" })))).toBe("FORBIDDEN");
+      expect(await code(as(id).memo.add(item("x", { scope: "school", to: "both" })))).toBe(
+        "FORBIDDEN",
+      );
     const role = await principal.core.saveRole({
       name: "Memo contributor",
       abilities: ["contributeToMemo"],
@@ -693,7 +695,9 @@ describePostgres("communication on PostgreSQL", () => {
       scope: { kind: "school" },
     });
     expect(await coach.memo.week({})).toMatchObject({ mayContribute: true, mayReview: false });
-    const uniforms = await coach.memo.add(item("Uniforms", { scope: "grade", gradeLevel: grade }));
+    const uniforms = await coach.memo.add(
+      item("Uniforms", { scope: "grade", gradeLevel: grade, to: "both" }),
+    );
     const rota = await coach.memo.add(item("Exam rota", { scope: "staff" }));
     expect(uniforms).toMatchObject({ weekOf: week, status: "submitted" });
 
@@ -711,7 +715,10 @@ describePostgres("communication on PostgreSQL", () => {
     );
     expect(
       await code(
-        as(DEMO.teacher).memo.edit({ id: uniforms.id, ...item("x", { scope: "school" }) }),
+        as(DEMO.teacher).memo.edit({
+          id: uniforms.id,
+          ...item("x", { scope: "school", to: "both" }),
+        }),
       ),
     ).toBe("NOT_FOUND");
     const sentBack = await principal.memo.review({
@@ -729,7 +736,9 @@ describePostgres("communication on PostgreSQL", () => {
     expect(moved.weekOf).toBe("2026-12-14");
     // Approved means the author can no longer change it unreviewed.
     expect(
-      await code(coach.memo.edit({ id: uniforms.id, ...item("x", { scope: "school" }) })),
+      await code(
+        coach.memo.edit({ id: uniforms.id, ...item("x", { scope: "school", to: "both" }) }),
+      ),
     ).toBe("FORBIDDEN");
 
     // Publishing sends the approved items; each reader sees only theirs, without a review note.
@@ -752,16 +761,167 @@ describePostgres("communication on PostgreSQL", () => {
     );
     const corrected = await principal.memo.edit({
       id: uniforms.id,
-      ...item("Uniforms from Monday", { scope: "grade", gradeLevel: grade }),
+      ...item("Uniforms from Monday", { scope: "grade", gradeLevel: grade, to: "both" }),
     });
     expect(corrected).toMatchObject({ status: "published", editedAt: expect.any(String) });
 
     // Taking the role away ends the author's changes, even to an item still in the queue.
-    const late = await coach.memo.add(item("Late item", { scope: "school" }));
+    const late = await coach.memo.add(item("Late item", { scope: "school", to: "both" }));
     await principal.core.takeRole({ roleId: role.id, personId: DEMO.homeroomTeacher });
-    expect(await code(coach.memo.edit({ id: late.id, ...item("y", { scope: "school" }) }))).toBe(
-      "FORBIDDEN",
-    );
+    expect(
+      await code(coach.memo.edit({ id: late.id, ...item("y", { scope: "school", to: "both" }) })),
+    ).toBe("FORBIDDEN");
+  });
+
+  /** Publishes the principal's own parts (approved as added) in a week of their own. */
+  async function memoWeek(weekOf: string, parts: [heading: string, audience: MemoAudience][]) {
+    const principal = as(DEMO.principal);
+    for (const [heading, audience] of parts)
+      await principal.memo.add({ weekOf, heading, body: "Text.", audience });
+    await principal.memo.publish({ weekOf });
+    return async (id: string) =>
+      (await as(id).memo.week({ weekOf })).items.map((i) => i.heading).toSorted();
+  }
+
+  it("sends each role only the memo parts meant for them (issue 856)", async () => {
+    const grade = (await as(DEMO.parent).core.me()).students.find(
+      (s) => s.id === DEMO.student612,
+    )!.gradeLevel!;
+    const titles = await memoWeek("2026-10-05", [
+      ["school parents", { scope: "school", to: "parents" }],
+      ["school students", { scope: "school", to: "students" }],
+      ["school both", { scope: "school", to: "both" }],
+      ["grade parents", { scope: "grade", gradeLevel: grade, to: "parents" }],
+      ["grade students", { scope: "grade", gradeLevel: grade, to: "students" }],
+      ["grade both", { scope: "grade", gradeLevel: grade, to: "both" }],
+      ["staff", { scope: "staff" }],
+    ]);
+    expect(await titles(DEMO.parent)).toEqual([
+      "grade both",
+      "grade parents",
+      "school both",
+      "school parents",
+    ]);
+    expect(await titles(DEMO.student612)).toEqual([
+      "grade both",
+      "grade students",
+      "school both",
+      "school students",
+    ]);
+    // A teacher gets what reaches the whole school and staff, never a parents' or students' part.
+    expect(await titles(DEMO.teacher)).toEqual(["school both", "staff"]);
+
+    const inbox = async (id: string) => (await as(id).core.inbox()).map((n) => n.title);
+    await memoWeek("2026-10-12", [["only parents", { scope: "school", to: "parents" }]]);
+    await memoWeek("2026-10-19", [["only students", { scope: "school", to: "students" }]]);
+    expect(await inbox(DEMO.parent)).toContain("Memo, week of 2026-10-12");
+    expect(await inbox(DEMO.student612)).not.toContain("Memo, week of 2026-10-12");
+    expect(await inbox(DEMO.student612)).toContain("Memo, week of 2026-10-19");
+    expect(await inbox(DEMO.parent)).not.toContain("Memo, week of 2026-10-19");
+  });
+
+  it("reads a linked event's day from the calendar, only for those who see it (issue 856)", async () => {
+    const principal = as(DEMO.principal);
+    const grade = (await as(DEMO.parent).core.me()).students.find(
+      (s) => s.id === DEMO.student612,
+    )!.gradeLevel!;
+    const event = {
+      title: "Concert",
+      kind: "event" as const,
+      startsAt: "2026-12-17T17:30:00",
+      endsAt: "2026-12-17T19:00:00",
+      allDay: false,
+      audience: { scope: "grade" as const, gradeLevel: grade },
+    };
+    const { id: eventId } = await principal.calendar.saveSchoolEvent(event);
+    const weekOf = "2026-10-26";
+    const part = {
+      weekOf,
+      heading: "Winter concert",
+      body: "Come early.",
+      audience: { scope: "school" as const, to: "both" as const },
+      when: { kind: "event" as const, eventId },
+    };
+    const added = await principal.memo.add(part);
+    await principal.memo.publish({ weekOf });
+    const read = async (id: string) => (await as(id).memo.week({ weekOf })).items[0]!;
+    const times = { startsAt: event.startsAt, endsAt: event.endsAt, allDay: false };
+    expect((await read(DEMO.parent)).when).toEqual({ kind: "event", eventId, event: times });
+    // A teacher doesn't see this grade's event, so gets the words with no day and no event.
+    expect(await read(DEMO.teacher)).not.toHaveProperty("when");
+
+    // Moved on the calendar, moved in the memo.
+    const moved = { startsAt: "2026-12-18T17:30:00", endsAt: "2026-12-18T19:00:00" };
+    await principal.calendar.saveSchoolEvent({ ...event, ...moved, id: eventId });
+    expect((await read(DEMO.parent)).when).toMatchObject({ event: moved });
+
+    // Deleted: the part stays, without a day; its writer keeps the link and can still change it.
+    await principal.calendar.deleteSchoolEvent({ id: eventId });
+    expect(await read(DEMO.parent)).not.toHaveProperty("when");
+    expect((await read(DEMO.principal)).when).toEqual({ kind: "event", eventId });
+    const { weekOf: _weekOf, ...change } = part;
+    await principal.memo.edit({ ...change, id: added.id, body: "Changed." });
+
+    // Only a shared event the writer sees can be linked.
+    const own = await principal.calendar.createPersonal({ title: "Mine", date: "2026-12-17" });
+    for (const other of [own.id, "event-none"])
+      expect(
+        await code(principal.memo.add({ ...part, when: { kind: "event", eventId: other } })),
+      ).toBe("NOT_FOUND");
+  });
+
+  it("shows a memo button only to those who can use its page (issue 856)", async () => {
+    const principal = as(DEMO.principal);
+    const weekOf = "2026-11-02";
+    for (const button of ["lunch", "conferences", "surveys"] as const)
+      await principal.memo.add({
+        weekOf,
+        heading: button,
+        body: "Text.",
+        audience: { scope: "school", to: "both" },
+        button,
+      });
+    await principal.memo.publish({ weekOf });
+    const buttons = async (id: string) =>
+      Object.fromEntries(
+        (await as(id).memo.week({ weekOf })).items.map((i) => [i.heading, i.button?.usable]),
+      );
+    expect(await buttons(DEMO.parent)).toEqual({ lunch: true, conferences: true, surveys: true });
+    // A student gets no lunch or conference button at all.
+    expect(await buttons(DEMO.student612)).toEqual({ surveys: true });
+    // A reviewer keeps one they can't use, so changing the part doesn't drop it.
+    expect(await buttons(DEMO.principal)).toMatchObject({ conferences: false, surveys: true });
+  });
+
+  it("the memo migration keeps who an old family part reached (issue 856)", async () => {
+    const db = index.schoolDb(dbUrl("school"));
+    const file = new URL("../drizzle/school/0069_memo_letter.sql", import.meta.url);
+    const update = (await readFile(file, "utf8"))
+      .split("--> statement-breakpoint")
+      .filter((s) => /^UPDATE/m.test(s));
+    expect(update).toHaveLength(1);
+    const { memoItem } = index.schoolSchema;
+    const undo = new Error("undo");
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.delete(memoItem);
+        const old = [{ scope: "school" }, { scope: "grade", gradeLevel: 7 }, { scope: "staff" }];
+        for (const [i, audience] of old.entries())
+          await tx.execute(
+            sql`insert into memo_item (id, school_id, week_of, author_id, heading, body, audience, status, created_at)
+                select ${`memo-old-${i}`}, id, '2026-12-07', ${DEMO.principal}, 'h', 'b',
+                ${JSON.stringify(audience)}::jsonb, 'published', '2026-12-07T00:00:00' from school`,
+          );
+        for (const statement of update) await tx.execute(sql.raw(statement));
+        const rows = await tx.select().from(memoItem).orderBy(memoItem.id);
+        expect(rows.map((r) => r.audience)).toEqual([
+          { scope: "school", to: "both" },
+          { scope: "grade", gradeLevel: 7, to: "both" },
+          { scope: "staff" },
+        ]);
+        throw undo;
+      }),
+    ).rejects.toBe(undo);
   });
 
   it("starts one thread per household, so a separate-household guardian is alone with the teacher", async () => {
