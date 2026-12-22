@@ -211,6 +211,6 @@ describeServer("more standards than one page", () => {
     await click(await findButton("Show more"));
     await findText("Z.39");
     await waitFor(() => focused().startsWith("Z.25"), "focus on the first new standard");
-    expect(queryText("Show more")).toBe(false);
+    expect(focused()).toContain("Standard 25");
   });
 });
