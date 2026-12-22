@@ -33,7 +33,14 @@ const Register = z.object({
   taken: z.boolean(),
   /** The marks this school uses, in the order to offer them. */
   codes: z.array(AttendanceStatus).min(1),
-  entries: z.array(z.object({ student: Person, status: AttendanceStatus.nullable() })),
+  entries: z.array(
+    z.object({
+      student: Person,
+      status: AttendanceStatus.nullable(),
+      /** The viewer's own child, whom they may not mark (issue 119): someone else does. */
+      ownChild: z.literal(true).optional(),
+    }),
+  ),
 });
 const Marks = z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200);
 
@@ -121,6 +128,11 @@ export const attendanceProcedures = {
         ),
         /** Class registers expected today, and how many of them aren't in. None on a day off. */
         registers: z.object({ expected: z.number().int(), missing: z.number().int() }),
+        /**
+         * Students with no mark in a class register that is otherwise in, because its teacher or
+         * substitute is their parent. The office marks them (issue 804).
+         */
+        needsMark: z.array(z.object({ student: Person, sectionId: SectionId })),
         /** Students marked absent or excused today, in any register, who aren't in `absences`. */
         otherAway: z.number().int(),
       }),

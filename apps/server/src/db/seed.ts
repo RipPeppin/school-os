@@ -229,6 +229,21 @@ export async function seed({
     );
     if (data.coverGrants.length > 0) await tx.insert(t.coverGrant).values(data.coverGrants);
     await tx.insert(t.category).values(data.categories);
+    // Keyed as `take` keys them, so saving a register again replaces these marks. A daily row with no
+    // reason came from the first class that marked the student; the others are the office's word.
+    const classOf = new Map(
+      data.attendance
+        .toReversed()
+        .flatMap((a) => (a.sectionId ? [[`${a.studentId}:${a.date}`, a.sectionId] as const] : [])),
+    );
+    const marks = data.attendance.map((a) => ({
+      ...a,
+      id: `${a.studentId}:${a.sectionId ?? "day"}:${a.date}`,
+      fromSectionId:
+        a.sectionId === null && !a.reason ? classOf.get(`${a.studentId}:${a.date}`) : undefined,
+    }));
+    for (let i = 0; i < marks.length; i += 4000)
+      await tx.insert(t.attendanceMark).values(marks.slice(i, i + 4000));
     // In batches: PostgreSQL takes at most 65,535 parameters per statement.
     // A graded discussion is handed in by replying to it (issue 196), a quiz by taking it (issue 194).
     const discussionWork = new Set(data.discussions.flatMap((d) => d.assignmentId ?? []));

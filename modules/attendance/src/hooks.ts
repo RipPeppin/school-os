@@ -14,7 +14,7 @@ export function useRegister(of: RegisterOf) {
     date: string;
     taken: boolean;
     codes: AttendanceStatus[];
-    entries: { student: Person; status: AttendanceStatus | null }[];
+    entries: { student: Person; status: AttendanceStatus | null; ownChild?: true | undefined }[];
     name?: string;
     meets?: boolean;
   }>(

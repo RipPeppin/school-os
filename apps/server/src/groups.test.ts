@@ -328,6 +328,16 @@ describePostgres("groups on PostgreSQL", () => {
     expect(
       await coach.attendance.takeGroup({ groupId: soccer.id, date: today.date, entries }),
     ).toEqual({ saved: 1 });
+    // Taken once every student has a mark (issue 804), not on the first one.
+    expect((await coach.attendance.groupToday({ groupId: soccer.id })).taken).toBe(false);
+    await coach.attendance.takeGroup({
+      groupId: soccer.id,
+      date: today.date,
+      entries: soccer.studentIds.map((studentId) => ({
+        studentId,
+        status: studentId === DEMO.student612 ? "absent" : "present",
+      })),
+    });
     const after = await coach.attendance.groupToday({ groupId: soccer.id });
     expect(after.taken).toBe(true);
     expect(after.entries.find((e) => e.student.id === DEMO.student612)?.status).toBe("absent");
