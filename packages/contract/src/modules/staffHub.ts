@@ -31,10 +31,7 @@ const file = z.object({
 export type HubFile = z.infer<typeof file>;
 
 export const hubPreferences = z.object({
-  layout: z.enum(["inbox", "channels", "chats"]),
-  activity: z.boolean(),
   density: z.enum(["compact", "standard", "comfortable"]),
-  enterToSend: z.boolean(),
   available: z.enum(["hidden", "available", "busy", "away"]),
   acceptDirect: z.boolean(),
   typing: z.boolean(),
@@ -48,10 +45,7 @@ export const hubPreferences = z.object({
 });
 export type HubPreferences = z.infer<typeof hubPreferences>;
 export const hubDefaults: HubPreferences = {
-  layout: "inbox",
-  activity: false,
   density: "standard",
-  enterToSend: true,
   available: "hidden",
   acceptDirect: true,
   typing: true,
@@ -404,6 +398,8 @@ export type HubAction = z.infer<typeof action>;
 const state = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("read"), through: z.int().positive() }),
   z.object({ kind: z.literal("unread") }),
+  // "No reply needed" up to this message; an earlier number undoes it.
+  z.object({ kind: z.literal("noReply"), through: z.int().nonnegative() }),
   z.object({ kind: z.literal("pin"), active: z.boolean() }),
   z.object({ kind: z.literal("follow"), active: z.boolean() }),
   z.object({ kind: z.literal("mute"), active: z.boolean() }),
@@ -448,6 +444,30 @@ export const staffHubProcedures = {
     .route({ method: "POST", path: "/staff-hub/inbox" })
     .input(hubFilter)
     .output(page.extend({ ...timed.shape, topics: z.array(topic) })),
+  front: readEndpoint.route({ method: "GET", path: "/staff-hub/front" }).output(
+    z.object({
+      items: z
+        .array(
+          z.object({
+            topicId: key,
+            messageId: key,
+            seq: z.int(),
+            authorId: PersonId,
+            sentAt: instant,
+            doneSeq: z.int().describe("Where to set No reply needed back to, to undo it."),
+            channelId: key.nullable(),
+            title: z.string(),
+            participants: ids,
+            kind: z.enum(["mention", "direct", "reply"]),
+            excerpt: z.string(),
+          }),
+        )
+        .describe("Conversations that need the viewer, newest first."),
+      channels: z
+        .array(z.object({ channelId: key, unread: z.int() }))
+        .describe("Unread messages in each channel the viewer has not muted."),
+    }),
+  ),
   activity: readEndpoint
     .route({ method: "POST", path: "/staff-hub/activity" })
     .input(hubFilter)

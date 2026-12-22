@@ -186,6 +186,33 @@ export function recentGrades(results: Result[], lineItems: LineItem[]) {
 }
 
 /**
+ * How far work due in the last two weeks moved a grade, in percentage points; null when nothing that
+ * counts was due before, or when a teacher's final grade replaces the calculated one. Both sides use
+ * today's scores, so a regraded old score is never a move.
+ */
+export function gradeMove(
+  book: SectionBook,
+  own: Result[],
+  final: number | undefined,
+  today: string,
+) {
+  if (final !== undefined) return null;
+  const { categories, lineItems, rules, dueDates } = book;
+  const from = new Date(`${today}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 14);
+  const cutoff = from.toISOString().slice(0, 10);
+  const percentOf = (results: Result[]) =>
+    weightedPercent(categories, lineItems, results, rules, dueDates);
+  const older = own.filter((r) => {
+    const li = lineItems.find((x) => x.id === r.lineItemId);
+    return li && dueAtFor(li, r.studentId, dueDates).slice(0, 10) <= cutoff;
+  });
+  const now = percentOf(own);
+  const before = percentOf(older);
+  return now === null || before === null ? null : Math.round((now - before) * 10) / 10;
+}
+
+/**
  * A student's average in one class on each day it changed, from the results they may see. A teacher's
  * final grade is the whole line instead, ending `today`, so the line never jumps to it (issue 203).
  */

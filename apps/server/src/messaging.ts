@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import {
   type MessageCursor,
   type MessageFilter,
+  type Person,
   type PersonId,
   type SectionId,
   type ThreadWithPeople,
@@ -34,6 +35,19 @@ function isUnread(
   const last = messages.at(-1);
   if (!last) return false;
   return readAt === undefined ? last.authorId !== personId : readAt < last.sentAt;
+}
+
+function aboutOf(
+  { givenName, familyName, arabicName }: Person,
+  participants: { personId: PersonId }[],
+  guardians: Set<PersonId>,
+) {
+  return {
+    givenName,
+    familyName,
+    ...(arabicName && { arabicName }),
+    guardianIds: participants.flatMap((p) => (guardians.has(p.personId) ? [p.personId] : [])),
+  };
 }
 
 /** Threads as `personId` sees them, in the order of `ids`. */
@@ -81,7 +95,11 @@ async function threadViews(
     .from(newest)
     .where(lte(newest.n, limit + 1))
     .orderBy(asc(newest.sentAt), asc(newest.id));
-  const people = await peopleById(db, [...new Set(participants.map((p) => p.personId))]);
+  const studentIds = threads.flatMap((th) => th.studentId ?? []);
+  const families = await familiesOf(db, studentIds);
+  const people = await peopleById(db, [
+    ...new Set([...participants.map((p) => p.personId), ...studentIds]),
+  ]);
   const sectionIds = threads.flatMap((th) => th.sectionId ?? []);
   const sections = sectionIds.length
     ? await db.select().from(t.section).where(inArray(t.section.id, sectionIds))
@@ -94,6 +112,11 @@ async function threadViews(
       .slice(-limit)
       .map((m) => ({ id: m.id, authorId: m.authorId, body: m.body, sentAt: m.sentAt }));
     const mine = ps.find((p) => p.personId === personId);
+    const student = studentId && people.get(studentId);
+    // Only guardians who are in the thread, so it names no one the viewer can't already see.
+    const guardians = new Set(
+      families.flatMap((f) => (studentId && f.studentIds.includes(studentId) ? f.guardianIds : [])),
+    );
     const sectionName = sections.find((s) => s.id === sectionId)?.courseName;
     return {
       ...th,
@@ -110,6 +133,7 @@ async function threadViews(
         ps.flatMap((p) => (p.readAt === null ? [] : [[p.personId, p.readAt]])),
       ),
       ...(sectionName && { sectionName }),
+      ...(student && { about: aboutOf(toPerson(student), ps, guardians) }),
       unread: isUnread(ms, mine?.readAt ?? undefined, personId),
       starred: mine?.starred ?? false,
       archived: mine?.archived ?? false,
@@ -140,6 +164,11 @@ function messageId(threadId: string) {
   return `${threadId}-${lastMs.toString(36).padStart(9, "0")}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+/** The app page that opens one conversation. */
+function threadPath(threadId: string) {
+  return "/inbox?c=" + encodeURIComponent(threadId);
+}
+
 /**
  * Adds a message inside the caller's transaction; it brings the thread back to everyone's inbox.
  * Returns the notice to send once the transaction commits.
@@ -164,7 +193,6 @@ async function addMessage(
     .where(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
-  const [thread] = await tx.select().from(t.messageThread).where(eq(t.messageThread.id, threadId));
   // Someone who has left the school since the thread began is told nothing more (issue 537).
   const others = (
     await tx
@@ -176,7 +204,7 @@ async function addMessage(
     .map((p) => p.id)
     .filter((id) => id !== author.id);
   // The notice says who wrote, not what: the message stays behind sign-in.
-  return { ...noticeText.newMessage(mustExist(thread).subject, author), people: others };
+  return { ...noticeText.newMessage(author), path: threadPath(threadId), people: others };
 }
 
 /**
@@ -230,7 +258,7 @@ export async function startThreads(
   // The notice says who wrote, not what: the message stays behind sign-in.
   return rows.map((r) => ({
     id: r.id,
-    notice: { ...noticeText.newMessage(r.subject, author), people: r.to },
+    notice: { ...noticeText.newMessage(author), path: threadPath(r.id), people: r.to },
   }));
 }
 
@@ -550,7 +578,7 @@ export async function searchHousehold({ db, viewer }: SignedIn, q: SearchTerms):
       id,
       title: subject,
       detail: excerpt(body, text),
-      href: "/inbox?c=" + encodeURIComponent(threadId) + "&message=" + encodeURIComponent(id),
+      href: threadPath(threadId) + "&message=" + encodeURIComponent(id),
     },
   }));
 }

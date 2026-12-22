@@ -301,7 +301,7 @@ test.describe("announcements on Home", () => {
     const recipients = compose.getByRole("searchbox", { name: "Find a student or parent" });
     await recipients.fill("Sara Mansour");
     await expect(compose.getByText("No one matches.")).toBeVisible();
-    await expect(compose.getByRole("checkbox")).toHaveCount(0);
+    await expect(compose.getByRole("group", { name: "To" }).getByRole("checkbox")).toHaveCount(0);
     await recipients.fill("Nadi");
     await expect(compose.getByRole("checkbox", { name: /Abdur-Rahman.*Nadia/ })).toBeVisible();
     await recipients.fill("عَبْد");
@@ -361,6 +361,14 @@ test.describe("announcements on Home", () => {
       await expect(page.getByText("Nothing matches your search.")).toBeVisible();
     }
 
+    // Teacher: sees the reply, and in words that a parent wrote it.
+    await viewAs(page, teacher);
+    await go(page, "/inbox");
+    const fromParent = new RegExp(`Parent · ${student}`);
+    await expect(conversation).toContainText(fromParent);
+    await conversation.click();
+    await expect(page.getByRole("article").getByText(fromParent).first()).toBeVisible();
+
     // Principal: opens the conversation with a reason and reads it, without replying.
     await viewAs(page, principal);
     await go(page, threadPath);
@@ -403,7 +411,7 @@ test.describe("announcements on Home", () => {
     await form.getByRole("button", { name: "Post" }).click();
     await expect(toast(page, "Posted")).toBeVisible();
 
-    // Teacher: opens it under Staff notices on Home, which marks it read; opening it again doesn't
+    // Teacher: opens it under Announcements on Home, which marks it read; opening it again doesn't
     // ask the server a second time (issue 613).
     await viewAs(page, teacher);
     const marks: string[] = [];
@@ -491,9 +499,9 @@ test.describe("announcements on Home", () => {
     await form.getByRole("button", { name: "Post" }).click();
     await expect(toast(page, "Posted")).toBeVisible();
 
-    // Sara: finds it under Staff notices on Home and opens it.
+    // Sara: finds it under Announcements on Home and opens it.
     await viewAs(page, teacher);
-    const notices = page.getByRole("region", { name: "Staff notices" });
+    const notices = page.getByRole("region", { name: "Announcements" });
     await notices.getByRole("button", { name: new RegExp(title) }).click();
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -539,7 +547,7 @@ test.describe("announcements on Home", () => {
 
     // Leila, a teacher outside the group, doesn't get it.
     await viewAs(page, "Leila");
-    await expect(page.getByRole("region", { name: "Staff notices" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Announcements" })).toBeVisible();
     await expect(page.getByRole("button", { name: new RegExp(title) })).toHaveCount(0);
   });
 
@@ -579,7 +587,7 @@ test.describe("announcements on Home", () => {
     await expect(add).toHaveCount(0);
 
     await viewAs(page, teacher);
-    const notices = page.getByRole("region", { name: "Staff notices" });
+    const notices = page.getByRole("region", { name: "Announcements" });
     await notices.getByRole("button", { name: "New announcement" }).click();
     const form = page.getByRole("dialog", { name: "New announcement" });
     const audience = form.getByRole("combobox", { name: "Send to" });
@@ -632,9 +640,9 @@ test.describe("announcements on Home", () => {
     await giving.getByRole("button", { name: "Give a role" }).click();
     await expect(giving).toHaveCount(0);
 
-    // Sara: posts from Staff notices on Home, offered only her own groups.
+    // Sara: posts from Announcements on Home, offered only her own groups.
     await viewAs(page, teacher);
-    const notices = page.getByRole("region", { name: "Staff notices" });
+    const notices = page.getByRole("region", { name: "Announcements" });
     await notices.getByRole("button", { name: "New announcement" }).click();
     const form = page.getByRole("dialog", { name: "New announcement" });
     await form.getByRole("combobox", { name: "Send to" }).click();
@@ -650,7 +658,7 @@ test.describe("announcements on Home", () => {
 
     // Leila: a member reads it, and can't post to staff herself.
     await viewAs(page, "Leila");
-    const hers = page.getByRole("region", { name: "Staff notices" });
+    const hers = page.getByRole("region", { name: "Announcements" });
     await hers.getByRole("button", { name: new RegExp(title) }).click();
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -2466,7 +2474,9 @@ test.describe("Staff Hub", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1390, height: 850 });
-    await start(page, "staff-math");
+    // The language menu saves to the account and changes every page that person opens, so no other
+    // journey may sign in as this teacher.
+    await start(page, "staff-islamic");
     await go(page, "/staff-hub?topic=demo-cover");
     const draft = "I can cover the west entrance.";
     const entry = box(page, "Reply to Lunch duty");
@@ -2508,6 +2518,9 @@ test.describe("Staff Hub", () => {
     await expect(grip).toHaveValue("22");
     await page.getByRole("button", { name: /English$/ }).click();
     await page.getByRole("menuitemradio", { name: "العربية" }).click();
+    // The menu stays open after a choice; while it closes, it would take the key meant for the slider.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /العربية$/ })).toBeFocused();
     const rtl = page.getByRole("slider", { name: "عرض قائمة المحادثات" });
     await expect(rtl).toHaveValue("22");
     await rtl.press("ArrowLeft");
@@ -2718,7 +2731,7 @@ test.describe("Staff Hub", () => {
       await box(page, "Reply to " + subject).fill(followup);
       await button(page, "Send").click();
       await expect(page.locator("article").getByText(followup)).toBeVisible();
-      await teacherPage.getByRole("button", { name: /^Alerts \(/ }).click();
+      await teacherPage.getByRole("button", { name: /^Alerts: / }).click();
       const alerts = teacherPage
         .getByRole("listitem")
         .filter({ hasText: subject })
@@ -2755,6 +2768,7 @@ test.describe("Staff Hub", () => {
       await expect(sheet.getByText("Imran Siddiqui", { exact: true })).toBeVisible();
       await sheet.getByRole("button", { name: "Forward to this topic" }).click();
       await expect(sheet).toBeHidden();
+      await button(teacherPage, "All conversations").click();
       await teacherPage
         .getByRole("list", { name: "Conversations" })
         .getByRole("button", { name: /^Lunch duty\b/ })
@@ -3270,7 +3284,7 @@ test.describe("Staff Hub", () => {
     const link = new URL(page.url()).search;
     const reply = box(page, "Reply to " + subject);
     await reply.fill("Keep this until I check Friday.");
-    await colleague.getByRole("button", { name: /^Alerts \(/ }).click();
+    await colleague.getByRole("button", { name: /^Alerts: / }).click();
     const alert = colleague
       .getByRole("listitem")
       .filter({ hasText: subject })
@@ -3350,21 +3364,13 @@ test.describe("Staff Hub", () => {
     await button(page, "Add poll").click();
     await button(page, "Send").click();
     await expect(page.getByRole("heading", { name: subject })).toBeVisible();
-    await button(page, "Activity").click();
-    const row = page.getByRole("listitem").filter({
-      has: page.getByRole("button", { name: /All staff · Choose a lunch meeting place/ }),
-    });
+    const row = page.getByRole("article").filter({ hasText: "Where should we meet?" });
     await row.getByRole("button", { name: /Dining hall/ }).click();
     await row.getByRole("button", { name: "Vote", exact: true }).click();
     await expect(row.getByText(/Vote recorded/)).toBeVisible();
     await row.getByRole("button", { name: /South courtyard/ }).click();
     await row.getByRole("button", { name: "Change vote" }).click();
     await expect(row.getByRole("button", { name: /South courtyard.*1 vote$/ })).toBeVisible();
-    await button(page, "Conversations").click();
-    await page
-      .getByRole("list", { name: "Conversations" })
-      .getByRole("button", { name: /Choose a lunch meeting place/ })
-      .click();
     await button(page, "Resolve").click();
     await box(page, "Summary (optional)").fill("Meet in the south courtyard.");
     await page.getByRole("checkbox", { name: /Where should we meet/ }).check();
@@ -3727,9 +3733,11 @@ test("syllabus and discussions: the teacher writes both, the student reads and r
   // Teacher: sees the reply counted.
   await viewAs(page, teacher);
   await openClass(page, "Discussions");
-  await expect(page.getByRole("main").getByRole("link", { name: new RegExp(topic) })).toContainText(
-    "1 reply",
-  );
+  const counted = page.getByRole("main").getByRole("link", { name: new RegExp(topic) });
+  await expect(counted).toContainText("1 reply");
+  // The teacher is told in words that a student wrote the reply.
+  await counted.click();
+  await expect(page.getByRole("main").getByText(/·\s+Student/)).toBeVisible();
 });
 
 test("projects: a teacher adds one, comments and moves it; the principal sees the change; a parent can't open them (issue 595)", async ({

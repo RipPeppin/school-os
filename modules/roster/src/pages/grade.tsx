@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -253,7 +254,15 @@ export function GradePage({
                 readOnly={!edits}
               />
               <p className="text-sm" aria-live="polite">
-                {savedFor && t("work.savedFor", { name: savedFor })}
+                {savedFor && (
+                  <>
+                    <statusIcon.done
+                      className="me-1 inline size-4 text-muted-foreground"
+                      aria-hidden
+                    />
+                    {t("work.savedFor", { name: savedFor })}
+                  </>
+                )}
               </p>
               {edits && (
                 <DueDateForm
@@ -277,7 +286,10 @@ function StatusBadge({ entry }: { entry: QueueEntry }) {
   if (entry.result?.score != null)
     return <span className="text-sm tabular-nums">{entry.result.score}</span>;
   return (
-    <Badge variant={status === "missing" ? "destructive" : "secondary"}>
+    <Badge
+      variant={status === "missing" ? "destructive" : status === "submitted" ? "done" : "secondary"}
+    >
+      {status === "excused" && <statusIcon.info data-icon="inline-start" aria-hidden />}
       {t(`work.status.${status}`)}
     </Badge>
   );
@@ -346,7 +358,12 @@ function DueDateForm({
       )}
       {setDueDate.isError && <ErrorText>{t("work.dueDateFailed")}</ErrorText>}
       <p className="text-sm" aria-live="polite">
-        {setDueDate.isSuccess && t("work.dueDateSaved")}
+        {setDueDate.isSuccess && (
+          <>
+            <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
+            {t("work.dueDateSaved")}
+          </>
+        )}
       </p>
     </form>
   );
@@ -439,9 +456,12 @@ function GradeForm({
       <div className="flex flex-col gap-2 rounded-lg bg-muted p-3 text-sm">
         {submission ? (
           <>
-            <p className="text-muted-foreground">
-              {t("work.turnedInOn", { date: shortDate(submission.submittedAt) })}
-              {result?.status === "late" && ` · ${t("work.status.late")}`}
+            <p className="flex items-center gap-1 text-muted-foreground">
+              <statusIcon.done className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span>
+                {t("work.turnedInOn", { date: shortDate(submission.submittedAt) })}
+                {result?.status === "late" && ` · ${t("work.status.late")}`}
+              </span>
             </p>
             {submission.text && (
               <p className="whitespace-pre-wrap" dir="auto">

@@ -31,7 +31,7 @@ const rules = [
       `(?<![\\w-])(?:[\\w-]+:)*(?:${UTILITY})-(?:${PALETTE})(?:-\\d{2,3})?(?:\\/\\d+)?(?![\\w-])`,
     ),
     message: (m) =>
-      `Tailwind palette class "${m}". Use a semantic token utility: bg-background, bg-card, bg-muted, text-foreground, text-muted-foreground, border-border, bg-primary text-primary-foreground, bg-destructive, bg-success/warning/info.`,
+      `Tailwind palette class "${m}". Use a semantic token utility: bg-background, bg-card, bg-muted, text-foreground, text-muted-foreground, border-border, bg-primary text-primary-foreground, bg-destructive, bg-warning.`,
   },
   {
     pattern: /-\[(?:#|rgba?\(|hsla?\(|oklch\(|oklab\()[^\]]*\]/,

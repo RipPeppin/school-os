@@ -37,6 +37,7 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   useAbsencesToday,
+  useOnline,
   useAnnouncements,
   useEvents,
   useLatestAlert,
@@ -158,8 +159,10 @@ function MyClasses() {
 function Absences() {
   const { t } = useTranslation();
   const me = useMe();
-  const absences = useAbsencesToday();
-  const unexplained = absences.data?.filter((a) => !a.record.reason) ?? [];
+  const today = useAbsencesToday();
+  const online = useOnline();
+  const absences = today.data?.absences ?? [];
+  const unexplained = absences.filter((a) => !a.record.reason);
   return (
     <PageSection
       title={t("home.office.absences")}
@@ -167,27 +170,28 @@ function Absences() {
         <ExportRegister from={me.school.gradingPeriods[0]?.startsOn ?? me.today} today={me.today} />
       }
       description={
-        absences.data &&
+        absences.length > 0 &&
         t("home.office.absenceSummary", {
-          away: t("home.office.away", { count: absences.data.length }),
+          away: t("home.office.away", { count: absences.length }),
           reasonless: t("home.office.reasonless", { count: unexplained.length }),
         })
       }
     >
-      {!absences.data ? (
-        absences.isError ? (
-          <QueryError kind={errorKind(absences.error)} onRetry={absences.refetch} />
-        ) : (
-          <ListSkeleton rows={4} />
-        )
-      ) : absences.data.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <statusIcon.success className="size-4 text-success" aria-hidden />
-          {t("home.office.everyoneHere")}
-        </p>
+      {today.isError && <QueryError kind={errorKind(today.error)} onRetry={today.refetch} />}
+      {!today.data ? (
+        !today.isError && <ListSkeleton rows={4} />
       ) : (
+        <RegisterStatus
+          {...today.data}
+          // Only a current answer may say everyone is here: not a failed, refetching or offline one.
+          fresh={online && !today.isError && today.fetchStatus === "idle"}
+          loading={today.fetchStatus === "fetching"}
+        />
+      )}
+      {today.data && <NeedsMark students={today.data.needsMark} />}
+      {absences.length > 0 && (
         <ul className="flex flex-col divide-y rounded-xl border bg-card">
-          {absences.data.map(({ record, student, guardians }) => {
+          {absences.map(({ record, student, guardians }) => {
             const contact = guardians.find((g) => g.phone);
             return (
               <li key={record.id} className="flex flex-wrap items-center gap-3 p-3">
@@ -200,9 +204,14 @@ function Absences() {
                 </span>
                 <Badge
                   variant={
-                    record.reason ? "info" : record.status === "tardy" ? "warning" : "destructive"
+                    record.reason
+                      ? "secondary"
+                      : record.status === "tardy"
+                        ? "warning"
+                        : "destructive"
                   }
                 >
+                  {record.reason && <statusIcon.info data-icon="inline-start" aria-hidden />}
                   {record.reason
                     ? t("home.office.explained")
                     : t(`attendance.status.${record.status}`)}
@@ -245,6 +254,88 @@ function Absences() {
         </ul>
       )}
     </PageSection>
+  );
+}
+
+/** Children whose teacher is their parent: the office marks them in that class (issue 804). */
+function NeedsMark({
+  students,
+}: {
+  students: NonNullable<ReturnType<typeof useAbsencesToday>["data"]>["needsMark"];
+}) {
+  const { t } = useTranslation();
+  const sections = useSections();
+  if (students.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="font-medium">{t("home.office.needsMark")}</h3>
+      <p className="text-sm text-muted-foreground">{t("home.office.needsMarkDetail")}</p>
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {students.map(({ student, sectionId }) => {
+          const course = sections.data?.find((s) => s.id === sectionId)?.courseName;
+          return (
+            <li
+              key={`${sectionId}:${student.id}`}
+              className="flex flex-wrap items-center gap-3 p-3"
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium">{personName(student)}</span>
+                <span className="truncate text-sm text-muted-foreground">{course}</span>
+              </span>
+              <Link
+                to="/classes/$sectionId/attendance"
+                params={{ sectionId }}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                {t("home.office.mark")}
+                <span className="sr-only">: {personName(student)}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** What the absence list can't say by itself: whether it is complete. */
+function RegisterStatus({
+  absences,
+  registers: { expected, missing },
+  otherAway,
+  needsMark,
+  fresh,
+  loading,
+}: NonNullable<ReturnType<typeof useAbsencesToday>["data"]> & {
+  fresh: boolean;
+  loading: boolean;
+}) {
+  const { t } = useTranslation();
+  let status: { icon: "done" | "warning" | "info"; text: string };
+  if (expected === 0) {
+    if (absences.length > 0) return null;
+    status = { icon: "info", text: t("home.office.noClasses") };
+  } else if (missing === expected) {
+    status = { icon: "warning", text: t("home.office.notTaken") };
+  } else if (missing > 0) {
+    status = { icon: "warning", text: t("home.office.registersMissing", { count: missing }) };
+  } else if (absences.length > 0) {
+    return null;
+  } else if (otherAway > 0) {
+    status = { icon: "warning", text: t("home.office.otherAway", { count: otherAway }) };
+  } else if (fresh && needsMark.length === 0) {
+    status = { icon: "done", text: t("home.office.everyoneHere") };
+  } else {
+    // Offline or failed: the notice or the error above already says so.
+    return loading ? <ListSkeleton rows={1} /> : null;
+  }
+  const Icon = statusIcon[status.icon];
+  const color = { done: "", warning: "text-warning", info: "" }[status.icon];
+  return (
+    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Icon className={cn("size-4 shrink-0", color)} aria-hidden />
+      {status.text}
+    </p>
   );
 }
 

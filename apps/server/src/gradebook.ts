@@ -4,12 +4,16 @@
 import { ORPCError } from "@orpc/server";
 import {
   classGlance,
+  countedScore,
+  dueAtFor,
   gradeChange,
+  gradeMove,
   gradeTrend,
   type GradeInput,
   type GradingRules,
   type GradingSettings,
   handInStatus,
+  handsInOnline,
   type LineItem,
   LineItem as LineItemSchema,
   letterFor,
@@ -23,7 +27,7 @@ import {
   weightedPercent,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
-import { type SignedIn, authed, can, mustExist } from "./access.ts";
+import { type SignedIn, authed, can, mustExist, sectionIdsOf } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
@@ -48,6 +52,7 @@ export const toLineItem = ({
 
 export const toResult = ({
   comment,
+  commentBy: _by,
   importSource,
   importedScore,
   readOnly,
@@ -128,12 +133,53 @@ const resultRows = batched(async (db: SchoolDb, ids: PersonId[], itemIds: string
   ),
 );
 
+type CellId = { lineItemId: string; studentId: PersonId };
+const cellOf = (c: CellId) => `${c.lineItemId}:${c.studentId}`;
+
 /**
- * Writes to one student's result for one line item take turns until the transaction ends, even
- * while no row exists yet (`for update` locks nothing then), so an audit `before` is never stale.
+ * Writes to one student's result for one line item take turns until the transaction ends, so an audit
+ * `before` is never stale. A missing result is added first, since only a row can be locked; the caller
+ * always writes it. Row locks, because PostgreSQL has room for only some thousands of advisory ones and
+ * a big import needs one per grade. Several cells at once: only under the import's own lock, so two
+ * callers can't wait for each other. Returns the results that were already there, by `cellOf`.
  */
-const lockCell = (tx: Pick<SchoolDb, "execute">, lineItemId: string, studentId: PersonId) =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`result:${lineItemId}:${studentId}`}))`);
+async function lockResults(tx: SchoolDb, schoolId: string, cells: CellId[]) {
+  const added = new Set<string>();
+  await inBatches([...new Map(cells.map((c) => [cellOf(c), c])).values()], async (batch) => {
+    const rows = await tx
+      .insert(t.result)
+      .values(
+        batch.map(({ lineItemId, studentId }) => ({
+          id: `${lineItemId}-${studentId}`,
+          schoolId,
+          lineItemId,
+          studentId,
+          status: "submitted" as const,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ lineItemId: t.result.lineItemId, studentId: t.result.studentId });
+    for (const row of rows) added.add(cellOf(row));
+  });
+  const rows = await tx
+    .select()
+    .from(t.result)
+    .where(
+      and(
+        inArray(t.result.lineItemId, [...new Set(cells.map((c) => c.lineItemId))]),
+        inArray(t.result.studentId, [...new Set(cells.map((c) => c.studentId))]),
+      ),
+    )
+    .for("update");
+  return new Map(rows.filter((r) => !added.has(cellOf(r))).map((r) => [cellOf(r), r]));
+}
+
+/** Who wrote a result's comment after an edit: the editor only when the words changed. */
+const commentBy = (
+  before: { comment: string | null; commentBy: PersonId | null } | undefined,
+  comment: string | null,
+  editor: PersonId | null,
+) => (comment === null ? null : comment === before?.comment ? before.commentBy : editor);
 
 /**
  * A teacher's grade edit, from the gradebook grid or the grading queue: one rule for status, gradedAt
@@ -156,17 +202,14 @@ export async function grade(
 ) {
   const now = await schoolNow(db);
   return audit.change(db, async (tx) => {
-    await lockCell(tx, w.lineItemId, w.studentId);
-    const [prev] = await tx
-      .select()
-      .from(t.result)
-      .where(and(eq(t.result.lineItemId, w.lineItemId), eq(t.result.studentId, w.studentId)))
-      .for("update");
+    const prev = (await lockResults(tx, w.schoolId, [w])).get(cellOf(w));
     if (prev?.readOnly && !w.readOnly)
       throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
     const before = prev ? toResult(prev) : null;
+    const change = gradeChange(before, w.edit, now);
     const values = {
-      ...gradeChange(before, w.edit, now),
+      ...change,
+      commentBy: commentBy(prev, change.comment, w.importedFrom ? null : w.actorId),
       ...(w.importedFrom && { importSource: w.importedFrom, importedScore: w.edit.score }),
       ...(w.readOnly && { readOnly: true }),
     };
@@ -226,34 +269,21 @@ export async function gradeMany(
 ) {
   if (grades.length === 0) return;
   const now = await schoolNow(tx);
-  const cell = (g: { lineItemId: string; studentId: string }) => `${g.lineItemId}:${g.studentId}`;
-  // Sorted, so two imports lock their shared cells in the same order. Same keys as `lockCell`.
-  const keys = [...new Set(grades.map((g) => `result:${cell(g)}`))].toSorted();
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtext(k)) from unnest(${sql.param(keys)}::text[]) as k`,
-  );
-  const rows = await tx
-    .select()
-    .from(t.result)
-    .where(
-      and(
-        inArray(t.result.lineItemId, [...new Set(grades.map((g) => g.lineItemId))]),
-        inArray(t.result.studentId, [...new Set(grades.map((g) => g.studentId))]),
-      ),
-    )
-    .for("update");
+  const rows = await lockResults(tx, w.schoolId, grades);
   type Cell = Pick<Result, "score" | "status" | "gradedAt"> & {
     comment: string | null;
+    commentBy: PersonId | null;
     readOnly: boolean;
   };
   const cells = new Map<string, Cell>(
-    rows.map((r) => [
-      cell(r),
+    [...rows].map(([key, r]) => [
+      key,
       {
         score: r.score,
         status: r.status,
         gradedAt: r.gradedAt,
         comment: r.comment,
+        commentBy: r.commentBy,
         readOnly: r.readOnly,
       },
     ]),
@@ -261,19 +291,21 @@ export async function gradeMany(
   const entries: audit.NewAuditEntry[] = [];
   const saved = new Map<string, (typeof grades)[number] & { values: Cell }>();
   for (const g of grades) {
-    const before = cells.get(cell(g));
+    const before = cells.get(cellOf(g));
     if (before?.readOnly && !g.readOnly)
       throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
+    const change = gradeChange(
+      before ? { ...before, comment: before.comment ?? undefined } : null,
+      g.edit,
+      now,
+    );
     const values = {
-      ...gradeChange(
-        before ? { ...before, comment: before.comment ?? undefined } : null,
-        g.edit,
-        now,
-      ),
+      ...change,
+      commentBy: commentBy(before, change.comment, null),
       readOnly: Boolean(before?.readOnly || g.readOnly),
     };
-    cells.set(cell(g), values);
-    saved.set(cell(g), { ...g, values });
+    cells.set(cellOf(g), values);
+    saved.set(cellOf(g), { ...g, values });
     const old = {
       score: before?.score ?? null,
       status: before?.status ?? null,
@@ -317,6 +349,7 @@ export async function gradeMany(
           status: excluded(r.status),
           gradedAt: excluded(r.gradedAt),
           comment: excluded(r.comment),
+          commentBy: excluded(r.commentBy),
           readOnly: excluded(r.readOnly),
           importSource: excluded(r.importSource),
           importedScore: excluded(r.importedScore),
@@ -338,9 +371,8 @@ export async function recordHandIn(
     dueAt: string;
   },
 ) {
-  await lockCell(tx, input.lineItemId, input.studentId);
-  // The cell is locked, so the status read here is the one the upsert replaces.
-  const prev = await resultOf(tx, input.lineItemId, input.studentId);
+  // The result is locked, so this status is the one the upsert replaces.
+  const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
   const status = handInStatus(prev?.status, input.submittedAt, input.dueAt);
   const [r] = await tx
     .insert(t.result)
@@ -384,12 +416,7 @@ export async function recordQuizScore(
     placed: number | null;
   },
 ) {
-  await lockCell(tx, input.lineItemId, input.studentId);
-  const [prev] = await tx
-    .select()
-    .from(t.result)
-    .where(and(eq(t.result.lineItemId, input.lineItemId), eq(t.result.studentId, input.studentId)))
-    .for("update");
+  const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
   if (prev?.status === "excused") return null;
   const kept =
     prev !== undefined && (prev.readOnly || (prev.score !== null && prev.score !== input.placed));
@@ -752,6 +779,106 @@ export const gradebook = {
     studentGradesFor(context, input),
   ),
 
+  classPage: os.gradebook.classPage.handler(async ({ context, input }) => {
+    const { db } = context;
+    const { studentId, sectionId } = input;
+    const view = await can.studentWork(context, studentId);
+    // A class the student isn't in and a class that doesn't exist answer the same.
+    if (!view.sectionIds.includes(sectionId)) throw new ORPCError("NOT_FOUND");
+    const [section, { scale, periodId }, classesNow] = await Promise.all([
+      sectionOf(db, sectionId),
+      scaleAndPeriod(db),
+      sectionIdsOf(db, studentId, "student", context.today),
+    ]);
+    const [book, finals, people] = await Promise.all([
+      bookOf(db, [sectionId], periodId, studentId, view.seesHeld ? undefined : context.today),
+      finalGradesOf(db, [sectionId], periodId, studentId),
+      peopleById(db, [studentId, ...section.teacherIds]),
+    ]);
+    const { categories, rules, lineItems, results, dueDates } = forSection(book, sectionId);
+    const isPosted = (r: Result) => view.seesHeld || book.posted.has(r.lineItemId);
+    const shown = results.filter(isPosted);
+    const final = finals(sectionId, studentId);
+    const percent = final ?? weightedPercent(categories, lineItems, shown, rules, dueDates);
+    const resultOfItem = new Map(results.map((r) => [r.lineItemId, r]));
+    const work = lineItems.flatMap((li) => {
+      const result = resultOfItem.get(li.id);
+      const lineItem = { ...li, dueAt: dueAtFor(li, studentId, dueDates) };
+      return result ? [{ lineItem, result }] : [];
+    });
+    const missingIds = work.filter((w) => w.result.status === "missing").map((w) => w.lineItem.id);
+    const modes = new Map(
+      missingIds.length
+        ? (
+            await db
+              .select({ id: t.lineItem.id, submission: t.lineItem.submission })
+              .from(t.lineItem)
+              .where(inArray(t.lineItem.id, missingIds))
+          ).map((r) => [r.id, r.submission])
+        : [],
+    );
+    // A student who left the class can't hand work in any more.
+    const inApp = classesNow.includes(sectionId) && handsInOnline(mustExist(people.get(studentId)));
+    const commented = shown.filter((r) => r.comment).map((r) => r.lineItemId);
+    const authors = new Map(
+      commented.length
+        ? (
+            await db
+              .select({ id: t.result.lineItemId, person: t.person })
+              .from(t.result)
+              .innerJoin(t.person, eq(t.person.id, t.result.commentBy))
+              .where(
+                and(eq(t.result.studentId, studentId), inArray(t.result.lineItemId, commented)),
+              )
+          ).map((r) => [r.id, `${r.person.givenName} ${r.person.familyName}`])
+        : [],
+    );
+    const commentOf = (r: Result) =>
+      isPosted(r) && r.comment ? { text: r.comment, by: authors.get(r.lineItemId) ?? null } : null;
+    return {
+      section: { id: section.id, courseName: section.courseName },
+      teacherNames: section.teacherIds.flatMap((id) => {
+        const p = people.get(id);
+        return p ? [`${p.givenName} ${p.familyName}`] : [];
+      }),
+      percent,
+      letter: letterFor(percent, scale),
+      change: gradeMove(forSection(book, sectionId), shown, final, context.today),
+      missing: work
+        .filter((w) => w.result.status === "missing")
+        .map(({ lineItem, result }) => {
+          const mode = modes.get(lineItem.id);
+          return {
+            lineItem,
+            turnIn:
+              inApp && (mode === "online" || mode === "quiz" || mode === "discussion")
+                ? ("online" as const)
+                : ("teacher" as const),
+            comment: commentOf(result),
+          };
+        }),
+      scores: work
+        .filter(
+          ({ result: r }) =>
+            r.status !== "missing" && isPosted(r) && (r.score !== null || r.status === "excused"),
+        )
+        .reverse()
+        .map(({ lineItem, result }) => {
+          const counted =
+            result.status === "excused"
+              ? null
+              : (countedScore(result, lineItem, rules, dueDates) ?? result.score);
+          return {
+            lineItem,
+            score: counted,
+            beforePenalty: counted !== null && counted !== result.score ? result.score : null,
+            late: result.status === "late",
+            comment: commentOf(result),
+          };
+        }),
+    };
+  }),
+
   section: os.gradebook.section.handler(async ({ context, input }) => {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
@@ -912,7 +1039,11 @@ export const gradebook = {
       const sectionBook = forSection(book, sectionId);
       const own = sectionBook.results.filter((r) => view.seesHeld || book.posted.has(r.lineItemId));
       const final = finals(sectionId, input.studentId);
-      return { sectionId, points: gradeTrend(sectionBook, own, final, context.today) };
+      return {
+        sectionId,
+        points: gradeTrend(sectionBook, own, final, context.today),
+        change: gradeMove(sectionBook, own, final, context.today),
+      };
     });
   }),
 

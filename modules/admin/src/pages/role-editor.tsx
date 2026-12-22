@@ -179,7 +179,7 @@ function RoleDialog({
       },
       {
         onSuccess: () => {
-          toast.add({ title: t("permissions.roleSaved", { role: wanted }) });
+          toast.add({ title: t("permissions.roleSaved", { role: wanted }), type: "success" });
           onClose();
         },
       },

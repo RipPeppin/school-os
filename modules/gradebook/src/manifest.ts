@@ -1,4 +1,3 @@
-import { GraduationCapIcon } from "lucide-react";
 import { hasRole } from "@school-os/contract";
 import type { ModuleManifest } from "@school-os/contract";
 import { classToolIcon } from "@school-os/ui/lib/icons";
@@ -10,6 +9,7 @@ export const manifest = {
   roles: ["teacher", "admin", "parent", "student"],
   pages: [
     { path: "/grades" },
+    { path: "/classes/$sectionId/student/$studentId", helpSlug: "see-grades" },
     { path: "/classes/$sectionId" },
     { path: "/classes/$sectionId/grades", helpSlug: "enter-grades" },
   ],
@@ -17,7 +17,7 @@ export const manifest = {
     {
       to: "/grades",
       labelKey: "nav.grades",
-      icon: GraduationCapIcon,
+      icon: classToolIcon.grades,
       helpSlug: "see-grades",
       visible: (p) => hasRole(p, "parent") || hasRole(p, "student"),
     },

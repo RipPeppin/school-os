@@ -157,7 +157,7 @@ function SetCard({ set, onUpdate }: { set: StandardSetSummary; onUpdate: () => v
         <h3 id={`${id}-title`} dir="auto" className="min-w-0 font-medium break-words">
           {set.title}
         </h3>
-        <Badge variant={set.active ? "success" : "outline"}>
+        <Badge variant={set.active ? "done" : "outline"}>
           {t(set.active ? "standards.on" : "standards.off")}
         </Badge>
       </div>

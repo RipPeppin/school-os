@@ -22,7 +22,14 @@ import { useMe, useRecipients, useThread, useThreads } from "../hooks.ts";
 import { Compose } from "./compose.tsx";
 import { Conversation } from "./conversation.tsx";
 import { Oversee } from "./oversee.tsx";
-import { BackLink, LabeledSelect, PersonAvatar, useDates, usePersonName } from "./parts.tsx";
+import {
+  BackLink,
+  LabeledSelect,
+  PersonAvatar,
+  useDates,
+  usePersonName,
+  useWriterWords,
+} from "./parts.tsx";
 
 /**
  * Conversations between families and staff, only those the viewer is in (docs/privacy.md).
@@ -252,8 +259,13 @@ function ThreadRow({
   const { t } = useTranslation();
   const name = usePersonName();
   const dates = useDates();
+  const writerWords = useWriterWords();
   const others = th.participants.filter((p) => p.id !== meId);
   const last = th.messages.at(-1);
+  const who = writerWords(
+    th,
+    others.map((p) => p.id),
+  );
   return (
     <li>
       <Link
@@ -274,6 +286,7 @@ function ThreadRow({
               </time>
             )}
           </div>
+          {who && <span className="truncate text-xs text-muted-foreground">{who}</span>}
           <span
             dir="auto"
             className={cn("truncate text-sm", th.unread ? "font-semibold" : "font-medium")}
@@ -302,7 +315,7 @@ function ThreadRow({
         {th.unread && (
           <span
             aria-hidden="true"
-            className="mt-1.5 size-2.5 shrink-0 rounded-full bg-foreground"
+            className="mt-1.5 size-2.5 shrink-0 rounded-full bg-muted-foreground"
           />
         )}
       </Link>

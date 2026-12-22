@@ -25,6 +25,9 @@ const THEIRS = "Drop mine and load the other version";
 const UNSURE = "We couldn't tell if this was saved";
 
 const off = (el: Element) => el.hasAttribute("disabled");
+/** The Save button once it can be pressed: the form waits for its standards first (issue 807). */
+const ready = (name: string) =>
+  waitFor(() => buttons(name).find((b) => !off(b)), `${name} to be ready`);
 /** Keyboard focus is on `el` or inside it, not lost to the page. */
 const focusIn = (el: Element | null | undefined) =>
   waitFor(() => !!el && el.contains(document.activeElement), "focus to move there");
@@ -79,7 +82,7 @@ describeServer("a unit editor opened before someone else's change", () => {
     await findField("Unit title");
     return { school, id, stored, theirs };
   }
-  const save = async () => click(await findButton("Save unit"));
+  const save = async () => click(await ready("Save unit"));
   const closed = () => waitFor(() => !queryText("Edit unit"), "the editor to close");
 
   it("saves mine whole, hidden included, and asks again after a third change", async () => {
@@ -248,7 +251,7 @@ describeServer("an assignment form opened before someone else's change", () => {
     await open();
     return { school, id, stored, theirs, open };
   }
-  const save = async () => click(await findButton("Save assignment"));
+  const save = async () => click(await ready("Save assignment"));
   const closed = () => waitFor(() => !document.querySelector("[role=dialog]"), "the form to close");
   const dialog = () => document.querySelector("[role=dialog]");
   const close = async () => {

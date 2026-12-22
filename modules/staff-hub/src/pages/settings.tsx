@@ -18,6 +18,8 @@ import {
   usePending,
   usePolicy,
   usePreferences,
+  useMe,
+  useSetEnterToSend,
   useReschedule,
   useScheduled,
 } from "../hooks.ts";
@@ -83,6 +85,10 @@ function Preferences({ close }: Close) {
   const [storageError, storageFailed] = useState<ReturnType<typeof local.apply>>(null);
   const action = usePreferences();
   const [p, set] = useState(d.preferences);
+  // Kept on the person, not in Staff Hub: Messages reads the same choice (issue 747).
+  const { enterToSend } = useMe();
+  const saveEnter = useSetEnterToSend();
+  const [enter, setEnter] = useState(enterToSend);
   const [emoji, write] = useState(p.favorites.join(" "));
   const [invalid, fail] = useState(false);
   const change = (part: Partial<HubPreferences>) => set({ ...p, ...part });
@@ -95,19 +101,24 @@ function Preferences({ close }: Close) {
       fail(true);
       return;
     }
+    // The dialog stays open until this is saved too, and shows why if it isn't.
+    if (enter === enterToSend) saveRest(parsed.data);
+    else saveEnter.mutate({ on: enter }, { onSuccess: () => saveRest(parsed.data) });
+  };
+  const saveRest = (preferences: HubPreferences) => {
     if (temporary !== local.temporary) {
       const error = local.apply(temporary);
       storageFailed(error);
       if (error) return;
       if (p === d.preferences && emoji === p.favorites.join(" ")) {
-        toast.add({ title: t("done") });
+        toast.add({ title: t("done"), type: "success" });
         close();
         return;
       }
     }
-    action.mutate(parsed.data, {
+    action.mutate(preferences, {
       onSuccess: () => {
-        toast.add({ title: t("done") });
+        toast.add({ title: t("done"), type: "success" });
         close();
       },
     });
@@ -116,16 +127,6 @@ function Preferences({ close }: Close) {
     <Modal title={t("preferences")} close={close}>
       <FieldGroup className="gap-4">
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <Choice
-            label={t("layout")}
-            value={p.layout}
-            set={(layout) => change({ layout })}
-            options={[
-              { value: "inbox", label: t("layoutInbox") },
-              { value: "channels", label: t("layoutChannels") },
-              { value: "chats", label: t("layoutChats") },
-            ]}
-          />
           <Choice
             label={t("density")}
             value={p.density}
@@ -156,11 +157,7 @@ function Preferences({ close }: Close) {
           checked={p.previews}
           set={(previews) => change({ previews })}
         />
-        <Check
-          label={t("enterSend")}
-          checked={p.enterToSend}
-          set={(enterToSend) => change({ enterToSend })}
-        />
+        <Check label={t("enterSend")} checked={enter} set={setEnter} />
         <div className="flex flex-col gap-2">
           <Check
             label={t("sessionOnly")}
@@ -227,10 +224,12 @@ function Preferences({ close }: Close) {
           set={(snoozeUntil) => change({ snoozeUntil })}
         />
         {invalid && <ErrorText>{t("invalidPrefs")}</ErrorText>}
-        <Failure error={action.error} />
+        <Failure error={saveEnter.error ?? action.error} />
         <Button
           onClick={save}
-          disabled={action.isPending || (temporary && !local.temporary && !consent)}
+          disabled={
+            saveEnter.isPending || action.isPending || (temporary && !local.temporary && !consent)
+          }
         >
           {t("save")}
         </Button>
@@ -309,7 +308,7 @@ function Policy({ close }: Close) {
           onClick={() =>
             action.mutate(p, {
               onSuccess: () => {
-                toast.add({ title: t("done") });
+                toast.add({ title: t("done"), type: "success" });
                 close();
               },
             })

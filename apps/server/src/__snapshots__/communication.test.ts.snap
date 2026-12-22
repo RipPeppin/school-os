@@ -23189,6 +23189,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > threads as guardian-demo-1 1`] = `
 [
   {
+    "about": {
+      "arabicName": "مريم حداد الراشدي",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Maryam",
+      "guardianIds": [
+        "guardian-demo-1",
+      ],
+    },
     "archived": false,
     "id": "thread-office-absence",
     "messages": [
@@ -23239,6 +23247,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "unread": true,
   },
   {
+    "about": {
+      "arabicName": "عبد الرحمن حداد الراشدي",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Abdur-Rahman",
+      "guardianIds": [
+        "guardian-demo-1",
+      ],
+    },
     "archived": false,
     "id": "thread-missing-work",
     "messages": [
@@ -23291,6 +23307,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "unread": true,
   },
   {
+    "about": {
+      "arabicName": "ليلى حداد الراشدي",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Layla",
+      "guardianIds": [
+        "guardian-demo-1",
+      ],
+    },
     "archived": false,
     "id": "thread-geometry",
     "messages": [
@@ -23361,6 +23385,16 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > threads as staff-homeroom-4 1`] = `
 [
   {
+    "about": {
+      "arabicName": "هدى زمان",
+      "familyName": "Zaman",
+      "givenName": "Huda",
+      "guardianIds": [
+        "guardian-2",
+        "guardian-3",
+        "staff-homeroom-4",
+      ],
+    },
     "archived": false,
     "id": "thread-everyday-1",
     "messages": [
@@ -23501,6 +23535,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "unread": true,
   },
   {
+    "about": {
+      "arabicName": "عبد الرحمن حداد الراشدي",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Abdur-Rahman",
+      "guardianIds": [
+        "guardian-demo-1",
+      ],
+    },
     "archived": false,
     "id": "thread-missing-work",
     "messages": [
@@ -23553,6 +23595,15 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "unread": false,
   },
   {
+    "about": {
+      "arabicName": "عمر سالم",
+      "familyName": "Salem",
+      "givenName": "Omar",
+      "guardianIds": [
+        "guardian-4",
+        "guardian-5",
+      ],
+    },
     "archived": false,
     "id": "thread-everyday-0",
     "messages": [
@@ -23630,6 +23681,16 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "unread": true,
   },
   {
+    "about": {
+      "arabicName": "هدى زمان",
+      "familyName": "Zaman",
+      "givenName": "Huda",
+      "guardianIds": [
+        "guardian-2",
+        "guardian-3",
+        "staff-homeroom-4",
+      ],
+    },
     "archived": false,
     "id": "thread-everyday-1",
     "messages": [
@@ -23716,6 +23777,15 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "unread": false,
   },
   {
+    "about": {
+      "arabicName": "مريام عزيز",
+      "familyName": "Aziz",
+      "givenName": "Mariam",
+      "guardianIds": [
+        "guardian-6",
+        "guardian-7",
+      ],
+    },
     "archived": false,
     "id": "thread-everyday-2",
     "messages": [
@@ -23781,6 +23851,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "unread": true,
   },
   {
+    "about": {
+      "arabicName": "ليلى حداد الراشدي",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Layla",
+      "guardianIds": [
+        "guardian-demo-1",
+      ],
+    },
     "archived": false,
     "id": "thread-geometry",
     "messages": [
@@ -23903,6 +23981,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
 exports[`communication on PostgreSQL > serves the seeded announcements, calendar and threads before any change > threads as staff-office 1`] = `
 [
   {
+    "about": {
+      "arabicName": "مريم حداد الراشدي",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Maryam",
+      "guardianIds": [
+        "guardian-demo-1",
+      ],
+    },
     "archived": false,
     "id": "thread-office-absence",
     "messages": [

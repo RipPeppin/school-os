@@ -55,13 +55,18 @@ const refusing =
   (refused: (ip: string) => boolean): LookupFunction =>
   (hostname, options, callback) =>
     lookup(hostname, { ...options, all: true }, (error, addresses) => {
-      if (error) return callback(error, "");
+      if (error) {
+        callback(error, "");
+        return;
+      }
       const [first] = addresses;
-      if (!first || addresses.some((a) => refused(a.address)))
-        return callback(
+      if (!first || addresses.some((a) => refused(a.address))) {
+        callback(
           Object.assign(new Error(`${hostname} is on a private network`), { code: "EPRIVATE" }),
           "",
         );
+        return;
+      }
       if (options.all) callback(null, addresses);
       else callback(null, first.address, first.family);
     });
@@ -82,10 +87,14 @@ export function post(
   allowPrivate: boolean,
 ) {
   return new Promise<{ code: number | null; response: string }>((resolve) => {
-    if (isLinkLocalUrl(url))
-      return resolve({ code: null, response: "Refused: a link-local address." });
-    if (!allowPrivate && isPrivateEndpoint(url))
-      return resolve({ code: null, response: "Refused: an address on a private network." });
+    if (isLinkLocalUrl(url)) {
+      resolve({ code: null, response: "Refused: a link-local address." });
+      return;
+    }
+    if (!allowPrivate && isPrivateEndpoint(url)) {
+      resolve({ code: null, response: "Refused: an address on a private network." });
+      return;
+    }
     const target = new URL(url);
     const send = target.protocol === "https:" ? httpsRequest : httpRequest;
     const req = send(

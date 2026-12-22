@@ -17,6 +17,7 @@ import { z } from "zod";
 import { AppError, NotFound, ScreenError } from "./components/app-error.tsx";
 import { SignIn } from "./components/sign-in.tsx";
 import { isSignedOut } from "./lib/api-client.ts";
+import { manifests } from "./menu.ts";
 import { Shell } from "./shell.tsx";
 
 // Every page is its own download, fetched when its route opens or a link to it is hovered, focused
@@ -29,6 +30,10 @@ const ProjectsPage = lazy(
 const MemoPage = lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage");
 const HomePage = lazy(() => import("@school-os/module-home/pages/home.tsx"), "HomePage");
 const WorkPage = lazy(() => import("@school-os/module-home/pages/work.tsx"), "WorkPage");
+const FamilyClassPage = lazy(
+  () => import("@school-os/module-gradebook/pages/family-class.tsx"),
+  "FamilyClassPage",
+);
 const GradesPage = lazy(() => import("@school-os/module-gradebook/pages/grades.tsx"), "GradesPage");
 const FamilyUnitsPage = lazy(
   () => import("@school-os/module-units/pages/family-units.tsx"),
@@ -100,7 +105,7 @@ const homeRoute = createRoute({
   validateSearch: z.object({ student: id, announcement: id }),
   component: showing(HomePage, function Home() {
     const { student, announcement } = homeRoute.useSearch();
-    return <HomePage studentId={student} announcementId={announcement} />;
+    return <HomePage manifests={manifests} studentId={student} announcementId={announcement} />;
   }),
 });
 
@@ -142,6 +147,16 @@ const gradesRoute = createRoute({
   component: showing(GradesPage, function Grades() {
     const search = gradesRoute.useSearch();
     return <GradesPage studentId={search.student} classId={search.class} />;
+  }),
+});
+
+// One student's page for one class (issue 799), beside the staff's pages inside a class.
+const familyClassRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/classes/$sectionId/student/$studentId",
+  component: showing(FamilyClassPage, function FamilyClass() {
+    const { sectionId, studentId } = familyClassRoute.useParams();
+    return <FamilyClassPage sectionId={sectionId} studentId={studentId} />;
   }),
 });
 
@@ -222,7 +237,8 @@ const staffHubRoute = createRoute({
     person: id,
     message: id,
     channel: id,
-    view: z.enum(["activity", "mentions", "alerts"]).optional().catch(undefined),
+    // "activity" was a tab until issue 748: an old link lands on the front page.
+    view: z.enum(["activity", "all", "mentions", "alerts"]).optional().catch(undefined),
   }),
   component: showing(StaffHubPage, function Hub() {
     return <StaffHubPage {...staffHubRoute.useSearch()} />;
@@ -425,6 +441,7 @@ const routeTree = rootRoute.addChildren([
   surveysRoute,
   groupAttendanceRoute,
   gradesRoute,
+  familyClassRoute,
   unitsRoute,
   studentDiscussionsRoute,
   importRoute,

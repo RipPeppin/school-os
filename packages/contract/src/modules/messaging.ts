@@ -33,6 +33,10 @@ const MessageBody = z.string().trim().min(1).max(5000);
 /** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
 export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true }).extend({
   participants: z.array(Person),
+  /** The student the thread is about, and which participants are their guardians. */
+  about: Person.pick({ givenName: true, familyName: true, arabicName: true })
+    .extend({ guardianIds: z.array(PersonId) })
+    .optional(),
   /** The class's name, when the thread is about one. */
   sectionName: z.string().optional(),
   unread: z.boolean(),

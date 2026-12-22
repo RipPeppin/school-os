@@ -3,6 +3,7 @@ export const discussions = {
   none: "No discussions yet",
   noneDetail: "Start one with a question for the class to answer.",
   all: "All discussions",
+  student: "Student",
   notFound: "This discussion isn't available. It may have been removed.",
   replies_one: "{{count}} reply",
   replies_other: "{{count}} replies",

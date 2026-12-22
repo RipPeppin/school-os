@@ -25,6 +25,7 @@ import { authed, can, sectionOf, type SignedIn, type Viewer } from "./access.ts"
 import { classroomFor } from "./classroom.ts";
 import * as audit from "./audit.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { byId } from "./db/share.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
 import { gradeMany, gradebookRecords, saveLineItem } from "./gradebook.ts";
 
@@ -51,8 +52,11 @@ async function known(db: Pick<SchoolDb, "select">) {
     db.select().from(t.familyMember),
     editedSinceImport(db),
   ]);
+  const membersOf = byId(members, (m) => m.familyId);
   const of = (familyId: string, kind: "guardian" | "student") =>
-    members.filter((m) => m.familyId === familyId && m.kind === kind).map((m) => m.personId);
+    membersOf(familyId)
+      .filter((m) => m.kind === kind)
+      .map((m) => m.personId);
   const families: FamilyLinks[] = familyRows.map((f) => ({
     id: f.id,
     guardianIds: of(f.id, "guardian"),

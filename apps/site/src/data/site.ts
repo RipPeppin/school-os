@@ -9,6 +9,7 @@ export const site = {
   repoUrl,
   discussionsUrl: `${repoUrl}/discussions`,
   pilotUrl: `${repoUrl}/discussions/58`,
+  sponsorUrl: "https://github.com/sponsors/Today20092",
   helpUrl: "https://school-os-help.ayoub-abedrabbo.workers.dev/",
   // The demo opens as the person in ?as= (apps/demo/src/host.ts); without one, as the teacher.
   demoUrl: "https://school-os-demo.ayoub-abedrabbo.workers.dev/",

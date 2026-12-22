@@ -1,6 +1,6 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). The legal daily register (issue 130): teachers
 // and covering substitutes mark today's class, guardians hear of absences, the office corrects past days.
-import { starterAccess } from "@school-os/contract";
+import { PersonId, starterAccess } from "@school-os/contract";
 import { ORPCError } from "@orpc/client";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -16,6 +16,24 @@ describePostgres("attendance on PostgreSQL", () => {
   const queued: unknown[] = [];
   const dbs = suiteDatabases("attendance");
   const dbUrl = dbs.url;
+  /** What the freshly seeded school held, read before the suite empties the register. */
+  let seeded: Awaited<ReturnType<typeof readSeeded>>;
+
+  const readSeeded = async () => {
+    const teacher = as(DEMO.teacher);
+    const classes = await teacher.core.sections({});
+    const { today } = await teacher.core.me();
+    return {
+      today,
+      absences: (await as(DEMO.office).attendance.absencesToday()).absences,
+      child: await as(DEMO.parent).attendance.forStudent({ studentId: DEMO.studentK5 }),
+      taken: (await teacher.home.teacher()).meetings.flatMap((m) =>
+        m.kind === "class" && m.register === "taken" ? [m.section.id] : [],
+      ),
+      firstTwo: classes.slice(0, 2).map((c) => c.id),
+      marks: await schoolDb.select().from(index.schoolSchema.attendanceMark),
+    };
+  };
 
   beforeAll(async () => {
     // Its own control database, which seed creates through the maintenance database.
@@ -40,6 +58,9 @@ describePostgres("attendance on PostgreSQL", () => {
         signInLink: async () => "",
       }),
     );
+    // The tests below take their own registers, from none taken.
+    seeded = await readSeeded();
+    await schoolDb.delete(index.schoolSchema.attendanceMark);
   }, 120_000);
 
   afterAll(async () => {
@@ -74,6 +95,27 @@ describePostgres("attendance on PostgreSQL", () => {
     return { teacher, section: section!, roster, student, guardian, quiet, today };
   };
 
+  it("a fresh seed holds today's absences, a child's counts and the teacher's first two classes (issue 763)", () => {
+    expect(seeded.absences.length).toBeGreaterThan(0);
+    expect(seeded.absences.map((a) => a.student.id)).toContain(DEMO.studentK5);
+    expect(seeded.child.summary.present).toBeGreaterThan(0);
+    expect(seeded.child.records[0]).toMatchObject({ date: seeded.today, status: "absent" });
+    expect(seeded.taken).toEqual(seeded.firstTwo);
+    // Keyed as `take` keys them, and the daily row follows its class, so saving again replaces both.
+    expect(seeded.marks.map((m) => m.id)).toEqual(
+      seeded.marks.map((m) => `${m.studentId}:${m.sectionId ?? "day"}:${m.date}`),
+    );
+    const followed = seeded.marks
+      .filter((m) => m.sectionId && m.status === "present")
+      .map((mark) =>
+        seeded.marks.find(
+          (d) => !d.sectionId && d.studentId === mark.studentId && d.date === mark.date,
+        ),
+      );
+    expect(followed.length).toBeGreaterThan(0);
+    expect(followed.filter((day) => !day?.fromSectionId)).toEqual([]);
+  });
+
   it("a teacher marks today; the register, the office list and the guardian's inbox follow", async () => {
     const { teacher, section, roster, student, guardian, quiet } = await mathClass();
     const before = await teacher.attendance.sectionToday({ sectionId: section.id });
@@ -97,7 +139,7 @@ describePostgres("attendance on PostgreSQL", () => {
     expect(after.entries.find((e) => e.student.id === student.id)?.status).toBe("absent");
 
     const office = as(DEMO.office);
-    const absences = await office.attendance.absencesToday();
+    const { absences } = await office.attendance.absencesToday();
     expect(absences.map((a) => [a.record.studentId, a.record.status])).toEqual([
       [student.id, "absent"],
     ]);
@@ -286,7 +328,7 @@ describePostgres("attendance on PostgreSQL", () => {
       status: "absent",
       reason: "Ill",
     });
-    const absences = await office.attendance.absencesToday();
+    const { absences } = await office.attendance.absencesToday();
     expect(absences.find((a) => a.record.studentId === student.id)?.record.reason).toBe("Ill");
   });
 
@@ -421,7 +463,7 @@ describePostgres("attendance on PostgreSQL", () => {
     expect(
       registerAfter.find((row) => row.record.studentId === recipient.student.id)?.record.status,
     ).toBe("absent");
-    const absencesAfter = await office.attendance.absencesToday();
+    const { absences: absencesAfter } = await office.attendance.absencesToday();
     expect(absencesAfter.some((row) => row.record.studentId === recipient.student.id)).toBe(true);
 
     const inboxAfter = await guardianClient.core.inbox();
@@ -429,5 +471,193 @@ describePostgres("attendance on PostgreSQL", () => {
     const newNotices = inboxAfter.filter((notice) => !priorNoticeIds.has(notice.id));
     expect(newNotices).toHaveLength(1);
     expect(newNotices[0]?.title).toContain(recipient.student.givenName);
+  });
+
+  it("says whether today's class registers are all in, and never counts a day off", async () => {
+    const t = index.schoolSchema;
+    await schoolDb.delete(t.attendanceMark);
+    const office = as(DEMO.office);
+    const principal = as(DEMO.principal);
+    const status = () => office.attendance.absencesToday();
+    const { today } = await office.core.me();
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    const meeting = (await principal.core.sections({})).filter((s) => s.days.includes(weekday));
+    const registers = await Promise.all(
+      meeting.map((s) => principal.attendance.sectionToday({ sectionId: s.id })),
+    );
+    const classes = meeting
+      .map((s, i) => ({
+        sectionId: s.id,
+        students: registers[i]!.entries.map((e) => e.student.id),
+      }))
+      .filter((c) => c.students.length > 0);
+    const take = (c: (typeof classes)[number], students = c.students) =>
+      principal.attendance.take({
+        sectionId: c.sectionId,
+        date: today,
+        entries: students.map((studentId) => ({ studentId, status: "present" as const })),
+      });
+    const expected = classes.length;
+    expect(expected).toBeGreaterThan(1);
+
+    // Nothing taken: the empty absence list says nothing about who is here.
+    expect(await status()).toEqual({
+      absences: [],
+      registers: { expected, missing: expected },
+      needsMark: [],
+      otherAway: 0,
+    });
+
+    // All but one, and one mark short in the last: that register is still missing.
+    const [last, ...rest] = classes;
+    for (const c of rest) await take(c);
+    expect((await status()).registers).toEqual({ expected, missing: 1 });
+    await take(last!, last!.students.slice(1));
+    expect((await status()).registers).toEqual({ expected, missing: 1 });
+
+    await take(last!);
+    expect(await status()).toEqual({
+      absences: [],
+      registers: { expected, missing: 0 },
+      needsMark: [],
+      otherAway: 0,
+    });
+
+    // Excused for the day, or marked absent by a later class: not everyone is here.
+    const [first, second] = last!.students;
+    await office.attendance.correct({
+      studentId: first!,
+      date: today,
+      sectionId: null,
+      status: "excused",
+      reason: "Appointment",
+    });
+    await office.attendance.correct({
+      studentId: second!,
+      date: today,
+      sectionId: last!.sectionId,
+      status: "absent",
+      reason: "Left early",
+    });
+    expect(await status()).toMatchObject({ absences: [], otherAway: 2 });
+
+    // A school-wide holiday, then a weekend: no register is expected.
+    await schoolDb.insert(t.calendarEvent).values({
+      id: "event-day-off",
+      schoolId: (await office.core.me()).school.id,
+      title: "Day off",
+      startsAt: `${today}T00:00:00`,
+      endsAt: `${today}T23:59:00`,
+      allDay: true,
+      audience: { scope: "school" },
+      kind: "holiday",
+    });
+    expect((await status()).registers).toEqual({ expected: 0, missing: 0 });
+    await schoolDb.delete(t.calendarEvent).where(eq(t.calendarEvent.id, "event-day-off"));
+    const { setNow } = await import("./clock.ts");
+    setNow("2026-12-12T15:00:00Z");
+    try {
+      expect((await status()).registers).toEqual({ expected: 0, missing: 0 });
+    } finally {
+      setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
+  // Issue 804: staff never mark their own child (#119), and the rest of that class still gets saved.
+  /** A class with `parent`'s child in it: one they teach, or one they don't, to cover. */
+  const classWithOwnChild = async (parent: string, teaches: boolean) => {
+    const t = index.schoolSchema;
+    const links = await schoolDb.select().from(t.guardianship);
+    const children = links.filter((g) => g.guardianId === parent).map((g) => g.studentId);
+    const sections = await as(DEMO.principal).core.sections({});
+    const section = sections.find(
+      (s) =>
+        s.days.includes(3) &&
+        s.teacherIds.includes(PersonId.parse(parent)) === teaches &&
+        s.studentIds.length > 1 &&
+        s.studentIds.some((id) => children.includes(id)),
+    )!;
+    return { section, child: section.studentIds.find((id) => children.includes(id))! };
+  };
+
+  it.each([
+    ["a teacher", true],
+    ["a substitute", false],
+  ])("%s saves everyone but their own child, whom the office marks", async (_, teaches) => {
+    await schoolDb.delete(index.schoolSchema.attendanceMark);
+    const parent = DEMO.teacherParent;
+    const { section, child } = await classWithOwnChild(parent, teaches);
+    const staff = as(parent);
+    const office = as(DEMO.office);
+    const { today } = await office.core.me();
+    if (!teaches)
+      await office.core.grantCover({
+        sectionId: section.id,
+        teacherId: parent,
+        startsOn: today,
+        endsOn: today,
+      });
+    const before = await staff.attendance.sectionToday({ sectionId: section.id });
+    expect(before.entries.filter((e) => e.ownChild).map((e) => e.student.id)).toEqual([child]);
+    const all = before.entries.map((e) => ({
+      studentId: e.student.id,
+      status: "present" as const,
+    }));
+    const others = all.filter((e) => e.studentId !== child);
+    for (const entries of [all, all.filter((e) => e.studentId === child)])
+      expect(
+        await code(staff.attendance.take({ sectionId: section.id, date: today, entries })),
+      ).toBe("FORBIDDEN");
+    const status = () => office.attendance.absencesToday();
+    const waiting = await status();
+    expect(waiting.needsMark).toEqual([]);
+
+    await staff.attendance.take({ sectionId: section.id, date: today, entries: others });
+    expect((await staff.attendance.sectionToday({ sectionId: section.id })).taken).toBe(true);
+    const taken = await status();
+    expect(taken.registers.missing).toBe(waiting.registers.missing - 1);
+    expect(taken.needsMark.map((n) => [n.student.id, n.sectionId])).toEqual([[child, section.id]]);
+    const home = await staff.home.teacher();
+    const card = home.meetings.find((m) => m.kind === "class" && m.section.id === section.id);
+    expect(card).toMatchObject({ register: "taken" });
+
+    await office.attendance.take({
+      sectionId: section.id,
+      date: today,
+      entries: [{ studentId: child, status: "absent" }],
+    });
+    expect((await status()).needsMark).toEqual([]);
+  });
+
+  it("a group register leaves out the own child of whoever runs it", async () => {
+    const parent = DEMO.teacherParent;
+    const { child } = await classWithOwnChild(parent, true);
+    const principal = as(DEMO.principal);
+    const { groups } = await principal.groups.list();
+    const soccer = groups.find((g) => g.id === "group-soccer")!;
+    await principal.groups.allowAttendance({ allowed: true });
+    const { takesAttendance: _, ...edit } = soccer;
+    await principal.groups.save({
+      ...edit,
+      ownerId: parent,
+      staffIds: [],
+      studentIds: [child, DEMO.student612],
+      schedule: null,
+    });
+    await principal.groups.setAttendance({ id: soccer.id, on: true });
+    const runner = as(parent);
+    const before = await runner.attendance.groupToday({ groupId: soccer.id });
+    expect(before.entries.filter((e) => e.ownChild).map((e) => e.student.id)).toEqual([child]);
+    const take = (studentId: PersonId) =>
+      code(
+        runner.attendance.takeGroup({
+          groupId: soccer.id,
+          date: before.date,
+          entries: [{ studentId, status: "present" }],
+        }),
+      );
+    expect(await take(child)).toBe("FORBIDDEN");
+    expect(await take(DEMO.student612)).toBe("ok");
+    expect((await runner.attendance.groupToday({ groupId: soccer.id })).taken).toBe(true);
   });
 });

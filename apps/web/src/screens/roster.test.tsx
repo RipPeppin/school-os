@@ -34,6 +34,8 @@ describeServer("the assignment form", () => {
     const due = await findField("Due");
     const points = await findField("Points");
     await type(points, "");
+    // Save waits for the form's standards (issue 807).
+    await findButton("Add standards");
     await click(await findButton("Save assignment"));
     for (const field of [title, due, points])
       expect(field.getAttribute("aria-invalid")).toBe("true");
