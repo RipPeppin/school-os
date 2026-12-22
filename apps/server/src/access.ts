@@ -911,6 +911,12 @@ export const can = {
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** The drills and training log (issue 485): whoever the school gives `recordDrills`. */
   recordDrills: (person: Viewer) => allow(holds(person, "recordDrills")),
+  /**
+   * An alert sent while the school kept alerts from staff (issue 734): families, and the staff who
+   * may read every notice.
+   */
+  seeFamilyAlerts: (person: Viewer) =>
+    hasRole(person, "parent") || hasRole(person, "student") || holds(person, "readNotices"),
   /** The School settings page (issue 672): the Principal, and whoever the school gives `changeSchoolSettings`. */
   changeSchoolSettings: (person: Viewer) => allow(holds(person, "changeSchoolSettings")),
   /** Curriculum standard sets (issue 606): the Principal, and whoever the school gives `manageStandards`. */

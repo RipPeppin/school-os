@@ -9,6 +9,8 @@ export const home = {
   dueSoon: "{{name}}'s work due soon",
   grades: "Grades",
   announcements: "Announcements",
+  emergencyAlerts: "Emergency alerts",
+  emergencyAlertsHelp: "What the school told families today.",
   comingUp: "Coming up",
   attendance: "Attendance",
   thisQuarter: "This quarter",

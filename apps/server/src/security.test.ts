@@ -196,6 +196,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.setSingleKeyShortcuts": (c) => c.core.setSingleKeyShortcuts({ on: false }),
     "core.setPrintSettings": (c) =>
       c.core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
+    "core.setStaffAlerts": (c) => c.core.setStaffAlerts({ on: false }),
     "core.sections": (c) => c.core.sections({}),
     "core.roster": (c) => c.core.roster({ sectionId: A.section }),
     "core.grantCover": (c) =>
@@ -1495,6 +1496,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     // School settings (issue 672): the Principal and whoever the school gives changeSchoolSettings.
     "core.setPrintSettings": () =>
       as(DEMO.office).core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
+    "core.setStaffAlerts": () => as(DEMO.office).core.setStaffAlerts({ on: false }),
     "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),
     "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
     "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
@@ -1972,6 +1974,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.setLanguage": "self",
     "core.setSingleKeyShortcuts": "self",
     "core.setPrintSettings": "not-logged",
+    "core.setStaffAlerts": "not-logged",
     "core.sections": "read",
     "core.roster": "read",
     "core.grantCover": "cover.granted",

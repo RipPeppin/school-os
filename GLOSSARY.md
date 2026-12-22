@@ -31,4 +31,4 @@ Domain terms used in school-os. Gradebook terms follow OneRoster 1.2 ([ADR 0005]
 | Standard | One thing students should learn, with a code, its wording and its grades, or a heading above some, such as a strand. Its permanent ID stays the same when it is reworded. |
 | Retired standard | A standard that is no longer in its source's file. It is kept, never deleted, and comes back if a later file has it again. |
 | CASE | The 1EdTech format states publish standards in. A CASE package holds one subject. |
-| Emergency alert | An urgent message to families by text, push and email that ignores quiet hours and personal settings ([#23](https://github.com/Today20092/school-os/issues/23)). |
+| Emergency alert | An urgent message to families by text, push and email that ignores quiet hours and personal settings ([#23](https://github.com/Today20092/school-os/issues/23)). Staff see it in the app unless the school turns that off ([#734](https://github.com/Today20092/school-os/issues/734)). |

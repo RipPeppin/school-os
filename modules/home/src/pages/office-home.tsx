@@ -18,6 +18,7 @@ import {
   personName,
 } from "@school-os/ui/lib/format";
 import {
+  alertNoticeId,
   canAnnounce,
   mayPostToStaff,
   errorKind,
@@ -30,6 +31,7 @@ import { ExportRegister, ReasonForm } from "@school-os/module-attendance";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
+import { StaffAlerts } from "../widgets/staff-alerts.tsx";
 import { StaffLinks } from "../widgets/staff-links.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
@@ -91,6 +93,8 @@ export function OfficeHome() {
           </Link>
         </div>
       )}
+      {/* The line above already shows the open alert to whoever sends them. */}
+      <StaffAlerts except={open ? alertNoticeId(latest.id) : undefined} />
       {billingOnly && <BillingNotice tool={me.school.billingTool} />}
       {!keepsRegister && !inClasses ? (
         <SchoolNews className="lg:grid-cols-2" />

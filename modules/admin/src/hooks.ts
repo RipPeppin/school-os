@@ -252,7 +252,12 @@ export function useSendAlert() {
   const queryClient = useQueryClient();
   return useMutation(
     api.alerts.send.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.alerts.key() }),
+      // The sender's own Home shows the alert's notice too, and is where they check after a lost
+      // answer. Not awaited: the report must show even when these can't load.
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: api.alerts.key() });
+        void queryClient.invalidateQueries({ queryKey: api.announcements.key() });
+      },
     }),
   );
 }
@@ -370,6 +375,24 @@ export function useSetDrillSelfMark() {
   return useMutation(
     api.drills.setSelfMark.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: api.drills.key() }),
+    }),
+  );
+}
+
+/** Shows emergency alerts to staff, or not, from the next alert on (issue 734). */
+export function useSetStaffAlerts() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setStaffAlerts.mutationOptions({
+      // Applied to the cache at once, as for the print settings; the send screen asks again.
+      onSuccess: (_, { on }) => {
+        queryClient.setQueryData(
+          api.core.me.queryKey(),
+          (me) => me && { ...me, school: { ...me.school, staffAlerts: on } },
+        );
+        return queryClient.invalidateQueries({ queryKey: api.alerts.key() });
+      },
     }),
   );
 }

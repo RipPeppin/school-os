@@ -252,6 +252,16 @@ export const coreProcedures = {
     // Only the settings that changed, so two people saving at once don't undo each other.
     .input(PrintSettings.partial())
     .output(z.void()),
+  setStaffAlerts: api
+    .route({
+      method: "PUT",
+      path: "/school/staff-alerts",
+      summary:
+        "Whether staff see emergency alerts in the app, from the next alert on (issue 734). Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ on: z.boolean() }))
+    .output(z.void()),
   permissions: api
     .route({
       method: "GET",

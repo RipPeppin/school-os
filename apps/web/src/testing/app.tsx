@@ -5,8 +5,8 @@
 // The helpers below find things by what a person sees (text, labels, button names), not by markup.
 import { type ApiClient } from "@school-os/contract";
 import { ApiProvider, createApiUtils } from "@school-os/contract/react";
-import { Toaster } from "@school-os/ui/components/toast";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast, Toaster } from "@school-os/ui/components/toast";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -16,6 +16,7 @@ import { cookieOf, FAKE_SCHOOL_NOW, suiteDatabases } from "../../../server/src/t
 import { describePostgres } from "../../../server/src/testing.ts";
 import { createServerClient } from "../lib/api-client.ts";
 import { shownOnScreens } from "../lib/device.ts";
+import { offerReport } from "../lib/error-report.ts";
 import type { OfflineQueue } from "../lib/offline-queue.ts";
 import i18n from "../lib/i18n.ts";
 import { createAppRouter } from "../router.tsx";
@@ -45,7 +46,11 @@ if (process.env["CONTROL_DATABASE_URL"]) {
     // The fake school's fixed day, so "today" matches its seeded records.
     (await import("../../../server/src/clock.ts")).setNow(FAKE_SCHOOL_NOW);
     ({ app: server } = await import("../../../server/src/app.ts"));
-    ({ closeAll } = await import("../../../server/src/db/index.ts"));
+    const index = await import("../../../server/src/db/index.ts");
+    // A test file that imports the server at its top loads it with the shared control database.
+    if (index.CONTROL_DATABASE_URL !== dbs.url("control"))
+      throw new Error("Import the server's modules in beforeAll.");
+    ({ closeAll } = index);
     const { seed } = await import("../../../server/src/db/seed.ts");
     await seed({ hostname: "localhost", databaseUrl: dbs.url("school") });
   }, 120_000);
@@ -64,6 +69,8 @@ let root: Root | undefined;
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
+  // Toasts outlive the page that showed them.
+  toast.dismiss();
   document.body.replaceChildren();
   localStorage.clear();
   await i18n.changeLanguage("en");
@@ -130,7 +137,12 @@ export async function renderApp(
 ) {
   const { client, queue, sent } = typeof school === "string" ? fakeSchool(school) : school;
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    mutationCache: new MutationCache({
+      onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
+    }),
+    defaultOptions: { queries: { retry: false } },
+  });
   if (sent) sent.refresh = () => shownOnScreens(queryClient.invalidateQueries());
   const router = createAppRouter(
     { api: createApiUtils(client), queryClient },
