@@ -152,7 +152,10 @@ function HandIn({ assignmentId, again }: { assignmentId: string; again: boolean 
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (submit.isPending || uploading) return;
-    if (!text.trim() && attachments.length === 0) return setEmpty(true);
+    if (!text.trim() && attachments.length === 0) {
+      setEmpty(true);
+      return;
+    }
     setEmpty(false);
     submit.mutate(
       { assignmentId, text, attachments },

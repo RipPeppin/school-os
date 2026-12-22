@@ -133,7 +133,10 @@ export function AnnouncementDialog({
     if (!body.trim()) found.body = t("announcements.errors.message");
     setErrors(found);
     const first = Object.keys(found)[0];
-    if (first) return document.getElementById(`announcement-${first}`)?.focus();
+    if (first) {
+      document.getElementById(`announcement-${first}`)?.focus();
+      return;
+    }
     if (!audience) return;
     const done = (message: string) => () => {
       toast.add({ title: message });

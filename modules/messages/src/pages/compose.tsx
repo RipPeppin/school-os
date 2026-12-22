@@ -52,7 +52,10 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
     if (!body.trim()) found.body = t("messages.errors.body");
     setErrors(found);
     const firstError = Object.keys(found)[0];
-    if (firstError) return document.getElementById(`compose-${firstError}`)?.focus();
+    if (firstError) {
+      document.getElementById(`compose-${firstError}`)?.focus();
+      return;
+    }
     start.mutate(
       { sectionId, studentIds: [...to], subject, body },
       {
