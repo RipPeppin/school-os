@@ -138,6 +138,9 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect(initial.topic.title).toBe("Cover the east wing?");
     expect(initial.messages).toHaveLength(1);
     expect(initial.topic.unread).toBe(1);
+    // Only the sender can match the school's copy to the one already on screen.
+    expect(initial.messages[0]?.clientId).toBeNull();
+    expect((await sara.history({ topicId })).messages[0]?.clientId).toBe(first.clientId);
     const destination = await reply(topicId);
     await refused(sara.send(send(DEMO.teacher, destination, "broad", { everyone: true })));
     await refused(sara.send(send(DEMO.teacher, destination, "wrong", { mentions: [DEMO.parent] })));

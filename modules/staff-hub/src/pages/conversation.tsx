@@ -293,7 +293,8 @@ function Discussion({
           const picked = selected.includes(m.id);
           return (
             <div
-              key={m.id}
+              // The school's copy of a sent reply keeps its row, so an open photo or playing video stays.
+              key={m.clientId ?? m.id}
               data-seq={m.seq}
               data-message={m.id}
               className={cn(
