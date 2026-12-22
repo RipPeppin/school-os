@@ -302,6 +302,88 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     }
   });
 
+  it.each([
+    ["a conversation", "read"],
+    ["a direct chat", "pin"],
+  ] as const)(
+    "sends to %s while the sender's other tab first saves a %s there (issue 851)",
+    async (place, kind) => {
+      const target: HubTarget =
+        place === "a direct chat" ? { kind: "direct", recipients: [DEMO.teacher] } : await grade();
+      const { topicId } = await imran.send(send(imranId, target, "Is the hall free?"));
+      const through = (await sara.history({ topicId: topicId! })).messages.at(-1)!.seq;
+      const other = await imran.send(send(imranId, await grade(), "Another conversation"));
+      const { hubMessage: m, hubState: s } = index.schoolSchema;
+      // Sara has no row for this conversation yet, so both requests try to create it.
+      const own = and(eq(s.topicId, topicId!), eq(s.personId, DEMO.teacher));
+      const rows = () => db().select().from(s).where(own);
+      if (place === "a direct chat") await db().delete(s).where(own);
+      expect(await rows()).toEqual([]);
+
+      const message = send(
+        DEMO.teacher,
+        place === "a direct chat"
+          ? { kind: "direct", recipients: [imranId] }
+          : await reply(topicId!),
+        "Yes, all morning.",
+      );
+      const blocked = async () => {
+        const { rows: found } = await db().execute<{ n: number }>(sql`select count(*)::int as n
+          from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+        return found[0]!.n;
+      };
+      // Hold the send between its topic lock and its read marker: an uncommitted message with the
+      // same key makes its insert wait until this transaction rolls back.
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let holding = () => {};
+      const held = new Promise<void>((resolve) => (holding = resolve));
+      const undo = new Error("undo");
+      const blocker = db()
+        .transaction(async (tx) => {
+          await tx.insert(m).values({
+            id: crypto.randomUUID(),
+            topicId: other.topicId!,
+            authorId: DEMO.teacher,
+            senderId: DEMO.teacher,
+            clientId: message.clientId,
+            body: "",
+            sentAt: new Date().toISOString(),
+          });
+          holding();
+          await released;
+          throw undo;
+        })
+        .catch((error: unknown) => {
+          if (error !== undo) throw error;
+        });
+      await Promise.race([held, blocker]);
+      const sending = sara.send(message);
+      await vi.waitFor(async () => expect(await blocked()).toBe(1), 5000);
+      let marked = false;
+      const marking = sara
+        .state({
+          topicId: topicId!,
+          action: kind === "read" ? { kind, through } : { kind, active: true },
+        })
+        .finally(() => (marked = true));
+      const both = Promise.allSettled([sending, marking]);
+      try {
+        await vi.waitFor(async () => expect(marked || (await blocked()) === 2).toBe(true), 5000);
+      } finally {
+        release();
+        await blocker;
+      }
+      expect((await both).filter((result) => result.status === "rejected")).toEqual([]);
+
+      const sent = (await sara.history({ topicId: topicId! })).messages.filter(
+        (row) => row.body === message.body,
+      );
+      expect(sent).toHaveLength(1);
+      expect(await rows()).toMatchObject([{ readSeq: sent[0]!.seq, pinned: kind === "pin" }]);
+    },
+  );
+
   it("resends after acceptance exactly once, protects recipients and wakes a waiting tab", async () => {
     const first = send(DEMO.teacher, await grade(), "Cover the east wing?\nI have a meeting.", {
       mentions: [imranId],
