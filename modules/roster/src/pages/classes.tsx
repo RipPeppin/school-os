@@ -198,7 +198,7 @@ function ClassRow({
         ) : (
           taken && (
             <span className="me-1 hidden items-center gap-1 text-xs text-muted-foreground md:flex">
-              <statusIcon.done aria-hidden="true" className="size-3.5" />
+              <statusIcon.done aria-hidden="true" className="size-3.5 text-muted-foreground" />
               {t("classes.attendanceTaken")}
             </span>
           )

@@ -181,7 +181,10 @@ function AttemptEssays({
               ? t("quizzes.marksFailed")
               : mark.isSuccess && (
                   <>
-                    <statusIcon.done className="me-1 inline size-4" aria-hidden />
+                    <statusIcon.done
+                      className="me-1 inline size-4 text-muted-foreground"
+                      aria-hidden
+                    />
                     {mark.data.score === null
                       ? t("quizzes.marksSavedWaiting")
                       : t("quizzes.marksSaved", { score: mark.data.score })}

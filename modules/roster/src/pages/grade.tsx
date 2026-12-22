@@ -256,7 +256,10 @@ export function GradePage({
               <p className="text-sm" aria-live="polite">
                 {savedFor && (
                   <>
-                    <statusIcon.done className="me-1 inline size-4" aria-hidden />
+                    <statusIcon.done
+                      className="me-1 inline size-4 text-muted-foreground"
+                      aria-hidden
+                    />
                     {t("work.savedFor", { name: savedFor })}
                   </>
                 )}
@@ -357,7 +360,7 @@ function DueDateForm({
       <p className="text-sm" aria-live="polite">
         {setDueDate.isSuccess && (
           <>
-            <statusIcon.done className="me-1 inline size-4" aria-hidden />
+            <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
             {t("work.dueDateSaved")}
           </>
         )}
@@ -454,7 +457,7 @@ function GradeForm({
         {submission ? (
           <>
             <p className="flex items-center gap-1 text-muted-foreground">
-              <statusIcon.done className="size-4 shrink-0" aria-hidden />
+              <statusIcon.done className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <span>
                 {t("work.turnedInOn", { date: shortDate(submission.submittedAt) })}
                 {result?.status === "late" && ` · ${t("work.status.late")}`}

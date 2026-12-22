@@ -87,7 +87,7 @@ function FeedSwitchesForm({ saved }: { saved: FeedSettings }) {
       <div aria-live="polite" className="empty:hidden">
         {done && !changed && (
           <p>
-            <statusIcon.done className="me-1 inline size-4" aria-hidden />
+            <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
             {t("calendar.feedSettings.saved")}
           </p>
         )}

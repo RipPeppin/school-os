@@ -368,7 +368,7 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
         )}
         {save.isSuccess && !isNew && (
           <output className="text-sm text-muted-foreground">
-            <statusIcon.done className="me-1 inline size-4" aria-hidden />
+            <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
             {t("lunch.manage.saved")}
           </output>
         )}
