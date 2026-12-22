@@ -18,6 +18,8 @@ import {
   usePending,
   usePolicy,
   usePreferences,
+  useMe,
+  useSetEnterToSend,
   useReschedule,
   useScheduled,
 } from "../hooks.ts";
@@ -83,6 +85,10 @@ function Preferences({ close }: Close) {
   const [storageError, storageFailed] = useState<ReturnType<typeof local.apply>>(null);
   const action = usePreferences();
   const [p, set] = useState(d.preferences);
+  // Kept on the person, not in Staff Hub: Messages reads the same choice (issue 747).
+  const { enterToSend } = useMe();
+  const saveEnter = useSetEnterToSend();
+  const [enter, setEnter] = useState(enterToSend);
   const [emoji, write] = useState(p.favorites.join(" "));
   const [invalid, fail] = useState(false);
   const change = (part: Partial<HubPreferences>) => set({ ...p, ...part });
@@ -95,6 +101,7 @@ function Preferences({ close }: Close) {
       fail(true);
       return;
     }
+    if (enter !== enterToSend) saveEnter.mutate({ on: enter });
     if (temporary !== local.temporary) {
       const error = local.apply(temporary);
       storageFailed(error);
@@ -158,8 +165,8 @@ function Preferences({ close }: Close) {
         />
         <Check
           label={t("enterSend")}
-          checked={p.enterToSend}
-          set={(enterToSend) => change({ enterToSend })}
+          checked={enter}
+          set={setEnter}
         />
         <div className="flex flex-col gap-2">
           <Check

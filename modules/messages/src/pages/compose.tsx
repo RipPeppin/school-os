@@ -9,9 +9,10 @@ import { Input } from "@school-os/ui/components/input";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { useDraft } from "@school-os/ui/lib/drafts";
+import { isSendKey } from "@school-os/ui/lib/send-keys";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { useStart } from "../hooks.ts";
-import { BackLink, LabeledSelect, usePersonName } from "./parts.tsx";
+import { BackLink, EnterHint, LabeledSelect, useEnterSends, usePersonName } from "./parts.tsx";
 
 type Errors = Partial<Record<"sectionId" | "to" | "subject" | "body", string | undefined>>;
 
@@ -21,6 +22,7 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
   const name = usePersonName();
   const navigate = useNavigate();
   const start = useStart();
+  const enterSends = useEnterSends();
   const [sectionId, setSectionId] = useState("");
   const [to, setTo] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
@@ -201,9 +203,15 @@ export function Compose({ classes }: { classes: RecipientClass[] }) {
             setBody(e.target.value);
             clear("body");
           }}
+          onKeyDown={(e) => {
+            if (!isSendKey(e, enterSends)) return;
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }}
           aria-invalid={!!errors.body || undefined}
-          aria-describedby={errors.body ? "compose-body-error" : undefined}
+          aria-describedby={errors.body ? "compose-body-hint compose-body-error" : "compose-body-hint"}
         />
+        <EnterHint id="compose-body-hint" />
         <FieldError id="compose-body-error">{errors.body}</FieldError>
       </div>
 

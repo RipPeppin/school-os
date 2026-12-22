@@ -7,6 +7,10 @@ title: "How do I read and answer messages?"
 3. Write your reply at the bottom.
 4. Tap **Send**.
 
+On a computer, **Enter** sends and **Shift + Enter** adds a line. To change this, clear **Send with Enter** under the box. Then **Ctrl + Enter** (**Command + Enter** on a Mac) sends. On a phone or tablet, **Enter** adds a line.
+
+The same choice applies to Staff Hub.
+
 Only the people in a conversation can read it.
 
 ## Find and sort messages

@@ -10,6 +10,8 @@ import type { MessageCursor, MessageFilter } from "@school-os/contract";
 import { useApi, usePendingChanges } from "@school-os/contract/react";
 import { z } from "zod";
 
+export { useSetEnterToSend } from "@school-os/contract/react";
+
 /** Who is signed in. The shell has loaded it before any screen renders. */
 export function useMe() {
   const api = useApi();
