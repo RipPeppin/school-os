@@ -15,6 +15,12 @@ export function useMe() {
   return useSuspenseQuery(api.core.me.queryOptions()).data;
 }
 
+/** The teacher's day, from the same one request as the rest of teacher Home (issue 445). */
+export function useTeacherDay() {
+  const api = useApi();
+  return useQuery(api.home.teacher.queryOptions());
+}
+
 /** Classes the viewer may see: a teacher's own, or every class for the principal and office. */
 export function useSections() {
   const api = useApi();

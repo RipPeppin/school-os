@@ -129,15 +129,9 @@ test("gradebook: Enter saves a score and moves down the column", async ({ page }
 
 test("fast grading: Ctrl+Enter saves and moves to the next student", async ({ page }) => {
   await open(page, teacher);
-  await tabTo(
-    page,
-    page.getByRole("region", { name: "Today's classes" }).getByRole("link", { name: "Math 6" }),
-    200,
-  );
+  await tabTo(page, page.getByRole("button", { name: /^Show all/ }), 200);
   await page.keyboard.press("Enter");
-  await tabTo(page, page.getByRole("link", { name: "Assignments" }), 200);
-  await page.keyboard.press("Enter");
-  await tabTo(page, page.getByRole("link", { name: "Linear equations" }).first(), 200);
+  await tabTo(page, page.getByRole("link", { name: /pieces of work to grade/ }), 200);
   await page.keyboard.press("Enter");
 
   const progress = page.getByText(/\d+ of \d+ graded/);

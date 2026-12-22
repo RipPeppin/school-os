@@ -1,6 +1,6 @@
 import { lazy } from "react";
 import { hasRole } from "@school-os/contract";
-import type { Person } from "@school-os/contract";
+import type { ModuleManifest, Person } from "@school-os/contract";
 import { useMe } from "../hooks.ts";
 
 // Each role's home is its own chunk, so a parent's phone never downloads the office screens.
@@ -25,14 +25,17 @@ const isK5 = (person: Person) => hasRole(person, "student") && (person.gradeLeve
 export function HomePage({
   studentId,
   announcementId,
+  manifests,
 }: {
+  /** Every module's manifest, for the widgets on Home (ADR 0005). */
+  manifests: readonly ModuleManifest[];
   studentId?: string | undefined;
   announcementId?: string | undefined;
 }) {
   const { person } = useMe();
   if (announcementId) return <AnnouncementSource id={announcementId} />;
   if (hasRole(person, "student")) return isK5(person) ? <K5Home /> : <StudentHome />;
-  if (hasRole(person, "teacher")) return <TeacherHome />;
+  if (hasRole(person, "teacher")) return <TeacherHome manifests={manifests} />;
   // Staff who are also parents open to their work; their children are under Grades (issue 119).
   if (hasRole(person, "parent") && !hasRole(person, "admin"))
     return <ParentHome studentId={studentId} />;

@@ -17,6 +17,7 @@ import { z } from "zod";
 import { AppError, NotFound, ScreenError } from "./components/app-error.tsx";
 import { SignIn } from "./components/sign-in.tsx";
 import { isSignedOut } from "./lib/api-client.ts";
+import { manifests } from "./menu.ts";
 import { Shell } from "./shell.tsx";
 
 // Every page is its own download, fetched when its route opens or a link to it is hovered, focused
@@ -104,7 +105,7 @@ const homeRoute = createRoute({
   validateSearch: z.object({ student: id, announcement: id }),
   component: showing(HomePage, function Home() {
     const { student, announcement } = homeRoute.useSearch();
-    return <HomePage studentId={student} announcementId={announcement} />;
+    return <HomePage manifests={manifests} studentId={student} announcementId={announcement} />;
   }),
 });
 

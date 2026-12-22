@@ -399,14 +399,12 @@ describePostgres("server on PostgreSQL", () => {
 
     const teacher = server(DEMO.teacher);
     const day = await teacher.home.teacher();
-    expect(day.today.length).toBeGreaterThan(0);
-    for (const { section, taken } of day.today)
-      expect(taken).toBe((await teacher.attendance.sectionToday({ sectionId: section.id })).taken);
-    expect(day.toGrade).toEqual(
-      (await teacher.assignments.toGrade()).slice(0, HOME_LIMITS.toGrade),
-    );
+    expect(day.meetings.length).toBeGreaterThan(0);
+    const toGrade = await teacher.assignments.toGrade();
+    expect(day.grading.waiting).toBe(toGrade.reduce((n, g) => n + g.waiting, 0));
+    expect(day.grading.oldest?.lineItem.id).toBe(toGrade[0]?.lineItem.id);
     const threads = await teacher.messaging.threads();
-    expect(day.unread.map((th) => th.id)).toEqual(
+    expect(day.messages.flatMap((m) => (m.kind === "family" ? [m.threadId] : []))).toEqual(
       threads.filter((th) => th.unread && !th.archived).map((th) => th.id),
     );
     // The student home is only the student's own.
