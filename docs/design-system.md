@@ -135,6 +135,8 @@ Type sizes: `h1` page title (`PageHeader`), `h2` section (`PageSection`), row ti
 | `eventKindIcon` | event, holiday sun, exam (the test shape), due clock, trip bus, meeting, project kanban, personal |
 | `attendanceIcon` | present check, absent x (red), tardy clock (amber), excused file |
 | `messageIcon` | announcement megaphone, urgent siren, message speech bubble (also the Messages nav icon) |
+| `senderIcon` | who wrote: student graduation cap, staff briefcase (also the Staff Hub nav, palette and alert icon). A family's message takes the speech bubble. Always with the word: "Parent · name", "Student", "Staff Hub" |
+| `feedbackIcon` | feedback about the app: the button that sends it and the page that reads it |
 | `statusIcon` | destructive circle-alert, warning triangle-alert, done circle-check (gray), info (gray) |
 
 A row that lists things of mixed kinds starts with an `IconTile` (or `WorkKindIcon`) and names the kind in its meta line, so the tile stays decorative (`aria-hidden`). Rows that are all the same kind don't need a tile.

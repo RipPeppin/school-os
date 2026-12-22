@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import {
   type MessageCursor,
   type MessageFilter,
+  type Person,
   type PersonId,
   type SectionId,
   type ThreadWithPeople,
@@ -34,6 +35,19 @@ function isUnread(
   const last = messages.at(-1);
   if (!last) return false;
   return readAt === undefined ? last.authorId !== personId : readAt < last.sentAt;
+}
+
+function aboutOf(
+  { givenName, familyName, arabicName }: Person,
+  participants: { personId: PersonId }[],
+  guardians: Set<PersonId>,
+) {
+  return {
+    givenName,
+    familyName,
+    ...(arabicName && { arabicName }),
+    guardianIds: participants.flatMap((p) => (guardians.has(p.personId) ? [p.personId] : [])),
+  };
 }
 
 /** Threads as `personId` sees them, in the order of `ids`. */
@@ -81,7 +95,11 @@ async function threadViews(
     .from(newest)
     .where(lte(newest.n, limit + 1))
     .orderBy(asc(newest.sentAt), asc(newest.id));
-  const people = await peopleById(db, [...new Set(participants.map((p) => p.personId))]);
+  const studentIds = threads.flatMap((th) => th.studentId ?? []);
+  const families = await familiesOf(db, studentIds);
+  const people = await peopleById(db, [
+    ...new Set([...participants.map((p) => p.personId), ...studentIds]),
+  ]);
   const sectionIds = threads.flatMap((th) => th.sectionId ?? []);
   const sections = sectionIds.length
     ? await db.select().from(t.section).where(inArray(t.section.id, sectionIds))
@@ -94,6 +112,11 @@ async function threadViews(
       .slice(-limit)
       .map((m) => ({ id: m.id, authorId: m.authorId, body: m.body, sentAt: m.sentAt }));
     const mine = ps.find((p) => p.personId === personId);
+    const student = studentId && people.get(studentId);
+    // Only guardians who are in the thread, so it names no one the viewer can't already see.
+    const guardians = new Set(
+      families.flatMap((f) => (studentId && f.studentIds.includes(studentId) ? f.guardianIds : [])),
+    );
     const sectionName = sections.find((s) => s.id === sectionId)?.courseName;
     return {
       ...th,
@@ -110,6 +133,7 @@ async function threadViews(
         ps.flatMap((p) => (p.readAt === null ? [] : [[p.personId, p.readAt]])),
       ),
       ...(sectionName && { sectionName }),
+      ...(student && { about: aboutOf(toPerson(student), ps, guardians) }),
       unread: isUnread(ms, mine?.readAt ?? undefined, personId),
       starred: mine?.starred ?? false,
       archived: mine?.archived ?? false,

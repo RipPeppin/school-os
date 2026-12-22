@@ -1,3 +1,4 @@
+import { senderIcon } from "@school-os/ui/lib/icons";
 import {
   CalendarDaysIcon,
   FolderIcon,
@@ -73,13 +74,13 @@ const icons = {
   class: BookOpenIcon,
   group: UsersIcon,
   staffGroup: UsersIcon,
-  message: MessageSquareIcon,
+  message: senderIcon.staff,
   thread: MessageSquareIcon,
   document: FileTextIcon,
   note: FileTextIcon,
   announcement: FileTextIcon,
-  decision: MessageSquareIcon,
-  channel: MessageSquareIcon,
+  decision: senderIcon.staff,
+  channel: senderIcon.staff,
 };
 const timestamp = (date: string) => shortDate(date) + " " + time(date);
 
