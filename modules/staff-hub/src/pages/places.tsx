@@ -1,5 +1,5 @@
 // The places of Staff Hub (issue 748): the front page, and the list beside whatever is open.
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { HashIcon, PlusIcon } from "lucide-react";
 import { errorKind, type PersonId } from "@school-os/contract";
 import { Badge } from "@school-os/ui/components/badge";
@@ -32,8 +32,9 @@ const row = "h-auto min-h-11 w-full justify-start gap-2.5 px-2 py-2 text-start f
 function Count({ n }: { n: number }) {
   const { t } = useHub();
   return n ? (
-    <Badge className="ms-auto shrink-0" aria-label={t("newCount", { count: n })}>
-      {n}
+    <Badge className="ms-auto shrink-0">
+      <span aria-hidden>{n}</span>
+      <span className="sr-only">{t("newCount", { count: n })}</span>
     </Badge>
   ) : null;
 }
@@ -50,7 +51,7 @@ function useChannels() {
 
 /** Direct conversations, newest first. */
 function usePeople() {
-  return useInbox({ filter: "direct" }).data?.topics ?? [];
+  return useInbox({ filter: "direct" });
 }
 
 function NeedsYou({ open }: { open: Go["open"] }) {
@@ -58,6 +59,8 @@ function NeedsYou({ open }: { open: Go["open"] }) {
   const front = useFront();
   const state = useTopicState();
   const [undo, offer] = useState<{ topicId: string; through: number; name: string } | null>(null);
+  // The pressed button leaves with its row, so focus goes to Undo.
+  const focus = useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
   if (front.error)
     return <QueryError kind={errorKind(front.error)} onRetry={() => void front.refetch()} />;
   if (!front.data) return <Loading />;
@@ -65,21 +68,24 @@ function NeedsYou({ open }: { open: Go["open"] }) {
     state.mutate({ topicId, action: { kind: "noReply", through } });
   return (
     <Section title={t("needsYou")}>
-      {undo && (
-        <output className="flex flex-wrap items-center gap-x-2 px-2 text-sm">
-          {t("noReplyDone", { name: undo.name })}
-          <Button
-            variant="link"
-            className="h-auto min-h-11 px-1 sm:min-h-8"
-            onClick={() => {
-              dismiss(undo.topicId, undo.through);
-              offer(null);
-            }}
-          >
-            {t("undo")}
-          </Button>
-        </output>
-      )}
+      <output className="flex flex-wrap items-center gap-x-2 px-2 text-sm empty:hidden">
+        {undo && (
+          <>
+            {t("noReplyDone", { name: undo.name })}
+            <Button
+              ref={focus}
+              variant="link"
+              className="h-auto min-h-11 px-1 sm:min-h-8"
+              onClick={() => {
+                dismiss(undo.topicId, undo.through);
+                offer(null);
+              }}
+            >
+              {t("undo")}
+            </Button>
+          </>
+        )}
+      </output>
       <Failure error={state.error} />
       {!front.data.items.length ? (
         <p className="px-2 py-2 text-sm text-muted-foreground">{t("nothingWaiting")}</p>
@@ -151,7 +157,7 @@ export function Front({ go }: { go: Go }) {
   const people = usePeople();
   const front = useFront();
   const waiting = new Set(front.data?.items.map((i) => i.topicId));
-  const others = people.filter((p) => !waiting.has(p.id));
+  const others = people.data?.topics.filter((p) => !waiting.has(p.id));
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 py-4 sm:px-5">
       <p className="px-2 text-sm text-muted-foreground">{t("staffOnlyNote")}</p>
@@ -174,7 +180,11 @@ export function Front({ go }: { go: Go }) {
           {t("browseChannels")}
         </Button>
       </Section>
-      {others.length > 0 && (
+      {people.error ? (
+        <QueryError kind={errorKind(people.error)} onRetry={() => void people.refetch()} />
+      ) : !others ? (
+        <Loading />
+      ) : others.length === 0 ? null : (
         <Section title={t("people")}>
           <ul className="divide-y rounded-xl border">
             {others.map((p) => {
@@ -224,6 +234,8 @@ function Unfolded({
 }) {
   const { t, title, channelName } = useHub();
   const inbox = useInbox({ channelId: channel, filter: "all" });
+  if (inbox.error)
+    return <QueryError kind={errorKind(inbox.error)} onRetry={() => void inbox.refetch()} />;
   if (!inbox.data) return <Loading />;
   return (
     <ul
@@ -345,9 +357,13 @@ export function Places({
           {t("browseChannels")}
         </Button>
       </Section>
-      {people.length > 0 && (
+      {people.error ? (
+        <QueryError kind={errorKind(people.error)} onRetry={() => void people.refetch()} />
+      ) : !people.data ? (
+        <Loading />
+      ) : people.data.topics.length === 0 ? null : (
         <Section title={t("people")}>
-          {people.map((p) => {
+          {people.data.topics.map((p) => {
             const other = p.participants.find((id: PersonId) => id !== d.viewerId);
             return (
               <Button

@@ -545,35 +545,6 @@ export async function activity(
   };
 }
 
-/**
- * Unread messages that mention the viewer or are written to them directly, the newest of each topic
- * (teacher Home, issue 766). The same visibility and history rules as the inbox.
- */
-export async function waiting(db: SchoolDb, d: HubDirectory) {
-  const rows = await db
-    .select({
-      topicId: h.id,
-      messageId: m.id,
-      authorId: m.senderId,
-      // A forward has no words of its own; isUnread has checked that its source can be read.
-      body: sql<string>`coalesce((select source.body from ${m} source where source.id = ${m.forwardedFrom}), ${m.body})`,
-    })
-    .from(m)
-    .innerJoin(h, eq(h.id, m.topicId))
-    .leftJoin(s, viewerState(d.viewerId))
-    .where(
-      and(
-        visible(d),
-        isUnread(d),
-        or(arrayContains(m.mentions, [d.viewerId]), isNull(h.channelId)),
-      ),
-    )
-    .orderBy(desc(m.seq))
-    // shortcut: the newest PAGE unread ones; a longer backlog is read in Staff Hub.
-    .limit(PAGE);
-  return rows.filter((r, i) => rows.findIndex((x) => x.topicId === r.topicId) === i);
-}
-
 /** A device sends only addresses. Neither locally saved text nor private filenames cross here. */
 export async function destinations(db: SchoolDb, d: HubDirectory, addresses: HubAddress[]) {
   const ids = addresses.flatMap((a) => (a.kind === "topic" ? [a.topicId] : []));
@@ -889,14 +860,16 @@ function unmuted(d: HubDirectory) {
 /**
  * Needs you (issue 748), the newest of each conversation. A mention or direct message waits, read or
  * not, until the viewer writes after it or says no reply is needed. A reply in a conversation they
- * started waits only until read. The same visibility and history rules as the inbox.
+ * started waits only until read. The same visibility and history rules as the inbox. The front page
+ * and the teacher Home (issue 766) both show these.
  */
-async function waiting(db: SchoolDb, d: HubDirectory) {
+export async function waiting(db: SchoolDb, d: HubDirectory) {
   const me = d.viewerId;
   const mentioned = arrayContains(m.mentions, [me]);
   const rows = await db
     .selectDistinctOn([h.id], {
       topic: h,
+      topicId: h.id,
       messageId: m.id,
       seq: m.seq,
       authorId: m.senderId,
@@ -949,7 +922,6 @@ export async function front(db: SchoolDb, d: HubDirectory) {
       const a = audience(d, topic);
       return {
         ...row,
-        topicId: topic.id,
         channelId: topic.channelId,
         title: topic.title,
         participants:
