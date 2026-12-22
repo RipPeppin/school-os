@@ -199,6 +199,11 @@ export const core = {
       .set({ printSettings: sql`${t.school.printSettings} || ${JSON.stringify(input)}::jsonb` });
   }),
 
+  setStaffAlerts: os.core.setStaffAlerts.handler(async ({ context, input }) => {
+    can.changeSchoolSettings(context.viewer);
+    await context.db.update(t.school).set({ staffAlerts: input.on });
+  }),
+
   sections: os.core.sections.handler(({ context, input }) => sectionsFor(context, input)),
 
   roster: os.core.roster.handler(async ({ context, input }) => {

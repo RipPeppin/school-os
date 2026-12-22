@@ -17,6 +17,8 @@ export const ErrorReason = z.enum([
   "recordChanged",
   /** A standard just ticked is retired, in a set that is off, or a heading (issue 607). `ids` says which. */
   "standardUnavailable",
+  /** An alert refused before any text: the host has set up no SMS provider. */
+  "smsNotSetUp",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({

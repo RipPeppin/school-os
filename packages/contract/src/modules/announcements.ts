@@ -19,6 +19,10 @@ export const AnnouncementAudience = z.discriminatedUnion("scope", [
   }),
 ]);
 
+/** Who an emergency alert's notice in the app is for: the school's setting at the moment it was sent. */
+export const AlertTo = z.enum(["families", "familiesAndStaff"]);
+export type AlertTo = z.infer<typeof AlertTo>;
+
 export const Announcement = SchoolScoped.extend({
   authorId: PersonId,
   audience: AnnouncementAudience,
@@ -28,6 +32,8 @@ export const Announcement = SchoolScoped.extend({
   /** Set when the author changed it after posting, so readers know the text moved. */
   editedAt: IsoDateTime.optional(),
   urgent: z.boolean(),
+  /** Set only on an emergency alert's notice (issue 734): who it was for when it was sent. */
+  alertTo: AlertTo.optional(),
 });
 
 /** An announcement as readers see it: who sent it, and which class for a class notice. */

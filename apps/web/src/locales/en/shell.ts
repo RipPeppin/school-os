@@ -225,6 +225,8 @@ export const shell = {
     privateEndpoint: "That address is on the school's own network.",
     takeWindowClosed: "Attendance can only be taken on the day itself.",
     attachmentUnavailable: "An attachment is unavailable. Remove it and attach it again.",
+    smsNotSetUp:
+      "Nothing was sent: text messages aren't set up on this server. Ask whoever runs it for your school.",
     topicMerged:
       "This topic was merged. Review your reply in the combined conversation before sending.",
     standardUnavailable:

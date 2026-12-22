@@ -45,6 +45,7 @@ import {
   type FeedSettings,
   type Alert,
   type AlertTemplate,
+  type AlertTo,
   type Project,
   type ProjectLabel,
   type ProjectStage,
@@ -131,6 +132,8 @@ export const school = pgTable("school", {
     .$type<PrintSettings>()
     .notNull()
     .default({ ...DEFAULT_PRINT_SETTINGS }),
+  /** Do staff see emergency alerts in the app (issue 734)? Read when one is sent; the owner's default: yes. */
+  staffAlerts: boolean("staff_alerts").notNull().default(true),
 });
 
 const schoolId = () =>
@@ -1345,6 +1348,8 @@ export const announcement = pgTable(
     publishedAt: text("published_at").notNull(),
     editedAt: text("edited_at"),
     urgent: boolean().notNull(),
+    /** Set only on an emergency alert's notice, when it is sent: who it was for (issue 734). */
+    alertTo: text("alert_to").$type<AlertTo>(),
   },
   (t) => [index().on(t.publishedAt)],
 );

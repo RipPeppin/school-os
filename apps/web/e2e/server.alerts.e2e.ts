@@ -19,7 +19,14 @@ async function deleteNotice(principal: Page, title: string) {
   await expect(notice).toHaveCount(0);
 }
 
-test("the principal tests, sends and closes an emergency alert; families see it, others don't and can't send one", async ({
+/** The alert is the first thing under the page title on this staff member's Home. */
+async function leadsHome(staff: Page, section: string, message: string) {
+  const first = staff.getByRole("main").getByRole("region").first();
+  await expect(first).toHaveAccessibleName(section);
+  await expect(first.getByRole("listitem").first()).toContainText(message);
+}
+
+test("the principal tests, sends and closes an emergency alert; families and staff see it, and only the principal can send one", async ({
   as,
 }) => {
   const title = "Journey: burst pipe in the gym";
@@ -44,6 +51,8 @@ test("the principal tests, sends and closes an emergency alert; families see it,
   await open(parent, "/");
   await expect(attention).toBeVisible();
   await expect(parent.getByText(title)).toHaveCount(0);
+  await open(teacher, "/");
+  await expect(teacher.getByText(title)).toHaveCount(0);
 
   // Reviews who it reaches, goes back once to fix the wording, and sends it.
   await principal.getByRole("button", { name: "Review and send" }).click();
@@ -58,6 +67,9 @@ test("the principal tests, sends and closes an emergency alert; families see it,
     .innerText();
   const phones = /\d+/.exec(reach)?.[0] ?? "";
   expect(Number(phones)).toBeGreaterThan(0);
+  await expect(
+    principal.getByText("Staff see it in the app too, at the top of Home."),
+  ).toBeVisible();
   await principal.getByRole("button", { name: `Send to ${phones} phones` }).click();
   await expect(principal.getByRole("heading", { name: "Alert sent" })).toBeVisible();
 
@@ -65,12 +77,12 @@ test("the principal tests, sends and closes an emergency alert; families see it,
   await open(parent, "/");
   await expect(attention.getByRole("listitem").first()).toContainText(`${message} Thank you.`);
 
-  // A teacher with no child here isn't sent it. The office sees it but can't send one.
-  await open(teacher, "/");
-  await expect(teacher.getByText(title)).toHaveCount(0);
-  await expect(teacher.getByRole("link", { name: "Send emergency alert" })).toHaveCount(0);
-  await open(office, "/");
-  await expect(office.getByRole("link", { name: "Send emergency alert" })).toHaveCount(0);
+  // A teacher with no child here and the office see it first on Home too, but can't send one.
+  for (const staff of [teacher, office]) {
+    await open(staff, "/");
+    await leadsHome(staff, "Emergency alerts", `${message} Thank you.`);
+    await expect(staff.getByRole("link", { name: "Send emergency alert" })).toHaveCount(0);
+  }
   for (const blocked of [office, teacher]) {
     await open(blocked, "/alerts");
     await expect(blocked.getByText("Only the principal can send emergency alerts.")).toBeVisible();
@@ -89,6 +101,10 @@ test("the principal tests, sends and closes an emergency alert; families see it,
   await expect(principal.getByRole("heading", { name: "Alert sent" })).toBeVisible();
   await open(parent, "/");
   await expect(attention.getByText(allClear, { exact: true })).toBeVisible();
+  for (const staff of [teacher, office]) {
+    await open(staff, "/");
+    await leadsHome(staff, "Emergency alerts", `${allClear}. School is open.`);
+  }
   await open(principal, "/");
   await expect(principal.getByText(/^Today's alert is still open/)).toHaveCount(0);
 
@@ -99,14 +115,65 @@ test("the principal tests, sends and closes an emergency alert; families see it,
   await expect(attention).toBeVisible();
   await expect(parent.getByText(title)).toHaveCount(0);
   await expect(parent.getByText(allClear)).toHaveCount(0);
+  await open(teacher, "/");
+  await expect(teacher.getByRole("region", { name: "Emergency alerts" })).toHaveCount(0);
 });
 
-test("on an Arabic phone the principal sends the closure alert and a parent reads it in Arabic", async ({
+test("with the school setting off, families get the alert and a teacher sees nothing, even once it is on again", async ({
+  as,
+}) => {
+  const title = "Journey: ice on the car park";
+  const principal = await as("staff-principal");
+  const parent = await as("guardian-demo-1");
+  const teacher = await as("staff-math");
+  const setting = principal.getByRole("checkbox", { name: "Show emergency alerts to staff" });
+  /** Switches the setting with the keyboard and waits until the server has saved it. */
+  const toggle = async (on: boolean) => {
+    await open(principal, "/school-settings");
+    await expect(setting).toBeChecked({ checked: !on });
+    await setting.focus();
+    await principal.keyboard.press("Space");
+    await expect(toast(principal, "Saved")).toBeVisible();
+    await expect(setting).toBeChecked({ checked: on });
+  };
+
+  await toggle(false);
+  await open(principal, "/alerts?template=custom");
+  await principal
+    .getByRole("textbox", { name: "Message" })
+    .fill(`${title}. Use the side entrance.`);
+  await principal.getByRole("button", { name: "Review and send" }).click();
+  await expect(principal.getByText(/^This goes to \d+ phones in \d+ families\.$/)).toBeVisible();
+  await expect(principal.getByText(/^Staff don't see it in the app/)).toBeVisible();
+  await principal.getByRole("button", { name: /^Send to \d+ phones$/ }).click();
+  await expect(principal.getByRole("heading", { name: "Alert sent" })).toBeVisible();
+  await expect(principal.getByText(/^Staff don't see it in the app/)).toBeVisible();
+
+  const attention = parent.getByRole("region", { name: "Needs your attention" });
+  await open(parent, "/");
+  await expect(attention.getByRole("listitem").first()).toContainText(title);
+  await open(teacher, "/");
+  await expect(teacher.getByText(title)).toHaveCount(0);
+
+  // Put back for the tests that follow. It counts from the next alert, so this one stays hidden.
+  await toggle(true);
+  await open(teacher, "/");
+  await expect(teacher.getByText(title)).toHaveCount(0);
+
+  await open(principal, "/");
+  await deleteNotice(principal, title);
+  await open(parent, "/");
+  await expect(attention).toBeVisible();
+  await expect(parent.getByText(title)).toHaveCount(0);
+});
+
+test("on an Arabic phone the principal sends the closure alert; a parent and a teacher read it in Arabic", async ({
   as,
 }) => {
   const title = "Cedar Hill: لا دوام اليوم";
   const principal = await as("staff-principal", { phone: true, language: "ar" });
   const parent = await as("guardian-demo-1", { phone: true, language: "ar" });
+  const teacher = await as("staff-math", { phone: true, language: "ar" });
   const attention = parent.getByRole("region", { name: "يحتاج إلى انتباهك" });
   await open(parent, "/");
   await expect(attention).toBeVisible();
@@ -118,10 +185,15 @@ test("on an Arabic phone the principal sends the closure alert and a parent read
     new RegExp(`^${title}\\. أبقوا أبناءكم في البيت`),
   );
   await principal.getByRole("button", { name: "راجع وأرسل" }).click();
+  await expect(
+    principal.getByText("يراه الموظفون أيضًا في التطبيق، في أعلى الصفحة الرئيسية."),
+  ).toBeVisible();
   await principal.getByRole("button", { name: /^أرسل إلى/ }).click();
   await expect(principal.getByRole("heading", { name: "أُرسل التنبيه" })).toBeVisible();
   await open(parent, "/");
   await expect(attention.getByRole("listitem").first()).toContainText(title);
+  await open(teacher, "/");
+  await leadsHome(teacher, "تنبيهات الطوارئ", title);
 
   // Deleting the notice clears the parent's Home for the tests that follow.
   await open(principal, "/");

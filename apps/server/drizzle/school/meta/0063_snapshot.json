@@ -1,5 +1,5 @@
 {
-  "id": "46ca6e82-fa63-4b6e-925c-c714e50d2a4e",
+  "id": "fc30955f-8c91-4dd6-bbb2-967d487eb3d0",
   "prevId": "49482f92-b64a-43af-a135-46b413f4a0b4",
   "version": "7",
   "dialect": "postgresql",
@@ -169,6 +169,12 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": true
+        },
+        "alert_to": {
+          "name": "alert_to",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -4766,13 +4772,6 @@
           "notNull": true,
           "default": true
         },
-        "standard_ids": {
-          "name": "standard_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -6977,6 +6976,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{\"paperSize\":\"letter\",\"confidentialLine\":true}'::jsonb"
+        },
+        "staff_alerts": {
+          "name": "staff_alerts",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         }
       },
       "indexes": {},
@@ -7577,23 +7583,7 @@
           "default": false
         }
       },
-      "indexes": {
-        "standard_parent_id_index": {
-          "name": "standard_parent_id_index",
-          "columns": [
-            {
-              "expression": "parent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "standard_school_id_school_id_fk": {
           "name": "standard_school_id_school_id_fk",
@@ -8384,13 +8374,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
-        },
-        "standard_ids": {
-          "name": "standard_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
         },
         "revision": {
           "name": "revision",

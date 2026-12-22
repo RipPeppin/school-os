@@ -1,7 +1,7 @@
 import { AlertTemplate, SMS_COST_PER_SEGMENT, smsSegments, type Alert } from "@school-os/contract";
 import { errorKind, holds } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Alert as Callout, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
@@ -13,12 +13,19 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { Badge } from "@school-os/ui/components/badge";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
-import { messageIcon } from "@school-os/ui/lib/icons";
+import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import { useFormat } from "../format.ts";
 import { useAlertAudience, useMe, useSendAlert } from "../hooks.ts";
 
 type Lang = "en" | "ar";
+
+/**
+ * Did the server turn the alert away before the first text? A lost answer (a dropped connection, a
+ * timeout, a proxy's error) says nothing about that: the texts may be out.
+ */
+const surelyNotSent = (error: unknown) =>
+  !["network", "server", "unknown"].includes(errorKind(error));
 
 /**
  * Emergency texts to every family (#23). Write, check who it reaches and what it
@@ -38,6 +45,11 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [message, setMessage] = useState(() => textFor(template, lang));
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
+  // An alert to families whose answer was lost: said on both steps until one is sent. A
+  // refused retry says nothing about the first try.
+  const [unsure, setUnsure] = useState(false);
+  // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
+  const sending = useRef(false);
 
   if (!allowed)
     return (
@@ -60,28 +72,58 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
     currency: "USD",
   });
 
+  const refusal = (error: unknown) =>
+    t(errorKind(error) === "smsNotSetUp" ? "errors.smsNotSetUp" : "alerts.failed");
+  const onSettled = () => {
+    sending.current = false;
+  };
   const sendTest = () => {
-    if (send.isPending) return;
+    if (sending.current) return;
+    sending.current = true;
     send.mutate(
       { template, message, test: true },
       {
         onSuccess: () => toast.add({ title: t("alerts.testSent") }),
-        onError: () => toast.add({ title: t("alerts.failed"), type: "error" }),
+        onError: (error) =>
+          toast.add({
+            title: !surelyNotSent(error)
+              ? t("alerts.testUnsure")
+              : unsure
+                ? t("alerts.testNotSent")
+                : refusal(error),
+            type: "error",
+          }),
+        onSettled,
       },
     );
   };
   const sendAll = () => {
-    if (send.isPending) return;
+    if (sending.current) return;
+    sending.current = true;
     send.mutate(
       { template, message, test: false },
       {
         onSuccess: (alert) => {
+          setUnsure(false);
           setSent(alert);
           setStep("sent");
         },
+        onError: (error) => {
+          if (!surelyNotSent(error)) setUnsure(true);
+        },
+        onSettled,
       },
     );
   };
+
+  // Not a failed test's error, which its toast told.
+  const refused = send.isError && !send.variables.test && surelyNotSent(send.error);
+  const warning = unsure && (
+    <ErrorText>
+      {refused && `${t("alerts.tryNotSent")} `}
+      {t("alerts.unsure")}
+    </ErrorText>
+  );
 
   if (step === "sent" && sent)
     return (
@@ -124,6 +166,9 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
               families: audience.data?.families ?? 0,
             })}
           </p>
+          {audience.data && (
+            <p>{t(audience.data.staff ? "alerts.staffSee" : "alerts.staffDont")}</p>
+          )}
           <blockquote
             className="rounded-xl border bg-card p-4 whitespace-pre-wrap"
             dir={lang === "ar" ? "rtl" : "ltr"}
@@ -138,7 +183,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
             <li>{t("alerts.optedOut", { count: audience.data?.optedOut ?? 0 })}</li>
           </ul>
           <p className="text-sm text-muted-foreground">{t("alerts.cantRecall")}</p>
-          {send.isError && <ErrorText>{t("alerts.failed")}</ErrorText>}
+          {warning || (refused && <ErrorText>{refusal(send.error)}</ErrorText>)}
           <div className="flex flex-wrap gap-3">
             <Button variant="danger" onClick={sendAll} disabled={send.isPending}>
               <messageIcon.urgent data-icon="inline-start" />
@@ -213,6 +258,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
         {audience.isLoadingError && (
           <QueryError kind={errorKind(audience.error)} onRetry={audience.refetch} />
         )}
+        {warning}
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="destructive"
@@ -234,6 +280,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
 function Report({ alert }: { alert: Alert }) {
   const { t } = useTranslation();
   const r = alert.report;
+  const allClear = alert.template === "allClear";
   const stats = [
     ["sent", r.sent],
     ["delivered", r.delivered],
@@ -251,6 +298,35 @@ function Report({ alert }: { alert: Alert }) {
           </div>
         ))}
       </dl>
+      {r.recordFailed && (
+        <Callout variant="destructive">
+          <statusIcon.destructive aria-hidden />
+          <AlertTitle>{t("alerts.notSaved")}</AlertTitle>
+          <AlertDescription>
+            {t(
+              r.delivered === 0
+                ? "alerts.noTexts"
+                : allClear
+                  ? "alerts.textsOutAllClear"
+                  : "alerts.textsOut",
+            )}{" "}
+            {t(allClear ? "alerts.notSavedAllClear" : "alerts.notSavedHelp")}
+          </AlertDescription>
+        </Callout>
+      )}
+      {r.noticeFailed ? (
+        <Callout variant="destructive">
+          <statusIcon.destructive aria-hidden />
+          <AlertTitle>{t("alerts.notInApp")}</AlertTitle>
+          <AlertDescription>
+            {t(r.inApp === "families" ? "alerts.notInAppFamilies" : "alerts.notInAppStaff")}
+          </AlertDescription>
+        </Callout>
+      ) : (
+        r.inApp && (
+          <p>{t(r.inApp === "familiesAndStaff" ? "alerts.staffSee" : "alerts.staffDont")}</p>
+        )
+      )}
       <PageSection
         title={t("alerts.notReached", { count: r.notReached.length })}
         description={r.notReached.length ? t("alerts.notReachedHelp") : undefined}
