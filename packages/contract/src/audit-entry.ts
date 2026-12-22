@@ -205,6 +205,22 @@ export const AuditEntry = z.discriminatedUnion("action", [
     updated: z.number().int(),
     rowsSkipped: z.number().int(),
   }),
+  /** A curriculum standard set was imported or updated; the subject is the set (issue 606). */
+  AuditBase.extend({
+    action: z.literal("standards.imported"),
+    title: z.string(),
+    source: z.enum(["link", "case", "csv"]),
+    added: z.number().int(),
+    changed: z.number().int(),
+    returned: z.number().int(),
+    retired: z.number().int(),
+  }),
+  /** A standard set was turned on or off; the subject is the set (issue 606). */
+  AuditBase.extend({
+    action: z.literal("standards.switched"),
+    title: z.string(),
+    active: z.boolean(),
+  }),
 ]);
 
 export type AuditEntry = z.infer<typeof AuditEntry>;

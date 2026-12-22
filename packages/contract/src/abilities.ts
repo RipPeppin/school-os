@@ -74,6 +74,8 @@ export const SCHOOL_ABILITIES = [
   "recordDrills",
   /** The school's own settings, such as paper size and the confidentiality line on printouts (issue 672). */
   "changeSchoolSettings",
+  /** Import curriculum standard sets, and turn them on or off (issue 606). */
+  "manageStandards",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);

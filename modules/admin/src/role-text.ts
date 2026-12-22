@@ -45,6 +45,7 @@ export const ABILITY_AREAS = {
     "manageLunch",
     "recordDrills",
     "changeSchoolSettings",
+    "manageStandards",
   ],
 } as const satisfies Record<string, readonly Ability[]>;
 

@@ -252,6 +252,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | How am I doing | A student or parent sees, in charts, their grade over time, each category against its weight, and the work that is missing or late, with what to do next. | P, 612 | new | beta | Working |
 | Strengths and weak spots | Rubric scores add up across assignments, so a student, parent or teacher sees which criteria are strong and which need work. | P, 612, T | new | 1.0 | Planned |
 | Class at a glance | The teacher sees the whole class in charts: grade spread, missing work, which assignments most students struggled with, and who is falling behind. | T, A | Canvas (paid) | beta | Working |
+| Curriculum standard sets | Staff with `manageStandards` import standards from a CASE link or file (Florida publishes its own) or the school's spreadsheet, see what changes before saving, and turn each set on or off. A re-import matches on permanent IDs: standards are updated, added, retired or brought back, never deleted ([#606](https://github.com/Today20092/school-os/issues/606)). Tagging work and coverage come next (#607, #608). | A | Canvas, Schoology | later | Working |
 | Standards-based grading | Work is tagged to standards, and the gradebook shows mastery for each standard. | T, A | Canvas, School Pro, Classroom | later | Planned |
 
 ### attendance

@@ -21,6 +21,7 @@ import { cover } from "./ar/cover.ts";
 import { permissions } from "./ar/permissions.ts";
 import { feedbackList } from "./ar/feedbackList.ts";
 import { schoolSettings } from "./ar/schoolSettings.ts";
+import { standards } from "./ar/standards.ts";
 import { drills } from "./ar/drills.ts";
 import { webhooks } from "./ar/webhooks.ts";
 import { alerts } from "./ar/alerts.ts";
@@ -55,6 +56,7 @@ export const ar = {
   webhooks,
   feedbackList,
   schoolSettings,
+  standards,
   drills,
   alerts,
   conferences,

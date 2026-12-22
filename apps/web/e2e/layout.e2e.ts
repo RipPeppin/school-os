@@ -230,6 +230,7 @@ const screens: Record<string, Screen> = {
   feedback: { route: "/feedback", viewer: principal, path: "/feedback" },
   alerts: { route: "/alerts", viewer: principal, path: "/alerts" },
   drills: { route: "/drills", viewer: principal, path: "/drills" },
+  standards: { route: "/standards", viewer: principal, path: "/standards" },
   "school settings": { route: "/school-settings", viewer: principal, path: "/school-settings" },
 };
 

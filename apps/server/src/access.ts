@@ -913,6 +913,8 @@ export const can = {
   recordDrills: (person: Viewer) => allow(holds(person, "recordDrills")),
   /** The School settings page (issue 672): the Principal, and whoever the school gives `changeSchoolSettings`. */
   changeSchoolSettings: (person: Viewer) => allow(holds(person, "changeSchoolSettings")),
+  /** Curriculum standard sets (issue 606): the Principal, and whoever the school gives `manageStandards`. */
+  manageStandards: (person: Viewer) => allow(holds(person, "manageStandards")),
   /** Staff mark themselves present at drills and add their follow-up action (issue 541). */
   attendDrills: (person: PersonRow) => allow(isStaff(person)),
   /** Webhooks send the school's events to outside systems (#34): Principal only. */

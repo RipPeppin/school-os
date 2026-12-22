@@ -136,6 +136,7 @@ export const permissions = {
     manageLunch: "إعداد قوائم الغداء ورؤية الطلبات",
     recordDrills: "تسجيل تمارين السلامة وتدريب الموظفين",
     changeSchoolSettings: "تغيير إعدادات المدرسة، مثل حجم الورق للمطبوعات",
+    manageStandards: "استيراد معايير المنهج وتشغيل مجموعاتها أو إيقافها",
   },
   throughGroup: "من مجموعة {{group}}",
   groups: "المجموعات",
