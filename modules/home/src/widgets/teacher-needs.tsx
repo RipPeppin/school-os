@@ -1,9 +1,8 @@
 import { errorKind, mayInClass, type TeacherHomeData } from "@school-os/contract";
-import { BriefcaseIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { clock, personName, relativeDay } from "@school-os/ui/lib/format";
-import { classToolIcon, messageIcon, workKindIcon } from "@school-os/ui/lib/icons";
+import { classToolIcon, messageIcon, senderIcon, workKindIcon } from "@school-os/ui/lib/icons";
 import { useSchoolClock } from "@school-os/ui/lib/school-clock";
 
 import { useMe, useTeacherHome } from "../hooks.ts";
@@ -79,7 +78,7 @@ function TeacherRows({ data, readAt }: { data: TeacherHomeData; readAt: number }
       rows.push({
         id: m.messageId,
         kind: "staffHub",
-        icon: BriefcaseIcon,
+        icon: senderIcon.staff,
         title: `${personName(m.from)} · ${t("nav.staffHub")}`,
         detail: excerpt,
         link: { to: "/staff-hub", search: { topic: m.topicId, message: m.messageId } },
