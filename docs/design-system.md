@@ -44,7 +44,7 @@ The accent hue is a theme seed ([ADR 0013](adr/0013-theme-seeds-for-schools-clas
 | Card or panel | `<Card>` (uses `bg-card text-card-foreground`) |
 | Hover or selected row | `bg-accent text-accent-foreground` |
 | Secondary text | `text-muted-foreground` |
-| Status label | `<Badge variant="success \| warning \| info \| destructive">` (adds the status icon). Neutral labels and counts: `secondary` or `outline`. See "What colour, shape and size mean". |
+| Status label | `<Badge variant="warning \| destructive">` (adds the status icon), for something unusual only. Finished: a gray tick and words. See "When to use what". |
 | Kind of thing in a row | `<IconTile icon={…} tone="quiet">` with an icon from `@school-os/ui/lib/icons`; `<WorkKindIcon kind>` for work |
 | Callout | `<Alert>` |
 | Final step of a serious action (send an alert, delete) | `<Button variant="danger">` (solid red). The way into it uses `variant="destructive"` (tinted), so it doesn't alarm people every day. |
@@ -52,9 +52,59 @@ The accent hue is a theme seed ([ADR 0013](adr/0013-theme-seeds-for-schools-clas
 | Link | `text-primary` |
 | Focus | `ring-ring` (outline kept for forced colours) |
 
+## When to use what
+
+One vocabulary for every screen, so people learn it once ([ADR 0015](adr/0015-one-interface-vocabulary.md), [sources](research/2026-12-22-interface-rules.md)). Before you add anything, ask:
+
+1. Would anyone miss it? If not, leave it out.
+2. What is the one thing to see first? Make that loudest and everything around it quieter.
+3. Do we already have a way to do this? Use the same one, in the same place.
+
+### The parts of a page
+
+Every page below the menu has these, in this order:
+
+1. **Path**: where you are and the way back. On a phone, one link back to the page above.
+2. **Heading**: icon, name, one line of facts, and at most one main button.
+3. **The answer** the person came for, in one large panel, on pages that have one (a grade, how much is graded, the class that is on now).
+4. **Sections** of rows. A row is an icon when kinds differ, a name, one gray line, a status when something is unusual, and an arrow when it opens a page.
+
+Messages and Staff Hub keep the list beside the open conversation on a computer.
+
+### Things people press
+
+| Use | When | Why |
+| --- | --- | --- |
+| Main button (filled) | One per page, named with a verb. When the job is done it becomes a quiet line with "Change" or "Undo". On a phone it stays at the bottom of the screen. | Two make people stop and choose, and one that stays loud gets ignored. |
+| Outlined button | Something else you can do on this page. | It looks as strong as it is needed. |
+| Text button in `primary` | A small tool inside one section, such as "Edit plan". | |
+| Row with an arrow | Opens a page, and goes straight to the thing itself: a comment opens that conversation, a score opens that test. | Nobody should have to find it a second time. |
+| Underlined link | Only inside a sentence. | Rows and buttons already look pressable. |
+| Tabs | One thing with several separate tools, such as a class. Six at most, always the same ones, one row, never tabs inside tabs. | Tabs that come and go stop being a map. |
+| Chips | Change what this page shows, such as which child. They never open another page. | Keeps "filter" and "go" apart. |
+| Dialog | A short task that returns to the same place. Anything longer is a page. | |
+
+Everything pressable is at least 44px tall on a phone.
+
+### Things that inform
+
+| Use | When | Why |
+| --- | --- | --- |
+| Tag (`Badge`) | Only something unusual that is true now, one per row. No tag means all is well. | When every row has one, none stands out. |
+| Gray line | Facts that could change what someone does next. | The rest is noise while scanning. |
+| Icon | To tell kinds apart, or with a status or a button, always with words. If every row would have the same icon, leave it out. | The same icon everywhere says nothing. |
+| Empty state | Say what is true and what to do next: "Not graded yet", never a 0. | A blank or a zero looks like a bad grade or a broken page. |
+
+### After someone presses
+
+- Show the result where they pressed: the button itself changes. Use a toast only when that place is gone.
+- Offer "Undo" or "Change". Ask "Are you sure?" only when it can't be taken back.
+
 ## What colour, shape and size mean
 
 Every visual property carries one meaning, the same on every screen, so people learn it once. If a property has no meaning in a place, leave it neutral.
+
+**Not built yet:** some screens still use green for done, blue for notices and the near-black tile for tests. [#793](https://github.com/Today20092/school-os/issues/793) changes them. New work follows the tables below.
 
 **Hue says status, nothing else.** A status colour always appears with its status icon (`statusIcon` in `@school-os/ui/lib/icons`), so colour is never the only cue. `<Badge>` adds the icon for you.
 
@@ -62,22 +112,22 @@ Every visual property carries one meaning, the same on every screen, so people l
 | --- | --- | --- |
 | `destructive` (red) | Wrong now, or needs action now | Missing work, absent, failed delivery, urgent alert, error |
 | `warning` (amber) | Becomes a problem soon if ignored | Due today, late, tardy, stale project |
-| `success` (green) | Done, or fine | Turned in, present, attendance taken, delivered |
-| `info` (blue) | Worth knowing, no action needed | Excused, notices |
 | `primary` (school colour) | You can act here | Main button, links, active nav, selected option |
 | `tint-*` | Which class | Class name, class colour bar. Never a status. |
-| neutral (`foreground`, `muted-*`) | Everything else, including categories | Event kinds, stages, counts, "Coming up" |
+| `foreground` as a fill (near-black, near-white in dark) | Happening now | The time line, the "Now" tag, the current step |
+| neutral (`muted-*`) | Everything else: finished, fine, worth knowing, and categories. Finished gets a gray tick and words. | Turned in, attendance taken, excused, event kinds, counts, "Coming up" |
 
-Don't use a status hue for a category. A holiday is not "success", a test is not "warning", and a count of work to grade is not "info". Categories get a shape instead.
+Don't use a status hue for a category. A test is not "warning" and a holiday is not "primary". Categories get a shape instead. Green is never "done", because a school may pick green as its own colour, which means "you can act here".
 
 **Contrast and size say how much it matters.** Rank on one scale wherever it applies:
 
 | Level | Text | Icon tile (`IconTile` tone) |
 | --- | --- | --- |
-| Act now | The attention list on home screens, and only there | status tone (`destructive`, `warning`, `info`) |
-| Prepare for | `font-medium` title | `strong` (solid foreground): tests |
-| Notice | `font-medium` title | `medium`: quizzes |
-| Routine | `font-medium` title, `text-sm text-muted-foreground` meta line | `quiet`: homework, classwork, events |
+| Act now | The attention list on home screens, and only there | status tone (`destructive`, `warning`) |
+| Prepare for | `font-medium` title | `medium`: tests and quizzes still to come |
+| Routine | `font-medium` title, `text-sm text-muted-foreground` meta line | `quiet`: homework, classwork, events, and any past work |
+
+The largest thing on a page is the answer the person came for. Use bold for what people scan for and gray for what supports it. Keep what belongs together close, and add a line or a box only when space alone doesn't show it.
 
 Type sizes: `h1` page title (`PageHeader`), `h2` section (`PageSection`), row title `font-medium`, meta `text-sm text-muted-foreground`, fine print `text-xs text-muted-foreground`. Icon tiles are `md` (32px) in lists, `sm` in dense tables, and `lg` only on the K–5 home.
 
