@@ -6,7 +6,7 @@
 import { type ApiClient } from "@school-os/contract";
 import { ApiProvider, createApiUtils } from "@school-os/contract/react";
 import { Toaster } from "@school-os/ui/components/toast";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -18,7 +18,6 @@ import { createServerClient } from "../lib/api-client.ts";
 import { shownOnScreens } from "../lib/device.ts";
 import type { OfflineQueue } from "../lib/offline-queue.ts";
 import i18n from "../lib/i18n.ts";
-import { createQueryClient } from "../lib/query-client.ts";
 import { createAppRouter } from "../router.tsx";
 
 /** The fake school's people these tests view as (DEMO in packages/fake-data, which the app never imports). */
@@ -59,7 +58,7 @@ if (process.env["CONTROL_DATABASE_URL"]) {
   }, 60_000);
 }
 
-type SentRefresh = { refresh: (forbidden: boolean) => Promise<unknown> };
+type SentRefresh = { refresh: () => Promise<unknown> };
 
 let root: Root | undefined;
 afterEach(async () => {
@@ -78,7 +77,8 @@ afterEach(async () => {
  * `network` is the connection, for tests of what a screen shows before and after the server
  * answers: `held` delays every answer until it settles, `offline` fails calls as a dropped
  * connection does, and `refuse` names one procedure (such as "attendance/take") the server turns
- * away with a 403; `fail` names one it breaks on (500). `queue` is the offline queue; `queue.setOwner(id)` turns it on as the shell does.
+ * away with a 403; `fail` names one it breaks on (500). `queue` is the offline queue;
+ * `queue.setOwner(id)` turns it on as the shell does.
  */
 export function fakeSchool(viewerId: string = DEMO.teacher) {
   let viewer = viewerId;
@@ -119,13 +119,13 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
     }
   };
   // A queued change was saved: renderApp refreshes the screens, as main.tsx does.
-  const sent: SentRefresh = { refresh: async () => undefined };
+  const sent = { refresh: async (): Promise<unknown> => undefined };
   const { client, queue } = createServerClient({
     url: "http://localhost/rpc",
     getViewerId: () => viewer,
     storage: localStorage,
     fetch: send,
-    onSent: (_changes, forbidden) => sent.refresh(forbidden),
+    onSent: () => sent.refresh(),
   });
   return { client, queue, network, sent, viewAs: (id: string) => (viewer = id) };
 }
@@ -136,12 +136,8 @@ export async function renderApp(
 ) {
   const { client, queue, sent } = typeof school === "string" ? fakeSchool(school) : school;
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
-  const { queryClient, recheckAccess } = createQueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  if (sent)
-    sent.refresh = (forbidden) =>
-      shownOnScreens(forbidden ? recheckAccess() : queryClient.invalidateQueries());
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (sent) sent.refresh = () => shownOnScreens(queryClient.invalidateQueries());
   const router = createAppRouter(
     { api: createApiUtils(client), queryClient },
     createMemoryHistory({ initialEntries: [path] }),

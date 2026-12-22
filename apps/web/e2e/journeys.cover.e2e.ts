@@ -142,8 +142,7 @@ test("the office covers a class: the substitute takes its register that day only
   await expect(office.getByLabel("Last day")).toHaveValue("2026-12-18");
   await main.getByRole("button", { name: /^Save: / }).click();
   await expect(toast(substitute, /^Attendance wasn't saved/)).toBeVisible();
-  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
-  await expect(main.getByRole("group")).toHaveCount(0);
+  // The page may keep what it had loaded; opened again, the class is gone.
   await expectRefused();
 
   // The register she saved stays.
@@ -210,107 +209,6 @@ test("two people take back the same cover: the second is told nothing changed", 
   await expect(entriesFor(principal, course)).toHaveCount(0);
 });
 
-test("a register taken offline is refused once cover is taken back, and the class closes", async ({
-  as,
-}) => {
-  const course = "Islamic Studies 8";
-  const office = await as("staff-office");
-  const substitute = await as("staff-homeroom-1"); // Grace Okafor
-  const main = substitute.getByRole("main");
-  await open(office, "/cover");
-  await grantCover(office, course, "Grace Okafor", ["2026-12-08", "2026-12-09"]);
-  await expect(entriesFor(office, course)).toHaveCount(1);
-
-  // She opens the class list, then takes the register without a connection.
-  await open(substitute, "/classes");
-  await main.getByRole("link", { name: course, exact: true }).click();
-  const tabs = main.getByRole("navigation", { name: `${course} pages` });
-  await tabs.getByRole("link", { name: "People" }).click();
-  const student = main.getByRole("listitem").first();
-  await expect(student).toBeVisible();
-  const people = new URL(substitute.url()).pathname;
-  await tabs.getByRole("link", { name: "Attendance" }).click();
-  await expect(main.getByRole("button", { name: /^Save: / })).toBeVisible();
-  const name = await main.getByRole("group").first().getAttribute("aria-labelledby");
-  const studentName = await main.locator(`[id="${name}"]`).innerText();
-  await substitute.context().setOffline(true);
-  await main.getByRole("button", { name: /^Save: / }).click();
-  await expect(toast(substitute, /^Saved on this device/)).toBeVisible();
-
-  await takeBack(office, course, "from Tue, Dec 8 to Wed, Dec 9");
-  await substitute.context().setOffline(false);
-
-  // Without a reload: the refusal is said, and the class, its people and its register are gone.
-  await expect(substitute.getByText("Some changes were not saved")).toBeVisible();
-  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
-  await substitute.goBack();
-  await expect(substitute).toHaveURL(new RegExp(`${people}$`));
-  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
-  await expect(main.getByText(studentName)).toHaveCount(0);
-  await substitute.getByRole("link", { name: "Classes", exact: true }).first().click();
-  await expect(main.getByRole("link", { name: "Math 1", exact: true })).toBeVisible();
-  await expect(main.getByRole("link", { name: course, exact: true })).toHaveCount(0);
-});
-
-test("a class page refused after cover is taken back closes the pages opened before it", async ({
-  as,
-}) => {
-  const course = "Social Studies 8";
-  const office = await as("staff-office");
-  const substitute = await as("staff-homeroom-1"); // Grace Okafor
-  const main = substitute.getByRole("main");
-  await open(office, "/cover");
-  await grantCover(office, course, "Grace Okafor", ["2026-12-09", "2026-12-09"]);
-  await expect(entriesFor(office, course)).toHaveCount(1);
-
-  // Not through Classes, which loads every class's register.
-  await open(substitute, "/classes/section-45/people");
-  const tabs = main.getByRole("navigation", { name: `${course} pages` });
-  await expect(main.getByRole("row", { name: "Yilmaz Noor" })).toBeVisible();
-  const people = substitute.url();
-  await takeBack(office, course, "on Wed, Dec 9");
-
-  // The refusal is the first answer about her register.
-  await tabs.getByRole("link", { name: "Attendance" }).click();
-  const closed = main.getByRole("heading", { name: "Class not found" });
-  await expect(closed).toBeVisible();
-  await substitute.goBack();
-  await expect(substitute).toHaveURL(people);
-  await expect(closed).toBeVisible();
-  await expect(main.getByRole("row", { name: "Yilmaz Noor" })).toHaveCount(0);
-});
-
-test("a register another tab sends and has refused closes the class in this tab too", async ({
-  as,
-}) => {
-  const course = "English 7";
-  const office = await as("staff-office");
-  const first = await as("staff-homeroom-1"); // Grace Okafor
-  const main = first.getByRole("main");
-  await open(office, "/cover");
-  await grantCover(office, course, "Grace Okafor", ["2026-12-09", "2026-12-09"]);
-  await expect(entriesFor(office, course)).toHaveCount(1);
-
-  await open(first, "/classes/section-38/attendance");
-  const save = main.getByRole("button", { name: /^Save: / });
-  await expect(save).toBeVisible();
-  const second = await first.context().newPage();
-  await open(second, "/classes");
-  // This tab's connection never returns, so the other tab is the one that sends.
-  await first.route("**/rpc/attendance/take", (route) => route.abort("internetdisconnected"));
-  await first.context().setOffline(true);
-  await main.getByRole("button", { name: "Late" }).first().click();
-  await save.click();
-  await expect(toast(first, /^Saved on this device/)).toBeVisible();
-  await takeBack(office, course, "on Wed, Dec 9");
-  await first.context().setOffline(false);
-
-  await expect(first.getByText("Some changes were not saved")).toBeVisible();
-  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
-  await expect(save).toHaveCount(0);
-  await expect(main.getByRole("group")).toHaveCount(0);
-});
-
 test("on Arabic phones the office gives cover for today and the substitute opens the register", async ({
   as,
 }) => {
@@ -356,5 +254,7 @@ test("on Arabic phones the office gives cover for today and the substitute opens
   await expect(office.getByText(/^تم\. سُحبت تغطية .+ من James Whitaker/)).toBeFocused();
   await expect(entry).toHaveCount(0);
   await main.getByRole("button", { name: "حفظ: الجميع حاضرون" }).click();
-  await expect(main.getByRole("heading", { name: "الفصل غير موجود" })).toBeVisible();
+  await expect(toast(substitute, /^لم يُحفظ الحضور/)).toBeVisible();
+  await open(substitute, "/classes");
+  await expect(covered).toHaveCount(0);
 });

@@ -69,7 +69,7 @@ function CoverTools() {
   const [endsOn, setEndsOn] = useState(me.today);
   const [done, setDone] = useState("");
   // What the list last did. Each result clears the other, so two never contradict each other.
-  const [listDone, setListDone] = useState("");
+  const [listDone, setListDone] = useState<ListResult | null>(null);
 
   const sectionOptions = (sections.data ?? []).map((s) => ({
     value: s.id,
@@ -83,7 +83,7 @@ function CoverTools() {
     e.preventDefault();
     if (!sectionId || !teacherId || backwards) return;
     setDone("");
-    setListDone("");
+    setListDone(null);
     grant.mutate(
       { sectionId, teacherId, startsOn, endsOn },
       {
@@ -165,9 +165,9 @@ function CoverTools() {
       {!loadingForm && (
         <CoverList
           done={listDone}
-          onDone={(message) => {
+          onDone={(result) => {
             setDone("");
-            setListDone(message);
+            setListDone(result);
           }}
         />
       )}
@@ -175,8 +175,17 @@ function CoverTools() {
   );
 }
 
+/** What taking `entry` back did. */
+type ListResult = { message: string; entry: CoverEntry };
+
 /** Cover running today or still to come, each with a way to take it back. */
-function CoverList({ done, onDone }: { done: string; onDone: (message: string) => void }) {
+function CoverList({
+  done,
+  onDone,
+}: {
+  done: ListResult | null;
+  onDone: (result: ListResult | null) => void;
+}) {
   const { t, i18n } = useTranslation();
   const { personName, coverDays } = useFormat();
   const covers = useCovers(true);
@@ -187,26 +196,28 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
   // isPending lags a render, so a double-click would send twice; this flag doesn't.
   const sending = useRef(false);
 
-  // The same teacher can hold the same class through a second grant, which taking one back leaves.
-  const others = covers.data?.filter(
-    (c) =>
-      asked &&
-      c.id !== asked.id &&
-      c.sectionId === asked.sectionId &&
-      c.teacher.id === asked.teacher.id,
-  );
   const words = (c: CoverEntry) => ({
     teacher: personName(c.teacher),
     course: c.courseName,
     days: coverDays(c),
   });
-  const stays =
-    asked && others?.length
-      ? t("cover.others", {
-          teacher: personName(asked.teacher),
-          days: new Intl.ListFormat(i18n.language).format(others.map(coverDays)),
-        })
-      : "";
+  /**
+   * The same teacher can hold the same class through a second grant, which taking one back leaves.
+   * Read from the list as it is now, and not said when the list couldn't be refreshed.
+   */
+  const staysAfter = (entry: CoverEntry) => {
+    if (!covers.isSuccess || covers.isPaused) return "";
+    const others = covers.data.filter(
+      (c) =>
+        c.id !== entry.id && c.sectionId === entry.sectionId && c.teacher.id === entry.teacher.id,
+    );
+    if (!others.length) return "";
+    return t("cover.others", {
+      teacher: personName(entry.teacher),
+      days: new Intl.ListFormat(i18n.language).format(others.map(coverDays)),
+    });
+  };
+  const stays = asked && staysAfter(asked);
 
   const confirm = (entry: CoverEntry) => {
     if (sending.current) return;
@@ -215,8 +226,10 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
       { id: entry.id },
       {
         onSuccess: ({ takenBack }) => {
-          const result = takenBack ? t("cover.takenBack", words(entry)) : t("cover.alreadyOver");
-          onDone([result, stays].filter(Boolean).join(" "));
+          onDone({
+            message: takenBack ? t("cover.takenBack", words(entry)) : t("cover.alreadyOver"),
+            entry,
+          });
           setOpen(false);
         },
         onSettled: () => {
@@ -231,7 +244,7 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
       {/* Takes the focus when a row goes, so it is read out and the next Tab reaches the list. */}
       {done && (
         <p ref={doneRef} tabIndex={-1} className="text-sm outline-none">
-          {done}
+          {[done.message, staysAfter(done.entry)].filter(Boolean).join(" ")}
         </p>
       )}
       {covers.isPending && !covers.isFetched && <ListSkeleton announce />}
@@ -261,7 +274,7 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
                 aria-label={t("cover.takeBackOne", words(c))}
                 onClick={() => {
                   // An old result would take the focus back from this button on "Keep cover".
-                  onDone("");
+                  onDone(null);
                   takeBack.reset();
                   setAsked(c);
                   setOpen(true);

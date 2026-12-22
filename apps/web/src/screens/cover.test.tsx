@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom-server
-// Someone loses access while a page is open: what they may no longer see leaves the screen, and an
-// outage never shows an old list as current (issue 732).
+// The Cover page when its list is refused or can't be refreshed: nothing old stays or reads as current
+// (issue 732).
 import { createApiUtils } from "@school-os/contract/react";
 import { act } from "react";
 import { expect, it } from "vitest";
 import {
-  buttons,
   choose,
   click,
   DEMO,
@@ -15,13 +14,9 @@ import {
   findText,
   queryText,
   renderApp,
-  waitFor,
 } from "../testing/app.tsx";
 
 const GRACE = "Grace Okafor";
-/** Retries as slow as the app's, or slower: renderApp has none. */
-const slowRetries = { queries: { retry: 3, retryDelay: 60_000 } };
-
 /** A class covered today by Grace (staff-homeroom-1), and the way to take the cover back. */
 async function covered(courseName: string) {
   const school = fakeSchool(DEMO.office);
@@ -37,7 +32,7 @@ async function covered(courseName: string) {
   return { school, section, takeBack: () => school.client.core.takeCoverBack({ id }) };
 }
 
-describeServer("losing access while a page is open", () => {
+describeServer("the Cover page's list", () => {
   it("closes the Cover page when the person may no longer arrange cover, and opens it afresh", async () => {
     const { school, takeBack } = await covered("Arabic 8");
     school.viewAs(DEMO.principal);
@@ -111,34 +106,46 @@ describeServer("losing access while a page is open", () => {
       await school.client.core.takeCoverBack({ id: c.id });
   });
 
-  it("closes the register after a refused save, even when the class can't be checked", async () => {
-    const { school, section, takeBack } = await covered("English 8");
-    school.viewAs("staff-homeroom-1");
-    school.queue.setOwner("staff-homeroom-1");
-    const { queryClient } = await renderApp(`/classes/${section.id}/attendance`, school);
-    const save = await findButton(/^Save: /);
-    school.viewAs(DEMO.office);
-    await takeBack();
-    school.viewAs("staff-homeroom-1");
+  /** Office's Cover page with two covers for Grace in one class, the first about to be taken back. */
+  async function twoCovers(courseName: string) {
+    const { school, section, takeBack } = await covered(courseName);
+    const [grant] = await school.client.core.covers();
+    const later = await school.client.core.grantCover({
+      sectionId: section.id,
+      teacherId: grant!.teacher.id,
+      startsOn: "2027-01-11",
+      endsOn: "2027-01-11",
+    });
+    await renderApp("/cover", school);
+    await click(await findButton(/^Take cover back: .*, on Wed, Dec 9$/));
+    const dialog = await findText(/^Grace Okafor has other cover for this class, .*Jan 11/);
+    expect(dialog.closest("[role=dialog]")).not.toBeNull();
+    const takeLaterBack = () => school.client.core.takeCoverBack({ id: later.id });
+    return { school, takeBack, takeLaterBack };
+  }
 
-    school.network.fail = "core/roster";
-    // The app retries an outage for seconds. The register must not wait for that.
-    queryClient.setDefaultOptions(slowRetries);
-    await click(save);
-    await findText(/^Attendance wasn't saved/);
-    await waitFor(() => !buttons(/^Save: /).length, "the register to close");
-    await findButton("Try again");
-    expect(buttons("Absent")).toEqual([]);
+  it("says which other cover stays from the list as it is after taking one back", async () => {
+    const { takeLaterBack } = await twoCovers("Arabic 6");
+    // Someone else takes the later cover back while the question is open.
+    await takeLaterBack();
+    await click(await findButton("Take cover back"));
+    await findText(/^Done\. .* is taken back\.$/);
+    expect(queryText("has other cover")).toBe(false);
+    await findText("No one is covering a class now");
   });
 
-  it("keeps an open class, with text being written in it, through an outage", async () => {
-    const school = fakeSchool(DEMO.teacher);
-    const section = (await school.client.core.sections({})).find((s) => s.courseName === "Math 7")!;
-    const { queryClient } = await renderApp(`/classes/${section.id}/attendance`, school);
-    await findButton(/^Save: /);
-    school.network.fail = "core/roster";
-    await act(() => queryClient.invalidateQueries());
-    expect(buttons(/^Save: /)).toHaveLength(1);
-    expect(queryText("Try again")).toBe(false);
+  it("doesn't say what other cover stays when the list can't be refreshed", async () => {
+    const { school, takeLaterBack } = await twoCovers("Arabic 5");
+    school.network.fail = "core/covers";
+    await click(await findButton("Take cover back"));
+    await findText(/^Done\. .* is taken back\.$/);
+    await findButton("Try again");
+    expect(queryText("has other cover")).toBe(false);
+
+    // Once the list is back, so is the sentence.
+    school.network.fail = undefined;
+    await click(await findButton("Try again"));
+    await findText(/^Done\. .* is taken back\. Grace Okafor has other cover/);
+    await takeLaterBack();
   });
 });

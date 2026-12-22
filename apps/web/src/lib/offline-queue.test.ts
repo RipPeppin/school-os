@@ -445,36 +445,6 @@ describe("offline queue", () => {
     expect(sent).toEqual(["x"]);
   });
 
-  it("tells this tab when another tab's flush had one of this person's changes refused", () => {
-    const storage = memory();
-    const refusal = (key: string, kind: string, personId = "teacher-1") => ({
-      change: { key, path: "attendance.take", input: null, personId },
-      kind,
-    });
-    const told: unknown[] = [];
-    const queue = owned({
-      storage,
-      send: offline,
-      onSent: async (changes, forbidden) => void told.push([changes, forbidden]),
-    });
-    let stored: string | null = null;
-    /** Another tab writes this list, and the browser tells this tab. */
-    const write = (...list: unknown[]) => {
-      const before = stored;
-      stored = JSON.stringify(list);
-      storage.setItem(REFUSED_KEY, stored);
-      queue.storageChanged(REFUSED_KEY, before);
-    };
-    write(refusal("theirs", "forbidden", "teacher-2"));
-    write(refusal("wrong", "badRequest"));
-    expect(told).toEqual([]);
-    write(refusal("wrong", "badRequest"), refusal("lost", "forbidden"));
-    expect(told).toEqual([[[], true]]);
-    // Dismissing another notice is no news.
-    write(refusal("lost", "forbidden"));
-    expect(told).toHaveLength(1);
-  });
-
   it("refreshes screens after a queued change is saved, before it leaves the queue", async () => {
     let online = false;
     const order: string[] = [];

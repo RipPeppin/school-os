@@ -37,11 +37,8 @@ export function createServerClient(options: {
   storage: Storage;
   /** The server answered 401 to any call: the session ended or was revoked. */
   onSignedOut?: (() => void) | undefined;
-  /**
-   * Queued changes were saved or refused: refresh what screens show (once per flush). `forbidden`:
-   * one was refused with a 403, so the person may have lost access.
-   */
-  onSent?: ((changes: readonly QueuedChange[], forbidden: boolean) => Promise<unknown>) | undefined;
+  /** Queued changes were saved: refresh what screens show (once per flush). */
+  onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
   /** Defaults to CALL_TIMEOUT_MS. */
   timeoutMs?: number | undefined;
   /** Defaults to the browser's fetch; the screen tests send to the server in their own process. */
@@ -97,11 +94,11 @@ export function createServerClient(options: {
   };
   const queue = createOfflineQueue({
     storage: options.storage,
-    onSent: async (changes, forbidden) => {
+    onSent: async (changes) => {
       for (const change of changes) {
         if (change.path === "staffHub.send") finishStaffDraft(change.input);
       }
-      await options.onSent?.(changes, forbidden);
+      await options.onSent?.(changes);
     },
     send: ({ key, path, input }) =>
       signedInCall(path.split("."), input, { context: { idempotencyKey: key } }),

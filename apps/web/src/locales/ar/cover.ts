@@ -23,7 +23,7 @@ export const cover = {
   takeBack: "سحب التغطية",
   takeBackOne: "سحب التغطية: {{teacher}}، {{course}}، {{days}}",
   confirmTitle: "أتريد سحب تغطية {{course}}؟",
-  confirmBody: "تنتهي هذه التغطية فورًا على كل الأجهزة. يبقى الحضور الذي سبق أن حفظه {{teacher}}.",
+  confirmBody: "تنتهي هذه التغطية فورًا. يبقى الحضور الذي سبق أن حفظه {{teacher}}.",
   others: "لدى {{teacher}} تغطية أخرى لهذا الصف، {{days}}. تبقى حتى تسحبها أيضًا.",
   keep: "إبقاء التغطية",
   takeBackFailed: "تعذر سحب التغطية. حاول مرة أخرى.",

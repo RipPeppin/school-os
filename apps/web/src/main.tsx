@@ -1,5 +1,10 @@
 import "@school-os/ui/globals.css";
-import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,7 +25,6 @@ import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts"
 import { pendingChanges, sessionEnded, shownOnScreens, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
 import i18n from "./lib/i18n.ts";
-import { createQueryClient } from "./lib/query-client.ts";
 import { createAppRouter } from "./router.tsx";
 
 // Every call goes to the school-os server on this origin (issue 305). A development server (pnpm dev,
@@ -31,8 +35,10 @@ const viewAs = viewerFromUrl(location.search);
 if (viewAs) storeViewerId(viewAs);
 // The Vite dev server opens as the fake school's demo teacher (DEMO.teacher) until View as picks another.
 const viewer = () => storedViewerId() ?? (import.meta.env.DEV ? "staff-math" : undefined);
-const { queryClient, recheckAccess } = createQueryClient({
-  onChangeError: (error, change) => offerReport(error, change.meta),
+const queryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
+  }),
   defaultOptions: {
     // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
     queries: {
@@ -59,12 +65,8 @@ const { client, queue } = createServerClient({
   storage: browserStorage,
   onSignedOut: () => sessionEnded(queryClient),
   // Screens then show what the server saved before the change leaves the queue.
-  onSent: (changes, forbidden) =>
-    shownOnScreens(
-      forbidden
-        ? recheckAccess()
-        : refresh(queryClient, [...new Set(changes.flatMap((c) => changedBy(c.path)))]),
-    ),
+  onSent: (changes) =>
+    shownOnScreens(refresh(queryClient, [...new Set(changes.flatMap((c) => changedBy(c.path)))])),
 });
 startOfflineQueue(queue);
 // Route loaders start a screen's data under the same keys its hooks read.

@@ -10,7 +10,7 @@ type Options = {
 /**
  * Tests where several people have the app open at once, each on their own device: `as` signs a
  * person in on a new one. The test fails on any console error except a refused call (403), which is
- * how the server turns someone away, and a call made while the test has the device offline.
+ * how the server turns someone away.
  */
 export const test = base.extend<{ as: (personId: string, options?: Options) => Promise<Page> }>({
   as: async ({ browser }, provide) => {
@@ -23,10 +23,7 @@ export const test = base.extend<{ as: (personId: string, options?: Options) => P
       devices.push(device);
       const page = await device.newPage();
       page.on("console", (message) => {
-        if (
-          message.type() === "error" &&
-          !/status of 403|ERR_INTERNET_DISCONNECTED/.test(message.text())
-        )
+        if (message.type() === "error" && !/status of 403/.test(message.text()))
           problems.push(`${personId}: ${message.text()}`);
       });
       page.on("pageerror", (error) => problems.push(`${personId}: ${error.message}`));
