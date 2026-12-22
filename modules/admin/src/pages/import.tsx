@@ -207,7 +207,7 @@ function StudentsImport() {
           onDone={(columns) => start(toMap.text, toMap.name, columns)}
           onBack={reset}
         />
-      ) : preview.data && csv ? (
+      ) : preview.data ? (
         <Review
           data={preview.data}
           decisions={decisions}
