@@ -362,7 +362,7 @@ test.describe("announcements on Home", () => {
     }
 
     // Teacher: sees the reply, and in words that a parent wrote it.
-    await viewAs(page, "staff-math");
+    await viewAs(page, teacher);
     await go(page, "/inbox");
     const fromParent = new RegExp(`Parent · ${student}`);
     await expect(conversation).toContainText(fromParent);
@@ -3696,7 +3696,7 @@ test("syllabus and discussions: the teacher writes both, the student reads and r
   await expect(counted).toContainText("1 reply");
   // The teacher is told in words that a student wrote the reply.
   await counted.click();
-  await expect(page.getByRole("main").getByText(/· Student/)).toBeVisible();
+  await expect(page.getByRole("main").getByText(/·\s+Student/)).toBeVisible();
 });
 
 test("projects: a teacher adds one, comments and moves it; the principal sees the change; a parent can't open them (issue 595)", async ({
