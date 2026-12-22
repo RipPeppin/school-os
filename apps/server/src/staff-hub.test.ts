@@ -476,7 +476,7 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     await newest(gate, "New at the gate.");
   });
 
-  it("brings back a muted conversation's unread reply when unmuted, after a split or merge (issue 866)", async () => {
+  it("brings back a muted conversation's unread reply when unmuted, after a split (issue 866)", async () => {
     const c = await carriedSetup("Muted cover");
     const rota = await c.mine("Rota");
     await c.say(rota, "Muted rota.");
@@ -485,15 +485,56 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect(await c.row(moved)).toBeUndefined();
     await c.mute(moved, false);
     expect(await c.row(moved)).toMatchObject({ excerpt: "Muted rota." });
+  });
 
+  it("never mutes a conversation merged into, and leaves a muted reply to its unread count (issue 866)", async () => {
+    const c = await carriedSetup("Muted merge");
     const keys = await c.mine("Keys");
     await c.say(keys, "Muted keys.");
     await c.mute(keys, true);
     const other = await c.theirs("Other notes");
+    await c.read(other);
     await c.merge(keys, other);
     expect(await c.row(other)).toBeUndefined();
-    await c.mute(other, false);
-    expect(await c.row(other)).toMatchObject({ excerpt: "Muted keys." });
+    const { topic } = await sara.history({ topicId: other });
+    expect(topic.muted).toBe(false);
+  });
+
+  it("lets No reply needed clear a mention a merge carried (issue 866)", async () => {
+    const c = await carriedSetup("Carried mention");
+    const b = await c.theirs("Can you lock up?", [DEMO.teacher]);
+    const a = await c.mine("Keys");
+    await c.merge(a, b);
+    expect(await c.row(b)).toMatchObject({ kind: "mention" });
+    await c.dismiss(b);
+    expect(await c.row(b)).toBeUndefined();
+  });
+
+  it("follows a carried reply only in the conversation that holds it (issue 866)", async () => {
+    const c = await carriedSetup("Followed cover");
+    const keys = await c.mine("Keys");
+    await c.say(keys, "Unread keys.");
+    const other = await c.theirs("Other notes");
+    await c.merge(keys, other);
+    await c.say(other, "Side talk.");
+    const moved = await c.splitLast(other);
+    await c.say(moved, "More side talk.");
+    expect(await c.row(moved)).toBeUndefined();
+    expect(await c.row(other)).toMatchObject({ excerpt: "Unread keys." });
+  });
+
+  it("keeps the newest followed reply on the row through a second merge (issue 866)", async () => {
+    const c = await carriedSetup("Twice merged");
+    const keys = await c.mine("Keys");
+    await c.say(keys, "Unread keys.");
+    const other = await c.theirs("Other notes");
+    await c.merge(keys, other);
+    await c.say(other, "Found them.");
+    const third = await c.theirs("Third notes");
+    await c.merge(other, third);
+    expect(await c.row(third)).toMatchObject({ excerpt: "Found them." });
+    await c.read(third);
+    expect(await c.row(third)).toBeUndefined();
   });
 
   it("leaves muted channels and conversations out of the unread counts (issue 748)", async () => {

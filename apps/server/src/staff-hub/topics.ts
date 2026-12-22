@@ -27,7 +27,7 @@ import {
   type TopicRow,
 } from "./access.ts";
 import { announceTyping, changed, changedChannel } from "./live.ts";
-import { answered } from "./read.ts";
+import { answered, follows } from "./read.ts";
 import { directMembers, readThrough } from "./send.ts";
 
 const { hubChannel: ch, hubTopic: h, hubMessage: m, hubState: s } = t;
@@ -389,7 +389,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
 
 /**
  * `x`, with `person`'s state `d` there, is a reply still to be read by them: not set aside, or
- * already carried. Muted ones count too; the mute goes along and keeps them quiet.
+ * already carried.
  */
 const unread = (person: SQL) => sql`x.sender_id <> ${person} and not x.deleted
   and not ${person} = any(x.mentions) and x.seq > coalesce(d.read_seq, 0)
@@ -426,26 +426,24 @@ async function carryWaiting(db: SchoolDb, from: string, into: string) {
     and not ${answered(person, sql`x`, sql`d`)}`;
   const state = (person: SQL) =>
     sql`left join ${s} d on d.person_id = ${person} and d.topic_id = x.topic_id`;
-  // A muted conversation's replies stay quiet: the mute comes with them into someone else's.
-  await db.execute(sql`insert into ${s} (person_id, topic_id, kept_seqs, kept_after, muted)
-    select who.id, ${into}, array_agg(distinct x.seq), (select max(seq) from ${m}),
-      coalesce(bool_or(d.muted and not who.id = any(x.mentions))
-        and who.id <> (select created_by from ${h} where id = ${into}), false)
+  // A reply from a muted conversation isn't carried, so a merge never mutes the one it joins.
+  await db.execute(sql`insert into ${s} (person_id, topic_id, kept_seqs, kept_after)
+    select who.id, ${into}, array_agg(distinct x.seq), (select max(seq) from ${m})
     from ${m} x
     cross join lateral (select unnest(x.mentions)
       union select created_by from ${h} where id = x.topic_id
-      union select person_id from ${s} where topic_id = x.topic_id and x.seq = any(kept_seqs)
+      union select person_id from ${s} where topic_id = x.topic_id and kept_seqs <> '{}'
     ) who(id)
     ${state(sql`who.id`)}
     where x.topic_id in ${both} and (
       (${unanswered(sql`who.id`)} and exists(select 1 from ${m} mine where mine.topic_id in ${both}
         and mine.sender_id = who.id and mine.seq > x.seq and not mine.deleted))
-      or (${unread(sql`who.id`)} and (x.seq = any(d.kept_seqs)
-        or who.id = (select created_by from ${h} where id = x.topic_id))))
+      or (${unread(sql`who.id`)} and not coalesce(d.muted, false) and (x.seq = any(d.kept_seqs)
+        or who.id = (select created_by from ${h} where id = x.topic_id)
+        or ${follows(sql`who.id`, sql`x`, sql`d`)})))
     group by who.id
     on conflict (person_id, topic_id) do update
-      set kept_seqs = excluded.kept_seqs, kept_after = excluded.kept_after,
-        muted = ${s}.muted or (excluded.muted and not ${s}.following)`);
+      set kept_seqs = excluded.kept_seqs, kept_after = excluded.kept_after`);
   await db.execute(sql`insert into ${s} (person_id, topic_id, done_seq)
     select st.person_id, ${into}, least(max(st.done_seq), coalesce((
       select min(x.seq) - 1 from ${m} x
