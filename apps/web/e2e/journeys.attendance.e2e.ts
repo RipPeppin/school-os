@@ -28,6 +28,7 @@ test("a teacher saves the register but not their own child's mark, which the off
   await expect(home.getByText("Everyone is here today.")).toHaveCount(0);
   await home.getByRole("link", { name: /^Mark ?: Sofia Zaman$/ }).click();
   const sofia = office.getByRole("group", { name: "Sofia Zaman" });
+  await expect(office.getByText("Not marked yet. Check, then save.")).toBeVisible();
   await sofia.getByRole("button", { name: "Late" }).click();
   await office.getByRole("button", { name: "Save: 1 not present" }).click();
   await expect(toast(office, "Attendance saved")).toBeVisible();

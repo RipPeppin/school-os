@@ -127,14 +127,24 @@ function Register({ of }: { of: RegisterOf }) {
           className="flex flex-col gap-4"
         >
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
-            {entries.map(({ student, ownChild }) => (
+            {entries.map(({ student, status, ownChild }) => (
               <li
                 key={student.id}
                 className="flex flex-wrap items-center justify-between gap-3 p-3"
               >
-                <span className="font-medium" id={`name-${student.id}`}>
-                  {personName(student)}
-                </span>
+                <div>
+                  <span className="font-medium" id={`name-${student.id}`}>
+                    {personName(student)}
+                  </span>
+                  {/* The one who took it left out their own child, so "present" here isn't saved. */}
+                  {today.data.taken &&
+                    !ownChild &&
+                    !(status ?? marks[student.id] ?? waiting[student.id]) && (
+                      <p className="text-sm text-muted-foreground">
+                        {t("classes.attendance.notMarkedYet")}
+                      </p>
+                    )}
+                </div>
                 {ownChild ? (
                   <span className="text-sm text-muted-foreground">
                     {t(
