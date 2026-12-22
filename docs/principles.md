@@ -56,6 +56,18 @@ Only rules for law, privacy and safety are fixed in the code. For example, a par
 
 Before you write a rule into the code, ask: "Is this the school's choice?" If it is, add a setting or a permission with a default. Do not ask the project owner to decide it for every school.
 
+## Good defaults, then each person's own choice
+
+We can't know what every teacher, parent, student or office needs to see. So each screen that sums things up, such as Home, starts from a good default and can then be changed:
+
+1. school-os picks a sensible start.
+2. The school can change that start for each role, and can say what must always show.
+3. Each person can add, hide and move the parts for themselves, and go back to the school's start.
+
+People choose what a screen shows and in what order. How it looks and works stays the same everywhere ([When to use what](design-system.md)), so it stays easy to learn. Emergency alerts always show.
+
+Build such a screen from separate parts that each module supplies ([ADR 0005](adr/0005-small-core-everything-else-a-module.md)), so adding or removing one never means rebuilding the screen.
+
 ## Help everyone stay on track
 
 Parents, teachers and students tell us the same thing: they don't know where to find their information, and they don't know what assignments are coming up. school-os should fix that:
