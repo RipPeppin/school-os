@@ -80,7 +80,9 @@ Messages and Staff Hub keep the list beside the open conversation on a computer.
 | Underlined link | Only inside a sentence. | Rows and buttons already look pressable. |
 | Tabs | One thing with several separate tools, such as a class. Six at most, always the same ones, one row, never tabs inside tabs. | Tabs that come and go stop being a map. |
 | Chips | Change what this page shows, such as which child. They never open another page. | Keeps "filter" and "go" apart. |
-| Dialog | A short task that returns to the same place. Anything longer is a page. | |
+| Menu | One quick choice about the thing pressed, such as react, mute or resolve. It opens at the mouse, or at its button from the keyboard. | |
+| Dialog | A short task or a quick look that returns to the same place, such as adding or opening an event. Centered, full screen on phones. It closes with Escape, keeps what was typed, and never opens a second dialog on top. If it can be linked to, it has its own address. | |
+| Page | Work people stay in, that leads to more pages or needs the room, such as a class, a student or a conversation. | |
 
 Everything pressable is at least 44px tall on a phone.
 
