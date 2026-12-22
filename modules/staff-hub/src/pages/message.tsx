@@ -31,7 +31,14 @@ import {
 } from "@school-os/ui/components/dropdown-menu";
 import { toast } from "@school-os/ui/components/toast";
 import { cn } from "@school-os/ui/lib/utils";
-import { useAct, useForward, useInbox, useOrganise, useSettledPhrase } from "../hooks.ts";
+import {
+  useAct,
+  useForward,
+  useInbox,
+  useOrganise,
+  useSending,
+  useSettledPhrase,
+} from "../hooks.ts";
 import { Media } from "./media.tsx";
 import { EmojiPicker } from "./emoji.tsx";
 import { Ballot } from "./poll.tsx";
@@ -424,6 +431,7 @@ export const Message = memo(function Message({
   const form = editLast ? "edit" : modal;
   // A reply waiting for the school's receipt: its copy is replaced, so it offers no actions or links yet.
   const pending = m.id.startsWith("pending:");
+  const sending = useSending(m);
   const messageLink = useMemo(() => {
     const link = new URL("/staff-hub", window.location.origin);
     link.searchParams.set("message", m.id);
@@ -484,9 +492,15 @@ export const Message = memo(function Message({
             className="relative text-xs text-muted-foreground tabular-nums"
             title={dateOf(m.sentAt) + " " + time(m.sentAt)}
           >
-            {m.authorId === d.viewerId && <span className="sr-only">{t("sent")} </span>}
+            {m.authorId === d.viewerId && !sending && <span className="sr-only">{t("sent")} </span>}
             {time(m.sentAt)}
           </time>
+          {/* There from the start for screen readers; a fast send ends before the eye sees it. */}
+          {sending && (
+            <span className="animate-in text-xs whitespace-nowrap text-muted-foreground delay-300 fill-mode-backwards fade-in">
+              {t("sending")}
+            </span>
+          )}
           {m.editedAt && !m.deleted && (
             <span className="text-xs text-muted-foreground">{t("edited")}</span>
           )}
