@@ -48,8 +48,8 @@ import {
   setLineItemPosted,
   toLineItem,
   toResult,
-  versionedLineItem,
 } from "./gradebook.ts";
+import { versionOf } from "./versions.ts";
 
 const os = authed;
 /** The newest-due assignments a class list returns. */
@@ -402,7 +402,7 @@ export const assignments = {
 
   queue: os.assignments.queue.handler(async ({ context, input }) => {
     const { db } = context;
-    const { row, version } = await versionedLineItem(db, input.assignmentId);
+    const row = await lineItemFor(db, input.assignmentId);
     await can.readWork(context, row.sectionId);
     const section = await sectionOf(db, row.sectionId);
     const students = await studentsOn(db, section.id, context.today);
@@ -424,7 +424,7 @@ export const assignments = {
           submission: s ? toSubmission(s) : null,
         };
       });
-    return { assignment: toAssignment(row), version, section, entries };
+    return { assignment: toAssignment(row), version: versionOf(row), section, entries };
   }),
 
   grade: os.assignments.grade.handler(async ({ context, input }) => {

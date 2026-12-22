@@ -16,6 +16,7 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let clock: typeof import("./clock.ts");
+  let versions: typeof import("./versions.ts");
   const dbs = suiteDatabases("versions");
   const dbUrl = dbs.url;
 
@@ -25,6 +26,7 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     clock.setNow(FAKE_SCHOOL_NOW);
     index = await import("./db/index.ts");
     ({ app } = await import("./app.ts"));
+    versions = await import("./versions.ts");
     const { seed } = await import("./db/seed.ts");
     await seed({ hostname: "localhost", databaseUrl: dbUrl("a") });
   }, 120_000);
@@ -106,9 +108,9 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
       expect(await stored()).toEqual(now);
     }
     // Moving a unit loses nothing, so it refuses nothing.
-    await principal.units.save(unversioned);
+    const { version } = await stored();
     await principal.units.move({ id, direction: "up" });
-    expect(await outcome(teacher.units.save({ ...form, title: "Mine" }))).toBe("saved");
+    expect(await outcome(teacher.units.save({ ...form, title: "Mine", version }))).toBe("saved");
     // The version named in the refusal saves over that version, and over no later one.
     const mine = { ...form, title: "Mine again", hidden: true };
     await principal.units.save({ ...unversioned, title: "Theirs" });
@@ -133,6 +135,8 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     await teacher.units.save(sent);
     expect(await outcome(teacher.units.save(sent))).toBe("saved");
     expect((await stored()).items).toEqual([page("Typed")]);
+    // Nothing changed, so an editor opened between the two is not refused.
+    expect((await stored()).version).toBe("1");
     // Only for what is stored: the same words in a unit someone has since shown are not equal.
     await principal.units.save({ ...sent, version: undefined, hidden: false });
     expect(await outcome(teacher.units.save(sent))).toBe((await stored()).version);
@@ -160,6 +164,50 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(all.filter((r) => r === "saved")).toHaveLength(1);
     expect(new Set(all)).toEqual(new Set(["saved", (await stored()).version]));
     await teacher.units.delete({ id });
+  });
+
+  it("refuses a save sent again after the unit was hidden again, though its contents came back", async () => {
+    const { form, id, stored } = await newUnit({ hidden: true });
+    const { version: _v, ...unversioned } = form;
+    const shown = async () => (await student.units.list({ sectionId })).some((u) => u.id === id);
+    // It lands and its reply is lost; the principal hides the unit; the teacher saves again.
+    const show = { ...form, hidden: false };
+    await teacher.units.save(show);
+    expect(await shown()).toBe(true);
+    await principal.units.save({ ...unversioned, hidden: true });
+    const told = String(await outcome(teacher.units.save(show)));
+    expect(told).toBe((await stored()).version);
+    expect(await shown()).toBe(false);
+    // The same after "save mine".
+    const mine = { ...show, version: told };
+    expect(await outcome(teacher.units.save(mine))).toBe("saved");
+    await principal.units.save({ ...unversioned, hidden: true });
+    expect(await outcome(teacher.units.save(mine))).toBe((await stored()).version);
+    expect(await shown()).toBe(false);
+    await teacher.units.delete({ id });
+  });
+
+  it("has the database raise the revision for exactly the columns each form saves", async () => {
+    const { rows } = await index
+      .schoolDb(dbUrl("a"))
+      .execute<{ name: string; definition: string }>(
+        sql`select tgname as name, pg_get_triggerdef(oid) as definition from pg_trigger where tgname in ('unit_revision', 'line_item_revision')`,
+      );
+    const watched = (name: string, row: "old" | "new") =>
+      [
+        ...(rows.find((r) => r.name === name)?.definition ?? "").matchAll(
+          new RegExp(`\\b${row}\\.(\\w+)`, "gi"),
+        ),
+      ].map((m) => m[1]);
+    for (const [name, form] of [
+      ["unit_revision", versions.unitForm],
+      ["line_item_revision", versions.lineItemForm],
+    ] as const)
+      for (const row of ["old", "new"] as const)
+        expect([name, watched(name, row)]).toEqual([
+          name,
+          Object.values(form).map((column) => column.name),
+        ]);
   });
 
   async function newWork(over: Partial<AssignmentDraft> = {}) {
@@ -281,6 +329,25 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(await sees(id)).toBe(false);
   });
 
+  it("refuses a save sent again after the work was scheduled again, though its contents came back", async () => {
+    const LATER = "2026-12-12T00:00:00";
+    const { form, id, stored } = await newWork({ assignedAt: LATER });
+    const { version: _v, ...unversioned } = form;
+    const show = { ...form, assignedAt: null };
+    await teacher.assignments.save(show);
+    expect(await sees(id)).toBe(true);
+    await principal.assignments.save(unversioned);
+    const told = String(await outcome(teacher.assignments.save(show)));
+    expect(told).toBe((await stored()).version);
+    expect(await sees(id)).toBe(false);
+    // The same after "save mine".
+    const mine = { ...show, version: told };
+    expect(await outcome(teacher.assignments.save(mine))).toBe("saved");
+    await principal.assignments.save(unversioned);
+    expect(await outcome(teacher.assignments.save(mine))).toBe((await stored()).version);
+    expect(await sees(id)).toBe(false);
+  });
+
   it("refuses nobody because a scheduled or due day passed", async () => {
     const scheduled = { assignedAt: "2026-12-10T00:00:00", dueAt: "2026-12-11T15:00:00" };
     const { form, id, stored } = await newWork(scheduled);
@@ -319,12 +386,12 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     for (const who of ["student-demo-10", DEMO.parent]) {
       const shown = await as(who).units.list({ sectionId });
       expect(shown.map((u) => u.id)).toContain(id);
-      expect(shown.some((u) => "version" in u)).toBe(false);
+      expect(shown.some((u) => "version" in u || "revision" in u)).toBe(false);
     }
     expect((await as(DEMO.office).units.list({ sectionId })).every((u) => u.version)).toBe(true);
     const work = await newWork();
-    expect(JSON.stringify(await student.assignments.get({ assignmentId: work.id }))).not.toContain(
-      work.form.version,
+    expect(JSON.stringify(await student.assignments.get({ assignmentId: work.id }))).not.toMatch(
+      /"(version|revision)"/,
     );
     // Another class's teacher names their own class with this one's records.
     const other = as("staff-homeroom-2");

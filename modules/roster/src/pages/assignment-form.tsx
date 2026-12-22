@@ -32,7 +32,7 @@ import {
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
 
 import { useFiles, useLoadAssignment, useMe, useSaveAssignment } from "../hooks.ts";
 
@@ -75,6 +75,14 @@ export function AssignmentForm({
   );
   // Kept with the text: a draft from last week is no newer than what it was typed over.
   const [version, setVersion, forgetVersion] = useDraft(`${draftKey}:version`, opened?.version);
+  const keepVersion = (seen: string) => {
+    setVersion(seen);
+    // Without text it would outlive what it belongs to, and refuse the next edit for nothing.
+    const kept = ["title", "description"].some((f) =>
+      readDraft(deviceStorage(), `${draftKey}:${f}`),
+    );
+    if (!kept) forgetVersion();
+  };
   const [fields, setFields] = useState<AssignmentDraft>(() => ({
     ...(li && { id: li.id }),
     sectionId,
@@ -163,7 +171,7 @@ export function AssignmentForm({
                 value={draft.title}
                 onChange={(e) => {
                   setTitle(e.target.value);
-                  setVersion(version);
+                  keepVersion(version);
                 }}
                 required
                 aria-invalid={(tried && !draft.title.trim()) || undefined}
@@ -231,7 +239,7 @@ export function AssignmentForm({
                 value={draft.description}
                 onChange={(e) => {
                   setDescription(e.target.value);
-                  setVersion(version);
+                  keepVersion(version);
                 }}
               />
             </Field>
@@ -272,7 +280,7 @@ export function AssignmentForm({
               theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
               onSaveMine={() => {
                 if (changed === undefined) return;
-                setVersion(changed);
+                keepVersion(changed);
                 send(changed);
               }}
             />

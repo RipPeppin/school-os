@@ -19,9 +19,9 @@ import {
 
 // An editor whose record someone else changed since it opened, on the real screens (issue 739).
 const sectionId = SectionId.parse("section-49");
-const CHANGED = "changed this after you opened it";
-const MINE = "Save mine in place of theirs";
-const THEIRS = "Drop mine and load theirs";
+const CHANGED = "This changed after you opened it";
+const MINE = "Save mine in place of the other version";
+const THEIRS = "Drop mine and load the other version";
 const UNSURE = "We couldn't tell if this was saved";
 
 const off = (el: Element) => el.hasAttribute("disabled");
@@ -34,7 +34,7 @@ async function loadSlowly(network: { held?: Promise<void> | undefined }, meanwhi
   let answer = () => {};
   network.held = new Promise((resolve) => (answer = resolve));
   await click(await findButton(THEIRS));
-  await findText("Loading their version…");
+  await findText("Loading the other version…");
   await meanwhile();
   network.held = undefined;
   await act(async () => answer());
@@ -125,7 +125,7 @@ describeServer("a unit editor opened before someone else's change", () => {
     await save();
     await findText(CHANGED);
     await click(await findButton(THEIRS));
-    await findText("Their version didn't load.");
+    await findText("The other version didn't load.");
     expect((await findField("Unit title")).value).toBe("My title");
     expect(pageTitles()).toEqual(["A", "B"]);
     await focusIn(await problem(CHANGED));
@@ -135,6 +135,7 @@ describeServer("a unit editor opened before someone else's change", () => {
       const title = await findField("Unit title");
       expect(title.closest("[inert]")).not.toBeNull();
       expect(off(await findButton("Save unit"))).toBe(true);
+      expect(off(await findButton("Delete unit"))).toBe(true);
       await click(await findButton(MINE));
     });
     await waitFor(() => pageTitles().join() === "C,B", "their contents");
@@ -198,6 +199,10 @@ describeServer("a unit editor opened before someone else's change", () => {
     await theirs({ title: "Deleted", hidden: true });
     await save();
     await findText(CHANGED);
+    // The refusal's own refresh first, or its answer from before the delete is what loads.
+    await act(async () => {
+      await school.sent.refresh();
+    });
     await school.client.units.delete({ id });
     await click(await findButton(THEIRS));
     await focusIn(await problem("This was deleted while you were editing"));
@@ -276,7 +281,7 @@ describeServer("an assignment form opened before someone else's change", () => {
     await save();
     await findText("students and parents will see this assignment if you save yours");
     await click(await findButton(THEIRS));
-    await findText("Their version didn't load.");
+    await findText("The other version didn't load.");
     expect((await findField("Title")).value).toBe("Typo fixed");
 
     school.network.refuse = undefined;
@@ -326,6 +331,22 @@ describeServer("an assignment form opened before someone else's change", () => {
     await close();
     await open();
     expect((await findField("Instructions")).value).toBe("Newer");
+  });
+
+  it("forgets the version of text that was typed and cleared again", async () => {
+    const { school, stored, theirs, open } = await editing("Cleared");
+    await type(await findField("Instructions"), "Never mind");
+    await type(await findField("Instructions"), "");
+    await close();
+    await theirs({ description: "Newer" });
+    await act(async () => {
+      await school.sent.refresh();
+    });
+    await open();
+    await type(await findField("Title"), "Cleared, mine");
+    await save();
+    await closed();
+    expect(await stored()).toEqual(["Cleared, mine", "Newer", "2026-12-09"]);
   });
 
   it("keeps the draft when the assignment is gone", async () => {

@@ -522,13 +522,18 @@ function UnitEditor({
                 <Button
                   type="button"
                   variant="destructive"
-                  disabled={remove.isPending}
+                  disabled={remove.isPending || theirs.isPending}
                   onClick={() => remove.mutate({ id: unit.id }, { onSuccess: onClose })}
                 >
                   {t("units.confirmDelete")}
                 </Button>
               ) : (
-                <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={theirs.isPending}
+                  onClick={() => setConfirmDelete(true)}
+                >
                   {t("units.delete")}
                 </Button>
               ))}

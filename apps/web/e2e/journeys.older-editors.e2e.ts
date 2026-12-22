@@ -12,6 +12,17 @@ const fits = (page: Page) =>
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
   );
 
+/** The next save reaches the server, but its answer never arrives: a proxy sends its own page. */
+const loseReply = (page: Page, procedure: string) =>
+  page.route(
+    `**/rpc/${procedure}`,
+    async (route) => {
+      await route.fetch();
+      await route.fulfill({ status: 200, body: "<html>" });
+    },
+    { times: 1 },
+  );
+
 test("two staff edit one unit: the older editor is told, and a hidden unit stays hidden from the student", async ({
   as,
 }) => {
@@ -24,7 +35,7 @@ test("two staff edit one unit: the older editor is told, and a hidden unit stays
     cardOf(page, title).getByRole("button", { name: "Edit", exact: true }).click();
   const hide = (page: Page) => page.getByLabel("Hide this unit from students and parents");
   const save = (page: Page) => page.getByRole("button", { name: "Save unit" });
-  const told = teacher.getByRole("group", { name: /changed this after you opened it/ });
+  const told = teacher.getByRole("group", { name: /This changed after you opened it/ });
   const studentSees = async (seen: boolean) => {
     await open(student, "/units");
     await student.getByRole("link", { name: /^Geometry/ }).click();
@@ -74,10 +85,41 @@ test("two staff edit one unit: the older editor is told, and a hidden unit stays
   await teacher.getByLabel("Page title").fill("From the teacher");
   await save(teacher).click();
   await expect(told).not.toContainText("will see this unit");
-  await teacher.getByRole("button", { name: "Save mine in place of theirs" }).click();
+  await teacher.getByRole("button", { name: "Save mine in place of the other version" }).click();
   await expect(cardOf(teacher).getByText("Hidden from students")).toBeVisible();
   await expect(cardOf(teacher).getByText("From the teacher")).toBeVisible();
   await studentSees(false);
+
+  // The teacher shows it, but the reply is lost; the principal hides it, as it was at the start.
+  const unsure = teacher.getByText("We couldn't tell if this was saved.");
+  await edit(teacher);
+  await hide(teacher).uncheck();
+  await loseReply(teacher, "units/save");
+  await save(teacher).click();
+  await expect(unsure).toBeVisible();
+  await studentSees(true);
+  const hideAgain = async () => {
+    await open(principal, units);
+    await edit(principal);
+    await hide(principal).check();
+    await save(principal).click();
+    await expect(cardOf(principal).getByText("Hidden from students")).toBeVisible();
+  };
+  await hideAgain();
+  await save(teacher).click();
+  await expect(told).toContainText("students and parents will see this unit if you save yours");
+  await studentSees(false);
+  // The same when the lost reply is that of "save mine".
+  await loseReply(teacher, "units/save");
+  await teacher.getByRole("button", { name: "Save mine in place of the other version" }).click();
+  await expect(unsure).toBeVisible();
+  await hideAgain();
+  await save(teacher).click();
+  await expect(told).toBeVisible();
+  await studentSees(false);
+  await teacher.getByRole("button", { name: "Drop mine and load the other version" }).click();
+  await expect(hide(teacher)).toBeChecked();
+  await teacher.getByRole("button", { name: "Cancel" }).click();
 
   await edit(teacher);
   await teacher.getByRole("button", { name: "Delete unit" }).click();
@@ -94,7 +136,7 @@ test("two staff edit one assignment, one on an Arabic phone: scheduled work stay
   const student = await as("student-demo-10", { refused: 404 });
   const theirs = principal.getByRole("dialog", { name: "Edit assignment" });
   const mine = teacher.getByRole("dialog", { name: "تعديل الواجب" });
-  const told = mine.getByRole("group", { name: /غيّر شخص آخر هذا بعد أن فتحته/ });
+  const told = mine.getByRole("group", { name: /تغيّر هذا بعد أن فتحته/ });
   const edit = async (page: Page) =>
     page.getByRole("button", { name: page === teacher ? "تعديل" : "Edit", exact: true }).click();
 
@@ -155,4 +197,20 @@ test("two staff edit one assignment, one on an Arabic phone: scheduled work stay
   await edit(principal);
   await expect(theirs.getByLabel("Instructions")).toHaveValue("Bring a compass.");
   await expect(theirs.getByLabel("Show to students on")).toHaveValue("2027-05-01");
+
+  // The teacher shows it, but the reply is lost; the principal schedules it again, for the same day.
+  await edit(teacher);
+  await mine.getByLabel("يظهر للطلاب في").fill("");
+  await loseReply(teacher, "assignments/save");
+  await mine.getByRole("button", { name: "حفظ الواجب" }).tap();
+  await expect(mine.getByText("لم نتمكن من معرفة ما إذا تم الحفظ.")).toBeVisible();
+  await studentSees(true);
+  await open(principal, path);
+  await edit(principal);
+  await theirs.getByLabel("Show to students on").fill("2027-05-01");
+  await theirs.getByRole("button", { name: "Save assignment" }).click();
+  await expect(theirs).toBeHidden();
+  await mine.getByRole("button", { name: "حفظ الواجب" }).tap();
+  await expect(told).toContainText("سيرى الطلاب وأولياء الأمور هذا الواجب");
+  await studentSees(false);
 });

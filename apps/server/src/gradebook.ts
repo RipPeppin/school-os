@@ -22,14 +22,14 @@ import {
   type SectionId,
   weightedPercent,
 } from "@school-os/contract";
-import { and, asc, eq, getTableColumns, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { type SignedIn, authed, can, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { refuseStale, versionOf } from "./versions.ts";
+import { lineItemForm, refuseStale } from "./versions.ts";
 
 const os = authed;
 
@@ -425,33 +425,6 @@ export async function recordQuizScore(
   };
 }
 
-/**
- * What the assignment form saves. The grading period follows from the due date. `assignedAt` is the
- * stored day, so a version doesn't change when that day passes.
- */
-const lineItemForm = {
-  categoryId: t.lineItem.categoryId,
-  title: t.lineItem.title,
-  kind: t.lineItem.kind,
-  description: t.lineItem.description,
-  assignedAt: t.lineItem.assignedAt,
-  dueAt: t.lineItem.dueAt,
-  pointsPossible: t.lineItem.pointsPossible,
-  submission: t.lineItem.submission,
-  attachments: t.lineItem.attachments,
-};
-
-/** A line item with its version, for the class's staff. */
-export async function versionedLineItem(db: SchoolDb, id: string) {
-  const [found] = await db
-    .select({ ...getTableColumns(t.lineItem), version: versionOf(lineItemForm) })
-    .from(t.lineItem)
-    .where(eq(t.lineItem.id, id));
-  if (!found) throw new ORPCError("NOT_FOUND");
-  const { version, ...row } = found;
-  return { row, version };
-}
-
 type NewLineItem = typeof t.lineItem.$inferInsert;
 type Created = "assignedAt" | "source" | "posted";
 
@@ -495,8 +468,7 @@ async function saveLineItemIn(
   if (id) {
     const existing = await lineItemFor(db, id);
     if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
-    if (version !== undefined)
-      await refuseStale(db, lineItemForm, [t.lineItem.id, id], input, version);
+    if (version !== undefined) await refuseStale(db, t.lineItem, lineItemForm, id, input, version);
     const today = todayIn((await school(db)).timeZone);
     const next = { gradingPeriodId: period.id, pointsPossible: input.pointsPossible };
     if (lockedByClosedPeriod(periods, today, existing, next))

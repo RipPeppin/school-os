@@ -2713,7 +2713,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 4: Triangles and congruence",
-    "version": "50d5e352ee10e9ecb69002f4b9e26d55",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -2741,7 +2741,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 5: Similarity",
-    "version": "218381e5390b804c5967cae6789f5c36",
+    "version": "0",
   },
 ]
 `;
@@ -2811,7 +2811,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
     "title": "Unit 3: Linear equations",
-    "version": "052cfe1e20a895d403becea94e86c6e4",
+    "version": "0",
   },
 ]
 `;
@@ -2965,7 +2965,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 4: Triangles and congruence",
-    "version": "50d5e352ee10e9ecb69002f4b9e26d55",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -2993,7 +2993,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 5: Similarity",
-    "version": "218381e5390b804c5967cae6789f5c36",
+    "version": "0",
   },
 ]
 `;
@@ -3063,7 +3063,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
     "title": "Unit 3: Linear equations",
-    "version": "052cfe1e20a895d403becea94e86c6e4",
+    "version": "0",
   },
 ]
 `;
@@ -3217,7 +3217,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 4: Triangles and congruence",
-    "version": "50d5e352ee10e9ecb69002f4b9e26d55",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -3245,7 +3245,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 5: Similarity",
-    "version": "218381e5390b804c5967cae6789f5c36",
+    "version": "0",
   },
 ]
 `;
@@ -3315,7 +3315,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
     "title": "Unit 3: Linear equations",
-    "version": "052cfe1e20a895d403becea94e86c6e4",
+    "version": "0",
   },
 ]
 `;
@@ -64350,7 +64350,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 4: Triangles and congruence",
-    "version": "50d5e352ee10e9ecb69002f4b9e26d55",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64378,7 +64378,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 5: Similarity",
-    "version": "218381e5390b804c5967cae6789f5c36",
+    "version": "0",
   },
 ]
 `;
@@ -64532,7 +64532,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 4: Triangles and congruence",
-    "version": "50d5e352ee10e9ecb69002f4b9e26d55",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64560,7 +64560,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 5: Similarity",
-    "version": "218381e5390b804c5967cae6789f5c36",
+    "version": "0",
   },
 ]
 `;
@@ -64714,7 +64714,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 4: Triangles and congruence",
-    "version": "50d5e352ee10e9ecb69002f4b9e26d55",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64742,7 +64742,7 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
     "title": "Unit 5: Similarity",
-    "version": "218381e5390b804c5967cae6789f5c36",
+    "version": "0",
   },
 ]
 `;
