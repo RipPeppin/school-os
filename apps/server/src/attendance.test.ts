@@ -616,8 +616,8 @@ describePostgres("attendance on PostgreSQL", () => {
     expect(taken.registers.missing).toBe(waiting.registers.missing - 1);
     expect(taken.needsMark.map((n) => [n.student.id, n.sectionId])).toEqual([[child, section.id]]);
     const home = await staff.home.teacher();
-    const card = home.today.find((c) => c.section.id === section.id);
-    expect(card?.taken).toBe(true);
+    const card = home.meetings.find((m) => m.kind === "class" && m.section.id === section.id);
+    expect(card).toMatchObject({ register: "taken" });
 
     await office.attendance.take({
       sectionId: section.id,
