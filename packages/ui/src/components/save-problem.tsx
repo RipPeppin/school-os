@@ -40,6 +40,14 @@ export function SaveProblem({
             <p className="text-sm">{t("saveProblem.lost")}</p>
             {note && <p className="text-sm font-medium">{note}</p>}
           </div>
+          {/* Above the buttons: on a phone, below them is off the screen. */}
+          {theirs.pending ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("saveProblem.loading")}
+            </p>
+          ) : (
+            theirs.failed && <ErrorText>{t("saveProblem.loadFailed")}</ErrorText>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={onSaveMine}>
               {t("saveProblem.saveMine")}
@@ -48,13 +56,6 @@ export function SaveProblem({
               {t("saveProblem.loadTheirs")}
             </Button>
           </div>
-          {theirs.pending ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              {t("saveProblem.loading")}
-            </p>
-          ) : (
-            theirs.failed && <ErrorText>{t("saveProblem.loadFailed")}</ErrorText>
-          )}
         </div>
       </div>
     );
