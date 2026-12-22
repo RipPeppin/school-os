@@ -657,7 +657,7 @@ function ItemDialog({
     label: t(`memo.dateKinds.${k}`),
   }));
   const listed = events.isSuccess ? events.data.filter(isSchoolEvent) : [];
-  const older = (linked.data ?? [])
+  const older = (linked.isSuccess ? linked.data : [])
     .filter(isSchoolEvent)
     .filter(
       (e) =>
