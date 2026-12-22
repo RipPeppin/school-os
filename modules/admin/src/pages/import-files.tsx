@@ -66,8 +66,13 @@ export const headersOf = (text: string) => parseCsv(text.slice(0, 64 * 1024))[0]
 export function FileChooser({
   hint,
   onFile,
+  label,
+  accept = ".csv,text/csv",
 }: {
   hint: string;
+  /** "Choose a CSV file" unless given. */
+  label?: string;
+  accept?: string;
   onFile: (text: string, name: string) => void;
 }) {
   const { t } = useTranslation();
@@ -76,11 +81,11 @@ export function FileChooser({
     <>
       <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed bg-card p-8 text-center focus-within:ring-3 focus-within:ring-ring/50">
         <FileUpIcon className="size-6 text-muted-foreground" aria-hidden />
-        <span className="font-medium">{t("import.chooseFile")}</span>
+        <span className="font-medium">{label ?? t("import.chooseFile")}</span>
         <span className="text-sm text-muted-foreground">{hint}</span>
         <input
           type="file"
-          accept=".csv,text/csv"
+          accept={accept}
           className="sr-only"
           onChange={async (e) => {
             const file = e.target.files?.[0];

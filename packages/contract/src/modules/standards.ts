@@ -1,0 +1,192 @@
+import * as z from "zod";
+import { api, id, postRead } from "../procedure.ts";
+import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
+import { MAX_IMPORT_BYTES } from "./imports.ts";
+
+/** Columns of a school-written standards spreadsheet (issue 606), in the order the template has them. */
+export const STANDARD_COLUMNS = ["id", "code", "text", "subject", "grade", "parent_code"] as const;
+/** The most standards one set may hold: Florida's largest subject has about 1,700. */
+export const MAX_STANDARDS = 20_000;
+/** The most standards a preview lists by name for each kind of change; the counts cover all of them. */
+export const PREVIEW_LISTED = 50;
+
+/** One curriculum standard, or a heading above some, such as a strand. */
+export const Standard = SchoolScoped.extend({
+  setId: Id,
+  /** The permanent ID a re-import matches on: the CASE GUID, or the spreadsheet row's own. Unique in its set. */
+  sourceId: z.string(),
+  code: z.string().nullable(),
+  /** The wording as the source has it; a CASE package may write Markdown and line breaks. */
+  text: z.string(),
+  /** As the source writes it, such as "Mathematics (B.E.S.T.)". */
+  subject: z.string().nullable(),
+  /** 0 is kindergarten. Empty when the source names none that school-os has. */
+  grades: z.array(z.number().int()),
+  /** What the source calls it, such as "Strand". */
+  type: z.string().nullable(),
+  parentId: Id.nullable(),
+  /** Its place in the set, with every heading before what is under it. */
+  position: z.number().int(),
+  /** Gone from the source's latest file. Kept, never deleted. */
+  retired: z.boolean(),
+});
+export type Standard = z.infer<typeof Standard>;
+
+/** A set of curriculum standards, such as one subject of Florida's (issue 606). */
+export const StandardSet = SchoolScoped.extend({
+  title: z.string(),
+  source: z.enum(["case", "csv"]),
+  /** The CASE link it came from; null for a file. */
+  url: z.string().nullable(),
+  /** The source's licence or copyright notice. */
+  notice: z.string().nullable(),
+  /** Only sets that are on show where people pick standards. */
+  active: z.boolean(),
+  importedAt: IsoDateTime,
+});
+export type StandardSet = z.infer<typeof StandardSet>;
+export const StandardSetSummary = StandardSet.extend({
+  current: z.number().int(),
+  retired: z.number().int(),
+});
+export type StandardSetSummary = z.infer<typeof StandardSetSummary>;
+
+const file = z
+  .string()
+  .max(MAX_IMPORT_BYTES)
+  .refine((s) => new TextEncoder().encode(s).length <= MAX_IMPORT_BYTES, "Over 20 MB.");
+/** Where an import's standards come from: a CASE 1.1 package by link or file, or a school's spreadsheet. */
+export const StandardsSource = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("link"), url: z.url({ protocol: /^https?$/ }).max(2000) }),
+  z.object({ kind: z.literal("case"), file }),
+  z.object({
+    kind: z.literal("csv"),
+    file,
+    title: z.string().trim().min(1).max(200),
+    notice: z.string().trim().max(5000).optional(),
+  }),
+]);
+export type StandardsSource = z.infer<typeof StandardsSource>;
+const ImportInput = z.object({
+  source: StandardsSource,
+  /** The set to update. A CASE package finds its own set, so there it only guards against the wrong file. */
+  setId: id.optional(),
+});
+
+/** Why an import can't go ahead. Each has its text in the app's `standards.problem`. */
+export const STANDARDS_PROBLEMS = [
+  "linkPrivate",
+  "linkFailed",
+  "linkStatus",
+  "linkTooBig",
+  "notJson",
+  "notPackage",
+  "badFile",
+  "badItem",
+  "empty",
+  "tooMany",
+  "missingColumns",
+  "missingValue",
+  "badValue",
+  "badGrade",
+  "duplicateId",
+  "duplicateCode",
+  "missingParent",
+  "missingItem",
+  "twoParents",
+  "cycle",
+  "codeNeedsId",
+  "idInOtherSet",
+  "otherSet",
+] as const;
+export const StandardsProblem = z.object({
+  code: z.enum(STANDARDS_PROBLEMS),
+  /** The spreadsheet row, counted as the spreadsheet does; absent for CASE. */
+  row: z.number().int().optional(),
+  /** The CASE item: its code, or else its ID or place in the file. */
+  item: z.string().optional(),
+  detail: z.string().optional(),
+});
+export type StandardsProblem = z.infer<typeof StandardsProblem>;
+const Problem = z.object({ kind: z.literal("problem"), problem: StandardsProblem });
+
+const Listed = z.object({ code: z.string().nullable(), text: z.string() });
+const changes = <T extends z.ZodType>(item: T) =>
+  z.object({ count: z.number().int(), first: z.array(item).max(PREVIEW_LISTED) });
+export const StandardsPreview = z.object({
+  kind: z.literal("ready"),
+  title: z.string(),
+  notice: z.string().nullable(),
+  /** The set this updates, by its title today; null for a new set. */
+  updates: z.string().nullable(),
+  added: changes(Listed),
+  /** `before` is the old wording, when that changed. */
+  changed: changes(Listed.extend({ before: z.string().optional() })),
+  /** Retired standards the file has again. */
+  returned: changes(Listed),
+  retired: changes(Listed),
+  unchanged: z.number().int(),
+  /** Codes two or more items share: allowed in CASE, where the ID tells them apart. */
+  repeatedCodes: z.array(z.string()),
+  /** Saving would change nothing. */
+  upToDate: z.boolean(),
+  /** What the preview was made from. Saving sends it back, and refuses if the file or the set has changed. */
+  fingerprint: z.string(),
+});
+export type StandardsPreview = z.infer<typeof StandardsPreview>;
+
+/** Curriculum standard sets (issue 606). Staff whose role allows `manageStandards`. */
+export const standardsProcedures = {
+  sets: api
+    .route({
+      method: "GET",
+      path: "/standards/sets",
+      summary: "The school's standard sets, with how many standards each has",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(z.array(StandardSetSummary)),
+  list: api
+    .route({
+      method: "GET",
+      path: "/standards/sets/{setId}",
+      summary: "One set's current standards, each heading before what is under it",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ setId: id }))
+    .output(z.array(Standard)),
+  preview: postRead
+    .route({
+      method: "POST",
+      path: "/standards/imports/preview",
+      summary:
+        "What importing this link or file would change. Saves nothing. A link must be on the public internet",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(ImportInput)
+    .output(z.discriminatedUnion("kind", [Problem, StandardsPreview])),
+  import: api
+    .route({
+      method: "POST",
+      path: "/standards/imports",
+      summary:
+        "Save a previewed import. Answers `stale` and saves nothing when the file or the set changed since the preview",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(ImportInput.extend({ fingerprint: z.string().max(100) }))
+    .output(
+      z.discriminatedUnion("kind", [
+        Problem,
+        z.object({ kind: z.literal("stale") }),
+        z.object({ kind: z.literal("saved"), set: StandardSetSummary }),
+      ]),
+    ),
+  setActive: api
+    .route({
+      method: "PATCH",
+      path: "/standards/sets/{setId}",
+      summary: "Turn a set on or off. Off hides it from pickers and changes nothing else",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ setId: id, active: z.boolean() }))
+    .output(z.object({ ok: z.literal(true) })),
+};

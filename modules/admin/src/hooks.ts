@@ -352,6 +352,47 @@ export function useSetDrillSelfMark() {
   );
 }
 
+/** The school's curriculum standard sets (issue 606). */
+export function useStandardSets(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.standards.sets.queryOptions(), enabled });
+}
+
+/** What an import would change. Saves nothing. */
+export function usePreviewStandards() {
+  const api = useApi();
+  return useMutation(api.standards.preview.mutationOptions());
+}
+
+function useStandardsRefresh() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return { onSuccess: () => queryClient.invalidateQueries({ queryKey: api.standards.key() }) };
+}
+
+export function useImportStandards() {
+  const api = useApi();
+  return useMutation(api.standards.import.mutationOptions(useStandardsRefresh()));
+}
+
+export function useSetStandardsActive() {
+  const api = useApi();
+  return useMutation(api.standards.setActive.mutationOptions(useStandardsRefresh()));
+}
+
+/** Reads one set's standards when asked, for its download. */
+export function useReadStandards() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (setId: string) =>
+      queryClient.fetchQuery({
+        ...api.standards.list.queryOptions({ input: { setId } }),
+        staleTime: 0,
+      }),
+  });
+}
+
 /** Saves the school's print settings; core.me carries them, so every printout picks them up. */
 export function useSetPrintSettings() {
   const api = useApi();

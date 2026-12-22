@@ -133,8 +133,11 @@ export type Uncertain = {
 export const DECISIONS = ["join", "separate", "skip", "add", "same"] as const;
 export type Decision = (typeof DECISIONS)[number];
 
-/** RFC 4180-style CSV: quoted fields, doubled quotes, commas and newlines inside quotes. */
-export function parseCsv(text: string): string[][] {
+/**
+ * RFC 4180-style CSV: quoted fields, doubled quotes, commas and newlines inside quotes. Blank rows are
+ * left out unless `keepBlank`, which keeps a row's place the same as in the spreadsheet.
+ */
+export function parseCsv(text: string, keepBlank = false): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -155,7 +158,7 @@ export function parseCsv(text: string): string[][] {
     } else if (c === "\n" || c === "\r") {
       if (c === "\r" && src[i + 1] === "\n") i++;
       row.push(field);
-      if (row.some((f) => f.trim() !== "")) rows.push(row);
+      if (keepBlank || row.some((f) => f.trim() !== "")) rows.push(row);
       row = [];
       field = "";
     } else field += c;

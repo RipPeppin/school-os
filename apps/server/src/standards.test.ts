@@ -1,0 +1,551 @@
+// Curriculum standards (issue 606): reading files and links runs anywhere; saving needs PostgreSQL. Links go
+// only to a server on this machine, never to CPALMS.
+import { ORPCError } from "@orpc/client";
+import type { StandardsPreview, StandardsSource } from "@school-os/contract";
+import { isPrivateEndpoint } from "@school-os/contract";
+import { DEMO } from "@school-os/fake-data";
+import { and, eq, inArray } from "drizzle-orm";
+import { createServer, type Server } from "node:http";
+import { lookup } from "node:dns";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LinkGuard } from "./standards-link.ts";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+import { describePostgres } from "./testing.ts";
+
+// Chosen before any server module loads: the settings are read once, on import (test-databases.test.ts).
+const dbs = suiteDatabases("standards");
+process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+const { readCase, readStandardsCsv } = await import("./standards-import.ts");
+
+let stub: Server;
+let base = "";
+const answers = new Map<string, { status?: number; location?: string; body?: string }>();
+let hits: string[] = [];
+/** The real checks, with this file's own stub let through. */
+const guard = (over: Partial<LinkGuard> = {}): LinkGuard => ({
+  isPrivate: (url) => !url.startsWith(`${base}/`) && isPrivateEndpoint(url),
+  lookup: (hostname, options, callback) => lookup(hostname, options, callback),
+  timeoutMs: 2_000,
+  maxBytes: 100_000,
+  ...over,
+});
+// The procedures reach the stub too; everything else about the link stays the real code.
+vi.mock("./standards-link.ts", async (load) => {
+  const real = await load<typeof import("./standards-link.ts")>();
+  return { ...real, readLink: (url: string) => real.readLink(url, guard()) };
+});
+const { readLink } =
+  await vi.importActual<typeof import("./standards-link.ts")>("./standards-link.ts");
+
+beforeAll(async () => {
+  stub = createServer((req, res) => {
+    const path = req.url ?? "";
+    hits.push(path);
+    const answer = answers.get(path);
+    if (!answer) return; // Never answers.
+    res.writeHead(answer.status ?? 200, answer.location ? { location: answer.location } : {});
+    res.end(answer.body ?? "");
+  });
+  await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${Reflect.get(stub.address() ?? {}, "port")}`;
+});
+beforeEach(() => {
+  answers.clear();
+  hits = [];
+});
+afterAll(async () => {
+  stub.closeAllConnections();
+  await new Promise<void>((resolve) => stub.close(() => resolve()));
+});
+
+type Item = { id: string; code?: string; text: string; grades?: string[]; parent?: string };
+/** A CASE package as CPALMS writes one, with every item a child of the document unless it names a parent. */
+function casePackage(items: Item[], doc = "doc-1", title = "Mathematics (B.E.S.T.)") {
+  return {
+    CFDocument: {
+      identifier: doc,
+      title,
+      subject: ["Mathematics"],
+      licenseURI: { identifier: "licence-1", title: "CPALMS License", uri: "https://example.org" },
+    },
+    CFItems: items.map((i) => ({
+      identifier: i.id,
+      humanCodingScheme: i.code,
+      fullStatement: i.text,
+      educationLevel: i.grades ?? ["K", "5"],
+      CFItemTypeURI: { title: "Standard" },
+    })),
+    CFAssociations: items.map((i, n) => ({
+      associationType: "isChildOf",
+      originNodeURI: { identifier: i.id },
+      destinationNodeURI: { identifier: i.parent ?? doc },
+      sequenceNumber: n + 1,
+    })),
+    CFDefinitions: { CFLicenses: [{ identifier: "licence-1", licenseText: "May be duplicated." }] },
+  };
+}
+const strand = { id: "g-strand", code: "MA.5.NSO", text: "Number Sense" };
+const place = {
+  id: "g-1",
+  code: "MA.5.NSO.1",
+  text: "Understand place value.",
+  parent: "g-strand",
+};
+const round = { id: "g-2", code: "MA.5.NSO.2", text: "Round decimals.", parent: "g-strand" };
+
+const problemOf = (read: ReturnType<typeof readCase>) => (read.ok ? undefined : read.problem);
+const caseProblem = (value: unknown) => problemOf(readCase(JSON.stringify(value)));
+const HEAD = "id,code,text,subject,grade,parent_code";
+const csvProblem = (...rows: string[]) =>
+  problemOf(readStandardsCsv([HEAD, ...rows].join("\n"), { title: "Ours" }));
+
+describe("reading a CASE package", () => {
+  it("builds the tree, parents first, in the publisher's order, with grades and licence", () => {
+    // Listed child first, and the sequence numbers reversed.
+    const pack = casePackage([round, place, strand]);
+    pack.CFAssociations.forEach((a, i) => (a.sequenceNumber = 3 - i));
+    const read = readCase(JSON.stringify(pack));
+    if (!read.ok) throw new Error(read.problem.code);
+    expect(read.value).toMatchObject({
+      sourceId: "doc-1",
+      title: "Mathematics (B.E.S.T.)",
+      notice: "May be duplicated.",
+    });
+    expect(read.value.standards.map((s) => [s.code, s.parent, s.grades])).toEqual([
+      ["MA.5.NSO", null, [0, 5]],
+      ["MA.5.NSO.1", 0, [0, 5]],
+      ["MA.5.NSO.2", 0, [0, 5]],
+    ]);
+  });
+
+  it("names the item or the place that is wrong", () => {
+    expect(problemOf(readCase("<html>"))).toEqual({ code: "notJson" });
+    expect(caseProblem({ CFDocuments: [] })).toEqual({ code: "notPackage" });
+    expect(caseProblem(casePackage([]))).toEqual({ code: "empty" });
+    expect(caseProblem(casePackage([strand, { id: "g-9", code: "MA.9", text: " " }]))).toEqual({
+      code: "badItem",
+      item: "MA.9",
+      detail: "fullStatement",
+    });
+    expect(caseProblem(casePackage([strand, { id: "g-9", text: "bad\0byte" }]))).toMatchObject({
+      code: "badItem",
+      item: "g-9",
+    });
+    expect(caseProblem({ ...casePackage([strand]), CFItems: [7] })).toMatchObject({
+      code: "badItem",
+      item: "#1",
+    });
+    expect(caseProblem(casePackage([strand, { ...place, id: "g-strand" }]))).toEqual({
+      code: "duplicateId",
+      item: "MA.5.NSO.1",
+      detail: "g-strand",
+    });
+    expect(caseProblem(casePackage([place]))).toEqual({
+      code: "missingParent",
+      item: "MA.5.NSO.1",
+      detail: "g-strand",
+    });
+    const cut = casePackage([strand, place]);
+    cut.CFItems.pop();
+    expect(caseProblem(cut)).toEqual({ code: "missingItem", detail: "g-1" });
+  });
+
+  it("refuses a loop and a second parent, and names one that is in the loop", () => {
+    const a = { id: "a", code: "A", text: "a", parent: "b" };
+    const b = { id: "b", code: "B", text: "b", parent: "a" };
+    // "Under" hangs below the loop without being part of it.
+    const under = { id: "u", code: "Under", text: "u", parent: "a" };
+    const loop = caseProblem(casePackage([under, strand, a, b]));
+    expect(loop?.code).toBe("cycle");
+    expect(["A", "B"]).toContain(loop?.item);
+    expect(caseProblem(casePackage([{ ...strand, parent: "g-strand" }]))).toMatchObject({
+      code: "cycle",
+      item: "MA.5.NSO",
+    });
+    const two = casePackage([strand, place]);
+    two.CFAssociations.push({
+      associationType: "isChildOf",
+      originNodeURI: { identifier: "g-1" },
+      destinationNodeURI: { identifier: "doc-1" },
+      sequenceNumber: 9,
+    });
+    expect(caseProblem(two)).toEqual({ code: "twoParents", item: "MA.5.NSO.1" });
+  });
+
+  it("allows a code used twice, and says so", () => {
+    const read = readCase(JSON.stringify(casePackage([strand, { ...place, code: "MA.5.NSO" }])));
+    expect(read.ok && read.value.repeatedCodes).toEqual(["MA.5.NSO"]);
+  });
+});
+
+describe("reading a spreadsheet", () => {
+  it("reads grades, ranges, blank rows and parents listed after their children", () => {
+    const read = readStandardsCsv(
+      [
+        "ID,Code,Text,Subject,Grade,Parent code",
+        "x1,Q.1,Recite,Quran,K-2,Q",
+        ",,,,,",
+        ',Q,"Reading, aloud",Quran,"3; 5",',
+        ",Q.2,'-ing words,Quran,,Q",
+      ].join("\n"),
+      { title: "Quran" },
+    );
+    if (!read.ok) throw new Error(read.problem.code);
+    expect(read.value.standards).toMatchObject([
+      { sourceId: null, code: "Q", text: "Reading, aloud", grades: [3, 5], parent: null, row: 4 },
+      { sourceId: "x1", code: "Q.1", grades: [0, 1, 2], parent: 0, row: 2 },
+      { sourceId: null, code: "Q.2", text: "-ing words", grades: [], parent: 0, row: 5 },
+    ]);
+  });
+
+  it("names the row that is wrong, counted as the spreadsheet counts it", () => {
+    expect(problemOf(readStandardsCsv("code,text\nA,b", { title: "x" }))).toEqual({
+      code: "missingColumns",
+      detail: "subject, grade, parent_code",
+    });
+    expect(csvProblem()).toEqual({ code: "empty" });
+    expect(csvProblem(",,,,,", ",,No code,,,")).toEqual({
+      code: "missingValue",
+      row: 3,
+      detail: "code",
+    });
+    expect(csvProblem(",A,a,,12-Sep,")).toEqual({ code: "badGrade", row: 2, detail: "12-Sep" });
+    expect(csvProblem(",A,a,,5-3,")).toMatchObject({ code: "badGrade" });
+    expect(csvProblem(",A,a,,13,")).toMatchObject({ code: "badGrade" });
+    expect(csvProblem(",A,a,,,", ",A,b,,,")).toEqual({
+      code: "duplicateCode",
+      row: 3,
+      detail: "A",
+    });
+    expect(csvProblem("1,A,a,,,", "1,B,b,,,")).toEqual({
+      code: "duplicateId",
+      row: 3,
+      detail: "1",
+    });
+    expect(csvProblem(",A,a,,,Z")).toEqual({ code: "missingParent", row: 2, detail: "Z" });
+    expect(csvProblem(",A,a,,,B", ",B,b,,,A")).toMatchObject({ code: "cycle", row: 2 });
+    expect(csvProblem(`,A,${"x".repeat(20_001)},,,`)).toMatchObject({ code: "badValue", row: 2 });
+  });
+});
+
+describe("reading a link", () => {
+  const read = (path: string, over?: Partial<LinkGuard>) => readLink(`${base}${path}`, guard(over));
+  const problem = (code: string, detail?: string) => ({
+    problem: { code, ...(detail ? { detail } : {}) },
+  });
+
+  it("refuses the school's own network, cloud metadata and other protocols", async () => {
+    const inside = [
+      `${base}/ok`,
+      "http://localhost/x",
+      "http://10.0.0.1/x",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://2852039166/",
+      "http://[::1]/x",
+      "http://[::ffff:169.254.169.254]/",
+    ];
+    for (const url of inside)
+      expect({ url, ...(await readLink(url)) }).toEqual({ url, ...problem("linkPrivate") });
+    expect(await readLink("file:///etc/passwd")).toEqual(problem("linkFailed"));
+    expect(hits).toEqual([]);
+  });
+
+  it("refuses a public name that DNS points at the school's own network", async () => {
+    // The name passes; the address, checked when connecting, doesn't.
+    const { publicOnly } = await import("./webhooks.ts");
+    const url = `${base.replace("127.0.0.1", "localhost")}/ok`;
+    expect(await readLink(url, guard({ isPrivate: () => false, lookup: publicOnly }))).toEqual(
+      problem("linkPrivate"),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("follows a redirect, but not to a private address, another protocol or round in circles", async () => {
+    answers.set("/moved", { status: 302, location: "/ok" });
+    answers.set("/ok", { body: "{}" });
+    answers.set("/inside", { status: 302, location: "http://169.254.169.254/latest/meta-data/" });
+    answers.set("/file", { status: 302, location: "file:///etc/passwd" });
+    answers.set("/round", { status: 302, location: "/round" });
+    expect(await read("/moved")).toEqual({ text: "{}" });
+    expect(await read("/inside")).toEqual(problem("linkPrivate"));
+    expect(await read("/file")).toEqual(problem("linkFailed"));
+    hits = [];
+    expect(await read("/round")).toEqual(problem("linkFailed"));
+    expect(hits).toHaveLength(4);
+  });
+
+  it("stops at the size and time limits, and gives an error's status but not its text", async () => {
+    answers.set("/big", { body: "x".repeat(100_001) });
+    answers.set("/down", { status: 500, body: "secret detail" });
+    expect(await read("/big")).toEqual(problem("linkTooBig"));
+    expect(await read("/down")).toEqual(problem("linkStatus", "500"));
+    expect(await read("/silent", { timeoutMs: 100 })).toEqual(problem("linkFailed"));
+  });
+});
+
+describePostgres("standard sets on PostgreSQL", () => {
+  let index: typeof import("./db/index.ts");
+  let app: typeof import("./app.ts").app;
+  beforeAll(async () => {
+    (await import("./clock.ts")).setNow(FAKE_SCHOOL_NOW);
+    index = await import("./db/index.ts");
+    ({ app } = await import("./app.ts"));
+    const { seed } = await import("./db/seed.ts");
+    await seed({ hostname: "localhost", databaseUrl: dbs.url("school") });
+  }, 120_000);
+  afterAll(async () => {
+    await index.closeAll();
+    await dbs.drop();
+  }, 60_000);
+
+  const as = serverAs(() => app);
+  const principal = as(DEMO.principal);
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => "ok",
+      (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+    );
+  const db = () => index.schoolDb(dbs.url("school"));
+  /** Every row of a set, retired ones too, by code. */
+  const rowsOf = async (setId: string) => {
+    const { standard } = index.schoolSchema;
+    const rows = await db().select().from(standard).where(eq(standard.setId, setId));
+    return new Map(rows.map((r) => [r.code, r]));
+  };
+  async function ready(source: StandardsSource, setId?: string): Promise<StandardsPreview> {
+    const preview = await principal.standards.preview({ source, ...(setId ? { setId } : {}) });
+    if (preview.kind === "problem") throw new Error(JSON.stringify(preview.problem));
+    return preview;
+  }
+  async function save(source: StandardsSource, setId?: string) {
+    const preview = await ready(source, setId);
+    const saved = await principal.standards.import({
+      source,
+      fingerprint: preview.fingerprint,
+      ...(setId ? { setId } : {}),
+    });
+    if (saved.kind !== "saved") throw new Error(JSON.stringify(saved));
+    return { preview, set: saved.set };
+  }
+  const counts = (p: StandardsPreview) => [
+    p.added.count,
+    p.changed.count,
+    p.returned.count,
+    p.retired.count,
+    p.unchanged,
+  ];
+  const caseFile = (items: Item[], doc: string, title?: string): StandardsSource => ({
+    kind: "case",
+    file: JSON.stringify(casePackage(items, doc, title)),
+  });
+
+  it("imports a CASE link, and a re-import rewords, adds, retires and brings back by permanent ID", async () => {
+    const source: StandardsSource = { kind: "link", url: `${base}/math.json` };
+    const serve = (items: Item[]) =>
+      answers.set("/math.json", { body: JSON.stringify(casePackage(items, "doc-link")) });
+    serve([strand, place, round]);
+    const first = await save(source);
+    expect(counts(first.preview)).toEqual([3, 0, 0, 0, 0]);
+    expect(first.preview).toMatchObject({ updates: null, upToDate: false });
+    expect(first.set).toMatchObject({
+      title: "Mathematics (B.E.S.T.)",
+      source: "case",
+      url: source.url,
+      notice: "May be duplicated.",
+      active: true,
+      current: 3,
+      retired: 0,
+    });
+    const setId = first.set.id;
+    const before = await rowsOf(setId);
+    expect(before.get("MA.5.NSO.1")).toMatchObject({
+      sourceId: "g-1",
+      parentId: before.get("MA.5.NSO")?.id,
+      grades: [0, 5],
+      type: "Standard",
+      subject: "Mathematics",
+    });
+    expect(await ready(source, setId)).toMatchObject({ upToDate: true, unchanged: 3 });
+
+    // Reworded under the same ID, one gone, one new.
+    const added = { id: "g-3", code: "MA.5.NSO.3", text: "Add decimals.", parent: "g-strand" };
+    serve([strand, { ...place, text: "Know place value." }, added]);
+    const second = await save(source, setId);
+    expect(counts(second.preview)).toEqual([1, 1, 0, 1, 1]);
+    expect(second.preview.changed.first).toEqual([
+      { code: "MA.5.NSO.1", text: "Know place value.", before: "Understand place value." },
+    ]);
+    expect(second.set).toMatchObject({ id: setId, current: 3, retired: 1 });
+    const after = await rowsOf(setId);
+    expect(after.get("MA.5.NSO.1")).toMatchObject({
+      id: before.get("MA.5.NSO.1")?.id,
+      text: "Know place value.",
+    });
+    expect(after.get("MA.5.NSO.2")).toMatchObject({
+      id: before.get("MA.5.NSO.2")?.id,
+      retired: true,
+    });
+    expect((await principal.standards.list({ setId })).map((s) => s.code)).toEqual([
+      "MA.5.NSO",
+      "MA.5.NSO.1",
+      "MA.5.NSO.3",
+    ]);
+
+    // The retired one returns as itself.
+    serve([strand, place, round, added]);
+    const third = await save(source);
+    expect(counts(third.preview)).toEqual([0, 1, 1, 0, 2]);
+    expect((await rowsOf(setId)).get("MA.5.NSO.2")).toMatchObject({
+      id: before.get("MA.5.NSO.2")?.id,
+      retired: false,
+    });
+
+    const { auditEntry } = index.schoolSchema;
+    const logged = await db()
+      .select()
+      .from(auditEntry)
+      .where(and(eq(auditEntry.action, "standards.imported"), eq(auditEntry.subjectId, setId)))
+      .orderBy(auditEntry.at);
+    expect(logged.map((e) => e.details)).toMatchObject([
+      { added: 3, source: "link" },
+      { added: 1, changed: 1, retired: 1, returned: 0 },
+      { changed: 1, returned: 1 },
+    ]);
+  });
+
+  it("saves nothing when the link's file or the set changed since the preview", async () => {
+    const source: StandardsSource = { kind: "link", url: `${base}/stale.json` };
+    const serve = (items: Item[]) =>
+      answers.set("/stale.json", { body: JSON.stringify(casePackage(items, "doc-stale")) });
+    serve([strand]);
+    const { fingerprint } = await ready(source);
+    serve([strand, place]);
+    expect(await principal.standards.import({ source, fingerprint })).toEqual({ kind: "stale" });
+    expect((await principal.standards.sets()).some((s) => s.url === source.url)).toBe(false);
+
+    // Two people save from the same preview: the second is told, and one set is made.
+    const same = await ready(source);
+    const both = await Promise.all(
+      [1, 2].map(() => principal.standards.import({ source, fingerprint: same.fingerprint })),
+    );
+    expect(both.map((r) => r.kind).toSorted()).toEqual(["saved", "stale"]);
+    expect((await principal.standards.sets()).filter((s) => s.url === source.url)).toHaveLength(1);
+  });
+
+  it("imports a spreadsheet, gives rows permanent IDs, and matches on them afterwards", async () => {
+    const csv = (...rows: string[]): StandardsSource => ({
+      kind: "csv",
+      title: "Quran",
+      file: [HEAD, ...rows].join("\n"),
+    });
+    const { set } = await save(csv(",Q,Reading,Quran,5,", ",Q.1,Recite,Quran,5,Q"));
+    expect(set).toMatchObject({ source: "csv", current: 2, url: null });
+    const [q, q1] = await principal.standards.list({ setId: set.id });
+    if (!q || !q1) throw new Error("two standards");
+    expect(q1).toMatchObject({ parentId: q.id, code: "Q.1" });
+
+    // The same file without the IDs would retire both and add two strangers: ask for the ID instead.
+    const blind = csv(",Q,Reading,Quran,5,", ",Q.1,Recite,Quran,5,Q");
+    expect(await principal.standards.preview({ source: blind, setId: set.id })).toEqual({
+      kind: "problem",
+      problem: { code: "codeNeedsId", row: 2, detail: "Q" },
+    });
+    // With them, even a new code keeps the standard, and its old code is free for another.
+    const filled = csv(
+      `${q.sourceId},Q,Reading,Quran,5,`,
+      `${q1.sourceId},Q.9,Recite well,Quran,5,Q`,
+      ",Q.1,Memorise,Quran,5,Q",
+    );
+    // Without the set it updates, that file would copy it.
+    expect(await principal.standards.preview({ source: filled })).toEqual({
+      kind: "problem",
+      problem: { code: "idInOtherSet", row: 2, detail: "Quran" },
+    });
+    const next = await save(filled, set.id);
+    expect(counts(next.preview)).toEqual([1, 1, 0, 0, 1]);
+    const rows = await rowsOf(set.id);
+    expect(rows.get("Q.9")?.id).toBe(q1.id);
+    expect(rows.get("Q.1")?.id).not.toBe(q1.id);
+  });
+
+  it("refuses another set's file for this set, and leaves this one alone", async () => {
+    const { set } = await save(caseFile([strand, place], "doc-now"));
+    expect(
+      await principal.standards.preview({
+        source: caseFile([strand], "doc-2027", "Mathematics 2027-28"),
+        setId: set.id,
+      }),
+    ).toEqual({ kind: "problem", problem: { code: "otherSet", detail: set.title } });
+    expect(
+      await principal.standards.preview({
+        source: { kind: "csv", title: "x", file: `${HEAD}\n,A,a,,,` },
+        setId: set.id,
+      }),
+    ).toMatchObject({ problem: { code: "otherSet" } });
+    // A new framework may reuse a GUID: it is its own set, and the old one keeps its standards.
+    const newer = await save(
+      caseFile([{ ...strand, text: "New" }], "doc-2027", "Mathematics 2027-28"),
+    );
+    expect(newer.set.id).not.toBe(set.id);
+    expect((await rowsOf(set.id)).get("MA.5.NSO")).toMatchObject({
+      text: "Number Sense",
+      retired: false,
+    });
+    expect(
+      await code(principal.standards.preview({ source: caseFile([strand], "d"), setId: "none" })),
+    ).toBe("NOT_FOUND");
+  });
+
+  it("saves thousands at once, with children in later batches than their parents", async () => {
+    const many = Array.from({ length: 4_500 }, (_, i) => ({
+      id: `big-${i}`,
+      code: `B.${i}`,
+      text: `Standard ${i}`,
+      ...(i ? { parent: i % 2 ? "big-0" : `big-${i - 1}` } : {}),
+    }));
+    const { set, preview } = await save(caseFile(many, "doc-big", "Big"));
+    expect(set.current).toBe(4_500);
+    expect(preview.added).toMatchObject({ count: 4_500 });
+    expect(preview.added.first).toHaveLength(50);
+    const next = await save(caseFile(many.slice(0, 1), "doc-big", "Big"));
+    expect(next.set).toMatchObject({ current: 1, retired: 4_499 });
+  }, 60_000);
+
+  it("turns a set off and on, for people who manage standards only", async () => {
+    const setId = "standards-math";
+    const active = async () =>
+      (await principal.standards.sets()).find((s) => s.id === setId)?.active;
+    for (const who of [DEMO.teacher, DEMO.office, DEMO.parent, DEMO.student612]) {
+      expect(await code(as(who).standards.sets())).toBe("FORBIDDEN");
+      expect(await code(as(who).standards.setActive({ setId, active: false }))).toBe("FORBIDDEN");
+      // Refused before the server fetches anything.
+      const source = { kind: "link" as const, url: `${base}/never.json` };
+      expect(await code(as(who).standards.preview({ source }))).toBe("FORBIDDEN");
+    }
+    expect(hits).toEqual([]);
+    expect(await active()).toBe(true);
+    await principal.standards.setActive({ setId, active: false });
+    await principal.standards.setActive({ setId, active: false });
+    expect(await active()).toBe(false);
+    expect(await code(principal.standards.setActive({ setId: "none", active: true }))).toBe(
+      "NOT_FOUND",
+    );
+    const { auditEntry } = index.schoolSchema;
+    const logged = await db()
+      .select()
+      .from(auditEntry)
+      .where(inArray(auditEntry.action, ["standards.switched"]));
+    expect(logged.map((e) => e.details)).toEqual([
+      { title: "Mathematics (B.E.S.T.), sample", active: false },
+    ]);
+
+    // The school gives the ability to another role, and it works.
+    await principal.core.saveRole({
+      id: "role-office",
+      name: "Office",
+      abilities: ["manageStandards"],
+      confirmed: true,
+    });
+    expect(await code(as(DEMO.office).standards.sets())).toBe("ok");
+  });
+});

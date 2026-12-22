@@ -129,6 +129,7 @@ export const permissions = {
     manageLunch: "Set lunch menus and see orders",
     recordDrills: "Record safety drills and staff training",
     changeSchoolSettings: "Change school settings, such as paper size for printouts",
+    manageStandards: "Import curriculum standards and turn sets on or off",
   },
   throughGroup: "from the group {{group}}",
   groups: "Groups",

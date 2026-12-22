@@ -1,0 +1,284 @@
+// Curriculum standard sets (issue 606): import from a CASE link, a CASE file or the school's own
+// spreadsheet, preview first, and turn a set on or off. A standard is never deleted: work tagged with it
+// keeps pointing at it, so a re-import updates it in place by its permanent ID, or retires it.
+import { ORPCError } from "@orpc/server";
+import {
+  PREVIEW_LISTED,
+  type StandardSetSummary,
+  type StandardsPreview,
+  type StandardsProblem,
+  type StandardsSource,
+} from "@school-os/contract";
+import { and, asc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
+import { authed, can } from "./access.ts";
+import * as audit from "./audit.ts";
+import { schoolNow } from "./clock.ts";
+import { inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import {
+  compare,
+  readCase,
+  readStandardsCsv,
+  type StandardRow,
+  type StandardsFile,
+} from "./standards-import.ts";
+import { readLink } from "./standards-link.ts";
+
+const os = authed;
+const set = t.standardSet;
+const s = t.standard;
+type SetRow = typeof set.$inferSelect;
+type Imported =
+  | { kind: "problem"; problem: StandardsProblem }
+  | { kind: "stale" }
+  | { kind: "saved"; set: StandardSetSummary };
+
+const summary = {
+  ...getTableColumns(set),
+  current: sql<number>`(count(${s.id}) filter (where not ${s.retired}))::int`,
+  retired: sql<number>`(count(${s.id}) filter (where ${s.retired}))::int`,
+};
+const toSummary = (row: StandardSetSummary): StandardSetSummary => ({
+  ...row,
+  importedAt: new Date(row.importedAt).toISOString(),
+});
+const summaries = (db: Pick<SchoolDb, "select">) =>
+  db.select(summary).from(set).leftJoin(s, eq(s.setId, set.id)).groupBy(set.id).$dynamic();
+
+/** The file behind a source, parsed. A link is fetched here, so call it outside a transaction. */
+async function readSource(
+  source: StandardsSource,
+): Promise<{ file: StandardsFile } | { problem: StandardsProblem }> {
+  let read;
+  if (source.kind === "csv") read = readStandardsCsv(source.file, source);
+  else if (source.kind === "case") read = readCase(source.file);
+  else {
+    const link = await readLink(source.url);
+    if ("problem" in link) return link;
+    read = readCase(link.text);
+  }
+  return read.ok ? { file: read.value } : { problem: read.problem };
+}
+
+/** The set this file updates, if the school has it: a CASE package by its GUID, a spreadsheet by `setId`. */
+async function findSet(
+  db: SchoolDb,
+  file: StandardsFile,
+  setId: string | undefined,
+): Promise<{ existing: SetRow | undefined } | { problem: StandardsProblem }> {
+  const [asked] = setId ? await db.select().from(set).where(eq(set.id, setId)) : [];
+  if (setId && !asked) throw new ORPCError("NOT_FOUND");
+  // Importing another set's file here would retire everything in this one.
+  if (asked && asked.sourceId !== file.sourceId)
+    return { problem: { code: "otherSet", detail: asked.title } };
+  if (asked || file.sourceId === null) return { existing: asked };
+  const [existing] = await db.select().from(set).where(eq(set.sourceId, file.sourceId));
+  return { existing };
+}
+
+/** A new set made from a file whose IDs the school has already would be a second copy of that set. */
+async function idElsewhere(db: SchoolDb, file: StandardsFile, setId: string | undefined) {
+  if (file.sourceId !== null) return undefined;
+  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  // Only IDs that are unique everywhere: two of the school's sets may both number their rows 1, 2, 3.
+  const ids = file.standards.flatMap((x) =>
+    x.sourceId && uuid.test(x.sourceId) ? x.sourceId : [],
+  );
+  if (!ids.length) return undefined;
+  const [found] = await db
+    .select({ sourceId: s.sourceId, title: set.title })
+    .from(s)
+    .innerJoin(set, eq(set.id, s.setId))
+    .where(and(inArray(s.sourceId, ids), setId ? ne(s.setId, setId) : undefined))
+    .orderBy(asc(s.position))
+    .limit(1);
+  const row = file.standards.find((x) => x.sourceId === found?.sourceId)?.row;
+  return found && { code: "idInOtherSet" as const, detail: found.title, ...(row ? { row } : {}) };
+}
+
+/** What a file would change now, with a fingerprint of the file and of the set it was compared with. */
+async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined) {
+  const found = await findSet(db, file, setId);
+  if ("problem" in found) return found;
+  const { existing } = found;
+  const problem = await idElsewhere(db, file, setId);
+  if (problem) return { problem };
+  const before: StandardRow[] = existing
+    ? await db.select().from(s).where(eq(s.setId, existing.id)).orderBy(asc(s.position), asc(s.id))
+    : [];
+  const compared = compare(before, file.standards, () => `standard-${randomUUID()}`);
+  if (!compared.ok) return { problem: compared.problem };
+  const known = existing && { id: existing.id, title: existing.title, notice: existing.notice };
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([file, known ?? null, before]))
+    .digest("hex");
+  return { existing, changes: compared.value, fingerprint };
+}
+
+const listed = <T>(rows: T[], item: (row: T) => StandardsPreview["added"]["first"][number]) => ({
+  count: rows.length,
+  first: rows.slice(0, PREVIEW_LISTED).map(item),
+});
+const named = ({ code, text }: StandardRow) => ({ code, text });
+
+export const standards = {
+  sets: os.standards.sets.handler(async ({ context }) => {
+    can.manageStandards(context.viewer);
+    return (await summaries(context.db).orderBy(asc(set.title), asc(set.id))).map(toSummary);
+  }),
+
+  list: os.standards.list.handler(async ({ context, input }) => {
+    can.manageStandards(context.viewer);
+    const { db } = context;
+    const [found] = await db.select({ id: set.id }).from(set).where(eq(set.id, input.setId));
+    if (!found) throw new ORPCError("NOT_FOUND");
+    return db
+      .select()
+      .from(s)
+      .where(and(eq(s.setId, input.setId), eq(s.retired, false)))
+      .orderBy(asc(s.position));
+  }),
+
+  preview: os.standards.preview.handler(async ({ context, input }) => {
+    can.manageStandards(context.viewer);
+    const read = await readSource(input.source);
+    if ("problem" in read) return { kind: "problem" as const, problem: read.problem };
+    const { file } = read;
+    const planned = await plan(context.db, file, input.setId);
+    if ("problem" in planned) return { kind: "problem" as const, problem: planned.problem };
+    const { existing, changes, fingerprint } = planned;
+    const { added, changed, returned, retired, moved, rows } = changes;
+    const touched = added.length + changed.length + returned.length + retired.length;
+    return {
+      kind: "ready" as const,
+      title: file.title,
+      notice: file.notice,
+      updates: existing?.title ?? null,
+      added: listed(added, named),
+      changed: {
+        count: changed.length,
+        first: changed.slice(0, PREVIEW_LISTED).map(({ row, before }) => ({
+          ...named(row),
+          ...(before.text === row.text ? {} : { before: before.text }),
+        })),
+      },
+      returned: listed(returned, named),
+      retired: listed(retired, named),
+      unchanged: rows.length - added.length - changed.length - returned.length,
+      repeatedCodes: file.repeatedCodes.slice(0, PREVIEW_LISTED),
+      upToDate:
+        !touched && !moved && existing?.title === file.title && existing.notice === file.notice,
+      fingerprint,
+    };
+  }),
+
+  import: os.standards.import.handler(async ({ context, input }) => {
+    can.manageStandards(context.viewer);
+    const { db, schoolId, viewer } = context;
+    const { source } = input;
+    const read = await readSource(source);
+    if ("problem" in read) return { kind: "problem" as const, problem: read.problem };
+    const { file } = read;
+    const importedAt = await schoolNow(db);
+    return audit.change<Imported>(db, async (tx) => {
+      // One import at a time, so what is compared here is what gets saved.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('standards.import'))`);
+      const planned = await plan(tx, file, input.setId);
+      if ("problem" in planned)
+        return { result: { kind: "problem", problem: planned.problem }, audit: null };
+      const { existing, changes, fingerprint } = planned;
+      if (fingerprint !== input.fingerprint) return { result: { kind: "stale" }, audit: null };
+
+      const setId = existing?.id ?? `standards-${randomUUID()}`;
+      const fields = {
+        title: file.title,
+        notice: file.notice,
+        importedAt,
+        ...(source.kind === "link" ? { url: source.url } : {}),
+      };
+      if (existing) await tx.update(set).set(fields).where(eq(set.id, setId));
+      else
+        await tx.insert(set).values({
+          ...fields,
+          id: setId,
+          schoolId,
+          source: source.kind === "csv" ? "csv" : "case",
+          sourceId: file.sourceId,
+        });
+      await inBatches(changes.retired, (batch) =>
+        tx
+          .update(s)
+          .set({ retired: true })
+          .where(
+            inArray(
+              s.id,
+              batch.map((x) => x.id),
+            ),
+          ),
+      );
+      // Parents come first in the list, so each batch finds the ones it points at.
+      await inBatches(
+        changes.rows.map((row) => ({ ...row, schoolId, setId })),
+        (batch) =>
+          tx
+            .insert(s)
+            .values(batch)
+            .onConflictDoUpdate({
+              target: s.id,
+              set: {
+                code: sql`excluded.code`,
+                text: sql`excluded.text`,
+                subject: sql`excluded.subject`,
+                grades: sql`excluded.grades`,
+                type: sql`excluded.type`,
+                parentId: sql`excluded.parent_id`,
+                position: sql`excluded.position`,
+                retired: sql`excluded.retired`,
+              },
+            }),
+      );
+      const [saved] = await summaries(tx).where(eq(set.id, setId));
+      if (!saved) throw new Error("the standard set wasn't saved");
+      return {
+        result: { kind: "saved", set: toSummary(saved) },
+        audit: {
+          schoolId,
+          actorId: viewer.id,
+          subjectId: setId,
+          action: "standards.imported",
+          title: file.title,
+          source: source.kind,
+          added: changes.added.length,
+          changed: changes.changed.length,
+          returned: changes.returned.length,
+          retired: changes.retired.length,
+        },
+      };
+    });
+  }),
+
+  setActive: os.standards.setActive.handler(async ({ context, input }) => {
+    can.manageStandards(context.viewer);
+    const { db, schoolId, viewer } = context;
+    const { setId, active } = input;
+    return audit.change(db, async (tx) => {
+      const [before] = await tx.select().from(set).where(eq(set.id, setId)).for("update");
+      if (!before) throw new ORPCError("NOT_FOUND");
+      await tx.update(set).set({ active }).where(eq(set.id, setId));
+      return {
+        result: { ok: true as const },
+        audit:
+          before.active === active
+            ? null
+            : {
+                schoolId,
+                actorId: viewer.id,
+                subjectId: setId,
+                action: "standards.switched",
+                title: before.title,
+                active,
+              },
+      };
+    });
+  }),
+};

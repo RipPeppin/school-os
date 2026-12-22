@@ -3989,3 +3989,137 @@ for (const [platform, hint] of [
     expect(inOrder).toBe(true);
   });
 }
+
+test("curriculum standards: the principal imports, updates and turns off sets, and a teacher is refused (issue 606)", async ({
+  page,
+}) => {
+  const main = page.getByRole("main");
+  const choose = (name: string, text: string) =>
+    page
+      .locator('input[type="file"]')
+      .setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+  /** The number beside a kind of change in the preview. */
+  const change = (kind: string) =>
+    main
+      .locator("dl > div")
+      .filter({ has: page.getByText(kind, { exact: true }) })
+      .locator("dd")
+      .first();
+  const card = (title: string) => main.getByRole("article", { name: title });
+  const casePackage = (items: [id: string, text: string][]) =>
+    JSON.stringify({
+      CFDocument: { identifier: "e2e-science", title: "Science journey" },
+      CFItems: items.map(([identifier, fullStatement]) => ({
+        identifier,
+        fullStatement,
+        humanCodingScheme: `SC.${identifier}`,
+        educationLevel: ["5"],
+      })),
+      CFAssociations: items.slice(1).map(([identifier]) => ({
+        associationType: "isChildOf",
+        originNodeURI: { identifier },
+        destinationNodeURI: { identifier: items[0]?.[0] },
+      })),
+    });
+
+  await start(page, "staff-principal");
+  await page.getByRole("link", { name: "Curriculum standards" }).click();
+  await settled(page);
+  await expect(card("Mathematics (B.E.S.T.), sample")).toContainText("© Florida State University");
+
+  // A link into the school's own network is refused, in words, and nothing is saved.
+  await page.getByRole("button", { name: "Import standards" }).click();
+  await expect(main.getByRole("heading", { name: "Import a new set" })).toBeFocused();
+  await page.getByLabel("CASE link").fill("http://169.254.169.254/latest/meta-data/");
+  await page.getByRole("button", { name: "Check this link" }).click();
+  await expect(main.getByText("That link points to a private network.")).toBeVisible();
+
+  // A CASE file: preview, save.
+  await choose(
+    "science.json",
+    casePackage([
+      ["1", "Life science"],
+      ["2", "Name the parts of a plant."],
+      ["3", "Describe a food chain."],
+    ]),
+  );
+  await expect(main.getByRole("heading", { name: "Check before you save" })).toBeFocused();
+  await expect(change("Added")).toHaveText("3");
+  await main.getByText("Added (3)").click();
+  await expect(main.getByText("Name the parts of a plant.")).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(toast(page, "Science journey is saved")).toBeVisible();
+  await expect(card("Science journey")).toContainText("3 standards");
+  await expect(page.getByRole("button", { name: "Import standards" })).toBeFocused();
+
+  // A newer file for the set: one reworded, one new, one gone.
+  await card("Science journey").getByRole("button", { name: "Update" }).click();
+  await choose(
+    "science.json",
+    casePackage([
+      ["1", "Life science"],
+      ["2", "Label the parts of a plant."],
+      ["4", "Explain photosynthesis."],
+    ]),
+  );
+  await expect(main.getByText("This updates Science journey.")).toBeVisible();
+  await expect(change("Added")).toHaveText("1");
+  await expect(change("Reworded or changed")).toHaveText("1");
+  await expect(change("Retired")).toHaveText("1");
+  await main.getByText("Reworded or changed (1)").click();
+  await expect(main.getByText("Before: Name the parts of a plant.")).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card("Science journey")).toContainText("1 retired");
+
+  // The school's own spreadsheet: a wrong row is named, then the fixed file saves.
+  await page.getByRole("button", { name: "Import standards" }).click();
+  const head = "id,code,text,subject,grade,parent_code";
+  await choose("Quran journey.csv", `${head}\n,Q,Reading,Quran,5,\n,Q.1,Recite,Quran,5,Z\n`);
+  await expect(page.getByLabel("Name of the set")).toHaveValue("Quran journey");
+  await page.getByRole("button", { name: "Check this file" }).click();
+  await expect(main.getByText(/Row 3:.*its parent .*Z.* isn't in the file\./)).toBeVisible();
+  // Keyboard users stay on the button they pressed.
+  await expect(page.getByRole("button", { name: "Check this file" })).toBeFocused();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await choose("Quran journey.csv", `${head}\n,Q,Reading,Quran,5,\n,Q.1,Recite,Quran,5,Q\n`);
+  await page.getByRole("button", { name: "Check this file" }).click();
+  await expect(change("Added")).toHaveText("2");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  // The download has the IDs filled in, and updating from it matches every row.
+  await expect(main.getByText("Keep the spreadsheet with its IDs")).toBeVisible();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    card("Quran journey").getByRole("button", { name: "Download spreadsheet" }).click(),
+  ]);
+  const filled = await readFile(await file.path(), "utf8");
+  await card("Quran journey").getByRole("button", { name: "Update" }).click();
+  await choose("Quran journey.csv", filled);
+  await page.getByRole("button", { name: "Check this file" }).click();
+  await expect(main.getByText("Nothing to save.")).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await choose("Quran journey.csv", filled.replace("Recite", "Recite from memory"));
+  await page.getByRole("button", { name: "Check this file" }).click();
+  await expect(change("Reworded or changed")).toHaveText("1");
+  await expect(change("Added")).toHaveText("0");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(toast(page, "Quran journey is saved")).toBeVisible();
+
+  // Off, and still off after a reload.
+  const quran = card("Quran journey");
+  await quran.getByRole("button", { name: "Turn off" }).click();
+  await expect(quran.getByRole("button", { name: "Turn on" })).toBeVisible();
+  await page.reload();
+  await settled(page);
+  await expect(quran.getByText("Off", { exact: true })).toBeVisible();
+
+  // A teacher has no menu entry, and the page turns them away.
+  await viewAs(page, teacher);
+  await expect(page.getByRole("link", { name: "Curriculum standards" })).toHaveCount(0);
+  await go(page, "/standards");
+  await expect(
+    main.getByText("Only staff who manage curriculum standards can open this page."),
+  ).toBeVisible();
+  await expect(main.getByText("Science journey")).toHaveCount(0);
+});

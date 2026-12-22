@@ -57,6 +57,7 @@ import { alerts } from "./alerts.ts";
 import { links } from "./links.ts";
 import { drills } from "./drills.ts";
 import { webhooks } from "./webhooks.ts";
+import { standards } from "./standards.ts";
 import { rubrics } from "./rubrics.ts";
 import { units } from "./units.ts";
 import { home } from "./home.ts";
@@ -117,6 +118,7 @@ export const router = {
   links,
   surveys,
   memo,
+  standards,
 };
 
 let notifications: Notifications | undefined;
@@ -249,13 +251,13 @@ const tooLarge = bodyLimit({
   maxSize: 1024 * 1024,
   onError: (c) => c.json({ message: "That request is too large." }, 413),
 });
-// An import carries a CSV of up to 20 MB of UTF-8 (MAX_IMPORT_BYTES); JSON escaping can double the
-// quotes and backslashes in it, plus room for the decisions.
+// An import, of records or of curriculum standards, carries a file of up to 20 MB of UTF-8
+// (MAX_IMPORT_BYTES); JSON escaping can double the quotes and backslashes in it, plus room for the decisions.
 const importTooLarge = bodyLimit({
   maxSize: 2 * MAX_IMPORT_BYTES + 1024 * 1024,
   onError: (c) => c.json({ message: "That file is too large to import." }, 413),
 });
-const isImport = (path: string) => /^\/(rpc|api)\/imports(\/|$)/.test(path);
+const isImport = (path: string) => /^\/(rpc|api)\/(imports|standards)(\/|$)/.test(path);
 const limited: MiddlewareHandler = (c, next) =>
   (isImport(c.req.path) ? importTooLarge : tooLarge)(c, next);
 app.use("/auth/*", tooLarge);

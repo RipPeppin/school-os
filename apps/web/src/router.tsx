@@ -306,6 +306,12 @@ const drillsRoute = createRoute({
   component: lazy(() => import("@school-os/module-admin/pages/drills.tsx"), "DrillsPage"),
 });
 
+const standardsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/standards",
+  component: lazy(() => import("@school-os/module-admin/pages/standards.tsx"), "StandardsPage"),
+});
+
 const schoolSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/school-settings",
@@ -428,6 +434,7 @@ const routeTree = rootRoute.addChildren([
   webhooksRoute,
   feedbackRoute,
   drillsRoute,
+  standardsRoute,
   schoolSettingsRoute,
   alertsRoute,
   classRoute.addChildren([

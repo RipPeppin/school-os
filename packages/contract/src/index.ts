@@ -26,6 +26,7 @@ import { linksProcedures } from "./modules/links.ts";
 import { surveysProcedures } from "./modules/surveys.ts";
 import { lunchProcedures } from "./modules/lunch.ts";
 import { memoProcedures } from "./modules/memo.ts";
+import { standardsProcedures } from "./modules/standards.ts";
 
 // One slice per module in modules/<name>.ts. Add a module with one import and one line here (ADR 0009).
 export const contract = {
@@ -56,6 +57,7 @@ export const contract = {
   surveys: surveysProcedures,
   lunch: lunchProcedures,
   memo: memoProcedures,
+  standards: standardsProcedures,
 };
 
 export type Contract = typeof contract;
@@ -78,6 +80,7 @@ export type {
 } from "./module.ts";
 export { commandsFor, mayInSomeClass, homeLayout, navFor, widgetsFor } from "./module.ts";
 export * from "./schemas.ts";
+export { NoNul } from "./record.ts";
 export { newRequestId } from "./request-id.ts";
 export * from "./audit-entry.ts";
 export { isPrivateEndpoint, SafePath } from "./endpoints.ts";
@@ -148,3 +151,4 @@ export * from "./modules/home.ts";
 export * from "./modules/links.ts";
 export * from "./modules/surveys.ts";
 export * from "./modules/lunch.ts";
+export * from "./modules/standards.ts";
