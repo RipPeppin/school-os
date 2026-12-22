@@ -1,7 +1,7 @@
 import { AlertTemplate, SMS_COST_PER_SEGMENT, smsSegments, type Alert } from "@school-os/contract";
 import { errorKind, holds } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Alert as Callout, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
@@ -21,6 +21,13 @@ import { useAlertAudience, useMe, useSendAlert } from "../hooks.ts";
 type Lang = "en" | "ar";
 
 /**
+ * Did the server turn the alert away before the first text? A lost answer (a dropped connection, a
+ * timeout, a proxy's error) says nothing about that: the texts may be out.
+ */
+const surelyNotSent = (error: unknown) =>
+  !["network", "server", "unknown"].includes(errorKind(error));
+
+/**
  * Emergency texts to every family (#23). Write, check who it reaches and what it
  * costs, send, then see who it didn't reach so the office can phone them.
  */
@@ -38,6 +45,8 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [message, setMessage] = useState(() => textFor(template, lang));
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
+  // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
+  const sending = useRef(false);
 
   if (!allowed)
     return (
@@ -60,18 +69,29 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
     currency: "USD",
   });
 
+  const failure = (error: unknown, unsure: "alerts.unsure" | "alerts.testUnsure") =>
+    errorKind(error) === "smsNotSetUp"
+      ? t("errors.smsNotSetUp")
+      : t(surelyNotSent(error) ? "alerts.failed" : unsure);
+  const onSettled = () => {
+    sending.current = false;
+  };
   const sendTest = () => {
-    if (send.isPending) return;
+    if (sending.current) return;
+    sending.current = true;
     send.mutate(
       { template, message, test: true },
       {
         onSuccess: () => toast.add({ title: t("alerts.testSent") }),
-        onError: () => toast.add({ title: t("alerts.failed"), type: "error" }),
+        onError: (error) =>
+          toast.add({ title: failure(error, "alerts.testUnsure"), type: "error" }),
+        onSettled,
       },
     );
   };
   const sendAll = () => {
-    if (send.isPending) return;
+    if (sending.current) return;
+    sending.current = true;
     send.mutate(
       { template, message, test: false },
       {
@@ -79,6 +99,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
           setSent(alert);
           setStep("sent");
         },
+        onSettled,
       },
     );
   };
@@ -141,7 +162,10 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
             <li>{t("alerts.optedOut", { count: audience.data?.optedOut ?? 0 })}</li>
           </ul>
           <p className="text-sm text-muted-foreground">{t("alerts.cantRecall")}</p>
-          {send.isError && <ErrorText>{t("alerts.failed")}</ErrorText>}
+          {/* Not a failed test's error, which its toast told. */}
+          {send.isError && !send.variables.test && (
+            <ErrorText>{failure(send.error, "alerts.unsure")}</ErrorText>
+          )}
           <div className="flex flex-wrap gap-3">
             <Button variant="danger" onClick={sendAll} disabled={send.isPending}>
               <messageIcon.urgent data-icon="inline-start" />
@@ -254,11 +278,22 @@ function Report({ alert }: { alert: Alert }) {
           </div>
         ))}
       </dl>
-      {r.inApp === "failed" ? (
+      {r.recordFailed && (
+        <Callout variant="destructive">
+          <statusIcon.destructive aria-hidden />
+          <AlertTitle>{t("alerts.notSaved")}</AlertTitle>
+          <AlertDescription>
+            {t(r.delivered > 0 ? "alerts.textsOut" : "alerts.noTexts")} {t("alerts.notSavedHelp")}
+          </AlertDescription>
+        </Callout>
+      )}
+      {r.noticeFailed ? (
         <Callout variant="destructive">
           <statusIcon.destructive aria-hidden />
           <AlertTitle>{t("alerts.notInApp")}</AlertTitle>
-          <AlertDescription>{t("alerts.notInAppHelp")}</AlertDescription>
+          <AlertDescription>
+            {t(r.inApp === "families" ? "alerts.notInAppFamilies" : "alerts.notInAppStaff")}
+          </AlertDescription>
         </Callout>
       ) : (
         r.inApp && (

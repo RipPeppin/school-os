@@ -266,33 +266,58 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     await whileOff();
   });
 
-  it("alerts: a notice that can't be posted still texts families and tells the sender (issue 734)", async () => {
+  it("alerts: once the texts are out, a failure is reported and never answers with an error (issue 734)", async () => {
     const principal = as(DEMO.principal);
     const { schoolSchema: t } = index;
     const db = index.schoolDb(dbs.url("school"));
     const logged = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    await db.execute(
-      sql`alter table announcement add constraint no_alerts check (alert_to is null) not valid`,
-    );
-    onTestFinished(async () => {
-      logged.mockRestore();
-      await db.execute(sql`alter table announcement drop constraint no_alerts`);
-    });
-    const message = "Closed: the notice table is broken.";
-    // With a key too, as the app sends it: the failed notice doesn't undo the saved report.
-    for (const sender of [
-      principal,
-      as(DEMO.principal, { "idempotency-key": "alert-no-notice" }),
-    ]) {
-      const sent = await sender.alerts.send({ template: "closure", message, test: false });
-      expect(sent.report).toMatchObject({ inApp: "failed", delivered: 63 });
-      const saved = db.select().from(t.alert).where(eq(t.alert.id, sent.id));
-      expect(await saved).toEqual([sent]);
-      expect(logged).toHaveBeenCalledWith(expect.stringContaining(sent.id));
-    }
-    expect((await as(DEMO.parent).announcements.list({})).map((a) => a.body)).not.toContain(
-      message,
-    );
+    onTestFinished(() => logged.mockRestore());
+    const broken = {
+      notice: [
+        sql`alter table announcement add constraint broken check (alert_to is null) not valid`,
+        sql`alter table announcement drop constraint broken`,
+      ],
+      record: [
+        sql`alter table alert add constraint broken check (false) not valid`,
+        sql`alter table alert drop constraint broken`,
+      ],
+      webhooks: [
+        sql`alter table webhook_endpoint rename to webhook_endpoint_gone`,
+        sql`alter table webhook_endpoint_gone rename to webhook_endpoint`,
+      ],
+    } as const;
+    const cases = [["notice"], ["record"], ["notice", "record"], ["webhooks"]] as const;
+    for (const steps of cases)
+      // Plain, as the app sends it, and with a key, where all of it runs in one outer transaction.
+      for (const key of [undefined, `alert-${steps.join("-")}`]) {
+        const failed = (step: string) => steps.some((s) => s === step);
+        const message = `Closed: ${steps.join(" and ")} broken, ${key ?? "no key"}.`;
+        logged.mockClear();
+        for (const step of steps) await db.execute(broken[step][0]);
+        const sent = await as(DEMO.principal, key ? { "idempotency-key": key } : {})
+          .alerts.send({ template: "closure", message, test: false })
+          .finally(async () => {
+            for (const step of steps) await db.execute(broken[step][1]);
+          });
+        expect(sent.report).toMatchObject({ inApp: "familiesAndStaff", sent: 63, delivered: 63 });
+        expect(sent.report.noticeFailed).toBe(failed("notice") || undefined);
+        expect(sent.report.recordFailed).toBe(failed("record") || undefined);
+        // What could be saved is, and only once.
+        const records = await db.select().from(t.alert).where(eq(t.alert.message, message));
+        expect(records).toEqual(failed("record") ? [] : [sent]);
+        const notices = (await as(DEMO.teacher).announcements.list({})).filter(
+          (a) => a.body === message,
+        );
+        expect(notices).toHaveLength(failed("notice") ? 0 : 1);
+        // Each failure is logged by the alert's ID, without its text.
+        const lines = logged.mock.calls.map(([line]) => String(line));
+        for (const step of steps)
+          expect(lines.some((l) => l.includes(`"step":"${step}"`) && l.includes(sent.id))).toBe(
+            true,
+          );
+        expect(lines.join("")).not.toContain(message);
+      }
+    expect(await principal.alerts.latest()).not.toBeNull();
   });
 
   it("drills: recordDrills only; a new kind joins the school's list", async () => {

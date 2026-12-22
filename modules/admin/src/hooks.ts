@@ -230,12 +230,12 @@ export function useSendAlert() {
   const queryClient = useQueryClient();
   return useMutation(
     api.alerts.send.mutationOptions({
-      // The sender's own Home shows the alert's notice too.
-      onSuccess: () =>
-        Promise.all([
-          queryClient.invalidateQueries({ queryKey: api.alerts.key() }),
-          queryClient.invalidateQueries({ queryKey: api.announcements.key() }),
-        ]),
+      // The sender's own Home shows the alert's notice too, and is where they check after a lost
+      // answer. Not awaited: the report must show even when these can't load.
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: api.alerts.key() });
+        void queryClient.invalidateQueries({ queryKey: api.announcements.key() });
+      },
     }),
   );
 }

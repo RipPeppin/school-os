@@ -13,6 +13,8 @@ export const ErrorReason = z.enum([
   "attachmentUnavailable",
   /** A queued reply still points to an earlier conversation. */
   "topicMerged",
+  /** An alert refused before any text: the host has set up no SMS provider. */
+  "smsNotSetUp",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({ reason: ErrorReason });

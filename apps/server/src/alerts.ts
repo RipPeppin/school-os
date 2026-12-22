@@ -3,7 +3,7 @@
 // use one that sends nothing, and production with no provider set up refuses before anything is
 // saved. Which provider a school uses is #23's decision; this file only takes the configured one.
 import { ORPCError } from "@orpc/server";
-import { type Alert, alertNoticeId, smsSegments } from "@school-os/contract";
+import { type Alert, alertNoticeId, type ErrorData, smsSegments } from "@school-os/contract";
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import { school, wallTimeIn } from "./clock.ts";
@@ -102,6 +102,7 @@ export const alerts = {
       throw new ORPCError("SERVICE_UNAVAILABLE", {
         message:
           "No text was sent: no SMS provider is set up. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM.",
+        data: { reason: "smsNotSetUp" } satisfies ErrorData,
       });
     // Read before the first text, so a failed read stops here and the sender may safely try again.
     const { timeZone, staffAlerts } = await school(db);
@@ -137,35 +138,46 @@ export const alerts = {
           })),
       },
     };
-    // Families, and staff when the school shows them alerts, also see it at the top of the app, so a
-    // missed text still reaches them. The texts are out by now: a notice that can't be saved is
-    // reported to the sender, never an error that says nothing was sent.
-    if (!input.test)
+    // The texts are out by now, so nothing below may throw: an error would tell the sender to send
+    // again. Each step is its own transaction (a savepoint in a resendable request).
+    const attempt = async (step: string, run: (tx: SchoolDb) => Promise<unknown>) => {
       try {
-        // Its own transaction (a savepoint in a resendable request), so the report still saves.
-        await db.transaction((tx) =>
-          tx.insert(t.announcement).values({
-            id: alertNoticeId(alert.id),
-            schoolId,
-            authorId: me.id,
-            audience: { scope: "school" },
-            title: (input.message.split(/[.!?\n]/)[0] || input.message).slice(0, 80),
-            body: input.message,
-            publishedAt: sentAt,
-            urgent: true,
-            alertTo,
-          }),
-        );
-        alert.report.inApp = alertTo;
+        await db.transaction(run);
+        return true;
       } catch (error) {
-        alert.report.inApp = "failed";
-        log.error("posting an alert's notice failed", {
+        log.error("a step after an alert's texts failed", {
+          step,
           alertId: alert.id,
           error: errorKind(error),
         });
+        return false;
       }
-    await db.insert(t.alert).values(alert);
-    if (!input.test) await emit(db, "alert.sent", { alertId: alert.id, template: input.template });
+    };
+    // Families, and staff when the school shows them alerts, also see it at the top of the app, so a
+    // missed text still reaches them.
+    if (!input.test) {
+      alert.report.inApp = alertTo;
+      const posted = await attempt("notice", (tx) =>
+        tx.insert(t.announcement).values({
+          id: alertNoticeId(alert.id),
+          schoolId,
+          authorId: me.id,
+          audience: { scope: "school" },
+          title: (input.message.split(/[.!?\n]/)[0] || input.message).slice(0, 80),
+          body: input.message,
+          publishedAt: sentAt,
+          urgent: true,
+          alertTo,
+        }),
+      );
+      if (!posted) alert.report.noticeFailed = true;
+    }
+    if (!(await attempt("record", (tx) => tx.insert(t.alert).values(alert))))
+      alert.report.recordFailed = true;
+    if (!input.test)
+      await attempt("webhooks", (tx) =>
+        emit(tx, "alert.sent", { alertId: alert.id, template: input.template }),
+      );
     return alert;
   }),
 
