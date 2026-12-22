@@ -79,7 +79,7 @@ function TeacherRows({ data, readAt }: { data: TeacherHomeData; readAt: number }
         id: m.messageId,
         kind: "staffHub",
         icon: senderIcon.staff,
-        title: `${personName(m.from)} · ${t("nav.staffHub")}`,
+        title: `${m.from ? personName(m.from) : t("staffHub.former")} · ${t("nav.staffHub")}`,
         detail: excerpt,
         link: { to: "/staff-hub", search: { topic: m.topicId, message: m.messageId } },
       });

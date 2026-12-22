@@ -51,7 +51,7 @@ const {
   hubAlert: alert,
   hubResolution: resolution,
 } = t;
-const PAGE = 40;
+export const PAGE = 40;
 /** A deadline can pass without any write waking the open screens. Return one timer per page. */
 function refreshAfter(d: HubDirectory, rows: { topic: TopicRow; row: MessageRow }[]) {
   const current = Date.parse(d.now);
@@ -858,7 +858,17 @@ function unmuted(d: HubDirectory) {
 }
 
 /**
- * Needs you (issue 748), the newest of each conversation. A mention or direct message waits, read or
+ * Whether `person` answered the message `x`: wrote after it in its conversation, or, for one a merge
+ * brought in unanswered, after that merge (issue 848). `state` is their hub_state row for it.
+ */
+export const answered = (person: SQL, x: SQL, state: SQL) =>
+  sql`exists(select 1 from ${m} mine where mine.topic_id = ${x}.topic_id
+    and mine.sender_id = ${person} and not mine.deleted
+    and mine.seq > case when ${x}.seq = any(${state}.kept_seqs) then ${state}.kept_after else ${x}.seq end)`;
+
+/**
+ * Needs you (issue 748), one message of each conversation: an unanswered channel mention if there is
+ * one, else the newest. A mention or direct message waits, read or
  * not, until the viewer writes after it or says no reply is needed. A reply in a conversation they
  * started waits only until read. The same visibility and history rules as the inbox. The front page
  * and the teacher Home (issue 766) both show these.
@@ -866,6 +876,9 @@ function unmuted(d: HubDirectory) {
 export async function waiting(db: SchoolDb, d: HubDirectory) {
   const me = d.viewerId;
   const mentioned = arrayContains(m.mentions, [me]);
+  const unanswered = sql`not ${answered(sql`${me}`, sql`${m}`, sql`${s}`)}`;
+  // A split or merge moved this out of, or into, a conversation that isn't theirs.
+  const carried = sql<boolean>`coalesce(${m.seq} = any(${s.keptSeqs}), false)`;
   const rows = await db
     .selectDistinctOn([h.id], {
       topic: h,
@@ -886,24 +899,31 @@ export async function waiting(db: SchoolDb, d: HubDirectory) {
       and(
         // Narrow through the indexes before looking at any message.
         sql`${h.id} in (select ${m.topicId} from ${m} where ${mentioned}
+          union select ${s.topicId} from ${s} where ${s.personId} = ${me} and ${s.keptSeqs} <> '{}'
           union select ${h.id} from ${h} where ${arrayContains(h.participants, [me])} or ${h.createdBy} = ${me})`,
         visible(d),
         ne(m.senderId, me),
         readableMessage(d),
         gt(m.seq, sql`coalesce(${s.doneSeq},0)`),
         or(
+          and(or(mentioned, isNull(h.channelId)), unanswered),
           and(
-            or(mentioned, isNull(h.channelId)),
-            sql`not exists(select 1 from ${m} mine where mine.topic_id = ${m.topicId}
-              and mine.sender_id = ${me} and mine.seq > ${m.seq} and not mine.deleted)`,
+            or(eq(h.createdBy, me), carried),
+            gt(m.seq, sql`coalesce(${s.readSeq},0)`),
+            unmuted(d),
           ),
-          and(eq(h.createdBy, me), gt(m.seq, sql`coalesce(${s.readSeq},0)`), unmuted(d)),
         ),
       ),
     )
-    .orderBy(h.id, desc(m.seq));
-  // shortcut: sorted here, one row per waiting conversation; page it if a backlog ever gets long.
-  return rows.toSorted((a, b) => b.seq - a.seq).slice(0, PAGE);
+    // A plain reply must not take the row from a mention still waiting, nor one already read
+    // (a merge moves the read marker back) from a carried reply.
+    .orderBy(
+      h.id,
+      desc(sql`${and(isNotNull(h.channelId), mentioned, unanswered)}`),
+      desc(carried),
+      desc(m.seq),
+    );
+  return rows.toSorted((a, b) => b.seq - a.seq);
 }
 
 /** The Staff Hub front page: what needs the viewer, and each channel's unread messages. */

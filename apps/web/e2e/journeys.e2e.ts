@@ -2476,9 +2476,8 @@ test.describe("Staff Hub", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1390, height: 850 });
-    // The language menu saves to the account and changes every page that person opens, so no other
-    // journey may sign in as this teacher.
-    await start(page, "staff-islamic");
+    // The language menu saves to this teacher's account; signIn keeps every other journey off it.
+    await start(page, "staff-arabic");
     await go(page, "/staff-hub?topic=demo-cover");
     const draft = "I can cover the west entrance.";
     const entry = box(page, "Reply to Lunch duty");
