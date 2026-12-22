@@ -7,11 +7,11 @@ import {
   PREVIEW_LISTED,
   standardsCsv,
   type StandardSetSummary,
-  type StandardsPreview,
+  type StandardsListed,
   type StandardsProblem,
   type StandardsSource,
 } from "@school-os/contract";
-import { and, asc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -78,20 +78,23 @@ async function findSet(
   return { existing };
 }
 
-/** A new set made from a file whose IDs the school has already would be a second copy of that set. */
-async function idElsewhere(db: SchoolDb, file: StandardsFile, setId: string | undefined) {
+/**
+ * A new set made from a file whose IDs the school has already would be a second copy of that set. An ID in
+ * `own`, the set being updated, is fine wherever else it is: a CASE package may bring it later.
+ */
+async function idElsewhere(db: SchoolDb, file: StandardsFile, own: Set<string>) {
   if (file.sourceId !== null) return undefined;
   const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   // Only IDs that are unique everywhere: two of the school's sets may both number their rows 1, 2, 3.
   const ids = file.standards.flatMap((x) =>
-    x.sourceId && uuid.test(x.sourceId) ? x.sourceId : [],
+    x.sourceId && uuid.test(x.sourceId) && !own.has(x.sourceId) ? x.sourceId : [],
   );
   if (!ids.length) return undefined;
   const [found] = await db
     .select({ sourceId: s.sourceId, title: set.title })
     .from(s)
     .innerJoin(set, eq(set.id, s.setId))
-    .where(and(inArray(s.sourceId, ids), setId ? ne(s.setId, setId) : undefined))
+    .where(inArray(s.sourceId, ids))
     .orderBy(asc(s.position))
     .limit(1);
   const row = file.standards.find((x) => x.sourceId === found?.sourceId)?.row;
@@ -103,7 +106,8 @@ async function idElsewhere(db: SchoolDb, file: StandardsFile, setId: string | un
  * twice because the first reply was lost, or by two people at once.
  */
 async function titleTaken(db: SchoolDb, title: string) {
-  const same = (x: string) => x.trim().toLowerCase();
+  // One letter can be stored two ways, such as Å as one character or as A and a ring.
+  const same = (x: string) => x.trim().toLowerCase().normalize("NFC");
   const sets = await db.select({ title: set.title }).from(set);
   const found = sets.find((x) => same(x.title) === same(title));
   return found && { code: "titleTaken" as const, detail: found.title };
@@ -114,13 +118,13 @@ async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined
   const found = await findSet(db, file, setId);
   if ("problem" in found) return found;
   const { existing } = found;
-  const problem =
-    (await idElsewhere(db, file, setId)) ??
-    (!existing && file.sourceId === null ? await titleTaken(db, file.title) : undefined);
-  if (problem) return { problem };
   const before: StandardRow[] = existing
     ? await db.select().from(s).where(eq(s.setId, existing.id)).orderBy(asc(s.position), asc(s.id))
     : [];
+  const problem =
+    (await idElsewhere(db, file, new Set(before.map((x) => x.sourceId)))) ??
+    (!existing && file.sourceId === null ? await titleTaken(db, file.title) : undefined);
+  if (problem) return { problem };
   const compared = compare(before, file.standards, () => `standard-${randomUUID()}`);
   if (!compared.ok) return { problem: compared.problem };
   // The IDs, and the mark downloadCsv starts a file with, can push the school's copy over what it may import.
@@ -133,14 +137,25 @@ async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([file, known ?? null, before]))
     .digest("hex");
-  return { existing, changes: compared.value, fingerprint };
+  return { existing, before, changes: compared.value, fingerprint };
 }
 
-const listed = <T>(rows: T[], item: (row: T) => StandardsPreview["added"]["first"][number]) => ({
+const listed = <T, U>(rows: T[], item: (row: T) => U) => ({
   count: rows.length,
   first: rows.slice(0, PREVIEW_LISTED).map(item),
 });
-const named = ({ code, text }: StandardRow) => ({ code, text });
+/** Standards as the preview shows them, with parents by name. `rows` holds every parent they can have. */
+function lister(rows: StandardRow[]) {
+  const names = new Map(rows.map((x) => [x.id, x.code ?? x.text]));
+  return ({ code, text, subject, grades, type, parentId }: StandardRow): StandardsListed => ({
+    code,
+    text,
+    subject,
+    grades,
+    type,
+    parent: parentId === null ? null : (names.get(parentId) ?? null),
+  });
+}
 
 export const standards = {
   sets: os.standards.sets.handler(async ({ context }) => {
@@ -167,24 +182,35 @@ export const standards = {
     const { file } = read;
     const planned = await plan(context.db, file, input.setId);
     if ("problem" in planned) return { kind: "problem" as const, problem: planned.problem };
-    const { existing, changes, fingerprint } = planned;
+    const { existing, before, changes, fingerprint } = planned;
     const { added, changed, returned, retired, moved, rows } = changes;
     const touched = added.length + changed.length + returned.length + retired.length;
+    const now = lister(rows);
+    const old = lister(before);
+    const revised = (x: { row: StandardRow; before: StandardRow }) => {
+      const was = old(x.before);
+      const { code, text, subject, grades, type, parentId } = x.row;
+      return {
+        ...now(x.row),
+        before: {
+          ...(was.code !== code && { code: was.code }),
+          ...(was.text !== text && { text: was.text }),
+          ...(was.subject !== subject && { subject: was.subject }),
+          ...(was.grades.join() !== grades.join() && { grades: was.grades }),
+          ...(x.before.parentId !== parentId && { parent: was.parent }),
+          ...(was.type !== type && { type: was.type }),
+        },
+      };
+    };
     return {
       kind: "ready" as const,
       title: file.title,
       notice: file.notice,
       updates: existing?.title ?? null,
-      added: listed(added, named),
-      changed: {
-        count: changed.length,
-        first: changed.slice(0, PREVIEW_LISTED).map(({ row, before }) => ({
-          ...named(row),
-          ...(before.text === row.text ? {} : { before: before.text }),
-        })),
-      },
-      returned: listed(returned, named),
-      retired: listed(retired, named),
+      added: listed(added, now),
+      changed: listed(changed, revised),
+      returned: listed(returned, revised),
+      retired: listed(retired, old),
       unchanged: rows.length - added.length - changed.length - returned.length,
       repeatedCodes: file.repeatedCodes.slice(0, PREVIEW_LISTED),
       upToDate:

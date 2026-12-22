@@ -64,13 +64,17 @@ export const standards = {
   },
   changeHelp: {
     added: "New standards.",
-    changed: "Updated in place. The old wording is not kept.",
+    changed: "Updated in place. The old values are not kept.",
     returned: "Retired before, and in the file again.",
     retired: "No longer in the file. Kept, but nobody can pick them for new work.",
     unchanged: "The same as now.",
   },
   show: "{{change}} ({{count}})",
   before: "Before: {{text}}",
+  field: { code: "Code", subject: "Subject", grades: "Grades", parent: "Parent", type: "Type" },
+  fieldNow: "{{field}}: {{now}}",
+  fieldChanged: "{{field}}: {{now}} (before: {{before}})",
+  noValue: "none",
   more_one: "and {{count}} more",
   more_other: "and {{count}} more",
   repeatedTitle: "These codes are used more than once in the file",
@@ -98,12 +102,14 @@ export const standards = {
     badItem: "its {{detail}} is missing or can't be read.",
     empty: "There are no standards in it.",
     tooMany: "It has more than 20,000 standards. Split it into smaller sets.",
+    notCommas:
+      'Its columns are separated by semicolons or tabs. Save it again with commas: "CSV, comma separated".',
     missingColumns:
       "These columns are missing: {{detail}}. Download the empty spreadsheet to see all the columns.",
     badQuotes:
       "a quotation mark is out of place or never closed. In a spreadsheet program, open the file, check this row and save it as CSV again.",
     extraCells:
-      "it has more cells than there are columns. If the text has a comma, put the text in quotation marks.",
+      "it has more cells than there are columns. If the text has a comma, put the text in quotation marks. If not, delete the empty cells after the last column.",
     missingValue: "the {{detail}} column is empty.",
     badValue: "the {{detail}} column is too long or has a character we can't save.",
     badGrade: "we can't read the grade {{detail}}. Write K, 5, or K; 1; 2.",

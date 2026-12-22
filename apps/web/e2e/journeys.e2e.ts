@@ -4047,6 +4047,8 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   await expect(change("Added")).toHaveText("3");
   await main.getByText("Added (3)").click();
   await expect(main.getByText("Name the parts of a plant.")).toBeVisible();
+  // Each new standard says where it goes.
+  await expect(main.getByText(/^Parent: .*SC\.1/)).toHaveCount(2);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(toast(page, "Science journey is saved")).toBeVisible();
   await expect(card("Science journey")).toContainText("3 standards");
@@ -4123,10 +4125,17 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   await expect(main.getByText("Nothing to save.")).toBeVisible();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await choose("Quran journey.csv", filled.replace("Recite", "Recite from memory"));
+  await choose(
+    "Quran journey.csv",
+    // Q.1 is reworded, moves to grade 4 and leaves its parent, Q.
+    filled.replace(/"Recite","Quran","5","Q"/, '"Recite from memory","Quran","4",""'),
+  );
   await page.getByRole("button", { name: "Check this file" }).click();
   await expect(change("Reworded or changed")).toHaveText("1");
   await expect(change("Added")).toHaveText("0");
+  await main.getByText("Reworded or changed (1)").click();
+  await expect(main.getByText(/^Grades: .*Grade 4.* \(before: .*Grade 5.*\)$/)).toBeVisible();
+  await expect(main.getByText(/^Parent: none \(before: .*Q.*\)$/)).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(toast(page, "Quran journey is saved")).toBeVisible();
 

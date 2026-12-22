@@ -7,6 +7,7 @@ import {
   standardsCsv,
   toCsv,
   type StandardSetSummary,
+  type StandardsListed,
   type StandardsPreview,
   type StandardsProblem,
   type StandardsSource,
@@ -37,6 +38,7 @@ import {
   useSetStandardsActive,
   useStandardSets,
 } from "../hooks.ts";
+import { useRoleText } from "../role-text.ts";
 import { FileChooser } from "./import-files.tsx";
 
 /** The set being updated, or a new one. */
@@ -556,6 +558,50 @@ function SheetForm({
 const KINDS = ["added", "changed", "returned", "retired"] as const;
 
 /** What saving will change: the counts, then the standards behind each. */
+/** A standard in the preview: where a new one goes, or what changes on one the set has. */
+function Listed({ standard: s, added }: { standard: StandardsListed; added: boolean }) {
+  const { t } = useTranslation();
+  const { gradeName } = useFormat();
+  const { list } = useRoleText();
+  // Values come from the file: kept in their own direction inside an Arabic sentence.
+  const show = (v: string | null | undefined) => (v ? `\u2068${v}\u2069` : t("standards.noValue"));
+  const grades = (levels: number[]) => list(levels.map(gradeName));
+  const { before = {} } = s;
+  const fields = [
+    { field: "code", now: s.code, was: before.code },
+    { field: "subject", now: s.subject, was: before.subject },
+    { field: "grades", now: grades(s.grades), was: before.grades && grades(before.grades) },
+    { field: "parent", now: s.parent, was: before.parent },
+    { field: "type", now: s.type, was: before.type },
+  ] as const;
+  return (
+    <li className="break-words">
+      <p dir="auto">
+        {s.code && <span className="font-medium">{s.code} </span>}
+        {s.text}
+      </p>
+      <div className="text-muted-foreground">
+        {before.text !== undefined && <p>{t("standards.before", { text: before.text })}</p>}
+        {fields.map(({ field, now, was }) => {
+          const name = t(`standards.field.${field}`);
+          if (was !== undefined)
+            return (
+              <p key={field}>
+                {t("standards.fieldChanged", { field: name, now: show(now), before: show(was) })}
+              </p>
+            );
+          return (
+            added &&
+            (field === "subject" || field === "grades" || field === "parent") && (
+              <p key={field}>{t("standards.fieldNow", { field: name, now: show(now) })}</p>
+            )
+          );
+        })}
+      </div>
+    </li>
+  );
+}
+
 function Review({
   preview: p,
   stale,
@@ -617,15 +663,7 @@ function Review({
               </summary>
               <ul className="mt-2 flex flex-col gap-3 text-sm">
                 {first.map((s, i) => (
-                  <li key={i} dir="auto" className="break-words">
-                    {s.code && <span className="font-medium">{s.code} </span>}
-                    {s.text}
-                    {"before" in s && s.before && (
-                      <span className="block text-muted-foreground">
-                        {t("standards.before", { text: s.before })}
-                      </span>
-                    )}
-                  </li>
+                  <Listed key={i} standard={s} added={kind === "added"} />
                 ))}
               </ul>
               {count > first.length && (

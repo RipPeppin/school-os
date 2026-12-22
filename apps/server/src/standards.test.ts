@@ -255,6 +255,38 @@ describe("a damaged spreadsheet", () => {
     });
   });
 
+  it("is refused when only an empty cell sticks out, unless the whole sheet has it", () => {
+    const heading = "1,2,Reading,ELA,1,";
+    const shifted = "2,5,Blend sounds,ELA,1,2,";
+    expect(csvProblem(heading, shifted)).toEqual({ code: "extraCells", row: 3 });
+    const wide = (...rows: string[]) =>
+      problemOf(readStandardsCsv([HEAD, ...rows].map((r) => `${r},,`).join("\n"), { title: "x" }));
+    expect(wide(heading, "2,5,Blend sounds,ELA,1,2")).toBeUndefined();
+    expect(wide(heading, shifted)).toEqual({ code: "extraCells", row: 3 });
+    const uneven = [`${HEAD},,`, `${heading},,`, shifted].join("\n");
+    expect(problemOf(readStandardsCsv(uneven, { title: "x" }))).toEqual({
+      code: "extraCells",
+      row: 3,
+    });
+  });
+
+  it("says to use commas when the columns are separated by semicolons or tabs", () => {
+    for (const [mark, name] of [
+      [";", "a, b"],
+      ["\t", 'say "hi"'],
+    ] as const) {
+      const file = [HEAD, `,A,${name},Quran,5,`].map((r) => r.split(",").join(mark)).join("\r\n");
+      expect(problemOf(readStandardsCsv(`\uFEFF${file}`, { title: "x" }))).toEqual({
+        code: "notCommas",
+      });
+      const quoted = HEAD.split(",").map((h) => `"${h}"`);
+      expect(problemOf(readStandardsCsv(quoted.join(mark), { title: "x" }))).toEqual({
+        code: "notCommas",
+      });
+    }
+    expect(csvProblem(",A,one; two; three,Quran,K; 1; 2,")).toBeUndefined();
+  });
+
   it("isn't what Excel, Google Sheets or LibreOffice save", () => {
     const read = (...rows: string[]) =>
       readStandardsCsv(`\uFEFF${rows.join("\r\n")}\r\n`, { title: "Ours" });
@@ -436,7 +468,15 @@ describePostgres("standard sets on PostgreSQL", () => {
     const second = await save(source, setId);
     expect(counts(second.preview)).toEqual([1, 1, 0, 1, 1]);
     expect(second.preview.changed.first).toEqual([
-      { code: "MA.5.NSO.1", text: "Know place value.", before: "Understand place value." },
+      {
+        code: "MA.5.NSO.1",
+        text: "Know place value.",
+        subject: "Mathematics",
+        grades: [0, 5],
+        type: "Standard",
+        parent: "MA.5.NSO",
+        before: { text: "Understand place value." },
+      },
     ]);
     expect(second.set).toMatchObject({ id: setId, current: 3, retired: 1 });
     const after = await rowsOf(setId);
@@ -529,6 +569,69 @@ describePostgres("standard sets on PostgreSQL", () => {
     const rows = await rowsOf(set.id);
     expect(rows.get("Q.9")?.id).toBe(q1.id);
     expect(rows.get("Q.1")?.id).not.toBe(q1.id);
+  });
+
+  it("still updates a spreadsheet's set after a CASE package brings one of its IDs", async () => {
+    const [a, b] = ["5b0f8a52-1d9e-4c55-9b1e-2f6f5a1c0001", "5b0f8a52-1d9e-4c55-9b1e-2f6f5a1c0002"];
+    const sheet = (...rows: string[]): StandardsSource => ({
+      kind: "csv",
+      title: "Shared IDs",
+      file: [HEAD, ...rows].join("\n"),
+    });
+    const { set } = await save(sheet(`${a},S.1,One,,,`));
+    const items = [a, b].map((id, i) => ({ id, code: `C.${i}`, text: "Theirs" }));
+    await save(caseFile(items, "doc-shared", "Shared by CASE"));
+    const next = await save(sheet(`${a},S.1,One again,,,`), set.id);
+    expect(counts(next.preview)).toEqual([0, 1, 0, 0, 0]);
+    // An ID this set doesn't have is still another set's.
+    expect(
+      await principal.standards.preview({
+        source: sheet(`${a},S.1,One again,,,`, `${b},S.2,Two,,,`),
+        setId: set.id,
+      }),
+    ).toEqual({
+      kind: "problem",
+      problem: { code: "idInOtherSet", row: 3, detail: "Shared by CASE" },
+    });
+  });
+
+  it("shows the old and new value of everything that changes, and where a new standard goes", async () => {
+    const sheet = (...rows: string[]): StandardsSource => ({
+      kind: "csv",
+      title: "Phonics",
+      file: [HEAD, ...rows].join("\n"),
+    });
+    const heads = ["h1,1,Letters,ELA,,", "h2,2,Sounds,ELA,,"];
+    const { preview, set } = await save(sheet(...heads, "x,5,Blend sounds,ELA,1,2"));
+    expect(preview.added.first.at(-1)).toEqual({
+      code: "5",
+      text: "Blend sounds",
+      subject: "ELA",
+      grades: [1],
+      type: null,
+      parent: "2",
+    });
+    const next = await ready(sheet(...heads, "x,6,Blend sounds,Phonics,K-1,1"), set.id);
+    expect(next.changed.first).toEqual([
+      {
+        code: "6",
+        text: "Blend sounds",
+        subject: "Phonics",
+        grades: [0, 1],
+        type: null,
+        parent: "1",
+        before: { code: "5", subject: "ELA", grades: [1], parent: "2" },
+      },
+    ]);
+    // Brought back with another parent.
+    await save(sheet(...heads), set.id);
+    const back = await ready(sheet(...heads, "x,5,Blend sounds,ELA,1,"), set.id);
+    expect(back.returned.first).toMatchObject([{ parent: null, before: { parent: "2" } }]);
+    // A CASE parent with no code goes by its text; a type can change too.
+    const top = { id: "p", text: "Number sense" };
+    const child = { id: "c", code: "C", text: "Count", parent: "p" };
+    const pack = await ready(caseFile([top, child], "doc-named", "Named"));
+    expect(pack.added.first[1]).toMatchObject({ parent: "Number sense", type: "Standard" });
   });
 
   it("refuses a spreadsheet whose copy with IDs would be too big to import again", async () => {
@@ -646,6 +749,15 @@ describePostgres("standard sets on PostgreSQL", () => {
     expect(await principal.standards.import({ source, fingerprint })).toEqual(taken);
     expect(await principal.standards.preview({ source: sheet("  FIQH twice ") })).toEqual(taken);
     expect(await named("Fiqh twice")).toHaveLength(1);
+    // Letters stored as one character or as two look the same.
+    const composed = "Ångström أصول".normalize("NFC");
+    await save(sheet(composed));
+    expect(await principal.standards.preview({ source: sheet(composed.normalize("NFD")) })).toEqual(
+      {
+        kind: "problem",
+        problem: { code: "titleTaken", detail: composed },
+      },
+    );
 
     // Two people save the same preview.
     await principal.core.saveRole({

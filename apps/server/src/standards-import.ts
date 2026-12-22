@@ -239,20 +239,29 @@ function csvGrades(cell: string): number[] | undefined {
   return tidyGrades(grades);
 }
 
+const columnName = (cell: string) =>
+  cell
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+
+/** Whether the header is one of ours with semicolons or tabs between the columns, as some programs save. */
+function notCommas(csv: string) {
+  const [first = ""] = csv.replace(/^\uFEFF/, "").split(/[\r\n]/, 1);
+  const cells = first.split(/[;\t]/).map((c) => columnName(c.replaceAll('"', "")));
+  return STANDARD_COLUMNS.filter((c) => cells.includes(c)).length > 1;
+}
+
 /** Reads the school's own spreadsheet, saved as CSV. */
 export function readStandardsCsv(
   csv: string,
   { title, notice }: { title: string; notice?: string | undefined },
 ): Read<StandardsFile> {
+  if (notCommas(csv)) return no({ code: "notCommas" });
   let badQuote: number | undefined;
   const [header = [], ...body] = parseCsv(csv, true, (row) => (badQuote ??= row));
   if (badQuote !== undefined) return no({ code: "badQuotes", row: badQuote });
-  const names = header.map((h) =>
-    h
-      .trim()
-      .toLowerCase()
-      .replace(/[\s-]+/g, "_"),
-  );
+  const names = header.map(columnName);
   const missing = STANDARD_COLUMNS.filter((c) => c !== "id" && !names.includes(c));
   if (missing.length) return no({ code: "missingColumns", detail: missing.join(", ") });
   const width = names.findLastIndex(Boolean) + 1;
@@ -263,9 +272,12 @@ export function readStandardsCsv(
   for (const [i, cells] of body.entries()) {
     if (cells.every((c) => !c.trim())) continue;
     const row = i + 2;
-    // A comma in an unquoted cell moves the rest along. Fewer cells is normal: Excel leaves out the last
+    // A comma in an unquoted cell moves the rest along, even when only an empty cell sticks out. A sheet with
+    // empty columns at its end has them in the header too. Fewer cells is normal: Excel leaves out the last
     // commas of 16 rows at a time when those columns are empty (Microsoft KB 77295).
-    if (cells.slice(width).some((c) => c.trim())) return no({ code: "extraCells", row });
+    const extra = cells.slice(width);
+    if (extra.length && (cells.length !== header.length || extra.some((c) => c.trim())))
+      return no({ code: "extraCells", row });
     const cell = (c: Column) =>
       // Our own download marks text such as "-5" with a quote, so a spreadsheet doesn't run it.
       (cells[names.indexOf(c)] ?? "").trim().replace(/^'(?=[=+\-@])/, "");
@@ -344,7 +356,7 @@ export function compare(existing: StandardRow[], file: FileStandard[], newId: ()
 
   const added: StandardRow[] = [];
   const changed: { row: StandardRow; before: StandardRow }[] = [];
-  const returned: StandardRow[] = [];
+  const returned: typeof changed = [];
   let moved = false;
   const rows: StandardRow[] = [];
   for (const [position, s] of file.entries()) {
@@ -371,7 +383,7 @@ export function compare(existing: StandardRow[], file: FileStandard[], newId: ()
       ) &&
       before.grades.join() === grades.join();
     if (!before) added.push(row);
-    else if (before.retired) returned.push(row);
+    else if (before.retired) returned.push({ row, before });
     else if (!same) changed.push({ row, before });
     // Only its place in the list differs: saved, but not worth a line in the preview, since one new
     // standard moves every one after it.

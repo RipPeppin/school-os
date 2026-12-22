@@ -109,6 +109,7 @@ export const STANDARDS_PROBLEMS = [
   "badItem",
   "empty",
   "tooMany",
+  "notCommas",
   "missingColumns",
   "badQuotes",
   "extraCells",
@@ -138,7 +139,20 @@ export const StandardsProblem = z.object({
 export type StandardsProblem = z.infer<typeof StandardsProblem>;
 const Problem = z.object({ kind: z.literal("problem"), problem: StandardsProblem });
 
-const Listed = z.object({ code: z.string().nullable(), text: z.string() });
+const Listed = Standard.pick({
+  code: true,
+  text: true,
+  subject: true,
+  grades: true,
+  type: true,
+}).extend({
+  /** Its parent's code, or its text when it has none; null at the top. */
+  parent: z.string().nullable(),
+});
+/** `before` holds the old value of each field that changes, and no other. */
+const Revised = Listed.extend({ before: Listed.partial() });
+export type StandardsListed = z.infer<typeof Listed> &
+  Partial<Pick<z.infer<typeof Revised>, "before">>;
 const changes = <T extends z.ZodType>(item: T) =>
   z.object({ count: z.number().int(), first: z.array(item).max(PREVIEW_LISTED) });
 export const StandardsPreview = z.object({
@@ -148,10 +162,9 @@ export const StandardsPreview = z.object({
   /** The set this updates, by its title today; null for a new set. */
   updates: z.string().nullable(),
   added: changes(Listed),
-  /** `before` is the old wording, when that changed. */
-  changed: changes(Listed.extend({ before: z.string().optional() })),
+  changed: changes(Revised),
   /** Retired standards the file has again. */
-  returned: changes(Listed),
+  returned: changes(Revised),
   retired: changes(Listed),
   unchanged: z.number().int(),
   /** Codes two or more items share: allowed in CASE, where the ID tells them apart. */
