@@ -1,7 +1,13 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, type UseInfiniteQueryResult } from "@tanstack/react-query";
 import type { SectionId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
+
+/** What "Show more" needs from a list that loads a page at a time. */
+export type Paged = Pick<
+  UseInfiniteQueryResult,
+  "error" | "fetchNextPage" | "hasNextPage" | "isFetchingNextPage" | "isFetchNextPageError"
+>;
 
 /** Standards a class's work can be tagged with, a page at a time: its own, or a search of every set that is on. */
 export function useStandardChoices(sectionId: SectionId, query = "") {

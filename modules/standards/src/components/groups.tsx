@@ -1,9 +1,10 @@
 import { errorKind, type StandardChoice } from "@school-os/contract";
-import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
+
+import type { Paged } from "../hooks.ts";
 
 /** Standards in a row that sit under the same heading. */
 function grouped<T extends StandardChoice>(standards: readonly T[]) {
@@ -17,15 +18,15 @@ function grouped<T extends StandardChoice>(standards: readonly T[]) {
   return groups;
 }
 
-/** Standards under their set and headings; `item` draws one, as an `li`. */
+/** Standards under their set and headings; `renderItem` draws one, as an `li`. */
 export function StandardGroups<T extends StandardChoice>({
   id,
   standards,
-  item,
+  renderItem,
 }: {
   id: string;
   standards: readonly T[];
-  item: (standard: T) => ReactNode;
+  renderItem: (standard: T) => ReactNode;
 }) {
   return grouped(standards).map((group, i) => (
     <div key={`${i}-${group.key}`} className="flex flex-col gap-3">
@@ -43,7 +44,7 @@ export function StandardGroups<T extends StandardChoice>({
         ))}
       </div>
       <ul aria-labelledby={`${id}-group-${i}`} className="flex flex-col gap-3 ps-2">
-        {group.standards.map((standard) => item(standard))}
+        {group.standards.map((standard) => renderItem(standard))}
       </ul>
     </div>
   ));
@@ -56,10 +57,7 @@ export function ShowMore({
   standards,
 }: {
   id: string;
-  found: Pick<
-    UseInfiniteQueryResult,
-    "error" | "fetchNextPage" | "hasNextPage" | "isFetchingNextPage" | "isFetchNextPageError"
-  >;
+  found: Paged;
   standards: readonly { id: string }[];
 }) {
   const { t } = useTranslation();

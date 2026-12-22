@@ -114,7 +114,7 @@ function Coverage({
       <StandardGroups
         id={id}
         standards={standards}
-        item={(standard) => (
+        renderItem={(standard) => (
           <CoverageRow
             key={standard.id}
             id={`${id}-${standard.id}`}

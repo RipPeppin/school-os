@@ -187,7 +187,7 @@ function Choices({
               <StandardGroups
                 id={id}
                 standards={choices}
-                item={(choice) => (
+                renderItem={(choice) => (
                   <TickRowItem
                     key={choice.id}
                     id={`${id}-${choice.id}`}

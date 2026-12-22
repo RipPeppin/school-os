@@ -296,7 +296,7 @@ test("a teacher and the principal see what a class has assessed, taught, planned
   await expect(row(teacher, congruence)).toContainText("Planned");
   await row(teacher, congruence).getByRole("link", { name: assessed }).click();
   await expect(teacher.getByRole("heading", { name: new RegExp(assessed) })).toBeVisible();
-  const work = teacher.url();
+  const gradingPage = teacher.url();
   await teacher.getByRole("spinbutton", { name: "Score" }).fill("8");
   await teacher.getByRole("button", { name: "Save and next" }).click();
   await expect(teacher.getByText(/\b1 of \d+/).first()).toBeVisible();
@@ -342,7 +342,7 @@ test("a teacher and the principal see what a class has assessed, taught, planned
   }
 
   // Clean up: the units go, and the assignment loses its standard and hides until spring.
-  await teacher.goto(work);
+  await teacher.goto(gradingPage);
   await teacher.getByRole("button", { name: "Edit", exact: true }).click();
   await picker.getByRole("checkbox", { name: congruence }).uncheck();
   await teacher.getByLabel("Show to students on").fill("2027-05-01");
