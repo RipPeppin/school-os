@@ -1,6 +1,7 @@
 import { PersonId, type QuizAttempt, type QuizQuestion } from "@school-os/contract";
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldLabel } from "@school-os/ui/components/field";
@@ -178,10 +179,17 @@ function AttemptEssays({
           <span aria-live="polite">
             {mark.isError
               ? t("quizzes.marksFailed")
-              : mark.isSuccess &&
-                (mark.data.score === null
-                  ? t("quizzes.marksSavedWaiting")
-                  : t("quizzes.marksSaved", { score: mark.data.score }))}
+              : mark.isSuccess && (
+                  <>
+                    <statusIcon.done
+                      className="me-1 inline size-4 text-muted-foreground"
+                      aria-hidden
+                    />
+                    {mark.data.score === null
+                      ? t("quizzes.marksSavedWaiting")
+                      : t("quizzes.marksSaved", { score: mark.data.score })}
+                  </>
+                )}
           </span>
         </div>
       )}

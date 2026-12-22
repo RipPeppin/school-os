@@ -199,7 +199,7 @@ function GroupDialog({
       { ...(group && { id: group.id }), name: wanted, members, roles: given },
       {
         onSuccess: () => {
-          toast.add({ title: t("permissions.roleSaved", { role: wanted }) });
+          toast.add({ title: t("permissions.roleSaved", { role: wanted }), type: "success" });
           onClose();
         },
       },
