@@ -20,7 +20,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { QuestionList } from "@school-os/module-quizzes";
-import { StandardsPicker, useTickedStandards } from "@school-os/module-standards";
+import { CoverageLink, StandardsPicker, useTickedStandards } from "@school-os/module-standards";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -117,12 +117,16 @@ export function ClassUnitsPage({ sectionId }: { sectionId: SectionId }) {
       description={edits && t("units.howTo")}
       className="max-w-3xl"
       actions={
-        edits &&
         editing === null && (
-          <Button onClick={() => setEditing("new")}>
-            <PlusIcon aria-hidden />
-            {t("units.new")}
-          </Button>
+          <>
+            {opensWork && <CoverageLink sectionId={sectionId} />}
+            {edits && (
+              <Button onClick={() => setEditing("new")}>
+                <PlusIcon aria-hidden />
+                {t("units.new")}
+              </Button>
+            )}
+          </>
         )
       }
     >

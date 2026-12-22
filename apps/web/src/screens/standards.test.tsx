@@ -168,3 +168,48 @@ describeServer("a new assignment in a unit", () => {
     await findText("Stranded");
   });
 });
+
+describeServer("more standards than one page", () => {
+  /** A set of the school's own for the class's subject, turned on. */
+  async function withSet(count: number) {
+    const school = fakeSchool(DEMO.principal);
+    const { standards } = school.client;
+    const rows = Array.from({ length: count }, (_, i) => `,Z.${i},Standard ${i},Math,10,`);
+    const source = {
+      kind: "csv" as const,
+      title: `Long ${count}`,
+      file: ["id,code,text,subject,grade,parent_code", ...rows].join("\n"),
+    };
+    const preview = await standards.preview({ source });
+    if (preview.kind !== "ready") throw new Error("not ready");
+    await standards.import({ source, fingerprint: preview.fingerprint });
+    school.viewAs(DEMO.teacher);
+    return school;
+  }
+  const focused = () => document.activeElement?.closest("li")?.textContent ?? "";
+
+  it("loads the rest of a class's coverage and moves focus to the first new one (issue 608)", async () => {
+    const school = await withSet(120);
+    await renderApp(`/classes/${sectionId}/units/coverage`, school);
+    // The new set comes first by title: "Long 120" before "Mathematics".
+    await findText("Z.99");
+    expect(queryText("Z.100")).toBe(false);
+    await click(await findButton("Show more"));
+    await findText("Z.119");
+    await waitFor(() => focused().startsWith("Z.100"), "focus on the first new standard");
+    expect(
+      [...document.querySelectorAll("button")].some((b) => b.textContent === "Show more"),
+    ).toBe(false);
+  });
+
+  it("does the same in the list to tick from", async () => {
+    const school = await withSet(40);
+    await renderApp(`/classes/${sectionId}/units`, school);
+    await click(await findButton("New unit"));
+    await click(await findButton("Add standards"));
+    await findText("Z.24");
+    await click(await findButton("Show more"));
+    await findText("Z.39");
+    await waitFor(() => focused().startsWith("Z.25"), "focus on the first new standard");
+  });
+});

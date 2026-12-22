@@ -216,6 +216,34 @@ export const StandardChoice = Named.extend({
 });
 export type StandardChoice = z.infer<typeof StandardChoice>;
 
+/** How far a class is with a standard (issue 608), the furthest first. A standard shows only the furthest. */
+export const COVERAGE_STATES = ["assessed", "taught", "planned", "notCovered"] as const;
+export const CoverageState = z.enum(COVERAGE_STATES);
+export type CoverageState = z.infer<typeof CoverageState>;
+/** How many standards the coverage view loads at a time. Most classes have fewer. */
+export const COVERAGE_PAGE = 100;
+/** A unit or an assignment tagged with a standard. */
+export const TaggedWork = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("unit"),
+    id: Id,
+    title: z.string(),
+    hidden: z.boolean(),
+    /** The viewer's Units tab lists it. A teacher whose own child is in the class sees no hidden units there. */
+    opens: z.boolean(),
+  }),
+  z.object({ kind: z.literal("assignment"), id: Id, title: z.string() }),
+]);
+export type TaggedWork = z.infer<typeof TaggedWork>;
+export const CoveredStandard = StandardChoice.extend({
+  retired: Standard.shape.retired,
+  /** Its set is on. */
+  active: StandardSet.shape.active,
+  state: CoverageState,
+  work: z.array(TaggedWork),
+});
+export type CoveredStandard = z.infer<typeof CoveredStandard>;
+
 /** Curriculum standard sets (issue 606). Staff whose role allows `manageStandards`. */
 export const standardsProcedures = {
   sets: api
@@ -291,6 +319,30 @@ export const standardsProcedures = {
         choices: z.array(StandardChoice).max(STANDARDS_PAGE),
         total: z.number().int(),
         /** Without a search: these match the class. False when none do, so these are all the school's. */
+        forClass: z.boolean(),
+      }),
+    ),
+  coverage: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/standards/coverage",
+      summary:
+        "Which standards a class has assessed, taught, planned or not covered, worked out from the standards on its units and assignments, a page at a time",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(
+      z.object({
+        sectionId: SectionId,
+        offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
+      }),
+    )
+    .output(
+      z.object({
+        /** The current standards of the sets that are on for its subject and grade, and any other its work has. */
+        standards: z.array(CoveredStandard).max(COVERAGE_PAGE),
+        /** Over all pages. */
+        counts: z.record(CoverageState, z.number().int()),
+        /** A set that is on has standards for the class's subject and grade. Without one, nothing is "not covered". */
         forClass: z.boolean(),
       }),
     ),

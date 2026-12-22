@@ -18,6 +18,23 @@ export function useStandardChoices(sectionId: SectionId, query = "") {
   );
 }
 
+/** The class's coverage, a page at a time. Asked again on every visit: tags and grades change on other screens. */
+export function useCoverage(sectionId: SectionId) {
+  const api = useApi();
+  return useInfiniteQuery(
+    api.standards.coverage.infiniteOptions({
+      input: (offset: number) => ({ sectionId, offset }),
+      initialPageParam: 0,
+      getNextPageParam: (last, pages) => {
+        const loaded = pages.reduce((sum, page) => sum + page.standards.length, 0);
+        const total = Object.values(last.counts).reduce((sum, count) => sum + count, 0);
+        return last.standards.length > 0 && loaded < total ? loaded : undefined;
+      },
+      refetchOnMount: "always",
+    }),
+  );
+}
+
 /** Does the school have standards to pick? False until known. */
 export const useStandardsOn = (sectionId: SectionId) =>
   (useStandardChoices(sectionId).data?.pages[0]?.total ?? 0) > 0;

@@ -1,10 +1,9 @@
-import { errorKind, type SectionId, type StandardChoice } from "@school-os/contract";
+import { errorKind, type SectionId } from "@school-os/contract";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
-import { ErrorText } from "@school-os/ui/components/error-text";
 import {
   Field,
   FieldDescription,
@@ -18,6 +17,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useStandardChoices } from "../hooks.ts";
 import type { TickedStandards, TickRow } from "../ticked.ts";
+import { ShowMore, StandardGroups } from "./groups.tsx";
 import { SetNotices, StandardText } from "./list.tsx";
 
 /**
@@ -122,18 +122,6 @@ function TickRowItem({
   );
 }
 
-/** Standards in a row that sit under the same heading. */
-function grouped(choices: readonly StandardChoice[]) {
-  const groups: { key: string; first: StandardChoice; choices: StandardChoice[] }[] = [];
-  for (const choice of choices) {
-    const under = `${choice.setTitle}\n${choice.headings.at(-1)?.id ?? ""}`;
-    const last = groups.at(-1);
-    if (last?.key === under) last.choices.push(choice);
-    else groups.push({ key: under, first: choice, choices: [choice] });
-  }
-  return groups;
-}
-
 const TYPING_MS = 250;
 
 /** The list to tick from, then `children`, then the notices of every set either shows. */
@@ -159,16 +147,6 @@ function Choices({
   const pages = found.data?.pages;
   const choices = pages?.flatMap((page) => page.choices) ?? [];
   const first = pages?.[0];
-  // "Show more" goes away on the last page, so the first new standard takes the focus.
-  const [focusOn, setFocusOn] = useState<string>();
-  useEffect(() => {
-    if (focusOn) document.getElementById(`${id}-${focusOn}`)?.focus();
-  }, [focusOn, id]);
-  const more = async () => {
-    if (found.isFetchingNextPage) return;
-    const { data } = await found.fetchNextPage();
-    setFocusOn(data?.pages.flatMap((page) => page.choices)[choices.length]?.id);
-  };
   return (
     <>
       <div id={id} className="flex flex-col gap-3">
@@ -206,48 +184,20 @@ function Choices({
         ) : (
           choices.length > 0 && (
             <div className="flex max-h-96 flex-col gap-4 overflow-y-auto rounded-lg border p-3">
-              {grouped(choices).map((group, i) => (
-                <div key={`${i}-${group.key}`} className="flex flex-col gap-3">
-                  <div
-                    id={`${id}-group-${i}`}
-                    className="flex flex-col gap-0.5 rounded-md bg-muted px-2 py-1.5 text-sm"
-                  >
-                    <span dir="auto" className="text-xs text-muted-foreground">
-                      {group.first.setTitle}
-                    </span>
-                    {group.first.headings.map((heading) => (
-                      <span key={heading.id} dir="auto" className="font-medium break-words">
-                        {heading.code && <bdi>{heading.code}</bdi>} {heading.text}
-                      </span>
-                    ))}
-                  </div>
-                  <ul aria-labelledby={`${id}-group-${i}`} className="flex flex-col gap-3 ps-2">
-                    {group.choices.map((choice) => (
-                      <TickRowItem
-                        key={choice.id}
-                        id={`${id}-${choice.id}`}
-                        standard={{ ...choice, retired: false }}
-                        checked={standards.ticked.has(choice.id)}
-                        onTick={(on) => standards.tick({ ...choice, retired: false }, on)}
-                      />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-              {found.isFetchNextPageError && (
-                <ErrorText>{t(`errors.${errorKind(found.error)}`)}</ErrorText>
-              )}
-              {found.hasNextPage && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="self-start"
-                  aria-busy={found.isFetchingNextPage}
-                  onClick={() => void more()}
-                >
-                  {found.isFetchingNextPage ? t("common.loading") : t("standards.tag.more")}
-                </Button>
-              )}
+              <StandardGroups
+                id={id}
+                standards={choices}
+                item={(choice) => (
+                  <TickRowItem
+                    key={choice.id}
+                    id={`${id}-${choice.id}`}
+                    standard={{ ...choice, retired: false }}
+                    checked={standards.ticked.has(choice.id)}
+                    onTick={(on) => standards.tick({ ...choice, retired: false }, on)}
+                  />
+                )}
+              />
+              <ShowMore id={id} found={found} standards={choices} />
             </div>
           )
         )}

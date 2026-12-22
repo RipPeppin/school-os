@@ -146,6 +146,11 @@ const screens: Record<string, Screen> = {
     viewer: teacher,
     path: async (page) => `${await someClass(page)}/units`,
   },
+  "class coverage": {
+    route: `${inClass}/units/coverage`,
+    viewer: teacher,
+    path: async (page) => `${await geometry(page)}/units/coverage`,
+  },
   "class syllabus": {
     route: `${inClass}/syllabus`,
     viewer: teacher,

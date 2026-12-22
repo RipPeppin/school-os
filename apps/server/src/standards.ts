@@ -25,7 +25,7 @@ import {
   type StandardsFile,
 } from "./standards-import.ts";
 import { readLink } from "./standards-link.ts";
-import { choicesFor } from "./standard-tags.ts";
+import { choicesFor, coverageFor } from "./standard-tags.ts";
 import { sectionOf } from "./core.ts";
 
 const os = authed;
@@ -174,6 +174,15 @@ export const standards = {
     // Whoever may edit the class's units and assignments.
     await can.gradeWork(context, section.id);
     return choicesFor(context.db, section, input.query ?? "", input.offset ?? 0);
+  }),
+
+  coverage: os.standards.coverage.handler(async ({ context, input }) => {
+    const section = await sectionOf(context.db, input.sectionId);
+    // "Assessed" says that a grade exists, so only whoever may see the class's grades: not an assistant.
+    await can.readWork(context, section.id);
+    // Hidden units open only for whoever the Units tab shows them to.
+    const { staff } = await can.readClass(context, section.id);
+    return coverageFor(context.db, section, input.offset ?? 0, staff);
   }),
 
   sets: os.standards.sets.handler(async ({ context }) => {

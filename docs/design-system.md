@@ -89,6 +89,7 @@ Type sizes: `h1` page title (`PageHeader`), `h2` section (`PageSection`), row ti
 | `eventKindIcon` | event, holiday sun, exam (the test shape), due clock, trip bus, meeting, project kanban, personal |
 | `attendanceIcon` | present check, absent x, tardy clock, excused file |
 | `messageIcon` | announcement megaphone, urgent siren, message speech bubble (also the Messages nav icon) |
+| `coverageIcon` | curriculum standards in a class: assessed circle-check, taught circle-dot, planned dashed circle, not covered circle. Neutral badges, no status colour |
 | `statusIcon` | destructive circle-alert, warning triangle-alert, success circle-check, info |
 
 A row that lists things of mixed kinds starts with an `IconTile` (or `WorkKindIcon`) and names the kind in its meta line, so the tile stays decorative (`aria-hidden`). Rows that are all the same kind don't need a tile.

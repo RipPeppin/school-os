@@ -1,10 +1,11 @@
 // Curriculum standards on units and assignments (issue 607). Matching subjects runs anywhere; the rest needs
 // PostgreSQL.
 import { ORPCError } from "@orpc/client";
-import { type SectionId, STANDARDS_PAGE } from "@school-os/contract";
+import { COVERAGE_PAGE, PersonId, type SectionId, STANDARDS_PAGE } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { eq, inArray } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { and, eq, inArray } from "drizzle-orm";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -342,5 +343,233 @@ describePostgres("standards on units and assignments", () => {
     const files = await as(DEMO.principal).exports.full({});
     for (const file of ["unit.json", "line_item.json"] as const)
       expect(files[file]).toContain(congruence);
+  });
+
+  describe("a class's coverage (issue 608)", () => {
+    beforeAll(async () => {
+      // The tests above leave tagged work behind.
+      await db().update(index.schoolSchema.unit).set({ standardIds: [] });
+      await db().update(index.schoolSchema.lineItem).set({ standardIds: [] });
+    });
+
+    const coverageOf = (id: string, who = teacher, sectionId = geometry) =>
+      who.standards
+        .coverage({ sectionId })
+        .then((c) => ({ ...c, standard: c.standards.find((x) => x.id === id) }));
+
+    it("works out not covered, planned, taught and assessed, and shows the furthest", async () => {
+      const state = async () => (await coverageOf(lines)).standard?.state;
+      const before = await coverageOf(lines);
+      expect(before.forClass).toBe(true);
+      expect(before.standard).toMatchObject({
+        state: "notCovered",
+        work: [],
+        setTitle: "Mathematics (B.E.S.T.), sample",
+        headings: [{ code: "MA.912.GR" }, { code: "MA.912.GR.1" }],
+      });
+
+      const unit = await saveUnit({ standardIds: [lines], hidden: true });
+      expect(await state()).toBe("planned");
+      const id = (await teacher.assignments.save(await work({ standardIds: [lines] }))).lineItem.id;
+      // Students see the assignment, but nobody has a grade.
+      expect(await state()).toBe("planned");
+      await saveUnit({ id: unit.id, hidden: false });
+      expect(await state()).toBe("taught");
+
+      const roster = await teacher.core.roster({ sectionId: geometry });
+      const studentId = roster[0]!.id;
+      // A mark with no score is not a grade; a held one is.
+      await teacher.assignments.grade({
+        assignmentId: id,
+        studentId,
+        score: null,
+        status: "excused",
+      });
+      expect(await state()).toBe("taught");
+      await teacher.assignments.grade({ assignmentId: id, studentId, score: 7 });
+      const after = await coverageOf(lines);
+      expect(after.standard).toMatchObject({
+        state: "assessed",
+        work: [
+          { kind: "unit", id: unit.id, title: "Tagged", hidden: false, opens: true },
+          { kind: "assignment", id, title: "Tagged work" },
+        ],
+      });
+      expect(after.counts.notCovered).toBe(before.counts.notCovered - 1);
+      expect(after.counts.assessed).toBe(before.counts.assessed + 1);
+      // Nothing about who has the grade, what it is, or how many there are.
+      expect(Object.keys(after.standard!.work[1]!).sort()).toEqual(["id", "kind", "title"]);
+      expect(JSON.stringify(after)).not.toContain(studentId);
+
+      // Still assessed with its unit hidden, and with the unit gone.
+      await saveUnit({ id: unit.id, hidden: true });
+      expect(await state()).toBe("assessed");
+      await teacher.units.delete({ id: unit.id });
+      expect(await state()).toBe("assessed");
+      await teacher.assignments.grade({ assignmentId: id, studentId, score: null });
+      expect(await state()).toBe("planned");
+      const { version } = await teacher.assignments.queue({ assignmentId: id });
+      await teacher.assignments.save(await work({ id, standardIds: [], version }));
+      expect(await state()).toBe("notCovered");
+    });
+
+    it("shows coverage to the class's teachers, principal and office, and refuses everyone else", async () => {
+      const see = (who: string) => code(as(who).standards.coverage({ sectionId: geometry }));
+      for (const who of [DEMO.teacher, DEMO.principal, DEMO.office])
+        expect([who, await see(who)]).toEqual([who, "ok"]);
+      for (const who of [
+        "student-demo-10",
+        DEMO.parent,
+        DEMO.billing,
+        "staff-science",
+        DEMO.homeroomTeacher,
+      ])
+        expect([who, await see(who)]).toEqual([who, "FORBIDDEN"]);
+
+      // An assistant opens the class's units, but "assessed" would tell them that a grade exists.
+      const assistant = as(DEMO.assistant);
+      const [mine] = await assistant.core.sections({});
+      expect(await code(assistant.units.list({ sectionId: mine!.id }))).toBe("ok");
+      expect(await code(assistant.standards.coverage({ sectionId: mine!.id }))).toBe("FORBIDDEN");
+
+      // As with units: a co-teacher sees it, a substitute covering today doesn't.
+      const t = index.schoolSchema;
+      const schoolId = (await db().select().from(t.school))[0]!.id;
+      const teacherId = PersonId.parse("staff-science");
+      const sub = as("staff-science");
+      const both = async () => [
+        await code(sub.units.list({ sectionId: geometry })),
+        await code(sub.standards.coverage({ sectionId: geometry })),
+      ];
+      await as(DEMO.office).core.grantCover({
+        sectionId: geometry,
+        teacherId,
+        startsOn: "2026-12-09",
+        endsOn: "2026-12-09",
+      });
+      expect(await code(sub.core.roster({ sectionId: geometry }))).toBe("ok");
+      expect(await both()).toEqual(["FORBIDDEN", "FORBIDDEN"]);
+      const co = { schoolId, sectionId: geometry, personId: teacherId, kind: "teacher" as const };
+      await db()
+        .insert(t.sectionMember)
+        .values({ ...co, startsOn: "2026-08-01" });
+      expect(await both()).toEqual(["ok", "ok"]);
+      await db()
+        .delete(t.sectionMember)
+        .where(
+          and(eq(t.sectionMember.sectionId, geometry), eq(t.sectionMember.personId, teacherId)),
+        );
+    });
+
+    it("keeps a tagged standard in the coverage when it retires, its set is off or it is for another grade", async () => {
+      const fifth = "standards-math-MA.5.NSO.1.1";
+      const unit = await saveUnit({ standardIds: [lines, fifth] });
+      expect((await coverageOf(fifth)).standard?.state).toBe("taught");
+      await retire(lines, true);
+      expect((await coverageOf(lines)).standard).toMatchObject({ state: "taught", retired: true });
+      await setRow("standards-math", false);
+      const off = await coverageOf(lines);
+      expect(off.standard).toMatchObject({ state: "taught", retired: true, active: false });
+      // Nothing is on, so nothing can be "not covered".
+      expect(off).toMatchObject({ forClass: false, counts: { notCovered: 0 } });
+      // Untagged, a retired standard is no longer the class's to cover.
+      await setRow("standards-math", true);
+      await teacher.units.delete({ id: unit.id });
+      expect((await coverageOf(lines)).standard).toBeUndefined();
+      await retire(lines, false);
+    });
+
+    it("lists all as not covered for a class that tags nothing, and nothing where no set matches", async () => {
+      const other = await teacher.standards.coverage({ sectionId: algebra2 });
+      expect(other.standards.filter((x) => x.state === "notCovered").map((x) => x.id)).toContain(
+        congruence,
+      );
+      const principal = as(DEMO.principal);
+      const biology = (await principal.core.sections({})).find((x) => x.courseName === "Biology")!;
+      expect(await principal.standards.coverage({ sectionId: biology.id })).toEqual({
+        standards: [],
+        counts: { assessed: 0, taught: 0, planned: 0, notCovered: 0 },
+        forClass: false,
+      });
+    });
+
+    it("names a hidden unit without a link for a teacher whose Units tab leaves it out", async () => {
+      const both = as(DEMO.teacherParent);
+      const kids = (await both.core.me()).students.map((x) => x.id);
+      const own = (await both.core.sections({})).find(
+        (x) =>
+          x.teacherIds.includes(PersonId.parse(DEMO.teacherParent)) &&
+          x.studentIds.some((id) => kids.includes(id)),
+      )!;
+      const principal = as(DEMO.principal);
+      const unit = await principal.units.save({
+        sectionId: own.id,
+        title: "Not yet",
+        hidden: true,
+        items: [],
+        standardIds: [lines],
+      });
+      const listed = (await both.units.list({ sectionId: own.id })).some((u) => u.id === unit.id);
+      expect(listed).toBe(false);
+      for (const [who, opens] of [
+        [both, false],
+        [principal, true],
+      ] as const)
+        expect((await coverageOf(lines, who, own.id)).standard?.work).toEqual([
+          { kind: "unit", id: unit.id, title: "Not yet", hidden: true, opens },
+        ]);
+      await principal.units.delete({ id: unit.id });
+    });
+
+    it("pages through thousands of standards with no more queries than a few", async () => {
+      const queries = async () => {
+        const spy = vi.spyOn(Client.prototype, "query");
+        const page = await teacher.standards.coverage({ sectionId: geometry });
+        const sent = spy.mock.calls.length;
+        spy.mockRestore();
+        return { page, sent };
+      };
+      // The first call fills the caches.
+      await queries();
+      const small = await queries();
+      const t = index.schoolSchema;
+      const schoolId = (await db().select().from(t.school))[0]!.id;
+      const big = Array.from({ length: 5000 }, (_, i) => `big-${String(i).padStart(4, "0")}`);
+      await db().insert(t.standardSet).values({
+        id: "big",
+        schoolId,
+        title: "Math, big",
+        source: "csv",
+        importedAt: "2026-12-01T09:00:00Z",
+      });
+      const rows = big.map((id, position) => ({
+        id,
+        schoolId,
+        setId: "big",
+        sourceId: id,
+        text: id,
+        grades: [],
+        position,
+      }));
+      for (let i = 0; i < rows.length; i += 1000)
+        await db()
+          .insert(t.standard)
+          .values(rows.slice(i, i + 1000));
+      const large = await queries();
+      // A read shared by requests can be saved between the two, so "no more", not "the same".
+      expect(large.sent).toBeLessThanOrEqual(small.sent);
+      expect(large.page.standards).toHaveLength(COVERAGE_PAGE);
+      expect(large.page.counts.notCovered).toBe(small.page.counts.notCovered + big.length);
+      // The last page follows on, in the sets' order.
+      const total = Object.values(large.page.counts).reduce((sum, n) => sum + n, 0);
+      const last = await teacher.standards.coverage({ sectionId: geometry, offset: total - 1 });
+      expect(last.standards).toHaveLength(1);
+      expect(last.counts).toEqual(large.page.counts);
+      expect(
+        (await teacher.standards.coverage({ sectionId: geometry, offset: total })).standards,
+      ).toEqual([]);
+      await db().delete(t.standard).where(eq(t.standard.setId, "big"));
+      await db().delete(t.standardSet).where(eq(t.standardSet.id, "big"));
+    });
   });
 });

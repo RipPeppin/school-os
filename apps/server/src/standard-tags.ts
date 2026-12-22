@@ -1,7 +1,15 @@
 // Curriculum standards on units and assignments (issue 607): the tags, and what a teacher can pick from.
 // Callers check access first: whoever may read or edit the unit or assignment may do the same to its tags.
 import { ORPCError } from "@orpc/server";
-import { searchKey, type Section, STANDARDS_PAGE, type TaggedStandard } from "@school-os/contract";
+import {
+  COVERAGE_PAGE,
+  type CoverageState,
+  searchKey,
+  type Section,
+  STANDARDS_PAGE,
+  type TaggedStandard,
+  type TaggedWork,
+} from "@school-os/contract";
 import { and, asc, count, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { shared } from "./db/share.ts";
@@ -110,6 +118,22 @@ const hasWords = (words: string[]) => sql`${s.id} in (
   )
   select id from tree where ${and(...words.map((w) => sql`path like ${phrasePattern(w)}`))})`;
 
+/** The standards for a class's subject and grade; undefined when no set that is on names its subject. */
+async function forSection(db: SchoolDb, section: Pick<Section, "subject" | "gradeLevel">) {
+  const subjects = await db
+    .selectDistinct({ name: subjectOf })
+    .from(s)
+    .innerJoin(set, eq(set.id, s.setId))
+    .where(and(eq(set.active, true), eq(s.retired, false)));
+  const matching = subjects.map((x) => x.name).filter((name) => sameSubject(name, section.subject));
+  if (!matching.length) return undefined;
+  return and(
+    inArray(subjectOf, matching),
+    // A source that names no grade fits every class.
+    or(sql`cardinality(${s.grades}) = 0`, sql`${section.gradeLevel} = any(${s.grades})`),
+  );
+}
+
 /** One page of what a class's teacher can pick (standards.choices). */
 export async function choicesFor(
   db: SchoolDb,
@@ -117,19 +141,7 @@ export async function choicesFor(
   query: string,
   offset: number,
 ) {
-  const subjects = await db
-    .selectDistinct({ name: subjectOf })
-    .from(s)
-    .innerJoin(set, eq(set.id, s.setId))
-    .where(and(eq(set.active, true), eq(s.retired, false)));
-  const matching = subjects.map((x) => x.name).filter((name) => sameSubject(name, section.subject));
-  const forClass = matching.length
-    ? and(
-        inArray(subjectOf, matching),
-        // A source that names no grade fits every class.
-        or(sql`cardinality(${s.grades}) = 0`, sql`${section.gradeLevel} = any(${s.grades})`),
-      )
-    : undefined;
+  const forClass = await forSection(db, section);
   const countOf = async (where: SQL | undefined) => {
     const [row] = await db
       .select({ total: count() })
@@ -175,6 +187,110 @@ export async function choicesFor(
   const own = forClass && (await page(forClass));
   if (own?.total) return { ...own, forClass: true };
   return { ...(await page(undefined)), forClass: false };
+}
+
+/**
+ * One page of a class's coverage (standards.coverage, issue 608), worked out from the tags each time. A
+ * standard with several facts shows the furthest: assessed, then taught, then planned. One that is tagged
+ * stays listed when it retires, its set is turned off, or it is for another subject or grade.
+ */
+export async function coverageFor(
+  db: SchoolDb,
+  section: Pick<Section, "id" | "subject" | "gradeLevel">,
+  offset: number,
+  seesHidden: boolean,
+) {
+  const hasTags = (ids: typeof t.unit.standardIds | typeof t.lineItem.standardIds) =>
+    sql`cardinality(${ids}) > 0`;
+  const [units, works, forClass] = await Promise.all([
+    db
+      .select({
+        id: t.unit.id,
+        title: t.unit.title,
+        hidden: t.unit.hidden,
+        standardIds: t.unit.standardIds,
+      })
+      .from(t.unit)
+      .where(and(eq(t.unit.sectionId, section.id), hasTags(t.unit.standardIds)))
+      .orderBy(asc(t.unit.position)),
+    db
+      .select({
+        id: t.lineItem.id,
+        title: t.lineItem.title,
+        standardIds: t.lineItem.standardIds,
+        // Drizzle writes a lone table's columns without its name, so the names are spelled out here.
+        graded: sql<boolean>`exists (select 1 from ${t.result} r where r.line_item_id = ${t.lineItem}.id and r.score is not null)`,
+      })
+      .from(t.lineItem)
+      .where(and(eq(t.lineItem.sectionId, section.id), hasTags(t.lineItem.standardIds)))
+      .orderBy(asc(t.lineItem.dueAt), asc(t.lineItem.id)),
+    forSection(db, section),
+  ]);
+
+  const tagged = new Map<string, { assessed: boolean; taught: boolean; work: TaggedWork[] }>();
+  const tag = (ids: string[], work: TaggedWork, fact?: "assessed" | "taught") => {
+    for (const id of ids) {
+      const known = tagged.get(id) ?? { assessed: false, taught: false, work: [] };
+      known.work.push(work);
+      if (fact) known[fact] = true;
+      tagged.set(id, known);
+    }
+  };
+  for (const { standardIds, ...unit } of units)
+    tag(
+      standardIds,
+      { kind: "unit", ...unit, opens: seesHidden || !unit.hidden },
+      unit.hidden ? undefined : "taught",
+    );
+  for (const { standardIds, graded, ...work } of works)
+    tag(standardIds, { kind: "assignment", ...work }, graded ? "assessed" : undefined);
+  const stateOf = (id: string): CoverageState => {
+    const facts = tagged.get(id);
+    if (!facts) return "notCovered";
+    return facts.assessed ? "assessed" : facts.taught ? "taught" : "planned";
+  };
+
+  const matches = forClass && sql<boolean>`(${pickable} and ${forClass})`;
+  const all =
+    matches || tagged.size
+      ? await db
+          .select({ id: s.id, matches: matches ?? sql<boolean>`false` })
+          .from(s)
+          .innerJoin(set, eq(set.id, s.setId))
+          .where(or(matches, tagged.size ? inArray(s.id, [...tagged.keys()]) : undefined))
+          .orderBy(...inSetOrder)
+      : [];
+  const counts = { assessed: 0, taught: 0, planned: 0, notCovered: 0 };
+  for (const { id } of all) counts[stateOf(id)]++;
+  const ids = all.slice(offset, offset + COVERAGE_PAGE).map((row) => row.id);
+  const rows = ids.length
+    ? await db
+        .select({
+          id: s.id,
+          code: s.code,
+          text: s.text,
+          retired: s.retired,
+          parentId: s.parentId,
+          setTitle: set.title,
+          active: set.active,
+          notice: set.notice,
+        })
+        .from(s)
+        .innerJoin(set, eq(set.id, s.setId))
+        .where(inArray(s.id, ids))
+        .orderBy(...inSetOrder)
+    : [];
+  const headings = await headingsAbove(db, rows);
+  return {
+    standards: rows.map(({ parentId, ...row }) => ({
+      ...row,
+      headings: headings(parentId),
+      state: stateOf(row.id),
+      work: tagged.get(row.id)?.work ?? [],
+    })),
+    counts,
+    forClass: all.some((row) => row.matches),
+  };
 }
 
 /** The headings above a standard, the widest first, given its parent. */
