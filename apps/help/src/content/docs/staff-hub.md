@@ -12,9 +12,13 @@ On a shared computer, [turn on shared device mode](/staff-hub-shared/) before yo
 
 For a family, use [Messages](/messages/). Families and students cannot open Staff Hub.
 
+## What needs you
+
+**Staff Hub** opens on **Needs you**: mentions, private messages and replies to conversations you started. A mention or private message stays there until you reply or select **No reply needed**. You can select **Undo**. A reply to your own conversation leaves once you read it.
+
 ## Reply to the right person
 
-1. In **Activity**, check the channel and topic above the message.
+1. Open the message from **Needs you**, or open its channel. Check the channel and topic above the message.
 2. Select **Reply**. To quote one sentence, select the sentence and then **Quote**.
 3. Type **@** and select a name to notify that person. Check the names beside **Notify**.
 4. Select **Send**. On a computer, **Enter** also sends and **Shift + Enter** adds a line; you can change this under **Send with Enter** under **Staff Hub settings**. The same choice applies to [Messages](/messages/). On a phone or tablet, **Enter** adds a line.
