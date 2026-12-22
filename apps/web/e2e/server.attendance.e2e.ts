@@ -2,8 +2,8 @@ import { expect, type Page } from "@playwright/test";
 import { open, test, toast } from "./people.ts";
 
 // The office's Home only says everyone is here once every class register is in (issue 764). Runs
-// alone: it needs a day with no register taken, then takes all of them. The fake school's today is
-// Wednesday, Dec 9.
+// alone: it takes every register of the day and clears the seeded absences (issue 763). The fake
+// school's today is Wednesday, Dec 9, with the math teacher's first two classes already taken.
 test.describe.configure({ timeout: 120_000 });
 
 const TODAY = "2026-12-09";
@@ -19,18 +19,29 @@ async function call(page: Page, procedure: string, input: unknown) {
   return json;
 }
 
-test("the office sees attendance isn't taken, then what is missing, then that everyone is here", async ({
-  as,
-}) => {
+test("the office sees what attendance is missing, then that everyone is here", async ({ as }) => {
   const office = await as("staff-office");
   const home = office.getByRole("main");
   const everyone = home.getByText("Everyone is here today.");
 
+  // Before any register is in. The seeded day already has some, so the count is changed on the way.
+  await office.route("**/rpc/attendance/absencesToday*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.json.registers.missing = body.json.registers.expected;
+    await route.fulfill({ response, json: body });
+  });
   await open(office, "/");
   await expect(home.getByText("Attendance hasn't been taken yet.")).toBeVisible();
   await expect(everyone).toHaveCount(0);
+  await office.unroute("**/rpc/attendance/absencesToday*");
 
-  // A teacher takes one class.
+  const missing = home.getByText(/^\d+ class registers are still missing\.$/);
+  const stillMissing = async () => Number((await missing.textContent())?.match(/\d+/)?.[0]);
+  await open(office, "/");
+  const before = await stillMissing();
+
+  // A teacher takes one class: the first one not taken yet.
   const teacher = await as("staff-math");
   await open(teacher, "/classes");
   await teacher
@@ -41,7 +52,7 @@ test("the office sees attendance isn't taken, then what is missing, then that ev
   await teacher.getByRole("button", { name: "Save: everyone present" }).click();
   await expect(toast(teacher, "Attendance saved")).toBeVisible();
   await open(office, "/");
-  await expect(home.getByText(/^\d+ class registers are still missing\.$/)).toBeVisible();
+  await expect.poll(stillMissing).toBe(before - 1);
   await expect(everyone).toHaveCount(0);
 
   // The rest come in.
@@ -56,6 +67,22 @@ test("the office sees attendance isn't taken, then what is missing, then that ev
     }));
     await call(principal, "attendance/take", { sectionId: id, date: TODAY, entries });
   }
+  // The office's own word on today stands over a class's mark, so it clears those itself.
+  await open(office, "/");
+  await expect(everyone).toHaveCount(0);
+  const day: { record: { studentId: string; status: string } }[] = await call(
+    office,
+    "attendance/register",
+    { from: TODAY, to: TODAY },
+  );
+  for (const { record } of day.filter((r) => ["absent", "excused"].includes(r.record.status)))
+    await call(office, "attendance/correct", {
+      studentId: record.studentId,
+      date: TODAY,
+      sectionId: null,
+      status: "present",
+      reason: "Arrived",
+    });
   await open(office, "/");
   await expect(everyone).toBeVisible();
   await expect(home.getByText(/still missing|hasn't been taken/)).toHaveCount(0);

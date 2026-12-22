@@ -16,6 +16,22 @@ describePostgres("attendance on PostgreSQL", () => {
   const queued: unknown[] = [];
   const dbs = suiteDatabases("attendance");
   const dbUrl = dbs.url;
+  /** What the freshly seeded school held, read before the suite empties the register. */
+  let seeded: Awaited<ReturnType<typeof readSeeded>>;
+
+  const readSeeded = async () => {
+    const teacher = as(DEMO.teacher);
+    const classes = await teacher.core.sections({});
+    const { today } = await teacher.core.me();
+    return {
+      today,
+      absences: (await as(DEMO.office).attendance.absencesToday()).absences,
+      child: await as(DEMO.parent).attendance.forStudent({ studentId: DEMO.studentK5 }),
+      taken: (await teacher.home.teacher()).today.map((c) => [c.section.id, c.taken] as const),
+      firstTwo: classes.slice(0, 2).map((c) => c.id),
+      marks: await schoolDb.select().from(index.schoolSchema.attendanceMark),
+    };
+  };
 
   beforeAll(async () => {
     // Its own control database, which seed creates through the maintenance database.
@@ -40,6 +56,9 @@ describePostgres("attendance on PostgreSQL", () => {
         signInLink: async () => "",
       }),
     );
+    // The tests below take their own registers, from none taken.
+    seeded = await readSeeded();
+    await schoolDb.delete(index.schoolSchema.attendanceMark);
   }, 120_000);
 
   afterAll(async () => {
@@ -73,6 +92,27 @@ describePostgres("attendance on PostgreSQL", () => {
     const { today } = await teacher.core.me();
     return { teacher, section: section!, roster, student, guardian, quiet, today };
   };
+
+  it("a fresh seed holds today's absences, a child's counts and the teacher's first two classes (issue 763)", () => {
+    expect(seeded.absences.length).toBeGreaterThan(0);
+    expect(seeded.absences.map((a) => a.student.id)).toContain(DEMO.studentK5);
+    expect(seeded.child.summary.present).toBeGreaterThan(0);
+    expect(seeded.child.records[0]).toMatchObject({ date: seeded.today, status: "absent" });
+    expect(seeded.taken.filter(([, taken]) => taken).map(([id]) => id)).toEqual(seeded.firstTwo);
+    // Keyed as `take` keys them, and the daily row follows its class, so saving again replaces both.
+    expect(seeded.marks.map((m) => m.id)).toEqual(
+      seeded.marks.map((m) => `${m.studentId}:${m.sectionId ?? "day"}:${m.date}`),
+    );
+    const followed = seeded.marks
+      .filter((m) => m.sectionId && m.status === "present")
+      .map((mark) =>
+        seeded.marks.find(
+          (d) => !d.sectionId && d.studentId === mark.studentId && d.date === mark.date,
+        ),
+      );
+    expect(followed.length).toBeGreaterThan(0);
+    expect(followed.filter((day) => !day?.fromSectionId)).toEqual([]);
+  });
 
   it("a teacher marks today; the register, the office list and the guardian's inbox follow", async () => {
     const { teacher, section, roster, student, guardian, quiet } = await mathClass();
