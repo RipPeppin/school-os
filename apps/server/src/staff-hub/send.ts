@@ -81,7 +81,9 @@ async function validate(db: SchoolDb, d: HubDirectory, input: HubSend, deliverin
   if (hubScheduleError(delivering ? null : input.scheduledAt, input.poll, stamp())) invalid();
   if (!input.body && !input.files.length && !input.poll) invalid();
   const topic =
-    target.kind === "topic" ? await topicFor(db, d, currentTopicId(target.topicId), true) : null;
+    target.kind === "topic"
+      ? await topicFor(db, d, currentTopicId(target.topicId), "no key update")
+      : null;
   // Reject a stale quotation before offering local recovery of a merged reply.
   // The queue must clear any copy that still holds a withdrawn passage.
   let quoted: PersonId | undefined;
@@ -159,7 +161,12 @@ async function destination(
   if (inserted) return inserted;
   if (!directKey) conflict();
   // Two colleagues can start the same direct chat concurrently. Serialize both sends on its row.
-  const [existing] = await c.db.select().from(h).where(eq(h.directKey, directKey)).for("update");
+  // The same lock as a reply takes: see topicFor.
+  const [existing] = await c.db
+    .select()
+    .from(h)
+    .where(eq(h.directKey, directKey))
+    .for("no key update");
   return existing ?? missing();
 }
 
