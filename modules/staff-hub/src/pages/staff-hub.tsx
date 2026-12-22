@@ -628,14 +628,19 @@ function Hub({ topic, message, channel, view, person }: Route) {
               {!feed && !isHub && !c ? (
                 <EmptyView />
               ) : (
-                <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5">
+                <section
+                  aria-label={t("activity")}
+                  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+                  tabIndex={0}
+                  className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
+                >
                   <Activity
                     {...props}
                     key={JSON.stringify(query)}
                     filter={query}
                     active={!expanded}
                   />
-                </div>
+                </section>
               )}
             </section>
           </div>
