@@ -67,13 +67,7 @@ import { core, type Context } from "./core.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
 import { and, eq, lt, sql } from "drizzle-orm";
-import {
-  MAX_IMPORT_BYTES,
-  MAX_STANDARDS_BYTES,
-  type PersonId,
-  SafePath,
-  usesStaffHub,
-} from "@school-os/contract";
+import { MAX_IMPORT_BYTES, type PersonId, SafePath, usesStaffHub } from "@school-os/contract";
 import {
   controlDb,
   schoolForHost,
@@ -257,20 +251,15 @@ const tooLarge = bodyLimit({
   maxSize: 1024 * 1024,
   onError: (c) => c.json({ message: "That request is too large." }, 413),
 });
-// An import, of records or of curriculum standards, carries a whole file of UTF-8. JSON escaping can
-// double the quotes and backslashes in it, plus room for the decisions.
-const fileTooLarge = (maxBytes: number) =>
-  bodyLimit({
-    maxSize: 2 * maxBytes + 1024 * 1024,
-    onError: (c) => c.json({ message: "That file is too large to import." }, 413),
-  });
-const importTooLarge = fileTooLarge(MAX_IMPORT_BYTES);
-const standardsTooLarge = fileTooLarge(MAX_STANDARDS_BYTES);
-const limited: MiddlewareHandler = (c, next) => {
-  const [, area] = /^\/(?:rpc|api)\/(imports|standards)(?:\/|$)/.exec(c.req.path) ?? [];
-  if (area === "imports") return importTooLarge(c, next);
-  return (area === "standards" ? standardsTooLarge : tooLarge)(c, next);
-};
+// An import, of records or of curriculum standards, carries a file of up to 20 MB of UTF-8
+// (MAX_IMPORT_BYTES); JSON escaping can double the quotes and backslashes in it, plus room for the decisions.
+const importTooLarge = bodyLimit({
+  maxSize: 2 * MAX_IMPORT_BYTES + 1024 * 1024,
+  onError: (c) => c.json({ message: "That file is too large to import." }, 413),
+});
+const isImport = (path: string) => /^\/(rpc|api)\/(imports|standards)(\/|$)/.test(path);
+const limited: MiddlewareHandler = (c, next) =>
+  (isImport(c.req.path) ? importTooLarge : tooLarge)(c, next);
 app.use("/auth/*", tooLarge);
 app.use("/rpc/*", limited);
 app.use("/api/*", limited);

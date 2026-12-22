@@ -2,7 +2,7 @@
 // only to a server on this machine, never to CPALMS.
 import { ORPCError } from "@orpc/client";
 import type { StandardsPreview, StandardsSource } from "@school-os/contract";
-import { isPrivateEndpoint, MAX_STANDARDS_BYTES } from "@school-os/contract";
+import { isPrivateEndpoint, MAX_IMPORT_BYTES, MAX_STANDARDS_BYTES } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
 import { createServer, type Server } from "node:http";
@@ -724,7 +724,11 @@ describePostgres("standard sets on PostgreSQL", () => {
       expect(await code(principal.standards.preview({ source }))).toBe("BAD_REQUEST");
   }, 60_000);
 
-  it("refuses a body over the standards limit by its length, before reading it", async () => {
+  it("lets a file under the limit through when the caller escapes its Arabic", async () => {
+    // Written as \u0645, a letter of two bytes takes six.
+    const file = "م".repeat(6_000_000);
+    const body = JSON.stringify({ source: { kind: "case", file } }).replaceAll("م", "\\u0645");
+    expect(body.length).toBeGreaterThan(2 * MAX_STANDARDS_BYTES + 1024 * 1024);
     const status = async (path: string, length: number) =>
       (
         await app.request(path, {
@@ -733,12 +737,10 @@ describePostgres("standard sets on PostgreSQL", () => {
           body: "{}",
         })
       ).status;
-    // Escaping can double the file, and the rest of the request gets 1 MB.
-    const most = 2 * MAX_STANDARDS_BYTES + 1024 * 1024;
-    expect(await status("/rpc/standards/preview", most + 1)).toBe(413);
-    expect(await status("/rpc/standards/preview", most)).not.toBe(413);
-    // The people import keeps its own, higher limit.
-    expect(await status("/rpc/imports/preview", most + 1)).not.toBe(413);
+    for (const path of ["/rpc/standards/preview", "/rpc/standards/import"]) {
+      expect(await status(path, body.length)).not.toBe(413);
+      expect(await status(path, 2 * MAX_IMPORT_BYTES + 1024 * 1024 + 1)).toBe(413);
+    }
   });
 
   it("says the order changes when reworded standards swap, not when others shift them", async () => {
