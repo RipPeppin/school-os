@@ -9,6 +9,7 @@ const toast = (page: Page, text: string) =>
 
 const student = "Abdur-Rahman"; // grade 7, the parent's child
 const parent = "Nadia";
+const teacher = "Sara";
 const principal = "Khadija";
 
 test.describe.configure({ timeout: 180_000 });
@@ -56,13 +57,31 @@ async function viewAs(page: Page, givenName: string) {
   await settled(page);
 }
 
-test("weekly memo: a contributor adds parts, the principal sends one back, approves, publishes and corrects, a parent and a student see only theirs", async ({
+test("weekly memo: a contributor adds parts, the principal sends one back, approves, publishes and corrects, a parent and a student see only theirs, and buttons open their pages", async ({
   page,
 }) => {
   const forFamilies = "Journey: grade 7 uniforms";
   const forStudents = "Journey: grade 7 reading survey";
   const forStaff = "Journey: exam proctoring rota";
+  const forConferences = "Journey: conference times";
+  const forCalendar = "Journey: report cards";
+  const january = "Journey: January report day";
   await start(page, "staff-principal");
+  // Set up: a school-wide event in a later month than the memo's.
+  const added = await page.request.post("/rpc/calendar/saveSchoolEvent", {
+    headers: { origin: new URL(page.url()).origin },
+    data: {
+      json: {
+        title: january,
+        kind: "event",
+        startsAt: "2027-01-20T23:00:00",
+        endsAt: "2027-01-20T23:30:00",
+        allDay: false,
+        audience: { scope: "school" },
+      },
+    },
+  });
+  expect(added.status(), await added.text()).toBe(200);
 
   // Principal: lets a new staff member contribute to the memo (beyond the usual limits, so "Save anyway").
   await go(page, "/permissions");
@@ -86,6 +105,7 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
     [forFamilies, "Grade 7", "Parents only", "Order lunch", "2026-12-11"],
     [forStudents, "Grade 7", "Students only", "Answer the survey", undefined],
     [forStaff, "All staff", undefined, undefined, undefined],
+    [forConferences, "Whole school", "Parents only", "Pick your times", undefined],
   ] as const) {
     await page.getByRole("button", { name: "Add item" }).click();
     const item = page.getByRole("dialog", { name: "Add an item" });
@@ -130,10 +150,10 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(toast(page, "Saved.")).toBeVisible();
   await expect(returned.getByText("Waiting for review")).toBeVisible();
 
-  // Principal: approves all three and publishes.
+  // Principal: approves all four and publishes.
   await viewAs(page, principal);
   await go(page, "/memo");
-  for (const heading of [forFamilies, forStudents, forStaff]) {
+  for (const heading of [forFamilies, forStudents, forStaff, forConferences]) {
     await page
       .getByRole("listitem")
       .filter({ hasText: heading })
@@ -163,6 +183,17 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(page.getByRole("listitem").filter({ hasText: later })).toBeVisible();
   await page.getByRole("button", { name: "Previous week", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: later })).toHaveCount(0);
+  // And one that shows the January event's day, with a button to it on the calendar.
+  await page.getByRole("button", { name: "Add item" }).click();
+  await own.getByLabel("Heading").fill(forCalendar);
+  await own.getByLabel("Text").fill("See the calendar.");
+  await choose(page, own, "Date", "A calendar event");
+  await own.getByRole("combobox", { name: "Event" }).click();
+  await page.getByRole("option", { name: january }).click();
+  await choose(page, own, "Button", "Open the calendar");
+  await own.getByRole("button", { name: "Save" }).click();
+  await expect(own).toHaveCount(0);
+
   // Printed before publishing, the reviewer's paper carries no item still under review.
   await stubPrint(page);
   await page.getByRole("button", { name: "Print" }).click();
@@ -172,8 +203,8 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(page.locator("[data-print-report]")).not.toContainText(forFamilies);
   await expect(page.locator("[data-print-report]")).not.toContainText(forStaff);
   await page.emulateMedia({ media: "screen" });
-  await page.getByRole("button", { name: "Publish 3 items" }).click();
-  await expect(toast(page, "3 items published.")).toBeVisible();
+  await page.getByRole("button", { name: "Publish 5 items" }).click();
+  await expect(toast(page, "5 items published.")).toBeVisible();
 
   // Parent of a grade 7 student: the parents' part, under Dates, and neither other one.
   await viewAs(page, parent);
@@ -184,10 +215,31 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(page.getByRole("main").getByText("Updated")).toHaveCount(0);
   const uniforms = page.getByRole("article").filter({ hasText: forFamilies });
   await expect(page.getByRole("heading", { name: "Dates" })).toBeVisible();
-  await expect(uniforms.getByText("Friday, December 11")).toBeVisible();
+  await expect(uniforms).toContainText("Friday, December 11");
+  await expect(uniforms).not.toContainText("parents");
   await uniforms.getByRole("link", { name: "Order lunch" }).click();
   await expect(page).toHaveURL(/\/lunch$/);
   await settled(page);
+  await go(page, "/memo");
+  await page
+    .getByRole("article")
+    .filter({ hasText: forConferences })
+    .getByRole("link", { name: "Pick your times" })
+    .click();
+  await expect(page).toHaveURL(/\/conferences$/);
+  await settled(page);
+
+  // A teacher: the button opens the January event on the calendar, though today is in December.
+  await viewAs(page, teacher);
+  await go(page, "/memo");
+  await page
+    .getByRole("article")
+    .filter({ hasText: forCalendar })
+    .getByRole("link", { name: "Open the calendar" })
+    .click();
+  await expect(page).toHaveURL(/date=2027-01-20/);
+  await expect(page.getByRole("dialog").getByText(january)).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // The student: their own part, under Good to know, and its button opens the surveys.
   await viewAs(page, student);
