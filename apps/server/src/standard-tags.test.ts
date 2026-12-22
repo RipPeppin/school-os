@@ -574,8 +574,8 @@ describePostgres("standards on units and assignments", () => {
           .insert(t.standard)
           .values(rows.slice(i, i + 1000));
       const large = await queries();
-      // A read shared by requests can be saved between the two, so "no more", not "the same".
-      expect(large.sent).toBeLessThanOrEqual(small.sent);
+      // A new connection sends a few of its own; a query for each standard would add thousands.
+      expect(large.sent).toBeLessThan(small.sent + 10);
       expect(large.page.standards).toHaveLength(COVERAGE_PAGE);
       expect(large.page.counts.notCovered).toBe(small.page.counts.notCovered + big.length);
       // The last page follows on, in the sets' order.
