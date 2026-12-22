@@ -4,6 +4,7 @@ import { cn } from "@school-os/ui/lib/utils";
 
 import { Button } from "@school-os/ui/components/button";
 import { XIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Dialog>) {
   return <DialogPrimitive.Dialog {...props} />;
@@ -41,6 +42,7 @@ function DialogContent({
   children?: React.ReactNode;
   showCloseButton?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <DialogOverlay />
@@ -57,7 +59,7 @@ function DialogContent({
             render={<Button variant="ghost" className="absolute top-2 end-2" size="icon-sm" />}
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{t("common.close")}</span>
           </DialogPrimitive.DialogClose>
         )}
       </DialogPrimitive.DialogContent>
@@ -79,6 +81,7 @@ function DialogFooter({
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div
       data-slot="dialog-footer"
@@ -91,7 +94,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.DialogClose render={<Button variant="outline" />}>
-          Close
+          {t("common.close")}
         </DialogPrimitive.DialogClose>
       )}
     </div>
