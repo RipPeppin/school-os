@@ -577,12 +577,17 @@ export function moveChannels(
 export const currentTopicId = (id: string) =>
   sql<string>`coalesce((select merged_into from hub_topic where id=${id}), ${id})`;
 
-/** `true` locks the topic for a change to it; "key share" only keeps it from moving or merging. */
+/**
+ * `true` locks the topic for a change to it; "key share" only keeps it from moving or merging.
+ * A send takes "no key update": like `true`, except that rows pointing at the topic can still be
+ * added. Someone's first read marker locks its own row, then the topic, while their send locks the
+ * topic, then that marker, so with `true` the two deadlock (issue 851).
+ */
 export async function topicFor(
   db: SchoolDb,
   d: HubDirectory,
   id: string | SQL<string>,
-  lock: boolean | "key share" = false,
+  lock: boolean | "key share" | "no key update" = false,
 ) {
   const h = t.hubTopic;
   const read = db
