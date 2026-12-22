@@ -32,7 +32,8 @@ const row = "h-auto min-h-11 w-full justify-start gap-2.5 px-2 py-2 text-start f
 function Count({ n }: { n: number }) {
   const { t } = useHub();
   return n ? (
-    <Badge className="ms-auto shrink-0">
+    // relative keeps the screen-reader text inside a scrolling list.
+    <Badge className="relative ms-auto shrink-0">
       <span aria-hidden>{n}</span>
       <span className="sr-only">{t("newCount", { count: n })}</span>
     </Badge>
