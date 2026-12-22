@@ -232,9 +232,12 @@ export function Front({ go }: { go: Go }) {
         ) : !others ? (
           <Loading />
         ) : others.length === 0 ? (
-          <p className="px-2 py-2 text-sm text-muted-foreground">
-            {t(people.data?.topics.length ? "peopleAllWaiting" : "noPrivateChats")}
-          </p>
+          // Only the newest are loaded: with older ones beyond them, "all" would not be true.
+          people.data?.more ? null : (
+            <p className="px-2 py-2 text-sm text-muted-foreground">
+              {t(people.data?.topics.length ? "peopleAllWaiting" : "noPrivateChats")}
+            </p>
+          )
         ) : (
           <ul className="divide-y rounded-xl border">
             {others.map((p) => {

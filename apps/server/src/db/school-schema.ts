@@ -1602,7 +1602,8 @@ export const hubState = pgTable(
     readSeq: integer("read_seq").notNull().default(0),
     /** "No reply needed": mentions and direct messages up to here no longer wait (issue 748). */
     doneSeq: integer("done_seq").notNull().default(0),
-    /** Messages a merge brought in unanswered: they wait until a post after `keptAfter` (issue 848). */
+    /** Carried by a split or merge (issue 848): a mention waits until a post after `keptAfter`,
+     * a reply until read. */
     keptSeqs: integer("kept_seqs").array().notNull().default([]),
     keptAfter: integer("kept_after").notNull().default(0),
     pinned: boolean().notNull().default(false),

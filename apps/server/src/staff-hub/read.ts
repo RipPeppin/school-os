@@ -877,6 +877,8 @@ export async function waiting(db: SchoolDb, d: HubDirectory) {
   const me = d.viewerId;
   const mentioned = arrayContains(m.mentions, [me]);
   const unanswered = sql`not ${answered(sql`${me}`, sql`${m}`, sql`${s}`)}`;
+  // A split or merge moved this out of, or into, a conversation that isn't theirs.
+  const carried = sql<boolean>`coalesce(${m.seq} = any(${s.keptSeqs}), false)`;
   const rows = await db
     .selectDistinctOn([h.id], {
       topic: h,
@@ -897,6 +899,7 @@ export async function waiting(db: SchoolDb, d: HubDirectory) {
       and(
         // Narrow through the indexes before looking at any message.
         sql`${h.id} in (select ${m.topicId} from ${m} where ${mentioned}
+          union select ${s.topicId} from ${s} where ${s.personId} = ${me} and ${s.keptSeqs} <> '{}'
           union select ${h.id} from ${h} where ${arrayContains(h.participants, [me])} or ${h.createdBy} = ${me})`,
         visible(d),
         ne(m.senderId, me),
@@ -904,12 +907,22 @@ export async function waiting(db: SchoolDb, d: HubDirectory) {
         gt(m.seq, sql`coalesce(${s.doneSeq},0)`),
         or(
           and(or(mentioned, isNull(h.channelId)), unanswered),
-          and(eq(h.createdBy, me), gt(m.seq, sql`coalesce(${s.readSeq},0)`), unmuted(d)),
+          and(
+            or(eq(h.createdBy, me), carried),
+            gt(m.seq, sql`coalesce(${s.readSeq},0)`),
+            unmuted(d),
+          ),
         ),
       ),
     )
-    // A plain reply must not take the row from a mention still waiting.
-    .orderBy(h.id, desc(sql`${and(isNotNull(h.channelId), mentioned, unanswered)}`), desc(m.seq));
+    // A plain reply must not take the row from a mention still waiting, nor one already read
+    // (a merge moves the read marker back) from a carried reply.
+    .orderBy(
+      h.id,
+      desc(sql`${and(isNotNull(h.channelId), mentioned, unanswered)}`),
+      desc(carried),
+      desc(m.seq),
+    );
   return rows.toSorted((a, b) => b.seq - a.seq);
 }
 

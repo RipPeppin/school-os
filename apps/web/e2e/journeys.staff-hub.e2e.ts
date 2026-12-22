@@ -13,6 +13,7 @@ const Front = z.object({
     items: z.array(z.looseObject({ topicId: z.string() })).nonempty(),
   }),
 });
+const Inbox = z.object({ json: z.looseObject({ more: z.boolean() }) });
 const needs = (page: Page) => page.getByRole("region", { name: "Needs you" });
 const places = (page: Page) => page.getByRole("navigation", { name: "Staff Hub places" });
 const button = (page: Page, name: string | RegExp) =>
@@ -234,6 +235,17 @@ test("People stays on the front page when every private chat is waiting (issue 8
   await expect(
     billing.getByRole("dialog", { name: "New message" }).getByRole("searchbox", { name: "To" }),
   ).toBeVisible();
+  // With older private chats not loaded, it must not claim that all of them are waiting.
+  await billing.route("**/rpc/staffHub/inbox", async (route) => {
+    const response = await route.fetch();
+    const body = Inbox.parse(await response.json());
+    body.json.more = true;
+    await route.fulfill({ response, json: body });
+  });
+  await open(billing, "/staff-hub");
+  await expect(people.getByRole("button", { name: "Write to a colleague" })).toBeVisible();
+  await expect(people.locator('[data-slot="skeleton"]')).toHaveCount(0);
+  await expect(people).not.toContainText("All your private chats");
 });
 
 test("a failed load says so beside the conversations, and a long list has more (issue 848)", async ({

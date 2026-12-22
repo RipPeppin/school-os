@@ -308,6 +308,84 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect(await row(into)).toBeUndefined();
   });
 
+  it("keeps an unread reply to your conversation waiting through a split or merge (issue 848)", async () => {
+    const group = await makeGroup("Reply cover", [DEMO.teacher, imranId]);
+    const mine = async (body: string) =>
+      (await sara.send(send(DEMO.teacher, toChannel(group), body))).topicId!;
+    const theirs = async (body: string) =>
+      (await imran.send(send(imranId, toChannel(group), body))).topicId!;
+    const say = async (topicId: string, body: string) =>
+      imran.send(send(imranId, await reply(topicId), body));
+    const row = async (topicId: string) =>
+      (await sara.front()).items.find((i) => i.topicId === topicId);
+    const read = async (topicId: string) => {
+      const through = (await sara.history({ topicId })).messages.at(-1)!.seq;
+      await sara.state({ topicId, action: { kind: "read", through } });
+    };
+    const merge = (from: string, into: string) =>
+      head.organise({ topicId: from, action: { kind: "merge", into } });
+    const splitLast = async (topicId: string) => {
+      const messageId = (await sara.history({ topicId })).messages.at(-1)!.id;
+      const action = { kind: "split" as const, messageId, title: "Split off" };
+      return (await head.organise({ topicId, action })).topicId;
+    };
+
+    // Split: the moderator starts the new conversation, the reply is still hers to read.
+    const rota = await mine("Rota");
+    await say(rota, "Read already.");
+    await read(rota);
+    await say(rota, "Unread reply.");
+    const moved = await splitLast(rota);
+    expect(await row(moved)).toMatchObject({ excerpt: "Unread reply." });
+    expect(await row(rota)).toBeUndefined();
+    await read(moved);
+    expect(await row(moved)).toBeUndefined();
+
+    // A read reply does not come back.
+    const bells = await mine("Bells");
+    await say(bells, "Seen.");
+    await read(bells);
+    expect(await row(await splitLast(bells))).toBeUndefined();
+
+    // Merge into someone else's conversation, read further than the reply that moves in.
+    const keys = await mine("Keys");
+    await say(keys, "Unread keys.");
+    const other = await theirs("Other notes");
+    await read(other);
+    await merge(keys, other);
+    expect(await row(other)).toMatchObject({ excerpt: "Unread keys." });
+    // And through a second merge, past a "No reply needed" there.
+    const last = await theirs("Last notes");
+    await say(last, "Newer note.");
+    const through = (await sara.history({ topicId: last })).messages.at(-1)!.seq;
+    await sara.state({ topicId: last, action: { kind: "noReply", through } });
+    await read(last);
+    await merge(other, last);
+    expect(await row(last)).toMatchObject({ excerpt: "Unread keys." });
+    await read(last);
+    expect(await row(last)).toBeUndefined();
+
+    // Muted stays quiet.
+    const quiet = await mine("Quiet");
+    await say(quiet, "Muted reply.");
+    await sara.state({ topicId: quiet, action: { kind: "mute", active: true } });
+    expect(await row(await splitLast(quiet))).toBeUndefined();
+    const hushed = await mine("Hushed");
+    await say(hushed, "Muted reply.");
+    await sara.state({ topicId: hushed, action: { kind: "mute", active: true } });
+    const host = await theirs("Host");
+    await merge(hushed, host);
+    expect(await row(host)).toBeUndefined();
+
+    // Read before the merge stays read.
+    const done = await mine("Done");
+    await say(done, "Seen too.");
+    await read(done);
+    const into = await theirs("Into");
+    await merge(done, into);
+    expect(await row(into)).toBeUndefined();
+  });
+
   it("leaves muted channels and conversations out of the unread counts (issue 748)", async () => {
     const group = await makeGroup("Quiet cover", [DEMO.teacher, imranId]);
     const first = await imran.send(send(imranId, toChannel(group), "First note"));
