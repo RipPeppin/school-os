@@ -1,19 +1,146 @@
 // `pnpm db:seed`: loads the generated fake school into its own database and registers it in the
 // control database for the host "localhost". Fake data only; it wipes that school's database first.
-import { SectionId } from "@school-os/contract";
-import { DEMO, generateDataset } from "@school-os/fake-data";
+import { type PersonId, SectionId, SURVEY_MIN_GROUP } from "@school-os/contract";
+import { DEMO, generateDataset, type Dataset } from "@school-os/fake-data";
 import { sql } from "drizzle-orm";
 import { config } from "../config.ts";
-import { closeAll, CONTROL_DATABASE_URL, controlDb, controlSchema, schoolDb } from "./index.ts";
+import {
+  closeAll,
+  CONTROL_DATABASE_URL,
+  controlDb,
+  controlSchema,
+  schoolDb,
+  type SchoolDb,
+} from "./index.ts";
 import { ensureDatabase, migrateControl, migrateSchool } from "./migrate.ts";
 import { addStarterRoles } from "../staff-roles.ts";
 import * as t from "./school-schema.ts";
+import { digest } from "../staff-hub/access.ts";
 
 const fakeSchoolUrl = () => {
   const url = new URL(CONTROL_DATABASE_URL);
   url.pathname = "/school_os_fake";
   return url.toString();
 };
+
+/** Loads Staff Hub's channels and conversations as sends, reads and votes would have left them. */
+async function loadStaffHub(db: SchoolDb, schoolId: string, hub: Dataset["staffHub"]) {
+  await db.insert(t.hubChannel).values(
+    hub.channels.map(({ id, name, kind, owner, members, purpose }) => ({
+      id,
+      schoolId,
+      name,
+      kind,
+      owner,
+      settings: {
+        purpose,
+        history: "year" as const,
+        since: null,
+        start: "members" as const,
+        reply: "members" as const,
+        archived: false,
+        idleDays: 0,
+      },
+      joined: Object.fromEntries(members.map((person) => [person, 0])),
+    })),
+  );
+  const members = new Map(hub.channels.map((c) => [c.id, c.members]));
+  // Topics and messages in the order they were written: that order is the inbox's.
+  const topics = hub.topics.toSorted((a, b) =>
+    a.messages[0].sentAt.localeCompare(b.messages[0].sentAt),
+  );
+  for (const topic of topics) {
+    const [first] = topic.messages;
+    await db.insert(t.hubTopic).values({
+      id: topic.id,
+      schoolId,
+      channelId: topic.channelId,
+      participants: topic.participants,
+      directKey: topic.channelId ? null : digest(topic.participants),
+      title: topic.title,
+      createdAt: first.sentAt,
+      lastAt: first.sentAt,
+      createdBy: first.authorId,
+      pinned: topic.pinned ?? false,
+      resolvedAt: topic.resolved?.at,
+      resolvedBy: topic.resolved?.by,
+      summary: topic.resolved?.summary,
+    });
+  }
+  const messages = topics
+    .flatMap((topic) => topic.messages.map((message) => ({ topic, message })))
+    .toSorted((a, b) => a.message.sentAt.localeCompare(b.message.sentAt));
+  const seqs = new Map<string, number>();
+  for (const { topic, message } of messages) {
+    const { reactions, poll, ...sent } = message;
+    const voters = topic.channelId ? (members.get(topic.channelId) ?? []) : topic.participants;
+    const [row] = await db
+      .insert(t.hubMessage)
+      .values({
+        ...sent,
+        topicId: topic.id,
+        senderId: message.authorId,
+        clientId: message.id,
+        poll: poll && {
+          question: poll.question,
+          mode: "one" as const,
+          options: poll.options.map(([option]) => option),
+          anonymous: false,
+          changes: true,
+          suggestions: false,
+          results: "immediate" as const,
+          eligible: voters,
+          closesAt: null,
+          minimum: SURVEY_MIN_GROUP,
+        },
+      })
+      .returning({ seq: t.hubMessage.seq });
+    if (!row) continue;
+    seqs.set(message.id, row.seq);
+    await db
+      .update(t.hubTopic)
+      .set({ lastSeq: row.seq, lastAt: message.sentAt, lastSenderId: message.authorId })
+      .where(sql`${t.hubTopic.id} = ${topic.id}`);
+    const marks = new Map<PersonId, string[]>();
+    for (const [emoji, people] of Object.entries(reactions ?? {}))
+      for (const personId of people) marks.set(personId, [...(marks.get(personId) ?? []), emoji]);
+    if (marks.size > 0)
+      await db.insert(t.hubMark).values(
+        [...marks].map(([personId, emoji]) => ({
+          messageId: message.id,
+          personId,
+          reactions: emoji,
+        })),
+      );
+    for (const [choice, [, people]] of (poll?.options ?? []).entries())
+      for (const personId of people) {
+        const ballotId = `${message.id}-${personId}`;
+        await db
+          .insert(t.hubBallot)
+          .values({ id: ballotId, messageId: message.id, choices: [choice] });
+        await db.insert(t.hubVoter).values({ messageId: message.id, personId, ballotId });
+      }
+  }
+  const states = topics.flatMap((topic) => {
+    const readers =
+      topic.readers ??
+      (topic.channelId ? (members.get(topic.channelId) ?? []) : topic.participants);
+    return readers.flatMap((personId) => {
+      const read = topic.messages.at(-1 - (topic.unread[personId] ?? 0));
+      const readSeq = read && seqs.get(read.id);
+      return readSeq ? [{ personId, topicId: topic.id, readSeq }] : [];
+    });
+  });
+  await db.insert(t.hubState).values(states);
+  const alerts = topics.flatMap((topic) =>
+    (topic.alerts ?? []).map(([personId, kind]) => ({
+      personId,
+      kind,
+      messageId: (topic.messages.at(-1) ?? topic.messages[0]).id,
+    })),
+  );
+  if (alerts.length > 0) await db.insert(t.hubAlert).values(alerts);
+}
 
 export async function seed({
   hostname = config.SEED_HOSTNAME ?? "localhost",
@@ -40,59 +167,15 @@ export async function seed({
       .values(gradingPeriods.map((p) => ({ ...p, schoolId: school.id })));
     await tx.insert(t.person).values(data.people);
     await addStarterRoles(tx, school.id);
+    const { staffGroup } = data.staffHub;
     await tx.insert(t.staffGroup).values({
-      id: "demo-grade-six",
+      id: staffGroup.id,
       schoolId: school.id,
-      name: "Grade 6 team",
-      members: { kind: "gradeTeachers", gradeLevels: [6] },
+      name: staffGroup.name,
+      members: { kind: "gradeTeachers", gradeLevels: staffGroup.gradeLevels },
       roles: [],
     });
-    const staffExamples = [
-      {
-        id: "cover",
-        channelId: "group:demo-grade-six",
-        title: "Lunch duty",
-        authorId: DEMO.teacher,
-        body: "Could someone cover the courtyard on Thursday? I can take Friday instead.",
-      },
-      {
-        id: "library",
-        channelId: "staff",
-        title: "Library returns",
-        authorId: DEMO.office,
-        body: "Please bring the reading boxes to the library before lunch.",
-      },
-    ];
-    for (const [i, example] of staffExamples.entries()) {
-      const sentAt = `2026-12-09T1${i + 2}:15:00.000Z`;
-      const topicId = `demo-${example.id}`;
-      await tx.insert(t.hubTopic).values({
-        id: topicId,
-        schoolId: school.id,
-        channelId: example.channelId,
-        title: example.title,
-        createdAt: sentAt,
-        lastAt: sentAt,
-        createdBy: example.authorId,
-      });
-      const [row] = await tx
-        .insert(t.hubMessage)
-        .values({
-          id: `demo-message-${example.id}`,
-          topicId,
-          authorId: example.authorId,
-          senderId: example.authorId,
-          clientId: example.id,
-          sentAt,
-          body: example.body,
-        })
-        .returning();
-      if (row)
-        await tx
-          .update(t.hubTopic)
-          .set({ lastSeq: row.seq, lastSenderId: example.authorId })
-          .where(sql`${t.hubTopic.id} = ${topicId}`);
-    }
+    await loadStaffHub(tx, school.id, data.staffHub);
     await tx.insert(t.roleGrant).values(
       data.people.flatMap((p) =>
         p.access.map((a) => ({

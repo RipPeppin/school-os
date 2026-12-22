@@ -451,3 +451,37 @@ describe("grades import", () => {
     });
   });
 });
+
+describe("a big file", () => {
+  it("looks people up without searching the whole school for every row", () => {
+    let reads = 0;
+    const people = Array.from({ length: 300 }, (_, i) => ({
+      ...student,
+      get id() {
+        reads++;
+        return PersonId.parse(`p-${i}`);
+      },
+    }));
+    const state = {
+      ...empty,
+      people,
+      refs: [
+        ...empty.refs.filter((r) => r.kind === "section"),
+        ...people.map((_, i) => ({
+          kind: "person" as const,
+          source: "csv",
+          sourceId: `N-${i}`,
+          recordId: `p-${i}`,
+        })),
+      ],
+    };
+    const rows = Array.from(
+      { length: 3000 },
+      (_, i) => `M4,N-${i % 300},hw${i % 10},Work,Homework,10,2026-12-01,9,`,
+    );
+    const plan = planRecords("grades", file("grades", ...rows), state);
+    expect(plan.ops.filter((o) => o.op === "grade")).toHaveLength(3000);
+    // A few per row. A search per row reads hundreds of thousands, and froze the server for seconds.
+    expect(reads).toBeLessThan(30_000);
+  });
+});

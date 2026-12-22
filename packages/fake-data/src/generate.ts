@@ -49,6 +49,7 @@ import { projects } from "./data/projects.ts";
 import { staffLinks } from "./data/links.ts";
 import { buildStandards, buildStandardTags } from "./data/standards.ts";
 import { buildGroups } from "./data/groups.ts";
+import { buildStaffHub, type StaffHubRecords } from "./data/staff-hub.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
 import { buildSyllabi, buildUnits } from "./data/units.ts";
@@ -759,6 +760,7 @@ export function generateDataset(seed = 20261209): Dataset {
     standardSets: buildStandards(),
     standardTags: buildStandardTags(units),
     groups: buildGroups(people),
+    staffHub: buildStaffHub(),
     auditLog: [],
     finalGrades: [],
     gradingRules: {},
@@ -813,6 +815,7 @@ export type Dataset = {
   standardTags: ReturnType<typeof buildStandardTags>;
   /** Groups that aren't classes (issue 483). */
   groups: StudentGroup[];
+  staffHub: StaffHubRecords;
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
   /** A teacher's final grade for one student, class and grading period (issue 203). */

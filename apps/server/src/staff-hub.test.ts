@@ -72,6 +72,44 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     await index.closeAll();
     await dbs.drop();
   }, 60000);
+  it("starts with channels for each role and things waiting for the teacher (issue 754)", async () => {
+    const unread = (await sara.inbox({ filter: "unread" })).topics;
+    expect(Object.fromEntries(unread.map((t) => [t.id, t.unread]))).toEqual({
+      "demo-chat-elif": 1,
+      "demo-math-january": 2,
+      "demo-tests-six": 1,
+    });
+    expect(
+      (await sara.activity({ filter: "mentions" })).items.map((i) => i.message.topicId),
+    ).toEqual(["demo-tests-six"]);
+    const decided = (await sara.inbox({ filter: "resolved" })).topics;
+    expect(decided.find((t) => t.id === "demo-projector")?.summary).toContain("HDMI cable");
+    const joined = async (id: PersonId) =>
+      (await as(id).staffHub.directory()).channels
+        .filter((ch) => ch.joined)
+        .map((ch) => ch.name || ch.kind)
+        .toSorted();
+    expect({
+      teacher: await joined(DEMO.teacher),
+      homeroom: await joined(DEMO.homeroomTeacher),
+      teacherParent: await joined(DEMO.teacherParent),
+      principal: await joined(DEMO.principal),
+      office: await joined(DEMO.office),
+      billing: await joined(DEMO.billing),
+      assistant: await joined(DEMO.assistant),
+    }).toEqual({
+      teacher: ["Events", "Facilities", "Grade 6 team", "Math", "staff"],
+      homeroom: ["Events", "Facilities", "Math", "staff"],
+      teacherParent: ["Events", "Math", "staff"],
+      principal: ["Events", "Facilities", "Front office", "Math", "staff"],
+      office: ["Events", "Facilities", "Front office", "staff"],
+      billing: ["Facilities", "Front office", "staff"],
+      assistant: ["Events", "staff"],
+    });
+    const rows = await db().select().from(index.schoolSchema.hubMessage);
+    expect(rows.filter((m) => m.sentAt > new Date(FAKE_SCHOOL_NOW).toISOString())).toEqual([]);
+  });
+
   it("uses live grade groups, shows only professional identity and excludes families, including on direct links", async () => {
     const d = await sara.directory();
     expect(d.people.find((p) => p.id === DEMO.teacher)).not.toHaveProperty("email");
