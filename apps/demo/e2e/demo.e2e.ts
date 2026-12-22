@@ -151,6 +151,31 @@ test("two tabs share one school, and the second carries on when the first closes
   });
 });
 
+test("a saved lunch choice leaves the demo answering other screens", async ({ page }) => {
+  await openDemo(page, "/lunch?as=staff-math");
+  const app = appIn(page);
+  // In-app navigation only: a reload would restart the demo's server and hide a stuck one.
+  const open = async (name: string | RegExp) => {
+    const link = app.getByRole("link", { name });
+    // On a phone the sidebar is a sheet: open it, and let it close before the next screen.
+    const inSheet = !(await link.isVisible());
+    if (inSheet) await app.getByRole("button", { name: "Menu", exact: true }).click();
+    await link.click();
+    if (inSheet) await expect(link).toBeHidden();
+  };
+  const meal = app.getByRole("main").getByRole("radio").first();
+  await expect(meal).not.toBeChecked();
+  await meal.click();
+  // The choice is checked from what the server answers, so this means it was saved.
+  await expect(meal).toBeChecked();
+  await expect(meal).toBeEnabled();
+
+  await open("Projects");
+  await expect(app.getByRole("main").getByRole("listitem").first()).toBeVisible();
+  await open(/^Staff Hub/);
+  await expect(app.locator("[data-staff-hub]")).toBeVisible();
+});
+
 test("Arabic says it is a draft, and the bar passes WCAG 2.2 AA in both languages", async ({
   page,
 }) => {

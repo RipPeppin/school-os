@@ -2466,7 +2466,9 @@ test.describe("Staff Hub", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1390, height: 850 });
-    await start(page, "staff-math");
+    // The language menu saves to the account and changes every page that person opens, so no other
+    // journey may sign in as this teacher.
+    await start(page, "staff-islamic");
     await go(page, "/staff-hub?topic=demo-cover");
     const draft = "I can cover the west entrance.";
     const entry = box(page, "Reply to Lunch duty");
@@ -2508,6 +2510,9 @@ test.describe("Staff Hub", () => {
     await expect(grip).toHaveValue("22");
     await page.getByRole("button", { name: /English$/ }).click();
     await page.getByRole("menuitemradio", { name: "العربية" }).click();
+    // The menu stays open after a choice; while it closes, it would take the key meant for the slider.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /العربية$/ })).toBeFocused();
     const rtl = page.getByRole("slider", { name: "عرض قائمة المحادثات" });
     await expect(rtl).toHaveValue("22");
     await rtl.press("ArrowLeft");

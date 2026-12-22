@@ -194,4 +194,12 @@ describePostgres("lunch orders on PostgreSQL", () => {
       await office.lunch.saveSettings({ orderers: ["families", "staff"] });
     }
   });
+
+  it("finishes more orders at once than the pool has connections (issue 745)", async () => {
+    const parent = as(DEMO.parent);
+    const orders = Array.from({ length: index.POOL_LIMITS.max + 4 }, () =>
+      code(parent.lunch.order({ personId: DEMO.studentK5, date: monday, optionId: "lunch-1-1" })),
+    );
+    expect(await Promise.all(orders)).toEqual(orders.map(() => "ok"));
+  }, 60_000);
 });
