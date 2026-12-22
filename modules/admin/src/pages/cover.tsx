@@ -42,11 +42,26 @@ type Option = { value: string; label: string };
  */
 export function CoverPage() {
   const { t } = useTranslation();
+  const allowed = holds(useMe().person, "grantCover");
+  const covers = useCovers(allowed);
+  // The refused list says so before `me` does. The tools go with it, so nothing chosen or said in
+  // them stays, or comes back if access returns.
+  if (allowed && !(covers.isError && errorKind(covers.error) === "forbidden"))
+    return <CoverTools />;
+  return (
+    <Page width="narrow">
+      <PageHeader title={t("cover.title")} />
+      <p className="text-muted-foreground">{t("cover.notAllowed")}</p>
+    </Page>
+  );
+}
+
+function CoverTools() {
+  const { t } = useTranslation();
   const { personName, shortDate } = useFormat();
   const me = useMe();
-  const allowed = holds(me.person, "grantCover");
-  const sections = useAllSections(allowed);
-  const teachers = useTeachers(allowed);
+  const sections = useAllSections(true);
+  const teachers = useTeachers(true);
   const grant = useGrantCover();
   const [sectionId, setSectionId] = useState("");
   const [teacherId, setTeacherId] = useState("");
@@ -55,14 +70,6 @@ export function CoverPage() {
   const [done, setDone] = useState("");
   // What the list last did. Each result clears the other, so two never contradict each other.
   const [listDone, setListDone] = useState("");
-
-  if (!allowed)
-    return (
-      <Page width="narrow">
-        <PageHeader title={t("cover.title")} />
-        <p className="text-muted-foreground">{t("cover.notAllowed")}</p>
-      </Page>
-    );
 
   const sectionOptions = (sections.data ?? []).map((s) => ({
     value: s.id,
@@ -266,9 +273,9 @@ function CoverList({ done, onDone }: { done: string; onDone: (message: string) =
           ))}
         </ul>
       )}
-      {/* It closes with the list when the server refuses it, and stays open while it takes cover back. */}
+      {/* It stays open while it takes cover back. */}
       <Dialog
-        open={open && covers.data !== undefined}
+        open={open}
         onOpenChange={(next) => {
           if (!sending.current) setOpen(next);
         }}

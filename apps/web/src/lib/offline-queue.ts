@@ -114,7 +114,8 @@ export function createOfflineQueue(options: {
   send: (change: QueuedChange) => Promise<unknown>;
   /**
    * Once per flush that saved or refused changes, before saved ones leave the queue: refresh what
-   * screens show. `forbidden`: one was refused with a 403.
+   * screens show. `forbidden`: one was refused with a 403. Also called, with no changes, when another
+   * tab's flush had one refused with a 403.
    */
   onSent?: ((changes: readonly QueuedChange[], forbidden: boolean) => Promise<unknown>) | undefined;
   lock?: Lock | undefined;
@@ -306,9 +307,13 @@ export function createOfflineQueue(options: {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    /** Another tab changed storage: show its changes here too. */
-    storageChanged(key: string | null) {
+    /** Another tab changed storage: show its changes here too. `before` is the key's old text. */
+    storageChanged(key: string | null, before: string | null = null) {
       if (key === null || key === QUEUE_KEY || key === REFUSED_KEY) notify();
+      // This tab may show what the person just lost, and only the tab that sent the change was told.
+      const lost = (r: RefusedChange) => r.kind === "forbidden" && !before?.includes(r.change.key);
+      if (key === REFUSED_KEY && mineRefused().some(lost))
+        void onSent?.([], true).catch(() => undefined);
     },
     /** Signing out wipes the signed-in person's unsent and refused changes from the device; others' stay. */
     clear() {

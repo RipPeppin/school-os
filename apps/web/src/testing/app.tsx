@@ -18,7 +18,7 @@ import { createServerClient } from "../lib/api-client.ts";
 import { shownOnScreens } from "../lib/device.ts";
 import type { OfflineQueue } from "../lib/offline-queue.ts";
 import i18n from "../lib/i18n.ts";
-import { createQueryClient, recheckAccess } from "../lib/query-client.ts";
+import { createQueryClient } from "../lib/query-client.ts";
 import { createAppRouter } from "../router.tsx";
 
 /** The fake school's people these tests view as (DEMO in packages/fake-data, which the app never imports). */
@@ -136,10 +136,12 @@ export async function renderApp(
 ) {
   const { client, queue, sent } = typeof school === "string" ? fakeSchool(school) : school;
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
-  const queryClient = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { queryClient, recheckAccess } = createQueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   if (sent)
     sent.refresh = (forbidden) =>
-      shownOnScreens(forbidden ? recheckAccess(queryClient) : queryClient.invalidateQueries());
+      shownOnScreens(forbidden ? recheckAccess() : queryClient.invalidateQueries());
   const router = createAppRouter(
     { api: createApiUtils(client), queryClient },
     createMemoryHistory({ initialEntries: [path] }),

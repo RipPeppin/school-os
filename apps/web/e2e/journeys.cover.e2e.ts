@@ -252,6 +252,65 @@ test("a register taken offline is refused once cover is taken back, and the clas
   await expect(main.getByRole("link", { name: course, exact: true })).toHaveCount(0);
 });
 
+test("a class page refused after cover is taken back closes the pages opened before it", async ({
+  as,
+}) => {
+  const course = "Social Studies 8";
+  const office = await as("staff-office");
+  const substitute = await as("staff-homeroom-1"); // Grace Okafor
+  const main = substitute.getByRole("main");
+  await open(office, "/cover");
+  await grantCover(office, course, "Grace Okafor", ["2026-12-09", "2026-12-09"]);
+  await expect(entriesFor(office, course)).toHaveCount(1);
+
+  // Not through Classes, which loads every class's register.
+  await open(substitute, "/classes/section-45/people");
+  const tabs = main.getByRole("navigation", { name: `${course} pages` });
+  await expect(main.getByRole("row", { name: "Yilmaz Noor" })).toBeVisible();
+  const people = substitute.url();
+  await takeBack(office, course, "on Wed, Dec 9");
+
+  // The refusal is the first answer about her register.
+  await tabs.getByRole("link", { name: "Attendance" }).click();
+  const closed = main.getByRole("heading", { name: "Class not found" });
+  await expect(closed).toBeVisible();
+  await substitute.goBack();
+  await expect(substitute).toHaveURL(people);
+  await expect(closed).toBeVisible();
+  await expect(main.getByRole("row", { name: "Yilmaz Noor" })).toHaveCount(0);
+});
+
+test("a register another tab sends and has refused closes the class in this tab too", async ({
+  as,
+}) => {
+  const course = "English 7";
+  const office = await as("staff-office");
+  const first = await as("staff-homeroom-1"); // Grace Okafor
+  const main = first.getByRole("main");
+  await open(office, "/cover");
+  await grantCover(office, course, "Grace Okafor", ["2026-12-09", "2026-12-09"]);
+  await expect(entriesFor(office, course)).toHaveCount(1);
+
+  await open(first, "/classes/section-38/attendance");
+  const save = main.getByRole("button", { name: /^Save: / });
+  await expect(save).toBeVisible();
+  const second = await first.context().newPage();
+  await open(second, "/classes");
+  // This tab's connection never returns, so the other tab is the one that sends.
+  await first.route("**/rpc/attendance/take", (route) => route.abort("internetdisconnected"));
+  await first.context().setOffline(true);
+  await main.getByRole("button", { name: "Late" }).first().click();
+  await save.click();
+  await expect(toast(first, /^Saved on this device/)).toBeVisible();
+  await takeBack(office, course, "on Wed, Dec 9");
+  await first.context().setOffline(false);
+
+  await expect(first.getByText("Some changes were not saved")).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await expect(main.getByRole("group")).toHaveCount(0);
+});
+
 test("on Arabic phones the office gives cover for today and the substitute opens the register", async ({
   as,
 }) => {

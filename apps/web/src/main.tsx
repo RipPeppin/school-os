@@ -20,7 +20,7 @@ import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts"
 import { pendingChanges, sessionEnded, shownOnScreens, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
 import i18n from "./lib/i18n.ts";
-import { createQueryClient, recheckAccess } from "./lib/query-client.ts";
+import { createQueryClient } from "./lib/query-client.ts";
 import { createAppRouter } from "./router.tsx";
 
 // Every call goes to the school-os server on this origin (issue 305). A development server (pnpm dev,
@@ -31,7 +31,7 @@ const viewAs = viewerFromUrl(location.search);
 if (viewAs) storeViewerId(viewAs);
 // The Vite dev server opens as the fake school's demo teacher (DEMO.teacher) until View as picks another.
 const viewer = () => storedViewerId() ?? (import.meta.env.DEV ? "staff-math" : undefined);
-const queryClient = createQueryClient({
+const { queryClient, recheckAccess } = createQueryClient({
   onChangeError: (error, change) => offerReport(error, change.meta),
   defaultOptions: {
     // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
@@ -62,7 +62,7 @@ const { client, queue } = createServerClient({
   onSent: (changes, forbidden) =>
     shownOnScreens(
       forbidden
-        ? recheckAccess(queryClient)
+        ? recheckAccess()
         : refresh(queryClient, [...new Set(changes.flatMap((c) => changedBy(c.path)))]),
     ),
 });

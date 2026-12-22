@@ -57,12 +57,13 @@ export function ClassLayout({
       </div>
     );
   }
-  // A refusal means this class isn't the viewer's to open; an outage gets a retry, not "not found".
-  const outage = [sections, roster].find(
-    (q) => q.isError && !["notFound", "forbidden"].includes(errorKind(q.error)),
-  );
+  // A refusal means this class isn't the viewer's to open; an outage gets a retry, not "not found",
+  // and leaves a class that is already open as it was, with any text being written in it.
+  const refused = (q: typeof sections | typeof roster) =>
+    q.isError && ["notFound", "forbidden"].includes(errorKind(q.error));
+  const outage = [sections, roster].find((q) => q.isLoadingError && !refused(q));
   if (outage) return <QueryError kind={errorKind(outage.error)} onRetry={outage.refetch} />;
-  if (!section || roster.isError) {
+  if (!section || refused(roster)) {
     return (
       <section aria-labelledby="class-missing" className="flex flex-col gap-2">
         <h1 id="class-missing" className="font-heading text-2xl font-bold">

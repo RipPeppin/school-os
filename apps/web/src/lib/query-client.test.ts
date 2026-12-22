@@ -21,7 +21,7 @@ async function refusal(status: number): Promise<Error> {
 
 /** A client with one answer on screen (`shown`) and one left from an earlier page (`left`). */
 async function openPage() {
-  const queryClient = createQueryClient({
+  const { queryClient, recheckAccess } = createQueryClient({
     defaultOptions: { queries: { retry: 3, retryDelay: 60_000 } },
   });
   let status = 200;
@@ -43,7 +43,14 @@ async function openPage() {
       })
       .execute(undefined)
       .catch(() => undefined);
-  return { queryClient, page, answer, change, answerWith: (next: number) => (status = next) };
+  return {
+    queryClient,
+    recheckAccess,
+    page,
+    answer,
+    change,
+    answerWith: (next: number) => (status = next),
+  };
 }
 
 it("drops an answer whose refetch is refused, and keeps it through an outage", async () => {
@@ -78,4 +85,92 @@ it("leaves everything alone when a change fails for another reason", async () =>
   await change(new TypeError("Failed to fetch"));
   expect(queryClient.getQueryData(["left"])).toBe("another name");
   expect(answer).toHaveBeenCalledTimes(1);
+});
+
+/** As the app names them: the procedure, then its input. */
+const key = (path: string[], input: object) => [path, { input, type: "query" }];
+const roster = (sectionId: string) => key(["core", "roster"], { sectionId });
+
+it("rechecks when a class page is refused from the start, once until a class is learned of", async () => {
+  const { queryClient, answer } = await openPage();
+  const forbidden = await refusal(403);
+  /** Loads a class's roster, as opening the class does. */
+  const load = (sectionId: string) =>
+    queryClient.fetchQuery({ queryKey: roster(sectionId), queryFn: async () => ["a name"] });
+  /** Opens class "a"'s pages, all refused, and says how many rechecks that set off. */
+  const visit = async () => {
+    const before = answer.mock.calls.length;
+    for (const path of ["sectionToday", "register"])
+      await queryClient
+        .fetchQuery({
+          queryKey: key(["attendance", path], { sectionId: "a" }),
+          queryFn: () => Promise.reject(forbidden),
+          retry: false,
+        })
+        .catch(() => undefined);
+    await new Promise((next) => setTimeout(next, 20));
+    return answer.mock.calls.length - before;
+  };
+  // Nothing says the class was ever theirs; another class doesn't either.
+  await load("b");
+  expect(await visit()).toBe(0);
+
+  // They had it open a moment ago, twice: its names go, and with them the reason to ask again.
+  for (let times = 0; times < 2; times++) {
+    await load("a");
+    expect(await visit()).toBeGreaterThan(0);
+    expect(queryClient.getQueryData(roster("a"))).toBeUndefined();
+    expect(await visit()).toBe(0);
+  }
+
+  // Never allowed, in a class that stays open: the first visit rechecks, and no other.
+  const open = new QueryObserver(queryClient, {
+    queryKey: roster("a"),
+    queryFn: async () => ["a name"],
+  });
+  open.subscribe(() => {});
+  await vi.waitFor(() => expect(open.getCurrentResult().isSuccess).toBe(true));
+  expect(await visit()).toBeGreaterThan(0);
+  expect([await visit(), await visit(), await visit()]).toEqual([0, 0, 0]);
+  expect(open.getCurrentResult().data).toEqual(["a name"]);
+});
+
+it("starts no recheck from a recheck's own refusals", async () => {
+  const { recheckAccess, page, answer, answerWith } = await openPage();
+  answerWith(403);
+  await Promise.all([recheckAccess(), recheckAccess(), recheckAccess()]);
+  // Refused once, it holds nothing more to ask about.
+  expect(answer).toHaveBeenCalledTimes(2);
+  await new Promise((next) => setTimeout(next, 20));
+  expect(answer).toHaveBeenCalledTimes(2);
+  expect(page.getCurrentResult().data).toBeUndefined();
+});
+
+it("closes a class it can't confirm, and doesn't wait for a static query", async () => {
+  const { queryClient, recheckAccess } = await openPage();
+  const outage = await refusal(500);
+  let down = false;
+  const open = new QueryObserver(queryClient, {
+    queryKey: roster("a"),
+    queryFn: () => (down ? Promise.reject(outage) : Promise.resolve(["a name"])),
+  });
+  let polls = 0;
+  const poll = new QueryObserver(queryClient, {
+    queryKey: ["poll"],
+    queryFn: () => (polls++ ? new Promise<string>(() => {}) : Promise.resolve("quiet")),
+    staleTime: "static",
+  });
+  open.subscribe(() => {});
+  poll.subscribe(() => {});
+  await vi.waitFor(() => expect([open.getCurrentResult().data, polls]).toEqual([["a name"], 1]));
+  down = true;
+  await recheckAccess();
+  expect(open.getCurrentResult()).toMatchObject({ data: undefined, isLoadingError: true });
+  expect(polls).toBe(1);
+});
+
+it("runs one recheck at a time, and one more for all those asked for meanwhile", async () => {
+  const { recheckAccess, answer } = await openPage();
+  await Promise.all([recheckAccess(), recheckAccess(), recheckAccess()]);
+  expect(answer).toHaveBeenCalledTimes(3);
 });

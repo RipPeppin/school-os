@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom-server
 // Someone loses access while a page is open: what they may no longer see leaves the screen, and an
 // outage never shows an old list as current (issue 732).
+import { createApiUtils } from "@school-os/contract/react";
 import { act } from "react";
 import { expect, it } from "vitest";
 import {
@@ -37,18 +38,57 @@ async function covered(courseName: string) {
 }
 
 describeServer("losing access while a page is open", () => {
-  it("drops the cover list when its refresh is refused", async () => {
+  it("closes the Cover page when the person may no longer arrange cover, and opens it afresh", async () => {
     const { school, takeBack } = await covered("Arabic 8");
+    school.viewAs(DEMO.principal);
+    const role = await school.client.core.saveRole({
+      name: "Cover helpers",
+      abilities: ["viewStudents", "grantCover"],
+    });
+    const helper = (await school.client.core.teachers()).find((p) => p.id === DEMO.teacher)!;
+    const as = async (id: string, change: () => Promise<unknown>) => {
+      school.viewAs(id);
+      await change();
+      school.viewAs(helper.id);
+    };
+    const give = () =>
+      as(DEMO.principal, () =>
+        school.client.core.giveRole({
+          roleId: role.id,
+          personId: helper.id,
+          scope: { kind: "school" },
+        }),
+      );
+    await give();
     const { queryClient } = await renderApp("/cover", school);
+    await choose("Class", "Chemistry, room Room 205");
+    await choose("Substitute", GRACE);
+    await click(await findButton("Grant cover"));
+    await findText(/^Done\. Grace Okafor can take Chemistry/);
     await click(await findButton(/^Take cover back: Grace Okafor, Arabic 8/));
     await findText("Take back cover for Arabic 8?");
 
-    school.network.refuse = "core/covers";
+    await as(DEMO.principal, () =>
+      school.client.core.takeRole({ roleId: role.id, personId: helper.id }),
+    );
+    // Only the list is asked again, as when its 30 seconds are over.
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: createApiUtils(school.client).core.covers.key() }),
+    );
+    await findText("Only the principal and office staff can arrange cover.");
+    for (const gone of [GRACE, "Chemistry", "Arabic 8"]) expect(queryText(gone)).toBe(false);
+
+    // Access returns: nothing chosen, said or asked before comes back.
+    await give();
     await act(() => queryClient.invalidateQueries());
-    await waitFor(() => !queryText("Arabic 8") && !queryText(GRACE), "the names to go");
-    expect(buttons(/^Take cover back/)).toEqual([]);
-    expect(queryText("No one is covering a class now")).toBe(false);
-    school.network.refuse = undefined;
+    await findButton(/^Take cover back: Grace Okafor, Arabic 8/);
+    expect(queryText("Done.")).toBe(false);
+    expect(queryText("Take back cover for")).toBe(false);
+    expect((await findButton("Grant cover")).hasAttribute("disabled")).toBe(true);
+
+    school.viewAs(DEMO.office);
+    for (const c of await school.client.core.covers())
+      await school.client.core.takeCoverBack({ id: c.id });
     await takeBack();
   });
 
@@ -89,5 +129,16 @@ describeServer("losing access while a page is open", () => {
     await waitFor(() => !buttons(/^Save: /).length, "the register to close");
     await findButton("Try again");
     expect(buttons("Absent")).toEqual([]);
+  });
+
+  it("keeps an open class, with text being written in it, through an outage", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const section = (await school.client.core.sections({})).find((s) => s.courseName === "Math 7")!;
+    const { queryClient } = await renderApp(`/classes/${section.id}/attendance`, school);
+    await findButton(/^Save: /);
+    school.network.fail = "core/roster";
+    await act(() => queryClient.invalidateQueries());
+    expect(buttons(/^Save: /)).toHaveLength(1);
+    expect(queryText("Try again")).toBe(false);
   });
 });
