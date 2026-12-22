@@ -2,8 +2,8 @@ import { expect, type Page } from "@playwright/test";
 import { open, test } from "./people.ts";
 
 // The Staff Hub front page (issue 748): what needs a person, the places, and the way back.
-// Grace Okafor and Dina Qasim write to each other, and only about what this journey made.
-// One size after the other: both use the same two people, so the same conversation.
+// Grace Okafor, Dina Kamal and Khadija Abdullah-Rahman write only about what this journey made.
+// One size after the other: both use the same people, so the same conversations.
 test.describe.configure({ mode: "default", timeout: 120_000 });
 
 const needs = (page: Page) => page.getByRole("region", { name: "Needs you" });
@@ -35,6 +35,10 @@ for (const phone of [false, true])
     const size = phone ? "phone" : "computer";
     const ask = `Journey ${size}: do you have the spare key?`;
     const reply = `Journey ${size}: yes, it is in my drawer.`;
+    const other = `Journey ${size}: can we move the assembly?`;
+    const principal = await as("staff-principal", { phone });
+    await open(principal, "/staff-hub");
+    await write(principal, "Grace Okafor", other);
     const office = await as("staff-office", { phone });
     await open(office, "/staff-hub");
     await write(office, "Grace Okafor", ask);
@@ -49,11 +53,18 @@ for (const phone of [false, true])
     await expect(teacher).toHaveURL(/message=/);
     await open(teacher, "/staff-hub");
     await expect(item).toBeVisible();
-    // No reply needed, and back again.
-    await item.getByRole("button", { name: /^No reply needed/ }).click();
+    // No reply needed, twice in a row: each time focus goes to Undo, and Undo gives the row back.
+    const undo = needs(teacher).getByRole("button", { name: "Undo" });
+    const assembly = needs(teacher).getByRole("listitem").filter({ hasText: other });
+    await assembly.getByRole("button", { name: /^No reply needed/ }).press("Enter");
+    await expect(assembly).toHaveCount(0);
+    await expect(undo).toBeFocused();
+    await item.getByRole("button", { name: /^No reply needed/ }).press("Enter");
     await expect(item).toHaveCount(0);
-    await needs(teacher).getByRole("button", { name: "Undo" }).click();
-    await expect(item).toBeVisible();
+    await expect(undo).toBeFocused();
+    await undo.press("Enter");
+    await expect(item.getByRole("button").first()).toBeFocused();
+    await expect(undo).toHaveCount(0);
     // A reply clears it.
     await item.getByRole("button").first().click();
     await answer(teacher, reply);
@@ -72,15 +83,19 @@ for (const phone of [false, true])
     await expect(back).toHaveCount(0);
 
     // A channel unfolds; a conversation opens under it; each step has a way back.
-    await teacher
-      .getByRole("region", { name: "Channels" })
-      .getByRole("button", { name: /^All staff/ })
-      .click();
+    const channels = teacher.getByRole("region", { name: "Channels" });
+    await channels.getByRole("button", { name: /^All staff/ }).click();
     await expect(teacher).toHaveURL(/channel=/);
-    if (!phone)
-      await expect(places(teacher).getByRole("list", { name: "Open in All staff" })).toBeVisible();
-    await teacher.getByRole("list", { name: "Conversations" }).getByRole("button").first().click();
+    const inChannel = teacher.getByRole("list", { name: "Conversations" });
+    if (phone) await inChannel.getByRole("button").first().click();
+    else
+      await places(teacher)
+        .getByRole("list", { name: "Open in All staff" })
+        .getByRole("button")
+        .first()
+        .click();
     await expect(teacher).toHaveURL(/topic=/);
+    await expect(teacher.getByRole("article").first()).toBeVisible();
     if (phone) {
       await expect(places(teacher)).toBeHidden();
       await button(teacher, "Back").click();
@@ -93,14 +108,71 @@ for (const phone of [false, true])
     }
     await expect(needs(teacher)).toBeVisible();
 
-    // Everything the person can see, in one place.
-    await button(teacher, "See all conversations").click();
+    // Browsing to a channel they aren't in, joining it, and leaving it again.
+    await button(teacher, "Browse channels").click();
+    const modal = teacher.getByRole("dialog");
+    await modal.getByRole("button", { name: /^Events/ }).click();
+    await modal.getByRole("button", { name: "Join", exact: true }).click();
+    await expect(teacher.getByRole("heading", { name: "Events" })).toBeVisible();
+    await teacher.getByRole("button", { name: /^Channel members/ }).click();
+    await modal.getByRole("button", { name: "Leave channel" }).click();
+    await expect(needs(teacher)).toBeVisible();
+    await expect(channels.getByRole("button", { name: /^Events/ })).toHaveCount(0);
+
+    // A person's row opens the conversation with them.
+    await teacher
+      .getByRole("region", { name: "People" })
+      .getByRole("button", { name: /Dina Kamal/ })
+      .click();
+    await expect(teacher.getByRole("heading", { name: "Dina Kamal" })).toBeVisible();
+    await expect(teacher.getByRole("article").filter({ hasText: reply })).toBeVisible();
+
+    // One unread, one saved and, for a moment, one resolved, so each chip has something to list.
+    const thanks = `Journey ${size}: thank you.`;
+    await teacher
+      .getByRole("article")
+      .filter({ hasText: reply })
+      .getByRole("button", { name: /^Message actions/ })
+      .click();
+    await teacher.getByRole("menuitem", { name: "Save message" }).click();
+    // Only a channel conversation can be resolved, so they start one and resolve it.
+    const posted = `Journey ${size}: the fraction tiles are back.`;
+    await open(teacher, "/staff-hub?channel=demo-math");
+    await button(teacher, "New topic").click();
+    await modal.getByRole("textbox", { name: "Message" }).fill(posted);
+    await modal.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(teacher.getByRole("article").filter({ hasText: posted })).toBeVisible();
+    await button(teacher, "Resolve").click();
+    await modal.getByRole("button", { name: "Resolve", exact: true }).click();
+    await expect(button(teacher, "Reopen")).toBeVisible();
+    await open(teacher, "/staff-hub?view=all");
+    const chip = (name: string) => button(teacher, name).click();
     const list = teacher.getByRole("list", { name: "Conversations" });
-    await expect(list).toContainText(/key|Grace|Dina/);
-    for (const name of ["Unread", "Saved", "Resolved", "Open"]) {
-      await button(teacher, name).click();
-      await expect(button(teacher, name)).toHaveAttribute("aria-pressed", "true");
-    }
+    const row = list.getByRole("button", { name: /^Dina Kamal/ });
+    const settled = list.getByRole("button", { name: new RegExp(posted) });
+    await chip("Resolved");
+    await expect(settled.first()).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await chip("Open");
+    await expect(row).toBeVisible();
+    await expect(settled).toHaveCount(0);
+
+    await open(office, "/staff-hub");
+    await office
+      .getByRole("region", { name: "People" })
+      .getByRole("button", { name: /Grace Okafor/ })
+      .click();
+    await answer(office, thanks);
+    await open(teacher, "/staff-hub?view=all");
+    await chip("Unread");
+    await expect(row).toContainText(thanks);
+    await chip("Saved");
+    await expect(teacher.getByRole("article").filter({ hasText: reply })).toBeVisible();
+    await chip("Open");
+    await expect(row).toContainText(thanks);
+    // Every row has a face, channel conversations too.
+    for (const each of await list.getByRole("button").all())
+      await expect(each.locator('[data-slot="avatar"]')).toHaveCount(1);
   });
 
 test("an old activity link lands on the front page", async ({ as }) => {

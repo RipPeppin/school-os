@@ -175,6 +175,73 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     await sara.channel({ kind: "join", channelId: everyone.id, join: true });
   });
 
+  it("keeps an unanswered mention waiting behind a later reply to your own conversation (issue 748)", async () => {
+    const group = await makeGroup("Projector cover", [DEMO.teacher, imranId]);
+    const own = await sara.send(send(DEMO.teacher, toChannel(group), "Projector rota"));
+    const topicId = own.topicId!;
+    await imran.send(
+      send(imranId, await reply(topicId), "Sara, can you do Monday?", { mentions: [DEMO.teacher] }),
+    );
+    await imran.send(send(imranId, await reply(topicId), "I have Tuesday."));
+    const seq = (await sara.history({ topicId })).messages.at(-1)!.seq;
+    await sara.state({ topicId, action: { kind: "read", through: seq } });
+    const row = (await sara.front()).items.find((i) => i.topicId === topicId);
+    expect(row).toMatchObject({ kind: "mention", excerpt: "Sara, can you do Monday?" });
+  });
+
+  it("keeps a dismissal through a merge and a split, and hides nothing else (issue 748)", async () => {
+    const group = await makeGroup("Gate cover", [DEMO.teacher, imranId]);
+    const ask = async (body: string) =>
+      (await imran.send(send(imranId, toChannel(group), body, { mentions: [DEMO.teacher] })))
+        .topicId!;
+    const row = async (topicId: string) =>
+      (await sara.front()).items.find((i) => i.topicId === topicId);
+    const dismiss = async (topicId: string) =>
+      sara.state({
+        topicId,
+        action: { kind: "noReply", through: (await row(topicId))!.seq },
+      });
+    const merge = (from: string, into: string) =>
+      head.organise({ topicId: from, action: { kind: "merge", into } });
+    const plain = (await imran.send(send(imranId, toChannel(group), "Gate notes"))).topicId!;
+    const done = await ask("Can you open the gate?");
+    await dismiss(done);
+    await merge(done, plain);
+    expect(await row(plain)).toBeUndefined();
+
+    // An older mention she never dismissed still waits after a dismissed one joins it.
+    const open = await ask("Can you lock the gate?");
+    const later = await ask("Can you check the gate?");
+    await dismiss(later);
+    await merge(later, open);
+    expect(await row(open)).toBeDefined();
+
+    await dismiss(open);
+    const [, second] = (await sara.history({ topicId: open })).messages;
+    const split = await head.organise({
+      topicId: open,
+      action: { kind: "split", messageId: second!.id, title: "Checking the gate" },
+    });
+    expect(await row(split.topicId)).toBeUndefined();
+  });
+
+  it("leaves muted channels and conversations out of the unread counts (issue 748)", async () => {
+    const group = await makeGroup("Quiet cover", [DEMO.teacher, imranId]);
+    const first = await imran.send(send(imranId, toChannel(group), "First note"));
+    await imran.send(send(imranId, toChannel(group), "Second note"));
+    const target = toChannel(group);
+    if (target.kind !== "channel") throw new Error("Expected a channel");
+    const count = async () =>
+      (await sara.front()).channels.find((c) => c.channelId === target.channelId)?.unread ?? 0;
+    expect(await count()).toBe(2);
+    await sara.state({ topicId: first.topicId!, action: { kind: "mute", active: true } });
+    expect(await count()).toBe(1);
+    const { preferences } = await sara.directory();
+    await sara.preferences({ ...preferences, mutedChannels: [target.channelId] });
+    expect(await count()).toBe(0);
+    await sara.preferences(preferences);
+  });
+
   it("opens for someone who saved a layout before there was only one (issue 748)", async () => {
     const profile = index.schoolSchema.hubProfile;
     const { preferences } = await sara.directory();

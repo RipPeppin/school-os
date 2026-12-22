@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { HubAddress, HubFilter, PersonId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
+import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@school-os/ui/components/input-group";
 import { cn } from "@school-os/ui/lib/utils";
 import { draftKey, forgetDraft } from "../draft.ts";
@@ -51,6 +52,8 @@ type Popup =
   | { kind: "compose"; channelId?: string | undefined; people?: PersonId[] }
   | { kind: "filter" }
   | { kind: "drafts" };
+
+const chips = ["open", "unread", "saved", "resolved"] as const;
 
 export function StaffHubPage(props: Route) {
   return (
@@ -169,7 +172,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
   const previous = useRef<Route[]>([]);
   const [selection, highlight] = useState<{ id: string; passage: string } | null>(null);
   const c = channel ? channels.get(channel) : undefined;
-  const [show, showing] = useState<"open" | "unread" | "saved" | "resolved">("open");
+  const [show, showing] = useState<(typeof chips)[number]>("open");
   const [seen, saw] = useState<string | undefined>(undefined);
   const expanded = !!(topic || message);
   const [focus, focusOnly] = useState(false);
@@ -351,6 +354,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
         <Button
           size="icon"
           variant="ghost"
+          className="size-11 sm:size-8"
           aria-label={t("back")}
           title={t("back")}
           onClick={places.front}
@@ -371,7 +375,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
               {t("channelMembers", { n: c.members.length })}
             </Button>
             {c.canStart && (
-              <Button variant="outline" size="sm" onClick={compose}>
+              <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={compose}>
                 <PlusIcon aria-hidden />
                 {t("newTopic")}
               </Button>
@@ -401,21 +405,24 @@ function Hub({ topic, message, channel, view, person }: Route) {
           className="mx-auto min-h-0 w-full max-w-3xl min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
           {all && current === "all" && (
-            <fieldset className="flex flex-wrap gap-2 px-4 py-3">
-              <legend className="sr-only">{t("showWhich")}</legend>
-              {(["open", "unread", "saved", "resolved"] as const).map((item) => (
-                <Button
-                  key={item}
-                  size="sm"
-                  className="min-h-11 sm:min-h-8"
-                  variant={show === item ? "default" : "outline"}
-                  aria-pressed={show === item}
-                  onClick={() => showing(item)}
-                >
-                  {t(item === "open" ? "openOnes" : item)}
-                </Button>
-              ))}
-            </fieldset>
+            <div className="px-4 py-3">
+              <ToggleGroup
+                aria-label={t("showWhich")}
+                variant="outline"
+                className="flex-wrap"
+                value={[show]}
+                onValueChange={(v: string[]) => {
+                  const next = chips.find((item) => item === v[0]);
+                  if (next) showing(next);
+                }}
+              >
+                {chips.map((item) => (
+                  <ToggleGroupItem key={item} value={item} className="min-h-11 sm:min-h-8">
+                    {t(item === "open" ? "openOnes" : item)}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
           )}
           {all && current === "all" && show === "saved" ? (
             <div className="px-4">

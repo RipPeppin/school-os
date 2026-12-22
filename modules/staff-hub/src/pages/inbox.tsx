@@ -197,7 +197,8 @@ const TopicRow = memo(function TopicRow({
 }) {
   const { t, d, name, channelName, title, when } = useHub();
   const latest = h.latest;
-  const user = h.participants.find((id) => id !== d.viewerId);
+  // A conversation between people shows the other one; in a channel, whoever wrote last.
+  const user = h.channelId ? latest?.authorId : h.participants.find((id) => id !== d.viewerId);
   const channel = h.channelId ? channelName(h.channelId) : t("privateChat");
   const body = latest?.body;
   const text = useMemo(() => (body ? hubPlain(body) : ""), [body]);
@@ -221,14 +222,13 @@ const TopicRow = memo(function TopicRow({
         onPointerDown={current ? undefined : () => prefetch.now(h.id)}
         onFocus={current ? undefined : () => prefetch.soon(h.id)}
       >
-        {!h.channelId &&
-          (user ? (
-            <Face id={user} />
-          ) : (
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-muted">
-              <HashIcon aria-hidden />
-            </span>
-          ))}
+        {user ? (
+          <Face id={user} />
+        ) : (
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-muted">
+            <HashIcon aria-hidden />
+          </span>
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <bdi

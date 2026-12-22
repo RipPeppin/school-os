@@ -1,6 +1,6 @@
 // The places of Staff Hub (issue 748): the front page, and the list beside whatever is open.
 import { useCallback, useState, type ReactNode } from "react";
-import { HashIcon, PlusIcon } from "lucide-react";
+import { ChevronRightIcon, HashIcon, PlusIcon } from "lucide-react";
 import { errorKind, type PersonId } from "@school-os/contract";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
@@ -29,11 +29,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const row = "h-auto min-h-11 w-full justify-start gap-2.5 px-2 py-2 text-start font-normal";
 
+const arrow = (
+  <ChevronRightIcon aria-hidden className="shrink-0 text-muted-foreground rtl:rotate-180" />
+);
+
 function Count({ n }: { n: number }) {
   const { t } = useHub();
   return n ? (
     // relative keeps the screen-reader text inside a scrolling list.
-    <Badge className="relative ms-auto shrink-0">
+    <Badge variant="secondary" className="relative ms-auto shrink-0">
       <span aria-hidden>{n}</span>
       <span className="sr-only">{t("newCount", { count: n })}</span>
     </Badge>
@@ -59,14 +63,21 @@ function NeedsYou({ open }: { open: Go["open"] }) {
   const { t, name, channelName, when } = useHub();
   const front = useFront();
   const state = useTopicState();
-  const [undo, offer] = useState<{ topicId: string; through: number; name: string } | null>(null);
-  // The pressed button leaves with its row, so focus goes to Undo.
+  const [undo, offer] = useState<{
+    topicId: string;
+    through: number;
+    seq: number;
+    name: string;
+  } | null>(null);
+  const [restored, restore] = useState<string | null>(null);
+  // The pressed button leaves the screen, so focus goes to Undo, and from Undo to the row again.
   const focus = useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
   if (front.error)
     return <QueryError kind={errorKind(front.error)} onRetry={() => void front.refetch()} />;
   if (!front.data) return <Loading />;
-  const dismiss = (topicId: string, through: number) =>
-    state.mutate({ topicId, action: { kind: "noReply", through } });
+  // Say it happened only once the school has it.
+  const dismiss = (topicId: string, through: number, done: () => void) =>
+    state.mutate({ topicId, action: { kind: "noReply", through } }, { onSuccess: done });
   return (
     <Section title={t("needsYou")}>
       <output className="flex flex-wrap items-center gap-x-2 px-2 text-sm empty:hidden">
@@ -74,13 +85,16 @@ function NeedsYou({ open }: { open: Go["open"] }) {
           <>
             {t("noReplyDone", { name: undo.name })}
             <Button
+              key={`${undo.topicId}:${undo.seq}`}
               ref={focus}
               variant="link"
               className="h-auto min-h-11 px-1 sm:min-h-8"
-              onClick={() => {
-                dismiss(undo.topicId, undo.through);
-                offer(null);
-              }}
+              onClick={() =>
+                dismiss(undo.topicId, undo.through, () => {
+                  restore(undo.topicId);
+                  offer(null);
+                })
+              }
             >
               {t("undo")}
             </Button>
@@ -106,6 +120,7 @@ function NeedsYou({ open }: { open: Go["open"] }) {
             return (
               <li key={item.topicId} className="flex flex-wrap items-center gap-x-2 pe-2">
                 <Button
+                  ref={item.topicId === restored ? focus : undefined}
                   variant="ghost"
                   className={cn(row, "min-w-0 flex-1 basis-64 whitespace-normal")}
                   onClick={() =>
@@ -115,7 +130,10 @@ function NeedsYou({ open }: { open: Go["open"] }) {
                   <Face id={item.authorId} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span dir="auto" className="truncate font-semibold [text-align:match-parent]">
+                      <span
+                        dir="auto"
+                        className="truncate font-semibold [text-align:-webkit-match-parent]"
+                      >
                         {who}
                       </span>
                       <time className="text-xs text-muted-foreground" dateTime={item.sentAt}>
@@ -123,10 +141,11 @@ function NeedsYou({ open }: { open: Go["open"] }) {
                       </time>
                     </span>
                     <span className="truncate text-xs text-muted-foreground">{why}</span>
-                    <span dir="auto" className="truncate text-sm [text-align:match-parent]">
+                    <span dir="auto" className="truncate text-sm [text-align:-webkit-match-parent]">
                       {item.excerpt || t("file")}
                     </span>
                   </span>
+                  {arrow}
                 </Button>
                 {item.kind !== "reply" && (
                   <Button
@@ -135,8 +154,15 @@ function NeedsYou({ open }: { open: Go["open"] }) {
                     className="ms-auto min-h-11 sm:min-h-8"
                     aria-label={t("noReplyTo", { name: who })}
                     onClick={() => {
-                      dismiss(item.topicId, item.seq);
-                      offer({ topicId: item.topicId, through: item.doneSeq, name: who });
+                      restore(null);
+                      dismiss(item.topicId, item.seq, () =>
+                        offer({
+                          topicId: item.topicId,
+                          through: item.doneSeq,
+                          seq: item.seq,
+                          name: who,
+                        }),
+                      );
                     }}
                   >
                     {t("noReplyNeeded")}
@@ -173,6 +199,7 @@ export function Front({ go }: { go: Go }) {
                   {channelName(c.id)}
                 </bdi>
                 <Count n={c.unread} />
+                <span className={c.unread ? "flex" : "ms-auto flex"}>{arrow}</span>
               </Button>
             </li>
           ))}
@@ -199,7 +226,7 @@ export function Front({ go }: { go: Go }) {
                       <span
                         dir="auto"
                         className={cn(
-                          "truncate [text-align:match-parent]",
+                          "truncate [text-align:-webkit-match-parent]",
                           p.unread && "font-semibold",
                         )}
                       >
@@ -208,7 +235,7 @@ export function Front({ go }: { go: Go }) {
                       {latest && d.preferences.previews && (
                         <span
                           dir="auto"
-                          className="truncate text-xs text-muted-foreground [text-align:match-parent]"
+                          className="truncate text-xs text-muted-foreground [text-align:-webkit-match-parent]"
                         >
                           {latest.authorId === d.viewerId ? t("you") : name(latest.authorId)}
 
@@ -218,6 +245,7 @@ export function Front({ go }: { go: Go }) {
                       )}
                     </span>
                     <Count n={p.muted ? 0 : p.unread} />
+                    {arrow}
                   </Button>
                 </li>
               );

@@ -579,7 +579,7 @@ export const staffHub = {
   newCount_other: "{{count}} رسالة جديدة",
   staffOnlyNote: "للعاملين في المدرسة فقط. لا تراها الأسر.",
   seeAll: "عرض كل المحادثات",
-  places: "أقسام مركز العاملين",
+  places: "أقسام ملتقى الموظفين",
   openIn: "المفتوحة في {{name}}",
   showWhich: "عرض",
   undo: "تراجع",
