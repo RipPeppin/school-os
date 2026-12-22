@@ -473,7 +473,13 @@ export const Message = memo(function Message({
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm">
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-x-1.5 text-sm",
+            // One line while pending: "Sending…" leaving a wrapped line would shrink the row.
+            !pending && "flex-wrap",
+          )}
+        >
           <Button
             variant="ghost"
             onKeyDown={(e) => {
@@ -482,14 +488,14 @@ export const Message = memo(function Message({
                 if (row.current) openMenu(row.current);
               }
             }}
-            className="h-7 max-w-full shrink px-0 text-start"
+            className="h-7 max-w-full min-w-0 shrink px-0 text-start"
             onClick={() => show("profile")}
           >
             <bdi className="truncate font-semibold">{author}</bdi>
           </Button>
           <time
             dateTime={m.sentAt}
-            className="relative text-xs text-muted-foreground tabular-nums"
+            className="relative shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
             title={dateOf(m.sentAt) + " " + time(m.sentAt)}
           >
             {m.authorId === d.viewerId && !sending && <span className="sr-only">{t("sent")} </span>}

@@ -3270,7 +3270,8 @@ test.describe("Staff Hub", () => {
       const source = shared ? "Bring in the garden chairs" : "Water the courtyard plants";
       const link = await postToAllStaff(page, source);
       const writer = await browser.newPage();
-      await start(writer, "staff-math", language);
+      // The longest author name, for the narrow phone below.
+      await start(writer, "staff-principal", language);
       await go(writer, link);
       if (shared) await shareDevice(writer);
       const body = "I will do it after school.";
@@ -3291,6 +3292,11 @@ test.describe("Staff Hub", () => {
         await expect(row.getByText(words.sending)).toHaveCSS("opacity", "1");
       };
 
+      // On a narrow phone a long name and a wide time leave the least room for the words.
+      await writer.setViewportSize({ width: 320, height: 740 });
+      await writer.clock.setFixedTime(new Date(2026, 11, 9, 10, 37));
+      const height = () => row.evaluate((el) => el.getBoundingClientRect().height);
+
       let answer = await hold("**/rpc/staffHub/send");
       await reply.fill(body);
       await button(writer, words.send).click();
@@ -3308,9 +3314,11 @@ test.describe("Staff Hub", () => {
 
       // The receipt is enough to call it sent, before the school's copy loads.
       const copy = await hold("**/rpc/staffHub/history");
+      const before = await height();
       answer("continue");
       await expect(row).toContainText(words.sent);
       await expect(row).not.toContainText(words.sending);
+      expect(await height()).toBe(before);
       await expect(writer.locator('[data-message^="pending:"]')).toHaveCount(1);
       copy("continue");
       await expect(writer.locator('[data-message^="pending:"]')).toHaveCount(0);
