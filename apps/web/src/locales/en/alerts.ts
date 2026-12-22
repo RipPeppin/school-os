@@ -53,6 +53,8 @@ export const alerts = {
   notSavedAllClear: "Keep a note of this report: the school's records won't have it.",
   unsure:
     "We lost the answer, so we can't tell whether the alert went out. Check before you send it again: wait a minute, look for the message on Home, and ask a parent whether the text came.",
+  tryNotSent: "This try wasn't sent, but an earlier one may have gone out.",
+  testNotSent: "The test wasn't sent.",
   testUnsure: "We lost the answer, so we can't tell whether the test went out. Check your phone.",
   segments_one: "{{count}} text per phone",
   segments_other: "{{count}} texts per phone",

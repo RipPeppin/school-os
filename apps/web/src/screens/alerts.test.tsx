@@ -67,7 +67,7 @@ describeServer("sending an emergency alert", () => {
     }
   });
 
-  it("keeps saying it can't tell, on both steps, until an alert to families gets an answer", async () => {
+  it("keeps saying it can't tell, on both steps, until an alert to families is sent", async () => {
     let lost = true;
     const client = withAlerts((real) => ({
       send: (async (input) => {
@@ -93,6 +93,47 @@ describeServer("sending an emergency alert", () => {
     await click(await findButton("Write “All clear”"));
     await findButton("Review and send");
     expect(warned()).toBe(false);
+  });
+
+  const lost = "We lost the answer, so we can't tell whether the alert went out.";
+  const refusedToo = `This try wasn't sent, but an earlier one may have gone out. ${lost}`;
+  /** A send whose answer is lost, then one the server refuses; returns the Send button. */
+  async function lostThenRefused(school: ReturnType<typeof fakeSchool>) {
+    const button = await review(school.client);
+    school.network.offline = true;
+    await click(button);
+    await findText(lost);
+    expect(queryText("This try wasn't sent")).toBe(false);
+    school.network.offline = false;
+    school.network.refuse = "alerts/send";
+    await click(button);
+    await findText(refusedToo);
+    return button;
+  }
+
+  it("keeps the warning when a retry after a lost answer is refused", async () => {
+    await lostThenRefused(fakeSchool(DEMO.principal));
+    expect(queryText("Please try again")).toBe(false);
+    await click(await findButton("Back to edit"));
+    await findButton("Review and send");
+    expect(queryText(refusedToo)).toBe(true);
+    // A refused test is told as a test, and leaves the warning.
+    await click(await findButton("Send a test to me"));
+    await findText("The test wasn't sent.");
+    expect(queryText("Please try again")).toBe(false);
+    expect(queryText(lost)).toBe(true);
+  });
+
+  it("clears the warning once a retry after a refusal is sent", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const button = await lostThenRefused(school);
+    school.network.refuse = undefined;
+    await click(button);
+    await findText("Alert sent");
+    await click(await findButton("Write “All clear”"));
+    await findButton("Review and send");
+    expect(queryText("We lost the answer")).toBe(false);
+    expect(queryText("This try wasn't sent")).toBe(false);
   });
 
   it("says only that nothing was sent when the server has no SMS provider", async () => {

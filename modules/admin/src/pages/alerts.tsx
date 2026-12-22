@@ -45,7 +45,8 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [message, setMessage] = useState(() => textFor(template, lang));
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
-  // An alert to families whose answer was lost: said on both steps until one gets an answer.
+  // An alert to families whose answer was lost: said on both steps until one is sent. A
+  // refused retry says nothing about the first try.
   const [unsure, setUnsure] = useState(false);
   // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
   const sending = useRef(false);
@@ -85,7 +86,11 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
         onSuccess: () => toast.add({ title: t("alerts.testSent") }),
         onError: (error) =>
           toast.add({
-            title: surelyNotSent(error) ? refusal(error) : t("alerts.testUnsure"),
+            title: !surelyNotSent(error)
+              ? t("alerts.testUnsure")
+              : unsure
+                ? t("alerts.testNotSent")
+                : refusal(error),
             type: "error",
           }),
         onSettled,
@@ -103,11 +108,22 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
           setSent(alert);
           setStep("sent");
         },
-        onError: (error) => setUnsure(!surelyNotSent(error)),
+        onError: (error) => {
+          if (!surelyNotSent(error)) setUnsure(true);
+        },
         onSettled,
       },
     );
   };
+
+  // Not a failed test's error, which its toast told.
+  const refused = send.isError && !send.variables.test && surelyNotSent(send.error);
+  const warning = unsure && (
+    <ErrorText>
+      {refused && `${t("alerts.tryNotSent")} `}
+      {t("alerts.unsure")}
+    </ErrorText>
+  );
 
   if (step === "sent" && sent)
     return (
@@ -167,12 +183,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
             <li>{t("alerts.optedOut", { count: audience.data?.optedOut ?? 0 })}</li>
           </ul>
           <p className="text-sm text-muted-foreground">{t("alerts.cantRecall")}</p>
-          {unsure ? (
-            <ErrorText>{t("alerts.unsure")}</ErrorText>
-          ) : (
-            // Not a failed test's error, which its toast told.
-            send.isError && !send.variables.test && <ErrorText>{refusal(send.error)}</ErrorText>
-          )}
+          {warning || (refused && <ErrorText>{refusal(send.error)}</ErrorText>)}
           <div className="flex flex-wrap gap-3">
             <Button variant="danger" onClick={sendAll} disabled={send.isPending}>
               <messageIcon.urgent data-icon="inline-start" />
@@ -247,7 +258,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
         {audience.isLoadingError && (
           <QueryError kind={errorKind(audience.error)} onRetry={audience.refetch} />
         )}
-        {unsure && <ErrorText>{t("alerts.unsure")}</ErrorText>}
+        {warning}
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="destructive"
