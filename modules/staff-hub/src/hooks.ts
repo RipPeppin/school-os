@@ -66,6 +66,14 @@ type ActivityData = Read<"activity">;
 /** One cancellable wait per signed-in tab, including when a different module is open.
  * Only the version crosses the wait. Each affected view loads its own authorized page. */
 type Update = Extract<Read<"pulse">, { kind: "updated" }>;
+export { useSetEnterToSend } from "@school-os/contract/react";
+
+/** Who is signed in. The shell has loaded it before any screen renders. */
+export function useMe() {
+  const api = useApi();
+  return useSuspenseQuery(api.core.me.queryOptions()).data;
+}
+
 export const ReadingTopic = createContext<(topicId: string | undefined) => void>(() => undefined);
 export const StaffStatus = createContext<Update | undefined>(undefined);
 

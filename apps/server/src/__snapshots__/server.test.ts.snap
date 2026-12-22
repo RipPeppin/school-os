@@ -55162,6 +55162,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -55372,6 +55373,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -55464,6 +55466,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "leila.barakat@cedarhill.example",
@@ -55651,6 +55654,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -57988,6 +57992,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "nadia.haddad-al-rashidi@example.com",
@@ -58111,6 +58116,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -60114,6 +60120,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "عبد الرحمن",
@@ -60611,6 +60618,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "ليلى",
@@ -61064,6 +61072,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "مريم",
@@ -61285,6 +61294,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "sara.mansour@cedarhill.example",
@@ -62236,6 +62246,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "daniel.toure@cedarhill.example",

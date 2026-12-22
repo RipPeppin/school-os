@@ -204,6 +204,7 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
           legacyPermissions: [],
           language: null,
           singleKeyShortcuts: true,
+          enterToSend: true,
           disabled: false,
           updatedAt: null,
           importedAt: null,

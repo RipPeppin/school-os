@@ -193,6 +193,7 @@ export const staffHub = {
   invalidTime: "اختر وقتاً في المستقبل.",
   newLine: "Shift + Enter لسطر جديد",
   enterHelp: "Ctrl + Enter للإرسال",
+  enterAddsLine: "مفتاح الإدخال يضيف سطرًا",
   bold: "عريض",
   italic: "مائل",
   code: "نص برمجي",

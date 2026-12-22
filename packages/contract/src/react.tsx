@@ -1,5 +1,5 @@
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { type QueryScope, refreshConfirmed } from "./freshness.ts";
 import type { ApiClient } from "./index.ts";
@@ -116,6 +116,22 @@ export function usePrintSettings() {
   if (me.fetchStatus !== "idle") return "loading" as const;
   if (me.isError) return "failed" as const;
   return me.isSuccess ? me.data.school.print : ("loading" as const);
+}
+
+/** Saves the person's "Send with Enter" choice (issue 747); shows at once, before the server answers. */
+export function useSetEnterToSend() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const key = api.core.me.queryKey();
+  return useMutation(
+    api.core.setEnterToSend.mutationOptions({
+      onMutate: ({ on }) => queryClient.setQueryData(key, (me) => me && { ...me, enterToSend: on }),
+      // Offline, the refetch below fails too and would leave the unsaved value showing.
+      onError: (_error, { on }) =>
+        queryClient.setQueryData(key, (me) => me && { ...me, enterToSend: !on }),
+      onSettled: () => queryClient.invalidateQueries({ queryKey: api.core.me.key() }),
+    }),
+  );
 }
 
 /**

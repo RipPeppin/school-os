@@ -17,7 +17,7 @@ For a family, use [Messages](/messages/). Families and students cannot open Staf
 1. In **Activity**, check the channel and topic above the message.
 2. Select **Reply**. To quote one sentence, select the sentence and then **Quote**.
 3. Type **@** and select a name to notify that person. Check the names beside **Notify**.
-4. Select **Send**. You can also use **Shift + Enter** to add a line.
+4. Select **Send**. On a computer, **Enter** also sends and **Shift + Enter** adds a line; you can change this under **Send with Enter** under **Staff Hub settings**. The same choice applies to [Messages](/messages/). On a phone or tablet, **Enter** adds a line.
 
 If a topic is **Resolved**, select **Reopen** before you reply. Ask the topic author if you cannot reopen it.
 

@@ -328,6 +328,14 @@ describePostgres("server on PostgreSQL", () => {
 
   it("saves the viewer's single-key shortcuts switch, on by default, for them alone (issue 475)", async () => {
     const office = server(DEMO.office);
+    expect((await office.core.me()).enterToSend).toBe(true);
+    await office.core.setEnterToSend({ on: false });
+    try {
+      expect((await office.core.me()).enterToSend).toBe(false);
+      expect((await server(DEMO.teacher).core.me()).enterToSend).toBe(true);
+    } finally {
+      await office.core.setEnterToSend({ on: true });
+    }
     expect((await office.core.me()).singleKeyShortcuts).toBe(true);
     await office.core.setSingleKeyShortcuts({ on: false });
     try {

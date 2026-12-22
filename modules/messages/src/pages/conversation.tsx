@@ -14,12 +14,13 @@ import { Button } from "@school-os/ui/components/button";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
+import { isSendKey } from "@school-os/ui/lib/send-keys";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@school-os/ui/components/tooltip";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { addDays, relativeDay, shortDate, time } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 import { useEarlier, useMe, usePendingReplies, useSend, useUpdateThread } from "../hooks.ts";
-import { usePersonName } from "./parts.tsx";
+import { EnterHint, usePersonName, useEnterSends } from "./parts.tsx";
 
 /**
  * A chat: a top bar, the messages scrolling in the middle, and the reply box held at the bottom.
@@ -53,6 +54,7 @@ export function Conversation({
   const name = usePersonName();
   const navigate = useNavigate();
   const [body, setBody] = useDraft(`message:${thread.id}`);
+  const enterSends = useEnterSends();
   const update = useUpdateThread();
   const { mutate } = update;
   const send = useSend({
@@ -271,7 +273,7 @@ export function Conversation({
         </p>
       ) : (
         <form
-          className="flex items-end gap-2 border-t p-2 lg:p-3"
+          className="flex flex-col gap-1 border-t p-2 lg:p-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (!body.trim()) return;
@@ -280,29 +282,38 @@ export function Conversation({
             setBody("");
           }}
         >
-          <label htmlFor="reply" className="sr-only">
-            {t("messages.reply")}
-          </label>
-          <Textarea
-            id="reply"
-            dir="auto"
-            rows={1}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder={t("messages.replyPlaceholder")}
-            className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl"
-          />
-          {/* Send shows once there is something to send, so it never sits there looking broken. */}
-          {body.trim() && (
-            <Button
-              type="submit"
-              size="icon-lg"
-              className="rounded-full"
-              aria-label={t("messages.send")}
-            >
-              <ArrowUpIcon aria-hidden="true" />
-            </Button>
-          )}
+          <div className="flex items-end gap-2">
+            <label htmlFor="reply" className="sr-only">
+              {t("messages.reply")}
+            </label>
+            <Textarea
+              id="reply"
+              dir="auto"
+              rows={1}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => {
+                if (!isSendKey(e, enterSends)) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
+              aria-describedby="reply-hint"
+              placeholder={t("messages.replyPlaceholder")}
+              className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl"
+            />
+            {/* Send shows once there is something to send, so it never sits there looking broken. */}
+            {body.trim() && (
+              <Button
+                type="submit"
+                size="icon-lg"
+                className="rounded-full"
+                aria-label={t("messages.send")}
+              >
+                <ArrowUpIcon aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+          <EnterHint id="reply-hint" />
         </form>
       )}
     </article>
