@@ -2,6 +2,7 @@ import type { SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@school-os/ui/components/button";
+import { cn } from "@school-os/ui/lib/utils";
 
 import { useCoverage } from "../hooks.ts";
 
@@ -14,7 +15,7 @@ export function CoverageLink({ sectionId }: { sectionId: SectionId }) {
     <Link
       to="/classes/$sectionId/units/coverage"
       params={{ sectionId }}
-      className={buttonVariants({ variant: "outline", className: "max-sm:min-h-11" })}
+      className={cn(buttonVariants({ variant: "outline" }), "max-sm:min-h-11")}
     >
       {t("standards.coverage.title")}
     </Link>
