@@ -101,7 +101,11 @@ function Preferences({ close }: Close) {
       fail(true);
       return;
     }
-    if (enter !== enterToSend) saveEnter.mutate({ on: enter });
+    // The dialog stays open until this is saved too, and shows why if it isn't.
+    if (enter === enterToSend) saveRest(parsed.data);
+    else saveEnter.mutate({ on: enter }, { onSuccess: () => saveRest(parsed.data) });
+  };
+  const saveRest = (preferences: HubPreferences) => {
     if (temporary !== local.temporary) {
       const error = local.apply(temporary);
       storageFailed(error);
@@ -112,7 +116,7 @@ function Preferences({ close }: Close) {
         return;
       }
     }
-    action.mutate(parsed.data, {
+    action.mutate(preferences, {
       onSuccess: () => {
         toast.add({ title: t("done") });
         close();
@@ -230,10 +234,12 @@ function Preferences({ close }: Close) {
           set={(snoozeUntil) => change({ snoozeUntil })}
         />
         {invalid && <ErrorText>{t("invalidPrefs")}</ErrorText>}
-        <Failure error={action.error} />
+        <Failure error={saveEnter.error ?? action.error} />
         <Button
           onClick={save}
-          disabled={action.isPending || (temporary && !local.temporary && !consent)}
+          disabled={
+            saveEnter.isPending || action.isPending || (temporary && !local.temporary && !consent)
+          }
         >
           {t("save")}
         </Button>

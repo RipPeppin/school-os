@@ -26,6 +26,13 @@ async function compose(page: Page, subject: string) {
   await expect(sent(page, "First line\nSecond line")).toBeVisible();
 }
 
+/** Does `act` and waits for the server to save the choice it changes, before a page load reads it. */
+async function saving(page: Page, act: () => Promise<void>) {
+  const saved = page.waitForResponse((r) => r.url().includes("setEnterToSend") && r.ok());
+  await act();
+  await saved;
+}
+
 /** An Enter that confirms an input-method choice, which must never send. */
 const composingEnter = (field: Locator) =>
   field.dispatchEvent("keydown", { key: "Enter", isComposing: true });
@@ -50,7 +57,7 @@ test("a teacher and a parent send with Enter, and the parent can turn it off", a
   await expect(box(parent)).toHaveValue("");
   await expect(sent(parent, "From the parent")).toBeVisible();
 
-  await enterSends(parent).press("Space");
+  await saving(parent, () => enterSends(parent).press("Space"));
   await expect(parent.getByText("Ctrl + Enter sends")).toBeVisible();
   await parent.reload();
   await expect(enterSends(parent)).not.toBeChecked();
@@ -60,7 +67,7 @@ test("a teacher and a parent send with Enter, and the parent can turn it off", a
   await box(parent).press("ControlOrMeta+Enter");
   await expect(box(parent)).toHaveValue("");
   await expect(sent(parent, "Kept")).toBeVisible();
-  await enterSends(parent).click();
+  await saving(parent, () => enterSends(parent).click());
   await expect(parent.getByText("Shift + Enter adds a line")).toBeVisible();
 });
 
@@ -80,7 +87,8 @@ test("staff have one choice for Messages and Staff Hub", async ({ as }) => {
   await save(false);
   await open(page, "/inbox?compose=true");
   await expect(enterSends(page)).not.toBeChecked();
-  await enterSends(page).click(); // check() reads before the choice re-renders
+  // check() would read before the choice re-renders.
+  await saving(page, () => enterSends(page).click());
   await expect(enterSends(page)).toBeChecked();
   await expect(page.getByText("Shift + Enter adds a line")).toBeVisible();
   const dialog = await openSettings();

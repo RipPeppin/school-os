@@ -301,7 +301,7 @@ test.describe("announcements on Home", () => {
     const recipients = compose.getByRole("searchbox", { name: "Find a student or parent" });
     await recipients.fill("Sara Mansour");
     await expect(compose.getByText("No one matches.")).toBeVisible();
-    await expect(compose.getByRole("checkbox")).toHaveCount(0);
+    await expect(compose.getByRole("group", { name: "To" }).getByRole("checkbox")).toHaveCount(0);
     await recipients.fill("Nadi");
     await expect(compose.getByRole("checkbox", { name: /Abdur-Rahman.*Nadia/ })).toBeVisible();
     await recipients.fill("عَبْد");
