@@ -93,7 +93,7 @@ export function Channel({ current: c, close, destination }: ChannelNav & { curre
     set({ ...settings, ...changes });
   };
   const saved = ({ id }: { id: string }) => {
-    toast.add({ title: c ? t("done") : t("added") });
+    toast.add({ title: c ? t("done") : t("added"), type: "success" });
     close();
     destination(id);
   };

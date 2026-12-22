@@ -6,6 +6,7 @@ import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { PageSection } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { useFeedSettings, useSetFeedSettings } from "../hooks.ts";
 
 const FEED_ROLES = ["parent", "student", "teacher"] as const satisfies Role[];
@@ -84,7 +85,12 @@ function FeedSwitchesForm({ saved }: { saved: FeedSettings }) {
         </div>
       )}
       <div aria-live="polite" className="empty:hidden">
-        {done && !changed && <p>{t("calendar.feedSettings.saved")}</p>}
+        {done && !changed && (
+          <p>
+            <statusIcon.done className="me-1 inline size-4" aria-hidden />
+            {t("calendar.feedSettings.saved")}
+          </p>
+        )}
         {save.isError && <ErrorText>{t("calendar.feedSettings.saveFailed")}</ErrorText>}
       </div>
     </div>

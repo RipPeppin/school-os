@@ -131,8 +131,9 @@ export function CalendarPage({
     {
       key: "personal",
       label: t("calendar.calendars.personal"),
-      bg: "bg-foreground/50",
-      border: "border-foreground/50",
+      // Gray like the school's events, so its shape tells them apart: a hollow dot, a dashed edge.
+      bg: "border-2 border-muted-foreground bg-transparent",
+      border: "border-dashed border-muted-foreground",
     },
   ];
   const calByKey = new Map(cals.map((c) => [c.key, c]));

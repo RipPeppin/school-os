@@ -19,7 +19,7 @@ const badgeVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
         // school-os: status pairs (contrast-checked in tokens.css)
         // Finished or fine: a gray tick and words, not a tag.
-        done: "px-0 text-muted-foreground",
+        done: "px-0 text-muted-foreground has-data-[icon=inline-start]:ps-0",
         warning: "bg-warning text-warning-foreground",
       },
     },
