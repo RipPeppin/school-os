@@ -3,10 +3,7 @@
 // the texts may be out, and which alerts lead a staff Home.
 import { type Alert, AlertTemplate, type ApiClient } from "@school-os/contract";
 import { act } from "react";
-import { expect, it, onTestFinished, vi } from "vitest";
-import { setNow } from "../../../server/src/clock.ts";
-import { config } from "../../../server/src/config.ts";
-import { controlDb, controlSchema, schoolDb } from "../../../server/src/db/index.ts";
+import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { FAKE_SCHOOL_NOW } from "../../../server/src/test-databases.ts";
 import {
   click,
@@ -23,6 +20,17 @@ import {
 } from "../testing/app.tsx";
 
 type Send = ApiClient["alerts"]["send"];
+
+// Loaded once testing/app.tsx has pointed CONTROL_DATABASE_URL at this file's own databases: a
+// top-level import would read it earlier and work on the shared control database's schools.
+let setNow: typeof import("../../../server/src/clock.ts").setNow;
+let config: typeof import("../../../server/src/config.ts").config;
+let index: typeof import("../../../server/src/db/index.ts");
+beforeAll(async () => {
+  index = await import("../../../server/src/db/index.ts");
+  ({ setNow } = await import("../../../server/src/clock.ts"));
+  ({ config } = await import("../../../server/src/config.ts"));
+});
 
 /** The principal's client with parts of `alerts` replaced; `real` is the server's own. */
 function withAlerts(replace: (real: ApiClient["alerts"]) => Partial<ApiClient["alerts"]>) {
@@ -217,8 +225,7 @@ describeServer("an alert's report beside the sender's Home", () => {
   );
   it.each(cases)("agrees with Home when these fail, $name", async ({ template, steps }) => {
     const logged = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const [school] = await controlDb.select().from(controlSchema.school);
-    const db = schoolDb(school!.databaseUrl);
+    const { db } = (await index.schoolForHost("localhost"))!;
     await db.execute("delete from alert");
     await db.execute("delete from announcement where alert_to is not null");
     const { client } = fakeSchool(DEMO.principal);
