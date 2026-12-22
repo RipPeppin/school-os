@@ -2998,6 +2998,14 @@ test.describe("Staff Hub", () => {
     });
   }
 
+  async function shareDevice(writer: Page) {
+    await button(writer, "Staff Hub settings").click();
+    await writer.getByRole("checkbox", { name: "Shared device mode until sign-out" }).click();
+    await writer.getByRole("checkbox", { name: /Clear my saved Staff Hub drafts/ }).click();
+    await button(writer, "Save").click();
+    await expect(writer.getByText(/Shared device\. Send while connected/)).toBeVisible();
+  }
+
   test("a merge between delivery and reconnect keeps one copy and recovers the unsent reply", async ({
     page,
     browser,
@@ -3096,11 +3104,7 @@ test.describe("Staff Hub", () => {
     await start(writer, "staff-math");
     await go(writer, link);
     // A shared device keeps no outbox, so the unconfirmed reply stays in the box to send again.
-    await button(writer, "Staff Hub settings").click();
-    await writer.getByRole("checkbox", { name: "Shared device mode until sign-out" }).click();
-    await writer.getByRole("checkbox", { name: /Clear my saved Staff Hub drafts/ }).click();
-    await button(writer, "Save").click();
-    await expect(writer.getByText(/Shared device\. Send while connected/)).toBeVisible();
+    await shareDevice(writer);
     const body = "I will return it before lunch.";
     const reply = box(writer, "Reply to " + source);
     const sent = writer.getByRole("article").filter({ hasText: body });
@@ -3247,6 +3251,84 @@ test.describe("Staff Hub", () => {
     );
     await colleague.close();
   });
+
+  for (const { shared, language, words } of [
+    {
+      shared: true,
+      language: "en",
+      words: { reply: "Reply to ", send: "Send", sending: "Sending…", sent: "Sent" },
+    },
+    {
+      shared: false,
+      language: "ar",
+      words: { reply: "الرد على ", send: "إرسال", sending: "جار الإرسال…", sent: "تم الإرسال" },
+    },
+  ] as const)
+    test(`a reply says it is still being sent until the school has it, ${shared ? "on a shared device" : "in Arabic"}`, async ({
+      page,
+      browser,
+    }) => {
+      await start(page, "staff-principal");
+      const source = shared ? "Bring in the garden chairs" : "Water the courtyard plants";
+      const link = await postToAllStaff(page, source);
+      const writer = await browser.newPage();
+      // The longest author name, for the narrow phone below.
+      await start(writer, "staff-principal", language);
+      await go(writer, link);
+      if (shared) await shareDevice(writer);
+      const body = "I will do it after school.";
+      const reply = box(writer, words.reply + source);
+      const row = writer.getByRole("article").filter({ hasText: body });
+      const hold = async (path: string) => {
+        let end: (how: "continue" | "abort") => void = () => {};
+        const held = new Promise<"continue" | "abort">((done) => (end = done));
+        await writer.route(path, async (route) => {
+          await ((await held) === "abort" ? route.abort("failed") : route.continue());
+        });
+        return end;
+      };
+      const isSending = async () => {
+        await expect(row).toContainText(words.sending);
+        await expect(row).not.toContainText(words.sent);
+        // The words fade in, so a fast send never flashes them.
+        await expect(row.getByText(words.sending)).toHaveCSS("opacity", "1");
+      };
+
+      // On a narrow phone a long name and a wide time leave the least room for the words.
+      await writer.setViewportSize({ width: 320, height: 740 });
+      await writer.clock.setFixedTime(new Date(2026, 11, 9, 10, 37));
+      const height = () => row.evaluate((el) => el.getBoundingClientRect().height);
+
+      let answer = await hold("**/rpc/staffHub/send");
+      await reply.fill(body);
+      await button(writer, words.send).click();
+      await isSending();
+      if (shared) {
+        // The connection drops: nothing claims it was sent, and the text is there to send again.
+        answer("abort");
+        await expect(row).toHaveCount(0);
+        await expect(writer.getByRole("alert").first()).toBeVisible();
+        await expect(reply).toHaveValue(body);
+        answer = await hold("**/rpc/staffHub/send");
+        await button(writer, words.send).click();
+        await isSending();
+      }
+
+      // The receipt is enough to call it sent, before the school's copy loads.
+      const copy = await hold("**/rpc/staffHub/history");
+      const before = await height();
+      answer("continue");
+      await expect(row).toContainText(words.sent);
+      await expect(row).not.toContainText(words.sending);
+      expect(await height()).toBe(before);
+      await expect(writer.locator('[data-message^="pending:"]')).toHaveCount(1);
+      copy("continue");
+      await expect(writer.locator('[data-message^="pending:"]')).toHaveCount(0);
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(words.sent);
+      await expect(page.getByRole("article").filter({ hasText: body })).toHaveCount(1);
+      await writer.close();
+    });
 
   test("a teacher checks the Grade 6 audience, mentions and shares a picture, and a colleague replies live", async ({
     page,
