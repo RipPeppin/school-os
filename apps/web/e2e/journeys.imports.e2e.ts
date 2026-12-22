@@ -16,7 +16,8 @@ function family() {
     name: `Journey${run}`,
     id: (n: number | string) => `J${run}-${n}`,
     email: (who: string) => `${who}.${run}@example.com`,
-    phone: `813-5${run.slice(0, 2)}-${run.slice(2)}`,
+    // 555-0100 to 555-0199 are reserved for fiction in every area code.
+    phone: `${2 + (Number(run[0]) % 8)}${run.slice(1, 3)}-555-01${run.slice(-2)}`,
   };
 }
 
@@ -368,7 +369,7 @@ test("the principal imports grades: a wrong category and score are fixed, the te
     await theirs.getByRole("link", { name: "Open class page" }).click();
     await expect(theirs.getByRole("heading", { name: "Qur'an 4" })).toBeVisible();
     await expect(theirs.getByRole("listitem").filter({ hasText: `${title} one` })).toContainText(
-      "19",
+      "19 / 20",
     );
     await open(person, "/import");
     await expect(theirs.getByText("Only the office and the principal can import.")).toBeVisible();
