@@ -11,6 +11,7 @@ It is for trying a design before anyone builds it. The names and dates are made 
 | Classes and grades | #787, #794, #798 |
 | Messages | #757 |
 | Staff Hub | #746 |
+| Calendar | #817 |
 
 - `node build.mjs` puts the icons in, after you add one to its list.
 - `node check.mjs` clicks through every screen at computer and phone width and in dark mode. It needs `pnpm install` first.
