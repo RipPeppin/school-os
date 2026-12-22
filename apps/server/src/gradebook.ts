@@ -29,6 +29,7 @@ import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { lineItemForm, refuseStale } from "./versions.ts";
 
 const os = authed;
 
@@ -438,9 +439,11 @@ export async function saveLineItem(
   },
   /** Set only when the line item is new. */
   created: Pick<NewLineItem, Created>,
+  /** An edit is refused if the line item changed since this version. */
+  version?: string,
 ) {
   // One transaction, so the category and grading period checked are the ones the row is saved with.
-  return db.transaction(async (tx) => saveLineItemIn(tx, schoolId, input, created));
+  return db.transaction(async (tx) => saveLineItemIn(tx, schoolId, input, created, version));
 }
 
 async function saveLineItemIn(
@@ -448,6 +451,7 @@ async function saveLineItemIn(
   schoolId: string,
   input: Parameters<typeof saveLineItem>[2],
   created: Pick<NewLineItem, Created>,
+  version: string | undefined,
 ) {
   const [category] = await db
     .select()
@@ -464,6 +468,7 @@ async function saveLineItemIn(
   if (id) {
     const existing = await lineItemFor(db, id);
     if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
+    if (version !== undefined) await refuseStale(db, t.lineItem, lineItemForm, id, input, version);
     const today = todayIn((await school(db)).timeZone);
     const next = { gradingPeriodId: period.id, pointsPossible: input.pointsPossible };
     if (lockedByClosedPeriod(periods, today, existing, next))

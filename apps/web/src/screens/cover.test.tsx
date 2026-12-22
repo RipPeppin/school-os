@@ -94,13 +94,13 @@ describeServer("the Cover page's list", () => {
     await findText("No one is covering a class now");
     await choose("Class", "Chemistry, room Room 205");
     await choose("Substitute", GRACE);
-    school.network.fail = "core/covers";
+    school.network.lost = "core/covers";
     await click(await findButton("Grant cover"));
     await findText(/^Done\. Grace Okafor can take Chemistry/);
     const retry = await findButton("Try again");
     expect(queryText("No one is covering a class now")).toBe(false);
 
-    school.network.fail = undefined;
+    school.network.lost = undefined;
     await click(retry);
     await findButton(/^Take cover back: Grace Okafor, Chemistry/);
     for (const c of await school.client.core.covers())
@@ -156,14 +156,14 @@ describeServer("the Cover page's list", () => {
   it("doesn't say what other cover stays when the list can't be refreshed", async () => {
     const { school, takeOtherBack } = await twoCovers("Arabic 5");
     await click(await findButton(TODAYS));
-    school.network.fail = "core/covers";
+    school.network.lost = "core/covers";
     await click(await findButton("Take cover back"));
     await findText(/^Done\. .* is taken back\.$/);
     await findButton("Try again");
     expect(queryText("has other cover")).toBe(false);
 
     // Once the list is back, so is the sentence.
-    school.network.fail = undefined;
+    school.network.lost = undefined;
     await click(await findButton("Try again"));
     await findText(/^Done\. .* is taken back\. Grace Okafor has other cover/);
     await takeOtherBack();

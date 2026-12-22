@@ -77,8 +77,7 @@ afterEach(async () => {
  * `network` is the connection, for tests of what a screen shows before and after the server
  * answers: `held` delays every answer until it settles, `offline` fails calls as a dropped
  * connection does, and `refuse` names one procedure (such as "attendance/take") the server turns
- * away with a 403; `fail` names one it breaks on (500). `queue` is the offline queue;
- * `queue.setOwner(id)` turns it on as the shell does.
+ * away with a 403. `lost` names one the server does, but whose answer never arrives. `queue` is the offline queue; `queue.setOwner(id)` turns it on as the shell does.
  */
 export function fakeSchool(viewerId: string = DEMO.teacher) {
   let viewer = viewerId;
@@ -87,7 +86,7 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
     held?: Promise<void> | undefined;
     offline?: boolean | undefined;
     refuse?: string | undefined;
-    fail?: string | undefined;
+    lost?: string | undefined;
   } = {};
   // The browser's cookie jar, in front of the server in this process.
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -100,19 +99,14 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
         { json: { defined: false, code: "FORBIDDEN", status: 403, message: "Refused." } },
         { status: 403 },
       );
-    if (network.fail && new URL(request.url).pathname === `/rpc/${network.fail}`)
-      return Response.json(
-        {
-          json: { defined: false, code: "INTERNAL_SERVER_ERROR", status: 500, message: "Broken." },
-        },
-        { status: 500 },
-      );
     if (cookie) request.headers.set("cookie", cookie);
     const response = Promise.resolve(server.fetch(request));
     inFlight.add(response);
     try {
       const received = await response;
       cookie = cookieOf(received) || cookie;
+      if (network.lost && new URL(request.url).pathname === `/rpc/${network.lost}`)
+        throw new TypeError("Failed to fetch");
       return received;
     } finally {
       inFlight.delete(response);

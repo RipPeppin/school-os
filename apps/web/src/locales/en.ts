@@ -29,6 +29,7 @@ import { alerts } from "./en/alerts.ts";
 import { conferences } from "./en/conferences.ts";
 import { editor } from "./en/editor.ts";
 import { discussions } from "./en/discussions.ts";
+import { saveProblem } from "./en/saveProblem.ts";
 import { units } from "./en/units.ts";
 import { rubrics } from "./en/rubrics.ts";
 import { quizzes } from "./en/quizzes.ts";
@@ -63,6 +64,7 @@ export const en = {
   conferences,
   editor,
   discussions,
+  saveProblem,
   units,
   rubrics,
   quizzes,

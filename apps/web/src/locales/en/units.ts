@@ -43,6 +43,7 @@ export const units = {
   pageBody: "Page",
   loading: "Loading…",
   saveFailed: "The unit wasn't saved. Try again.",
+  mineShows: "Yours isn't hidden, so students and parents will see this unit if you save yours.",
   delete: "Delete unit",
   confirmDelete: "Delete for good",
   cancel: "Cancel",
