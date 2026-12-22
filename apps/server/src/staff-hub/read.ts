@@ -545,6 +545,29 @@ export async function activity(
   };
 }
 
+/**
+ * Unread messages that mention the viewer or are written to them directly, the newest of each topic
+ * (teacher Home, issue 766). The same visibility and history rules as the inbox.
+ */
+export async function waiting(db: SchoolDb, d: HubDirectory) {
+  const rows = await db
+    .select({ topicId: h.id, messageId: m.id, authorId: m.senderId, body: m.body })
+    .from(m)
+    .innerJoin(h, eq(h.id, m.topicId))
+    .leftJoin(s, viewerState(d.viewerId))
+    .where(
+      and(
+        visible(d),
+        isUnread(d),
+        or(arrayContains(m.mentions, [d.viewerId]), isNull(h.channelId)),
+      ),
+    )
+    .orderBy(desc(m.seq))
+    // shortcut: the newest PAGE unread ones; a longer backlog is read in Staff Hub.
+    .limit(PAGE);
+  return rows.filter((r, i) => rows.findIndex((x) => x.topicId === r.topicId) === i);
+}
+
 /** A device sends only addresses. Neither locally saved text nor private filenames cross here. */
 export async function destinations(db: SchoolDb, d: HubDirectory, addresses: HubAddress[]) {
   const ids = addresses.flatMap((a) => (a.kind === "topic" ? [a.topicId] : []));

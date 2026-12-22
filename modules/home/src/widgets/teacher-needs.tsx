@@ -1,0 +1,105 @@
+import { errorKind, mayInClass, type TeacherHomeData } from "@school-os/contract";
+import { BriefcaseIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { QueryError } from "@school-os/ui/components/query-error";
+import { clock, personName, relativeDay } from "@school-os/ui/lib/format";
+import { classToolIcon, messageIcon, workKindIcon } from "@school-os/ui/lib/icons";
+import { useSchoolClock } from "@school-os/ui/lib/school-clock";
+
+import { useMe, useTeacherHome } from "../hooks.ts";
+import { NeedsYou, type NeedRow } from "./needs-you.tsx";
+
+/** A teacher's "Needs you": registers, then families, Staff Hub and grading. */
+export default function TeacherNeeds() {
+  const home = useTeacherHome();
+  if (home.data) return <TeacherRows data={home.data} readAt={home.dataUpdatedAt} />;
+  return (
+    <NeedsYou
+      rows={undefined}
+      error={home.isError && <QueryError kind={errorKind(home.error)} onRetry={home.refetch} />}
+    />
+  );
+}
+
+function TeacherRows({ data, readAt }: { data: TeacherHomeData; readAt: number }) {
+  const { t } = useTranslation();
+  const me = useMe();
+  // Attendance can only be taken on the day, so today's started classes are all there can be.
+  const minute = Math.floor(useSchoolClock(data.now, readAt, 15_000) / 60);
+  const missing = data.meetings.flatMap((m) =>
+    m.kind === "class" &&
+    m.register === "missing" &&
+    m.section.startsAt <= minute &&
+    mayInClass(me.person, m.section, "takeAttendance")
+      ? [m.section]
+      : [],
+  );
+  const on = (s: { endsAt: number }) => minute < s.endsAt;
+  const rows: NeedRow[] = missing
+    .toSorted((a, b) => Number(on(b)) - Number(on(a)))
+    .map((s) => ({
+      id: s.id,
+      kind: "attendance",
+      icon: classToolIcon.attendance,
+      tone: "warning",
+      title: t("home.needs.attendance", { course: s.courseName }),
+      detail: (
+        <>
+          <bdi>
+            {on(s) ? t("home.needs.onNow") : t("home.needs.started", { time: clock(s.startsAt) })}
+          </bdi>
+          {s.room && (
+            <>
+              {" · "}
+              <bdi>{s.room}</bdi>
+            </>
+          )}
+        </>
+      ),
+      link: { to: "/classes/$sectionId/attendance", params: { sectionId: s.id } },
+    }));
+
+  for (const m of data.messages) {
+    const excerpt = <bdi>{m.excerpt}</bdi>;
+    if (m.kind === "family")
+      rows.push({
+        id: m.threadId,
+        kind: "family",
+        icon: messageIcon.message,
+        title: [personName(m.from), t(`home.needs.role.${m.role}`), m.about && personName(m.about)]
+          .filter(Boolean)
+          .join(" · "),
+        detail: excerpt,
+        link: { to: "/inbox", search: { c: m.threadId } },
+      });
+    else
+      rows.push({
+        id: m.messageId,
+        kind: "staffHub",
+        icon: BriefcaseIcon,
+        title: `${personName(m.from)} · ${t("nav.staffHub")}`,
+        detail: excerpt,
+        link: { to: "/staff-hub", search: { topic: m.topicId, message: m.messageId } },
+      });
+  }
+
+  const { waiting, oldest } = data.grading;
+  if (oldest)
+    rows.push({
+      id: "grading",
+      kind: "grading",
+      icon: workKindIcon[oldest.lineItem.kind],
+      title: t("home.needs.grading", { count: waiting }),
+      detail: t("home.needs.oldest", {
+        title: oldest.lineItem.title,
+        course: oldest.section.courseName,
+        when: relativeDay(oldest.lineItem.dueAt, me.today),
+      }),
+      link: {
+        to: "/classes/$sectionId/assignments/$assignmentId",
+        params: { sectionId: oldest.section.id, assignmentId: oldest.lineItem.id },
+      },
+    });
+
+  return <NeedsYou rows={rows} error={null} />;
+}

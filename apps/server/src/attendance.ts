@@ -105,12 +105,12 @@ const groupStudents = async (db: SchoolDb, group: StudentGroup) =>
     : [];
 
 /**
- * The class registers expected on `day`, and how many aren't in (issue 764). Only class registers
+ * The classes whose register is expected on `day`, and those not in yet (issue 764). Only class registers
  * fill the daily register (`take`), so one is expected from each class that meets that weekday and
  * has students, unless a school-wide all-day holiday covers the day. It is in once each of those
  * students has a mark in it. A group's register never counts.
  */
-async function registersOn(db: SchoolDb, day: string) {
+export async function registersOn(db: SchoolDb, day: string) {
   const holidays = await db
     .select({ audience: t.calendarEvent.audience })
     .from(t.calendarEvent)
@@ -122,7 +122,8 @@ async function registersOn(db: SchoolDb, day: string) {
         gte(t.calendarEvent.endsAt, `${day}T00:00:00`),
       ),
     );
-  if (holidays.some((h) => h.audience.scope === "school")) return { expected: 0, missing: 0 };
+  if (holidays.some((h) => h.audience.scope === "school"))
+    return { expected: new Set<SectionId>(), missing: new Set<SectionId>() };
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
   const enrolled = await db
     .select({ sectionId: t.section.id, markId: m.id })
@@ -145,8 +146,8 @@ async function registersOn(db: SchoolDb, day: string) {
     )
     .where(sql`${weekday} = any(${t.section.days})`);
   return {
-    expected: new Set(enrolled.map((r) => r.sectionId)).size,
-    missing: new Set(enrolled.filter((r) => r.markId === null).map((r) => r.sectionId)).size,
+    expected: new Set(enrolled.map((r) => r.sectionId)),
+    missing: new Set(enrolled.filter((r) => r.markId === null).map((r) => r.sectionId)),
   };
 }
 
@@ -352,7 +353,8 @@ export const attendance = {
           Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)) ||
           a.student.familyName.localeCompare(b.student.familyName),
       );
-    return { absences, registers: await registersOn(db, today), otherAway };
+    const { expected, missing } = await registersOn(db, today);
+    return { absences, registers: { expected: expected.size, missing: missing.size }, otherAway };
   }),
 
   correct: os.attendance.correct.handler(async ({ context, input }) => {

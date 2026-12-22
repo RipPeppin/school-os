@@ -1,4 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, UsersIcon, UsersRoundIcon } from "lucide-react";
+import { lazy } from "react";
 import { hasRole, mayInSomeClass, sectionsHeld } from "@school-os/contract";
 import type { ModuleCommand, ModuleManifest, Person } from "@school-os/contract";
 
@@ -61,6 +62,18 @@ export const manifest = {
     },
     // Groups that aren't classes (issue 483): every staff member sees the ones they may.
     { to: "/groups", labelKey: "nav.groups", icon: UsersRoundIcon, helpSlug: "groups" },
+  ],
+  widgets: [
+    {
+      id: "classes.countdown",
+      titleKey: "classes.countdown.title",
+      roles: ["teacher"],
+      homes: ["teacher"],
+      width: "wide",
+      defaultOrder: 10,
+      defaultShown: true,
+      component: lazy(() => import("./widgets/countdown.tsx")),
+    },
   ],
   commands: [gradeCommands.saveNext, gradeCommands.next, gradeCommands.previous],
   records: {
