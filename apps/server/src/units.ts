@@ -17,12 +17,13 @@ import {
   plainText,
   unitSources,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, max, or, sql } from "drizzle-orm";
 import { authed, can, mustExist, type SignedIn } from "./access.ts";
 import { containsText, editorText, rankName } from "./search-query.ts";
 import type { MaterialSearch } from "./search-materials.ts";
 import { sectionOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { refuseStale, versionOf } from "./versions.ts";
 
 const os = authed;
 type UnitRow = typeof t.unit.$inferSelect;
@@ -35,6 +36,9 @@ async function unitToChange(v: SignedIn, id: string) {
   await can.gradeWork(v, row.sectionId);
   return row;
 }
+
+/** What the unit editor saves. */
+const unitForm = { title: t.unit.title, hidden: t.unit.hidden, items: t.unit.items };
 
 /** Changes to one class's units take turns, so positions never collide. */
 const lockUnits = (tx: SchoolDb, sectionId: SectionId) =>
@@ -100,7 +104,7 @@ export const units = {
     // Hidden units are staff-only.
     const { staff, studentId } = await can.readClass(context, input.sectionId);
     const rows = await db
-      .select()
+      .select({ ...getTableColumns(t.unit), version: versionOf(unitForm) })
       .from(t.unit)
       .where(
         and(eq(t.unit.sectionId, input.sectionId), staff ? undefined : eq(t.unit.hidden, false)),
@@ -112,7 +116,11 @@ export const units = {
       staff,
       studentId,
     );
-    return rows.map((r) => ({ ...toUnit(r), items: r.items.flatMap(show) }));
+    return rows.map(({ version, ...r }) => ({
+      ...toUnit(r),
+      items: r.items.flatMap(show),
+      ...(staff && { version }),
+    }));
   }),
 
   save: os.units.save.handler(async ({ context, input }) => {
@@ -142,19 +150,19 @@ export const units = {
       )
     )
       throw new ORPCError("BAD_REQUEST", { message: "Link only this class's work." });
-    const { id, sectionId, title, hidden, items } = input;
+    const { id, sectionId, title, hidden, items, version } = input;
     if (id) {
       const existing = await unitToChange(context, id);
       if (existing.sectionId !== sectionId)
         throw new ORPCError("BAD_REQUEST", { message: "A unit stays in its class." });
-      const [row] = await db
-        .update(t.unit)
-        .set({ title, hidden, items })
-        .where(eq(t.unit.id, id))
-        .returning();
-      // Deleted meanwhile.
-      if (!row) throw new ORPCError("NOT_FOUND");
-      return toUnit(row);
+      return db.transaction(async (tx) => {
+        const form = { title, hidden, items };
+        if (version !== undefined) await refuseStale(tx, unitForm, [t.unit.id, id], form, version);
+        const [row] = await tx.update(t.unit).set(form).where(eq(t.unit.id, id)).returning();
+        // Deleted meanwhile.
+        if (!row) throw new ORPCError("NOT_FOUND");
+        return toUnit(row);
+      });
     }
     // A new unit goes last.
     return db.transaction(async (tx) => {

@@ -29,6 +29,8 @@ export const work = {
   save: "Save assignment",
   saved: "Assignment saved",
   notSaved: "Couldn't save. Check the fields and try again.",
+  mineShows:
+    'Yours has no later day in "Show to students on", so students and parents will see this assignment if you save yours.',
   addFile: "Add file",
   uploading: "Uploading…",
   uploadFailed: "That file didn't upload. It may be too large or a type the school doesn't accept.",

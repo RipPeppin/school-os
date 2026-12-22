@@ -61,6 +61,11 @@ export const AssignmentDraft = z.object({
    * a date already past.
    */
   assignedAt: IsoDateTime.nullable().default(null),
+  /**
+   * The version the editor opened with. If the record changed since, the save is refused with
+   * `recordChanged`. Without one, the save replaces whatever is stored.
+   */
+  version: z.string().max(64).optional(),
 });
 
 /**

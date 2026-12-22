@@ -1,0 +1,345 @@
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). An older unit or assignment editor can't
+// save over newer changes unasked (issue 739).
+import {
+  changedVersion,
+  type AssignmentDraft,
+  SectionId,
+  type UnitDraft,
+} from "@school-os/contract";
+import { DEMO } from "@school-os/fake-data";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+import { describePostgres } from "./testing.ts";
+
+describePostgres("saves from an older editor on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  let clock: typeof import("./clock.ts");
+  const dbs = suiteDatabases("versions");
+  const dbUrl = dbs.url;
+
+  beforeAll(async () => {
+    process.env["CONTROL_DATABASE_URL"] = dbUrl("control");
+    clock = await import("./clock.ts");
+    clock.setNow(FAKE_SCHOOL_NOW);
+    index = await import("./db/index.ts");
+    ({ app } = await import("./app.ts"));
+    const { seed } = await import("./db/seed.ts");
+    await seed({ hostname: "localhost", databaseUrl: dbUrl("a") });
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    await dbs.drop();
+  }, 60_000);
+
+  const as = serverAs(() => app);
+  // The two people who may change this class's work, and its student.
+  const teacher = as(DEMO.teacher);
+  const principal = as(DEMO.principal);
+  const student = as("student-demo-10");
+  const sectionId = SectionId.parse("section-49");
+
+  /** "saved", or the version a refusal names, or the refusal's code. */
+  const outcome = (save: Promise<unknown>) =>
+    save.then(
+      () => "saved",
+      (error: unknown) =>
+        changedVersion(error) ??
+        (typeof error === "object" && error && "code" in error ? error.code : error),
+    );
+
+  /**
+   * Runs `save` while another transaction has changed the record and not committed yet, then commits:
+   * the save has to wait for the row, not decide on what it held before.
+   */
+  async function whileChanging(
+    change: (tx: import("./db/index.ts").SchoolDb) => Promise<unknown>,
+    save: () => Promise<unknown>,
+  ) {
+    const db = index.schoolDb(dbUrl("a"));
+    let result: Promise<unknown> = Promise.resolve();
+    await db.transaction(async (tx) => {
+      await change(tx);
+      result = outcome(save());
+      for (let i = 0; ; i++) {
+        const { rows } = await db.execute(
+          sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        if (rows.length) break;
+        if (i > 200) throw new Error("the save never waited for the row");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    });
+    return result;
+  }
+
+  const page = (text: string) => ({
+    kind: "page" as const,
+    title: text,
+    body: {
+      type: "doc" as const,
+      content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+    },
+  });
+
+  async function newUnit(over: Partial<UnitDraft> = {}) {
+    const draft = { sectionId, title: "Angles", hidden: false, items: [page("A")], ...over };
+    const { id } = await teacher.units.save(draft);
+    const stored = async () => (await teacher.units.list({ sectionId })).find((u) => u.id === id)!;
+    const opened = await stored();
+    return { form: { ...draft, id, version: opened.version }, id, stored };
+  }
+
+  it("refuses an older unit editor, and names the version now stored", async () => {
+    const { form, id, stored } = await newUnit();
+    const { version: _v, ...unversioned } = form;
+    for (const change of [
+      { title: "Lines" },
+      { hidden: true },
+      { items: [page("A"), page("B")] },
+    ]) {
+      await principal.units.save({ ...unversioned, ...change });
+      const now = await stored();
+      expect(await outcome(teacher.units.save({ ...form, title: "Mine" }))).toBe(now.version);
+      expect(await stored()).toEqual(now);
+    }
+    // Moving a unit loses nothing, so it refuses nothing.
+    await principal.units.save(unversioned);
+    await principal.units.move({ id, direction: "up" });
+    expect(await outcome(teacher.units.save({ ...form, title: "Mine" }))).toBe("saved");
+    // The version named in the refusal saves over that version, and over no later one.
+    const mine = { ...form, title: "Mine again", hidden: true };
+    await principal.units.save({ ...unversioned, title: "Theirs" });
+    const told = String(await outcome(teacher.units.save(mine)));
+    await principal.units.save({ ...unversioned, title: "Third" });
+    expect(await outcome(teacher.units.save({ ...mine, version: told }))).toBe(
+      (await stored()).version,
+    );
+    expect((await stored()).title).toBe("Third");
+    expect(await outcome(teacher.units.save({ ...mine, version: (await stored()).version }))).toBe(
+      "saved",
+    );
+    expect(await stored()).toMatchObject({ title: "Mine again", hidden: true });
+    await teacher.units.delete({ id });
+    expect(await outcome(teacher.units.save(form))).toBe("NOT_FOUND");
+  });
+
+  it("takes a unit sent again after a lost reply, whatever the order of its keys", async () => {
+    const { form, id, stored } = await newUnit();
+    const { body, title, kind } = page("Typed");
+    const sent = { ...form, hidden: true, items: [{ body, title, kind }] };
+    await teacher.units.save(sent);
+    expect(await outcome(teacher.units.save(sent))).toBe("saved");
+    expect((await stored()).items).toEqual([page("Typed")]);
+    // Only for what is stored: the same words in a unit someone has since shown are not equal.
+    await principal.units.save({ ...sent, version: undefined, hidden: false });
+    expect(await outcome(teacher.units.save(sent))).toBe((await stored()).version);
+    await teacher.units.delete({ id });
+  });
+
+  it("keeps a unit hidden when an older editor's save crosses the save that hid it", async () => {
+    const { form, id, stored } = await newUnit();
+    const t = index.schoolSchema;
+    const result = await whileChanging(
+      (tx) => tx.update(t.unit).set({ hidden: true }).where(eq(t.unit.id, id)),
+      () => teacher.units.save({ ...form, title: "Typo fixed" }),
+    );
+    expect(result).toBe((await stored()).version);
+    expect(await stored()).toMatchObject({ title: "Angles", hidden: true });
+    expect((await student.units.list({ sectionId })).map((u) => u.id)).not.toContain(id);
+
+    // Many at once from one version: one is saved, the others are told.
+    const { version } = await stored();
+    const all = await Promise.all(
+      ["one", "two", "three", "four"].map((title, i) =>
+        outcome((i % 2 ? teacher : principal).units.save({ ...form, title, version })),
+      ),
+    );
+    expect(all.filter((r) => r === "saved")).toHaveLength(1);
+    expect(new Set(all)).toEqual(new Set(["saved", (await stored()).version]));
+    await teacher.units.delete({ id });
+  });
+
+  async function newWork(over: Partial<AssignmentDraft> = {}) {
+    const { categories } = await teacher.assignments.list({ sectionId });
+    const draft = {
+      sectionId,
+      categoryId: categories[0]!.id,
+      title: "Proofs",
+      kind: "homework" as const,
+      description: "Page 12",
+      dueAt: "2026-12-14T15:00:00",
+      pointsPossible: 10,
+      submission: "online" as const,
+      attachments: [],
+      assignedAt: null,
+      ...over,
+    };
+    const id = (await teacher.assignments.save(draft)).lineItem.id;
+    const stored = () => teacher.assignments.queue({ assignmentId: id });
+    const { version } = await stored();
+    return { form: { ...draft, id, version }, id, stored, categories };
+  }
+  const sees = async (id: string) =>
+    (await outcome(student.assignments.get({ assignmentId: id }))) === "saved";
+
+  it("refuses an older assignment form after a change to any field it saves", async () => {
+    const { form, id, stored, categories } = await newWork();
+    const { version: first, ...unversioned } = form;
+    const changes: Partial<AssignmentDraft>[] = [
+      { categoryId: categories[1]!.id },
+      { title: "Theirs" },
+      { kind: "classwork" },
+      { description: "" },
+      { dueAt: "2026-12-15T15:00:00" },
+      { pointsPossible: 12.5 },
+      { submission: "paper" },
+      { attachments: [{ kind: "link", url: "https://example.org/a" }] },
+      { assignedAt: "2026-12-11T00:00:00" },
+    ];
+    for (const change of changes) {
+      await principal.assignments.save({ ...unversioned, ...change });
+      const now = await stored();
+      expect([change, now.version]).not.toEqual([change, first]);
+      expect([change, await outcome(teacher.assignments.save({ ...form, title: "Mine" }))]).toEqual(
+        [change, now.version],
+      );
+      expect((await stored()).assignment).toEqual(now.assignment);
+    }
+    // The last change scheduled it. Posting scores and one student's date are not the form's.
+    expect(await sees(id)).toBe(false);
+    const { version } = await stored();
+    await principal.assignments.setPosted({ assignmentId: id, posted: true });
+    await principal.assignments.setDueDate({
+      assignmentId: id,
+      studentId: "student-demo-10",
+      dueAt: "2026-12-18T15:00:00",
+    });
+    expect((await stored()).version).toBe(version);
+    // A rubric sets the points, which the form would put back.
+    await principal.rubrics.save({
+      assignmentId: id,
+      criteria: [
+        {
+          title: "Reasons",
+          levels: [
+            { title: "Full", points: 7 },
+            { title: "None", points: 0 },
+          ],
+        },
+      ],
+    });
+    expect(await outcome(teacher.assignments.save({ ...form, version }))).toBe(
+      (await stored()).version,
+    );
+    // An app from before versions saves as it did.
+    expect(await outcome(teacher.assignments.save(unversioned))).toBe("saved");
+    expect((await stored()).assignment.lineItem).toMatchObject({
+      title: "Proofs",
+      pointsPossible: 10,
+    });
+  });
+
+  it("takes an assignment sent again after a lost reply, also when it was to show now", async () => {
+    const { form, id, stored } = await newWork({ assignedAt: "2026-12-11T00:00:00" });
+    expect(await sees(id)).toBe(false);
+    // The server chooses the moment, so the second save has to land on the first one's.
+    const sent = {
+      ...form,
+      assignedAt: null,
+      attachments: [{ kind: "link" as const, url: "https://example.org/a" }],
+    };
+    await teacher.assignments.save(sent);
+    const { assignment } = await stored();
+    clock.setNow("2026-12-09T15:05:00Z");
+    expect(await outcome(teacher.assignments.save(sent))).toBe("saved");
+    clock.setNow(FAKE_SCHOOL_NOW);
+    expect((await stored()).assignment).toEqual(assignment);
+    // Sent again while the first save, a minute ago, is still running.
+    const again = { ...sent, version: (await stored()).version, title: "Again" };
+    const t = index.schoolSchema;
+    await principal.assignments.save({ ...again, assignedAt: "2026-12-11T00:00:00" });
+    const result = await whileChanging(
+      (tx) =>
+        tx
+          .update(t.lineItem)
+          .set({ assignedAt: "2026-12-09T09:59:00" })
+          .where(eq(t.lineItem.id, id)),
+      () => teacher.assignments.save(again),
+    );
+    expect(result).toBe("saved");
+    expect((await stored()).assignment.lineItem.assignedAt).toBe("2026-12-09T09:59:00");
+    // Scheduled again since: the older form would show it.
+    await principal.assignments.save({
+      ...sent,
+      version: undefined,
+      assignedAt: "2026-12-12T00:00:00",
+    });
+    expect(await outcome(teacher.assignments.save(sent))).toBe((await stored()).version);
+    expect(await sees(id)).toBe(false);
+  });
+
+  it("refuses nobody because a scheduled or due day passed", async () => {
+    const scheduled = { assignedAt: "2026-12-10T00:00:00", dueAt: "2026-12-11T15:00:00" };
+    const { form, id, stored } = await newWork(scheduled);
+    clock.setNow("2026-12-14T15:00:00Z");
+    expect((await stored()).version).toBe(form.version);
+    // A form opened before the day, and one opened after it, which says "now".
+    expect(await outcome(teacher.assignments.save({ ...form, title: "Older form" }))).toBe("saved");
+    const { version } = await stored();
+    expect(await outcome(teacher.assignments.save({ ...form, assignedAt: null, version }))).toBe(
+      "saved",
+    );
+    expect((await stored()).assignment.lineItem.assignedAt).toBe(scheduled.assignedAt);
+    clock.setNow(FAKE_SCHOOL_NOW);
+    expect(id).toBe(form.id);
+  });
+
+  it("keeps an assignment scheduled when an older form's save crosses the save that scheduled it", async () => {
+    const { form, id, stored } = await newWork();
+    expect(await sees(id)).toBe(true);
+    const t = index.schoolSchema;
+    const result = await whileChanging(
+      (tx) =>
+        tx
+          .update(t.lineItem)
+          .set({ assignedAt: "2026-12-12T00:00:00" })
+          .where(eq(t.lineItem.id, id)),
+      () => teacher.assignments.save({ ...form, title: "Typo fixed" }),
+    );
+    expect(result).toBe((await stored()).version);
+    expect((await stored()).assignment.lineItem.title).toBe("Proofs");
+    expect(await sees(id)).toBe(false);
+  });
+
+  it("gives versions to the class's staff only, also in a refusal", async () => {
+    const { id } = await newUnit();
+    for (const who of ["student-demo-10", DEMO.parent]) {
+      const shown = await as(who).units.list({ sectionId });
+      expect(shown.map((u) => u.id)).toContain(id);
+      expect(shown.some((u) => "version" in u)).toBe(false);
+    }
+    expect((await as(DEMO.office).units.list({ sectionId })).every((u) => u.version)).toBe(true);
+    const work = await newWork();
+    expect(JSON.stringify(await student.assignments.get({ assignmentId: work.id }))).not.toContain(
+      work.form.version,
+    );
+    // Another class's teacher names their own class with this one's records.
+    const other = as("staff-homeroom-2");
+    const [own] = await other.core.sections({});
+    if (!own) throw new Error("no class");
+    const { categories } = await other.assignments.list({ sectionId: own.id });
+    const theirs = { sectionId: own.id, version: "guess" };
+    expect(
+      await outcome(
+        other.assignments.save({ ...work.form, ...theirs, categoryId: categories[0]!.id }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(
+      await outcome(other.units.save({ id, title: "x", hidden: false, items: [], ...theirs })),
+    ).toBe("FORBIDDEN");
+    await teacher.units.delete({ id });
+  });
+});

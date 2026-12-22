@@ -22,13 +22,14 @@ import {
   type SectionId,
   weightedPercent,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, lt, sql } from "drizzle-orm";
 import { type SignedIn, authed, can, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { refuseStale, versionOf } from "./versions.ts";
 
 const os = authed;
 
@@ -424,6 +425,33 @@ export async function recordQuizScore(
   };
 }
 
+/**
+ * What the assignment form saves. The grading period follows from the due date. `assignedAt` is the
+ * stored day, so a version doesn't change when that day passes.
+ */
+const lineItemForm = {
+  categoryId: t.lineItem.categoryId,
+  title: t.lineItem.title,
+  kind: t.lineItem.kind,
+  description: t.lineItem.description,
+  assignedAt: t.lineItem.assignedAt,
+  dueAt: t.lineItem.dueAt,
+  pointsPossible: t.lineItem.pointsPossible,
+  submission: t.lineItem.submission,
+  attachments: t.lineItem.attachments,
+};
+
+/** A line item with its version, for the class's staff. */
+export async function versionedLineItem(db: SchoolDb, id: string) {
+  const [found] = await db
+    .select({ ...getTableColumns(t.lineItem), version: versionOf(lineItemForm) })
+    .from(t.lineItem)
+    .where(eq(t.lineItem.id, id));
+  if (!found) throw new ORPCError("NOT_FOUND");
+  const { version, ...row } = found;
+  return { row, version };
+}
+
 type NewLineItem = typeof t.lineItem.$inferInsert;
 type Created = "assignedAt" | "source" | "posted";
 
@@ -438,9 +466,11 @@ export async function saveLineItem(
   },
   /** Set only when the line item is new. */
   created: Pick<NewLineItem, Created>,
+  /** An edit is refused if the line item changed since this version. */
+  version?: string,
 ) {
   // One transaction, so the category and grading period checked are the ones the row is saved with.
-  return db.transaction(async (tx) => saveLineItemIn(tx, schoolId, input, created));
+  return db.transaction(async (tx) => saveLineItemIn(tx, schoolId, input, created, version));
 }
 
 async function saveLineItemIn(
@@ -448,6 +478,7 @@ async function saveLineItemIn(
   schoolId: string,
   input: Parameters<typeof saveLineItem>[2],
   created: Pick<NewLineItem, Created>,
+  version: string | undefined,
 ) {
   const [category] = await db
     .select()
@@ -464,6 +495,8 @@ async function saveLineItemIn(
   if (id) {
     const existing = await lineItemFor(db, id);
     if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
+    if (version !== undefined)
+      await refuseStale(db, lineItemForm, [t.lineItem.id, id], input, version);
     const today = todayIn((await school(db)).timeZone);
     const next = { gradingPeriodId: period.id, pointsPossible: input.pointsPossible };
     if (lockedByClosedPeriod(periods, today, existing, next))

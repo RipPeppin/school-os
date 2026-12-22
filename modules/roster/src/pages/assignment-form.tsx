@@ -2,6 +2,9 @@ import {
   type Assignment,
   type AssignmentDraft,
   type Category,
+  changedVersion,
+  errorKind,
+  isScheduled,
   type SectionId,
   SubmissionMode,
   WorkKind,
@@ -16,9 +19,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@school-os/ui/components/dialog";
-import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { SaveProblem } from "@school-os/ui/components/save-problem";
 import {
   Select,
   SelectContent,
@@ -31,29 +34,37 @@ import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { useDraft } from "@school-os/ui/lib/drafts";
 
-import { useFiles, useMe, useSaveAssignment } from "../hooks.ts";
+import { useFiles, useLoadAssignment, useMe, useSaveAssignment } from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
 const modes = ["online", "paper", "none", "quiz", "discussion"] as const satisfies SubmissionMode[];
+
+/** An assignment as it was when its form opened. */
+export type OpenedWork = { assignment: Assignment; version: string };
 
 /** Create or edit an assignment. Saving also creates or updates its gradebook column. */
 export function AssignmentForm({
   sectionId,
   categories,
-  editing,
+  editing: opened,
+  onReload,
   open,
   onOpenChange,
 }: {
   sectionId: SectionId;
   categories: Category[];
-  editing?: Assignment | undefined;
+  editing?: OpenedWork | undefined;
+  /** Starts the form again from the assignment as it is now; give it a new `key`. */
+  onReload?: (now: OpenedWork) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const save = useSaveAssignment();
+  const theirs = useLoadAssignment();
   const { today } = useMe();
   const files = useFiles();
+  const editing = opened?.assignment;
   const li = editing?.lineItem;
   // The text is kept on the device until saved; the other choices are quick to pick again.
   const draftKey = `assignment:${li?.id ?? `new:${sectionId}`}`;
@@ -62,6 +73,8 @@ export function AssignmentForm({
     `${draftKey}:description`,
     li?.description,
   );
+  // Kept with the text: a draft from last week is no newer than what it was typed over.
+  const [version, setVersion, forgetVersion] = useDraft(`${draftKey}:version`, opened?.version);
   const [fields, setFields] = useState<AssignmentDraft>(() => ({
     ...(li && { id: li.id }),
     sectionId,
@@ -91,22 +104,44 @@ export function AssignmentForm({
   };
   const invalid = !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (save.isPending || uploading) return;
+  const changed = changedVersion(save.error);
+  const deleted = !!editing && [save.error, theirs.error].some((e) => errorKind(e) === "notFound");
+  const showsNow = !draft.assignedAt || !isScheduled({ assignedAt: draft.assignedAt }, today);
+
+  const forget = () => {
+    forgetTitle();
+    forgetDescription();
+    forgetVersion();
+  };
+  /** Always the whole form: a field left out could show students work the teacher scheduled. */
+  const send = (over: string) => {
+    if (save.isPending || uploading || theirs.isPending || deleted) return;
     setTried(true);
     if (invalid) return;
-    save.mutate(draft, {
+    theirs.reset();
+    save.mutate(editing ? { ...draft, version: over } : draft, {
       onSuccess: () => {
         if (editing) {
-          forgetTitle();
-          forgetDescription();
+          forget();
         } else {
           setTitle("");
           setDescription("");
         }
         toast.add({ title: t("work.saved"), type: "success" });
         onOpenChange(false);
+      },
+    });
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    send(version);
+  };
+  const loadTheirs = () => {
+    if (!li || theirs.isPending) return;
+    theirs.mutate(li.id, {
+      onSuccess: (now) => {
+        forget();
+        onReload?.(now);
       },
     });
   };
@@ -118,14 +153,18 @@ export function AssignmentForm({
           <DialogHeader>
             <DialogTitle>{editing ? t("work.editTitle") : t("work.new")}</DialogTitle>
           </DialogHeader>
-          <FieldGroup>
+          {/* Still while the other version loads: what is typed now would be lost. */}
+          <FieldGroup inert={theirs.isPending}>
             <Field data-invalid={(tried && !draft.title.trim()) || undefined}>
               <FieldLabel htmlFor={ids.title}>{t("work.title")}</FieldLabel>
               <Input
                 id={ids.title}
                 dir="auto"
                 value={draft.title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setVersion(version);
+                }}
                 required
                 aria-invalid={(tried && !draft.title.trim()) || undefined}
               />
@@ -190,7 +229,10 @@ export function AssignmentForm({
                 dir="auto"
                 rows={4}
                 value={draft.description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  setVersion(version);
+                }}
               />
             </Field>
             <Field>
@@ -221,9 +263,22 @@ export function AssignmentForm({
               onChange={(v) => set("submission", SubmissionMode.parse(v))}
             />
           </FieldGroup>
-          {save.isError && <ErrorText>{t("work.notSaved")}</ErrorText>}
+          {save.error && (
+            <SaveProblem
+              kind={deleted ? "notFound" : errorKind(save.error)}
+              isNew={!editing}
+              refused={t("work.notSaved")}
+              note={showsNow && t("work.mineShows")}
+              theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
+              onSaveMine={() => {
+                if (changed === undefined) return;
+                setVersion(changed);
+                send(changed);
+              }}
+            />
+          )}
           <DialogFooter>
-            <Button type="submit" disabled={save.isPending || uploading}>
+            <Button type="submit" disabled={save.isPending || uploading || !!changed || deleted}>
               {t("work.save")}
             </Button>
           </DialogFooter>

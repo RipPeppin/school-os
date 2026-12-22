@@ -100,7 +100,15 @@ export const assignmentsProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ assignmentId: id }))
-    .output(z.object({ assignment: Assignment, section: Section, entries: z.array(QueueEntry) })),
+    .output(
+      z.object({
+        assignment: Assignment,
+        /** Changes with anything the assignment form saves; for the class's staff only. */
+        version: z.string(),
+        section: Section,
+        entries: z.array(QueueEntry),
+      }),
+    ),
   grade: api
     .route({
       method: "PUT",
