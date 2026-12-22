@@ -115,16 +115,16 @@ function NeedsYou({ open }: { open: Go["open"] }) {
                   <Face id={item.authorId} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className="truncate font-semibold">
-                        <bdi>{who}</bdi>
+                      <span dir="auto" className="truncate font-semibold [text-align:match-parent]">
+                        {who}
                       </span>
                       <time className="text-xs text-muted-foreground" dateTime={item.sentAt}>
                         {when(item.sentAt)}
                       </time>
                     </span>
                     <span className="truncate text-xs text-muted-foreground">{why}</span>
-                    <span className="truncate text-sm">
-                      <bdi>{item.excerpt || t("file")}</bdi>
+                    <span dir="auto" className="truncate text-sm [text-align:match-parent]">
+                      {item.excerpt || t("file")}
                     </span>
                   </span>
                 </Button>
@@ -196,14 +196,22 @@ export function Front({ go }: { go: Go }) {
                   <Button variant="ghost" className={row} onClick={() => go.open({ topic: p.id })}>
                     {other && <Face id={other} />}
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className={cn("truncate", p.unread && "font-semibold")}>
-                        <bdi>{title(p)}</bdi>
+                      <span
+                        dir="auto"
+                        className={cn(
+                          "truncate [text-align:match-parent]",
+                          p.unread && "font-semibold",
+                        )}
+                      >
+                        {title(p)}
                       </span>
                       {latest && d.preferences.previews && (
-                        <span className="truncate text-xs text-muted-foreground">
-                          <bdi>
-                            {latest.authorId === d.viewerId ? t("you") : name(latest.authorId)}
-                          </bdi>
+                        <span
+                          dir="auto"
+                          className="truncate text-xs text-muted-foreground [text-align:match-parent]"
+                        >
+                          {latest.authorId === d.viewerId ? t("you") : name(latest.authorId)}
+
                           {": "}
                           <bdi>{latest.deleted ? t("deleted") : latest.body || t("file")}</bdi>
                         </span>
@@ -314,7 +322,9 @@ export function Places({
   return (
     <nav
       aria-label={t("places")}
-      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2 py-3"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+      tabIndex={0}
+      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       <div>
         <Button variant="ghost" className={row} onClick={go.front}>

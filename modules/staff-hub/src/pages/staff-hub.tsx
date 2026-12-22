@@ -394,7 +394,12 @@ function Hub({ topic, message, channel, view, person }: Route) {
           <Activity {...props} key={JSON.stringify(query)} filter={query} active={!expanded} />
         </section>
       ) : (
-        <div className="mx-auto min-h-0 w-full max-w-3xl min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        <section
+          aria-label={heading}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+          tabIndex={0}
+          className="mx-auto min-h-0 w-full max-w-3xl min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
           {all && current === "all" && (
             <fieldset className="flex flex-wrap gap-2 px-4 py-3">
               <legend className="sr-only">{t("showWhich")}</legend>
@@ -437,7 +442,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
               open={props.open}
             />
           )}
-        </div>
+        </section>
       )}
     </section>
   );
@@ -557,9 +562,14 @@ function Hub({ topic, message, channel, view, person }: Route) {
           <Button onClick={() => destination(undefined)}>{t("returnInbox")}</Button>
         </div>
       ) : front ? (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <section
+          aria-label={t("hub")}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+          tabIndex={0}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
           <Front go={places} />
-        </div>
+        </section>
       ) : (
         <Panes
           focused={focused}
