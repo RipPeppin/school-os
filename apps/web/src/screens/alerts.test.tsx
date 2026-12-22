@@ -2,6 +2,7 @@
 // Emergency alerts on the screen (issue 734): what the sender reads when something goes wrong once
 // the texts may be out, and which alerts lead a staff Home.
 import { type Alert, AlertTemplate, type ApiClient } from "@school-os/contract";
+import { clearDrafts } from "@school-os/ui/lib/drafts";
 import { act } from "react";
 import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { FAKE_SCHOOL_NOW } from "../../../server/src/test-databases.ts";
@@ -75,7 +76,7 @@ describeServer("sending an emergency alert", () => {
     }
   });
 
-  it("keeps saying it can't tell, on both steps, until an alert to families is sent", async () => {
+  it("keeps saying it can't tell, on every step and after a later alert is sent, until it is dismissed", async () => {
     let lost = true;
     const client = withAlerts((real) => ({
       send: (async (input) => {
@@ -98,8 +99,11 @@ describeServer("sending an emergency alert", () => {
     lost = false;
     await click(again);
     await findText("Alert sent");
+    expect(warned()).toBe(true);
     await click(await findButton("Write “All clear”"));
     await findButton("Review and send");
+    expect(warned()).toBe(true);
+    await click(await findButton("I've checked, hide this"));
     expect(warned()).toBe(false);
   });
 
@@ -132,7 +136,7 @@ describeServer("sending an emergency alert", () => {
     expect(queryText(lost)).toBe(true);
   });
 
-  it("clears the warning once a retry after a refusal is sent", async () => {
+  it("says only that it can't tell about the first try once a retry after a refusal is sent", async () => {
     const school = fakeSchool(DEMO.principal);
     const button = await lostThenRefused(school);
     school.network.refuse = undefined;
@@ -140,7 +144,7 @@ describeServer("sending an emergency alert", () => {
     await findText("Alert sent");
     await click(await findButton("Write “All clear”"));
     await findButton("Review and send");
-    expect(queryText("We can't tell whether the alert")).toBe(false);
+    expect(queryText(lost)).toBe(true);
     expect(queryText("This try wasn't sent")).toBe(false);
   });
 
@@ -390,19 +394,96 @@ describeServer("sending an emergency alert", () => {
     expect(queryText(unsure)).toBe(false);
   });
 
-  it("clears an old warning once a later alert is sent, and never trips over a damaged one", async () => {
+  it("shows the latest of several, dismisses them all, and never trips over a damaged one", async () => {
     const { client } = fakeSchool(DEMO.principal);
     const { school } = await client.core.me();
     const key = `school-os:draft:staff-principal:alert-started:${school.id}`;
-    localStorage.setItem(key, "not a time");
-    const button = await review(client);
+    localStorage.setItem(`${key}:not a time`, "x");
+    await review(client);
     expect(queryText(unsure)).toBe(false);
-    localStorage.setItem(key, "2026-12-08T09:30:00Z");
+    for (const day of ["08", "07"])
+      localStorage.setItem(`${key}:2026-12-${day}T15:30:00.000Z:a`, `2026-12-${day}T15:30:00.000Z`);
     await act(async () => window.dispatchEvent(new Event("storage")));
     await findText(/We can't tell whether the alert you started on Tue, Dec 8 at /);
+    await click(await findButton("I've checked, hide this"));
+    expect(queryText(unsure)).toBe(false);
+    expect(localStorage.length).toBe(1); // Only the damaged one.
+  });
+
+  /** Alert A from one tab, its reply held, then a second tab at its review step. */
+  async function twoTabs() {
+    const first = slowSend();
+    await sendAndLeave(first.client);
+    document.body.replaceChildren();
+    const second = fakeSchool(DEMO.principal);
+    return { first, second, button: await review(second.client) };
+  }
+  const stored = () => localStorage.length;
+
+  it("still warns about an unanswered alert after another tab's alert is sent", async () => {
+    const { first, button } = await twoTabs();
     await click(button);
     await findText("Alert sent");
-    expect(localStorage.getItem(key)).toBeNull();
+    await findText(unsure);
+    expect(stored()).toBe(1);
+    await first.answer();
+    await waitFor(() => stored() === 0, "the first alert's entry to go");
+    expect(queryText(unsure)).toBe(false);
+  });
+
+  it("doesn't bring back an answered alert when another tab's alert is refused", async () => {
+    const { first, second, button } = await twoTabs();
+    let answer = () => {};
+    second.network.held = new Promise<void>((resolve) => (answer = resolve));
+    second.network.refuse = "alerts/send";
+    await click(button);
+    await findText(sending);
+    expect(stored()).toBe(2);
+    await first.answer();
+    await waitFor(() => stored() === 1, "the first alert's entry to go");
+    await act(async () => answer());
+    await findText("The alert wasn't sent. Please try again.");
+    expect(stored()).toBe(0);
+    expect(queryText(unsure)).toBe(false);
+  });
+
+  it("stores nothing again when a reply is lost after another tab signed out", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const button = await review(school.client);
+    let answer = () => {};
+    school.network.held = new Promise<void>((resolve) => (answer = resolve));
+    school.network.lost = "alerts/send";
+    await click(button);
+    await findText(sending);
+    expect(stored()).toBe(1);
+    clearDrafts(localStorage); // What signing out does (lib/device.ts).
+    await act(async () => answer());
+    // The page that sent it still says so; the device keeps nothing.
+    await findText(unsure);
+    expect(stored()).toBe(0);
+    await click(await findButton("I've checked, hide this"));
+    await waitFor(() => !queryText(unsure), "the warning to go");
+  });
+
+  it("dismisses an earlier alert during a send, and still warns if that send's reply is lost", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const button = await review(school.client);
+    school.network.lost = "alerts/send";
+    await click(button);
+    await findText(unsure);
+    let answer = () => {};
+    school.network.held = new Promise<void>((resolve) => (answer = resolve));
+    await waitFor(() => !button.hasAttribute("disabled"), "the first send to end");
+    await click(button);
+    await findText(sending);
+    expect(stored()).toBe(2);
+    await click(await findButton("I've checked, hide this"));
+    expect(queryText(unsure)).toBe(false);
+    expect(queryText(sending)).toBe(true);
+    expect(stored()).toBe(1);
+    await act(async () => answer());
+    await findText(unsure);
+    expect(stored()).toBe(1);
   });
 
   it("shows another sender nothing of the first one's alert", async () => {
@@ -439,16 +520,19 @@ describeServer("sending an emergency alert", () => {
     await waitFor(() => localStorage.length === 0, "the marker to go");
   });
 
-  it("still sends, and still warns, where the browser blocks storage", async () => {
-    const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+  it("still sends, and warns on the page that sent it, where the browser blocks storage", async () => {
+    const setItem = vi.fn<() => void>(() => {
       throw new DOMException("full", "QuotaExceededError");
     });
-    onTestFinished(() => blocked.mockRestore());
+    const blocked = { getItem: () => null, setItem, removeItem() {}, key: () => null, length: 0 };
+    vi.stubGlobal("localStorage", { ...blocked, clear() {} });
+    onTestFinished(() => void vi.unstubAllGlobals());
     const school = fakeSchool(DEMO.principal);
     const button = await review(school.client);
     school.network.lost = "alerts/send";
     await click(button);
     await findText(unsure);
+    expect(setItem).toHaveBeenCalled();
     school.network.lost = undefined;
     await click(button);
     await findText("Alert sent");

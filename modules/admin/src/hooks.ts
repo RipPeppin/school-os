@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { errorKind } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
-import { alertMarker } from "./alert-marker.ts";
+import { forgetAlerts, noteAlertStarted } from "./alert-marker.ts";
 
 /** Who is signed in. The shell has already loaded it, so this never waits. */
 export function useMe() {
@@ -268,32 +268,21 @@ const alertKey = (api: ReturnType<typeof useApi>, personId: string) => [
 ];
 
 /**
- * Sends an emergency alert (or a test to the sender). An alert leaves its marker (alert-marker.ts)
- * until there is a definite answer, also when the page that sent it has closed.
+ * Sends an emergency alert (or a test to the sender). An alert leaves its entry (alert-marker.ts)
+ * until it has a definite answer, also when the page that sent it has closed.
  */
 export function useSendAlert() {
   const api = useApi();
   const queryClient = useQueryClient();
   const { school, person } = useMe();
-  const marker = alertMarker(school.id, person.id);
   return useMutation({
     ...api.alerts.send.mutationOptions({
-      onMutate: ({ test }) => {
-        if (test) return undefined;
-        const mine = { before: marker.read(), at: new Date().toISOString() };
-        marker.write(mine.at);
-        return mine;
+      onMutate: ({ test }) => (test ? undefined : noteAlertStarted(school.id, person.id)),
+      onSuccess: (_alert, _input, entry) => {
+        if (entry) forgetAlerts(person.id, [entry]);
       },
-      onSuccess: (_alert, _input, mine) => {
-        // Not one that another tab started later.
-        if (mine && marker.read() <= mine.at) marker.write("");
-      },
-      onError: (error, _input, mine) => {
-        if (!mine) return;
-        if (!surelyNotSent(error)) {
-          // Another tab may have dismissed it before this answer was lost.
-          if (marker.read() < mine.at) marker.write(mine.at);
-        } else if (marker.read() === mine.at) marker.write(mine.before); // Says nothing about an earlier try.
+      onError: (error, _input, entry) => {
+        if (entry && surelyNotSent(error)) forgetAlerts(person.id, [entry]);
       },
       // The sender's own Home shows the alert's notice too, and is where they check after a lost
       // answer. Not awaited: the report must show even when these can't load.

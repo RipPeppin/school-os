@@ -17,7 +17,7 @@ In a large school, sending can take a few minutes. Keep the page open until the 
 
 The report shows the families the text did not reach. Ask the office to phone them. If the report says the notice in the app wasn't posted, tell staff another way. If it says it wasn't saved, keep a note of it, and don't send the alert again.
 
-If the app says it can't tell whether the alert went out, check before you send it again: wait a minute, look for the message on your home page, and ask a parent whether the text came. The warning also shows if you reload the page or open it in another tab. It stays until you hide it or a later alert is sent.
+If the app says it can't tell whether the alert went out, check before you send it again: wait a minute, look for the message on your home page, and ask a parent whether the text came. The warning also shows if you reload the page or open it in another tab. It stays until you hide it, even if a later alert is sent.
 
 ## Who sees it in the app
 

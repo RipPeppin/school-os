@@ -27,10 +27,10 @@ function safely<T>(run: () => T): T | undefined {
 }
 
 // `storage` is undefined where the browser blocks site data: nothing is kept then.
-// `by` names whose draft it is when an answer may arrive after View as has switched the person.
-export const readDraft = (storage: DraftStorage | undefined, key: string, by = owner) =>
-  (by && storage && safely(() => storage.getItem(stored(key, by)))) || "";
+export const readDraft = (storage: DraftStorage | undefined, key: string) =>
+  (owner && storage && safely(() => storage.getItem(stored(key)))) || "";
 
+/** `by` names whose draft it is when an answer may arrive after View as has switched the person. */
 export function saveDraft(
   storage: DraftStorage | undefined,
   key: string,

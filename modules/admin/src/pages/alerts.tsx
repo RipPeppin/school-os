@@ -16,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-gr
 import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 import { useFormat } from "../format.ts";
-import { useAlertMarker } from "../alert-marker.ts";
+import { alertStartedAt, forgetAlerts, useUnansweredAlerts } from "../alert-marker.ts";
 import {
   surelyNotSent,
   useAlertAudience,
@@ -46,11 +46,14 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [message, setMessage] = useState(() => textFor(template, lang));
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
-  // This page is waiting for the report itself. Otherwise an alert to families without a definite
-  // answer is warned about on both steps, until one is sent or the person has checked.
+  // Every alert to families without a definite answer is warned about until the person has checked,
+  // except the one this page is waiting for. `send` still knows a lost one that another tab removed.
   const waiting = send.isPending && !send.variables.test;
-  const { startedAt, dismiss } = useAlertMarker(me.school.id, me.person.id);
-  const unsure = !!startedAt && !waiting;
+  const own = send.context;
+  const unanswered = useUnansweredAlerts(me.school.id).filter((entry) => entry !== own);
+  if (own && send.isError && !surelyNotSent(send.error)) unanswered.push(own);
+  const latest = unanswered.toSorted().at(-1);
+  const startedAt = latest && alertStartedAt(me.school.id, latest);
   const body = useRef<HTMLDivElement>(null);
   // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
   const sending = useRef(false);
@@ -98,7 +101,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
           toast.add({
             title: !surelyNotSent(error)
               ? t("alerts.testUnsure")
-              : unsure
+              : startedAt
                 ? t("alerts.testNotSent")
                 : refusal(error),
             type: "error",
@@ -124,17 +127,19 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
 
   // Not a failed test's error, which its toast told.
   const refused = send.isError && !send.variables.test && surelyNotSent(send.error);
-  const warning = unsure && (
+  const warning = startedAt && (
     <div className="flex flex-col items-start gap-3">
       <ErrorText>
         {refused && `${t("alerts.tryNotSent")} `}
         {t("alerts.unsure", { date: shortDate(startedAt), time: time(startedAt) })}
       </ErrorText>
-      {beingSent !== "alert" && (
+      {/* Not while an alert this page can't hear from is still going out. */}
+      {(waiting || beingSent !== "alert") && (
         <Button
           variant="outline"
           onClick={() => {
-            dismiss();
+            forgetAlerts(me.person.id, unanswered);
+            if (own && unanswered.includes(own)) send.reset();
             body.current?.focus(); // The button goes, so keyboard focus needs a place.
           }}
         >
@@ -147,11 +152,12 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
 
   if (step === "sent" && sent)
     return (
-      <Page width="narrow">
+      <Page ref={body} tabIndex={-1} width="narrow" className="outline-none">
         <PageHeader
           title={t("alerts.reportTitle")}
           description={t("alerts.sentAt", { time: time(sent.sentAt) })}
         />
+        {warning}
         <Report alert={sent} />
         {sent.template !== "allClear" && (
           <Callout>
