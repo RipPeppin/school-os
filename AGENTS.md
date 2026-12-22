@@ -1,6 +1,6 @@
 # school-os: working rules
 
-Status: alpha. The server (`apps/server`) serves every procedure from PostgreSQL; development, tests and the browser checks run on it too, seeded with the generated fake school (#305). Fake data never reaches the browser. The pilot starts when the school approves it. The plan is a decision map in this repo's GitHub issues: one issue labelled `wayfinder:map`, with one child issue per decision (labels `wayfinder:research`, `wayfinder:grilling`, `wayfinder:prototype`, `wayfinder:task`).
+Status: alpha. The server (`apps/server`) serves every procedure from PostgreSQL; development, tests and the browser checks run on it too, seeded with the generated fake school (#305). Fake data never reaches a school's app; only the public demo (`apps/demo`) ships it. The pilot starts when the school approves it. The plan is a decision map in this repo's GitHub issues: one issue labelled `wayfinder:map`, with one child issue per decision (labels `wayfinder:research`, `wayfinder:grilling`, `wayfinder:prototype`, `wayfinder:task`).
 
 ## Commands
 
@@ -27,8 +27,9 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 - `apps/server`: the Hono + oRPC + Drizzle server, one PostgreSQL database per school found through a control database (ADR 0004). See [Run it on the server](docs/development.md#run-it-on-the-server).
 - `apps/web`: the Vite app. Routes, the shell (sidebar built from module manifests, theme, language, View as, help and feedback), translations (`src/locales/<lang>/<area>.ts`, ADR 0011) and the choice of API client. No feature screens.
 - `apps/site`: the public website (Astro, static, on Cloudflare Workers). Read [Site structure](docs/site-structure.md) before you add or move a component there.
+- `apps/demo`: the public demo (#717): `apps/web` and `apps/server` built to run together in the visitor's browser, on PostgreSQL compiled for it, with the fake school. The server runs there unchanged, so new Node-only code in it needs a browser stand-in. Read [The public demo](docs/development.md#the-public-demo) before you change it.
 - `packages/contract`: the oRPC + Zod contract (one file per module in `src/modules/<group>.ts`), record types, `ModuleManifest`, and `ApiProvider`/`useApi` (`@school-os/contract/react`).
-- `packages/fake-data`: the deterministic fake school (`generateDataset`, `DEMO`) that `pnpm db:seed` and the tests load into PostgreSQL, with `src/data/<group>.ts` per module. Only apps/server imports it, never the app (issue 305).
+- `packages/fake-data`: the deterministic fake school (`generateDataset`, `DEMO`) that `pnpm db:seed` and the tests load into PostgreSQL, with `src/data/<group>.ts` per module. Only apps/server imports it, never the app (issue 305); the demo gets it through the server's seed.
 - `packages/ui`: shadcn components on UI SDK ([ADR 0012](docs/adr/0012-ui-sdk-instead-of-base-ui.md)), the app shell and the theme tokens (`src/styles/tokens.css`, the only file with raw colours).
 - `modules/<name>`: one package per module, `@school-os/module-<name>`: `manifest.ts`, `hooks.ts` (the only file that calls the API), `pages/`.
 - Import other packages only through their `exports`. Lint blocks oRPC outside the contract and server, and API access from module pages.

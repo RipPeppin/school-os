@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./main.tsx": "./src/main.tsx"
+  },
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",

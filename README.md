@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Today20092/school-os/discussions/58"><b>Join the pilot</b></a> ·
+  <a href="https://school-os-demo.ayoub-abedrabbo.workers.dev"><b>Try the demo</b></a> ·
   <a href="https://school-os-site.ayoub-abedrabbo.workers.dev">Website</a> ·
   <a href="https://github.com/Today20092/school-os/discussions/categories/ideas">Suggest a feature</a> ·
   <a href="docs/roadmap.md">Roadmap</a> ·

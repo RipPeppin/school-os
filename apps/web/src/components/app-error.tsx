@@ -113,6 +113,7 @@ export function ScreenError({ error, reset }: { error: unknown; reset: () => voi
 /** Opens the feedback sheet on "Something broke", with the error's code when there is one. */
 function ReportButton({ errorRef }: { errorRef?: string | undefined }) {
   const { t } = useTranslation();
+  if (import.meta.env.VITE_DEMO) return null;
   return (
     <Button variant="outline" onClick={() => openFeedback({ category: "broken", errorRef })}>
       {t("feedback.error.report")}

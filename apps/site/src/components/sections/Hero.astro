@@ -23,7 +23,13 @@ const action = "h-11 px-5 text-base";
       open source and in alpha.
     </p>
     <div class="mt-7 flex flex-col gap-3 sm:flex-row">
-      <a href="#roles" class={cn(buttonVariants({ size: "lg" }), action)}>See how it works</a>
+      <a href={site.demoUrl} class={cn(buttonVariants({ size: "lg" }), action)}>Try the demo</a>
+      <a
+        href="#roles"
+        class={cn(buttonVariants({ variant: "outline", size: "lg" }), action, "bg-transparent")}
+      >
+        See how it works
+      </a>
       <a
         href={site.helpUrl}
         class={cn(buttonVariants({ variant: "outline", size: "lg" }), action, "bg-transparent")}
@@ -31,5 +37,8 @@ const action = "h-11 px-5 text-base";
         Read the help
       </a>
     </div>
+    <p class="mt-3 text-sm text-muted-foreground">
+      The demo is a made-up school of your own, in your browser. No sign-up, and nothing is really sent.
+    </p>
   </div>
 </section>

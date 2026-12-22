@@ -1,0 +1,33 @@
+{
+  "name": "@school-os/demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed": "node --import ./seed/register.ts seed/build.ts",
+    "build": "pnpm seed && vite build",
+    "preview": "vite preview --host",
+    "deploy": "pnpm build && wrangler deploy",
+    "test": "pnpm build && playwright test"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@noble/hashes": "^2.5.0",
+    "@school-os/server": "workspace:*",
+    "@school-os/ui": "workspace:*",
+    "@school-os/web": "workspace:*",
+    "lucide-react": "^1.89.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2",
+    "wrangler": "^4.173.1"
+  }
+}
