@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { GradeInput, ownDueDates } from "./assignments.ts";
 import {
+  gradeMove,
   countedScore,
   handInStatus,
   letterFor,
@@ -327,5 +328,17 @@ describe("trendWithFinal (issue 203)", () => {
     ]);
     expect(trendWithFinal([], 0, "2026-12-10")).toEqual([{ date: "2026-12-10", percent: 0 }]);
     expect(trendWithFinal(points, 60, "2026-12-05")).toHaveLength(2);
+  });
+});
+
+describe("gradeMove (issue 799)", () => {
+  const point = (date: string, percent: number) => ({ date, percent });
+  it("compares with the last point from two weeks ago or earlier", () => {
+    const points = [point("2026-11-01", 50), point("2026-11-25", 70), point("2026-12-01", 62.5)];
+    expect(gradeMove(points, "2026-12-09")).toBe(-7.5);
+  });
+  it("compares with the first point when all are newer, and needs two", () => {
+    expect(gradeMove([point("2026-12-07", 80), point("2026-12-08", 90)], "2026-12-09")).toBe(10);
+    expect(gradeMove([point("2026-12-08", 90)], "2026-12-09")).toBeNull();
   });
 });
