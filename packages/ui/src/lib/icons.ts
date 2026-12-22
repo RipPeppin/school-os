@@ -2,6 +2,9 @@
 // Pick from here before importing an icon from lucide-react directly, so a shape never means two things.
 import {
   BackpackIcon,
+  BriefcaseIcon,
+  GraduationCapIcon,
+  MessageSquareHeartIcon,
   BookOpenIcon,
   CalculatorIcon,
   FlaskConicalIcon,
@@ -113,6 +116,16 @@ export const messageIcon = {
   urgent: SirenIcon,
   message: MessageSquareIcon,
 } as const satisfies Record<string, LucideIcon>;
+
+/** Who wrote, beside the word for it. A family's message takes the message shape, and
+ * `staff` is Staff Hub's icon too. */
+export const senderIcon = {
+  student: GraduationCapIcon,
+  staff: BriefcaseIcon,
+} as const satisfies Record<string, LucideIcon>;
+
+/** Feedback about the app: the button that sends it and the page that reads it. */
+export const feedbackIcon = MessageSquareHeartIcon;
 
 /** Weekly memo categories (MemoCategory in the contract). Neutral, like every category. */
 export const memoCategoryIcon = {
