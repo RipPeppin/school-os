@@ -42,6 +42,7 @@ export const units = {
   pageBody: "الصفحة",
   loading: "جارٍ التحميل…",
   saveFailed: "لم يتم حفظ الوحدة. حاول مرة أخرى.",
+  mineShows: "نسختك غير مخفية، فإذا حفظتها سيرى الطلاب وأولياء الأمور هذه الوحدة.",
   delete: "حذف الوحدة",
   confirmDelete: "حذف نهائي",
   cancel: "إلغاء",

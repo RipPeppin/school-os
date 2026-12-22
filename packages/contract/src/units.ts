@@ -73,6 +73,11 @@ export const UnitDraft = z.object({
     .refine((items) => uniqueIds(items.flatMap((i) => (i.kind === "practice" ? [i] : []))), {
       message: "Give each practice quiz its own ID.",
     }),
+  /**
+   * The version the editor opened with. If the record changed since, the save is refused with
+   * `recordChanged`. Without one, the save replaces whatever is stored.
+   */
+  version: z.string().max(64).optional(),
 });
 
 export const Unit = z.object({
@@ -85,7 +90,11 @@ export const Unit = z.object({
 });
 
 /** A unit as the list returns it. Work that was deleted drops out. */
-export const ShownUnit = Unit.extend({ items: z.array(ShownUnitItem) });
+export const ShownUnit = Unit.extend({
+  items: z.array(ShownUnitItem),
+  /** Changes with anything the unit editor saves; for the class's staff only. */
+  version: z.string().optional(),
+});
 
 export type UnitItem = z.infer<typeof UnitItem>;
 export type ShownUnitItem = z.infer<typeof ShownUnitItem>;
