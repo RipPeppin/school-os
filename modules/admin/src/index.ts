@@ -7,4 +7,5 @@ export { FeedbackPage } from "./pages/feedback.tsx";
 export { ImportPage } from "./pages/import.tsx";
 export { PermissionsPage } from "./pages/permissions.tsx";
 export { SchoolSettingsPage } from "./pages/school-settings.tsx";
+export { StandardsPage } from "./pages/standards.tsx";
 export { WebhooksPage } from "./pages/webhooks.tsx";

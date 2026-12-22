@@ -6,7 +6,7 @@ import {
   type Person,
   type Result,
 } from "@school-os/contract";
-import { toCsv } from "@school-os/ui/lib/csv";
+import { toCsv } from "@school-os/contract";
 
 type ClassGrades = {
   lineItems: LineItem[];

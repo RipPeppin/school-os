@@ -47,6 +47,7 @@ import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
 import { staffLinks } from "./data/links.ts";
+import { buildStandards } from "./data/standards.ts";
 import { buildGroups } from "./data/groups.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
@@ -754,6 +755,7 @@ export function generateDataset(seed = 20261209): Dataset {
     lunch: buildLunch(),
     projects: staffProjects,
     staffLinks: staffLinks(),
+    standardSets: buildStandards(),
     groups: buildGroups(people),
     auditLog: [],
     finalGrades: [],
@@ -804,6 +806,7 @@ export type Dataset = {
   projects: Project[];
   /** Links on the staff home page (issue 486). */
   staffLinks: ReturnType<typeof staffLinks>;
+  standardSets: ReturnType<typeof buildStandards>;
   /** Groups that aren't classes (issue 483). */
   groups: StudentGroup[];
   /** Append-only (ADR 0007). */

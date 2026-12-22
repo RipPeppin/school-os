@@ -184,7 +184,12 @@ describePostgres("idempotency keys on PostgreSQL", () => {
   // Issue 720. Every procedure in the contract, so a new one is covered without a list here. A claim
   // comes before the input is checked, so an empty input shows whether the key would be saved.
   it("claims a key for changes only, never for a read, on /rpc and /api", async () => {
-    const cookie = await cookieFor(DEMO.principal);
+    // Three calls to every procedure is more than one person may make in a minute, so each form has its own.
+    const cookies = {
+      rpc: await cookieFor(DEMO.principal),
+      "rpc/": await cookieFor(DEMO.office),
+      api: await cookieFor(DEMO.teacher),
+    };
     const procedures: { path: string[]; method: string; url: string; reads: boolean }[] = [];
     const walk = (node: object, path: string[]) => {
       for (const [name, value] of Object.entries(node)) {
@@ -224,7 +229,11 @@ describePostgres("idempotency keys on PostgreSQL", () => {
           const res = await app.fetch(
             new Request(`http://localhost${to}`, {
               method: verb,
-              headers: { cookie, "content-type": "application/json", "idempotency-key": "walk" },
+              headers: {
+                cookie: cookies[name],
+                "content-type": "application/json",
+                "idempotency-key": "walk",
+              },
               ...(verb !== "GET" && { body: name === "api" ? "{}" : '{"json":{}}' }),
             }),
           );

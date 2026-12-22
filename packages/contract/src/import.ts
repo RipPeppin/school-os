@@ -133,12 +133,22 @@ export type Uncertain = {
 export const DECISIONS = ["join", "separate", "skip", "add", "same"] as const;
 export type Decision = (typeof DECISIONS)[number];
 
-/** RFC 4180-style CSV: quoted fields, doubled quotes, commas and newlines inside quotes. */
-export function parseCsv(text: string): string[][] {
+/**
+ * RFC 4180-style CSV: quoted fields, doubled quotes, commas and newlines inside quotes. Blank rows are
+ * left out unless `keepBlank`, which keeps a row's place the same as in the spreadsheet. `onBadQuote` hears
+ * the row of each quote that doesn't wrap a whole cell, or never closes: it can swallow the rows after it.
+ */
+export function parseCsv(
+  text: string,
+  keepBlank = false,
+  onBadQuote?: (row: number) => void,
+): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  // The row a quoted cell opened on, until the comma or line break that ends the cell.
+  let opened: number | undefined;
   const src = text.replace(/^﻿/, "");
   for (let i = 0; i < src.length; i++) {
     const c = got(src[i]);
@@ -148,21 +158,44 @@ export function parseCsv(text: string): string[][] {
         i++;
       } else if (c === '"') quoted = false;
       else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") {
+    } else if (c === '"') {
+      if (opened !== undefined || field.trim()) onBadQuote?.(rows.length + 1);
+      quoted = true;
+      opened = rows.length + 1;
+    } else if (c === ",") {
       row.push(field);
       field = "";
+      opened = undefined;
     } else if (c === "\n" || c === "\r") {
       if (c === "\r" && src[i + 1] === "\n") i++;
       row.push(field);
-      if (row.some((f) => f.trim() !== "")) rows.push(row);
+      if (keepBlank || row.some((f) => f.trim() !== "")) rows.push(row);
       row = [];
       field = "";
-    } else field += c;
+      opened = undefined;
+    } else {
+      if (opened !== undefined && c.trim()) onBadQuote?.(opened);
+      field += c;
+    }
   }
+  if (quoted) onBadQuote?.(rows.length + 1);
   row.push(field);
   if (row.some((f) => f.trim() !== "")) rows.push(row);
   return rows;
+}
+
+type Cell = string | number | null | undefined;
+
+// A text cell starting with one of these runs as a formula in Excel and Sheets (CSV injection).
+const formula = /^[=+\-@\t\r]/;
+
+/** Rows as CSV: every cell quoted, text that a spreadsheet would run as a formula prefixed with '. */
+export function toCsv(rows: Cell[][]) {
+  const cell = (v: Cell) => {
+    const text = typeof v === "string" && formula.test(v) ? `'${v}` : String(v ?? "");
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  return rows.map((row) => row.map(cell).join(",")).join("\r\n");
 }
 
 export const normalizeEmail = (v?: string) => v?.trim().toLowerCase() || undefined;

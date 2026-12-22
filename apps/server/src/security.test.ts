@@ -504,6 +504,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "surveys.close": (c) => c.surveys.close({ id: "any" }),
     "surveys.results": (c) => c.surveys.results({ id: "any" }),
     "surveys.setRules": (c) => c.surveys.setRules({ youngestGrade: null, minGroup: 5 }),
+    "standards.sets": (c) => c.standards.sets(),
+    "standards.list": (c) => c.standards.list({ setId: "standards-math" }),
+    "standards.preview": (c) => c.standards.preview({ source: { kind: "case", file: "{}" } }),
+    "standards.import": (c) =>
+      c.standards.import({ source: { kind: "case", file: "{}" }, fingerprint: "x" }),
+    "standards.setActive": (c) => c.standards.setActive({ setId: "standards-math", active: false }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -1895,6 +1901,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "drills.remove": () => as(DEMO.office).drills.remove({ drillId: "drill-none" }),
     "drills.renameKind": () => as(DEMO.teacher).drills.renameKind({ kind: "fire", to: "x" }),
     "drills.removeKind": () => as(DEMO.office).drills.removeKind({ kind: "fire" }),
+    // Curriculum standard sets (issue 606): the Principal and whoever the school gives manageStandards.
+    "standards.sets": () => as(DEMO.teacher).standards.sets(),
+    "standards.list": () => as(DEMO.office).standards.list({ setId: "standards-math" }),
+    "standards.preview": () =>
+      as(DEMO.teacher).standards.preview({ source: { kind: "case", file: "{}" } }),
+    "standards.import": () =>
+      as(DEMO.parent).standards.import({ source: { kind: "case", file: "{}" }, fingerprint: "x" }),
+    "standards.setActive": () =>
+      as(DEMO.office).standards.setActive({ setId: "standards-math", active: false }),
     "webhooks.list": () => as(DEMO.office).webhooks.list(),
     "webhooks.create": () =>
       as(DEMO.office).webhooks.create({
@@ -2060,6 +2075,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "imports.classroomConnect": "read",
     "imports.previewClassroom": "read",
     "imports.commitClassroom": "records.imported",
+    "standards.sets": "read",
+    "standards.list": "read",
+    "standards.preview": "read",
+    "standards.import": "standards.imported",
+    "standards.setActive": "standards.switched",
     "exports.oneRoster": "records.exported",
     "exports.full": "records.exported",
     "feedback.send": "self",
@@ -3009,6 +3029,28 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.teacher, // The soccer team's owner.
         call: (c) => c.groups.setAttendance({ id: "group-soccer", on: false }),
         subject: "group-soccer",
+      },
+      "standards.import": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const change = {
+            setId: "standards-islamic",
+            source: {
+              kind: "csv" as const,
+              title: "Islamic Studies, grade 5",
+              file: csv("code,text,subject,grade,parent_code", `AUD.${run},Audit,Fiqh,5,`),
+            },
+          };
+          const preview = await c.standards.preview(change);
+          if (preview.kind !== "ready") throw new Error(JSON.stringify(preview));
+          return c.standards.import({ ...change, fingerprint: preview.fingerprint });
+        },
+        subject: "standards-islamic",
+      },
+      "standards.setActive": {
+        actor: DEMO.principal,
+        call: (c) => c.standards.setActive({ setId: "standards-math", active: false }),
+        subject: "standards-math",
       },
     };
 

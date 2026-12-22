@@ -81,6 +81,7 @@ export default defineConfig({
             "webhooks",
             "read-feedback",
             "record-drills",
+            "curriculum-standards",
             "school-settings",
           ],
         },
