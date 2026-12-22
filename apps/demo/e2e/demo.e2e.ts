@@ -19,6 +19,8 @@ const todo = (page: Page) =>
 test("a teacher's change reaches the student, survives a refresh, and goes with Start over", async ({
   page,
 }) => {
+  // It starts the demo several times, and a start can take 45 seconds on a CI runner; 60 seconds is too short.
+  test.slow();
   const outside = outsideRequests(page);
   await openDemo(page);
   const app = appIn(page);

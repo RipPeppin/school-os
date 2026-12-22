@@ -246,6 +246,13 @@ jobs:
       - run: pnpm --filter @school-os/demo exec playwright install --with-deps chromium-headless-shell firefox webkit
       - run: pnpm --filter @school-os/demo build
       - run: pnpm --filter @school-os/demo exec playwright test --shard ${{ matrix.shard }}/3
+      # Traces of failed tests; the school is fake, so they hold no real data.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-test-results-${{ matrix.shard }}
+          path: apps/demo/test-results
+          retention-days: 7
 
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
   image:
