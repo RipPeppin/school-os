@@ -9,6 +9,7 @@
     "dev:agent": "node scripts/dev-agent.mjs",
     "build": "pnpm --filter @school-os/web --filter @school-os/help --filter @school-os/site build",
     "typecheck": "tsc --noEmit",
+    "typecheck:fast": "tsrs --noEmit",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -44,8 +45,8 @@
     "happy-dom": "^21.0.4",
     "knip": "^6.56.0",
     "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxlint": "1.98.0",
+    "tsrs": "7.1.0",
     "typescript": "~7.0.2",
     "vitest": "^5.1.2",
     "zod": "^4.6.7"

@@ -10,6 +10,7 @@ import {
 import { Fragment, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { getI18n, useTranslation } from "react-i18next";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -366,7 +367,10 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
           </ErrorText>
         )}
         {save.isSuccess && !isNew && (
-          <output className="text-sm text-muted-foreground">{t("lunch.manage.saved")}</output>
+          <output className="text-sm text-muted-foreground">
+            <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
+            {t("lunch.manage.saved")}
+          </output>
         )}
         <div className="flex flex-wrap gap-2">
           <Button

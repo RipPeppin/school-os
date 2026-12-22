@@ -27,7 +27,7 @@ import { NoAccess } from "./components/no-access.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
 import { useMe } from "./core/hooks.ts";
 import { Button } from "@school-os/ui/components/button";
-import { statusIcon } from "@school-os/ui/lib/icons";
+import { senderIcon, statusIcon } from "@school-os/ui/lib/icons";
 import { shortcuts } from "@school-os/ui/lib/shortcuts";
 import { toast } from "@school-os/ui/components/toast";
 import {
@@ -117,9 +117,14 @@ function useStaffAlerts(
       seen.current = current;
       if (document.visibilityState === "visible")
         toast.add({
-          title: reminder
-            ? t("staffHub.newReminder")
-            : t("staffHub.newAttention", { n: status.alerts }),
+          title: (
+            <span className="flex items-center gap-2">
+              <senderIcon.staff aria-hidden className="size-4 shrink-0" />
+              {reminder
+                ? t("staffHub.newReminder")
+                : t("staffHub.newAttention", { n: status.alerts })}
+            </span>
+          ),
           action: {
             label: t("staffHub.openMessage"),
             onAction: () =>

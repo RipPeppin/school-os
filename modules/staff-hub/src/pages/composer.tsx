@@ -35,6 +35,7 @@ import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
+import { isSendKey, useTouchKeyboard } from "@school-os/ui/lib/send-keys";
 import { cn } from "@school-os/ui/lib/utils";
 import { useComposerDraft } from "../draft.ts";
 import {
@@ -44,6 +45,7 @@ import {
   useSend,
   useTopicState,
   useTemporaryQuoteChanged,
+  useMe,
 } from "../hooks.ts";
 import { Media, MediaTools, useTransfers } from "./media.tsx";
 import { InsertLink } from "./insert-link.tsx";
@@ -122,6 +124,9 @@ export function Composer({
 }: ComposerProps) {
   const { d, t, name, people, scheduledTime, reach, channelName, matchPerson } = useHub();
   const fieldId = useId();
+  const { enterToSend } = useMe();
+  const touch = useTouchKeyboard();
+  const enterSends = enterToSend && !touch;
   const area = useRef<HTMLTextAreaElement>(null);
   const draft = useComposerDraft(target, requestedTopic);
   const { draft: v, change } = draft;
@@ -384,7 +389,7 @@ export function Composer({
       pick(choices[current]);
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && (e.ctrlKey || e.metaKey || d.preferences.enterToSend)) {
+    if (isSendKey(e, enterSends)) {
       e.preventDefault();
       if (!trigger) submit();
       else complete(null);
@@ -768,7 +773,7 @@ export function Composer({
         )}
       </fieldset>
       <p id={fieldId + "-help"} className={expanded ? "text-xs text-muted-foreground" : "sr-only"}>
-        {t("mentionHelp")} {d.preferences.enterToSend ? t("newLine") : t("enterHelp")}
+        {t("mentionHelp")} {touch ? t("enterAddsLine") : enterSends ? t("newLine") : t("enterHelp")}
       </p>
       {draft.temporary ? (
         <p className="px-1 text-xs text-muted-foreground">{t("temporaryDraft")}</p>

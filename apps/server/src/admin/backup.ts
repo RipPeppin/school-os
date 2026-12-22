@@ -1,6 +1,7 @@
 // Backup, export and restore of a school's data and stored files. A backup is written atomically and
 // ends with its checksum; a restore sets the current data aside and puts it back if anything fails.
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { eq, sql } from "drizzle-orm";
@@ -29,21 +30,25 @@ const backupFields = {
   sequences: z.record(z.string(), z.string().regex(/^\d+$/)).optional(),
   tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
 };
+const BackupFile2 = z.object({
+  format: z.literal(2),
+  ...backupFields,
+  migrations: z.number().int().nonnegative(),
+  /** The school's control-database entry, without its database URL (it holds a password). */
+  control: z.object({ hostname: z.string(), sessionsRevokedAt: z.string().nullable() }),
+  /** SHA-256 of every byte before `,"sha256"`: a truncated or edited file fails it. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
 const BackupFile = z.discriminatedUnion("format", [
   // Written before checksums; still restorable.
   z.object({ format: z.literal(1), ...backupFields }),
-  z.object({
-    format: z.literal(2),
-    ...backupFields,
-    migrations: z.number().int().nonnegative(),
-    /** The school's control-database entry, without its database URL (it holds a password). */
-    control: z.object({ hostname: z.string(), sessionsRevokedAt: z.string().nullable() }),
-    /** SHA-256 of every byte before `,"sha256"`: a truncated or edited file fails it. */
-    sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  }),
+  BackupFile2,
 ]);
 type BackupFile = z.infer<typeof BackupFile>;
 const CHECKSUM_FIELD = ',"sha256":"';
+/** Starts the school's rows, after everything else a backup says about itself. */
+const TABLES_FIELD = ',"tables":{';
+const BackupHead = BackupFile2.omit({ tables: true, sha256: true });
 
 /** Reads and checks a backup file. Throws `bad_backup` for anything that isn't a whole, valid one. */
 export async function readBackup(file: string): Promise<BackupFile> {
@@ -70,6 +75,35 @@ export async function readBackup(file: string): Promise<BackupFile> {
     if (sum !== result.data.sha256) throw bad("its checksum does not match (damaged or edited).");
   }
   return result.data;
+}
+
+/**
+ * What a backup file says about itself, without its rows: a folder holds weeks of backups, too much to
+ * load in full for each new one. Checked by its checksum; undefined for a file `readBackup` has to judge.
+ */
+async function readBackupHead(file: string) {
+  const hash = createHash("sha256");
+  const ending = CHECKSUM_FIELD.length + 64 + '"}'.length;
+  let start = Buffer.alloc(0);
+  let head: string | undefined;
+  // The last bytes read so far: they may be the checksum, which is not part of what it covers.
+  let held = Buffer.alloc(0);
+  for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) {
+    const bytes = Buffer.from(chunk);
+    if (head === undefined) {
+      start = Buffer.concat([start, bytes]);
+      if (!start.toString("latin1", 0, 12).startsWith('{"format":2,')) return undefined;
+      const end = start.indexOf(TABLES_FIELD);
+      if (end !== -1) head = `${start.toString("utf8", 0, end)}}`;
+    }
+    held = Buffer.concat([held, bytes]);
+    const covered = Math.max(0, held.length - ending);
+    hash.update(held.subarray(0, covered));
+    held = held.subarray(covered);
+  }
+  if (head === undefined || held.toString() !== `${CHECKSUM_FIELD}${hash.digest("hex")}"}`)
+    return undefined;
+  return BackupHead.safeParse(JSON.parse(head)).data;
 }
 
 type Row = Record<string, unknown>;
@@ -132,7 +166,9 @@ export async function backup(opts: {
             sequences,
           };
           await write(`${JSON.stringify(head).slice(0, -1)},"control":${JSON.stringify(control)}`);
-          await write(`,"files":${JSON.stringify(files)},"tables":{`);
+          await write(`,"files":${JSON.stringify(files)}${TABLES_FIELD}`);
+          // Otherwise PostgreSQL may start a big table in the middle, to share another query's reading.
+          await tx.execute(sql`set local synchronize_seqscans = off`);
           let firstTable = true;
           for (const name of await publicTables(tx)) {
             if (opts.reason === "export" && SIGN_IN_TABLES.test(name)) continue;
@@ -155,27 +191,29 @@ const PAGE_ROWS = 1000;
 
 /**
  * Writes a table's rows as JSON, a page at a time in physical order, so neither PostgreSQL nor
- * this process holds the whole table at once. The read-only snapshot keeps the pages consistent.
+ * this process holds the whole table at once. A cursor reads the table once; asking for each page
+ * with a query sorted all the rows after it again.
  */
 async function streamRows(
   tx: Pick<SchoolDb, "execute">,
   name: string,
   write: (text: string) => Promise<void>,
 ) {
-  let after = "(0,0)";
+  await tx.execute(
+    sql`declare backup_rows no scroll cursor for select row_to_json(t) as row from ${quote(name)} t`,
+  );
   let first = true;
   for (;;) {
-    const { rows } = await tx.execute<{ at: string; row: Row }>(
-      sql`select ctid::text as at, row_to_json(t) as row from ${quote(name)} t where ctid > ${after}::tid order by ctid limit ${PAGE_ROWS}`,
+    const { rows } = await tx.execute<{ row: Row }>(
+      sql`fetch ${sql.raw(String(PAGE_ROWS))} from backup_rows`,
     );
     for (const { row } of rows) {
       await write(`${first ? "" : ","}${JSON.stringify(row)}`);
       first = false;
     }
-    const last = rows.at(-1);
-    if (!last || rows.length < PAGE_ROWS) return;
-    after = last.at;
+    if (rows.length < PAGE_ROWS) break;
   }
+  await tx.execute(sql`close backup_rows`);
 }
 
 /**
@@ -240,10 +278,13 @@ async function keysInBackups(dir: string, schoolId: string) {
   for (const name of names) {
     if (!name.startsWith(`${schoolId}-`) || !name.endsWith(".json")) continue;
     // A damaged file can't be restored anyway; it must not stop today's backup.
-    const content = await readBackup(join(dir, name)).catch((error: unknown) => {
-      console.error(`Skipping ${name}: ${errorText(error)}`);
-      return undefined;
-    });
+    const path = join(dir, name);
+    const content = await readBackupHead(path)
+      .then(async (head) => head ?? (await readBackup(path)))
+      .catch((error: unknown) => {
+        console.error(`Skipping ${name}: ${errorText(error)}`);
+        return undefined;
+      });
     if (content?.schoolId === schoolId) for (const k of content.files) keys.add(k);
   }
   return keys;

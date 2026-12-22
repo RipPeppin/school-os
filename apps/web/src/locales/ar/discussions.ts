@@ -3,6 +3,7 @@ export const discussions = {
   none: "لا نقاشات بعد",
   noneDetail: "ابدأ نقاشًا بسؤال يجيب عنه الصف.",
   all: "كل النقاشات",
+  student: "طالب",
   notFound: "هذا النقاش غير متاح. ربما حُذف.",
   replies_zero: "لا ردود",
   replies_one: "رد واحد",

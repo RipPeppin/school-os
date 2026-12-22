@@ -1,0 +1,62 @@
+---
+import { buttonVariants } from "@school-os/ui/components/button";
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import { cn } from "@school-os/ui/lib/utils";
+import { Gauge, MessagesSquare, School } from "lucide-react";
+import { site } from "@/data/site";
+
+// Goals from docs/principles.md and PRODUCT.md. Say what we aim for, not results we can't show yet.
+const aims = [
+  {
+    title: "Islamic schools first, open to all",
+    text: "We start with the needs of Islamic schools. The app works in English and Arabic, and Hifdh tracking is planned. We are building it for every school.",
+    icon: School,
+  },
+  {
+    title: "Light on hardware",
+    text: "We build for inexpensive Chromebooks, phones and modest servers, so a school shouldn't have to buy new computers.",
+    icon: Gauge,
+  },
+  {
+    title: "Quick to improve",
+    text: "When a school tells us what slows it down, we want to fix it quickly and share the improvement with every school.",
+    icon: MessagesSquare,
+  },
+];
+const heading = "text-2xl tracking-[-0.02em] sm:text-3xl";
+---
+
+<section aria-label="Sponsor school-os" class="mx-auto max-w-6xl space-y-20 px-5 sm:px-8">
+  <article aria-labelledby="sponsor">
+    <h2 id="sponsor" class={heading}>Sponsor the work</h2>
+    <p class="mt-4 max-w-[65ch] text-lg">
+      Ayoub leads school-os and builds it with AI coding agents. It is in alpha: no school uses it
+      yet, and a pilot school comes next. Your sponsorship goes directly to Ayoub and pays for
+      development time and the project's costs. Give once or monthly, in any amount.
+    </p>
+    <p class="mt-7">
+      <a href={site.sponsorUrl} class={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}>
+        Sponsor on GitHub
+      </a>
+    </p>
+    <p class="mt-4 max-w-[65ch] text-muted-foreground">
+      You need a GitHub account. A sponsorship is not a tax-deductible donation. school-os stays
+      free either way, and sponsors never get access to a school's data.
+    </p>
+  </article>
+
+  <article aria-labelledby="aims">
+    <h2 id="aims" class={heading}>What you help build</h2>
+    <ul class="mt-8 grid gap-x-12 gap-y-8 border-t-2 border-paper-foreground pt-8 sm:grid-cols-3">
+      {
+        aims.map((aim) => (
+          <li>
+            <IconTile icon={aim.icon} tone="medium" size="lg" />
+            <h3 class="mt-4 text-lg">{aim.title}</h3>
+            <p class="mt-2 text-muted-foreground">{aim.text}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </article>
+</section>

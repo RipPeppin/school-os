@@ -104,6 +104,7 @@ export {
   countedScore,
   counts,
   daysLate,
+  gradeMove,
   gradeTrend,
   handInStatus,
   letterFor,

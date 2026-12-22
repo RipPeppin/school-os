@@ -394,3 +394,29 @@ describe("re-running an import", () => {
     ).toEqual([]);
   });
 });
+
+describe("a big file", () => {
+  it("looks students up without searching the whole school for every row", () => {
+    let reads = 0;
+    const existing = Array.from({ length: 300 }, (_, i): Person => ({
+      get id() {
+        reads++;
+        return PersonId.parse(`p-${i}`);
+      },
+      schoolId: "s",
+      givenName: `Child${i}`,
+      familyName: "Haddad",
+      gradeLevel: 3,
+      roles: ["student"],
+      access: [],
+    }));
+    const file = csv(
+      ...existing.map((p, i) => `${p.givenName},Haddad,3,Parent${i},Family${i},g${i}@example.com,`),
+    );
+    const { rows } = readRows(file);
+    reads = 0;
+    const { uncertain } = proposeFamilies(rows, existing);
+    expect(uncertain.filter((u) => u.kind === "possibleDuplicate")).toHaveLength(300);
+    expect(reads).toBeLessThan(3000);
+  });
+});

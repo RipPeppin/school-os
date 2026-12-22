@@ -142,7 +142,10 @@ async function verify(file: FileBody): Promise<FileBody> {
       },
       pull: async (c) => {
         const r = await reader.read();
-        if (r.done) return c.close();
+        if (r.done) {
+          c.close();
+          return;
+        }
         size += r.value.byteLength;
         if (size > MAX_FILE_BYTES) throw refuse("File is too large");
         if (text && r.value.includes(0)) throw refuse(`File content is not a ${file.type} file`);
@@ -172,7 +175,10 @@ function fileStream(
   return new ReadableStream<Uint8Array>({
     pull: async (c) => {
       const r = await chunks.next();
-      if (r.done) return c.close();
+      if (r.done) {
+        c.close();
+        return;
+      }
       if (r.value instanceof Uint8Array) c.enqueue(r.value);
     },
     cancel: async () => {

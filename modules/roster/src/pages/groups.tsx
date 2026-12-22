@@ -371,9 +371,18 @@ function GroupDialog({
     }
     let schedule: GroupSchedule | null = null;
     if (scheduled) {
-      if (days.length === 0) return setProblem(t("groups.pickDay"));
-      if (toMinutes(endsAt) <= toMinutes(startsAt)) return setProblem(t("groups.endAfterStart"));
-      if (startsOn && endsOn && endsOn < startsOn) return setProblem(t("groups.lastAfterFirst"));
+      if (days.length === 0) {
+        setProblem(t("groups.pickDay"));
+        return;
+      }
+      if (toMinutes(endsAt) <= toMinutes(startsAt)) {
+        setProblem(t("groups.endAfterStart"));
+        return;
+      }
+      if (startsOn && endsOn && endsOn < startsOn) {
+        setProblem(t("groups.lastAfterFirst"));
+        return;
+      }
       schedule = {
         days: days.toSorted((a, b) => a - b),
         startsAt: toMinutes(startsAt),
@@ -395,7 +404,7 @@ function GroupDialog({
       },
       {
         onSuccess: () => {
-          toast.add({ title: t("groups.saved", { name: wanted }) });
+          toast.add({ title: t("groups.saved", { name: wanted }), type: "success" });
           onClose();
         },
       },
@@ -662,15 +671,15 @@ function KindsDialog({
 
   const submit = () => {
     const out = kindsToSave(rows, kinds, kindName, shownIn);
-    if (out.kind !== "ok")
-      return setProblem(
-        t(out.kind === "noName" ? "groups.kindNameNeeded" : "groups.kindNameTaken"),
-      );
+    if (out.kind !== "ok") {
+      setProblem(t(out.kind === "noName" ? "groups.kindNameNeeded" : "groups.kindNameTaken"));
+      return;
+    }
     save.mutate(
       { kinds: out.kinds },
       {
         onSuccess: () => {
-          toast.add({ title: t("groups.kindsSaved") });
+          toast.add({ title: t("groups.kindsSaved"), type: "success" });
           onClose();
         },
       },

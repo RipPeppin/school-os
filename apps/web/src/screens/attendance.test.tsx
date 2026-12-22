@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom-server
+import { SectionId } from "@school-os/contract";
 import { act } from "react";
 import { expect, it } from "vitest";
 import {
@@ -45,12 +46,32 @@ describeServer("taking attendance", () => {
     expect(saved.entries.slice(0, 3).map((e) => e.status)).toEqual(["absent", "tardy", "present"]);
     await findText("Already taken today");
   });
+
+  it("says a child left out by their own parent isn't marked yet", async () => {
+    const school = fakeSchool("staff-homeroom-4");
+    const sectionId = SectionId.parse("section-21");
+    const { date, entries } = await school.client.attendance.sectionToday({ sectionId });
+    const child = entries.find((e) => e.ownChild)!.student;
+    await school.client.attendance.take({
+      sectionId,
+      date,
+      entries: entries
+        .filter((e) => !e.ownChild)
+        .map((e) => ({ studentId: e.student.id, status: "present" })),
+    });
+    school.viewAs(DEMO.office);
+    await renderApp(`/classes/${sectionId}/attendance`, school);
+    const row = (await findGroup(`${child.givenName} ${child.familyName}`)).closest("li")!;
+    expect(row.textContent).toContain("Not marked yet");
+    await click(await findButton("Save: everyone present"));
+    await waitFor(() => !queryText("Not marked yet"), "the child to be marked");
+  });
 });
 
 describeServer("absences the office and parents see", () => {
   async function unexplainedAbsence() {
     const school = fakeSchool(DEMO.office);
-    const absences = await school.client.attendance.absencesToday({});
+    const { absences } = await school.client.attendance.absencesToday({});
     const absence = absences.find((a) => !a.record.reason && a.record.status === "absent");
     if (!absence) throw new Error("The fake school has no unexplained absence today.");
     return { school, ...absence };
@@ -75,7 +96,7 @@ describeServer("absences the office and parents see", () => {
     await act(async () => form.requestSubmit());
     // The reason may be saved as the day's record rather than the class's, so look by student.
     const reasonOf = async () =>
-      (await school.client.attendance.absencesToday({}))
+      (await school.client.attendance.absencesToday({})).absences
         .filter((a) => a.student.id === student.id && a.record.date === record.date)
         .map((a) => a.record.reason)
         .find(Boolean);

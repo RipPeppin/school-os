@@ -16,15 +16,16 @@ const arGiven = (p: Named) => p.arabicGivenName || p.givenName;
 const arFull = (p: Named) => p.arabicName || `${p.givenName} ${p.familyName}`;
 
 export const noticeText = {
-  newMessage: (subject: string, author: Named) =>
+  // Never the subject: it can quote private words onto a locked phone (issue 790).
+  newMessage: (author: Named) =>
     both(
       {
-        title: `New message: ${subject}`,
-        body: `${author.givenName} ${author.familyName} wrote to you. Sign in to read and reply.`,
+        title: `New message from ${author.givenName} ${author.familyName}`,
+        body: "Sign in to read and reply.",
       },
       {
-        title: `رسالة جديدة: ${subject}`,
-        body: `وصلتك رسالة من ${arFull(author)}. سجّل الدخول لقراءتها والرد عليها.`,
+        title: `رسالة جديدة من ${arFull(author)}`,
+        body: "سجّل الدخول لقراءتها والرد عليها.",
       },
     ),
   absent: (student: Named, date: string) =>

@@ -490,7 +490,7 @@ describePostgres("core contract and refusals", () => {
         sub.attendance.take({
           sectionId: section.id,
           date,
-          entries: [{ studentId: roster[0]!.id, status: "present" }],
+          entries: roster.map((r) => ({ studentId: r.id, status: "present" as const })),
         }),
       );
     expect(await take(now)).toBe("ok");

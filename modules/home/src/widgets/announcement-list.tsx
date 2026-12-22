@@ -19,6 +19,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { toast } from "@school-os/ui/components/toast";
 import { gradeName, personName, relativeDay } from "@school-os/ui/lib/format";
 import { messageIcon } from "@school-os/ui/lib/icons";
+import { cn } from "@school-os/ui/lib/utils";
 
 import {
   useAnnouncementReaders,
@@ -44,6 +45,7 @@ export function AnnouncementList({
   limit = 3,
   full = false,
   showAudience = true,
+  quiet = false,
 }: {
   items: AnnouncementCard[];
   today: string;
@@ -51,6 +53,8 @@ export function AnnouncementList({
   full?: boolean;
   /** Off inside a class, where every card is for that class. */
   showAudience?: boolean;
+  /** No card around each, for where other things come first. */
+  quiet?: boolean;
 }) {
   const { t } = useTranslation();
   const me = useMe();
@@ -128,7 +132,7 @@ export function AnnouncementList({
     return <p className="text-sm text-muted-foreground">{t("announcements.none")}</p>;
   return (
     <>
-      <ul className="flex flex-col gap-3">
+      <ul className={cn("flex flex-col", quiet ? "divide-y border-y" : "gap-3")}>
         {items.slice(0, limit).map((a) => {
           const Icon = a.urgent ? messageIcon.urgent : messageIcon.announcement;
           return (
@@ -136,7 +140,10 @@ export function AnnouncementList({
               <button
                 type="button"
                 onClick={() => show(a.id)}
-                className="flex w-full gap-3 rounded-xl border bg-card p-3 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                className={cn(
+                  "flex w-full gap-3 py-3 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring",
+                  quiet ? "px-1" : "rounded-xl border bg-card px-3",
+                )}
               >
                 <Icon
                   className={

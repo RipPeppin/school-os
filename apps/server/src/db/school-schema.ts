@@ -172,6 +172,8 @@ export const person = pgTable(
     language: language(),
     // Off for people whose screen reader or speech input uses single letters (WCAG 2.1.4, issue 475).
     singleKeyShortcuts: boolean("single_key_shortcuts").notNull().default(true),
+    // One choice for Messages and Staff Hub (issue 747).
+    enterToSend: boolean("enter_to_send").notNull().default(true),
     // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
     disabled: boolean().notNull().default(false),
     // Set by a school-os edit of a field the import writes (name, grade, email, phone, title), so the next
@@ -499,6 +501,8 @@ export const notice = pgTable(
     title: text().notNull(),
     body: text().notNull(),
     emergency: boolean().notNull().default(false),
+    /** The app page its email link opens; null is the home page (issue 790). */
+    path: text(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
@@ -713,6 +717,10 @@ export const result = pgTable(
     submittedAt: text("submitted_at"),
     gradedAt: text("graded_at"),
     comment: text(),
+    /** Who wrote the comment; null when nobody knows (an import, or saved before this was kept). */
+    commentBy: text("comment_by")
+      .$type<PersonId>()
+      .references(() => person.id),
     // Imported into a closed grading period: the grade procedures refuse to change it (#22).
     readOnly: boolean("read_only").notNull().default(false),
     /** Where an imported score came from and the score it brought (#22); null when entered here. */
