@@ -15,7 +15,7 @@ An alert tells families and staff what is happening. It does not call 911 or any
 
 The report shows the families the text did not reach. Ask the office to phone them. If the report says the notice in the app wasn't posted, tell staff another way. If it says it wasn't saved, keep a note of it, and don't send the alert again.
 
-If the app says it can't tell whether the alert went out, check before you send it again: wait a minute, look for the alert on your home page, and ask a parent whether the text came.
+If the app says it can't tell whether the alert went out, check before you send it again: wait a minute, look for the message on your home page, and ask a parent whether the text came.
 
 ## Who sees it in the app
 

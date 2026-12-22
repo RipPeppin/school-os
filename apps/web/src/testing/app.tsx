@@ -6,7 +6,7 @@
 import { type ApiClient } from "@school-os/contract";
 import { ApiProvider, createApiUtils } from "@school-os/contract/react";
 import { Toaster } from "@school-os/ui/components/toast";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -16,6 +16,7 @@ import { cookieOf, FAKE_SCHOOL_NOW, suiteDatabases } from "../../../server/src/t
 import { describePostgres } from "../../../server/src/testing.ts";
 import { createServerClient } from "../lib/api-client.ts";
 import { shownOnScreens } from "../lib/device.ts";
+import { offerReport } from "../lib/error-report.ts";
 import type { OfflineQueue } from "../lib/offline-queue.ts";
 import i18n from "../lib/i18n.ts";
 import { createAppRouter } from "../router.tsx";
@@ -127,7 +128,12 @@ export async function renderApp(
 ) {
   const { client, queue, sent } = typeof school === "string" ? fakeSchool(school) : school;
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    mutationCache: new MutationCache({
+      onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
+    }),
+    defaultOptions: { queries: { retry: false } },
+  });
   if (sent) sent.refresh = () => shownOnScreens(queryClient.invalidateQueries());
   const router = createAppRouter(
     { api: createApiUtils(client), queryClient },

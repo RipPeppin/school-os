@@ -30,8 +30,6 @@ export function alertSms(c: Config): SmsSender | undefined {
   return undefined;
 }
 
-const sms = alertSms(config);
-
 type Reached = { id: string; name: string; phones: string[] };
 
 /** Every family and the mobile phones of its guardians who receive notices. */
@@ -98,6 +96,7 @@ export const alerts = {
   send: os.alerts.send.handler(async ({ context, input }) => {
     const { db, schoolId, viewer: me } = context;
     can.sendAlerts(me);
+    const sms = alertSms(config);
     if (!sms)
       throw new ORPCError("SERVICE_UNAVAILABLE", {
         message:

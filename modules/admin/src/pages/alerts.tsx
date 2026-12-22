@@ -45,6 +45,8 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   const [message, setMessage] = useState(() => textFor(template, lang));
   const [step, setStep] = useState<"write" | "confirm" | "sent">("write");
   const [sent, setSent] = useState<Alert>();
+  // An alert to families whose answer was lost: said on both steps until one gets an answer.
+  const [unsure, setUnsure] = useState(false);
   // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
   const sending = useRef(false);
 
@@ -69,10 +71,8 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
     currency: "USD",
   });
 
-  const failure = (error: unknown, unsure: "alerts.unsure" | "alerts.testUnsure") =>
-    errorKind(error) === "smsNotSetUp"
-      ? t("errors.smsNotSetUp")
-      : t(surelyNotSent(error) ? "alerts.failed" : unsure);
+  const refusal = (error: unknown) =>
+    t(errorKind(error) === "smsNotSetUp" ? "errors.smsNotSetUp" : "alerts.failed");
   const onSettled = () => {
     sending.current = false;
   };
@@ -84,7 +84,10 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
       {
         onSuccess: () => toast.add({ title: t("alerts.testSent") }),
         onError: (error) =>
-          toast.add({ title: failure(error, "alerts.testUnsure"), type: "error" }),
+          toast.add({
+            title: surelyNotSent(error) ? refusal(error) : t("alerts.testUnsure"),
+            type: "error",
+          }),
         onSettled,
       },
     );
@@ -96,9 +99,11 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
       { template, message, test: false },
       {
         onSuccess: (alert) => {
+          setUnsure(false);
           setSent(alert);
           setStep("sent");
         },
+        onError: (error) => setUnsure(!surelyNotSent(error)),
         onSettled,
       },
     );
@@ -162,9 +167,11 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
             <li>{t("alerts.optedOut", { count: audience.data?.optedOut ?? 0 })}</li>
           </ul>
           <p className="text-sm text-muted-foreground">{t("alerts.cantRecall")}</p>
-          {/* Not a failed test's error, which its toast told. */}
-          {send.isError && !send.variables.test && (
-            <ErrorText>{failure(send.error, "alerts.unsure")}</ErrorText>
+          {unsure ? (
+            <ErrorText>{t("alerts.unsure")}</ErrorText>
+          ) : (
+            // Not a failed test's error, which its toast told.
+            send.isError && !send.variables.test && <ErrorText>{refusal(send.error)}</ErrorText>
           )}
           <div className="flex flex-wrap gap-3">
             <Button variant="danger" onClick={sendAll} disabled={send.isPending}>
@@ -240,6 +247,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
         {audience.isLoadingError && (
           <QueryError kind={errorKind(audience.error)} onRetry={audience.refetch} />
         )}
+        {unsure && <ErrorText>{t("alerts.unsure")}</ErrorText>}
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="destructive"
@@ -261,6 +269,7 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
 function Report({ alert }: { alert: Alert }) {
   const { t } = useTranslation();
   const r = alert.report;
+  const allClear = alert.template === "allClear";
   const stats = [
     ["sent", r.sent],
     ["delivered", r.delivered],
@@ -283,7 +292,14 @@ function Report({ alert }: { alert: Alert }) {
           <statusIcon.destructive aria-hidden />
           <AlertTitle>{t("alerts.notSaved")}</AlertTitle>
           <AlertDescription>
-            {t(r.delivered > 0 ? "alerts.textsOut" : "alerts.noTexts")} {t("alerts.notSavedHelp")}
+            {t(
+              r.delivered === 0
+                ? "alerts.noTexts"
+                : allClear
+                  ? "alerts.textsOutAllClear"
+                  : "alerts.textsOut",
+            )}{" "}
+            {t(allClear ? "alerts.notSavedAllClear" : "alerts.notSavedHelp")}
           </AlertDescription>
         </Callout>
       )}

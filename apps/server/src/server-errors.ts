@@ -5,7 +5,7 @@
 // written, never messages or values (docs/privacy.md). Each gets a code such as ERR-7K2M9X, in the
 // log line, the reply's data and the school's incident list (incidents.ts).
 import { ORPCError, ValidationError } from "@orpc/server";
-import { newErrorRef } from "@school-os/contract";
+import { ErrorData, newErrorRef } from "@school-os/contract";
 import { log } from "./log.ts";
 
 /** An error's name or code: one plain word, so text slipped into either is dropped. */
@@ -80,11 +80,14 @@ export async function logServerErrors<T>({
       errorCode: causedBy?.code ?? failure.code,
       frames: failure.frames,
     });
+    // The one part of the error's own data that goes out: a reason from the contract's fixed list,
+    // which the schema strips of anything beside it.
+    const reason = error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
     throw new ORPCError(error instanceof ORPCError ? error.code : "INTERNAL_SERVER_ERROR", {
       status: error instanceof ORPCError ? error.status : 500,
       // Written by us for the person, unlike any other error's message.
       message: error instanceof ORPCError ? error.message : "Internal server error",
-      data: { errorRef: ref },
+      data: { ...reason, errorRef: ref },
       cause: error,
     });
   }

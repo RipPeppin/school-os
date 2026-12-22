@@ -40,15 +40,19 @@ export const alerts = {
   staffDont:
     "Staff don't see it in the app, except those who may read every notice, such as the office.",
   notInApp: "The notice in the app wasn't posted",
-  notInAppFamilies: "Families don't see the alert in the app.",
-  notInAppStaff: "Families and staff don't see the alert in the app. Tell staff another way.",
+  notInAppFamilies: "Families don't see this message in the app.",
+  notInAppStaff:
+    "Families and other staff don't see this message in the app. Tell staff another way.",
   notSaved: "This report wasn't saved",
   textsOut: "The texts went out, so don't send the alert again.",
+  textsOutAllClear:
+    "The texts went out. Home may still say today's alert is open, but don't send “All clear” again.",
   noTexts: "No text was confirmed as sent.",
   notSavedHelp:
-    "Keep a note of this report: the school's records won't have it, and Home won't remind you to send “All clear”.",
+    "Keep a note of this report: the school's records won't have it, and Home won't show this alert as still open.",
+  notSavedAllClear: "Keep a note of this report: the school's records won't have it.",
   unsure:
-    "We lost the answer, so we can't tell whether the alert went out. Check before you send it again: wait a minute, look for the alert on Home, and ask a parent whether the text came.",
+    "We lost the answer, so we can't tell whether the alert went out. Check before you send it again: wait a minute, look for the message on Home, and ask a parent whether the text came.",
   testUnsure: "We lost the answer, so we can't tell whether the test went out. Check your phone.",
   segments_one: "{{count}} text per phone",
   segments_other: "{{count}} texts per phone",

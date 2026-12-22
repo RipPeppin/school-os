@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom-server
 // Emergency alerts on the screen (issue 734): what the sender reads when something goes wrong once
 // the texts may be out, and which alerts lead a staff Home.
-import type { Alert, ApiClient } from "@school-os/contract";
+import { type Alert, AlertTemplate, type ApiClient } from "@school-os/contract";
 import { act } from "react";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { setNow } from "../../../server/src/clock.ts";
+import { config } from "../../../server/src/config.ts";
+import { controlDb, controlSchema, schoolDb } from "../../../server/src/db/index.ts";
 import { FAKE_SCHOOL_NOW } from "../../../server/src/test-databases.ts";
 import {
   click,
@@ -12,9 +14,11 @@ import {
   describeServer,
   fakeSchool,
   findButton,
+  findField,
   findText,
   queryText,
   renderApp,
+  type,
   waitFor,
 } from "../testing/app.tsx";
 
@@ -63,6 +67,57 @@ describeServer("sending an emergency alert", () => {
     }
   });
 
+  it("keeps saying it can't tell, on both steps, until an alert to families gets an answer", async () => {
+    let lost = true;
+    const client = withAlerts((real) => ({
+      send: (async (input) => {
+        if (lost && !input.test) throw new TypeError("Failed to fetch");
+        return real.send(input);
+      }) satisfies Send,
+    }));
+    const warned = () => queryText("We lost the answer, so we can't tell whether the alert went");
+    await click(await review(client));
+    await waitFor(warned, "the warning");
+    await click(await findButton("Back to edit"));
+    await findButton("Review and send");
+    expect(warned()).toBe(true);
+    await click(await findButton("Send a test to me"));
+    await findText("Test sent to your phone.");
+    expect(warned()).toBe(true);
+    await click(await findButton("Review and send"));
+    const again = await findButton(/^Send to \d+ phones$/);
+    expect(warned()).toBe(true);
+    lost = false;
+    await click(again);
+    await findText("Alert sent");
+    await click(await findButton("Write “All clear”"));
+    await findButton("Review and send");
+    expect(warned()).toBe(false);
+  });
+
+  it("says only that nothing was sent when the server has no SMS provider", async () => {
+    const { client } = fakeSchool(DEMO.principal);
+    const logged = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const button = await review(client);
+    // As a real school's server without Twilio: the refusal comes through its HTTP handler.
+    config.dev = false;
+    onTestFinished(() => {
+      config.dev = true;
+      logged.mockRestore();
+    });
+    const only = async () => {
+      await findText("Nothing was sent: text messages aren't set up on this server.");
+      for (const other of ["We lost the answer", "Please try again", "Something went wrong on our"])
+        expect(queryText(other)).toBe(false);
+    };
+    await click(button);
+    await only();
+    await click(await findButton("Back to edit"));
+    expect(queryText("Nothing was sent")).toBe(false);
+    await click(await findButton("Send a test to me"));
+    await only();
+  });
+
   it("still says it wasn't sent when the server turned it away", async () => {
     const school = fakeSchool(DEMO.principal);
     const button = await review(school.client);
@@ -92,7 +147,7 @@ describeServer("sending an emergency alert", () => {
     await findText("Alert sent");
     await findText("The texts went out, so don't send the alert again. Keep a note of this report");
     // The setting was off, so staff aren't mentioned.
-    await findText("Families don't see the alert in the app.");
+    await findText("Families don't see this message in the app.");
     expect(queryText("Tell staff another way")).toBe(false);
   });
 
@@ -111,6 +166,64 @@ describeServer("sending an emergency alert", () => {
     });
     await findText("Alert sent");
     expect(calls).toBe(1);
+  });
+});
+
+describeServer("an alert's report beside the sender's Home", () => {
+  const failures = [["record"], ["notice"], ["record", "notice"]] as const;
+  const cases = AlertTemplate.options.flatMap((template) =>
+    failures.map((steps) => ({ template, steps, name: `${template}: ${steps.join(" and ")}` })),
+  );
+  it.each(cases)("agrees with Home when these fail, $name", async ({ template, steps }) => {
+    const logged = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const [school] = await controlDb.select().from(controlSchema.school);
+    const db = schoolDb(school!.databaseUrl);
+    await db.execute("delete from alert");
+    await db.execute("delete from announcement where alert_to is not null");
+    const { client } = fakeSchool(DEMO.principal);
+    const allClear = template === "allClear";
+    if (allClear)
+      await client.alerts.send({ template: "closure", message: "Burst pipe.", test: false });
+    const failed = (step: string) => steps.some((s) => s === step);
+    const tables = [failed("record") && "alert", failed("notice") && "announcement"].filter(
+      Boolean,
+    );
+    for (const table of tables)
+      await db.execute(`alter table ${table} add constraint broken check (false) not valid`);
+    onTestFinished(async () => {
+      logged.mockRestore();
+      for (const table of tables) await db.execute(`alter table ${table} drop constraint broken`);
+    });
+
+    await renderApp(`/alerts?template=${template}`, { client });
+    const box = await findField("Message");
+    if (template === "custom") await type(box, "Our own words.");
+    const message = box.value;
+    const next = await findButton("Review and send");
+    await waitFor(() => !next.hasAttribute("disabled"), "the audience");
+    await click(next);
+    await click(await findButton(/^Send to \d+ phones$/));
+    await findText("Alert sent");
+    const says = (text: string, expected: boolean) =>
+      expect([text, queryText(text)]).toEqual([text, expected]);
+    says("The texts went out, so don't send the alert again.", failed("record") && !allClear);
+    says("Home won't show this alert as still open.", failed("record") && !allClear);
+    says(
+      "Home may still say today's alert is open, but don't send “All clear” again.",
+      failed("record") && allClear,
+    );
+    says("Families and other staff don't see this message in the app.", failed("notice"));
+    says("Staff see it in the app too, at the top of Home.", !failed("notice"));
+
+    await click(await findButton("Back to home"));
+    await findButton("Send emergency alert");
+    await findText("Announcements");
+    // The unsaved alert isn't open and doesn't remind; after an unsaved "All clear" the earlier one still is.
+    const open = failed("record") === allClear;
+    if (open) await findText("Today's alert is still open");
+    if (!failed("notice")) await findText(message);
+    says("Today's alert is still open", open);
+    if (failed("notice") && failed("record")) says(message, false);
   });
 });
 
