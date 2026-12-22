@@ -8,6 +8,7 @@ import { Button } from "@school-os/ui/components/button";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 
 import { useFormat } from "../format.ts";
@@ -41,6 +42,8 @@ export function WebhooksPage() {
       </Page>
     );
 
+  // A retry after a failed load is pending again; only the first load holds the form back.
+  const firstLoad = data.isPending && !data.isFetched;
   const endpoints = data.data?.endpoints ?? [];
   const deliveries = data.data?.deliveries ?? [];
   const urlOf = (id: string) => endpoints.find((e) => e.id === id)?.url ?? "";
@@ -49,6 +52,7 @@ export function WebhooksPage() {
     <Page width="narrow">
       <PageHeader title={t("webhooks.title")} description={t("webhooks.description")} />
       <PageSection title={t("webhooks.endpoints")}>
+        {firstLoad && <ListSkeleton announce />}
         {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
         {data.data && endpoints.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("webhooks.none")}</p>
@@ -61,9 +65,11 @@ export function WebhooksPage() {
           ))}
         </ul>
       </PageSection>
-      <PageSection title={t("webhooks.add")}>
-        <AddEndpoint />
-      </PageSection>
+      {!firstLoad && (
+        <PageSection title={t("webhooks.add")}>
+          <AddEndpoint />
+        </PageSection>
+      )}
       {deliveries.length > 0 && (
         <PageSection title={t("webhooks.log")} description={t("webhooks.logHelp")}>
           <ol className="flex flex-col divide-y rounded-xl border bg-card text-sm">

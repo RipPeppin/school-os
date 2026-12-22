@@ -5,6 +5,7 @@ import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Page, PageHeader } from "@school-os/ui/components/page";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { toast } from "@school-os/ui/components/toast";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
@@ -45,6 +46,7 @@ export function FeedbackPage() {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      {data.isPending && <ListSkeleton announce />}
       {data.isLoadingError && <QueryError kind={errorKind(data.error)} onRetry={data.refetch} />}
       {data.data && notes.length === 0 && (
         <p className="text-sm text-muted-foreground">{t(`feedbackList.none.${status}`)}</p>
