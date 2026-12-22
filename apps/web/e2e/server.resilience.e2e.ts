@@ -355,6 +355,49 @@ test("a server error shows a message in the reader's language, and Try again rec
   await expect(problem).toBeHidden();
 });
 
+test("Try again loads the app after its first request failed, also when it fails twice (issue 864)", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const restore = await interrupt(page, "core/me");
+  const calls = rpcCalls(page, "core/me");
+  await signIn(page, TEACHER);
+  await page.goto("/classes");
+  const failed = page.getByRole("heading", { name: "school-os didn't load" });
+  const retry = page.getByRole("button", { name: "Try again" });
+  // After the query's own retries give up.
+  await expect(failed).toBeVisible({ timeout: 25_000 });
+  const first = calls.length;
+
+  await retry.click();
+  await expect(failed).toBeHidden();
+  await expect(failed).toBeVisible({ timeout: 25_000 });
+  // It asked the server as often as the first time, then waits for the person.
+  await page.waitForTimeout(2_000);
+  expect(calls).toHaveLength(2 * first);
+
+  restore();
+  await retry.click();
+  await expect(page.getByRole("main").getByRole("link", { name: "Math 7" }).first()).toBeVisible();
+  await expect(failed).toBeHidden();
+});
+
+test("Try again shows the sign-in screen when the session ended meanwhile (issue 864)", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60_000);
+  const restore = await interrupt(page, "core/me");
+  await signIn(page, TEACHER);
+  await page.goto("/");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible({ timeout: 25_000 });
+  await context.clearCookies();
+  restore();
+  await retry.click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+});
+
 test("an unknown address shows the not-found page", async ({ page }) => {
   await signIn(page, TEACHER);
   await page.goto("/no-such-page");
