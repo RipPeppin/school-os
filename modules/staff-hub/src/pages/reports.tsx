@@ -157,7 +157,7 @@ function Review({ report: r, close }: { report: Report; close: () => void }) {
                   { reportId: r.id, decision, reason },
                   {
                     onSuccess: () => {
-                      toast.add({ title: t("done") });
+                      toast.add({ title: t("done"), type: "success" });
                       close();
                     },
                   },

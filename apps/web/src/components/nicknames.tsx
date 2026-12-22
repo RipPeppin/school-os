@@ -13,6 +13,7 @@ import {
 } from "@school-os/ui/components/dialog";
 import { Input } from "@school-os/ui/components/input";
 import { Field, FieldLabel } from "@school-os/ui/components/field";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { useNicknames } from "../core/hooks.ts";
 
 export type Naming = { target: NameTarget; title: string };
@@ -118,7 +119,10 @@ export function Nicknames({ record, onClose }: { record: Naming; onClose: () => 
           </p>
         ) : (
           change.isSuccess && (
-            <output className="text-sm text-muted-foreground">{t("palette.nameSaved")}</output>
+            <output className="text-sm text-muted-foreground">
+              <statusIcon.done className="me-1 inline size-4" aria-hidden />
+              {t("palette.nameSaved")}
+            </output>
           )
         )}
         <DialogFooter>
