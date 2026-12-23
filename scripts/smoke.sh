@@ -77,7 +77,7 @@ done
 [[ $("${compose[@]}" exec -T app id -u) != 0 ]] || fail "the app runs as root"
 ! "${compose[@]}" exec -T app sh -c 'touch /app/x' 2>/dev/null || fail "the app's root filesystem is writable"
 leftovers=$(MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T app find /app -path /app/node_modules -prune -o \
-  \( -name '*.test.ts' -o -name '*.test.tsx' -o -name dev.env -o -name seed.ts -o -name testing.ts \
+  \( -name '*.test.ts' -o -name '*.test.tsx' -o -name dev.env -o -name seed.ts -o -name seed-new-school.ts -o -name testing.ts \
   -o -name test-databases.ts -o -name postgres-setup.ts \) -print) || fail "list the image's files"
 [[ -z $leftovers ]] || fail "test or development files in the image: $leftovers"
 ok "every service is locked down, and the image runs as a user with no test or dev files"

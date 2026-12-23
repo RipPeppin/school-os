@@ -211,6 +211,14 @@ export function toCsv(rows: Cell[][]) {
   return rows.map((row) => row.map(cell).join(",")).join("\r\n");
 }
 
+/** An import file's header and the rows under it that hold anything, each with its row number in the spreadsheet. */
+export function csvTable(text: string) {
+  const [header, ...body] = parseCsv(text, true)
+    .map((cells, i) => ({ line: i + 1, cells }))
+    .filter((row) => row.cells.some((c) => c.trim() !== ""));
+  return { header: header?.cells, body };
+}
+
 export const normalizeEmail = (v?: string) => v?.trim().toLowerCase() || undefined;
 /** US numbers to their last 10 digits, so "(813) 555-0101" and "813.555.0101" match. */
 export const normalizePhone = (v?: string) => {
@@ -229,7 +237,7 @@ export function readRows(
   rows: ImportRow[];
   problems: RowProblem[];
 } {
-  const [header, ...body] = parseCsv(text);
+  const { header, body } = csvTable(text);
   const problems: RowProblem[] = [];
   if (!header) return { rows: [], problems: [{ line: 1, level: "error", code: "empty" }] };
   const headers = Object.fromEntries(header.map((h, i) => [h.trim().toLowerCase(), i]));
@@ -250,8 +258,7 @@ export function readRows(
     };
 
   const rows: ImportRow[] = [];
-  body.forEach((cells, i) => {
-    const line = i + 2;
+  body.forEach(({ cells, line }) => {
     const get = (c: (typeof IMPORT_COLUMNS)[number] | (typeof IMPORT_OPTIONAL_COLUMNS)[number]) => {
       const col = at(c);
       return col === undefined ? "" : (cells[col] ?? "").trim();

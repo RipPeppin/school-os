@@ -1,10 +1,10 @@
 // What every import on the screen shares (#22): reading the chosen file, the preview of what a run
 // will do, and the download of the rows it left out.
 import {
+  csvTable,
   type ImportChange,
   type ImportReason,
   MAX_IMPORT_BYTES,
-  parseCsv,
   type RecordChange,
   type SkippedRow,
 } from "@school-os/contract";
@@ -57,13 +57,14 @@ export function download(name: string, text: string) {
 
 /** The skipped rows as they were in the file, with a column saying why, to fix and import again. */
 export function skippedCsv(csv: string, skipped: SkippedRow[], why: (row: SkippedRow) => string) {
-  const [header = [], ...rows] = parseCsv(csv);
-  const lines = skipped.map((s) => [...(rows[s.line - 2] ?? []), why(s)].map(cell).join(","));
+  const { header = [], body } = csvTable(csv);
+  const rows = new Map(body.map((r) => [r.line, r.cells]));
+  const lines = skipped.map((s) => [...(rows.get(s.line) ?? []), why(s)].map(cell).join(","));
   return [[...header, "problem"].map(cell).join(","), ...lines].join("\n") + "\n";
 }
 
 /** The file's header row, read from its start only. */
-export const headersOf = (text: string) => parseCsv(text.slice(0, 64 * 1024))[0] ?? [];
+export const headersOf = (text: string) => csvTable(text.slice(0, 64 * 1024)).header ?? [];
 
 /** The drop zone: reads the file as UTF-8 within the size limit, or says what to do instead. */
 export function FileChooser({
