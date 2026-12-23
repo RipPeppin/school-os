@@ -139,7 +139,7 @@ function ClassRow({
   return (
     <li
       className={cn(
-        "group/row relative flex items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4",
+        "group/row relative flex items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4 large-text:flex-wrap",
         marker === "now" && "bg-muted/40",
       )}
     >
@@ -157,8 +157,8 @@ function ClassRow({
           className: cn("size-4.5", tint[colour].text),
         })}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
+        <div className="flex min-w-0 items-center gap-2 large-text:flex-wrap">
           {!grades ? (
             <Link to="/classes/$sectionId" params={params} className={nameLink}>
               {s.courseName}
@@ -182,13 +182,13 @@ function ClassRow({
             </Badge>
           )}
         </div>
-        <span className="truncate text-sm text-muted-foreground">
+        <span className="truncate text-sm text-muted-foreground large-text:whitespace-normal">
           {gradeName(s.gradeLevel)} · {s.room} ·{" "}
           {t("classes.students", { count: s.studentIds.length })}
         </span>
       </div>
       {/* `relative` lifts the actions above the row's stretched link so they stay clickable. */}
-      <div className="relative flex shrink-0 items-center gap-1">
+      <div className="relative flex shrink-0 items-center gap-1 large-text:ms-auto">
         {register && takeNow ? (
           <Button size="sm" render={<Link to="/classes/$sectionId/attendance" params={params} />}>
             <classToolIcon.attendance data-icon="inline-start" aria-hidden="true" />

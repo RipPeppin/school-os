@@ -92,183 +92,192 @@ export function Conversation({
   const pending = waiting.length;
   useEffect(() => {
     const el = scroller.current;
-    if (el && (count || pending) && newest) el.scrollTop = el.scrollHeight;
+    if (el && (count || pending) && newest) {
+      // At large text the block around the list scrolls, header and all.
+      for (const box of [el, el.parentElement]) if (box) box.scrollTop = box.scrollHeight;
+    }
   }, [count, newest, pending]);
 
   return (
     <article
       aria-labelledby="thread-title"
-      className="flex flex-col overflow-hidden bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-[var(--phone-bar,0px)] md:h-[calc(100dvh-12rem)] md:min-h-96 md:rounded-xl md:border"
+      className="@container flex flex-col overflow-hidden bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-[var(--phone-bar,0px)] md:h-[calc(100dvh-12rem)] md:min-h-96 md:rounded-xl md:border"
     >
-      <header className="flex items-center gap-1 border-b px-2 py-2 lg:px-4 lg:py-3">
-        <Link
-          to="/inbox"
-          aria-label={t("messages.back")}
-          className="grid size-9 shrink-0 place-items-center rounded-lg outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring lg:hidden"
-        >
-          <ArrowLeftIcon aria-hidden="true" className="size-5 rtl:rotate-180" />
-        </Link>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h2 id="thread-title" dir="auto" className="truncate font-heading font-bold">
-            {thread.subject}
-          </h2>
-          <p className="truncate text-sm text-muted-foreground">
-            {thread.sectionName && `${thread.sectionName} · `}
-            {others.length ? others.map(name).join(", ") : t("messages.onlyYou")}
-            {whoOthers && ` · ${whoOthers}`}
-          </p>
-        </div>
-        {/* Same-size icon buttons, so they line up; each names itself on hover and focus. */}
-        {!overseen && (
-          <>
-            <IconAction
-              label={thread.starred ? t("messages.unstar") : t("messages.star")}
-              pressed={thread.starred}
-              onClick={() =>
-                update.mutate(
-                  { threadId: thread.id, starred: !thread.starred },
-                  { onError: notUpdated },
-                )
-              }
-            >
-              <StarIcon aria-hidden="true" className={cn(thread.starred && "fill-current")} />
-            </IconAction>
-            <IconAction
-              label={t("messages.markUnread")}
-              onClick={() =>
-                update.mutate(
-                  { threadId: thread.id, unread: true },
-                  { onSuccess: back, onError: notUpdated },
-                )
-              }
-            >
-              <MailIcon aria-hidden="true" />
-            </IconAction>
-            <IconAction
-              label={thread.archived ? t("messages.unarchive") : t("messages.archive")}
-              onClick={() =>
-                update.mutate(
-                  { threadId: thread.id, archived: !thread.archived },
-                  { onSuccess: back, onError: notUpdated },
-                )
-              }
-            >
-              {thread.archived ? (
-                <ArchiveRestoreIcon aria-hidden="true" />
-              ) : (
-                <ArchiveIcon aria-hidden="true" />
-              )}
-            </IconAction>
-          </>
-        )}
-      </header>
-
-      <ol ref={scroller} className="flex flex-1 flex-col overflow-y-auto px-4 py-3">
-        {page?.hasOlder && oldest && (
-          <li className="flex justify-center py-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => showPage([...pages, { id: oldest.id, sentAt: oldest.sentAt }])}
-            >
-              {t("messages.older")}
-            </Button>
-          </li>
-        )}
-        {earlier.isPending && (
-          <li>
-            <output>{t("messages.loadingPage")}</output>
-          </li>
-        )}
-        {earlier.isError && (
-          <li>
-            <QueryError kind={errorKind(earlier.error)} onRetry={() => showPage(pages)} />
-          </li>
-        )}
-        {page?.messages.map((m, i) => {
-          const mine = m.authorId === meId;
-          const prev = page.messages[i - 1];
-          const day = m.sentAt.slice(0, 10);
-          const newDay = prev?.sentAt.slice(0, 10) !== day;
-          // A name only where the speaker changes; my own messages need none.
-          const showName = !mine && (newDay || prev?.authorId !== m.authorId);
-          const who = showName && writerWords(thread, [m.authorId]);
-          return (
-            <li
-              key={m.id}
-              aria-current={m.id === anchor ? "true" : undefined}
-              className="flex flex-col rounded-lg aria-current:ring-2 aria-current:ring-ring"
-            >
-              {newDay && (
-                <p className="my-3 self-center rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground first-letter:uppercase">
-                  {dayLabel(day)}
-                </p>
-              )}
-              <div
-                className={cn(
-                  "flex flex-col gap-0.5",
-                  mine ? "items-end" : "items-start",
-                  !newDay && "mt-2",
-                )}
+      {/* Large text on a phone: the header can't stay put and be read, so it scrolls with the messages. */}
+      <div className="flex min-h-0 flex-1 flex-col large-text:@max-[15em]:overflow-y-auto">
+        <header className="flex items-center gap-1 border-b px-2 py-2 large-text:@max-[15em]:flex-wrap lg:px-4 lg:py-3">
+          <Link
+            to="/inbox"
+            aria-label={t("messages.back")}
+            className="grid size-9 shrink-0 place-items-center rounded-lg outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring lg:hidden"
+          >
+            <ArrowLeftIcon aria-hidden="true" className="size-5 rtl:rotate-180" />
+          </Link>
+          <div className="flex min-w-0 flex-1 flex-col large-text:@max-[15em]:order-last large-text:@max-[15em]:basis-full large-text:@max-[15em]:*:whitespace-normal large-text:@max-[15em]:*:break-words">
+            <h2 id="thread-title" dir="auto" className="truncate font-heading font-bold">
+              {thread.subject}
+            </h2>
+            <p className="truncate text-sm text-muted-foreground">
+              {thread.sectionName && `${thread.sectionName} · `}
+              {others.length ? others.map(name).join(", ") : t("messages.onlyYou")}
+              {whoOthers && ` · ${whoOthers}`}
+            </p>
+          </div>
+          {/* Same-size icon buttons, so they line up; each names itself on hover and focus. */}
+          {!overseen && (
+            <>
+              <IconAction
+                label={thread.starred ? t("messages.unstar") : t("messages.star")}
+                pressed={thread.starred}
+                onClick={() =>
+                  update.mutate(
+                    { threadId: thread.id, starred: !thread.starred },
+                    { onError: notUpdated },
+                  )
+                }
               >
-                {showName && (
-                  <span className="px-1 text-xs font-medium text-muted-foreground">
-                    <bdi>{nameOf(m.authorId)}</bdi>
-                    {who && ` · ${who}`}
-                  </span>
+                <StarIcon aria-hidden="true" className={cn(thread.starred && "fill-current")} />
+              </IconAction>
+              <IconAction
+                label={t("messages.markUnread")}
+                onClick={() =>
+                  update.mutate(
+                    { threadId: thread.id, unread: true },
+                    { onSuccess: back, onError: notUpdated },
+                  )
+                }
+              >
+                <MailIcon aria-hidden="true" />
+              </IconAction>
+              <IconAction
+                label={thread.archived ? t("messages.unarchive") : t("messages.archive")}
+                onClick={() =>
+                  update.mutate(
+                    { threadId: thread.id, archived: !thread.archived },
+                    { onSuccess: back, onError: notUpdated },
+                  )
+                }
+              >
+                {thread.archived ? (
+                  <ArchiveRestoreIcon aria-hidden="true" />
+                ) : (
+                  <ArchiveIcon aria-hidden="true" />
                 )}
-                <p
-                  dir="auto"
+              </IconAction>
+            </>
+          )}
+        </header>
+
+        <ol
+          ref={scroller}
+          className="flex flex-1 flex-col overflow-y-auto px-4 py-3 large-text:@max-[15em]:flex-none large-text:@max-[15em]:overflow-visible"
+        >
+          {page?.hasOlder && oldest && (
+            <li className="flex justify-center py-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => showPage([...pages, { id: oldest.id, sentAt: oldest.sentAt }])}
+              >
+                {t("messages.older")}
+              </Button>
+            </li>
+          )}
+          {earlier.isPending && (
+            <li>
+              <output>{t("messages.loadingPage")}</output>
+            </li>
+          )}
+          {earlier.isError && (
+            <li>
+              <QueryError kind={errorKind(earlier.error)} onRetry={() => showPage(pages)} />
+            </li>
+          )}
+          {page?.messages.map((m, i) => {
+            const mine = m.authorId === meId;
+            const prev = page.messages[i - 1];
+            const day = m.sentAt.slice(0, 10);
+            const newDay = prev?.sentAt.slice(0, 10) !== day;
+            // A name only where the speaker changes; my own messages need none.
+            const showName = !mine && (newDay || prev?.authorId !== m.authorId);
+            const who = showName && writerWords(thread, [m.authorId]);
+            return (
+              <li
+                key={m.id}
+                aria-current={m.id === anchor ? "true" : undefined}
+                className="flex flex-col rounded-lg aria-current:ring-2 aria-current:ring-ring"
+              >
+                {newDay && (
+                  <p className="my-3 self-center rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground first-letter:uppercase">
+                    {dayLabel(day)}
+                  </p>
+                )}
+                <div
                   className={cn(
-                    "max-w-[85%] rounded-2xl px-4 py-2 whitespace-pre-wrap",
-                    mine
-                      ? "bg-own-message text-own-message-foreground"
-                      : "bg-muted text-foreground",
+                    "flex flex-col gap-0.5",
+                    mine ? "items-end" : "items-start",
+                    !newDay && "mt-2",
                   )}
                 >
-                  {mine && <span className="sr-only">{t("messages.you")}: </span>}
-                  {m.body}
-                </p>
-                <time dateTime={m.sentAt} className="px-1 text-xs text-muted-foreground">
-                  {time(m.sentAt)}
-                </time>
-              </div>
-            </li>
-          );
-        })}
-        {pages.length > 0 && (
-          <li className="flex flex-wrap justify-center gap-2 py-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={earlier.isPending}
-              onClick={() => showPage(pages.slice(0, -1))}
-            >
-              {t("messages.newer")}
-            </Button>
-            {pages.length > 1 && (
-              <Button size="sm" variant="outline" onClick={() => showPage([])}>
-                {t("messages.latest")}
+                  {showName && (
+                    <span className="px-1 text-xs font-medium text-muted-foreground">
+                      <bdi>{nameOf(m.authorId)}</bdi>
+                      {who && ` · ${who}`}
+                    </span>
+                  )}
+                  <p
+                    dir="auto"
+                    className={cn(
+                      "max-w-[85%] rounded-2xl px-4 py-2 whitespace-pre-wrap",
+                      mine
+                        ? "bg-own-message text-own-message-foreground"
+                        : "bg-muted text-foreground",
+                    )}
+                  >
+                    {mine && <span className="sr-only">{t("messages.you")}: </span>}
+                    {m.body}
+                  </p>
+                  <time dateTime={m.sentAt} className="px-1 text-xs text-muted-foreground">
+                    {time(m.sentAt)}
+                  </time>
+                </div>
+              </li>
+            );
+          })}
+          {pages.length > 0 && (
+            <li className="flex flex-wrap justify-center gap-2 py-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={earlier.isPending}
+                onClick={() => showPage(pages.slice(0, -1))}
+              >
+                {t("messages.newer")}
               </Button>
-            )}
-          </li>
-        )}
-        {waiting.map((reply, i) => (
-          <li key={i} className="mt-2 flex flex-col items-end gap-0.5">
-            <p
-              dir="auto"
-              className="max-w-[85%] rounded-2xl bg-own-message px-4 py-2 whitespace-pre-wrap text-own-message-foreground"
-            >
-              <span className="sr-only">{t("messages.you")}: </span>
-              {reply}
-            </p>
-            <span className="px-1 text-xs text-muted-foreground">
-              {/* Every reply waits here while it sends; only offline is it really waiting. */}
-              {navigator.onLine ? t("messages.sending") : t("messages.waiting")}
-            </span>
-          </li>
-        ))}
-      </ol>
+              {pages.length > 1 && (
+                <Button size="sm" variant="outline" onClick={() => showPage([])}>
+                  {t("messages.latest")}
+                </Button>
+              )}
+            </li>
+          )}
+          {waiting.map((reply, i) => (
+            <li key={i} className="mt-2 flex flex-col items-end gap-0.5">
+              <p
+                dir="auto"
+                className="max-w-[85%] rounded-2xl bg-own-message px-4 py-2 whitespace-pre-wrap text-own-message-foreground"
+              >
+                <span className="sr-only">{t("messages.you")}: </span>
+                {reply}
+              </p>
+              <span className="px-1 text-xs text-muted-foreground">
+                {/* Every reply waits here while it sends; only offline is it really waiting. */}
+                {navigator.onLine ? t("messages.sending") : t("messages.waiting")}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
 
       {anchor ? (
         <Button

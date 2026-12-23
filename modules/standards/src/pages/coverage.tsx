@@ -146,7 +146,7 @@ function StateName({ state }: { state: CoverageState }) {
   const { t } = useTranslation();
   const Icon = coverageIcon[state];
   return (
-    <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+    <span className="inline-flex items-center large-text:flex-wrap gap-1 text-sm text-muted-foreground">
       <Icon className="size-4 shrink-0" aria-hidden />
       {t(`standards.coverage.state.${state}`)}
     </span>
@@ -184,7 +184,7 @@ function CoverageRow({
 }
 
 const workRow =
-  "-mx-2 flex items-center gap-2 rounded-md px-2 py-1 text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11";
+  "-mx-2 flex max-sm:-mx-[min(0.5rem,var(--gutter,0.5rem))] items-center gap-2 rounded-md px-2 py-1 text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11";
 
 /** A unit or an assignment with the standard. The row opens it. */
 function WorkRow({ work, sectionId }: { work: TaggedWork; sectionId: SectionId }) {

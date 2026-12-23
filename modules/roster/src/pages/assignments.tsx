@@ -62,7 +62,7 @@ export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
           {assignments.map(({ assignment: { lineItem: item }, turnedIn }) => (
             <li key={item.id} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
               <WorkKindIcon kind={item.kind} />
-              <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 flex-1 flex-col large-text:min-w-[min(8rem,100%)]">
                 {/* The whole row opens the grading screen, for who may see students' work. */}
                 {opens ? (
                   <Link

@@ -97,7 +97,7 @@ export function Countdown({
         <Badge variant="secondary" className={cn(current && "bg-foreground text-background")}>
           {current ? t("classes.now") : t("classes.next")}
         </Badge>
-        <h2 id="countdown-title" className="min-w-0 flex-1">
+        <h2 id="countdown-title" className="min-w-0 flex-1 large-text:min-w-24">
           {meeting.kind === "class" ? (
             <Link
               to="/classes/$sectionId"

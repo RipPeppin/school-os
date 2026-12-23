@@ -46,20 +46,20 @@ export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: 
         <p className="text-sm text-muted-foreground">{t("home.needs.none")}</p>
       ) : (
         <div className="flex flex-col items-start gap-2">
-          <ul className="flex w-full flex-col divide-y overflow-hidden rounded-xl border bg-card">
+          <ul className="@container flex w-full flex-col divide-y overflow-hidden rounded-xl border bg-card">
             {(all ? rows : rows.slice(0, SHOWN)).map((row) => (
               <li key={row.id} data-kind={row.kind}>
                 <Link
                   {...row.link}
-                  className="flex min-h-11 items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="flex min-h-11 items-center gap-3 p-3 outline-none large-text:@max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
                   <IconTile icon={row.icon} tone={row.tone} />
-                  <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="flex min-w-0 flex-1 flex-col large-text:break-words large-text:@max-[12em]:basis-full">
                     <span className="font-medium">{row.title}</span>
                     <span className="line-clamp-2 text-sm text-muted-foreground">{row.detail}</span>
                   </span>
                   <ChevronRightIcon
-                    className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                    className="size-4 shrink-0 text-muted-foreground large-text:@max-[12em]:hidden rtl:rotate-180"
                     aria-hidden
                   />
                 </Link>

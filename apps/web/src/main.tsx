@@ -17,6 +17,7 @@ import {
   setFreshness,
 } from "@school-os/contract/react";
 import { Toaster, toast } from "@school-os/ui/components/toast";
+import { watchLargeText } from "@school-os/ui/lib/large-text";
 import { isChunkLoadError, RootErrorBoundary } from "./components/app-error.tsx";
 import { forgetViewerId, storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { offerReport, reportCrash } from "./lib/error-report.ts";
@@ -112,6 +113,8 @@ if (import.meta.env.PROD && "serviceWorker" in navigator)
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(reportError);
   });
+
+watchLargeText();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");
