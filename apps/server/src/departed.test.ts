@@ -373,4 +373,105 @@ describePostgres("families of students who left (issue 925)", () => {
       .where(inArray(t.person.id, [PersonId.parse(solo), PersonId.parse(soloChild)]));
     expect(rows.map((r) => r.leftOn)).toEqual([null, null]);
   });
+
+  // Every list that takes a studentId, for the child asked about: one child leaving must change
+  // nothing about a sibling who stayed, or about the family's own news.
+  const k5 = DEMO.studentK5;
+  const range = { from: "2026-12-01", to: "2027-01-31" };
+  it("answers each list by the asked child, and school news by the whole family", async () => {
+    const t = index.schoolSchema;
+    const group = data.groups[0]!.id;
+    await db()
+      .update(t.studentGroup)
+      .set({
+        studentIds: [soloChild, sibling, k5],
+        schedule: { days: [1, 2, 3, 4, 5], startsAt: 900, endsAt: 960 },
+      })
+      .where(eq(t.studentGroup.id, group));
+    const school = await announce({ scope: "school" });
+    const grade: Record<string, string> = {};
+    for (const id of [sibling, k5, soloChild])
+      grade[id] = await announce({ scope: "grade", gradeLevel: person(id).gradeLevel! });
+    await leave(TODAY);
+    const answers = async (viewer: string, studentId: PersonId) => {
+      const me = as(viewer);
+      const news = (await me.announcements.list({ studentId })).map((a) => a.title);
+      const events = await me.calendar.events({ ...range, studentId });
+      return {
+        "school news": news.includes(school),
+        "grade news": news.includes(grade[studentId]!),
+        "school events": events.some((e) => e.audience.scope === "school" && e.kind !== "meeting"),
+        "group meetings": events.some((e) => e.id.includes(group)),
+        "class list": (await me.core.sections({ studentId })).length > 0,
+        todo: await code(me.assignments.todo({ studentId })),
+        grades: await code(me.gradebook.studentGrades({ studentId })),
+        attendance: await code(me.attendance.forStudent({ studentId })),
+      };
+    };
+    const records = { "class list": true, todo: "ok", grades: "ok", attendance: "ok" };
+    const table = {
+      "left, sibling stayed": await answers(DEMO.parent, PersonId.parse(sibling)),
+      "stayed, sibling left": await answers(DEMO.parent, PersonId.parse(k5)),
+      "only child left": await answers(solo, PersonId.parse(soloChild)),
+    };
+    const news = (family: boolean, own: boolean) => ({
+      "school news": family,
+      "grade news": own,
+      "school events": family,
+      "group meetings": own,
+      ...records,
+    });
+    expect(table).toEqual({
+      "left, sibling stayed": news(true, false),
+      "stayed, sibling left": news(true, true),
+      "only child left": news(false, false),
+    });
+    // Their own calendar, with no child asked about, has no meetings either.
+    const own = await as(soloChild).calendar.events(range);
+    expect(own.some((e) => e.id.includes(group))).toBe(false);
+    const parent = await as(solo).calendar.events(range);
+    expect(parent.some((e) => e.id.includes(group))).toBe(false);
+    await comeBack();
+  });
+
+  it("lists children still here first, and marks who left", async () => {
+    const before = (await as(DEMO.parent).core.me()).students.map((s) => s.id);
+    await db()
+      .update(index.schoolSchema.person)
+      .set({ leftOn: TODAY })
+      .where(eq(index.schoolSchema.person.id, PersonId.parse(before[0])));
+    const after = (await as(DEMO.parent).core.me()).students;
+    expect(after.map((s) => [s.id, s.left])).toEqual(
+      [...before.slice(1), before[0]!].map((id) => [id, id === before[0] ? true : undefined]),
+    );
+    expect(await cli("enable-person", before[0]!)).toBe(0);
+  });
+
+  it("keeps a booked conference listed and cancellable, and names it in a sibling's clash", async () => {
+    const taught = (student: PersonId) =>
+      data.sections.filter((s) => s.studentIds.includes(student)).flatMap((s) => s.teacherIds);
+    const teacherA = taught(PersonId.parse(sibling)).find(
+      (id) => !taught(PersonId.parse(k5)).includes(id),
+    )!;
+    const teacherB = taught(PersonId.parse(k5)).find(
+      (id) => !taught(PersonId.parse(sibling)).includes(id),
+    )!;
+    const at = { date: "2027-01-13", time: "13:00", count: 1, minutes: 20 };
+    const [first] = await as(teacherA).conferences.offer(at);
+    const [second] = await as(teacherB).conferences.offer(at);
+    const parent = as(DEMO.parent);
+    await parent.conferences.book({ slotId: first!.id, studentId: PersonId.parse(sibling) });
+    await leave(TODAY);
+    const listed = (await parent.conferences.list()).find((s) => s.id === first!.id);
+    expect(listed?.studentIds).toContain(sibling);
+    const clash = await parent.conferences
+      .book({ slotId: second!.id, studentId: PersonId.parse(k5) })
+      .catch((e: unknown) => (e instanceof ORPCError ? e.data : e));
+    expect(clash).toEqual({ clashWith: first!.id });
+    await parent.conferences.cancel({ slotId: first!.id });
+    // Cancelled, no new booking through a child who left.
+    const after = (await parent.conferences.list()).find((x) => x.id === first!.id);
+    expect(after?.studentIds ?? []).not.toContain(sibling);
+    await comeBack();
+  });
 });

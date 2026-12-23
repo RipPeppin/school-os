@@ -5,7 +5,8 @@ import { open, test, toast } from "./people.ts";
 
 // A student leaves the school (issue 925). The host records it on the command line, as there is no
 // screen for it; then the screens show who still gets news. It changes how many families a notice
-// reaches, so it runs after the other journeys (@staffing).
+// reaches, so it runs after the other journeys (@staffing). It counts no families: journeys beside it
+// (the office's imports) add some.
 const server = fileURLToPath(new URL("../../server/", import.meta.url));
 
 /** The host's command on the journeys' own school (playwright.config.ts). */
@@ -24,28 +25,19 @@ const host = (command: string, ...more: string[]) =>
     { env: { ...process.env, CONTROL_DATABASE_URL: process.env["E2E_CONTROL_DATABASE_URL"] } },
   );
 
-/** Opens the form on Home for the whole school and reads how many families it will reach. */
-async function newForSchool(principal: Page) {
+async function post(principal: Page, title: string) {
   await open(principal, "/");
   await principal.getByRole("button", { name: "New announcement" }).click();
   const form = principal.getByRole("dialog", { name: "New announcement" });
   await form.getByRole("combobox", { name: "Send to" }).click();
   await principal.getByRole("option", { name: "Whole school", exact: true }).click();
-  const line = form.getByText(/families will see this/);
-  await expect(line).toBeVisible();
-  return { form, families: Number.parseInt((await line.textContent()) ?? "", 10) };
-}
-
-async function post(principal: Page, title: string) {
-  const { form, families } = await newForSchool(principal);
   await form.getByLabel("Title").fill(title);
   await form.getByLabel("Message").fill("Doors open at eight.");
   await form.getByRole("button", { name: "Post" }).click();
   await expect(toast(principal, "Posted")).toBeVisible();
-  return families;
 }
 
-test("@staffing a family whose only child left gets no more school news, until the child is back", async ({
+test("@staffing a family whose only child left reads their records, with no more news or work, until the child is back", async ({
   as,
 }) => {
   const gone = "Journey: assembly after they left";
@@ -54,21 +46,30 @@ test("@staffing a family whose only child left gets no more school news, until t
   const family = await as("guardian-10");
   const stays = await as("guardian-demo-1");
   const news = (page: Page, title: string) => page.getByRole("button", { name: new RegExp(title) });
+  const note = family.getByRole("note").filter({ hasText: "has left the school" });
+  const dueSoon = family.getByRole("heading", { name: /due soon/i });
 
-  const before = (await newForSchool(principal)).families;
   try {
     host("set-leaving-date", "--on", "2026-12-09");
-    // The child has two homes: neither family counts now.
-    expect(await post(principal, gone)).toBe(before - 2);
+    await post(principal, gone);
 
     await open(stays, "/");
     await expect(news(stays, gone)).toBeVisible();
     await open(family, "/");
+    await expect(note).toBeVisible();
+    await expect(dueSoon).toHaveCount(0);
     await expect(news(family, gone)).toHaveCount(0);
+    // Units are closed, so the page says why and leads to the grades that are still there.
+    await open(family, "/units");
+    await expect(family.getByText(/has left the school, so units are closed/)).toBeVisible();
+    await family.getByRole("link", { name: "See grades" }).click();
+    await expect(family.getByRole("heading", { level: 1, name: /is doing/ })).toBeVisible();
   } finally {
     host("enable-person");
   }
-  expect(await post(principal, back)).toBe(before);
+  await post(principal, back);
   await open(family, "/");
   await expect(news(family, back)).toBeVisible();
+  await expect(dueSoon).toBeVisible();
+  await expect(note).toHaveCount(0);
 });

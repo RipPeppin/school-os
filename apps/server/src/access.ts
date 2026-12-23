@@ -668,6 +668,14 @@ export const studentsOf = async (db: SchoolDb, person: PersonRow) =>
       ? [person]
       : [];
 
+/** The viewer and their children who left the school: they bring no more news (issue 925). */
+export async function goneFrom(v: Viewing) {
+  const { children } = await factsOf(v);
+  const gone = new Set(children.flatMap((c) => (c.left ? [c.studentId] : [])));
+  if (!isAtSchool(v.viewer, v.today)) gone.add(v.viewer.id);
+  return gone;
+}
+
 /** Every student, or one grade's: who a school or grade notice reaches. */
 export async function gradeStudents(db: SchoolDb, gradeLevel?: number) {
   const rows = await db
@@ -696,8 +704,12 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
   // News comes only through students still at the school; with none left, a family gets no
   // school-wide news either (issue 925). Staff keep theirs whatever happens to their children.
   const students = all.filter((s) => isAtSchool(s, today));
+  // School-wide news is the family's: one child's page doesn't decide it for their siblings.
+  const family = isStaff(person) ? [] : studentId ? await studentsOf(db, person) : all;
   const familyGone =
-    !isStaff(person) && (!isAtSchool(person, today) || (all.length > 0 && students.length === 0));
+    !isStaff(person) &&
+    (!isAtSchool(person, today) ||
+      (family.length > 0 && !family.some((s) => isAtSchool(s, today))));
   const classes = (
     await Promise.all(students.map((s) => memberships(db, s.id, undefined, today)))
   ).flat();

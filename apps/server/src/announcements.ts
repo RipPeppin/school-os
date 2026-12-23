@@ -27,7 +27,7 @@ import {
   withAccess,
   gradeStudents,
   atSchool,
-  isAtSchool,
+  goneFrom,
   stillAtSchool,
   mustExist,
   reachOf,
@@ -103,8 +103,7 @@ async function groupAudiencesOf(v: Viewing, studentId?: PersonId) {
   const me = v.viewer.id;
   // A child who left brings no group news (issue 925).
   const { children } = await factsOf(v);
-  const gone = new Set(children.filter((c) => c.left).map((c) => c.studentId));
-  if (!isAtSchool(v.viewer, v.today)) gone.add(me);
+  const gone = await goneFrom(v);
   const kids = new Set<PersonId>(
     (studentId ? [studentId] : [me, ...children.map((c) => c.studentId)]).filter(
       (id) => !gone.has(id),

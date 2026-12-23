@@ -43,6 +43,8 @@ export function FamilyClassPage({
   const own = hasRole(me.person, "student") && studentId === me.person.id;
   const child = own ? undefined : me.students.find((s) => s.id === studentId);
   const back = { student: studentId };
+  // Units and discussions are closed to a student who left (issue 925).
+  const left = me.students.find((s) => s.id === studentId)?.left;
   const data = query.data;
   if (!data) {
     if (!query.isError) return <ListSkeleton rows={6} />;
@@ -152,33 +154,35 @@ export function FamilyClassPage({
           </ul>
         )}
       </PageSection>
-      <PageSection title={t("classes.family.about")}>
-        <ul className={rowsClass}>
-          <li>
-            <Link
-              to="/units"
-              search={{ student: own ? undefined : studentId, class: section.id }}
-              className={rowClass}
-            >
-              <IconTile icon={BookOpenIcon} tone="quiet" />
-              <RowText name={t("classes.family.units")} meta={t("classes.family.unitsDetail")} />
-              <Arrow />
-            </Link>
-          </li>
-          {own && (
+      {!left && (
+        <PageSection title={t("classes.family.about")}>
+          <ul className={rowsClass}>
             <li>
-              <Link to="/discussions" search={{ class: section.id }} className={rowClass}>
-                <IconTile icon={MessagesSquareIcon} tone="quiet" />
-                <RowText
-                  name={t("classes.family.discussions")}
-                  meta={t("classes.family.discussionsDetail")}
-                />
+              <Link
+                to="/units"
+                search={{ student: own ? undefined : studentId, class: section.id }}
+                className={rowClass}
+              >
+                <IconTile icon={BookOpenIcon} tone="quiet" />
+                <RowText name={t("classes.family.units")} meta={t("classes.family.unitsDetail")} />
                 <Arrow />
               </Link>
             </li>
-          )}
-        </ul>
-      </PageSection>
+            {own && (
+              <li>
+                <Link to="/discussions" search={{ class: section.id }} className={rowClass}>
+                  <IconTile icon={MessagesSquareIcon} tone="quiet" />
+                  <RowText
+                    name={t("classes.family.discussions")}
+                    meta={t("classes.family.discussionsDetail")}
+                  />
+                  <Arrow />
+                </Link>
+              </li>
+            )}
+          </ul>
+        </PageSection>
+      )}
     </Page>
   );
 }

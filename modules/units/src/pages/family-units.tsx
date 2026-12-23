@@ -53,12 +53,25 @@ export function FamilyUnitsPage({
         value={student.id}
         onChange={(id) => void navigate({ to: "/units", search: { student: id } })}
       />
-      <Classes
-        key={student.id}
-        studentId={student.id}
-        selected={classId}
-        childId={isParent ? student.id : undefined}
-      />
+      {student.left ? (
+        <p className="text-muted-foreground">
+          {isParent ? t("units.leftChild", { name: firstName(student) }) : t("units.leftSelf")}{" "}
+          <Link
+            to="/grades"
+            search={{ student: isParent ? student.id : undefined }}
+            className="underline underline-offset-4"
+          >
+            {t("units.seeGrades")}
+          </Link>
+        </p>
+      ) : (
+        <Classes
+          key={student.id}
+          studentId={student.id}
+          selected={classId}
+          childId={isParent ? student.id : undefined}
+        />
+      )}
     </div>
   );
 }

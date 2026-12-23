@@ -63,7 +63,9 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 - Nobody gets school, grade, class or group news through that student: announcements, the memo, emergency alerts, surveys, absence notices, group meetings, shared calendar events, open conference times, lunch ordering, and class units and syllabus. Reach lines and alert counts leave them out.
 - A parent or guardian keeps all of it for a child who is still at the school. With none left, they also get no school-wide news. Staff keep their staff news whatever happens to their children.
 - The parent still reads the records of the child who left: grades, work, attendance and reports.
-- Personal messages between the school and the family still work, and a conference already booked stays on both calendars.
+- Personal messages between the school and the family still work, and a conference already booked stays on both calendars and on Conferences, where the parent can cancel it.
+- What one child's leaving closes is closed on that child's page only: the family's school-wide news still shows there while another child attends.
+- Home says the child has left and asks for nothing about them (work due, missing work, today's absence); Units says why it is closed. Children still at the school are listed first.
 - Pages also hide older news they got only through that child, such as the old grade's announcements, and school-wide news once no child is left. A disabled account has no date to tell old from new.
 
 ### Enforced now

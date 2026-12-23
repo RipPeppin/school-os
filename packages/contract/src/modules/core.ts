@@ -208,7 +208,8 @@ export const coreProcedures = {
         person: Person,
         school: School,
         /** A parent's children, or the student themself. Empty for staff. */
-        students: z.array(Person),
+        /** `left`: the student no longer attends; past records stay, class pages are closed. */
+        students: z.array(Person.extend({ left: z.literal(true).optional() })),
         /** The day the school is on, YYYY-MM-DD. Screens treat it as today. */
         today: z.string(),
         /** Whether `?` and the `g` sequences work for this person (WCAG 2.1.4, issue 475). */

@@ -168,7 +168,11 @@ async function visibleSlots(v: SignedIn, slotId?: string): Promise<ConferenceSlo
         ...(ours && r.studentId
           ? { booking: { studentId: r.studentId, studentName: name(r.studentId) } }
           : {}),
-        studentIds: taught,
+        // The child of a booking stays listed after they leave, so it can still be seen and cancelled.
+        studentIds:
+          ours && !own && r.studentId && !taught.includes(r.studentId)
+            ? [...taught, r.studentId]
+            : taught,
       },
     ];
   });

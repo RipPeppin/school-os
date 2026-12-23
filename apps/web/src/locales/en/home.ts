@@ -14,6 +14,11 @@ export const home = {
   comingUp: "Coming up",
   attendance: "Attendance",
   thisQuarter: "This quarter",
+  left: {
+    badge: "Left the school",
+    child: "{{name}} has left the school. Past grades and attendance are still here.",
+    self: "You have left the school. Your past grades and attendance are still here.",
+  },
   parent: {
     chooseChild: "Choose a child",
     noChildren: "No children are linked to your account yet. Please contact the school office.",
