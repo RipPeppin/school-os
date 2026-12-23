@@ -7,6 +7,7 @@ import {
   MemoReaders,
   type MemoAudience,
   type MemoItem,
+  type MemoSchedule,
   type MemoWhen,
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
@@ -58,18 +59,27 @@ import {
   useMe,
   usePrintSettings,
   useRefreshForPrint,
+  useMemoPreview,
+  useMemoSendPlan,
   useMemoWeek,
   usePublishMemo,
   useReviewMemoItem,
   useStaffGroups,
 } from "../hooks.ts";
 
-type Week = { weekOf: string; mayReview: boolean; mayContribute: boolean; gradeLevels: number[] };
+type Week = {
+  weekOf: string;
+  mayReview: boolean;
+  mayContribute: boolean;
+  gradeLevels: number[];
+  schedule?: MemoSchedule | undefined;
+};
 
 /**
  * The weekly memo (issue 481). Readers get the published items meant for them, laid out the same
  * every week and printable. Contributors add items and follow them through review; a reviewer
- * approves, changes, sends back or moves each one, then publishes.
+ * approves, changes, sends back or moves each one; the memo then goes out at the school's time, or
+ * when a reviewer sends it (issue 858).
  */
 export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) {
   const { t } = useTranslation();
@@ -95,8 +105,13 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
       </Page>
     );
   const data = week.data;
-  const published = data.items.filter((i) => i.status === "published");
+  // An author also gets their parts that missed this week; those aren't part of this memo.
+  const published = data.items.filter((i) => i.status === "published" && i.weekOf === data.weekOf);
   const mine = data.items.filter((i) => i.authorId === me.person.id && i.status !== "published");
+  // What waits for someone to act, whatever its week: it comes first.
+  const stuck = (i: MemoItem) => needsChange(i) || passed(i, data.weekOf);
+  const needing = data.items.filter(stuck);
+  const others = mine.filter((i) => !stuck(i));
   const edit = (item: MemoItem) => setEditing(item);
   const title = t("memo.title", { date: longDate(data.weekOf) });
 
@@ -131,12 +146,20 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         }
       />
 
+      {needing.length > 0 && (
+        <PageSection title={t("memo.needsChange")}>
+          <ItemList items={needing} week={data} onEdit={edit} />
+        </PageSection>
+      )}
+
+      {data.schedule && <Schedule week={data} schedule={data.schedule} />}
+
       {data.mayReview ? (
         <ReviewQueue week={data} onEdit={edit} />
       ) : (
-        mine.length > 0 && (
+        others.length > 0 && (
           <PageSection title={t("memo.yourItems")}>
-            <ItemList items={mine} week={data} onEdit={edit} />
+            <ItemList items={others} week={data} onEdit={edit} />
           </PageSection>
         )
       )}
@@ -170,53 +193,255 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   );
 }
 
-/** What waits for the reviewer, in the order they work through it, then Publish. */
+/** Waiting for no one: the school checks no items, so it goes out as written, unless it is held. */
+const goesUnchecked = (item: MemoItem, checked: boolean) =>
+  !checked && item.status === "submitted" && !item.held;
+
+/** Sent back, or held for its date or event: it goes nowhere until someone changes it. */
+const needsChange = (item: MemoItem) =>
+  item.status !== "published" && (item.status === "returned" || Boolean(item.held));
+
+/** Unsent in a week already past; only this week's page is given such an item. */
+const passed = (item: MemoItem, weekOf: string) =>
+  item.status !== "published" && item.weekOf < weekOf;
+
+/**
+ * Where focus goes when an item's buttons take it out of its list: the item after or before it, or
+ * a heading from its section on, never back to the top. Call before the list changes.
+ */
+function keepFocus(button: Element) {
+  const item = button.closest("li");
+  const own = item?.closest("section")?.querySelector("h2");
+  const headings = [...document.querySelectorAll("main h2")];
+  const targets = [
+    item?.nextElementSibling,
+    item?.previousElementSibling,
+    ...(own ? headings.slice(headings.indexOf(own)) : []),
+    document.querySelector("main h1"),
+  ];
+  return () =>
+    // After the list has re-rendered.
+    requestAnimationFrame(() => {
+      const next = targets.find((e) => e instanceof HTMLElement && e.isConnected);
+      if (!(next instanceof HTMLElement)) return;
+      next.tabIndex = -1;
+      next.focus();
+    });
+}
+
+/** What waits for the reviewer, in the order they work through it. */
 function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onEdit: Edit }) {
   const { t } = useTranslation();
-  const publish = usePublishMemo();
-  const waiting = week.items.filter((i) => i.status === "submitted");
-  const returned = week.items.filter((i) => i.status === "returned");
-  const approved = week.items.filter((i) => i.status === "approved");
+  const here = week.items.filter((i) => i.weekOf === week.weekOf && !needsChange(i));
+  // Where the school checks nothing, what waits goes out with the rest.
+  const checked = week.schedule?.checked !== false;
+  const waiting = here.filter((i) => i.status === "submitted" && !goesUnchecked(i, checked));
+  const approved = here.filter((i) => i.status === "approved" || goesUnchecked(i, checked));
   return (
     <>
-      <PageSection title={t("memo.waiting")}>
-        {waiting.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("memo.nothingWaiting")}</p>
-        ) : (
-          <ItemList items={waiting} week={week} onEdit={onEdit} />
-        )}
-      </PageSection>
-      {returned.length > 0 && (
-        <PageSection title={t("memo.sentBack")}>
-          <ItemList items={returned} week={week} onEdit={onEdit} />
+      {(checked || waiting.length > 0) && (
+        <PageSection title={t("memo.waiting")}>
+          {waiting.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("memo.nothingWaiting")}</p>
+          ) : (
+            <ItemList items={waiting} week={week} onEdit={onEdit} />
+          )}
         </PageSection>
       )}
       {approved.length > 0 && (
-        <PageSection
-          title={t("memo.ready")}
-          description={t("memo.publishHint")}
-          actions={
-            <Button
-              disabled={publish.isPending}
-              onClick={() =>
-                publish.mutate(
-                  { weekOf: week.weekOf },
-                  {
-                    onSuccess: ({ published }) =>
-                      toast.add({ title: t("memo.publishedToast", { count: published }) }),
-                  },
-                )
-              }
-            >
-              {t("memo.publish", { count: approved.length })}
-            </Button>
-          }
-        >
-          {publish.isError && <ErrorText>{t("memo.failed")}</ErrorText>}
+        <PageSection title={t("memo.ready")} description={t("memo.readyHint")}>
           <ItemList items={approved} week={week} onEdit={onEdit} />
         </PageSection>
       )}
     </>
+  );
+}
+
+/**
+ * Where this week's memo stands: when it goes out and the last time to add to it, or what happened.
+ * A reviewer previews it and may send it now.
+ */
+function Schedule({
+  week,
+  schedule,
+}: {
+  week: Week & { items: MemoItem[] };
+  schedule: MemoSchedule;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState<"preview" | "send" | null>(null);
+  const at = (iso: string) => t("memo.dayAt", { day: longDate(iso), time: time(iso) });
+  const { state, sendsAt, addBy, noSchool } = schedule;
+  const ready = week.items.some(
+    (i) =>
+      i.weekOf === week.weekOf &&
+      !needsChange(i) &&
+      (i.status === "approved" || goesUnchecked(i, schedule.checked)),
+  );
+  const headline =
+    state === "sent"
+      ? t("memo.schedule.sent", { at: schedule.at ? at(schedule.at) : "" })
+      : state !== "waiting"
+        ? t(`memo.schedule.${state}`)
+        : !sendsAt
+          ? t("memo.schedule.byHand")
+          : noSchool
+            ? t("memo.schedule.noSchool")
+            : t("memo.schedule.goesOut", { at: at(sendsAt) });
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
+      <p className="font-medium">{headline}</p>
+      {state === "waiting" && sendsAt && addBy && !noSchool && (
+        <p className="text-sm text-muted-foreground">
+          {t("memo.schedule.addBy", { at: at(addBy) })}
+        </p>
+      )}
+      {week.mayReview && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setOpen("preview")}>
+            {t("memo.preview.open")}
+          </Button>
+          {ready && state !== "sent" && (
+            <Button size="sm" variant="outline" onClick={() => setOpen("send")}>
+              {t("memo.send.now")}
+            </Button>
+          )}
+        </div>
+      )}
+      {open === "preview" && <PreviewDialog week={week} onClose={() => setOpen(null)} />}
+      {open === "send" && (
+        // A week without school is never sent by itself, so there is no day to wait for.
+        <SendDialog
+          week={week}
+          sendsAt={noSchool ? undefined : sendsAt}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** "Send it now" asks first, and says who gets it. */
+function SendDialog({
+  week,
+  sendsAt,
+  onClose,
+}: {
+  week: Week;
+  sendsAt: string | undefined;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const plan = useMemoSendPlan(week.weekOf);
+  const send = usePublishMemo();
+  // Only the groups with somebody in them.
+  const groups = plan.isSuccess
+    ? (["parents", "students", "staff"] as const)
+        .filter((group) => plan.data[group] > 0)
+        .map((group) => t(`memo.send.${group}`, { count: plan.data[group] }))
+    : [];
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("memo.send.title")}</DialogTitle>
+          <DialogDescription>{t("memo.send.own")}</DialogDescription>
+        </DialogHeader>
+        {plan.isPending ? (
+          <ListSkeleton />
+        ) : plan.isError ? (
+          <QueryError kind={errorKind(plan.error)} onRetry={plan.refetch} />
+        ) : (
+          <div className="flex flex-col gap-2 text-sm">
+            <p>
+              {t(groups.length ? "memo.send.to" : "memo.send.toNobody", {
+                parts: t("memo.send.parts", { count: plan.data.parts }),
+                people: new Intl.ListFormat(i18n.language).format(groups),
+              })}
+            </p>
+            {plan.data.unchecked > 0 && (
+              <p>{t("memo.send.unchecked", { count: plan.data.unchecked })}</p>
+            )}
+          </div>
+        )}
+        <DialogFooter className="flex-wrap items-center">
+          {send.isError && <ErrorText className="me-auto">{t("memo.send.failed")}</ErrorText>}
+          <Button variant="ghost" type="button" onClick={onClose}>
+            {sendsAt ? t("memo.send.wait", { day: longDate(sendsAt) }) : t("memo.cancel")}
+          </Button>
+          <Button
+            disabled={!plan.isSuccess || send.isPending}
+            onClick={() =>
+              send.mutate(
+                { weekOf: week.weekOf },
+                {
+                  // Somebody else may have just sent it, moved it or sent it back.
+                  onSuccess: ({ published }) => {
+                    toast.add(
+                      published
+                        ? { title: t("memo.send.done"), type: "success" }
+                        : { title: t("memo.send.nothing") },
+                    );
+                    onClose();
+                  },
+                },
+              )
+            }
+          >
+            {t("memo.send.now")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What people will get: the checked parts as one kind of reader would get them. */
+function PreviewDialog({ week, onClose }: { week: Week; onClose: () => void }) {
+  const { t } = useTranslation();
+  const readers = [
+    ...(["parent", "student"] as const).flatMap((reader) =>
+      week.gradeLevels.map((gradeLevel) => ({
+        value: `${reader}-${gradeLevel}`,
+        label: t(`memo.preview.${reader}`, { grade: gradeName(gradeLevel) }),
+        input: { reader, gradeLevel },
+      })),
+    ),
+    { value: "staff", label: t("memo.preview.staff"), input: { reader: "staff" as const } },
+  ];
+  const [choice, setChoice] = useState(readers[0]?.value ?? "staff");
+  const input = readers.find((r) => r.value === choice)?.input ?? { reader: "staff" as const };
+  const preview = useMemoPreview({ weekOf: week.weekOf, ...input });
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("memo.preview.open")}</DialogTitle>
+          <DialogDescription>{t("memo.preview.hint")}</DialogDescription>
+        </DialogHeader>
+        <ChoiceField
+          id="memo-preview-as"
+          label={t("memo.preview.as")}
+          options={readers}
+          value={choice}
+          onChange={setChoice}
+        />
+        {preview.isPending ? (
+          <ListSkeleton />
+        ) : preview.isError ? (
+          <QueryError kind={errorKind(preview.error)} onRetry={preview.refetch} />
+        ) : (
+          <PublishedMemo
+            // A preview's buttons show as words: pressing one would leave the preview.
+            items={preview.data.items.map((i) =>
+              i.button ? { ...i, button: { ...i.button, usable: false } } : i,
+            )}
+            onEdit={undefined}
+            titled={false}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -226,25 +451,60 @@ type Edit = (item: MemoItem) => void;
 function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEdit: Edit }) {
   const { t } = useTranslation();
   const review = useReviewMemoItem();
+  const save = useEditMemoItem();
   const audience = useAudienceLabel();
   const when = useWhenLabel();
   const place = usePlaceLabel();
   const target = useSourceTarget();
   const [returning, setReturning] = useState<MemoItem | null>(null);
-  const decide = (item: MemoItem, kind: "approve" | "nextWeek") =>
-    review.mutate(
-      { id: item.id, decision: { kind } },
-      { onSuccess: () => toast.add({ title: t(`memo.${kind}Done`) }) },
+  const landed = useLandedLabel();
+  // Awaited rather than passed to `mutate`: the list may be gone by the time it saves.
+  const decide = (item: MemoItem, kind: "approve" | "nextWeek", button: Element) => {
+    const focus = keepFocus(button);
+    void review.mutateAsync({ id: item.id, decision: { kind } }).then(
+      (saved) => {
+        toast.add({
+          title:
+            kind === "nextWeek"
+              ? saved.held
+                ? landed(saved)
+                : t("memo.nextWeekDone", { date: longDate(saved.weekOf) })
+              : saved.weekOf !== item.weekOf
+                ? landed(saved)
+                : t("memo.approveDone"),
+        });
+        focus();
+      },
+      () => undefined, // `review.isError` says so.
     );
+  };
+  /** Lets a held item go by taking away what holds it, and says where it went. */
+  const removeDate = ({ id, heading, body, audience: to, button }: MemoItem, pressed: Element) => {
+    const focus = keepFocus(pressed);
+    const input = { id, heading, body, audience: to, ...(button && { button: button.place }) };
+    void save.mutateAsync(input).then(
+      (saved) => {
+        toast.add({
+          title:
+            saved.weekOf === week.weekOf
+              ? t("memo.saved")
+              : t("memo.addedLater", { date: longDate(saved.weekOf) }),
+        });
+        focus();
+      },
+      () => undefined, // `save.isError` says so.
+    );
+  };
   const badge = {
     submitted: "secondary",
     returned: "warning",
     approved: "done",
     published: "secondary",
   } as const;
+  const unchecked = (item: MemoItem) => goesUnchecked(item, week.schedule?.checked !== false);
   return (
     <>
-      {review.isError && <ErrorText>{t("memo.failed")}</ErrorText>}
+      {(review.isError || save.isError) && <ErrorText>{t("memo.failed")}</ErrorText>}
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
           <li
@@ -254,7 +514,15 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <bdi className="font-medium">{item.heading}</bdi>
-              <Badge variant={badge[item.status]}>{t(`memo.status.${item.status}`)}</Badge>
+              {item.held && item.status !== "returned" ? (
+                <Badge variant="warning">{t(`memo.status.${item.held}`)}</Badge>
+              ) : passed(item, week.weekOf) && !needsChange(item) ? (
+                <Badge variant="secondary">{t("memo.status.notSent")}</Badge>
+              ) : unchecked(item) ? (
+                <Badge variant="done">{t("memo.status.unchecked")}</Badge>
+              ) : (
+                <Badge variant={badge[item.status]}>{t(`memo.status.${item.status}`)}</Badge>
+              )}
             </div>
             <p dir="auto" className="line-clamp-3 text-sm whitespace-pre-line">
               {item.body}
@@ -272,24 +540,56 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            {item.held && (
+              <p className="text-sm">
+                {t(
+                  `memo.held.${item.held === "eventGone" ? "eventGone" : item.when?.kind === "event" ? "event" : "day"}`,
+                )}
+              </p>
+            )}
+            {passed(item, week.weekOf) && !needsChange(item) && (
+              <p className="text-sm">{t("memo.weekPassed", { date: longDate(item.weekOf) })}</p>
+            )}
+            {item.movedFrom && (
+              <p className="text-sm">
+                {t("memo.moved", {
+                  from: longDate(item.movedFrom),
+                  to: longDate(item.weekOf),
+                })}
+              </p>
+            )}
             {item.note && (
               <p className="text-sm">
                 <span className="font-medium">{t("memo.noteLabel")}</span> <bdi>{item.note}</bdi>
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              {week.mayReview && item.status !== "approved" && (
+              {week.mayReview && item.status !== "approved" && !item.held && !unchecked(item) && (
                 <Button
                   size="sm"
                   disabled={review.isPending}
-                  onClick={() => decide(item, "approve")}
+                  onClick={(e) => decide(item, "approve", e.currentTarget)}
                 >
                   {t("memo.approve")}
                 </Button>
               )}
-              {(week.mayReview || (week.mayContribute && item.status !== "approved")) && (
+              {(week.mayReview ||
+                (week.mayContribute &&
+                  (item.status !== "approved" ||
+                    item.held ||
+                    week.schedule?.checked === false))) && (
                 <Button size="sm" variant="outline" onClick={() => onEdit(item)}>
                   {t("memo.edit")}
+                </Button>
+              )}
+              {item.held && (week.mayReview || week.mayContribute) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={save.isPending}
+                  onClick={(e) => removeDate(item, e.currentTarget)}
+                >
+                  {t(item.when?.kind === "event" ? "memo.removeEvent" : "memo.removeDate")}
                 </Button>
               )}
               {week.mayReview && item.status !== "returned" && (
@@ -297,12 +597,12 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                   {t("memo.sendBack")}
                 </Button>
               )}
-              {week.mayReview && (
+              {week.mayReview && !needsChange(item) && (
                 <Button
                   size="sm"
                   variant="ghost"
                   disabled={review.isPending}
-                  onClick={() => decide(item, "nextWeek")}
+                  onClick={(e) => decide(item, "nextWeek", e.currentTarget)}
                 >
                   {t("memo.moveNext")}
                 </Button>
@@ -358,6 +658,13 @@ function eventLabel({
         day: undefined,
         more: [`${longDate(startsAt)} – ${longDate(endsAt)}`, times].filter(Boolean).join(" · "),
       };
+}
+
+/** Where a part that changed week is now, and that it won't go from there if it is held. */
+function useLandedLabel() {
+  const { t } = useTranslation();
+  return (saved: MemoItem) =>
+    t(saved.held ? "memo.heldLater" : "memo.addedLater", { date: longDate(saved.weekOf) });
 }
 
 /** A button's words. Parents pick conference times; everyone else opens the page. */
@@ -575,6 +882,7 @@ function ItemDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const landed = useLandedLabel();
   const add = useAddMemoItem();
   const change = useEditMemoItem();
   const save = editing ? change : add;
@@ -634,15 +942,26 @@ function ItemDialog({
       ...(dateKind === "event" && { when: { kind: dateKind, eventId } }),
       ...(place !== "none" && { button: place }),
     };
-    const done = (message: string) => () => {
-      toast.add({ title: message, type: "success" });
+    // A part for a memo that went out, or added too late, lands in a later week: say which.
+    const done = (message: string) => (saved: MemoItem) => {
+      const moved = !editing && saved.weekOf !== week.weekOf;
+      toast.add({
+        title: moved ? landed(saved) : message,
+        type: "success",
+      });
       onClose();
     };
     if (editing) change.mutate({ id: editing.id, ...item }, { onSuccess: done(t("memo.saved")) });
     else
       add.mutate(
         { weekOf: week.weekOf, ...item },
-        { onSuccess: done(week.mayReview ? t("memo.addedApproved") : t("memo.added")) },
+        {
+          onSuccess: done(
+            week.mayReview || week.schedule?.checked === false
+              ? t("memo.addedApproved")
+              : t("memo.added"),
+          ),
+        },
       );
   };
   const audiences = [
@@ -696,7 +1015,9 @@ function ItemDialog({
                 ? t("memo.editPublishedHint")
                 : week.mayReview
                   ? t("memo.reviewerHint")
-                  : t("memo.contributorHint")}
+                  : week.schedule?.checked === false
+                    ? t("memo.uncheckedHint")
+                    : t("memo.contributorHint")}
             </DialogDescription>
           </DialogHeader>
 
@@ -834,7 +1155,7 @@ function ItemDialog({
             <Button type="submit" disabled={save.isPending}>
               {save.isPending
                 ? t("memo.saving")
-                : editing || week.mayReview
+                : editing || week.mayReview || week.schedule?.checked === false
                   ? t("memo.save")
                   : t("memo.submit")}
             </Button>

@@ -15,7 +15,7 @@ import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 
-import { useStandardChoices } from "../hooks.ts";
+import { useStandardChoiceList, useStandardChoices } from "../hooks.ts";
 import type { TickedStandards, TickRow } from "../ticked.ts";
 import { ShowMore, StandardGroups } from "./groups.tsx";
 import { SetNotices, StandardText } from "./list.tsx";
@@ -143,7 +143,7 @@ function Choices({
     const later = setTimeout(() => setQuery(text.trim()), TYPING_MS);
     return () => clearTimeout(later);
   }, [text]);
-  const found = useStandardChoices(sectionId, query);
+  const found = useStandardChoiceList(sectionId, query);
   const pages = found.data?.pages;
   const choices = pages?.flatMap((page) => page.choices) ?? [];
   const first = pages?.[0];

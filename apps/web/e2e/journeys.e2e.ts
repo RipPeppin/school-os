@@ -1880,7 +1880,7 @@ test.describe("Staff Hub", () => {
     await expect(sent).toHaveCount(1);
     // The reply shows at once; its actions arrive once the school confirms it.
     await expect(sent.getByRole("button", { name: /Message actions/ })).toBeVisible();
-    await sent.getByRole("button", { name: "Sara Mansour", exact: true }).press("Shift+F10");
+    await sent.getByRole("button", { name: /Message actions/ }).press("Shift+F10");
     await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     const edit = page.getByRole("dialog");
     const external: string[] = [];
@@ -1920,7 +1920,7 @@ test.describe("Staff Hub", () => {
     await expect(quoted).toContainText("schedule from Sara");
     await entry.fill("Check again at lunch");
     await quoted.click();
-    const focus = page.locator("[data-seq].ring-1");
+    const focus = page.locator("[data-seq][aria-current]");
     await expect(focus.locator("mark")).toHaveText(["schedule", " from ", "Sara"], {
       useInnerText: true,
     });
@@ -2173,7 +2173,9 @@ test.describe("Staff Hub", () => {
     // even when moved into its own topic.
     await owner.getByRole("button", { name: /^First assignment / }).click();
     await expect(button(owner, "Channel members (2)")).toBeVisible();
-    await expect(owner.getByText("Cover committee · Only you can read this")).toBeVisible();
+    await expect(
+      owner.getByRole("button", { name: "Only you can read this. Conversation details" }),
+    ).toBeVisible();
     await box(owner, "Reply to First assignment").fill("Previously agreed duty swap");
     await button(owner, "Send").click();
     await owner
@@ -2354,7 +2356,7 @@ test.describe("Staff Hub", () => {
       .toBeGreaterThan(0);
     await expect(video).toHaveJSProperty("videoWidth", 320);
     await page.setViewportSize({ width: 390, height: 844 });
-    await button(page, "Conversation details").click();
+    await page.getByRole("button", { name: /Conversation details$/ }).click();
     const filter = gallery.getByRole("combobox", { name: "Files, links, polls and pins" });
     for (const [type, images, videos, documents] of [
       ["Photos", 2, 0, 0],
@@ -2384,8 +2386,6 @@ test.describe("Staff Hub", () => {
     const entry = box(page, "Reply to Lunch duty");
     await entry.fill(draft);
     const grip = page.getByRole("slider", { name: "Conversation list width" });
-    const panel = page.getByRole("dialog");
-    const width = () => panel.evaluate((el: HTMLElement) => el.offsetWidth);
     const drag = async (dx: number) => {
       const bounds = await page.getByRole("slider").boundingBox();
       if (!bounds) throw new Error("No panel divider");
@@ -2409,12 +2409,8 @@ test.describe("Staff Hub", () => {
     await expect(entry).toHaveValue(draft);
     await focus.click();
     await expect(grip).toHaveValue("22");
-    await button(page, "Conversation details").click();
-    const previous = await width();
-    await button(page, "Expand details").click();
-    await expect.poll(width).toBeGreaterThan(previous);
-    await button(page, "Restore details width").click();
-    await expect.poll(width).toBe(previous);
+    await page.getByRole("button", { name: /Conversation details$/ }).click();
+    await expect(page.getByRole("dialog")).toContainText("can read this");
     await page.keyboard.press("Escape");
     await page.reload();
     await expect(grip).toHaveValue("22");
@@ -2684,7 +2680,7 @@ test.describe("Staff Hub", () => {
       await expect(forwarded.first()).toContainText("Khadija Abdullah-Rahman");
       await forwarded.first().getByRole("button", { name: "Forwarded by Sara Mansour" }).click();
       await expect(teacherPage.getByRole("heading", { name: subject })).toBeVisible();
-      await expect(teacherPage.locator("[data-seq].ring-1")).toContainText(original);
+      await expect(teacherPage.locator("[data-seq][aria-current]")).toContainText(original);
     } finally {
       await teacherPage.close();
       await forwarding(false);
@@ -2752,7 +2748,7 @@ test.describe("Staff Hub", () => {
     await menu("Schedule closure");
     await dialog.locator("input[type=datetime-local]").fill("2026-12-12T12:25");
     await submit();
-    await button(page, "Conversation details").click();
+    await page.getByRole("button", { name: /Conversation details$/ }).click();
     await expect(dialog.getByText(/^Closes /)).toBeVisible();
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await menu("Lock replies");
@@ -3554,10 +3550,10 @@ test.describe("Staff Hub", () => {
       page.locator("article").getByText("I can take Thursday.", { exact: true }),
     ).toBeVisible();
     await button(page, "Jump to quote").click();
-    await expect(page.locator("[data-seq].ring-1")).toContainText("Please take lunch duty.");
+    await expect(page.locator("[data-seq][aria-current]")).toContainText("Please take lunch duty.");
     await expect(reply).toHaveValue("Keep this until I check Friday.");
     await button(page, "Back").first().click();
-    await expect(page.locator("[data-seq].ring-1")).toContainText("I can take Thursday.");
+    await expect(page.locator("[data-seq][aria-current]")).toContainText("I can take Thursday.");
     await expect(reply).toHaveValue("Keep this until I check Friday.");
     await colleague.close();
 
@@ -3678,7 +3674,9 @@ test.describe("Staff Hub", () => {
     await button(page, "رجوع").click();
     await page.getByRole("searchbox", { name: "البحث في الرسائل" }).fill("تغطية المناوبة");
     await page.getByRole("button", { name: /Grade 6 team · مناوبة الغداء/ }).click();
-    await expect(page.locator("[data-seq].ring-1")).toContainText("من يستطيع تغطية المناوبة؟");
+    await expect(page.locator("[data-seq][aria-current]")).toContainText(
+      "من يستطيع تغطية المناوبة؟",
+    );
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -3969,6 +3967,34 @@ test("syllabus and discussions: the teacher writes both, the student reads and r
   // The teacher is told in words that a student wrote the reply.
   await counted.click();
   await expect(page.getByRole("main").getByText(/·\s+Student/)).toBeVisible();
+
+  // Teacher: answers the student's reply.
+  const thanks = "Journey: a good example, thank you.";
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Reply to / })
+    .click();
+  await page.getByRole("textbox", { name: /^Reply to / }).click();
+  await page.keyboard.type(thanks);
+  await page.getByRole("button", { name: "Post reply" }).first().click();
+  await expect(page.getByRole("main").getByText(thanks)).toBeVisible();
+  const discussion = new URL(page.url());
+
+  // Office: reads the whole conversation, with nowhere to post (issue 875).
+  await viewAs(page, office);
+  const sectionId = discussion.pathname.split("/")[2];
+  const open = discussion.searchParams.get("open");
+  // On the class tab, and on the students' page if they open its address.
+  for (const path of [
+    discussion.pathname + discussion.search,
+    `/discussions?class=${sectionId}&open=${open}`,
+  ]) {
+    await go(page, path);
+    await expect(page.getByRole("main").getByText(answer)).toBeVisible();
+    await expect(page.getByRole("main").getByText(thanks)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /repl/i })).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("button", { name: /repl/i })).toHaveCount(0);
+  }
 });
 
 test("projects: a teacher adds one, comments and moves it; the principal sees the change; a parent can't open them (issue 595)", async ({

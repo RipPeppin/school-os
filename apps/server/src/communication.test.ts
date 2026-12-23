@@ -742,13 +742,16 @@ describePostgres("communication on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
 
     // Publishing sends the approved items; each reader sees only theirs, without a review note.
-    expect(await principal.memo.publish({ weekOf: week })).toEqual({ published: 1 });
+    expect(await principal.memo.publish({ weekOf: week })).toEqual({ published: 1, moved: 0 });
     for (const id of [DEMO.parent, DEMO.student612]) expect(await titles(id)).toEqual(["Uniforms"]);
     expect(await titles(DEMO.studentK5)).toEqual([]);
     expect(await inbox(DEMO.parent)).toContain(`Memo, week of ${week}`);
     expect(await inbox(DEMO.teacher)).not.toContain(`Memo, week of ${week}`);
     await principal.memo.review({ id: rota.id, decision: approve });
-    expect(await principal.memo.publish({ weekOf: "2026-12-14" })).toEqual({ published: 1 });
+    expect(await principal.memo.publish({ weekOf: "2026-12-14" })).toEqual({
+      published: 1,
+      moved: 0,
+    });
     expect(await titles(DEMO.teacher, "2026-12-14")).toEqual(["Exam rota, rooms 4 and 5"]);
     expect(await titles(DEMO.parent, "2026-12-14")).toEqual([]);
     expect(
@@ -787,7 +790,7 @@ describePostgres("communication on PostgreSQL", () => {
     const grade = (await as(DEMO.parent).core.me()).students.find(
       (s) => s.id === DEMO.student612,
     )!.gradeLevel!;
-    const titles = await memoWeek("2026-10-05", [
+    const titles = await memoWeek("2026-12-21", [
       ["school parents", { scope: "school", to: "parents" }],
       ["school students", { scope: "school", to: "students" }],
       ["school both", { scope: "school", to: "both" }],
@@ -812,12 +815,12 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await titles(DEMO.teacher)).toEqual(["school both", "staff"]);
 
     const inbox = async (id: string) => (await as(id).core.inbox()).map((n) => n.title);
-    await memoWeek("2026-10-12", [["only parents", { scope: "school", to: "parents" }]]);
-    await memoWeek("2026-10-19", [["only students", { scope: "school", to: "students" }]]);
-    expect(await inbox(DEMO.parent)).toContain("Memo, week of 2026-10-12");
-    expect(await inbox(DEMO.student612)).not.toContain("Memo, week of 2026-10-12");
-    expect(await inbox(DEMO.student612)).toContain("Memo, week of 2026-10-19");
-    expect(await inbox(DEMO.parent)).not.toContain("Memo, week of 2026-10-19");
+    await memoWeek("2026-12-28", [["only parents", { scope: "school", to: "parents" }]]);
+    await memoWeek("2027-01-04", [["only students", { scope: "school", to: "students" }]]);
+    expect(await inbox(DEMO.parent)).toContain("Memo, week of 2026-12-28");
+    expect(await inbox(DEMO.student612)).not.toContain("Memo, week of 2026-12-28");
+    expect(await inbox(DEMO.student612)).toContain("Memo, week of 2027-01-04");
+    expect(await inbox(DEMO.parent)).not.toContain("Memo, week of 2027-01-04");
   });
 
   it("reads a linked event's day from the calendar, only for those who see it (issue 856)", async () => {
@@ -828,13 +831,13 @@ describePostgres("communication on PostgreSQL", () => {
     const event = {
       title: "Concert",
       kind: "event" as const,
-      startsAt: "2026-12-17T17:30:00",
-      endsAt: "2026-12-17T19:00:00",
+      startsAt: "2027-01-21T17:30:00",
+      endsAt: "2027-01-21T19:00:00",
       allDay: false,
       audience: { scope: "grade" as const, gradeLevel: grade },
     };
     const { id: eventId } = await principal.calendar.saveSchoolEvent(event);
-    const weekOf = "2026-10-26";
+    const weekOf = "2027-01-11";
     const part = {
       weekOf,
       heading: "Winter concert",
@@ -851,7 +854,7 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await read(DEMO.teacher)).not.toHaveProperty("when");
 
     // Moved on the calendar, moved in the memo.
-    const moved = { startsAt: "2026-12-18T17:30:00", endsAt: "2026-12-18T19:00:00" };
+    const moved = { startsAt: "2027-01-22T17:30:00", endsAt: "2027-01-22T19:00:00" };
     await principal.calendar.saveSchoolEvent({ ...event, ...moved, id: eventId });
     expect((await read(DEMO.parent)).when).toMatchObject({ event: moved });
 
@@ -872,7 +875,7 @@ describePostgres("communication on PostgreSQL", () => {
 
   it("shows a memo button only to those who can use its page (issue 856)", async () => {
     const principal = as(DEMO.principal);
-    const weekOf = "2026-11-02";
+    const weekOf = "2027-01-18";
     for (const button of ["lunch", "conferences", "surveys"] as const)
       await principal.memo.add({
         weekOf,

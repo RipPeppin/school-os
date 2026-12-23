@@ -35,6 +35,8 @@ export type Context = {
   origin: string;
   /** Queues a notice for core notifications, sent once the request commits; unset where none are configured. */
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
+  /** Stores notices in the caller's own transaction, so a change never commits without them. */
+  storeNotices?: ((tx: SchoolDb, notices: NewNotice[]) => Promise<void>) | undefined;
   /** Queues the host's email about new feedback, once the request commits; unset where none is configured. */
   tellHost?: (() => Promise<unknown>) | undefined;
   /** Apply dependent access changes in the role transaction, then drop cached reads after commit. */
@@ -746,6 +748,20 @@ export const can = {
     holds(f.person, "viewStudents", sectionId) ||
     (hasRole(f.person, "teacher") && (f.teaches.has(sectionId) || f.covers.has(sectionId))),
   /**
+   * The students a class's record names (docs/privacy.md, issue 875). The whole list is for whoever
+   * opens the class and the students in it. A parent, or a teacher of one of its students in another
+   * class, gets only the students they may see: their own children and the one they asked about.
+   */
+  classList: (
+    f: ViewerFacts,
+    section: { id: SectionId; studentIds: PersonId[] },
+    asked?: PersonId,
+  ) =>
+    can.openClass(f, section.id) ||
+    (hasRole(f.person, "student") && section.studentIds.includes(f.person.id))
+      ? section.studentIds
+      : section.studentIds.filter((id) => id === asked || policy.isOwnChild(f, id)),
+  /**
    * Where palette search opens a student (issue 476), or undefined when the viewer may not see them:
    * a student's own Home, a parent's child's home, or a class of theirs the viewer may open.
    */
@@ -795,7 +811,7 @@ export const can = {
   },
   /**
    * A class's discussions (issue 196): students enrolled today join them; its teachers, Principal
-   * and Office read and reply. Parents and cover teachers don't.
+   * and Office read them, and those who grade its work reply. Parents and cover teachers don't.
    */
   discuss: async (v: Viewing, sectionId: SectionId) => {
     const access = (await discussionAccess(v))(sectionId);

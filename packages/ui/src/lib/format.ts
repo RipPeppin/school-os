@@ -43,6 +43,11 @@ export function longDate(iso: string) {
   }).format(parse(iso));
 }
 
+/** "Friday", for a weekday numbered 1 (Monday) to 7. */
+export function weekdayName(day: number) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "long" }).format(new Date(2027, 0, 3 + day));
+}
+
 /** "Dec", "17" and "Thu", for a date block beside a list. */
 export function dayParts(iso: string) {
   const at = parse(iso.slice(0, 10));

@@ -34,7 +34,7 @@ import {
   type SignedIn,
 } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
-import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
+import { classesFor, present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
 import { batched, byId, shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
@@ -233,11 +233,9 @@ export async function todoFor(context: SignedIn, input: { studentId: PersonId })
     .filter((x) => onTodoList(x.state, x.result, x.due, today, horizon))
     .sort((a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id));
   if (!items.length) return [];
+  const classes = await sectionsWhere(db, [...new Set(items.map((x) => x.item.sectionId))]);
   const sections = new Map(
-    (await sectionsWhere(db, [...new Set(items.map((x) => x.item.sectionId))])).map((s) => [
-      s.id,
-      s,
-    ]),
+    (await classesFor(context, classes, input.studentId)).map((s) => [s.id, s]),
   );
   return items.flatMap(({ item, result, state }) => {
     const section = sections.get(item.sectionId);
@@ -353,9 +351,10 @@ export const assignments = {
     const seen = await seenResultOf(db, row.id, studentId);
     const result = seen?.result ?? null;
     const dueAt = dueAtFor(row, studentId, await dueDatesOf(db, row.id, studentId));
+    const [shownClass = section] = await classesFor(context, [section], studentId);
     return {
       assignment: { ...assignment, lineItem: { ...assignment.lineItem, dueAt } },
-      section,
+      section: shownClass,
       submission: await submissionOf(db, row.id, studentId),
       result: result && !view.seesHeld && !seen?.posted ? heldResult(result) : result,
       standards: (await standardsOn(db, [row]))(row),

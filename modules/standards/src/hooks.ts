@@ -2,7 +2,7 @@
 import { useInfiniteQuery, type UseInfiniteQueryResult } from "@tanstack/react-query";
 import { COVERAGE_STATES, type SectionId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 /** What "Show more" needs from a list that loads a page at a time. */
 export type Paged = Pick<
@@ -23,6 +23,32 @@ export function useStandardChoices(sectionId: SectionId, query = "") {
       },
     }),
   );
+}
+
+/**
+ * The same choices as a list with "Show more". When the sets changed since the first page, it loads every page
+ * again, and the pages that belong together stay until that is done, as in `useCoverage`. What to show comes
+ * only from this search's own pages, so another search typed meanwhile can't mix with it.
+ */
+export function useStandardChoiceList(sectionId: SectionId, search: string) {
+  const query = useStandardChoices(sectionId, search);
+  const { data, isError, isFetching, refetch } = query;
+  const first = data?.pages[0];
+  const odd =
+    data?.pages.findIndex((p) => p.version !== first?.version || p.total !== first.total) ?? -1;
+  const mixed = odd > 0;
+  useEffect(() => {
+    if (mixed && !isFetching && !isError) void refetch({ cancelRefetch: false });
+  }, [mixed, isFetching, isError, refetch]);
+  const failed = mixed && isError && !isFetching;
+  return {
+    ...query,
+    data: data && mixed ? { ...data, pages: data.pages.slice(0, odd) } : data,
+    fetchNextPage: () => (mixed ? refetch() : query.fetchNextPage()),
+    hasNextPage: mixed || query.hasNextPage,
+    isFetchingNextPage: mixed ? !failed : query.isFetchingNextPage,
+    isFetchNextPageError: failed || query.isFetchNextPageError,
+  };
 }
 
 /**

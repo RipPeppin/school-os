@@ -23,8 +23,10 @@
    * Check a hue first: BRAND_HUE=165 pnpm check:ui
    */
   --brand-hue: 47; /* Meadow's Sunlit Apricot (brand/palette.json), until a school sets its own */
+  --brand-100: oklch(0.94 0.035 var(--brand-hue));
   --brand-400: oklch(0.7 0.13 var(--brand-hue));
   --brand-600: oklch(0.48 0.14 var(--brand-hue));
+  --brand-900: oklch(0.29 0.045 var(--brand-hue));
   --red-400: oklch(0.7 0.19 22);
   --red-600: oklch(0.55 0.22 27);
   --green-300: oklch(0.87 0.14 155);
@@ -65,6 +67,8 @@
   --secondary-foreground: var(--neutral-900);
   --muted: var(--neutral-100);
   --muted-foreground: var(--neutral-600);
+  --own-message: var(--brand-100); /* the viewer's own chat bubble */
+  --own-message-foreground: var(--neutral-950);
   --accent: var(--neutral-100);
   --accent-foreground: var(--neutral-900);
   --destructive: var(--red-600);
@@ -115,6 +119,8 @@
   --secondary-foreground: var(--neutral-50);
   --muted: var(--neutral-800);
   --muted-foreground: var(--neutral-400);
+  --own-message: var(--brand-900);
+  --own-message-foreground: var(--neutral-50);
   --accent: var(--neutral-800);
   --accent-foreground: var(--neutral-50);
   --destructive: var(--red-400);
@@ -164,6 +170,8 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-own-message: var(--own-message);
+  --color-own-message-foreground: var(--own-message-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);

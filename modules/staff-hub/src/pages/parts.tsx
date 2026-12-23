@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
+import { CheckIcon, XIcon } from "lucide-react";
 import {
   errorKind,
   type HubChannel,
@@ -227,16 +227,13 @@ export function Modal({
   description,
   close,
   children,
-  expandable = false,
 }: {
   title: string;
   description?: string;
   close: () => void;
   children: ReactNode;
-  expandable?: boolean;
 }) {
   const t = useText();
-  const [wide, expand] = useState(false);
   return (
     <Dialog
       open
@@ -250,27 +247,13 @@ export function Modal({
           // These forms have no responsive fields. Chromium 146 can skip the
           // Save button and help text inside a size container in a modal.
           "[&_[data-slot=field-group]]:[container-type:normal]",
-          expandable && "transition-[opacity,transform]",
-          wide && "lg:max-w-4xl",
         )}
         showCloseButton={false}
       >
-        <DialogHeader className={cn("pe-8 text-start", expandable && "lg:pe-20")}>
+        <DialogHeader className="pe-8 text-start">
           <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        {expandable && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute top-2 end-12 hidden lg:inline-flex"
-            aria-label={t(wide ? "shrinkDetails" : "expandDetails")}
-            title={t(wide ? "shrinkDetails" : "expandDetails")}
-            onClick={() => expand(!wide)}
-          >
-            {wide ? <Minimize2Icon aria-hidden /> : <Maximize2Icon aria-hidden />}
-          </Button>
-        )}
         <DialogClose
           render={
             <Button
@@ -356,7 +339,7 @@ export function Check({
   );
 }
 
-export function Face({ id }: { id: PersonId }) {
+export function Face({ id, className }: { id: PersonId; className?: string }) {
   const { name } = useHub();
   const letters = name(id)
     .split(/\s+/u)
@@ -364,8 +347,8 @@ export function Face({ id }: { id: PersonId }) {
     .map((word) => word.slice(0, 1))
     .join("");
   return (
-    <Avatar className="size-9 shrink-0" aria-hidden>
-      <AvatarFallback>{letters}</AvatarFallback>
+    <Avatar className={cn("size-9 shrink-0", className)} aria-hidden>
+      <AvatarFallback className={cn(className && "text-xs")}>{letters}</AvatarFallback>
     </Avatar>
   );
 }
@@ -375,7 +358,9 @@ export function PersonLine({ person }: { person: HubPerson }) {
     <>
       <Face id={person.id} />
       <span className="min-w-0 flex-1 text-start">
-        <bdi className="block truncate font-medium">{name(person.id)}</bdi>
+        <span className="flex font-medium">
+          <bdi className="truncate">{name(person.id)}</bdi>
+        </span>
         <span className="block truncate text-xs text-muted-foreground">
           {[
             person.title,
