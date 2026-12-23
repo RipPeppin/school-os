@@ -193,6 +193,72 @@ describe("offline queue", () => {
     expect(sent.map((i) => i.input)).toEqual([{ a: 1 }, { a: 2 }]);
   });
 
+  describe("a mark corrected before its save was sent (issue 907)", () => {
+    const save = (marks: Record<string, string>, register: object = { sectionId: "math" }) => ({
+      ...register,
+      date: "2026-12-09",
+      entries: Object.entries(marks).map(([studentId, status]) => ({ studentId, status })),
+    });
+
+    it("leaves the earlier save, whose other marks and the correction still go out", async () => {
+      const sent: unknown[] = [];
+      let online = false;
+      const queue = owned({
+        storage: memory(),
+        send: (item) => (online ? Promise.resolve(void sent.push(item.input)) : offline()),
+      });
+      await queue.call("attendance.take", save({ a: "absent", b: "absent" }));
+      await queue.call("attendance.take", save({ a: "present" }));
+      online = true;
+      await queue.flush();
+      expect(sent).toEqual([save({ b: "absent" }), save({ a: "present" })]);
+    });
+
+    it("stays in another class, group, day or person's save, and gives no way to a default", async () => {
+      const queue = owned({ storage: memory(), send: offline });
+      const absent = save({ a: "absent" });
+      await queue.call("attendance.take", absent);
+      await queue.call("attendance.take", save({ a: "present" }, { sectionId: "art" }));
+      await queue.call("attendance.takeGroup", save({ a: "absent" }, { groupId: "chess" }));
+      await queue.call("attendance.takeGroup", save({ a: "present" }, { groupId: "math" }));
+      await queue.call("attendance.take", { ...save({ a: "present" }), date: "2026-12-10" });
+      await queue.call("attendance.take", {
+        ...absent,
+        entries: [{ studentId: "a", status: "present", byDefault: true }],
+      });
+      queue.setOwner("teacher-2");
+      await queue.call("attendance.take", save({ a: "present" }));
+      queue.setOwner("teacher-1");
+      expect(queue.pending()).toHaveLength(6);
+      expect(queue.pending()[0]?.input).toEqual(absent);
+      expect(queue.pending()[2]?.input).toEqual(save({ a: "absent" }, { groupId: "chess" }));
+    });
+
+    it("isn't brought back by a save that is refused in flight, or was before", async () => {
+      let answer: () => Promise<unknown> = offline;
+      const queue = owned({ storage: memory(), send: () => answer() });
+      await queue.call("attendance.take", save({ a: "absent", b: "absent", c: "absent" }));
+      let refuse: (error: Error) => void = () => {};
+      answer = () => new Promise((_, reject) => (refuse = reject));
+      const flushing = queue.flush();
+      await Promise.resolve();
+      await queue.call("attendance.take", save({ a: "present" }));
+      answer = offline;
+      refuse(answered(403));
+      await flushing;
+      expect(queue.refused()[0]?.change.input).toEqual(save({ b: "absent", c: "absent" }));
+      await queue.call("attendance.take", save({ b: "present" }));
+      expect(queue.refused()[0]?.change.input).toEqual(save({ c: "absent" }));
+    });
+
+    it("counts a first send that a trimmed resend overtook as saved, not failed", async () => {
+      const queue = owned({ storage: memory(), send: () => Promise.reject(answered(422)) });
+      expect(await queue.call("attendance.take", save({ a: "absent" }))).toBeUndefined();
+      await queue.flush();
+      expect([queue.pending(), queue.refused()]).toEqual([[], []]);
+    });
+  });
+
   it("resends with the same idempotency key, so the server saves it once", async () => {
     const keys: string[] = [];
     let fail = true;

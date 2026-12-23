@@ -82,6 +82,9 @@ function Register({ of }: { of: RegisterOf }) {
     const mark = waiting[id];
     return mark && !(mark.byDefault && status) ? mark.status : status;
   };
+  /** Saved for sure as this mark: a default may have given way to someone else's. */
+  const confirmed = (id: string) =>
+    !waiting[id]?.byDefault && !entries.find((e) => e.student.id === id)?.byDefault;
   const statusOf = (id: string) => marks[id] ?? savedOf(id) ?? "present";
   // Staff never mark their own child (issue 119): that row has no marks and isn't sent.
   const mine = entries.filter((e) => !e.ownChild);
@@ -129,7 +132,7 @@ function Register({ of }: { of: RegisterOf }) {
                 const chosen = marks[id];
                 if (!chosen)
                   return savedOf(id) ? [] : [{ studentId: id, status: "present", byDefault: true }];
-                return chosen === savedOf(id) && !waiting[id]?.byDefault
+                return chosen === savedOf(id) && confirmed(id)
                   ? []
                   : [{ studentId: id, status: chosen }];
               }),
@@ -137,6 +140,8 @@ function Register({ of }: { of: RegisterOf }) {
           }}
           className="flex flex-col gap-4"
         >
+          {/* The reload after a save failed, so these marks may not be the ones the school has. */}
+          {today.isError && <QueryError kind={errorKind(today.error)} onRetry={today.refetch} />}
           {mine.some((e) => e.officeMarks) && (
             <p className="text-sm text-muted-foreground">{t("classes.attendance.officePart")}</p>
           )}

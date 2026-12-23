@@ -51,6 +51,39 @@ function worthRetrying(error: unknown, path: string) {
   return status >= 500 || [408, 409, 425, 429].includes(status) || status < 400;
 }
 
+/** An attendance save, as far as telling whose marks it holds in which register. */
+const RegisterSave = z.looseObject({
+  sectionId: z.string().optional(),
+  groupId: z.string().optional(),
+  date: z.string(),
+  entries: z.array(z.looseObject({ studentId: z.string(), byDefault: z.literal(true).optional() })),
+});
+const isRegister = (path: string) => path === "attendance.take" || path === "attendance.takeGroup";
+
+/**
+ * `earlier` without the marks that `later` corrects in the same register, so an absence corrected
+ * before it was sent never tells the family (issue 907). The correction stays a save of its own and
+ * `earlier` keeps its key: if it did arrive and only its answer was lost, the server refuses the
+ * changed resend (`alreadySaved`) and the correction still follows.
+ */
+function withoutCorrected(earlier: QueuedChange, later: QueuedChange): QueuedChange {
+  if (!isRegister(later.path) || earlier.path !== later.path || earlier.personId !== later.personId)
+    return earlier;
+  const from = RegisterSave.safeParse(earlier.input).data;
+  const to = RegisterSave.safeParse(later.input).data;
+  if (!from || !to || from.date !== to.date) return earlier;
+  if (from.sectionId !== to.sectionId || from.groupId !== to.groupId) return earlier;
+  // A default never replaces a mark, so it corrects nothing.
+  const corrected = new Set(to.entries.flatMap((e) => (e.byDefault ? [] : [e.studentId])));
+  const entries = from.entries.filter((e) => !corrected.has(e.studentId));
+  return entries.length === from.entries.length
+    ? earlier
+    : { ...earlier, input: { ...from, entries } };
+}
+
+/** The server has this key with other marks: the save arrived before `withoutCorrected` changed it. */
+const alreadySaved = (error: unknown, path: string) => isRegister(path) && statusOf(error) === 422;
+
 /** Runs `run` once no other tab is sending, so two tabs never send the same change at once. */
 export type Lock = (run: () => Promise<void>) => Promise<void>;
 const browserLock: Lock = async (run) => {
@@ -178,7 +211,9 @@ export function createOfflineQueue(options: {
       // tab) is sent too.
       for (let change = next(); change; change = next()) {
         try {
-          await send(change);
+          await send(change).catch((error: unknown) => {
+            if (!alreadySaved(error, change.path)) throw error;
+          });
           saved.add(change.key);
           sent.push(change);
         } catch (error) {
@@ -186,8 +221,9 @@ export function createOfflineQueue(options: {
           // The screen said it was saved, so the refusal must not vanish silently, and screens
           // that showed it as saved refresh to the server's copy (issue 452).
           // A logout, cancellation or access check may have removed the payload in flight.
-          if (!mine().some((item) => item.key === change.key)) continue;
-          refuse(change, error);
+          const current = mine().find((item) => item.key === change.key);
+          if (!current) continue;
+          refuse(current, error); // As it is now: a mark may have been corrected in flight.
           drop(change.key);
           sent.push(change);
         }
@@ -228,7 +264,11 @@ export function createOfflineQueue(options: {
       if (owner === undefined) return send({ key: newRequestId(), path, input, personId: "" });
       const change: QueuedChange = { key: newRequestId(), path, input, personId: owner };
       const waiting = mine().length > 0;
-      queue.update((list) => [...list, change]);
+      queue.update((list) => [...list.map((c) => withoutCorrected(c, change)), change]);
+      // A refused save can be sent again, which must not bring back a mark corrected since.
+      refusals.update((list) =>
+        list.map((r) => ({ ...r, change: withoutCorrected(r.change, change) })),
+      );
       notify();
       // Keep order: a change made behind unsent ones waits its turn.
       if (waiting) return void flush();
@@ -238,7 +278,8 @@ export function createOfflineQueue(options: {
         return result;
       } catch (error) {
         if (isUnauthorized(error)) throw error;
-        if (worthRetrying(error, path)) return undefined;
+        // Already saved: another flush sent it first, without a mark corrected meanwhile.
+        if (worthRetrying(error, path) || alreadySaved(error, path)) return undefined;
         drop(change.key);
         throw error;
       }

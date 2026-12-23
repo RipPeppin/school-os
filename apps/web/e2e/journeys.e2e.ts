@@ -223,6 +223,106 @@ test("attendance loop: teacher marks absent, office gives the reason, the parent
   await expect(absentNotice).toHaveCount(0);
 });
 
+/** One server call as whoever is signed in on `page`, for what no screen shows. */
+async function call(page: Page, procedure: string, input?: unknown) {
+  const res = await page.request.post(`/rpc/${procedure}`, {
+    data: input === undefined ? {} : { json: input },
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  return (await res.json()).json;
+}
+
+// Math 5 and Math K: no other journey takes these registers.
+test("offline attendance: an absence corrected before it is sent tells nobody, a real one tells the family once (issue 907)", async ({
+  page,
+  browser,
+}) => {
+  await start(page, "staff-homeroom-5");
+  await go(page, "/classes/section-26/attendance");
+  const mark = (name: string, status: string) =>
+    page.getByRole("group", { name }).getByRole("button", { name: status });
+  const save = (name: string) => page.getByRole("button", { name });
+  const onDevice = page.getByText(/^Saved on this device\./).first();
+
+  // Offline: two children marked absent and saved, then one of them corrected and saved again.
+  await page.context().setOffline(true);
+  await mark("Inaya Aziz", "Absent").click();
+  await mark("Tariq Barakat", "Absent").click();
+  await save("Save: 2 not present").click();
+  await expect(onDevice).toBeVisible();
+  await mark("Tariq Barakat", "Present").click();
+  await save("Save: 1 not present").click();
+  await expect(page.getByText("You're offline")).toBeVisible();
+  const waiting = () => page.evaluate(() => localStorage.getItem("school-os:queue"));
+  await expect.poll(async () => JSON.parse((await waiting()) ?? "[]").length).toBe(2);
+
+  // Back online, both are sent, and the register opened afresh shows the corrected marks.
+  await page.context().setOffline(false);
+  await expect.poll(waiting).toBeNull();
+  await page.reload();
+  await settled(page);
+  await expect(mark("Inaya Aziz", "Absent")).toHaveAttribute("aria-pressed", "true");
+  await expect(mark("Tariq Barakat", "Present")).toHaveAttribute("aria-pressed", "true");
+
+  for (const [guardian, child, told] of [
+    ["guardian-6", "Inaya", 1],
+    ["guardian-61", "Tariq", 0],
+  ] as const) {
+    const home = await browser.newPage();
+    await start(home, guardian);
+    const inbox: { title: string }[] = await call(home, "core/inbox");
+    expect(inbox.filter((n) => n.title.startsWith(`${child} was marked absent`))).toHaveLength(
+      told,
+    );
+    const { students }: { students: { id: string; givenName: string }[] } = await call(
+      home,
+      "core/me",
+    );
+    await go(home, `/?student=${students.find((s) => s.givenName === child)?.id}`);
+    await expect(home.getByText(`${child} was marked absent today`)).toHaveCount(told);
+    await home.close();
+  }
+});
+
+test("attendance that can't reload after a save says so, and the teacher can still change a mark", async ({
+  page,
+}) => {
+  await start(page, "staff-homeroom-0");
+  await go(page, "/classes/section-1/attendance");
+  const register = () => call(page, "attendance/sectionToday", { sectionId: "section-1" });
+  const { date, entries } = await register();
+  const { id: studentId, givenName, familyName } = entries[0].student;
+  const child = page.getByRole("group", { name: `${givenName} ${familyName}` });
+  await expect(child).toBeVisible();
+
+  // Someone else marks the first child absent, and this register can't be loaded again.
+  await call(page, "attendance/take", {
+    sectionId: "section-1",
+    date,
+    entries: [{ studentId, status: "absent" }],
+  });
+  await page.route("**/rpc/attendance/sectionToday*", (route) => route.fulfill({ status: 500 }));
+  await page.getByRole("button", { name: "Save: everyone present" }).click();
+  const retry = page.getByRole("main").getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible({ timeout: 30_000 });
+
+  // The child is here after all: the teacher's own choice reaches the school.
+  await child.getByRole("button", { name: "Absent" }).click();
+  await child.getByRole("button", { name: "Present" }).click();
+  await page.getByRole("button", { name: "Save: everyone present" }).click();
+  await expect.poll(async () => (await register()).entries[0].status).toBe("present");
+
+  await page.unroute("**/rpc/attendance/sectionToday*");
+  await page.reload();
+  await settled(page);
+  await expect(retry).toHaveCount(0);
+  await expect(child.getByRole("button", { name: "Present" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
 test("group attendance: the principal allows it, the coach switches it on and takes the register", async ({
   page,
 }) => {

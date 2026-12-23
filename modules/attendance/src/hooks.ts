@@ -19,6 +19,8 @@ export function useRegister(of: RegisterOf) {
       status: AttendanceStatus | null;
       ownChild?: true | undefined;
       officeMarks?: true | undefined;
+      /** Saved as a default and not reloaded since: the server may have kept someone else's mark. */
+      byDefault?: true | undefined;
     }[];
     name?: string;
     meets?: boolean;
@@ -67,12 +69,14 @@ export function useTakeAttendance(
     onMutate: async ({ date, entries }) => {
       await queryClient.cancelQueries({ queryKey });
       const before = queryClient.getQueryData(queryKey);
-      const marks: Marks = Object.fromEntries(entries.map((e) => [e.studentId, e.status]));
       if (before?.date === date)
         queryClient.setQueryData(queryKey, {
           ...before,
           taken: true,
-          entries: before.entries.map((e) => ({ ...e, status: marks[e.student.id] ?? e.status })),
+          entries: before.entries.map((e) => {
+            const mark = entries.find((x) => x.studentId === e.student.id);
+            return mark ? { ...e, status: mark.status, byDefault: mark.byDefault } : e;
+          }),
         });
       options.onSaving();
       // A default isn't kept as a choice, or saving again would replace someone else's mark.

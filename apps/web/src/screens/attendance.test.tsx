@@ -216,6 +216,114 @@ describeServer("a register two people have open", () => {
     await waitFor(() => absent.getAttribute("aria-pressed") === "true", "the kept mark to show");
   });
 
+  it.each(["never arrived", "arrived, and only its answer was lost"])(
+    "tells families about an absence once and not one corrected while waiting, when the first save %s",
+    async (first) => {
+      const lost = first !== "never arrived";
+      // Notices are saved, as on a real server, and delivered to nobody.
+      const { createNotifications } = await import("../../../server/src/notifications.ts");
+      (await import("../../../server/src/app.ts")).setNotifications(
+        createNotifications({
+          schoolFor: () => Promise.reject(new Error("not delivering in this test")),
+          enqueue: async () => {},
+          email: async () => {},
+          signInLink: async () => "",
+        }),
+      );
+      // A class each, so neither run sees the other's marks.
+      const teacher = lost ? "staff-homeroom-3" : "staff-homeroom-1";
+      const { school, path, read } = await classRegister(teacher, true);
+      const { date, entries } = await read();
+      const [wrong, away, other] = [entries[0]!, entries[1]!, entries[2]!];
+      const families = new Map(
+        (await school.client.messaging.recipients()).flatMap((c) =>
+          c.students.map((s) => [s.student.id, s.guardians[0]!.id]),
+        ),
+      );
+      const noticesOf = async (id: PersonId) => {
+        const { givenName } = entries.find((e) => e.student.id === id)!.student;
+        const inbox = await fakeSchool(families.get(id)).client.core.inbox();
+        return inbox.filter((n) => n.title === `${givenName} was marked absent on ${date}`).length;
+      };
+      await renderApp(path, school);
+      await click(await findButton("Absent", await findGroup(nameOf(wrong))));
+      await click(await findButton("Absent", await findGroup(nameOf(away))));
+      if (lost) school.network.lost = "attendance/take";
+      else school.network.offline = true;
+      await click(await findButton("Save: 2 not present"));
+      await waitFor(() => school.queue.pending().length === 1, "the save to wait");
+      await findText("Saved on this device");
+      school.network.lost = undefined;
+      school.network.offline = true;
+      await click(await findButton("Present", await findGroup(nameOf(wrong))));
+      await click(await findButton("Save: 1 not present"));
+      await waitFor(() => school.queue.pending().length === 2, "the correction to wait");
+      // Another device's mark since then: a resend of what already arrived must not undo it.
+      if (lost)
+        await fakeSchool(teacher).client.attendance.take({
+          sectionId: SectionId.parse(path.split("/")[2]),
+          date,
+          entries: [{ studentId: away.student.id, status: "excused" }],
+        });
+      school.network.offline = false;
+      await act(() => school.queue.flush());
+      expect([school.queue.pending(), school.queue.refused()]).toEqual([[], []]);
+      const statusOf = async (id: PersonId) =>
+        (await read()).entries.find((e) => e.student.id === id)?.status;
+      expect(await statusOf(wrong.student.id)).toBe("present");
+      expect(await statusOf(away.student.id)).toBe(lost ? "excused" : "absent");
+      expect(await statusOf(other.student.id)).toBe("present");
+      expect(await noticesOf(away.student.id)).toBe(1);
+      expect(await noticesOf(wrong.student.id)).toBe(lost ? 1 : 0);
+    },
+  );
+
+  it("doesn't take a default for saved while the register can't be reloaded", async () => {
+    const { school, path, read, take } = await groupRegister("runner");
+    const { date, entries } = await read();
+    const [first, second, third] = [entries[0]!, entries[1]!, entries[2]!];
+    await renderApp(path, school);
+    await findGroup(nameOf(first));
+    await take(date, [{ studentId: first.student.id, status: "absent" }]);
+    school.network.refuse = "attendance/groupToday";
+    await click(await findButton("Late", await findGroup(nameOf(second))));
+    await click(await findButton("Save: 1 not present"));
+    // The server kept Absent and the screen can't know, so it says so and offers a reload.
+    const retry = await findButton("Try again");
+    await click(await findButton("Excused", await findGroup(nameOf(third))));
+    await click(await findButton("Absent", await findGroup(nameOf(first))));
+    await click(await findButton("Present", await findGroup(nameOf(first))));
+    // Marks not saved yet outlive the reload, which shows what the server has.
+    school.network.refuse = undefined;
+    await click(retry);
+    await waitFor(() => !queryText("Try again"), "the register to reload");
+    const excused = await findButton("Excused", await findGroup(nameOf(third)));
+    expect(excused.getAttribute("aria-pressed")).toBe("true");
+    school.network.refuse = "attendance/groupToday";
+    await click(await findButton("Save: 2 not present"));
+    await findButton("Try again");
+    school.network.refuse = undefined;
+    expect((await read()).entries.map((e) => e.status)).toEqual(["present", "tardy", "excused"]);
+  });
+
+  it("saves a present chosen after a default the server skipped, with no reload in between", async () => {
+    const { school, path, read, take } = await groupRegister("runner");
+    const { date, entries } = await read();
+    const first = entries[0]!;
+    await renderApp(path, school);
+    await findGroup(nameOf(first));
+    await take(date, [{ studentId: first.student.id, status: "absent" }]);
+    school.network.refuse = "attendance/groupToday";
+    await click(await findButton("Save: everyone present"));
+    await findButton("Try again");
+    await click(await findButton("Absent", await findGroup(nameOf(first))));
+    await click(await findButton("Present", await findGroup(nameOf(first))));
+    await click(await findButton("Save: everyone present"));
+    school.network.refuse = undefined;
+    const saved = await savedOnce(read, first.student.id, "present");
+    expect(saved.taken).toBe(true);
+  });
+
   it("sends a save waiting offline, and then the one made after it", async () => {
     const { school, path, read } = await groupRegister("runner");
     school.queue.setOwner(DEMO.teacher);
