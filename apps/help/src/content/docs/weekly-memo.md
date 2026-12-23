@@ -27,9 +27,17 @@ You can add items only if the principal gave you a role that allows it.
 
 Your item shows under **Your items** with its state. If it is sent back to you, read the note, tap **Edit**, make the change and send it again.
 
-The top of the page says when the memo goes out and until when you can add to it. An item you add later goes in the next memo. An item that doesn't go out moves to a later memo and says why: nobody checked it in time, it was sent back, there was no school, or the send time had passed. An item whose date or event is over by the time of its new memo, or whose linked event was deleted, does not go out by itself: it waits to be checked, even where the school checks no items. Approving an item whose event was deleted sends it without the link.
+The top of the page says when the memo goes out and until when you can add to it. An item you add later goes in the next memo. An item that is waiting to be checked, or approved, and does not go out moves to a later memo and says which one it came from.
 
-An item that waits for someone to change it (sent back, date over, event deleted) moves once, then stays in that memo until you or a checker change it.
+## Needs a change
+
+Some items do not move and do not go out until someone changes them:
+
+- an item that was sent back
+- an item whose date or event is over before it can go out
+- an item whose linked event was deleted
+
+They show under **Needs a change** at the top of this week’s memo, whatever their week, to the writer and to the people who check. The writer also gets one notice. Tap **Edit**, or **Remove the date** or **Remove the event**. Approving does not send an item with an old date or a deleted event, even where the school checks no items. Once fixed, the item joins the next memo that has not gone out. If you wrote it, it is checked again.
 
 ## Check the memo
 
@@ -39,7 +47,7 @@ The principal, or a person with a role that allows it, checks the items.
 2. Tap **Approve**, **Edit**, **Send back** (write what should change), or **Move to next week**.
 3. Tap **What people will get** to see the memo as a parent or student of a grade, or a staff member, would get it.
 
-The memo goes out by itself at the school's time, with only the checked items. You get a reminder the day before if items are waiting. If nothing is checked, nothing is sent, and you get a notice.
+The memo goes out by itself at the school's time, with only the checked items. You get a reminder the day before if items are waiting to be checked. If nothing that is waiting is checked, nothing is sent, and you get a notice.
 
 To send it earlier, tap **Send it now**. It says who gets it before anything goes. The memo does not go out a second time that week.
 

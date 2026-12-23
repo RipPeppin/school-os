@@ -77,9 +77,9 @@ export const memo = {
     "Moved from the memo for the week of {{from}} to the week of {{to}}: it didn’t go out with that one.",
   needsChange: "Needs a change",
   held: {
-    day: "Its date is over before this memo goes out. It won’t be sent until you change or remove the date.",
+    day: "Its date is over before it can go out. It won’t be sent until you change or remove the date.",
     event:
-      "Its event is over before this memo goes out. It won’t be sent until you change or remove the event.",
+      "Its event is over before it can go out. It won’t be sent until you change or remove the event.",
     eventGone:
       "Its linked event was deleted. It won’t be sent until you pick another or remove the event.",
   },

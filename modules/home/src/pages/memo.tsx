@@ -437,14 +437,14 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
       },
     );
   /** Lets a held item go by taking away what holds it, and says where it went. */
-  const removeDate = ({ id, weekOf, heading, body, audience: to, button }: MemoItem) =>
+  const removeDate = ({ id, heading, body, audience: to, button }: MemoItem) =>
     save.mutate(
       { id, heading, body, audience: to, ...(button && { button: button.place }) },
       {
         onSuccess: (saved) =>
           toast.add({
             title:
-              saved.weekOf === weekOf
+              saved.weekOf === week.weekOf
                 ? t("memo.saved")
                 : t("memo.addedLater", { date: longDate(saved.weekOf) }),
           }),
