@@ -165,7 +165,7 @@ for (const { how, device, finger } of hands) {
     await answer.focus();
     await hold(page, send, finger);
     await expect(answer).toHaveValue("");
-    await expect(main.getByText(written).first()).toBeVisible();
+    await expect(main.getByText(written).filter({ visible: true }).first()).toBeVisible();
 
     await open(page, "/staff-hub?topic=demo-cover");
     const reply = page.getByRole("textbox", { name: /Lunch duty/ });
@@ -174,7 +174,7 @@ for (const { how, device, finger } of hands) {
     await reply.focus();
     await hold(page, send, finger);
     await expect(reply).toHaveText("");
-    await expect(main.getByText(hub).first()).toBeVisible();
+    await expect(main.getByText(hub).filter({ visible: true }).first()).toBeVisible();
   });
 }
 
