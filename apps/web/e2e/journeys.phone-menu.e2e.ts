@@ -343,28 +343,41 @@ for (const language of ["en", "ar"] as const)
     test(`on a phone a failed reply says so above the reply box, for ${person} in ${language}`, async ({
       as,
     }) => {
+      test.slow();
       const page = await as(person, { phone: true, language, refused: 400 });
       await page.route("**/rpc/messaging/send", (route) => route.fulfill({ status: 400 }));
       const main = page.getByRole("main");
-      for (const width of [320, 375]) {
-        await page.setViewportSize({ width, height: 700 });
-        await open(page, "/inbox");
-        await main.locator('a[href*="/inbox?"]:not([href*="compose"])').first().click();
-        const box = main.getByRole("textbox").last();
-        const send = main.getByRole("button", { name: words[language].send, exact: true });
-        // Several lines, so the box is as tall as it gets.
-        await box.fill("One\nTwo\nThree\nFour\nFive\nSix");
-        await send.click();
-        const toasted = page.getByText(words[language].notSent).first();
-        await expect(toasted).toBeVisible();
-        await expect(box).toHaveValue(/Six/);
-        const gap = async () => {
-          const toast = await page.locator('[data-slot="toast-content"]').first().boundingBox();
-          const reply = await main.locator("form").last().boundingBox();
-          return (reply?.y ?? 0) - (toast?.y ?? 0) - (toast?.height ?? 0);
-        };
-        await expect.poll(gap).toBeGreaterThanOrEqual(0);
-        await box.fill("");
-      }
+      for (const size of [
+        { width: 320, height: 640 },
+        { width: 375, height: 667 },
+      ])
+        // Six lines makes the box as tall as it gets.
+        for (const reply of ["One", "One\nTwo\nThree\nFour\nFive\nSix"])
+          for (const text of [100, 200]) {
+            await page.setViewportSize(size);
+            await open(page, "/inbox");
+            await page.addStyleTag({ content: `html { font-size: ${text}% }` });
+            await main.locator('a[href*="/inbox?"]:not([href*="compose"])').first().click();
+            const box = main.getByRole("textbox").last();
+            await box.fill(reply);
+            await main.getByRole("button", { name: words[language].send, exact: true }).click();
+            await expect(page.getByText(words[language].notSent).first()).toBeVisible();
+            await expect(box).toHaveValue(reply);
+            const toast = page.locator('[data-slot="toast-content"]').first();
+            if (text === 100) {
+              const gap = async () => {
+                const said = await toast.boundingBox();
+                const form = await main.locator("form").last().boundingBox();
+                return (form?.y ?? 0) - (said?.y ?? 0) - (said?.height ?? 0);
+              };
+              await expect.poll(gap).toBeGreaterThanOrEqual(0);
+            } else {
+              // No room for both at this size: the message and its close button win.
+              await expect(toast).toBeInViewport({ ratio: 1 });
+              for (const button of await toast.getByRole("button").all())
+                await expect(button).toBeInViewport({ ratio: 1 });
+            }
+            await box.fill("");
+          }
     });
   }
