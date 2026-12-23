@@ -229,6 +229,7 @@ export async function seed({
     );
     if (data.coverGrants.length > 0) await tx.insert(t.coverGrant).values(data.coverGrants);
     await tx.insert(t.category).values(data.categories);
+    await tx.insert(t.memoItem).values(data.memo);
     // Keyed as `take` keys them, so saving a register again replaces these marks. A daily row with no
     // reason came from the first class that marked the student; the others are the office's word.
     const classOf = new Map(

@@ -2,6 +2,7 @@ import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import {
   errorKind,
   hasRole,
+  holds,
   isSchoolEvent,
   MemoPlace,
   MemoReaders,
@@ -63,12 +64,16 @@ import {
   useMemoSendPlan,
   useMemoWeek,
   usePublishMemo,
+  unsureSave,
+  useRemoveMemoItem,
   useReviewMemoItem,
+  useUndoMemoItem,
   useStaffGroups,
 } from "../hooks.ts";
 
 type Week = {
   weekOf: string;
+  thisWeek: string;
   mayReview: boolean;
   mayContribute: boolean;
   gradeLevels: number[];
@@ -89,6 +94,8 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   const [weekOf, setWeekOf] = useState(initialWeek);
   const week = useMemoWeek(weekOf);
   const [editing, setEditing] = useState<MemoItem | "new" | null>(null);
+  // What was typed in a pop-up closed by a stray click or Escape, by what it was for.
+  const [drafts] = useState(() => new Map<string, Editing>());
 
   if (week.isPending)
     return (
@@ -97,7 +104,8 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         <PrintPlaceholder />
       </Page>
     );
-  if (week.isError)
+  // An open pop-up stays through a failed refresh: closing the page under it loses what was typed.
+  if (!week.data || (week.isError && !editing))
     return (
       <Page width="narrow">
         <QueryError kind={errorKind(week.error)} onRetry={week.refetch} />
@@ -106,12 +114,22 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
     );
   const data = week.data;
   // An author also gets their parts that missed this week; those aren't part of this memo.
-  const published = data.items.filter((i) => i.status === "published" && i.weekOf === data.weekOf);
-  const mine = data.items.filter((i) => i.authorId === me.person.id && i.status !== "published");
-  // What waits for someone to act, whatever its week: it comes first.
-  const stuck = (i: MemoItem) => needsChange(i) || passed(i, data.weekOf);
-  const needing = data.items.filter(stuck);
-  const others = mine.filter((i) => !stuck(i));
+  const items = data.items.filter((i) => !i.removed);
+  const published = items.filter((i) => i.status === "published" && i.weekOf === data.weekOf);
+  const mine = items.filter((i) => i.authorId === me.person.id && i.status !== "published");
+  // What waits for someone to act, whatever its week: it comes first. A checker on a past week's own
+  // page finds its unsent items in the queue instead, where they can still be checked and sent.
+  const stuck = (i: MemoItem) =>
+    needsChange(i) || (passed(i, data.thisWeek) && !(data.mayReview && i.weekOf === data.weekOf));
+  const needing = items.filter(stuck);
+  // A checker's own for this week are in the queue already.
+  const others = mine.filter((i) => !stuck(i) && !(data.mayReview && i.weekOf === data.weekOf));
+  // Gone from this week by an action that can still be undone, and not listed above.
+  const gone = data.items.filter((i) =>
+    i.removed ? i.undo : i.undoFrom === data.weekOf && !needing.includes(i) && !others.includes(i),
+  );
+  // Your own that a checker took out: you can't put it back, but you hear of it.
+  const taken = data.items.filter((i) => i.removed && !i.undo && i.authorId === me.person.id);
   const edit = (item: MemoItem) => setEditing(item);
   const title = t("memo.title", { date: longDate(data.weekOf) });
 
@@ -154,14 +172,17 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
 
       {data.schedule && <Schedule week={data} schedule={data.schedule} />}
 
-      {data.mayReview ? (
-        <ReviewQueue week={data} onEdit={edit} />
-      ) : (
-        others.length > 0 && (
-          <PageSection title={t("memo.yourItems")}>
-            <ItemList items={others} week={data} onEdit={edit} />
-          </PageSection>
-        )
+      {data.mayReview && <ReviewQueue week={data} onEdit={edit} />}
+      {(others.length > 0 || taken.length > 0) && (
+        <PageSection title={t("memo.yourItems")}>
+          {others.length > 0 && <ItemList items={others} week={data} onEdit={edit} />}
+          {taken.length > 0 && <GoneList items={taken} />}
+        </PageSection>
+      )}
+      {gone.length > 0 && (
+        <PageSection title={t("memo.gone")} description={t("memo.goneHint")}>
+          <GoneList items={gone} />
+        </PageSection>
       )}
 
       <PublishedMemo
@@ -186,7 +207,12 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         <ItemDialog
           week={data}
           editing={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(null)}
+          draft={drafts.get(draftKey(editing))}
+          onClose={(draft) => {
+            if (draft) drafts.set(draftKey(editing), draft);
+            else drafts.delete(draftKey(editing));
+            setEditing(null);
+          }}
         />
       )}
     </Page>
@@ -195,7 +221,7 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
 
 /** Waiting for no one: the school checks no items, so it goes out as written, unless it is held. */
 const goesUnchecked = (item: MemoItem, checked: boolean) =>
-  !checked && item.status === "submitted" && !item.held;
+  !checked && item.status === "submitted" && !item.held && !item.mustCheck;
 
 /** Sent back, or held for its date or event: it goes nowhere until someone changes it. */
 const needsChange = (item: MemoItem) =>
@@ -232,7 +258,7 @@ function keepFocus(button: Element) {
 /** What waits for the reviewer, in the order they work through it. */
 function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onEdit: Edit }) {
   const { t } = useTranslation();
-  const here = week.items.filter((i) => i.weekOf === week.weekOf && !needsChange(i));
+  const here = week.items.filter((i) => !i.removed && i.weekOf === week.weekOf && !needsChange(i));
   // Where the school checks nothing, what waits goes out with the rest.
   const checked = week.schedule?.checked !== false;
   const waiting = here.filter((i) => i.status === "submitted" && !goesUnchecked(i, checked));
@@ -274,6 +300,7 @@ function Schedule({
   const { state, sendsAt, addBy, noSchool } = schedule;
   const ready = week.items.some(
     (i) =>
+      !i.removed &&
       i.weekOf === week.weekOf &&
       !needsChange(i) &&
       (i.status === "approved" || goesUnchecked(i, schedule.checked)),
@@ -450,8 +477,11 @@ type Edit = (item: MemoItem) => void;
 /** Items not yet out, with their state, the reviewer's note, and what may be done next. */
 function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEdit: Edit }) {
   const { t } = useTranslation();
+  const me = useMe();
   const review = useReviewMemoItem();
   const save = useEditMemoItem();
+  const remove = useRemoveMemoItem();
+  const undo = useUndo();
   const audience = useAudienceLabel();
   const when = useWhenLabel();
   const place = usePlaceLabel();
@@ -479,20 +509,38 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
     );
   };
   /** Lets a held item go by taking away what holds it, and says where it went. */
-  const removeDate = ({ id, heading, body, audience: to, button }: MemoItem, pressed: Element) => {
+  const removeDate = (item: MemoItem, pressed: Element) => {
+    const { id, heading, body, audience: to, button, version } = item;
     const focus = keepFocus(pressed);
-    const input = { id, heading, body, audience: to, ...(button && { button: button.place }) };
+    const input = {
+      id,
+      version,
+      heading,
+      body,
+      audience: to,
+      ...(button && { button: button.place }),
+    };
     void save.mutateAsync(input).then(
       (saved) => {
         toast.add({
           title:
             saved.weekOf === week.weekOf
               ? t("memo.saved")
-              : t("memo.addedLater", { date: longDate(saved.weekOf) }),
+              : t("memo.changedLater", { date: longDate(saved.weekOf) }),
         });
         focus();
       },
       () => undefined, // `save.isError` says so.
+    );
+  };
+  const takeOut = (item: MemoItem, button: Element) => {
+    const focus = keepFocus(button);
+    void remove.mutateAsync({ id: item.id }).then(
+      () => {
+        toast.add({ title: t("memo.removeDone") });
+        focus();
+      },
+      () => undefined, // `remove.isError` says so.
     );
   };
   const badge = {
@@ -504,7 +552,10 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   const unchecked = (item: MemoItem) => goesUnchecked(item, week.schedule?.checked !== false);
   return (
     <>
-      {(review.isError || save.isError) && <ErrorText>{t("memo.failed")}</ErrorText>}
+      {(review.isError || save.isError || remove.isError) && (
+        <ErrorText>{t("memo.failed")}</ErrorText>
+      )}
+      {undo.isError && <ErrorText>{t("memo.undoFailed")}</ErrorText>}
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
           <li
@@ -516,7 +567,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
               <bdi className="font-medium">{item.heading}</bdi>
               {item.held && item.status !== "returned" ? (
                 <Badge variant="warning">{t(`memo.status.${item.held}`)}</Badge>
-              ) : passed(item, week.weekOf) && !needsChange(item) ? (
+              ) : passed(item, week.thisWeek) && !needsChange(item) ? (
                 <Badge variant="secondary">{t("memo.status.notSent")}</Badge>
               ) : unchecked(item) ? (
                 <Badge variant="done">{t("memo.status.unchecked")}</Badge>
@@ -547,7 +598,10 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                 )}
               </p>
             )}
-            {passed(item, week.weekOf) && !needsChange(item) && (
+            {item.weekOf > week.weekOf && !item.movedFrom && (
+              <p className="text-sm">{t("memo.inWeek", { date: longDate(item.weekOf) })}</p>
+            )}
+            {passed(item, week.thisWeek) && !needsChange(item) && (
               <p className="text-sm">{t("memo.weekPassed", { date: longDate(item.weekOf) })}</p>
             )}
             {item.movedFrom && (
@@ -558,6 +612,14 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                 })}
               </p>
             )}
+            {!week.mayReview &&
+              !week.mayContribute &&
+              item.authorId === me.person.id &&
+              (needsChange(item) ? (
+                <p className="text-sm">{t("memo.cannotChange")}</p>
+              ) : (
+                item.status === "submitted" && <p className="text-sm">{t("memo.waitsForCheck")}</p>
+              ))}
             {item.note && (
               <p className="text-sm">
                 <span className="font-medium">{t("memo.noteLabel")}</span> <bdi>{item.note}</bdi>
@@ -592,6 +654,16 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                   {t(item.when?.kind === "event" ? "memo.removeEvent" : "memo.removeDate")}
                 </Button>
               )}
+              {item.undo && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={undo.isPending}
+                  onClick={(e) => undo.run(item, e.currentTarget)}
+                >
+                  {t("memo.undo")}
+                </Button>
+              )}
               {week.mayReview && item.status !== "returned" && (
                 <Button size="sm" variant="outline" onClick={() => setReturning(item)}>
                   {t("memo.sendBack")}
@@ -607,11 +679,76 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                   {t("memo.moveNext")}
                 </Button>
               )}
+              {(week.mayReview || item.authorId === me.person.id) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={remove.isPending}
+                  onClick={(e) => takeOut(item, e.currentTarget)}
+                >
+                  {t("memo.remove")}
+                </Button>
+              )}
             </div>
           </li>
         ))}
       </ul>
       {returning && <SendBackDialog item={returning} onClose={() => setReturning(null)} />}
+    </>
+  );
+}
+
+/** Takes back the last checking action or removal, and says so. */
+function useUndo() {
+  const { t } = useTranslation();
+  const undo = useUndoMemoItem();
+  const run = (item: MemoItem, button: Element) => {
+    const focus = keepFocus(button);
+    void undo.mutateAsync({ id: item.id, token: item.undo ?? "" }).then(
+      () => {
+        toast.add({ title: t("memo.undone") });
+        focus();
+      },
+      () => undefined, // `undo.isError` says so.
+    );
+  };
+  return { run, isPending: undo.isPending, isError: undo.isError };
+}
+
+/** Removed, or moved to a later week: a line each, to take it back. */
+function GoneList({ items }: { items: MemoItem[] }) {
+  const { t } = useTranslation();
+  const undo = useUndo();
+  return (
+    <>
+      {undo.isError && <ErrorText>{t("memo.undoFailed")}</ErrorText>}
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {items.map((item) => (
+          <li key={item.id} className="flex flex-wrap items-center gap-3 p-3">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <bdi className="font-medium">{item.heading}</bdi>
+              <span className="text-sm text-muted-foreground">
+                {item.removed
+                  ? t("memo.status.removed")
+                  : t("memo.inWeek", { date: longDate(item.weekOf) })}
+              </span>
+            </span>
+            {item.undo && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={undo.isPending}
+                onClick={(e) => undo.run(item, e.currentTarget)}
+              >
+                {t("memo.undo")}
+                <span className="sr-only">
+                  : <bdi>{item.heading}</bdi>
+                </span>
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
@@ -871,45 +1008,167 @@ type Errors = {
   event?: string | undefined;
 };
 
-/** Write or change one item. The author's change goes back for review; a reviewer's doesn't. */
+/** What the pop-up's fields hold. */
+type Draft = {
+  heading: string;
+  body: string;
+  choice: string;
+  to: MemoReaders;
+  dateKind: "none" | MemoWhen["kind"];
+  day: string;
+  eventId: string;
+  place: MemoPlace | "none";
+};
+
+/** The fields that change together, as the server compares them. */
+const PARTS = [
+  ["heading"],
+  ["body"],
+  ["choice", "to"],
+  ["dateKind", "day", "eventId"],
+  ["place"],
+] as const;
+type Part = (typeof PARTS)[number];
+
+/** What saving a group would send: what a hidden field still holds is not a change. */
+const savedAs = (d: Draft, part: Part) => {
+  if (part[0] === "choice") return JSON.stringify(audienceOf(d.choice, d.to));
+  if (part[0] !== "dateKind") return d[part[0]];
+  const chosen = d.dateKind === "day" ? d.day : d.dateKind === "event" ? d.eventId : "";
+  return JSON.stringify([d.dateKind, chosen]);
+};
+const differ = (a: Draft, b: Draft, part: Part) => savedAs(a, part) !== savedAs(b, part);
+
+/**
+ * What a pop-up holds: what was typed (`form`) over the item as last seen (`base`). Kept as it is
+ * when the pop-up closes without saving.
+ */
+type Editing = {
+  base: Draft;
+  form: Draft;
+  version: string | undefined;
+  /** The item's status when the person started. */
+  startedAs: MemoItem["status"] | undefined;
+  /** Someone else changed it since the person started. */
+  changed: boolean;
+  /** What both changed. */
+  clashes: Part[];
+};
+
+const startEditing = (item: MemoItem | undefined): Editing => ({
+  base: draftOf(item),
+  form: draftOf(item),
+  version: item?.version,
+  startedAs: item?.status,
+  changed: false,
+  clashes: [],
+});
+
+/** The item as it is now, with only what this person changed on top of it. */
+function rebase(was: Editing, item: MemoItem): Editing {
+  const base = draftOf(item);
+  const form = { ...base };
+  for (const part of PARTS)
+    if (differ(was.form, was.base, part))
+      for (const key of part) Object.assign(form, { [key]: was.form[key] });
+  return {
+    ...was,
+    base,
+    form,
+    version: item.version,
+    changed: was.changed || PARTS.some((part) => differ(base, was.base, part)),
+    clashes: PARTS.filter(
+      (part) =>
+        differ(form, base, part) &&
+        (was.clashes.includes(part) ||
+          (differ(was.form, was.base, part) && differ(base, was.base, part))),
+    ),
+  };
+}
+
+const draftKey = (editing: MemoItem | "new") => (editing === "new" ? editing : editing.id);
+
+const draftOf = (item: MemoItem | undefined): Draft => ({
+  heading: item?.heading ?? "",
+  body: item?.body ?? "",
+  choice: item ? choiceOf(item.audience) : "school",
+  to: item && "to" in item.audience ? item.audience.to : "both",
+  dateKind: item?.when?.kind ?? "none",
+  day: item?.when?.kind === "day" ? item.when.day : "",
+  eventId: item?.when?.kind === "event" ? item.when.eventId : "",
+  place: item?.button?.place ?? "none",
+});
+
+/** Full screen on a phone (docs/design-system.md, "Dialog"). */
+const PHONE_FULL =
+  "max-sm:top-0 max-sm:start-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-x-0 max-sm:rtl:translate-x-0 max-sm:translate-y-0 max-sm:content-start max-sm:rounded-none";
+
+/**
+ * Write or change one item. The author's change goes back for review; a reviewer's doesn't.
+ * Closing by Escape or a click outside hands back what was typed, if anything was; Cancel and saving
+ * drop it. When the item changes under the pop-up or between two openings, it shows the new one with
+ * what this person changed on top (`rebase`), and says so before anything is saved.
+ */
 function ItemDialog({
   week,
   editing,
+  draft,
   onClose,
 }: {
-  week: Week;
+  week: Week & { items: MemoItem[] };
   editing: MemoItem | undefined;
-  onClose: () => void;
+  draft: Editing | undefined;
+  onClose: (draft?: Editing) => void;
 }) {
   const { t } = useTranslation();
   const landed = useLandedLabel();
   const add = useAddMemoItem();
   const change = useEditMemoItem();
   const save = editing ? change : add;
-  const staffGroups = useStaffGroups(true);
-  // Memo contributors and reviewers may list groups. shortcut: a failed load offers "All staff"
-  // alone, without an error; show one if people miss their group.
-  const groups = staffGroups.isSuccess ? staffGroups.data : [];
-  const [heading, setHeading] = useState(editing?.heading ?? "");
-  const [body, setBody] = useState(editing?.body ?? "");
-  const [choice, setChoice] = useState(editing ? choiceOf(editing.audience) : "school");
-  const [to, setTo] = useState<MemoReaders>(
-    editing && "to" in editing.audience ? editing.audience.to : "both",
-  );
-  const [dateKind, setDateKind] = useState<"none" | MemoWhen["kind"]>(
-    editing?.when?.kind ?? "none",
-  );
-  const [day, setDay] = useState(editing?.when?.kind === "day" ? editing.when.day : "");
-  const [eventId, setEventId] = useState(
-    editing?.when?.kind === "event" ? editing.when.eventId : "",
-  );
-  const [place, setPlace] = useState<MemoPlace | "none">(editing?.button?.place ?? "none");
+  // The item as it is now. One that left this page is looked for in its own week.
+  const here = week.items.find((i) => i.id === editing?.id);
+  const own = useMemoWeek(editing?.weekOf, Boolean(editing && !here));
+  const live = here ?? own.data?.items.find((i) => i.id === editing?.id);
+  const item = live ?? editing;
+  // Whoever only adds because all staff may isn't given the staff groups.
+  const me = useMe();
+  const staffGroups = useStaffGroups(week.mayReview || holds(me.person, "contributeToMemo"));
+  // shortcut: a failed load offers "All staff" alone, without an error; show one if people miss
+  // their group.
+  const listedGroups = staffGroups.isSuccess ? staffGroups.data : [];
+  // One a part already goes to stays chosen.
+  const kept =
+    item?.audience.scope === "staffGroup" &&
+    !listedGroups.some(
+      (g) => item.audience.scope === "staffGroup" && g.id === item.audience.groupId,
+    )
+      ? [{ id: item.audience.groupId, name: item.groupName ?? t("memo.staff") }]
+      : [];
+  const groups = [...listedGroups, ...kept];
+  const [state, setState] = useState(() => draft ?? startEditing(editing));
+  if (live && live.version !== state.version) setState(rebase(state, live));
+  const { form } = state;
+  const keep = () =>
+    onClose(PARTS.some((part) => differ(form, state.base, part)) ? state : undefined);
+  const { heading, body, choice, to, dateKind, day, eventId, place } = form;
+  const setter =
+    <K extends keyof Draft>(key: K) =>
+    (value: Draft[K]) =>
+      setState((prev) => ({ ...prev, form: { ...prev.form, [key]: value } }));
+  const setHeading = setter("heading");
+  const setBody = setter("body");
+  const setChoice = setter("choice");
+  const setTo = setter("to");
+  const setDateKind = setter("dateKind");
+  const setDay = setter("day");
+  const setEventId = setter("eventId");
+  const setPlace = setter("place");
   // The shared events this person sees from the memo's week on (the calendar gives 100 days at most).
   const events = useEvents(week.weekOf, addDays(week.weekOf, 90));
   const placeLabel = usePlaceLabel();
   // A part already linked to an event before that list: its own day finds it too.
   const linkedDay =
-    editing?.when?.kind === "event" ? editing.when.event?.startsAt.slice(0, 10) : undefined;
+    item?.when?.kind === "event" ? item.when.event?.startsAt.slice(0, 10) : undefined;
   const linked = useEvents(linkedDay ?? week.weekOf, linkedDay ?? addDays(week.weekOf, 90));
   const [errors, setErrors] = useState<Errors>({});
 
@@ -934,7 +1193,7 @@ function ItemDialog({
       document.getElementById(`memo-${first}`)?.focus();
       return;
     }
-    const item = {
+    const sent = {
       heading,
       body,
       audience: audienceOf(choice, to),
@@ -942,19 +1201,29 @@ function ItemDialog({
       ...(dateKind === "event" && { when: { kind: dateKind, eventId } }),
       ...(place !== "none" && { button: place }),
     };
-    // A part for a memo that went out, or added too late, lands in a later week: say which.
+    // A part for a memo that went out, or added too late, lands in a later week, and one with an
+    // old date is held where it lands: say so.
     const done = (message: string) => (saved: MemoItem) => {
-      const moved = !editing && saved.weekOf !== week.weekOf;
+      const moved = saved.weekOf !== (editing?.weekOf ?? week.weekOf);
+      const changed = moved && editing && !saved.held;
       toast.add({
-        title: moved ? landed(saved) : message,
+        title: changed
+          ? t("memo.changedLater", { date: longDate(saved.weekOf) })
+          : moved || saved.held
+            ? landed(saved)
+            : message,
         type: "success",
       });
       onClose();
     };
-    if (editing) change.mutate({ id: editing.id, ...item }, { onSuccess: done(t("memo.saved")) });
+    if (editing)
+      change.mutate(
+        { id: editing.id, version: state.version, ...sent },
+        { onSuccess: done(t("memo.saved")) },
+      );
     else
       add.mutate(
-        { weekOf: week.weekOf, ...item },
+        { weekOf: week.weekOf, ...sent },
         {
           onSuccess: done(
             week.mayReview || week.schedule?.checked === false
@@ -964,6 +1233,45 @@ function ItemDialog({
         },
       );
   };
+  const audienceLabel = useAudienceLabel();
+  const whenLabel = useWhenLabel();
+  const locked = lockedFor(week, live, Boolean(editing));
+  const goneOut = state.startedAs !== "published" && live?.status === "published";
+  const sentBack = state.startedAs !== "returned" && live?.status === "returned";
+  const news = state.changed || goneOut || sentBack;
+  const clashes = state.clashes.filter((part) => differ(form, state.base, part));
+  /** The other person's value of each field, by the first field of its group. */
+  const theirs = (): Record<Part[0], [string, string | undefined]> => ({
+    heading: [t("memo.heading"), item?.heading],
+    body: [t("memo.text"), item?.body],
+    choice: [t("memo.for"), item && audienceLabel(item.audience, item.groupName)],
+    dateKind: [t("memo.date"), whenLabel(item?.when) ?? t("memo.dateKinds.none")],
+    place: [
+      t("memo.button"),
+      item?.button ? placeLabel(item.button.place, parentsBook(item.audience)) : t("memo.noButton"),
+    ],
+  });
+  // Refused, and the item is in neither week: it moved, so saving from here can't work.
+  const moved =
+    Boolean(editing) &&
+    !live &&
+    !own.isFetching &&
+    save.isError &&
+    !unsureSave(errorKind(save.error));
+  const problem = () => {
+    if (locked) return t(`memo.locked.${locked}`);
+    if (moved) return t("memo.movedAway");
+    if (!save.isError) return undefined;
+    const kind = errorKind(save.error);
+    if (unsureSave(kind)) return t(editing ? "saveProblem.unsure" : "memo.unsureNew");
+    // Once the pop-up shows the newer item, its notice at the top says it.
+    if (kind === "recordChanged") return news ? undefined : t("errors.recordChanged");
+    return t("memo.failed");
+  };
+  const message = problem();
+  // The Save button is off while a save runs, so without this keyboard focus falls to the page.
+  // `focus` never changes, so React calls it once: when a save fails, and not on each keystroke.
+  const focusAfterSave = save.isError ? focus : undefined;
   const audiences = [
     { value: "school", label: t("memo.wholeSchool") },
     ...week.gradeLevels.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
@@ -980,8 +1288,8 @@ function ItemDialog({
     .filter(isSchoolEvent)
     .filter(
       (e) =>
-        editing?.when?.kind === "event" &&
-        e.id === editing.when.eventId &&
+        item?.when?.kind === "event" &&
+        e.id === item.when.eventId &&
         !listed.some((l) => l.id === e.id),
     );
   const shared = [...older, ...listed];
@@ -1005,13 +1313,13 @@ function ItemDialog({
   ];
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+    <Dialog open onOpenChange={(open) => !open && keep()}>
+      <DialogContent className={PHONE_FULL}>
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{editing ? t("memo.editTitle") : t("memo.addTitle")}</DialogTitle>
             <DialogDescription>
-              {editing?.status === "published"
+              {item?.status === "published"
                 ? t("memo.editPublishedHint")
                 : week.mayReview
                   ? t("memo.reviewerHint")
@@ -1020,6 +1328,37 @@ function ItemDialog({
                     : t("memo.contributorHint")}
             </DialogDescription>
           </DialogHeader>
+
+          {!locked && news && (
+            <output
+              ref={focusAfterSave}
+              tabIndex={-1}
+              className="flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm wrap-anywhere outline-none"
+            >
+              {state.changed && <p>{t("memo.changedUnder")}</p>}
+              {goneOut && <p>{t("memo.goneOut")}</p>}
+              {sentBack && (
+                <p>
+                  {t("memo.sentBackSince")} <bdi>{live.note}</bdi>
+                </p>
+              )}
+              {clashes.length > 0 && (
+                <>
+                  <p className="font-medium">{t("memo.bothChanged")}</p>
+                  <ul className="flex flex-col gap-1">
+                    {clashes.map((part) => {
+                      const [field, value] = theirs()[part[0]];
+                      return (
+                        <li key={part[0]} className="whitespace-pre-line">
+                          {field}: <bdi>{value}</bdi>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </output>
+          )}
 
           <Field id="memo-heading" label={t("memo.heading")} error={errors.heading}>
             <Input
@@ -1147,12 +1486,17 @@ function ItemDialog({
             onChange={(v) => setPlace(MemoPlace.safeParse(v).data ?? "none")}
           />
 
+          {message && (
+            <div ref={focusAfterSave} tabIndex={-1} className="outline-none">
+              <ErrorText>{message}</ErrorText>
+            </div>
+          )}
           <DialogFooter className="flex-wrap items-center">
-            {save.isError && <ErrorText className="me-auto">{t("memo.failed")}</ErrorText>}
-            <Button variant="ghost" type="button" onClick={onClose}>
-              {t("memo.cancel")}
+            {/* The message says to close and reopen it: that keeps what was typed. */}
+            <Button variant="ghost" type="button" onClick={() => (moved ? keep() : onClose())}>
+              {moved ? t("memo.close") : t("memo.cancel")}
             </Button>
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || Boolean(locked) || moved}>
               {save.isPending
                 ? t("memo.saving")
                 : editing || week.mayReview || week.schedule?.checked === false
@@ -1164,6 +1508,20 @@ function ItemDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+const focus = (el: HTMLElement | null) => el?.focus();
+
+/** Why the server will refuse this save however often it is tried (apps/server/src/memo.ts). */
+function lockedFor(week: Week, item: MemoItem | undefined, editing: boolean) {
+  if (item?.removed) return "removed";
+  if (week.mayReview) return undefined;
+  if (!editing) return week.mayContribute ? undefined : "noAdd";
+  if (!item) return undefined;
+  if (item.status === "published") return "sent";
+  if (!week.mayContribute) return "noAdd";
+  const open = item.status !== "approved" || item.held || week.schedule?.checked === false;
+  return open ? undefined : "approved";
 }
 
 /** The reviewer says what should change; the author sees it on the item. */

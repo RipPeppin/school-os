@@ -1459,6 +1459,28 @@ export const announcementRead = pgTable(
 );
 
 /** One item of a week's memo (issue 481): its author writes it, a reviewer approves and publishes it. */
+/** What an item was before a checking action or removal, and what takes it back. */
+export type MemoUndo = {
+  token: string;
+  by: PersonId;
+  /** The school's wall-clock time of the action. */
+  at: string;
+  before: {
+    weekOf: string;
+    heading: string;
+    body: string;
+    audience: MemoAudience;
+    when: MemoWhen | null;
+    button: MemoPlace | null;
+    status: MemoStatus;
+    note: string | null;
+    editedAt: string | null;
+    movedFrom: string | null;
+    writerTold: boolean;
+    removedAt: string | null;
+  };
+};
+
 export const memoItem = pgTable(
   "memo_item",
   {
@@ -1485,6 +1507,10 @@ export const memoItem = pgTable(
     movedFrom: text("moved_from"),
     /** Its writer has heard that it needs a change; stops a second notice, and nothing else. */
     writerTold: boolean("writer_told").notNull().default(false),
+    /** Set while it is taken out; its row stays, so it can be put back and stays on record. */
+    removedAt: text("removed_at"),
+    /** Cleared by any later change, so undoing never overwrites one. */
+    undo: jsonb().$type<MemoUndo>(),
   },
   (t) => [index().on(t.weekOf)],
 );

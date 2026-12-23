@@ -167,7 +167,9 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
       );
     at("2026-11-05T21:30:00Z"); // Thursday 4:30 pm, standard time.
     await runMemo();
-    expect(await told(DEMO.principal, week)).toEqual([]);
+    expect((await as(DEMO.principal).core.inbox()).map((n) => n.title)).toContain(
+      "Memo items to check: 1",
+    );
     // A part a reviewer's colleague left waiting, added before Thursday's cut-off.
     at("2026-11-05T15:00:00Z");
     await add(writer, week, "Waiting");
@@ -187,7 +189,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await runMemo();
     expect(await told(DEMO.principal, week)).toEqual([`No memo went out, week of ${week}`]);
     expect(await told(DEMO.parent, week)).toEqual([]);
-    expect((await as(writer).memo.week({ weekOf: week })).items[0]).toMatchObject({
+    expect(await mine(writer, week, "Never checked")).toMatchObject({
       weekOf: "2026-11-30",
       movedFrom: week,
     });
@@ -827,7 +829,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
   const allInSight = async (writer: string, step: string) => {
     const { memoItem } = index.schoolSchema;
     const rows = (await (await outbox()).select().from(memoItem)).filter(
-      (r) => r.status !== "published",
+      (r) => r.status !== "published" && !r.removedAt,
     );
     const { mondayOf } = await import("./memo-schedule.ts");
     const thisWeek = mondayOf(clock.wallTimeIn("America/New_York").slice(0, 10));
@@ -871,6 +873,20 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     });
     await principal.memo.review({ id: onward.id, decision: { kind: "nextWeek" } });
     await allInSight(writer, "approve, remove date, move on");
+    // Removed and put back, and each action undone: still nothing is lost.
+    const taken = await as(writer).memo.remove({ id: plain.id });
+    await as(writer).memo.undo({ id: plain.id, token: taken.undo! });
+    await allInSight(writer, "remove, undo");
+    for (const act of [
+      () => principal.memo.review({ id: onward.id, decision: { kind: "nextWeek" } }),
+      () => sendBack(fixed.id),
+      () => principal.memo.remove({ id: dated.id }),
+    ]) {
+      const done = await act();
+      await allInSight(writer, "action");
+      await principal.memo.undo({ id: done.id, token: done.undo! });
+      await allInSight(writer, "undone");
+    }
 
     // Sending on: a week that has gone out, before any sweep sees what is fixed after it.
     await set({ auto: true });
@@ -883,6 +899,12 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     const answered = await change(writer, late.id, "Sent back late", "2029-07-07");
     expect(answered).toMatchObject({ weekOf: "2029-07-09", held: "past" });
     await allInSight(writer, "edit after sending");
+    // Removed and held items stay in, whatever the sweeps do.
+    await as(writer).memo.remove({ id: plain.id });
+    await fridays("2029-07-13");
+    expect(await titles(DEMO.parent, "2029-07-09")).not.toContain("Sent back late");
+    expect(await titles(DEMO.parent, "2029-07-09")).not.toContain("Plain");
+    await allInSight(writer, "sweeps after removing");
   });
 
   it("tells the writer of a sent-back item at once, sending by hand or not", async () => {
@@ -931,15 +953,328 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await set({ auto: true });
   });
 
-  it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {
-    const file = new URL("../drizzle/school/0073_memo_schedule.sql", import.meta.url);
-    const statements = (await readFile(file, "utf8")).split("--> statement-breakpoint");
+  /** An empty memo, sending by hand, on `monday` morning. */
+  const fresh = async (monday: string) => {
+    await (await outbox()).delete(index.schoolSchema.memoItem);
+    at(`${monday}T13:00:00Z`);
+    await set({ auto: false, check: true, allStaff: true });
+  };
+  const item = async (who: string, id: string) =>
+    (await as(who).memo.week({})).items.find((i) => i.id === id);
+  const review = (id: string, kind: "approve" | "nextWeek") =>
+    as(DEMO.principal).memo.review({ id, decision: { kind } });
+  const undo = (who: string, id: string, token: string | undefined) =>
+    as(who).memo.undo({ id, token: token ?? "" });
+
+  it("lets every staff member add a part, and only checkers check it (issue 857)", async () => {
+    await fresh("2030-01-07");
+    const week = "2030-01-07";
+    for (const who of [DEMO.teacher, DEMO.office, DEMO.billing, DEMO.principal])
+      expect(await code(add(who, week, `By ${who}`))).toBe("ok");
+    for (const who of [DEMO.parent, DEMO.studentHigh])
+      expect(await code(add(who, week, "x"))).toBe("FORBIDDEN");
+    const part = await add(DEMO.teacher, week, "Mine", { scope: "school", to: "parents" });
+    expect(part.status).toBe("submitted");
+    // Nobody but its writer and the checkers reads it until it goes out.
+    for (const who of [DEMO.parent, DEMO.office, DEMO.billing])
+      expect(await item(who, part.id)).toBeUndefined();
+    expect(await as(DEMO.teacher).memo.week({})).toMatchObject({
+      mayContribute: true,
+      mayReview: false,
+    });
+    for (const who of [DEMO.teacher, DEMO.office]) {
+      const theirs = who === DEMO.teacher ? "FORBIDDEN" : "NOT_FOUND";
+      const decision = { kind: "approve" as const };
+      expect(await code(as(who).memo.review({ id: part.id, decision }))).toBe(theirs);
+      expect(await code(as(who).memo.publish({ weekOf: week }))).toBe("FORBIDDEN");
+    }
+    expect(await code(change(DEMO.office, part.id, "Theirs"))).toBe("NOT_FOUND");
+    expect(await code(change(DEMO.teacher, part.id, "Mine, better"))).toBe("ok");
+    // Staff groups are picked only by those the school already shows them to for this.
+    const [group] = await as(DEMO.principal).announcements.staffGroups();
+    const toGroup = { scope: "staffGroup", groupId: group!.id } as const;
+    expect(await code(as(DEMO.teacher).announcements.staffGroups())).toBe("FORBIDDEN");
+    expect(await code(add(DEMO.teacher, week, "x", toGroup))).toBe("FORBIDDEN");
+    const moved = await as(DEMO.principal).memo.edit({
+      id: part.id,
+      heading: "Mine",
+      body: "Text.",
+      audience: toGroup,
+    });
+    expect(moved.audience).toEqual(toGroup);
+  });
+
+  it("takes parts only from those the school chose, where it says so or checks nothing", async () => {
+    const chosen = await coach();
+    await fresh("2030-01-14");
+    const week = "2030-01-14";
+    const before = await add(DEMO.teacher, week, "Before");
+    for (const limit of [{ allStaff: false }, { allStaff: true, check: false }]) {
+      await set(limit);
+      for (const who of [DEMO.teacher, DEMO.office]) {
+        expect(await code(add(who, week, "x"))).toBe("FORBIDDEN");
+        expect(await as(who).memo.week({})).toMatchObject({ mayContribute: false });
+      }
+      expect(await code(change(DEMO.teacher, before.id, "x"))).toBe("FORBIDDEN");
+      expect(await code(add(chosen, week, "Chosen"))).toBe("ok");
+      expect(await code(add(DEMO.principal, week, "Checker"))).toBe("ok");
+    }
+    await set({ allStaff: true, check: true });
+  });
+
+  it("with checking off, what an unchosen writer added still waits for a checker, however it is sent", async () => {
+    const chosen = await coach();
+    for (const [week, auto] of [
+      ["2031-01-06", false],
+      ["2031-02-03", true],
+    ] as const) {
+      await fresh(week);
+      const waits = await add(DEMO.teacher, week, "Unchosen");
+      await add(chosen, week, "Chosen");
+      await add(DEMO.principal, week, "Checker");
+      await set({ check: false, auto });
+      const principal = as(DEMO.principal);
+      expect(await principal.memo.needs()).toMatchObject({ toCheck: 1, checkWeekOf: week });
+      expect(await item(DEMO.principal, waits.id)).toMatchObject({ mustCheck: true });
+      expect(await principal.memo.sendPlan({ weekOf: week })).toMatchObject({
+        parts: 2,
+        unchecked: 1,
+      });
+      let reminded: string[] = [];
+      if (auto) {
+        // The day before, the checkers hear that it waits.
+        at(`${week.slice(0, 8)}06T21:00:00Z`);
+        await runMemo();
+        reminded = (await principal.core.inbox()).map((n) => n.title);
+        at(`${week.slice(0, 8)}07T21:00:00Z`);
+        await runMemo();
+      } else await principal.memo.publish({ weekOf: week });
+      expect(await titles(DEMO.parent, week)).toEqual(["Checker", "Chosen"]);
+      expect(reminded.includes("Memo items to check: 1")).toBe(auto);
+      // Left unsent, it moved on as any unchecked item does, and still waits.
+      const { checkWeekOf: next = "", toCheck } = await principal.memo.needs();
+      expect(toCheck).toBe(1);
+      const left = (await principal.memo.week({ weekOf: next })).items.find(
+        (i) => i.id === waits.id,
+      );
+      expect(left).toMatchObject({ status: "submitted", movedFrom: week, mustCheck: true });
+      await review(waits.id, "approve");
+      await principal.memo.publish({ weekOf: next });
+      expect(await titles(DEMO.parent, next)).toEqual(["Unchosen"]);
+    }
+    await set({ auto: false, check: true });
+  });
+
+  it("refuses a save made over an older version of an item", async () => {
+    await fresh("2031-03-03");
+    const own = await add(DEMO.teacher, "2031-03-03", "First");
+    const opened = (await item(DEMO.principal, own.id))!.version;
+    await change(DEMO.teacher, own.id, "Corrected");
+    const save = (version: string | undefined, heading: string) =>
+      as(DEMO.principal).memo.edit({
+        id: own.id,
+        version,
+        heading,
+        body: "Text.",
+        audience: { scope: "school", to: "both" },
+      });
+    await expect(save(opened, "Old")).rejects.toMatchObject({ data: { reason: "recordChanged" } });
+    expect(await item(DEMO.principal, own.id)).toMatchObject({ heading: "Corrected" });
+    expect(await code(save((await item(DEMO.principal, own.id))!.version, "Mine"))).toBe("ok");
+  });
+
+  it("takes a repeated save, and refuses one over an item that has gone out since", async () => {
+    await fresh("2031-03-10");
+    const own = await add(DEMO.teacher, "2031-03-10", "First");
+    const opened = (await item(DEMO.principal, own.id))!.version;
+    const save = (heading: string) =>
+      as(DEMO.principal).memo.edit({
+        id: own.id,
+        version: opened,
+        heading,
+        body: "Text.",
+        audience: { scope: "grade", gradeLevel: 2, to: "parents" },
+        when: { kind: "day", day: "2031-03-12" },
+      });
+    await save("Mine");
+    // The reply was lost: the same save again, over the version from before it.
+    expect(await code(save("Mine"))).toBe("ok");
+    const seen = (await item(DEMO.principal, own.id))!.version;
+    await review(own.id, "approve");
+    await as(DEMO.principal).memo.publish({ weekOf: "2031-03-10" });
+    // Even with nothing changed, its editor hears that it went out before anything is marked.
+    await expect(
+      as(DEMO.principal).memo.edit({
+        id: own.id,
+        version: seen,
+        heading: "Mine",
+        body: "Text.",
+        audience: { scope: "grade", gradeLevel: 2, to: "parents" },
+        when: { kind: "day", day: "2031-03-12" },
+      }),
+    ).rejects.toMatchObject({ data: { reason: "recordChanged" } });
+  });
+
+  it("refuses once a save over an item sent back since, so the note is read first", async () => {
+    await fresh("2031-03-17");
+    const own = await add(DEMO.teacher, "2031-03-17", "First");
+    const save = (version: string | undefined) =>
+      as(DEMO.teacher).memo.edit({
+        id: own.id,
+        version,
+        heading: "First",
+        body: "Text.",
+        audience: { scope: "school", to: "both" },
+      });
+    const opened = (await item(DEMO.teacher, own.id))!.version;
+    await as(DEMO.principal).memo.review({
+      id: own.id,
+      decision: { kind: "sendBack", note: "Say when." },
+    });
+    await expect(save(opened)).rejects.toMatchObject({ data: { reason: "recordChanged" } });
+    expect(await code(save((await item(DEMO.teacher, own.id))!.version))).toBe("ok");
+  });
+
+  it("removes a part for its writer or a checker until it goes out, and puts it back", async () => {
+    await fresh("2030-01-21");
+    const week = "2030-01-21";
+    const own = await add(DEMO.teacher, week, "Jar");
+    const other = await add(DEMO.office, week, "Office's");
+    expect(await code(as(DEMO.teacher).memo.remove({ id: other.id }))).toBe("NOT_FOUND");
+    const gone = await as(DEMO.teacher).memo.remove({ id: own.id });
+    expect(gone).toMatchObject({ removed: true, undo: expect.any(String) });
+    // Out of everything: the queue, the count, the send, search and changes.
+    expect(await item(DEMO.principal, own.id)).toMatchObject({ removed: true });
+    expect(await as(DEMO.principal).memo.needs()).toMatchObject({ toCheck: 1 });
+    expect(await as(DEMO.teacher).core.search({ query: "Jar" })).toEqual([]);
+    expect(await code(review(own.id, "approve"))).toBe("NOT_FOUND");
+    expect(await code(change(DEMO.teacher, own.id, "Jar"))).toBe("NOT_FOUND");
+    expect(await code(as(DEMO.teacher).memo.remove({ id: own.id }))).toBe("NOT_FOUND");
+    expect(await code(undo(DEMO.office, own.id, gone.undo))).toBe("NOT_FOUND");
+    expect(await undo(DEMO.teacher, own.id, gone.undo)).toMatchObject({ status: "submitted" });
+    expect(await item(DEMO.teacher, own.id)).not.toHaveProperty("removed");
+
+    // A checker removes anyone's; its writer can't bring that back.
+    const taken = await as(DEMO.principal).memo.remove({ id: own.id });
+    const notice = await item(DEMO.teacher, own.id);
+    expect(notice).toMatchObject({ removed: true });
+    expect(notice).not.toHaveProperty("undo");
+    expect(await code(undo(DEMO.teacher, own.id, taken.undo))).toBe("FORBIDDEN");
+    await review(other.id, "approve");
+    await as(DEMO.principal).memo.publish({ weekOf: week });
+    expect(await titles(DEMO.parent, week)).toEqual(["Office's"]);
+    // The memo went: a removed part stays out of it, and a sent one can't be removed.
+    expect(await code(undo(DEMO.principal, own.id, taken.undo))).toBe("CONFLICT");
+    expect(await item(DEMO.principal, own.id)).toBeUndefined();
+    expect(await code(as(DEMO.principal).memo.remove({ id: other.id }))).toBe("FORBIDDEN");
+  });
+
+  it("undoes each checking action, never over a later change or into a sent memo", async () => {
+    await fresh("2030-02-04");
+    const week = "2030-02-04";
+    const part = await add(DEMO.teacher, week, "Trip");
+    const acts = [
+      () => review(part.id, "approve"),
+      () => sendBack(part.id),
+      () => change(DEMO.principal, part.id, "Trip, edited"),
+      () => review(part.id, "nextWeek"),
+    ];
+    for (const act of acts) {
+      const done = await act();
+      // Offered to checkers only, and only they use it.
+      expect(await item(DEMO.teacher, part.id)).not.toHaveProperty("undo");
+      expect(await code(undo(DEMO.teacher, part.id, done.undo))).toBe("FORBIDDEN");
+      expect(await item(DEMO.principal, part.id)).toMatchObject({ undo: done.undo });
+      const back = await undo(DEMO.principal, part.id, done.undo);
+      expect(back).toMatchObject({
+        status: "submitted",
+        weekOf: week,
+        heading: "Trip",
+        body: "Text.",
+      });
+      expect(back).not.toHaveProperty("note");
+      // Once.
+      expect(await code(undo(DEMO.principal, part.id, done.undo))).toBe("CONFLICT");
+    }
+
+    // The writer answered after it was sent back: that stays.
+    const sentBack = await sendBack(part.id);
+    await change(DEMO.teacher, part.id, "Trip, fixed");
+    expect(await code(undo(DEMO.principal, part.id, sentBack.undo))).toBe("CONFLICT");
+    expect(await item(DEMO.principal, part.id)).toMatchObject({ heading: "Trip, fixed" });
+
+    // Nor after somebody else acted on it.
+    const first = await review(part.id, "approve");
+    await review(part.id, "nextWeek");
+    expect(await code(undo(DEMO.principal, part.id, first.undo))).toBe("CONFLICT");
+
+    // Sent: nothing about it is undone, and what moved on doesn't come back to the sent week.
+    const stays = await add(DEMO.teacher, week, "Stays");
+    const moved = await add(DEMO.teacher, week, "Moves");
+    const checked = await review(stays.id, "approve");
+    const later = await review(moved.id, "nextWeek");
+    at("2030-02-05T13:00:00Z");
+    await as(DEMO.principal).memo.publish({ weekOf: week });
+    for (const [id, token] of [
+      [stays.id, checked.undo],
+      [moved.id, later.undo],
+    ] as const)
+      expect(await code(undo(DEMO.principal, id, token))).toBe("CONFLICT");
+    const next = await as(DEMO.principal).memo.week({ weekOf: "2030-02-11" });
+    expect(next.items.find((i) => i.id === moved.id)).not.toHaveProperty("undo");
+    expect(await titles(DEMO.parent, week)).toEqual(["Stays"]);
+  });
+
+  it("counts for Home what waits to be checked, and each writer's sent-back parts", async () => {
+    await fresh("2030-03-04");
+    const week = "2030-03-04";
+    const one = await add(DEMO.teacher, week, "One");
+    await add(DEMO.office, week, "Two");
+    await addAbout(DEMO.office, week, "Old date", "2030-03-01");
+    const principal = as(DEMO.principal);
+    expect(await principal.memo.needs()).toEqual({ toCheck: 2, checkWeekOf: week, sentBack: [] });
+    expect(await as(DEMO.teacher).memo.needs()).toEqual({ toCheck: 0, sentBack: [] });
+    await sendBack(one.id);
+    expect(await principal.memo.needs()).toMatchObject({ toCheck: 1 });
+    expect((await as(DEMO.teacher).memo.needs()).sentBack).toMatchObject([
+      { heading: "One", note: "Say where." },
+    ]);
+    expect((await as(DEMO.office).memo.needs()).sentBack).toEqual([]);
+    // Whoever can no longer add can't fix it, so nothing waits on them.
+    await set({ allStaff: false });
+    expect((await as(DEMO.teacher).memo.needs()).sentBack).toEqual([]);
+    await set({ allStaff: true });
+    await change(DEMO.teacher, one.id, "One");
+    expect((await as(DEMO.teacher).memo.needs()).sentBack).toEqual([]);
+    // Their writers may not add unchecked, so they still wait with checking off.
+    await set({ check: false });
+    expect(await principal.memo.needs()).toMatchObject({ toCheck: 2 });
+    await set({ check: true });
+  });
+
+  /** The school as each migration found it, upgraded in a rolled-back transaction. */
+  const upgrade = async (staffChosen: boolean) => {
+    const statements = (
+      await Promise.all(
+        ["0073_memo_schedule", "0074_memo_staff_add"].map(async (name) =>
+          (await readFile(new URL(`../drizzle/school/${name}.sql`, import.meta.url), "utf8")).split(
+            "--> statement-breakpoint",
+          ),
+        ),
+      )
+    ).flat();
     const db = await outbox();
     const rollback = new Error("rollback");
     const read: unknown[] = [];
     const attempt = db.transaction(async (tx) => {
       await tx.execute(sql`drop table memo_week`);
-      await tx.execute(sql`alter table memo_item drop column moved_from, drop column writer_told`);
+      await tx.execute(
+        sql`alter table memo_item drop column moved_from, drop column writer_told, drop column removed_at, drop column undo`,
+      );
+      if (!staffChosen)
+        await tx.execute(
+          sql`update staff_role set abilities = array_remove(abilities, 'contributeToMemo')`,
+        );
       await tx.execute(sql`alter table school drop column memo_settings`);
       for (const statement of statements) await tx.execute(sql.raw(statement));
       const { school } = index.schoolSchema;
@@ -953,6 +1288,20 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
       throw rollback;
     });
     await expect(attempt).rejects.toBe(rollback);
-    expect(read).toEqual([{ ...DEFAULT_MEMO_SETTINGS, auto: false }, DEFAULT_MEMO_SETTINGS]);
+    return read;
+  };
+
+  it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {
+    await coach();
+    // It made a role to add memo items, so it keeps its chosen people.
+    expect(await upgrade(true)).toEqual([
+      { ...DEFAULT_MEMO_SETTINGS, auto: false, allStaff: false },
+      DEFAULT_MEMO_SETTINGS,
+    ]);
+    // It chose nobody, so it gets the new default.
+    expect(await upgrade(false)).toEqual([
+      { ...DEFAULT_MEMO_SETTINGS, auto: false },
+      DEFAULT_MEMO_SETTINGS,
+    ]);
   });
 });

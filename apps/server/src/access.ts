@@ -917,6 +917,14 @@ export const can = {
   orderLunchForChildren: (person: PersonRow) => hasRole(person, "parent"),
   /** Conferences (issue 205): teachers offer times and parents book them. */
   useConferences: (person: Viewer) => hasRole(person, "teacher") || hasRole(person, "parent"),
+  /**
+   * May add to the memo (issue 857): checkers, those the school gave the ability, and all staff where
+   * it says so and checks every part, so nobody unchosen ever reaches readers unchecked.
+   */
+  contributeToMemo: (person: Viewer, s: { allStaff: boolean; check: boolean }) =>
+    holds(person, "reviewMemo") ||
+    holds(person, "contributeToMemo") ||
+    (s.allStaff && s.check && isStaff(person)),
   /** Which of the memo's "parents only" and "students only" parts are theirs (issue 856). */
   memoReaderGroups: (person: Viewer): ("parents" | "students")[] => [
     ...(hasRole(person, "parent") ? (["parents"] as const) : []),

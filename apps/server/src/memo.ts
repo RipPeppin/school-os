@@ -1,4 +1,4 @@
-// The weekly memo (issue 481): staff the school names add items, a reviewer checks them, they go out
+// The weekly memo (issue 481): staff add items (all of them, or those the school chooses), a reviewer checks them, they go out
 // at the school's time or by hand (memo-schedule.ts), and each reader gets only the published items
 // whose audience reaches them (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
@@ -12,7 +12,7 @@ import {
   type MemoPlace,
   type MemoWhen,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, ne, or, sql, type Column, not } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, sql, type Column, not } from "drizzle-orm";
 import { authed, can, mustExist, type SignedIn, type Viewer } from "./access.ts";
 import { reachedBy, reachFilter } from "./announcements.ts";
 import * as audit from "./audit.ts";
@@ -20,9 +20,11 @@ import { seenSchoolEvents } from "./calendar.ts";
 import { addDays, school as schoolRow, schoolNow as stamp } from "./clock.ts";
 import { peopleById } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import type { MemoUndo } from "./db/school-schema.ts";
 import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
+  awaitingCheck,
   changeNotice,
   dateTrouble,
   lockMemo,
@@ -40,15 +42,26 @@ import {
   withinLate,
 } from "./memo-schedule.ts";
 import { guardianLinks } from "./notifications.ts";
+import { refuseStaleList } from "./versions.ts";
 
 const os = authed;
 type Row = typeof t.memoItem.$inferSelect;
 
 const mayReview = (p: Viewer) => holds(p, "reviewMemo");
-const mayContribute = (p: Viewer) => mayReview(p) || holds(p, "contributeToMemo");
 
-async function groupMustExist(db: SchoolDb, audience: MemoAudience) {
+/**
+ * A staff group is picked only by someone the school lets see the groups for this; a part that
+ * already goes to one keeps it.
+ */
+async function groupMustExist(
+  { db, viewer }: SignedIn,
+  audience: MemoAudience,
+  saved?: MemoAudience,
+) {
   if (audience.scope !== "staffGroup") return;
+  const kept = saved?.scope === "staffGroup" && saved.groupId === audience.groupId;
+  if (!kept && !mayReview(viewer) && !holds(viewer, "contributeToMemo"))
+    throw new ORPCError("FORBIDDEN");
   const [group] = await db
     .select({ id: t.staffGroup.id })
     .from(t.staffGroup)
@@ -73,10 +86,91 @@ async function placesFor(context: SignedIn, children?: Viewer[]) {
   return places;
 }
 
-async function found(context: SignedIn, id: string) {
+/** A removed item is there only to be put back. */
+async function found(context: SignedIn, id: string, removed = false) {
   const [row] = await context.db.select().from(t.memoItem).where(eq(t.memoItem.id, id));
-  if (!row) throw new ORPCError("NOT_FOUND");
+  if (!row || (row.removedAt && !removed)) throw new ORPCError("NOT_FOUND");
   return row;
+}
+
+/** Stored JSON comes back with its keys in another order than what was sent. */
+const sorted = (value: object | null) =>
+  value && Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b));
+
+/** What the item's form saves, which is its version: an older editor can't save over a newer one. */
+const formOf = (i: {
+  heading: string;
+  body: string;
+  audience: MemoAudience;
+  when?: MemoWhen | null | undefined;
+  button?: MemoPlace | null | undefined;
+}) => [i.heading, i.body, sorted(i.audience), sorted(i.when ?? null), i.button ?? null];
+
+/**
+ * What its editor must have seen before saving over it: that it has gone out (a change reaches
+ * readers as "Updated"), or was sent back (with a note).
+ */
+const newsOf = (status: Row["status"]) =>
+  status === "published" ? "sent" : status === "returned" ? "back" : "";
+
+const versionOfItem = (row: Parameters<typeof formOf>[0] & { status: Row["status"] }) =>
+  newsOf(row.status) + JSON.stringify(formOf(row));
+
+/** What undoes the change about to be made to `row`. */
+const undoOf = (row: Row, by: PersonId, at: string): MemoUndo => ({
+  token: crypto.randomUUID(),
+  by,
+  at,
+  before: {
+    weekOf: row.weekOf,
+    heading: row.heading,
+    body: row.body,
+    audience: row.audience,
+    when: row.when,
+    button: row.button,
+    status: row.status,
+    note: row.note,
+    editedAt: row.editedAt,
+    movedFrom: row.movedFrom,
+    writerTold: row.writerTold,
+    removedAt: row.removedAt,
+  },
+});
+
+/**
+ * The items this person may undo the last action on: a checker any, a writer their own removal.
+ * None once the memo it was in, or is in, went out or closed after the action.
+ */
+async function undoable(db: SchoolDb, rows: Row[], viewer: Viewer) {
+  const theirs = rows.flatMap((row) => {
+    const { undo, authorId } = row;
+    const may = mayReview(viewer) || (undo?.by === viewer.id && authorId === viewer.id);
+    return undo && may && row.status !== "published" ? [{ row, undo }] : [];
+  });
+  if (!theirs.length) return new Set<string>();
+  const weeks = await db
+    .select()
+    .from(t.memoWeek)
+    .where(
+      inArray(
+        t.memoWeek.weekOf,
+        theirs.flatMap(({ row, undo }) => [row.weekOf, undo.before.weekOf]),
+      ),
+    );
+  return new Set(
+    theirs
+      .filter(
+        ({ row, undo }) =>
+          !weeks.some(
+            (w) =>
+              (w.weekOf === row.weekOf || w.weekOf === undo.before.weekOf) &&
+              w.outcome &&
+              w.at &&
+              w.at >= undo.at,
+          ),
+      )
+      .map(({ row }) => row.id),
+  );
 }
 
 /** Only a reviewer handles an item that isn't their own; to anyone else it isn't there. */
@@ -123,7 +217,10 @@ async function items(
   );
   const places = rows.some((r) => r.button) ? await reader.places() : new Set<MemoPlace>();
   const held = await heldOf(db, rows);
-  return rows.map(({ note, editedAt, movedFrom, when, button, ...r }) => {
+  const undos = await undoable(db, rows, viewer);
+  const { memoSettings } = await schoolRow(db);
+  const waits = memoSettings.check ? undefined : await awaitingCheck(db, rows, memoSettings);
+  return rows.map(({ note, editedAt, movedFrom, when, button, removedAt, undo, ...r }) => {
     const author = mustExist(authors.get(r.authorId));
     const groupId = r.audience.scope === "staffGroup" ? r.audience.groupId : undefined;
     const groupName = groups.find((g) => g.id === groupId)?.name;
@@ -163,6 +260,14 @@ async function items(
       ...(editedAt && { editedAt }),
       ...(movedFrom && writer && { movedFrom }),
       ...(held.has(r.id) && writer && { held: held.get(r.id) }),
+      ...(removedAt && { removed: true as const }),
+      ...(undo &&
+        undos.has(r.id) && {
+          undo: undo.token,
+          ...(undo.before.weekOf !== r.weekOf && { undoFrom: undo.before.weekOf }),
+        }),
+      ...(writer && waits?.has(r.id) && { mustCheck: true as const }),
+      ...(writer && { version: versionOfItem({ ...r, when, button }) }),
     };
   });
 }
@@ -210,8 +315,8 @@ async function memoReaches(context: SignedIn, a: Column) {
   return reached && and(reached, forReaders(context.viewer, a));
 }
 
-// The published audience, an author's own items and the review queue. Shared by week and search.
-export async function readableMemo(context: SignedIn) {
+/** The published audience, an author's own items and the review queue, removed ones too. */
+async function readable(context: SignedIn) {
   const m = t.memoItem;
   return mayReview(context.viewer)
     ? undefined
@@ -221,33 +326,53 @@ export async function readableMemo(context: SignedIn) {
       );
 }
 
+/** What anyone finds by looking: never a removed item. Shared with search. */
+export const readableMemo = async (context: SignedIn) =>
+  and(isNull(t.memoItem.removedAt), await readable(context));
+
 export const memo = {
   week: os.memo.week.handler(async ({ context, input }) => {
     const { db, viewer } = context;
     const weekOf = mondayOf(input.weekOf ?? context.today);
     const m = t.memoItem;
     // And the author's own parts that left this week's memo unsent, so they see where those went;
-    // on this week's page, also every item that needs a change, and any a past week left unsent.
+    // on this week's page, also every item that needs a change, any a past week left unsent, and the
+    // author's own in weeks to come. And what left this week by an action that can be undone.
     const current = weekOf === mondayOf(context.today);
     const where = and(
       or(
         eq(m.weekOf, weekOf),
         and(eq(m.movedFrom, weekOf), eq(m.authorId, viewer.id), ne(m.status, "published")),
         current ? ne(m.status, "published") : undefined,
+        sql`${m.undo}->'before'->>'weekOf' = ${weekOf}`,
       ),
-      await readableMemo(context),
+      await readable(context),
     );
     const seen = await db.select().from(m).where(where).orderBy(asc(m.createdAt), asc(m.id));
     const held = await heldOf(db, seen);
-    const rows = seen.filter(
-      (r) =>
-        r.weekOf === weekOf ||
+    const undos = await undoable(db, seen, viewer);
+    const rows = seen.filter((r) => {
+      const left = undos.has(r.id) && r.undo?.before.weekOf === weekOf;
+      const here = r.weekOf === weekOf || left;
+      // A removed item is there to be put back, or to tell its writer that a checker took it out.
+      if (r.removedAt) {
+        const taken = r.authorId === viewer.id && r.undo?.by !== viewer.id;
+        return (
+          (undos.has(r.id) && (here || current)) ||
+          (taken && (r.weekOf === weekOf || (current && r.weekOf > weekOf)))
+        );
+      }
+      return (
+        here ||
         (r.movedFrom === weekOf && r.authorId === viewer.id) ||
         needsChange(r, held) ||
-        // Only this week's query reaches back: sent by hand, or older than sending, nothing moves it.
-        (current && r.weekOf < weekOf && r.status !== "published"),
-    );
-    const contributor = mayContribute(viewer);
+        // Only this week's query reaches past its week: sent by hand, or older than sending, nothing
+        // moves an old item, and its writer looks here for one that waits for a later memo.
+        (current && r.status !== "published" && (r.weekOf < weekOf || r.authorId === viewer.id))
+      );
+    });
+    const { memoSettings } = await schoolRow(db);
+    const contributor = can.contributeToMemo(viewer, memoSettings);
     const grades = contributor
       ? await db
           .selectDistinct({ level: t.section.gradeLevel })
@@ -259,16 +384,17 @@ export const memo = {
       items: await items(context, rows),
       mayContribute: contributor,
       mayReview: mayReview(viewer),
+      thisWeek: mondayOf(context.today),
       gradeLevels: grades.map((g) => g.level),
       ...(contributor && { schedule: await scheduleOf(db, weekOf, await stamp(db)) }),
     };
   }),
   add: os.memo.add.handler(async ({ context, input }) => {
     const { db, viewer } = context;
-    if (!mayContribute(viewer)) throw new ORPCError("FORBIDDEN");
-    await groupMustExist(db, input.audience);
-    await eventMustExist(context, input.when);
     const { memoSettings: settings } = await schoolRow(db);
+    if (!can.contributeToMemo(viewer, settings)) throw new ORPCError("FORBIDDEN");
+    await groupMustExist(context, input.audience);
+    await eventMustExist(context, input.when);
     const now = await stamp(db);
     const row = await db.transaction(async (tx) => {
       await lockMemo(tx);
@@ -293,7 +419,8 @@ export const memo = {
           when: input.when,
           button: input.button,
           // A reviewer's own item needs no second look. Where the school checks none, others stay
-          // "submitted" and go out anyway (readyIn), so turning checking on holds them again.
+          // "submitted" and go out anyway (readyIn), so turning checking on holds them again. One
+          // whose writer may no longer add without a check waits for a checker (awaitingCheck).
           status: mayReview(viewer) ? "approved" : "submitted",
           createdAt: now,
         })
@@ -305,7 +432,6 @@ export const memo = {
   edit: os.memo.edit.handler(async ({ context, input }) => {
     const { db, viewer } = context;
     const reviewer = mayReview(viewer);
-    await groupMustExist(db, input.audience);
     const updated = await db.transaction(async (tx) => {
       await lockMemo(tx);
       const inTx = { ...context, db: tx };
@@ -319,7 +445,18 @@ export const memo = {
       const { memoSettings } = await schoolRow(tx);
       const theirs =
         needed || row.status === "submitted" || (!memoSettings.check && row.status === "approved");
-      if (!reviewer && (!mayContribute(viewer) || !theirs)) throw new ORPCError("FORBIDDEN");
+      if (!reviewer && (!can.contributeToMemo(viewer, memoSettings) || !theirs))
+        throw new ORPCError("FORBIDDEN");
+      // Gone out or sent back since it was opened: refused even unchanged, so its editor hears first.
+      if (input.version !== undefined) {
+        const unseen = !input.version.startsWith(newsOf(row.status));
+        refuseStaleList(
+          { version: versionOfItem(row), contents: [unseen, formOf(row)] },
+          [false, formOf(input)],
+          input.version,
+        );
+      }
+      await groupMustExist(inTx, input.audience, row.audience);
       await eventMustExist(inTx, input.when, row.when ?? undefined);
       const change = {
         heading: input.heading,
@@ -331,9 +468,12 @@ export const memo = {
         ...(!reviewer && { status: "submitted" as const, note: null }),
         ...(row.status === "published" && { editedAt: await stamp(tx) }),
       };
+      const unsent = row.status !== "published";
+      // A checker's change can be undone; the writer's own clears what could undo an earlier one.
+      const undo = reviewer && unsent ? undoOf(row, viewer.id, await stamp(tx)) : null;
       const [changed] = await tx
         .update(t.memoItem)
-        .set({ ...change, ...(row.status !== "published" && (await settle(tx, row))) })
+        .set({ ...change, ...(unsent && (await settle(tx, row))), undo })
         .where(eq(t.memoItem.id, row.id))
         .returning();
       return changed;
@@ -367,12 +507,102 @@ export const memo = {
       })();
       const [changed] = await tx
         .update(t.memoItem)
-        .set(change)
+        .set({ ...change, undo: undoOf(row, context.viewer.id, at) })
         .where(eq(t.memoItem.id, row.id))
         .returning();
       return changed;
     });
     return one(context, updated);
+  }),
+  remove: os.memo.remove.handler(async ({ context, input }) => {
+    const { db, viewer, schoolId } = context;
+    const updated = await db.transaction(async (tx) => {
+      // With sending's lock: a removed item never goes out, and one that went isn't removed.
+      await lockMemo(tx);
+      const row = await found({ ...context, db: tx }, input.id);
+      if (!mayReview(viewer) && row.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
+      if (row.status === "published") throw new ORPCError("FORBIDDEN");
+      const at = await stamp(tx);
+      const [changed] = await tx
+        .update(t.memoItem)
+        .set({ removedAt: at, undo: undoOf(row, viewer.id, at) })
+        .where(eq(t.memoItem.id, row.id))
+        .returning();
+      await audit.record(tx, {
+        schoolId,
+        actorId: viewer.id,
+        subjectId: row.id,
+        action: "memo.itemRemoved",
+        weekOf: row.weekOf,
+        heading: row.heading,
+      });
+      return changed;
+    });
+    return one(context, updated);
+  }),
+  undo: os.memo.undo.handler(async ({ context, input }) => {
+    const { db, viewer, schoolId } = context;
+    const updated = await db.transaction(async (tx) => {
+      await lockMemo(tx);
+      const row = await found({ ...context, db: tx }, input.id, true);
+      if (!mayReview(viewer) && row.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
+      // Somebody changed it since, or its memo went out.
+      if (row.undo?.token !== input.token || row.status === "published")
+        throw new ORPCError("CONFLICT");
+      if (!mayReview(viewer) && row.undo.by !== viewer.id) throw new ORPCError("FORBIDDEN");
+      if (!(await undoable(tx, [row], viewer)).has(row.id)) throw new ORPCError("CONFLICT");
+      const [changed] = await tx
+        .update(t.memoItem)
+        .set({ ...row.undo.before, undo: null })
+        .where(eq(t.memoItem.id, row.id))
+        .returning();
+      if (row.removedAt)
+        await audit.record(tx, {
+          schoolId,
+          actorId: viewer.id,
+          subjectId: row.id,
+          action: "memo.itemRestored",
+          weekOf: row.weekOf,
+          heading: row.heading,
+        });
+      return changed;
+    });
+    return one(context, updated);
+  }),
+  needs: os.memo.needs.handler(async ({ context }) => {
+    const { db, viewer } = context;
+    const { memoSettings } = await schoolRow(db);
+    const m = t.memoItem;
+    const checks = mayReview(viewer);
+    const rows = await db
+      .select()
+      .from(m)
+      .where(
+        and(
+          isNull(m.removedAt),
+          or(
+            and(eq(m.authorId, viewer.id), eq(m.status, "returned")),
+            checks ? eq(m.status, "submitted") : sql`false`,
+          ),
+        ),
+      )
+      .orderBy(asc(m.weekOf), asc(m.createdAt), asc(m.id));
+    // A held one has nothing to approve until it is changed.
+    const held = await heldOf(db, rows);
+    const unchecked = await awaitingCheck(db, rows, memoSettings);
+    const waiting = rows.filter((r) => checks && unchecked.has(r.id) && !held.has(r.id));
+    // Somebody who can no longer add can't fix a sent-back one, so nothing waits on them.
+    const fixes = can.contributeToMemo(viewer, memoSettings);
+    const thisWeek = mondayOf(context.today);
+    const first = waiting[0]?.weekOf;
+    return {
+      toCheck: waiting.length,
+      ...(first && { checkWeekOf: first < thisWeek ? thisWeek : first }),
+      sentBack: await items(
+        context,
+        rows.filter((r) => fixes && r.authorId === viewer.id && r.status === "returned"),
+      ),
+    };
   }),
   publish: os.memo.publish.handler(async ({ context, input }) => {
     const { db, viewer, schoolId, today } = context;
