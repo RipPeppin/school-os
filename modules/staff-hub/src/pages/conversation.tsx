@@ -254,8 +254,8 @@ function Discussion({
           <ArrowLeftIcon aria-hidden className="rtl:rotate-180" />
         </Button>
         <div className="min-w-0 flex-1 pe-1">
-          <h2 dir="auto" className="truncate font-semibold" title={title(h)}>
-            {title(h)}
+          <h2 className="truncate font-semibold" title={title(h)}>
+            <bdi>{title(h)}</bdi>
           </h2>
           <p className="truncate text-xs text-muted-foreground">
             {c ? <bdi>{channelName(c.id)}</bdi> : t("privateChat")}
@@ -338,7 +338,7 @@ function Discussion({
                 // Off-screen messages skip layout and paint until they scroll near. Paint containment clips
                 // focus rings at the edge: widen the clip, or skip the saving where that is unsupported.
                 "min-w-0 [contain-intrinsic-size:auto_72px] [content-visibility:auto] [overflow-clip-margin:4px] not-supports-[overflow-clip-margin:4px]:[content-visibility:visible]",
-                messageId === m.id && "rounded-lg ring-2 ring-ring ring-inset",
+                messageId === m.id && "rounded-lg ring-2 ring-ring",
               )}
             >
               {day && (

@@ -216,7 +216,7 @@ export function Ballot({
     );
   };
   return (
-    <FieldSet className="mt-2 max-w-lg gap-2 rounded-xl border bg-background p-3 text-sm">
+    <FieldSet className="max-w-lg gap-2 text-sm">
       <FieldLegend className="m-0 flex max-w-full items-center gap-2">
         <ChartNoAxesColumnIcon aria-hidden className="size-4 shrink-0" />
         <bdi className="wrap-anywhere">{p.question}</bdi>
@@ -237,9 +237,10 @@ export function Ballot({
           // Options keep their order; a suggested one is added at the end.
           <div key={i}>
             <Button
-              variant={active ? "secondary" : "outline"}
+              variant="outline"
               className={cn(
                 "h-auto min-h-10 w-full justify-start gap-2 py-2 text-start whitespace-normal",
+                active && "ring-2 ring-primary",
                 !p.mayVote && "disabled:opacity-100",
               )}
               aria-pressed={active}
