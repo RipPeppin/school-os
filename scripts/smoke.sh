@@ -215,7 +215,8 @@ ok "an email that belongs to nobody at the school can't sign in"
 
 "${compose[@]}" restart app >/dev/null
 for _ in $(seq 1 60); do [[ $(req "$base/health" || true) == ok ]] && break; sleep 2; done
-"${compose[@]}" logs app | grep -q 'Every school is up to date' || fail "a restart with nothing to migrate skips the backup"
+logs=$("${compose[@]}" logs app)
+[[ $logs == *'Every school is up to date'* ]] || fail "a restart with nothing to migrate skips the backup"
 ok "a restart with nothing to migrate skips the backup and serves again"
 
 # --- Bad days (issue 874). The commands are the ones docs/deploy.md gives. ---

@@ -71,12 +71,15 @@ const NAME = /^(.+)-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d\.\d{3}Z)\.json$/;
 
 async function backupsIn(dir: string) {
   const names = await readdir(dir).catch(() => []);
-  return names.toSorted().flatMap((name) => {
-    const [, schoolId, day, hour, minute, rest] = NAME.exec(name) ?? [];
-    return schoolId
-      ? [{ name, schoolId, takenAt: Date.parse(`${day}T${hour}:${minute}:${rest}`) }]
-      : [];
-  });
+  // By name is by time within a school, so the newest comes last.
+  return names
+    .toSorted((a, b) => a.localeCompare(b, "en"))
+    .flatMap((name) => {
+      const [, schoolId, day, hour, minute, rest] = NAME.exec(name) ?? [];
+      return schoolId
+        ? [{ name, schoolId, takenAt: Date.parse(`${day}T${hour}:${minute}:${rest}`) }]
+        : [];
+    });
 }
 
 /** Each school's newest backup file. */

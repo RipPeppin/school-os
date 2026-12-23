@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PersonId } from "@school-os/contract";
+import * as z from "zod";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { describePostgres } from "../testing.ts";
 import type { Offsite } from "./offsite.ts";
@@ -72,7 +73,7 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
   };
   const unhealthy = (message: RegExp) => ({
     reason: "backups_unhealthy",
-    message: expect.stringMatching(message) as string,
+    message: expect.stringMatching(message),
   });
   const backups = async (id: string) =>
     (await readdir(dir)).filter((n) => n.startsWith(`${id}-`) && n.endsWith(".json"));
@@ -236,7 +237,7 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
     const now = Date.now();
     await go(now);
     const path = join(dir, "state", "backup-routine.json");
-    const state = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+    const state = z.looseObject({}).parse(JSON.parse(await readFile(path, "utf8")));
     await writeFile(path, JSON.stringify({ ...state, testStartedAt: new Date(now).toISOString() }));
     await expect(go(now + HOUR)).rejects.toMatchObject(unhealthy(/cut off before it finished/));
     await go(now + DAY + HOUR);

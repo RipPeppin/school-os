@@ -7,6 +7,8 @@
     "prototypes/**",
     // Run by path from a hook, not imported.
     "scripts/guard/main.ts",
+    // Piped into the app container by scripts/smoke.sh, where the S3 client is.
+    "scripts/smoke-storage.mjs",
     // Loaded by path from scripts/bench-files/run.ts, as every benchmark pipeline is.
     "scripts/bench-files/baseline.ts",
   ],
@@ -18,8 +20,8 @@
     // scripts/app-browser.mjs resolves it from apps/web on purpose.
     "@playwright/test",
   ],
-  // tailscale is a system program; drizzle-kit runs inside apps/server, which lists it.
-  "ignoreBinaries": ["tailscale", "drizzle-kit"],
+  // tailscale is a system program; restic is in the Docker image; drizzle-kit runs inside apps/server, which lists it.
+  "ignoreBinaries": ["tailscale", "restic", "drizzle-kit"],
   "workspaces": {
     "apps/demo": {
       // Stand-ins for Node's modules, named only as aliases in vite.config.ts.
