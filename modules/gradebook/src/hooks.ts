@@ -1,4 +1,5 @@
 // The only file in this module that talks to the API (ADR 0002).
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useApi, type ApiCache } from "@school-os/contract/react";
 import { periodOn, type ApiClient } from "@school-os/contract";
@@ -82,13 +83,39 @@ export function useSetFinalGrade({ onError }: { onError: () => void }) {
   );
 }
 
-/** Saves a class's late and missing rules and drop-lowest counts, then refreshes every grade. */
+/** A class's grading rules, to change them. Asked afresh each time the editor opens. */
+export function useGradingRules(sectionId: string) {
+  const api = useApi();
+  return useQuery({
+    ...api.gradebook.gradingRules.queryOptions({ input: { sectionId } }),
+    gcTime: 0,
+  });
+}
+
+/**
+ * Loads the version now stored for an editor whose save was refused, and counts `round` up so the form
+ * starts again from it. Kept apart from the query's own state: a refresh in the background must not
+ * hold up the form.
+ */
+export function useLoadTheirs(refetch: ReturnType<typeof useQuery>["refetch"]) {
+  const [round, setRound] = useState(0);
+  const { mutate, isPending, isError } = useMutation({
+    mutationFn: () => refetch({ throwOnError: true }),
+    onSuccess: () => setRound((n) => n + 1),
+  });
+  return { round, theirs: { load: () => mutate(), pending: isPending, failed: isError } };
+}
+
+/** Saves a class's categories and rules, then refreshes every grade and the lists that offer the categories. */
 export function useSetGradingRules() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.gradebook.setGradingRules.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: api.gradebook.key() });
+        void queryClient.invalidateQueries({ queryKey: api.assignments.key() });
+      },
     }),
   );
 }

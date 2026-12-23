@@ -1,7 +1,6 @@
 import { holds, PrintSettings } from "@school-os/contract";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Checkbox } from "@school-os/ui/components/checkbox";
 import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import {
@@ -13,8 +12,10 @@ import {
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
 import { useMe, useSetPrintSettings, useSetStaffAlerts } from "../hooks.ts";
+import { CategorySection } from "./category-settings.tsx";
+import { CheckSetting } from "./check-setting.tsx";
 
-/** The school's own settings (issue 672): its printouts, and who sees emergency alerts. Each change saves at once. */
+/** The school's own settings (issue 672): its printouts, who sees emergency alerts, and its grade categories. */
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const me = useMe();
@@ -30,6 +31,7 @@ export function SchoolSettingsPage() {
       <PageHeader title={t("schoolSettings.title")} description={t("schoolSettings.description")} />
       <PrintSection settings={me.school.print} />
       <AlertSection staffAlerts={me.school.staffAlerts} />
+      <CategorySection />
     </Page>
   );
 }
@@ -106,40 +108,5 @@ function AlertSection({ staffAlerts }: { staffAlerts: boolean }) {
         }
       />
     </PageSection>
-  );
-}
-
-function CheckSetting({
-  label,
-  help,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  help: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="flex items-start gap-2 text-sm">
-      <Checkbox
-        id={id}
-        aria-describedby={`${id}-help`}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-      />
-      <div>
-        <label htmlFor={id} className="font-medium">
-          {label}
-        </label>
-        <p id={`${id}-help`} className="text-muted-foreground">
-          {help}
-        </p>
-      </div>
-    </div>
   );
 }

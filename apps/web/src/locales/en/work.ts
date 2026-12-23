@@ -21,6 +21,8 @@ export const work = {
   title: "Title",
   kindLabel: "Type",
   category: "Category",
+  noCategories: "This class has no grade categories yet, so it can't take graded work.",
+  addCategories: "Add one in the gradebook, under Grading rules",
   due: "Due",
   points: "Points",
   instructions: "Instructions",

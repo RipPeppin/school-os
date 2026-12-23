@@ -1,5 +1,5 @@
 ---
-title: "How do I change how printouts look, or who sees emergency alerts?"
+title: "How do I change how printouts look, who sees emergency alerts, or the grade categories?"
 ---
 
 The principal can do this, and any staff member the school gives **Change school settings** in **Staff permissions**.
@@ -10,6 +10,16 @@ The principal can do this, and any staff member the school gives **Change school
 
 4. Under **Emergency alerts**, tick or clear **Show emergency alerts to staff**. It is ticked at first. A change counts from the next alert.
 
-Each change saves at once. The next printout or alert uses it.
+Each of these changes saves at once. The next printout or alert uses it.
+
+## Grade categories
+
+Every new class starts with a copy of the school's list of categories and weights.
+
+1. Under **Grade categories**, change the names and weights, or choose **Add category**.
+2. Choose **Save categories**. Only classes made after this use the new list. Classes you already have keep their categories and grades.
+3. Clear **Let teachers change the categories of their own classes** if only the principal and staff who may change grades should do it. It is ticked at first, and it saves at once.
+
+## Print a page
 
 To print a page, tap **Print** beside the page title, or press Ctrl+P.
