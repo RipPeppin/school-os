@@ -92,7 +92,7 @@ export function FamilyClassPage({
       />
       <Grade data={data} />
       {data.missing.length > 0 && (
-        <PageSection title={t("classes.family.stillToTurnIn")}>
+        <PageSection title={t(left ? "classes.family.missing" : "classes.family.stillToTurnIn")}>
           <ul className={rowsClass}>
             {data.missing.map(({ lineItem, turnIn, comment }) => (
               <WorkRow
@@ -102,15 +102,19 @@ export function FamilyClassPage({
                 meta={`${t(`work.kind.${lineItem.kind}`)} · ${t("classes.family.wasDue", {
                   date: shortDate(lineItem.dueAt),
                 })}`}
-                note={t(
-                  turnIn === "online"
-                    ? own
-                      ? "classes.family.canTurnInSelf"
-                      : "classes.family.canTurnIn"
-                    : own
-                      ? "classes.family.askSelf"
-                      : "classes.family.ask",
-                )}
+                note={
+                  left
+                    ? undefined
+                    : t(
+                        turnIn === "online"
+                          ? own
+                            ? "classes.family.canTurnInSelf"
+                            : "classes.family.canTurnIn"
+                          : own
+                            ? "classes.family.askSelf"
+                            : "classes.family.ask",
+                      )
+                }
                 end={<Badge variant="destructive">{t("classes.family.missing")}</Badge>}
                 comment={comment}
               />
@@ -228,7 +232,7 @@ function WorkRow({
   lineItem: ClassPage["scores"][number]["lineItem"];
   studentId: string;
   meta: string;
-  note?: string;
+  note?: string | undefined;
   end: ReactNode;
   comment: ClassPage["scores"][number]["comment"];
 }) {

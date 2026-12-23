@@ -474,4 +474,32 @@ describePostgres("families of students who left (issue 925)", () => {
     expect(after?.studentIds ?? []).not.toContain(sibling);
     await comeBack();
   });
+
+  it("asks for no new booking when a teacher cancels one for a child who left", async () => {
+    const teacher = as(section.teacherIds[0]);
+    const times = await teacher.conferences.offer({
+      date: "2027-01-14",
+      time: "13:00",
+      count: 2,
+      minutes: 20,
+    });
+    const parent = as(solo);
+    const cancelled = async (slotId: string) => {
+      const t = index.schoolSchema;
+      const before = new Set((await db().select().from(t.message)).map((m) => m.id));
+      await teacher.conferences.cancel({ slotId });
+      return (await db().select().from(t.message))
+        .filter((m) => !before.has(m.id))
+        .map((m) => m.body);
+    };
+    const studentId = PersonId.parse(soloChild);
+    await parent.conferences.book({ slotId: times[0]!.id, studentId });
+    expect((await cancelled(times[0]!.id)).join()).toContain("Book another time");
+    await parent.conferences.book({ slotId: times[1]!.id, studentId });
+    await leave(TODAY);
+    const after = await cancelled(times[1]!.id);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.join()).not.toContain("Book another time");
+    await comeBack();
+  });
 });

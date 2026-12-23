@@ -309,6 +309,8 @@ async function tellFamily(
     .from(t.person)
     .where(inArray(t.person.id, [slot.studentId, ...guardianIds]));
   const child = mustExist(people.find((p) => p.id === slot.studentId));
+  // No new times for a child who left (issue 925), so the message asks for none.
+  const here = isAtSchool(child, sentAt.slice(0, 10));
   const time = slot.startsAt.slice(11, 16);
   const day = (locale: string) =>
     new Date(`${slot.startsAt}Z`).toLocaleDateString(locale, {
@@ -320,11 +322,11 @@ async function tellFamily(
   const text = {
     en: {
       subject: `Conference cancelled: ${child.givenName} with ${teacher.givenName} ${teacher.familyName}`,
-      body: `I've cancelled ${child.givenName}'s conference on ${day("en-US")} at ${time}. Book another time on the Conferences page, or reply here.`,
+      body: `I've cancelled ${child.givenName}'s conference on ${day("en-US")} at ${time}.${here ? " Book another time on the Conferences page, or reply here." : ""}`,
     },
     ar: {
       subject: `أُلغي لقاء ${child.arabicGivenName || child.givenName} مع ${teacher.arabicName || `${teacher.givenName} ${teacher.familyName}`}`,
-      body: `ألغيتُ لقاء ${child.arabicGivenName || child.givenName} يوم ${day("ar-u-nu-latn")} الساعة ${time}. احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا.`,
+      body: `ألغيتُ لقاء ${child.arabicGivenName || child.givenName} يوم ${day("ar-u-nu-latn")} الساعة ${time}.${here ? " احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا." : ""}`,
     },
   };
   const started = await startThreads(
