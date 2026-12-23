@@ -1,0 +1,18 @@
+---
+import PageIntro from "@/components/sections/PageIntro.astro";
+import SchoolDay from "@/components/sections/SchoolDay.astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="How it works"
+  description="Follow a school day in the school-os alpha. Try seven tasks as a principal, teacher, student and parent at a made-up school."
+>
+  <PageIntro title="A day at Cedar Hill Academy">
+    <p>
+      Try seven stops in the school-os alpha, from the first announcement to a parent checking homework.
+      The school is made up. Use Back to return from the demo.
+    </p>
+  </PageIntro>
+  <SchoolDay />
+</BaseLayout>
