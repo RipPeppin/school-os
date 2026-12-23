@@ -109,29 +109,41 @@ export const toResult = ({
 /** Who is changing a class's grades, and whether the school lets them once a grading period has closed. */
 export type Grader = {
   id: PersonId;
-  /** Asked in the write's own transaction, after its locks: before, the answer could change while it waits. */
+  // Both are asked in the write's own transaction, after its locks: before, the answer could change while it waits.
+  /** Refuses whoever no longer grades this class. */
+  stillGrades: (tx: SchoolDb, sectionId: SectionId) => Promise<void>;
   mayChangeClosed: (tx: SchoolDb, sectionId: SectionId) => Promise<boolean>;
 };
 
-/** Ask `can.gradeWork` first: this says only what more it takes in a closed grading period. */
-export const graderOf = (v: Viewing): Grader => ({
-  id: v.viewer.id,
-  mayChangeClosed: async (tx, sectionId) =>
-    (await can.mayChangeClosedGrades(await viewingNow(tx, v)))(sectionId),
-});
+/** Ask `can.gradeWork` first, with the student: this asks again only what can change while a write waits. */
+export function graderOf(v: Viewing): Grader {
+  let now: Promise<Viewing> | undefined;
+  const fresh = (tx: SchoolDb) => (now ??= viewingNow(tx, v));
+  return {
+    id: v.viewer.id,
+    stillGrades: async (tx, sectionId) => {
+      // One read for a class's own teacher, who saves most grades; a role takes several.
+      const teaches = await sectionIdsOf(tx, v.viewer.id, "teacher", v.today);
+      if (!teaches.includes(sectionId)) await can.gradeWork(await fresh(tx), sectionId);
+    },
+    mayChangeClosed: async (tx, sectionId) =>
+      (await can.mayChangeClosedGrades(await fresh(tx)))(sectionId),
+  };
+}
 
 async function anyClosed(db: SchoolDb, periodIds: (string | undefined)[]) {
   const [{ timeZone }, periods] = await Promise.all([school(db), gradingPeriodRows(db)]);
   return periodIds.some((id) => periodClosed(periods, id, todayIn(timeZone)));
 }
 
-/** Refuses a change to a closed grading period the school doesn't let this person make. Is one of them closed? */
+/** Refuses someone who no longer grades the class, or a change to a closed grading period the school doesn't let them make. Is one of them closed? */
 export async function guardClosed(
   tx: SchoolDb,
   grader: Grader,
   sectionId: SectionId,
   ...periodIds: (string | undefined)[]
 ) {
+  await grader.stillGrades(tx, sectionId);
   const closed = await anyClosed(tx, periodIds);
   if (closed && !(await grader.mayChangeClosed(tx, sectionId)))
     throw new ORPCError("FORBIDDEN", {
@@ -822,6 +834,7 @@ async function saveLineItemIn(
     next.dueAt !== existing.dueAt ||
     isScheduled({ assignedAt: next.assignedAt ?? existing.assignedAt }, today) !==
       isScheduled(existing, today);
+  if (!moves) await grader.stillGrades(db, input.sectionId);
   const closed =
     moves && (await guardClosed(db, grader, input.sectionId, period.id, existing?.gradingPeriodId));
   if (period.endsOn < today) {
@@ -1368,10 +1381,13 @@ export const gradebook = {
     const { sectionId, version, closedRules, categories, ...rules } = input;
     await can.gradeWork(context, sectionId);
     await sectionOf(db, sectionId);
-    const mayChangeCategories = await can.mayChangeCategories(context, sectionId);
     return audit.change(db, async (tx) => {
-      // The school's choice stays as it is until this ends.
+      await lockClosedAccess(tx);
+      // The school's choices stay as they are until this ends, and so do this person's roles.
       const [row] = await tx.select().from(t.school).for("share");
+      const now = await viewingNow(tx, context);
+      await can.gradeWork(now, sectionId);
+      const mayChangeCategories = await can.mayChangeCategories(now, sectionId);
       const before = await lockedRules(tx, sectionId);
       // A new category is sent without an ID and its reply can be lost, so it takes the one in its place.
       const contents = (r: GradingRules, list: typeof categories) => [
@@ -1499,6 +1515,7 @@ export const gradebook = {
     can.changeSchoolSettings(viewer);
     return audit.change(db, async (tx) => {
       await lockClosedAccessToChange(tx);
+      can.changeSchoolSettings((await viewingNow(tx, context)).viewer);
       const [row] = await tx.select().from(t.school).for("no key update");
       const before = mustExist(row).closedGrades;
       const after = ClosedGrades.parse({ ...before, ...input });

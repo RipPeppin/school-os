@@ -586,7 +586,11 @@ describePostgres("import on PostgreSQL", () => {
           tx,
           {
             schoolId: item!.schoolId,
-            grader: { id: DEMO.principal, mayChangeClosed: async () => true },
+            grader: {
+              id: DEMO.principal,
+              stillGrades: async () => {},
+              mayChangeClosed: async () => true,
+            },
             importedFrom: "csv",
           },
           grades,
@@ -601,7 +605,11 @@ describePostgres("import on PostgreSQL", () => {
           const edits = students.map(({ id }) => id).slice(0, 5);
           for (const studentId of edits) {
             await grade(other, {
-              grader: { id: DEMO.principal, mayChangeClosed: async () => true },
+              grader: {
+                id: DEMO.principal,
+                stillGrades: async () => {},
+                mayChangeClosed: async () => true,
+              },
               item: item!,
               studentId,
               edit: { score: 1 },
@@ -628,7 +636,11 @@ describePostgres("import on PostgreSQL", () => {
     await Promise.all(
       scores.map((score) =>
         grade(schoolDb, {
-          grader: { id: DEMO.principal, mayChangeClosed: async () => true },
+          grader: {
+            id: DEMO.principal,
+            stillGrades: async () => {},
+            mayChangeClosed: async () => true,
+          },
           item: raced,
           studentId: student!.id,
           edit: { score },

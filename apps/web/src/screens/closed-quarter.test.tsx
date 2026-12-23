@@ -66,7 +66,7 @@ describeServer("a closed quarter on the screens", () => {
     const studentId = PersonId.parse(DEMO.studentHigh);
     const principal = fakeSchool(DEMO.principal);
     const student = fakeSchool(DEMO.studentHigh).client.quizzes;
-    const quiz = async () => {
+    const quiz = async (essay = false) => {
       const { lineItem } = await principal.client.assignments.save({
         sectionId,
         categoryId: category!.id,
@@ -81,7 +81,9 @@ describeServer("a closed quarter on the screens", () => {
       await principal.client.quizzes.save({
         assignmentId: lineItem.id,
         questions: [
-          { kind: "trueFalse", id: "q", prompt: "Is 2 even?", points: 10, correct: true },
+          essay
+            ? { kind: "essay", id: "q", prompt: "Why?", points: 10 }
+            : { kind: "trueFalse", id: "q", prompt: "Is 2 even?", points: 10, correct: true },
         ],
         attempts: 2,
         accommodations: [],
@@ -107,6 +109,10 @@ describeServer("a closed quarter on the screens", () => {
       await take(typedOver!);
       await set({ lineItemId: typedOver!, studentId, score: 7 });
       await take(plain!);
+      const unmarked = await quiz(true);
+      quizzes.push(unmarked);
+      await student.start({ assignmentId: unmarked });
+      await student.submit({ assignmentId: unmarked, answers: [{ kind: "essay", text: "So." }] });
     } finally {
       setNow(NOW);
     }
@@ -134,6 +140,7 @@ describeServer("a closed quarter on the screens", () => {
       ["Hasn't taken the quiz yet.", false],
       ["Took the quiz on Mon, Oct 19.", false],
       ["Took the quiz on Mon, Oct 19. The best attempt is the score.", false],
+      ["Took the quiz on Mon, Oct 19.", false],
     ]);
   });
 

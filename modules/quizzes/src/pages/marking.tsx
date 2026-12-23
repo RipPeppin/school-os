@@ -19,8 +19,8 @@ import { useMarkQuiz, useQuiz, useQuizAttempts } from "../hooks.ts";
 
 /**
  * Whether the student took the quiz, and when. The attempts know: a score can be typed or cleared without one.
- * It calls the best attempt the score only when it is: not over a typed score, a missing or excused mark, or
- * a score a closed quarter kept.
+ * It calls the best attempt the score only when it is: not before one is marked, nor over a typed score, a
+ * missing or excused mark, or a score a closed quarter kept.
  */
 export function QuizTaken({
   assignmentId,
@@ -39,9 +39,10 @@ export function QuizTaken({
   if (!last) return t("work.quizNotTaken");
   const best = countedAttempt(attempts)?.score ?? null;
   const isScore =
+    best !== null &&
     result?.status !== "missing" &&
     result?.status !== "excused" &&
-    (result?.score ?? null) === best;
+    result?.score === best;
   return t(isScore ? "work.quizTaken" : "work.quizTakenOnly", {
     date: shortDate(last.submittedAt),
   });

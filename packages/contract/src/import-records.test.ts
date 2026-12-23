@@ -466,6 +466,44 @@ describe("grades import", () => {
       });
     });
 
+    it.each([
+      [
+        "excused after an import",
+        { score: null, status: "excused", imported: { source: "csv", score: 8 } },
+      ],
+      [
+        "missing after an import",
+        { score: null, status: "missing", imported: { source: "csv", score: 8 } },
+      ],
+      ["cleared after an import", { score: null, imported: { source: "csv", score: 8 } }],
+      [
+        "excused with its score",
+        { score: 8, status: "excused", imported: { source: "csv", score: 8 } },
+      ],
+      ["excused here", { score: null, status: "excused" }],
+      ["missing here", { score: null, status: "missing" }],
+      ["cleared here", { score: null }],
+    ] as const)("keeps a grade %s", (_, mark) => {
+      for (const score of [8, 9]) {
+        const plan = planRecords(
+          "grades",
+          grades(`M4,S-1,hw1,Place value,Homework,10,2026-12-01,${score},`),
+          {
+            ...empty,
+            refs: [
+              ...empty.refs,
+              { kind: "lineItem", source: "csv", sourceId: "M4/hw1", recordId: "li-1" },
+            ],
+            lineItems: [item("li-1", "q2", "2026-12-01T23:59:00")],
+            results: [scored("li-1", mark)],
+          },
+        );
+        expect(plan.ops).toEqual([]);
+        const reason = mark.score === score ? "unchanged" : "editedHere";
+        expect(plan.changes.at(-1)).toMatchObject({ action: "skip", reason });
+      }
+    });
+
     it("imports only the current school year's grades", () => {
       const lastYear = { id: "q4-25", startsOn: "2026-04-01", endsOn: "2026-06-05" };
       const plan = planRecords("grades", grades("M4,S-1,hw9,Old,Homework,10,2026-05-01,9,"), {

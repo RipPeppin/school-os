@@ -140,8 +140,10 @@ async function runImport(
 ) {
   const checked = holds(actor, "manageRoles") && !hasFullAccess(actor);
   const before = checked ? await teaching(tx, actor.id) : [];
-  const grader = {
+  const grader: Grader = {
     id: actor.id,
+    // `can.importRecords` was asked under the run's lock.
+    stillGrades: async () => {},
     mayChangeClosed: async (_: SchoolDb, id: SectionId) => mayChangeClosed(id),
   };
   const kept = await runOps(tx, { schoolId, grader }, plan.ops, source);
@@ -177,13 +179,14 @@ function reportOf(plan: RecordsPlan, kept: Awaited<ReturnType<typeof gradeMany>>
 }
 
 /**
- * What a run compares a file with, read once no one can change the school's choice or a role under it: whether
- * this person may correct closed grades is one answer for the whole run (issue 893).
+ * One import at a time, so what a run compares its file with is what it changes. Then no one can change the
+ * school's choice or a role until it ends, so the person it returns, read after the wait, is who the
+ * run must ask about: whether they may import at all, too (issue 893).
  */
 async function lockImport(tx: SchoolDb, context: SignedIn) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
   await lockClosedAccess(tx);
-  return can.mayChangeClosedGrades(await viewingNow(tx, context));
+  return viewingNow(tx, context);
 }
 
 /**
@@ -360,9 +363,12 @@ export const imports = {
     } catch (e) {
       return problemOf(e);
     }
-    const { db, schoolId, viewer } = context;
+    const { db, schoolId } = context;
     return audit.change(db, async (tx) => {
-      const mayChangeClosed = await lockImport(tx, context);
+      const now = await lockImport(tx, context);
+      await can.importRecords(now, "classroom", input.sectionId);
+      const { viewer } = now;
+      const mayChangeClosed = await can.mayChangeClosedGrades(now);
       const plan = planClassroom(
         cls,
         input.sectionId,
@@ -404,11 +410,13 @@ export const imports = {
   }),
 
   commitRecords: os.imports.commitRecords.handler(async ({ context, input }) => {
-    const actor = context.viewer;
     await can.importRecords(context, input.kind);
     const { db, schoolId } = context;
     return audit.change(db, async (tx) => {
-      const mayChangeClosed = await lockImport(tx, context);
+      const now = await lockImport(tx, context);
+      await can.importRecords(now, input.kind);
+      const { viewer: actor } = now;
+      const mayChangeClosed = await can.mayChangeClosedGrades(now);
       const plan = await planFile(tx, context.today, mayChangeClosed, input);
       if (plan.fileProblem)
         throw new ORPCError("BAD_REQUEST", { message: "This file can't be imported." });
@@ -445,12 +453,12 @@ export const imports = {
   }),
 
   commit: os.imports.commit.handler(async ({ context, input }) => {
-    const actor = context.viewer;
-    can.importPeople(actor);
+    can.importPeople(context.viewer);
     const { db, schoolId } = context;
     return audit.change(db, async (tx) => {
-      // One import at a time, and the duplicate check reads inside it, so a double submit adds nobody twice.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
+      // The duplicate check reads inside the lock, so a double submit adds nobody twice.
+      const { viewer: actor } = await lockImport(tx, context);
+      can.importPeople(actor);
       const { people, ...rest } = await known(tx);
       const plan = importPlanFor(input.csv, people, input.decisions, rest, input.mapping);
       if (plan.undecided)

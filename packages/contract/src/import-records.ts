@@ -201,9 +201,15 @@ function changed<T extends object>(
   return out;
 }
 
-/** A score a teacher typed here, or changed after it was imported: a re-run keeps it. */
-export const editedHere = (r: Result | undefined) =>
-  r?.score !== null && r?.score !== undefined && (!r.imported || r.score !== r.imported.score);
+/**
+ * A teacher's own answer, which a re-run keeps: a score typed here, or anything but the graded score an import
+ * left. Having no score can be that answer too: excused, missing, or graded and then cleared.
+ */
+export function editedHere(r: Result | undefined) {
+  if (!r) return false;
+  if (r.imported) return r.score !== r.imported.score || r.status !== "graded";
+  return r.score !== null || ["excused", "missing", "graded"].includes(r.status);
+}
 
 /** The first day of the school year holding `today`: 1 August (a US school year). */
 export const schoolYearStart = (today: string) =>

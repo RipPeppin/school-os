@@ -62,6 +62,7 @@ const EVERY_KIND: Record<string, State> = {
     ],
     open: missing,
   },
+  // In a closed quarter it is missing already, so the second mark says nothing new.
   "marked missing twice, handed in between": {
     steps: [
       ["dayLate", "missing"],
@@ -69,6 +70,7 @@ const EVERY_KIND: Record<string, State> = {
       ["later", "missing"],
     ],
     open: missing,
+    closed: cameIn,
   },
   "excused, never handed in": { steps: [["dayLate", "excused"]], open: excused },
   "handed in, then excused": {
@@ -234,6 +236,7 @@ const QUIZ: Record<string, State> = {
       ["later", "missing"],
     ],
     open: missing,
+    closed: cameIn,
   },
   "typed over an attempt, then a better one late": {
     steps: [

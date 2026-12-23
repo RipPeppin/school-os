@@ -8,6 +8,7 @@ import {
   changedVersion,
   type ClosedGrades,
   errorKind,
+  IMPORT_COLUMNS,
   type SectionId,
   withNeeded,
 } from "@school-os/contract";
@@ -910,6 +911,18 @@ describePostgres("closed grading periods on PostgreSQL", () => {
       assignments.map((a) => [a.assignment.lineItem.id, a.turnedIn]),
     );
     expect(turnedIn).toEqual({ [essay]: 1, [again]: 1, [never]: 1, [quiz]: 1, [undone]: 0 });
+    // Saving the form again with nothing new, or only a comment, doesn't make it outstanding again.
+    for (const comment of [undefined, "Seen."])
+      await principal.assignments.grade({
+        assignmentId: essay,
+        studentId,
+        score: null,
+        status: "missing",
+        ...(comment && { comment }),
+      });
+    expect(await todo()).not.toEqual(expect.arrayContaining([essay]));
+    const after = await teacher.assignments.list({ sectionId: id });
+    expect(after.assignments.find((a) => a.assignment.lineItem.id === essay)?.turnedIn).toBe(1);
     // The people the school picked can still count it.
     await principal.gradebook.setResult({ studentId, lineItemId: essay, score: 9 });
     expect(await average(id, "q1")).toBeGreaterThan(before!);
@@ -1085,12 +1098,98 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     const [answer] = await during(
       async (tx) => {
         await lockClosedAccessToChange(tx);
-        await tx.delete(t.roleGrant).where(eq(t.roleGrant.roleId, role.id));
+        await tx
+          .update(t.staffRole)
+          .set({ abilities: withNeeded(["changeGrades"]) })
+          .where(eq(t.staffRole.id, role.id));
       },
       () => kind(corrector.gradebook.setResult({ ...c.cell, score: 1 })),
     );
     expect(answer).toBe("periodClosed");
     expect(await c.rows()).toEqual(before);
+    await db.delete(t.roleGrant).where(eq(t.roleGrant.roleId, role.id));
+  });
+
+  it("whatever a role allows is refused when the role goes while it waits", async () => {
+    const c = await closedClass();
+    const { lockClosedAccessToChange } = await import("./access.ts");
+    const [section] = await db
+      .select()
+      .from(t.sectionMember)
+      .where(and(eq(t.sectionMember.personId, DEMO.teacher), eq(t.sectionMember.kind, "teacher")));
+    const taught = section!.sectionId;
+    const { categories, version, latePercentPerDay, missingPercent } = await rules(c.id);
+    const open = await newWork(c.id, categories[0]!.id, Q2_DUE);
+    const helper = as(DEMO.homeroomTeacher);
+    const person = "New,Person,3,Some,Parent,some.parent@example.org,(813) 555-0142";
+    const waits: Record<string, () => Promise<unknown>> = {
+      "the setting": () => helper.gradebook.setClosedGrades({ scores: "noOne" }),
+      "a grade in an open quarter": () =>
+        helper.gradebook.setResult({ lineItemId: open.id, studentId, score: 9 }),
+      "an open assignment": () =>
+        helper.assignments.save({ ...c.paper, id: open.id, title: "Renamed", dueAt: Q2_DUE }),
+      "the grading rules": () =>
+        helper.gradebook.setGradingRules({
+          sectionId: c.id,
+          version,
+          categories: categories.map((x) => ({ ...x, name: `${x.name} 2` })),
+          latePercentPerDay,
+          missingPercent,
+          closedRules: "keep",
+        }),
+      "a file of grades": () => helper.imports.commitRecords(c.files),
+      "a Classroom class": () =>
+        helper.imports.commitClassroom({
+          courseId: `gc-${taught}`,
+          sectionId: taught,
+          decisions: [],
+        }),
+      "a file of people": () =>
+        helper.imports.commit({
+          csv: [IMPORT_COLUMNS.join(","), person].join("\n"),
+          decisions: {},
+        }),
+    };
+    const stored = async () => ({
+      ...(await c.rows()),
+      rules: await rules(c.id),
+      school: await db.select().from(t.school),
+      people: await db.$count(t.person),
+      results: await db.$count(t.result),
+      audited: await db.$count(t.auditEntry, eq(t.auditEntry.actorId, DEMO.homeroomTeacher)),
+    });
+    const role = await principal.core.saveRole({
+      name: "Helper",
+      abilities: withNeeded([
+        "changeSchoolSettings",
+        "changeGrades",
+        "importGrades",
+        "managePeople",
+      ]),
+      confirmed: true,
+    });
+    // Every way to change a grade too, in a quarter still open: nothing else refuses those.
+    clock.setNow("2026-10-21T16:00:00Z");
+    for (const [name, way] of Object.entries(c.ways)) waits[name] = () => way(helper);
+    const said: Record<string, string> = {};
+    const before = await stored();
+    for (const [name, call] of Object.entries(waits)) {
+      await principal.core.giveRole({
+        roleId: role.id,
+        personId: DEMO.homeroomTeacher,
+        scope: { kind: "school" },
+      });
+      const [answer] = await during(
+        async (tx) => {
+          await lockClosedAccessToChange(tx);
+          await tx.delete(t.roleGrant).where(eq(t.roleGrant.roleId, role.id));
+        },
+        () => kind(call()),
+      );
+      said[name] = answer!;
+    }
+    expect(said).toEqual(Object.fromEntries(Object.keys(waits).map((n) => [n, "forbidden"])));
+    expect(await stored()).toEqual(before);
   });
 
   it("the choice and the roles wait for a grade being saved, but not for a student handing in", async () => {
@@ -1146,6 +1245,32 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     ]);
   });
 
+  it("a repeated import keeps a mark that took its score away", async () => {
+    const c = await closedClass();
+    const marks = [
+      { score: null, status: "excused" as const },
+      { score: null, status: "missing" as const },
+      { score: null },
+    ];
+    for (const mark of marks) {
+      // As the file left it.
+      await db
+        .update(t.result)
+        .set({ score: 4, status: "graded", importSource: "csv", importedScore: 4 })
+        .where(eq(t.result.lineItemId, c.item.id));
+      await teacher.gradebook.setResult({ ...c.cell, ...mark });
+      const cell = () => db.select().from(t.result).where(eq(t.result.lineItemId, c.item.id));
+      const stays = await cell();
+      for (const csv of [c.files.csv, c.files.csv.replace(",4,", ",6,")]) {
+        const report = await principal.imports.commitRecords({ kind: "grades", csv });
+        expect(report).toMatchObject({
+          rowsSkipped: [{ line: 2, code: "editedHere" }],
+        });
+        expect(await cell()).toEqual(stays);
+      }
+    }
+  });
+
   it("a grade saved while its work moves into a closed quarter is refused, every way", async () => {
     const id = await newClass();
     await fill(id, Q1_DUE);
@@ -1182,7 +1307,11 @@ describePostgres("closed grading periods on PostgreSQL", () => {
                 tx,
                 {
                   schoolId,
-                  grader: { id: DEMO.teacher, mayChangeClosed: async () => false },
+                  grader: {
+                    id: DEMO.teacher,
+                    stillGrades: async () => {},
+                    mayChangeClosed: async () => false,
+                  },
                   importedFrom: "csv",
                 },
                 [{ lineItemId: item.id, studentId, edit: { score: 2 } }],
