@@ -63,6 +63,14 @@ describe("readRows", () => {
     ]);
   });
 
+  it("numbers lines as the spreadsheet does when it has blank rows", () => {
+    const { rows, problems } = readRows(
+      csv(",,,,,,", "Omar,Haddad,7,Rania,Haddad,rania@example.com,", "", "Sara,Khan,13,,,,"),
+    );
+    expect(rows.map((r) => r.line)).toEqual([3]);
+    expect(problems).toEqual([{ line: 5, level: "error", code: "badGrade", detail: "13" }]);
+  });
+
   it("reads any file's columns through a mapping to the template fields", () => {
     const file =
       "Pupil,Surname,Year,Parent,Parent surname,E-mail,Mobile,Ref\nOmar,حداد,7,Rania,حداد,rania@example.com,,S-9";

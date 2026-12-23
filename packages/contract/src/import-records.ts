@@ -3,6 +3,7 @@
 // in one transaction, so both servers import the same way.
 import {
   type ColumnMapping,
+  csvTable,
   firstBy,
   type ImportFlag,
   type ImportProblem,
@@ -10,7 +11,6 @@ import {
   type ImportRef,
   normalizeEmail,
   normalizePhone,
-  parseCsv,
   type SkippedRow,
 } from "./import.ts";
 import type { Category, LineItem, Result } from "./modules/gradebook.ts";
@@ -163,7 +163,7 @@ const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Dat
 
 /** Rows read through the mapping: `get(field)` is the trimmed cell, "" if absent. */
 function readTable(text: string, kind: RecordKind, mapping: ColumnMapping) {
-  const [header, ...body] = parseCsv(text);
+  const { header, body } = csvTable(text);
   if (!header) return { fileProblem: { line: 1, code: "empty" as const }, rows: [] };
   const headers = Object.fromEntries(header.map((h, i) => [h.trim().toLowerCase(), i]));
   const at = (field: string) => headers[(mapping[field] ?? field).trim().toLowerCase()];
@@ -173,8 +173,8 @@ function readTable(text: string, kind: RecordKind, mapping: ColumnMapping) {
       fileProblem: { line: 1, code: "missingColumns" as const, detail: missing.join(", ") },
       rows: [],
     };
-  const rows = body.map((cells, i) => ({
-    line: i + 2,
+  const rows = body.map(({ cells, line }) => ({
+    line,
     get: (field: string) => {
       const col = at(field);
       return col === undefined ? "" : (cells[col] ?? "").trim();
