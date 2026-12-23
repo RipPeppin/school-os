@@ -252,10 +252,50 @@ describe("offline queue", () => {
     });
 
     it("counts a first send that a trimmed resend overtook as saved, not failed", async () => {
-      const queue = owned({ storage: memory(), send: () => Promise.reject(answered(422)) });
+      const reused = Object.assign(answered(422), { code: "IDEMPOTENCY_KEY_REUSED" });
+      const queue = owned({ storage: memory(), send: () => Promise.reject(reused) });
       expect(await queue.call("attendance.take", save({ a: "absent" }))).toBeUndefined();
       await queue.flush();
       expect([queue.pending(), queue.refused()]).toEqual([[], []]);
+      // Any other 422 is a refusal.
+      const refused = owned({ storage: memory(), send: () => Promise.reject(answered(422)) });
+      await expect(refused.call("attendance.take", save({ a: "absent" }))).rejects.toThrow("422");
+    });
+
+    it("leaves storage even when that is too full for the correction", async () => {
+      const storage = memory();
+      let room = Infinity;
+      const full: Storage = {
+        ...storage,
+        setItem: (k, v) => {
+          if (v.length > room) throw new DOMException("full", "QuotaExceededError");
+          storage.setItem(k, v);
+        },
+      };
+      const sent: unknown[] = [];
+      let online = false;
+      const make = () =>
+        owned({
+          storage: full,
+          send: (item) => (online ? Promise.resolve(void sent.push(item.input)) : offline()),
+        });
+      const queue = make();
+      await queue.call("attendance.take", save({ a: "absent", b: "absent" }));
+      expect(queue.kept()).toBe(true);
+      room = storage.getItem(QUEUE_KEY)!.length;
+      await queue.call("attendance.take", save({ a: "present" }));
+      expect([queue.pending().length, queue.kept()]).toEqual([2, false]);
+      // A second correction, made while the first is only in memory, leaves storage too.
+      await queue.call("attendance.take", save({ b: "present" }));
+      await queue.flush(); // Still offline.
+      online = true;
+      // The page was closed and opened again: no absence comes back.
+      await make().flush();
+      expect(sent).toEqual([save({})]);
+      // Had it stayed open, both corrections would go out, and storage is used again after.
+      await queue.flush();
+      expect(sent.slice(1)).toEqual([save({}), save({ a: "present" }), save({ b: "present" })]);
+      expect([queue.pending(), queue.kept(), storage.getItem(QUEUE_KEY)]).toEqual([[], true, null]);
     });
   });
 

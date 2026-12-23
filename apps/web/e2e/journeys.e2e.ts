@@ -285,6 +285,55 @@ test("offline attendance: an absence corrected before it is sent tells nobody, a
   }
 });
 
+test("offline attendance: a corrected absence stays gone when the device is full and the page closes (issue 907)", async ({
+  page,
+}) => {
+  await start(page, "staff-homeroom-0");
+  await go(page, "/classes/section-0/attendance");
+  const before = await call(page, "attendance/sectionToday", { sectionId: "section-0" });
+  const { id: studentId, givenName, familyName } = before.entries[0].student;
+  const group = page.getByRole("group", { name: `${givenName} ${familyName}` });
+  await page.context().setOffline(true);
+  await group.getByRole("button", { name: "Absent" }).click();
+  await page.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(page, "Saved on this device. It will be sent")).toBeVisible();
+
+  // Fill what is left of the browser's storage, to the last character.
+  await page.evaluate(() => {
+    let filler = "";
+    for (let size = 4_000_000; size >= 1; size = Math.floor(size / 2))
+      for (;;)
+        try {
+          localStorage.setItem("filler", filler + "x".repeat(size));
+          filler += "x".repeat(size);
+        } catch {
+          break;
+        }
+  });
+  await group.getByRole("button", { name: "Present" }).click();
+  await page.getByRole("button", { name: "Save: everyone present" }).click();
+  await expect(page.getByText("Not sent yet — this device couldn't store it")).toBeVisible();
+  await expect(toast(page, "Keep this page open until the connection comes back.")).toBeVisible();
+
+  // The page closes before the connection is back, and the teacher opens the school again.
+  const context = page.context();
+  await page.close();
+  await context.setOffline(false);
+  const reopened = await context.newPage();
+  await reopened.goto("/");
+  await settled(reopened);
+  await expect
+    .poll(() => reopened.evaluate(() => localStorage.getItem("school-os:queue")))
+    .toBeNull();
+  const { entries }: { entries: { student: { id: string }; status: string | null }[] } = await call(
+    reopened,
+    "attendance/sectionToday",
+    { sectionId: "section-0" },
+  );
+  expect(entries.find((e) => e.student.id === studentId)?.status).toBeNull();
+  expect(entries.filter((e) => e.status === "absent")).toEqual([]);
+});
+
 test("attendance that can't reload after a save says so, and the teacher can still change a mark", async ({
   page,
 }) => {
@@ -308,9 +357,13 @@ test("attendance that can't reload after a save says so, and the teacher can sti
   await expect(retry).toBeVisible({ timeout: 30_000 });
 
   // The child is here after all: the teacher's own choice reaches the school.
-  await child.getByRole("button", { name: "Absent" }).click();
-  await child.getByRole("button", { name: "Present" }).click();
-  await page.getByRole("button", { name: "Save: everyone present" }).click();
+  const present = child.getByRole("button", { name: "Present" });
+  await expect(present).toHaveAttribute("aria-pressed", "false");
+  await expect(child).toHaveAccessibleDescription(/^Couldn't check the saved mark/);
+  await expect(toast(page, "Attendance saved")).toHaveCount(0);
+  await present.click();
+  await expect(present).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Save chosen marks" }).click();
   await expect.poll(async () => (await register()).entries[0].status).toBe("present");
 
   await page.unroute("**/rpc/attendance/sectionToday*");

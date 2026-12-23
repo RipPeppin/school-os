@@ -290,9 +290,16 @@ describeServer("a register two people have open", () => {
     await click(await findButton("Save: 1 not present"));
     // The server kept Absent and the screen can't know, so it says so and offers a reload.
     const retry = await findButton("Try again");
+    const row = await findGroup(nameOf(first));
+    const pressed = () => [...row.querySelectorAll('[aria-pressed="true"]')].length;
+    expect(pressed()).toBe(0);
+    const why = document.getElementById(row.getAttribute("aria-describedby") ?? "");
+    expect(why?.textContent).toContain("Couldn't check the saved mark");
+    await findText("Some marks couldn't be checked");
+    expect(queryText("Attendance saved")).toBe(false);
     await click(await findButton("Excused", await findGroup(nameOf(third))));
-    await click(await findButton("Absent", await findGroup(nameOf(first))));
-    await click(await findButton("Present", await findGroup(nameOf(first))));
+    await click(await findButton("Present", row));
+    expect(pressed()).toBe(1);
     // Marks not saved yet outlive the reload, which shows what the server has.
     school.network.refuse = undefined;
     await click(retry);
@@ -316,9 +323,8 @@ describeServer("a register two people have open", () => {
     school.network.refuse = "attendance/groupToday";
     await click(await findButton("Save: everyone present"));
     await findButton("Try again");
-    await click(await findButton("Absent", await findGroup(nameOf(first))));
     await click(await findButton("Present", await findGroup(nameOf(first))));
-    await click(await findButton("Save: everyone present"));
+    await click(await findButton("Save chosen marks"));
     school.network.refuse = undefined;
     const saved = await savedOnce(read, first.student.id, "present");
     expect(saved.taken).toBe(true);

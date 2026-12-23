@@ -169,7 +169,13 @@ export async function renderApp(
       <I18nextProvider i18n={i18n}>
         <ApiProvider
           client={client}
-          pending={queue && { subscribe: (l) => queue.subscribe(l), get: () => queue.pending() }}
+          pending={
+            queue && {
+              subscribe: (l) => queue.subscribe(l),
+              get: () => queue.pending(),
+              kept: () => queue.kept(),
+            }
+          }
         >
           <QueryClientProvider client={queryClient}>
             <Toaster>

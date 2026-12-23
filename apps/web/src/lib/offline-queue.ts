@@ -82,7 +82,12 @@ function withoutCorrected(earlier: QueuedChange, later: QueuedChange): QueuedCha
 }
 
 /** The server has this key with other marks: the save arrived before `withoutCorrected` changed it. */
-const alreadySaved = (error: unknown, path: string) => isRegister(path) && statusOf(error) === 422;
+const alreadySaved = (error: unknown, path: string) =>
+  isRegister(path) &&
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  error.code === "IDEMPOTENCY_KEY_REUSED";
 
 /** Runs `run` once no other tab is sending, so two tabs never send the same change at once. */
 export type Lock = (run: () => Promise<void>) => Promise<void>;
@@ -98,22 +103,20 @@ const browserLock: Lock = async (run) => {
 /**
  * A list kept in storage under `key`. Reads parse it once per stored value, so the same array comes
  * back until it changes (useSyncExternalStore needs that). Corrupt data reads as empty, and if
- * storage is blocked or full the list lives in memory for this tab instead of throwing.
+ * storage is blocked or full the list lives in memory for this tab instead of throwing. Storage then
+ * still gets each change that fits, so a reload never brings back an item sent or corrected since.
  */
 function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
-  let memory: string | undefined; // Set once storage refuses a write.
+  let memory: readonly T[] | undefined; // Set while storage lacks part of the list.
   let lastRaw: string | null | undefined;
   let last: readonly T[] = [];
-  const raw = () => {
-    if (memory !== undefined) return memory;
+  const stored = (): readonly T[] => {
+    let current: string | null = null;
     try {
-      return storage.getItem(key);
+      current = storage.getItem(key);
     } catch {
-      return null;
+      // Blocked: nothing is stored.
     }
-  };
-  const get = (): readonly T[] => {
-    const current = raw();
     if (current === lastRaw) return last;
     lastRaw = current;
     let parsed: unknown = [];
@@ -129,20 +132,22 @@ function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
     });
     return last;
   };
-  const set = (next: readonly T[]) => {
-    const text = JSON.stringify(next);
-    if (memory !== undefined) memory = text;
-    else {
-      try {
-        if (next.length) storage.setItem(key, text);
-        else storage.removeItem(key);
-      } catch {
-        memory = text;
-      }
+  const get = () => memory ?? stored();
+  /** In memory `change` runs on both copies, so it must give the same result each time. */
+  const update = (change: (list: readonly T[]) => readonly T[]) => {
+    const next = change(get());
+    const toStore = change(stored());
+    try {
+      if (toStore.length) storage.setItem(key, JSON.stringify(toStore));
+      else storage.removeItem(key);
+      if (memory) memory = next;
+    } catch {
+      memory = next;
     }
+    // Everything unstored has gone: back to storage, which other tabs share.
+    if (memory?.length === 0) memory = undefined;
   };
-  const update = (change: (list: readonly T[]) => readonly T[]) => set(change(get()));
-  return { get, update };
+  return { get, stored, update };
 }
 
 export function createOfflineQueue(options: {
@@ -264,7 +269,9 @@ export function createOfflineQueue(options: {
       if (owner === undefined) return send({ key: newRequestId(), path, input, personId: "" });
       const change: QueuedChange = { key: newRequestId(), path, input, personId: owner };
       const waiting = mine().length > 0;
-      queue.update((list) => [...list.map((c) => withoutCorrected(c, change)), change]);
+      // The corrected mark goes first, by itself: full storage may have no room for the correction.
+      queue.update((list) => list.map((c) => withoutCorrected(c, change)));
+      queue.update((list) => [...list, change]);
       // A refused save can be sent again, which must not bring back a mark corrected since.
       refusals.update((list) =>
         list.map((r) => ({ ...r, change: withoutCorrected(r.change, change) })),
@@ -325,6 +332,8 @@ export function createOfflineQueue(options: {
     },
     /** The signed-in person's unsent changes, oldest first. The same array until it changes. */
     pending: (): readonly QueuedChange[] => mine(),
+    /** Whether every unsent change is in storage; one that isn't is lost when this page closes. */
+    kept: () => mine().every((c) => queue.stored().some((s) => s.key === c.key)),
     /** The signed-in person's changes the server refused on resend. The same array until it changes. */
     refused: (): readonly RefusedChange[] => mineRefused(),
     /** Dismiss only the notices the current person saw, including a group of cleared replies. */
@@ -340,7 +349,8 @@ export function createOfflineQueue(options: {
       const refusal = mineRefused().find((r) => r.change.key === key);
       if (!refusal || refusal.change.input === null) return;
       refusals.update((list) => list.filter((r) => r.change.key !== key));
-      queue.update((list) => [...list, { ...refusal.change, key: newRequestId() }]);
+      const resend = { ...refusal.change, key: newRequestId() };
+      queue.update((list) => [...list, resend]);
       notify();
       void flush();
     },

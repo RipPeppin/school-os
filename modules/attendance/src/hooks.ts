@@ -1,7 +1,12 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AttendanceStatus, type Person, type PersonId } from "@school-os/contract";
-import { useApi, usePendingChanges, type ApiCache } from "@school-os/contract/react";
+import {
+  useApi,
+  useChangesKept,
+  usePendingChanges,
+  type ApiCache,
+} from "@school-os/contract/react";
 import { z } from "zod";
 
 /** A class's register, or a group's (issue 511). */
@@ -42,19 +47,21 @@ type Marks = Record<string, AttendanceStatus>;
 /**
  * Shows the register as taken the moment it is saved; `onSaving` runs in the same update, so the
  * screen never shows the old marks in between. A refused save puts the register back and hands its
- * chosen marks to `onError`, so the screen can keep them. `queued`: saved on this device only, to be sent
- * when the connection returns (ADR 0003).
+ * chosen marks to `onError`, so the screen can keep them. `onSuccess` says how it ended: "queued" is
+ * stored on this device, to be sent when the connection returns (ADR 0003), "notKept" is only in this
+ * page, and "unchecked" is saved, but the reload failed, so nobody knows what became of the defaults.
  */
 export function useTakeAttendance(
   of: RegisterOf,
   options: {
     onSaving: () => void;
-    onSuccess: (queued: boolean) => void;
+    onSuccess: (outcome: "saved" | "unchecked" | "queued" | "notKept") => void;
     onError: (marks: Marks) => void;
   },
 ) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const kept = useChangesKept();
   const queryKey =
     "groupId" in of
       ? api.attendance.groupToday.queryKey({ input: of })
@@ -90,8 +97,15 @@ export function useTakeAttendance(
       options.onError(context?.chosen ?? {});
     },
     onSuccess: async (result) => {
-      if (result) await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
-      options.onSuccess(!result);
+      if (!result) {
+        options.onSuccess(kept() ? "queued" : "notKept");
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
+      const now = queryClient.getQueryState(queryKey);
+      const unchecked =
+        now?.status === "error" && now.data?.entries.some((e) => "byDefault" in e && e.byDefault);
+      options.onSuccess(unchecked ? "unchecked" : "saved");
     },
   });
 }
