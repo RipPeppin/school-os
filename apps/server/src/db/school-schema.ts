@@ -1461,21 +1461,24 @@ export const announcementRead = pgTable(
 /** A memo part's day or time on the school's clock, linked or typed. */
 export type MemoTiming = { start: string; end: string; allDay: boolean };
 
+/** A day as readers were told it, with who could see it then. Unknown means nobody. */
+export type MemoSeen = MemoTiming & { seenBy?: Audience | undefined };
+
 /** What a sent memo part's readers were last told (issue 859). */
 export type MemoTold = {
-  heading: string;
   /** Every audience that has had it; the last is who has it as told. */
   had: MemoAudience[];
-  when: MemoTiming | null;
-  /** The linked event's own audience: others never saw its day. */
-  eventAudience?: Audience | undefined;
+  when: MemoSeen | null;
   removed?: boolean | undefined;
   /** Whoever took it out chose not to name it to readers. */
   hideHeading?: boolean | undefined;
   /** The day it was on, once it has none. */
-  was?: MemoTiming | undefined;
-  /** A change not told yet, and when it last changed. */
-  next?: { key: string; since: string } | undefined;
+  was?: MemoSeen | undefined;
+  /**
+   * A change not told yet. `since` and `first` are instants: when it last changed, and when it began
+   * to wait. `on` is the school's clock at `first`, which decides whether its day was already over.
+   */
+  next?: { key: string; since: string; first: string; on: string } | undefined;
 };
 
 /** One item of a week's memo (issue 481): its author writes it, a reviewer approves and publishes it. */

@@ -2,10 +2,11 @@
 // out sends a notice only when its day or time differs from what its readers were last told. Each
 // test uses a week of its own.
 import { ORPCError } from "@orpc/client";
-import { PersonId, type MemoAudience, type MemoWhen } from "@school-os/contract";
+import { PersonId, type Audience, type MemoAudience, type MemoWhen } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { addDays } from "./clock.ts";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
@@ -274,7 +275,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       "“Concert” moved from Thursday, December 10 to Friday, December 11.",
     ]);
     expect(await item(DEMO.parent, week, "Concert")).toMatchObject({
-      editedAt: "2026-12-07T14:11:00",
+      editedAt: "2026-12-07T13:00:00",
     });
     at(week, "15:00");
     await calendar.deleteSchoolEvent({ id: event.id });
@@ -329,5 +330,267 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       ]),
     );
     await as(DEMO.principal).memo.setSettings({ changeWait: 10 });
+  });
+
+  const db = async () => (await index.schoolForHost(HOST))!.db;
+  const calendar = () => as(DEMO.principal).calendar;
+  const event = (date: string, audience: Audience, id?: string, times?: [string, string]) =>
+    calendar().saveSchoolEvent({
+      ...(id && { id }),
+      title: "Exam",
+      kind: "event",
+      allDay: !times,
+      audience,
+      startsAt: `${date}T${times?.[0] ?? "00:00"}:00`,
+      endsAt: `${date}T${times?.[1] ?? "23:59"}:00`,
+    });
+  const link = (eventId: string): MemoWhen => ({ kind: "event", eventId });
+  const GRADE11: Audience = { scope: "grade", gradeLevel: 11 };
+
+  /** A grade 11 student and one of their guardians: inside a grade 11 event's audience. */
+  async function inside() {
+    const { person, guardianship } = index.schoolSchema;
+    const [row] = await (
+      await db()
+    )
+      .select({ student: person.id, guardian: guardianship.guardianId })
+      .from(person)
+      .innerJoin(guardianship, eq(guardianship.studentId, person.id))
+      .where(and(eq(person.gradeLevel, 11), eq(person.disabled, false)))
+      .orderBy(person.id, guardianship.guardianId)
+      .limit(1);
+    return row!;
+  }
+
+  /** Everywhere this reader could meet `date` for the week: the page, Home and their notices. */
+  async function metOn(id: string, weekOf: string, date: string) {
+    const view = await as(id).memo.week({ weekOf });
+    const found = JSON.stringify([view.items, view.takenOut, await as(id).memo.needs()]);
+    // "February 18", as a notice says it, in either language.
+    const said = new Date(`${date}T00:00:00Z`);
+    const words = ["en-US", "ar-u-nu-latn"].map((lang) =>
+      new Intl.DateTimeFormat(lang, { month: "long", day: "numeric", timeZone: "UTC" }).format(
+        said,
+      ),
+    );
+    const bodies = (await notices(id, weekOf)).join("\n");
+    return [
+      ...(found.includes(date) ? ["page"] : []),
+      ...(words.some((w) => bodies.includes(w)) ? ["notice"] : []),
+    ];
+  }
+
+  // A day only grade 11 may see, in every way it can appear, after each kind of change.
+  const changes = {
+    sent: async () => {},
+    "taken out": async (id: string) => {
+      await as(DEMO.principal).memo.remove({ id });
+    },
+    "event deleted": async (_: string, eventId: string) => {
+      await calendar().deleteSchoolEvent({ id: eventId });
+    },
+    "link removed": async (id: string) => {
+      await change(id, "Exam note");
+    },
+    "event deleted, then taken out": async (id: string, eventId: string) => {
+      await calendar().deleteSchoolEvent({ id: eventId });
+      await as(DEMO.principal).memo.remove({ id });
+    },
+  };
+  const narrowed = {
+    "narrowed, then deleted": changes["event deleted"],
+    "narrowed, then taken out": changes["taken out"],
+    "narrowed, then unlinked": changes["link removed"],
+  };
+
+  it("never shows a restricted day to anyone who couldn't see it, whatever changes", async () => {
+    const insiders = await inside();
+    const cases = [...Object.entries(changes), ...Object.entries(narrowed)];
+    for (const [index_, [name, act]] of cases.entries()) {
+      const monday = addDays("2027-02-01", 7 * index_);
+      const publicDay = addDays(monday, 2);
+      const secret = addDays(monday, 3);
+      const later = name.startsWith("narrowed");
+      at(monday, "12:00");
+      const made = await event(later ? publicDay : secret, later ? { scope: "school" } : GRADE11);
+      const part = await sent(monday, "Exam note", link(made.id));
+      at(monday, "13:00");
+      if (later) {
+        // Narrowed and moved after it went: the day before was everyone's, the new one isn't.
+        await event(secret, GRADE11, made.id);
+        await settle(monday, "14");
+        at(monday, "15:00");
+      }
+      const outside = async (stage: string) => ({
+        name,
+        stage,
+        parent: await metOn(DEMO.parent, monday, secret),
+        preview: JSON.stringify(
+          await as(DEMO.principal).memo.preview({
+            weekOf: monday,
+            reader: "parent",
+            gradeLevel: 7,
+          }),
+        ).includes(secret),
+      });
+      const nothing = (stage: string) => ({ name, stage, parent: [], preview: false });
+      expect(await outside("before")).toEqual(nothing("before"));
+      await act(part.id, made.id);
+      expect(await outside("changed")).toEqual(nothing("changed"));
+      await settle(monday, "16");
+      expect(await outside("told")).toEqual(nothing("told"));
+      // Whoever is in the event's audience still hears of it.
+      expect({ name, met: (await metOn(insiders.guardian, monday, secret)).length > 0 }).toEqual({
+        name,
+        met: true,
+      });
+    }
+  });
+
+  it("previews no part that was taken out", async () => {
+    const week = "2027-04-05";
+    const part = await sent(week, "Withdrawn words", day("2027-04-08"));
+    await as(DEMO.principal).memo.remove({ id: part.id });
+    const preview = await as(DEMO.principal).memo.preview({ weekOf: week, reader: "staff" });
+    expect(preview.items).toEqual([]);
+  });
+
+  it("tells staff about a linked class or grade event exactly when their page shows its day", async () => {
+    const { sectionMember } = index.schoolSchema;
+    const members = await (await db()).select().from(sectionMember);
+    const theirs = members.find((m) => m.personId === DEMO.teacher && m.kind === "teacher")!;
+    const staff = [DEMO.principal, DEMO.office, DEMO.teacher, DEMO.homeroomTeacher];
+    const audiences: [string, Audience][] = [
+      ["2027-04-12", GRADE11],
+      ["2027-04-19", { scope: "section", sectionId: theirs.sectionId }],
+    ];
+    for (const [week, audience] of audiences) {
+      at(week, "12:00");
+      const made = await event(addDays(week, 2), audience);
+      await sent(week, "Class day", link(made.id), { scope: "staff" });
+      at(week, "13:00");
+      await event(addDays(week, 3), audience, made.id);
+      await settle(week, "14");
+      const heard = await Promise.all(
+        staff.map(async (id) => ({
+          id,
+          page: (await metOn(id, week, addDays(week, 3))).includes("page"),
+          notice: (await notices(id, week)).length > 0,
+        })),
+      );
+      expect(heard.map((h) => h.notice)).toEqual(heard.map((h) => h.page));
+      if (audience.scope === "section")
+        expect(heard.map((h) => h.notice)).toEqual([expect.any(Boolean), true, true, false]);
+      else expect(heard.slice(0, 2).map((h) => h.notice)).toEqual([true, true]);
+    }
+  });
+
+  it("lets an item still being edited delay another for an hour at most", async () => {
+    const week = "2027-05-03";
+    at(week, "12:00");
+    const principal = as(DEMO.principal);
+    const fields = { weekOf: week, body: "Text.", audience: SCHOOL, when: day("2027-05-07") };
+    const busy = await principal.memo.add({ ...fields, heading: "Busy" });
+    const still = await principal.memo.add({ ...fields, heading: "Still" });
+    await principal.memo.publish({ weekOf: week });
+    at(week, "13:00");
+    await change(still.id, "Still", day("2027-05-06"));
+    for (let minute = 0; minute <= 63; minute += 9) {
+      at(week, `${13 + Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`);
+      await change(busy.id, "Busy", day(minute % 18 ? "2027-05-05" : "2027-05-06"));
+      await runMemo();
+    }
+    at(week, "14:04");
+    await runMemo();
+    expect((await notices(DEMO.parent, week)).join()).toContain("“Still” moved");
+  });
+
+  it("doesn't keep back a change to something about to happen, or drop it for waiting", async () => {
+    const cases: [string, string, string][] = [
+      // Week, when the event is deleted, when the sweep next runs.
+      ["2027-12-06", "13:55", "13:57"],
+      ["2027-12-13", "14:59", "15:05"],
+      ["2027-12-20", "13:59", "18:00"],
+    ];
+    for (const [week, deleted, swept] of cases) {
+      at(week, "12:00");
+      const made = await event(week, { scope: "school" }, undefined, ["14:00", "15:00"]);
+      await sent(week, "Today", link(made.id));
+      at(week, deleted);
+      await calendar().deleteSchoolEvent({ id: made.id });
+      at(week, swept);
+      await runMemo();
+      expect({ week, told: (await notices(DEMO.parent, week)).length }).toEqual({ week, told: 1 });
+    }
+  });
+
+  it("measures the wait in real minutes across a clock change", async () => {
+    const week = "2027-11-01";
+    at(week, "12:00");
+    const part = await sent(week, "Autumn", day("2027-11-12"));
+    // 1:55 am before the clocks go back, then 1:06 am after: eleven real minutes.
+    clock.setNow("2027-11-07T05:55:00Z");
+    await change(part.id, "Autumn", day("2027-11-11"));
+    await runMemo();
+    clock.setNow("2027-11-07T06:06:00Z");
+    await runMemo();
+    expect(await notices(DEMO.parent, week)).toHaveLength(1);
+  });
+
+  it("gives a parent one notice with each child's own item, and leaves out who left", async () => {
+    const { person } = index.schoolSchema;
+    const conn = await db();
+    const week = "2027-11-15";
+    const grade = (gradeLevel: number): MemoAudience => ({
+      scope: "grade",
+      gradeLevel,
+      to: "both",
+    });
+    at(week, "12:00");
+    const principal = as(DEMO.principal);
+    const add = (heading: string, audience: MemoAudience) =>
+      principal.memo.add({
+        weekOf: week,
+        heading,
+        body: "Text.",
+        audience,
+        when: day("2027-11-18"),
+      });
+    const young = await add("Young", grade(7));
+    const old = await add("Old", grade(10));
+    const all = await add("All staff", { scope: "staff" });
+    await principal.memo.publish({ weekOf: week });
+    const set = (id: string, values: Partial<typeof person.$inferInsert>) =>
+      conn
+        .update(person)
+        .set(values)
+        .where(eq(person.id, PersonId.parse(id)));
+    // Since it went: one child left, and a member of staff too.
+    await set(DEMO.student612, { disabled: true });
+    await set(DEMO.office, { disabled: true });
+    at(week, "13:00");
+    await change(young.id, "Young", day("2027-11-19"), grade(7));
+    await change(old.id, "Old", day("2027-11-19"), grade(10));
+    await change(all.id, "All staff", day("2027-11-19"), { scope: "staff" });
+    await settle(week, "14");
+    const parent = await notices(DEMO.parent, week);
+    // Two children, two grades: one notice with both lines. The parent of the child who left still
+    // hears of that grade, as with every school notice (announcements.ts `recipients`).
+    expect(parent).toHaveLength(1);
+    expect(parent[0]).toContain("“Old” moved");
+    expect(parent[0]).toContain("“Young” moved");
+    expect(parent[0]).not.toContain("All staff");
+    expect(await notices((await inside()).guardian, week)).toEqual([]);
+    expect(await notices(DEMO.student612, week)).toEqual([]);
+    expect(await notices(DEMO.office, week)).toEqual([]);
+    await set(DEMO.student612, { disabled: false });
+    await set(DEMO.office, { disabled: false });
+    // A child who moves up a grade since: the old grade's item is no longer theirs to hear about.
+    await set(DEMO.studentHigh, { gradeLevel: 11 });
+    at(week, "15:00");
+    await change(old.id, "Old", day("2027-11-20"), grade(10));
+    await settle(week, "16");
+    expect(await notices(DEMO.studentHigh, week)).toHaveLength(1);
+    await set(DEMO.studentHigh, { gradeLevel: 10 });
   });
 });

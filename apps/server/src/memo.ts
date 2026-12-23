@@ -3,7 +3,6 @@
 // whose audience reaches them (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
 import {
-  audienceIncludes,
   holds,
   MemoSettings,
   PersonId,
@@ -41,7 +40,7 @@ import { seenSchoolEvents } from "./calendar.ts";
 import { addDays, school as schoolRow, schoolNow as stamp } from "./clock.ts";
 import { peopleById } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import type { MemoUndo } from "./db/school-schema.ts";
+import type { MemoSeen, MemoUndo } from "./db/school-schema.ts";
 import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
@@ -61,7 +60,7 @@ import {
   weekRow,
   withinLate,
 } from "./memo-schedule.ts";
-import { initTold, reachOfParts } from "./memo-changes.ts";
+import { initTold, noteChanges, reachOfParts, seesDay } from "./memo-changes.ts";
 import { guardianLinks } from "./notifications.ts";
 import { refuseStaleList } from "./versions.ts";
 
@@ -197,11 +196,13 @@ async function undoable(db: SchoolDb, rows: Row[], viewer: Viewer) {
   );
 }
 
-/** Did this person see the day of an event for that audience? The school's and typed days: all. */
-async function sawDay(context: SignedIn) {
-  let reach: Awaited<ReturnType<typeof viewerReach>> | undefined;
-  return async (audience: NonNullable<Row["told"]>["eventAudience"]) =>
-    !audience || audienceIncludes(audience, (reach ??= await viewerReach(context)));
+/** May this reader see a day as it was told? Their reach is read only when the school's won't do. */
+function sawDay(reader: Pick<Reader, "viewer" | "reach">) {
+  let reach: Awaited<ReturnType<Reader["reach"]>> | undefined;
+  return async (day: MemoSeen) =>
+    day.seenBy !== undefined &&
+    (day.seenBy.scope === "school" ||
+      seesDay(reader.viewer, (reach ??= await reader.reach()), day.seenBy));
 }
 
 /** Only a reviewer handles an item that isn't their own; to anyone else it isn't there. */
@@ -215,12 +216,14 @@ async function reviewable(context: SignedIn, id: string) {
 /** Who the rows are for: the signed-in person, or the reader a reviewer previews the memo as. */
 type Reader = {
   viewer: Viewer;
+  reach: () => ReturnType<typeof viewerReach>;
   events: (ids: string[]) => ReturnType<typeof seenSchoolEvents>;
   places: () => Promise<Set<MemoPlace>>;
 };
 
 const signedInReader = (context: SignedIn): Reader => ({
   viewer: context.viewer,
+  reach: () => viewerReach(context),
   events: (ids) => seenSchoolEvents(context, ids),
   places: () => placesFor(context),
 });
@@ -251,7 +254,7 @@ async function items(
   const undos = await undoable(db, rows, viewer);
   const { memoSettings } = await schoolRow(db);
   const waits = memoSettings.check ? undefined : await awaitingCheck(db, rows, memoSettings);
-  const saw = await sawDay(context);
+  const saw = sawDay(reader);
   return Promise.all(
     rows.map(async ({ note, editedAt, movedFrom, when, button, removedAt, undo, told, ...r }) => {
       const author = mustExist(authors.get(r.authorId));
@@ -273,7 +276,7 @@ async function items(
               : null;
       const dated = when?.kind === "day" || Boolean(event);
       const prior = told?.when ?? told?.was;
-      const notOn = !dated && prior && (await saw(told?.eventAudience)) ? prior.start : undefined;
+      const notOn = !dated && prior && (await saw(prior)) ? prior.start : undefined;
       return {
         id: r.id,
         schoolId: r.schoolId,
@@ -398,7 +401,7 @@ async function takenOut(context: SignedIn, weekOf: string) {
       ),
     )
     .orderBy(asc(m.createdAt), asc(m.id));
-  const saw = await sawDay(context);
+  const saw = sawDay(signedInReader(context));
   return Promise.all(
     rows.map(async ({ id, heading, removedAt, told, still }) => {
       if (!removedAt || !still) return { id };
@@ -406,7 +409,7 @@ async function takenOut(context: SignedIn, weekOf: string) {
       return {
         id,
         ...(!told?.hideHeading && { heading }),
-        ...(prior && (await saw(told?.eventAudience)) && { on: prior.start }),
+        ...(prior && (await saw(prior)) && { on: prior.start }),
       };
     }),
   );
@@ -568,6 +571,7 @@ export const memo = {
         .set({ ...change, ...(unsent && (await settle(tx, row))), undo })
         .where(eq(t.memoItem.id, row.id))
         .returning();
+      if (saved) await noteChanges(tx, [saved]);
       if (!unsent && changed.length)
         await audit.record(tx, {
           schoolId: context.schoolId,
@@ -644,6 +648,7 @@ export const memo = {
         weekOf: row.weekOf,
         heading: row.heading,
       });
+      if (changed) await noteChanges(tx, [changed]);
       return changed;
     });
     return one(context, updated);
@@ -673,6 +678,7 @@ export const memo = {
           weekOf: row.weekOf,
           heading: row.heading,
         });
+      if (changed) await noteChanges(tx, [changed]);
       return changed;
     });
     return one(context, updated);
@@ -783,6 +789,8 @@ export const memo = {
       .where(
         and(
           eq(m.weekOf, mondayOf(input.weekOf)),
+          // One taken out after it went is nobody's to get.
+          isNull(m.removedAt),
           or(
             await readyIn(db, mondayOf(input.weekOf), memoSettings, await stamp(db)),
             eq(m.status, "published"),
@@ -805,6 +813,7 @@ export const memo = {
     return {
       items: await items(context, rows, {
         viewer: person,
+        reach: () => Promise.resolve(reach),
         events: (ids) => seenSchoolEvents(as, ids, reach),
         places: () => placesFor(as, kind === "parent" ? [child] : []),
       }),
