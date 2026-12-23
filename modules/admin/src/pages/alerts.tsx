@@ -141,6 +141,8 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
       {/* Not while an alert this page can't hear from is still going out. */}
       {(waiting || beingSent !== "alert") && (
         <Button
+          // A press begun on one alert's button can't end on the next one's.
+          key={`hide-${latest}`}
           variant="outline"
           onClick={(event) => {
             if (event.detail > 1) return; // A double-click would hide the next one unread.
