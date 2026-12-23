@@ -83,6 +83,7 @@ for (const [size, viewport] of [
       const send = page.getByRole("button", { name: "Send application" });
       await send.click();
       await expect(page.getByRole("alert")).toContainText("Your answers are still here.");
+      await expect(send).toBeFocused();
       await expect(page.getByLabel("School's name")).toHaveValue("Oak Test School");
       await expect(page.getByLabel("Anything else?")).toHaveValue("We start in August.");
 

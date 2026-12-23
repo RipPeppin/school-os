@@ -5,7 +5,7 @@ packages:
 
 allowBuilds:
   esbuild: true
-  # Only `wrangler dev` needs workerd's binary; the site deploys static files.
+  # `wrangler dev`, which the site's browser tests use, runs without this install script.
   workerd: false
 
 patchedDependencies:

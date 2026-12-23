@@ -120,7 +120,12 @@ const fields = [
       const first = names.find((name) => errors[name]);
       if (first) controls(first)[0]?.focus();
     };
-    const instead = `Your answers are still here. Try again in a minute, or email ${site.contactEmail}.`;
+    const kept = "Your answers are still here.";
+    const instead = `${kept} Try again in a minute, or email ${site.contactEmail}.`;
+    const failures = new Map([
+      [429, `Too many tries in one minute. ${instead}`],
+      [503, `We can't take more applications today. ${kept} Try again tomorrow, or email ${site.contactEmail}.`],
+    ]);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -147,15 +152,13 @@ const fields = [
           return;
         }
         status.textContent =
-          response.status === 429
-            ? `Too many tries in one minute. ${instead}`
-            : `We couldn't save your application. ${instead}`;
+          failures.get(response.status) ?? `We couldn't save your application. ${instead}`;
       } catch {
         status.textContent = `We couldn't reach the server. ${instead}`;
-      } finally {
-        button.disabled = false;
-        button.textContent = "Send application";
       }
+      button.disabled = false;
+      button.textContent = "Send application";
+      button.focus(); // Disabling it dropped the keyboard's place.
     });
     button.disabled = false;
   }
