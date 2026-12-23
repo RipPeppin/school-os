@@ -283,6 +283,9 @@ export const shell = {
       "{{count}} change will be sent when the connection comes back. Keep this page open or come back to it.",
     description_other:
       "{{count}} changes will be sent when the connection comes back. Keep this page open or come back to it.",
+    notKeptTitle: "Not sent yet — this device couldn't store it",
+    notKept:
+      "Keep this page open until the connection comes back. If you close it, some of your changes will be lost.",
     refusedTitle: "Some changes were not saved",
     accessChanged: "A conversation or quote is unavailable",
     replaceAttachment:

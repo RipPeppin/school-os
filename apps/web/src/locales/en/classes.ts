@@ -171,7 +171,11 @@ export const classes = {
     saveAllPresent: "Save: everyone present",
     save_one: "Save: {{count}} not present",
     save_other: "Save: {{count}} not present",
+    saveChosen: "Save chosen marks",
     saved: "Attendance saved",
+    savedUnchecked:
+      "Some marks couldn't be checked, so they're left blank. Any you chose are saved.",
+    notChecked: "Couldn't check the saved mark. Choose one, or try again.",
     savedOnDevice: "Saved on this device. It will be sent when the connection comes back.",
     notSaved: "Attendance wasn't saved. Please try again.",
     notMarkedYet: "Not marked yet. Check, then save.",

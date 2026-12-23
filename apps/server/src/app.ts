@@ -611,6 +611,8 @@ class Undo {
   }
 }
 
+const REUSED_KEY = "This Idempotency-Key was used for a different request.";
+
 /**
  * Runs a change sent with an Idempotency-Key once per person and key (ADR 0003). The change and its
  * saved answer commit in one transaction; a resend waits for it and gets the first answer, and a
@@ -637,7 +639,16 @@ async function once(
         const [saved] = await tx.select().from(r).where(mine);
         if (saved?.requestHash != null && saved.requestHash !== requestHash)
           return Response.json(
-            { message: "This Idempotency-Key was used for a different request." },
+            // `json` is oRPC's error shape, so the offline queue can tell this 422 from any other.
+            {
+              message: REUSED_KEY,
+              json: {
+                defined: false,
+                code: "IDEMPOTENCY_KEY_REUSED",
+                status: 422,
+                message: REUSED_KEY,
+              },
+            },
             { status: 422 },
           );
         if (saved?.status == null)
