@@ -19,7 +19,8 @@ export type ViewerFacts = {
   /** Classes they cover today as a substitute. */
   covers: ReadonlySet<SectionId>;
   /** Their guardianships, whether or not they hold the parent role. */
-  children: readonly { studentId: PersonId; seesGrades: boolean }[];
+  /** `left`: that child has left the school; access stays, news stops (issue 925). */
+  children: readonly { studentId: PersonId; seesGrades: boolean; left?: true }[];
 };
 
 /** Staff who are also parents never use staff powers on their own child's record (issue 119). */
@@ -98,6 +99,8 @@ export type Reach<S> = {
   everything: boolean;
   /** The students are the person's children, so class dates name the child. */
   forChildren: boolean;
+  /** A family with no student still at the school: school-wide news stops too (issue 925). */
+  familyGone?: boolean;
 };
 
 /**
@@ -127,9 +130,14 @@ export const audienceIncludes = (
   {
     students,
     sectionIds,
-  }: Pick<Reach<{ gradeLevel?: number | null | undefined }>, "students" | "sectionIds">,
+    familyGone,
+  }: Pick<
+    Reach<{ gradeLevel?: number | null | undefined }>,
+    "students" | "sectionIds" | "familyGone"
+  >,
 ) =>
-  a.scope === "school" ||
-  (a.scope === "grade"
-    ? students.some((s) => s.gradeLevel === a.gradeLevel)
-    : sectionIds.has(a.sectionId));
+  a.scope === "school"
+    ? !familyGone
+    : a.scope === "grade"
+      ? students.some((s) => s.gradeLevel === a.gradeLevel)
+      : sectionIds.has(a.sectionId);

@@ -26,6 +26,8 @@ export const discussions = {
   removeFile: "Remove {{name}}",
   title: "Discussions",
   classes: "Classes",
+  left: "You have left the school, so discussions are closed. Your past grades and work are still here.",
+  seeGrades: "See grades",
   noClasses: "No classes to show.",
   graded: "Graded",
   postFirstBadge: "Post to see replies",

@@ -18,7 +18,7 @@ import {
   SURVEY_KEPT_YEARS,
 } from "@school-os/contract";
 import { type SQL, and, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
-import { type SignedIn, authed, can, isStaff, isStudent, mustExist } from "./access.ts";
+import { type SignedIn, atSchool, authed, can, isStaff, isStudent, mustExist } from "./access.ts";
 import * as audit from "./audit.ts";
 import { school, schoolToday } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -48,11 +48,12 @@ async function audienceOf(
   db: SchoolDb,
   audience: SurveyAudience,
   { youngestGrade }: SurveyRules,
+  today: string,
 ): Promise<PersonId[]> {
   const people = await db
     .select({ id: t.person.id, roles: t.person.roles, gradeLevel: t.person.gradeLevel })
     .from(t.person)
-    .where(eq(t.person.disabled, false));
+    .where(atSchool(today));
   if (audience.kind === "staff") return people.filter(isStaff).map((p) => p.id);
   const students = people
     .filter(
@@ -74,7 +75,7 @@ async function audienceOf(
       and(
         inArray(t.guardianship.studentId, students),
         eq(t.guardianship.receivesNotices, true),
-        eq(t.person.disabled, false),
+        atSchool(today),
       ),
     );
   return guardians.map((g) => g.id);
@@ -225,7 +226,7 @@ export const surveys = {
       throw new ORPCError("BAD_REQUEST", {
         message: "The school doesn't allow named surveys of students.",
       });
-    const invited = await audienceOf(db, audience, rules);
+    const invited = await audienceOf(db, audience, rules, today);
     if (invited.length === 0)
       throw new ORPCError("BAD_REQUEST", { message: "Nobody is in that audience." });
     const id = `survey-${randomUUID()}`;

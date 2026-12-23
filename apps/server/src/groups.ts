@@ -27,6 +27,7 @@ import {
   namedInGroups,
   present,
   type Viewing,
+  goneFrom,
 } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays } from "./clock.ts";
@@ -89,16 +90,19 @@ export async function groupMeetings(
   studentId?: PersonId,
 ): Promise<CalendarEvent[]> {
   const { db, viewer } = v;
+  // A child who left brings no more meetings (issue 925).
   const kids = new Set((await factsOf(v)).children.map((c) => c.studentId));
+  const gone = await goneFrom(v);
   const rows = (await scheduledGroups(db)).map(toGroup);
   return rows.flatMap((group) => {
     const s = group.schedule;
-    const childIds = group.studentIds.filter((id) => kids.has(id));
+    const members = group.studentIds.filter((id) => !gone.has(id));
+    const childIds = members.filter((id) => kids.has(id));
     const shown = studentId
-      ? group.studentIds.includes(studentId)
+      ? members.includes(studentId)
       : group.ownerId === viewer.id ||
         group.staffIds.includes(viewer.id) ||
-        group.studentIds.includes(viewer.id) ||
+        members.includes(viewer.id) ||
         childIds.length > 0;
     if (!s || !shown) return [];
     const runsStaff = group.ownerId === viewer.id || group.staffIds.includes(viewer.id);

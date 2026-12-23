@@ -12,6 +12,7 @@ import { ChildSwitcher } from "../widgets/child-switcher.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { GradeList } from "../widgets/grade-list.tsx";
+import { LeftNote } from "../widgets/left-note.tsx";
 import { addDays, firstName, greetingKey, longDate } from "@school-os/ui/lib/format";
 import {
   useAnnouncements,
@@ -53,7 +54,7 @@ export function ParentHome({ studentId }: { studentId?: string | undefined }) {
   );
 }
 
-function ChildOverview({ child }: { child: Person }) {
+function ChildOverview({ child }: { child: Person & { left?: true | undefined } }) {
   const { t } = useTranslation();
   const me = useMe();
   const grades = useStudentGrades(child.id);
@@ -81,7 +82,9 @@ function ChildOverview({ child }: { child: Person }) {
   const todayRecord = attendance.data?.records.find((r) => r.date === me.today);
   // The office's message about today's absence is answered from the absence item, not listed twice.
   let absenceThreadId: string | undefined;
+  // Nothing is asked about a child who left: past records stay, without actions.
   if (
+    !child.left &&
     todayRecord &&
     (todayRecord.status === "absent" || todayRecord.status === "tardy") &&
     !todayRecord.reason
@@ -114,7 +117,7 @@ function ChildOverview({ child }: { child: Person }) {
     });
   }
   const missing = grades.data?.reduce((n, g) => n + g.missingCount, 0) ?? 0;
-  if (missing > 0) {
+  if (!child.left && missing > 0) {
     attention.push({
       id: "missing",
       tone: "warning",
@@ -133,6 +136,7 @@ function ChildOverview({ child }: { child: Person }) {
   const loadingAttention = attentionSources.some((q) => q.isPending);
   return (
     <>
+      {child.left && <LeftNote>{t("home.left.child", { name })}</LeftNote>}
       <PageSection title={t("home.needsYou")}>
         {failed ? (
           <QueryError
@@ -147,15 +151,17 @@ function ChildOverview({ child }: { child: Person }) {
       </PageSection>
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex flex-col gap-8">
-          <PageSection title={t("home.dueSoon", { name })}>
-            {todo.data ? (
-              <TodoList items={todo.data} today={me.today} limit={6} studentId={child.id} />
-            ) : todo.isError ? (
-              <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
-            ) : (
-              <ListSkeleton />
-            )}
-          </PageSection>
+          {!child.left && (
+            <PageSection title={t("home.dueSoon", { name })}>
+              {todo.data ? (
+                <TodoList items={todo.data} today={me.today} limit={6} studentId={child.id} />
+              ) : todo.isError ? (
+                <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
+              ) : (
+                <ListSkeleton />
+              )}
+            </PageSection>
+          )}
           <PageSection
             title={t("home.grades")}
             description={periodOn(me.school.gradingPeriods, me.today)?.name}

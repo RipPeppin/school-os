@@ -225,6 +225,7 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
           singleKeyShortcuts: true,
           enterToSend: true,
           disabled: false,
+          leftOn: null,
           updatedAt: null,
           importedAt: null,
         });

@@ -50,6 +50,8 @@ export const discussions = {
   removeFile: "إزالة {{name}}",
   title: "النقاشات",
   classes: "الصفوف",
+  left: "انتهى قيدك في المدرسة، لذلك أُغلقت النقاشات. ما زالت درجاتك وأعمالك السابقة هنا.",
+  seeGrades: "عرض الدرجات",
   noClasses: "لا صفوف لعرضها.",
   graded: "عليه درجة",
   postFirstBadge: "انشر لترى الردود",
