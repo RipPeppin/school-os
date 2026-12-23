@@ -283,6 +283,7 @@ export function Conversation({
         </p>
       ) : (
         <form
+          ref={measureReply}
           className="flex flex-col gap-1 border-t p-2 lg:p-3"
           onSubmit={(e) => {
             e.preventDefault();
@@ -328,6 +329,19 @@ export function Conversation({
       )}
     </article>
   );
+}
+
+/** Tells the toasts how tall the reply box is, so they sit above it however long the reply is. */
+function measureReply(form: HTMLFormElement) {
+  const root = document.documentElement;
+  const observer = new ResizeObserver(
+    () => root.style.setProperty("--reply-box", `${form.offsetHeight}px`), // design-system-allow: a measured height, not a theme value
+  );
+  observer.observe(form);
+  return () => {
+    observer.disconnect();
+    root.style.removeProperty("--reply-box");
+  };
 }
 
 /** An icon-only button whose name shows on hover and focus and is read by screen readers. */

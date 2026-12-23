@@ -9,7 +9,10 @@ import { signIn } from "./sign-in.ts";
 
 const Readers = z.object({ id: z.string(), audience: z.string(), members: z.array(z.string()) });
 
-/** Who reads "All staff", with the token a message is written for, which changes even if a change is undone. */
+/**
+ * Who reads "All staff", with the token a message is written for. Both are the same again once someone
+ * added is removed, so this can't catch a journey that undoes its own change: tag that one too.
+ */
 async function allStaff(page: Page) {
   await signIn(page, "staff-principal");
   const response = await page.request.get("/api/staff-hub/directory");
