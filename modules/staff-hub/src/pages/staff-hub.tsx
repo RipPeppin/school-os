@@ -474,7 +474,12 @@ function Hub({ topic, message, channel, view, person }: Route) {
   return (
     <div
       data-staff-hub={expanded ? "conversation" : ""}
-      className={cn("flex min-h-48 min-w-0 flex-1 flex-col", touchSizes)}
+      // At large text the header can fill a phone; the front page then scrolls as a whole (issue 937).
+      className={cn(
+        "flex min-h-48 min-w-0 flex-1 flex-col",
+        front && "overflow-y-auto overscroll-contain",
+        touchSizes,
+      )}
     >
       <header
         className={cn(
@@ -580,7 +585,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
           aria-label={t("hub")}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
           tabIndex={0}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          className="min-h-32 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
           <Front go={places} />
         </section>
