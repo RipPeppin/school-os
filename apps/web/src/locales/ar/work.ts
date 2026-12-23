@@ -21,6 +21,8 @@ export const work = {
   title: "العنوان",
   kindLabel: "النوع",
   category: "الفئة",
+  noCategories: "ليس في هذا الفصل فئات درجات بعد، فلا يمكن إضافة عمل له درجة.",
+  addCategories: "أضف فئة في سجل الدرجات، ضمن قواعد التقييم",
   due: "موعد التسليم",
   points: "الدرجات",
   instructions: "التعليمات",

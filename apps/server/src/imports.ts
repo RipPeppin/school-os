@@ -27,7 +27,7 @@ import * as audit from "./audit.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { byId } from "./db/share.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
-import { gradeMany, gradebookRecords, saveLineItem } from "./gradebook.ts";
+import { addStandardCategories, gradeMany, gradebookRecords, saveLineItem } from "./gradebook.ts";
 
 const os = authed;
 
@@ -172,6 +172,11 @@ async function runOps(
   });
   await inBatches(sections, (batch) =>
     tx.insert(t.section).values(batch.map(({ o, id }) => ({ id, schoolId, ...o.section }))),
+  );
+  await addStandardCategories(
+    tx,
+    schoolId,
+    sections.map((s) => s.id),
   );
   const updated = of("updateSection");
   for (const o of updated)

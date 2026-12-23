@@ -14,7 +14,9 @@ async function readClass(page: Page, who: { child?: string; size: "computer" | "
   await main.getByRole("link", { name: "Open class page" }).click();
 
   await expect(main.getByRole("heading", { level: 1, name: "World History" })).toBeVisible();
-  await expect(main.getByRole("region", { name: "Grade" })).toContainText(/[A-F][+-]?.*%/);
+  await expect(main.getByRole("region", { name: "Grade", exact: true })).toContainText(
+    /[A-F][+-]?.*%/,
+  );
   await expect(main.getByRole("heading", { level: 2 })).toHaveText([
     "Still to turn in",
     "Scores",
@@ -89,7 +91,7 @@ test("a grade that moved says so on the class page and in Grades (issue 799)", a
     .getByRole("link", { name: /English 7.*up/i })
     .click();
   await page.getByRole("link", { name: "Open class page" }).click();
-  await expect(page.getByRole("region", { name: "Grade" })).toContainText(
+  await expect(page.getByRole("region", { name: "Grade", exact: true })).toContainText(
     /Up \d+ points in two weeks/,
   );
 });

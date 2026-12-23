@@ -1,6 +1,7 @@
 // The gradebook on PostgreSQL (issue 129): weighted categories, the school's score scale, grading
 // periods, missing/late/excused flags and held vs posted work. The grading rules are the contract's
 // (grading.ts), shared with the fake school; the access rules are access.ts's (docs/privacy.md).
+import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import {
   classGlance,
@@ -22,8 +23,10 @@ import {
   periodOn,
   type PersonId,
   recentGrades,
+  sameCategoryName,
   type Result,
   type SectionId,
+  type StandardCategories,
   weightedPercent,
 } from "@school-os/contract";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
@@ -33,7 +36,7 @@ import { addDays, school, schoolNow, todayIn } from "./clock.ts";
 import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { lineItemForm, refuseStale } from "./versions.ts";
+import { lineItemForm, refuseStale, refuseStaleList } from "./versions.ts";
 
 const os = authed;
 
@@ -67,10 +70,63 @@ export const toResult = ({
   ...(readOnly && { readOnly }),
 });
 
+/** The order people put a class's categories in. */
+export const categoryOrder = [asc(t.category.position), asc(t.category.id)];
+
+/** Gives new classes a copy of the school's standard categories (issue 861), in the caller's transaction. */
+export async function addStandardCategories(
+  tx: SchoolDb,
+  schoolId: string,
+  sectionIds: SectionId[],
+) {
+  const [row] = await tx.select({ list: t.school.gradeCategories }).from(t.school);
+  const list = mustExist(row).list;
+  await inBatches(
+    sectionIds.flatMap((sectionId) =>
+      list.map(({ name, weight }, position) => ({
+        id: `category-${randomUUID()}`,
+        schoolId,
+        sectionId,
+        name,
+        weight,
+        position,
+      })),
+    ),
+    (batch) => tx.insert(t.category).values(batch),
+  );
+  return list.length;
+}
+
+/** The standard list as its version; the columns are named, since jsonb keeps its own order of keys. */
+const listVersion = (list: StandardCategories) =>
+  JSON.stringify(list.map((c) => [c.name, c.weight]));
+
+/** A class's late and missing rules and its categories, as the Grading rules editor saves them. */
+async function rulesOf(db: SchoolDb, sectionId: SectionId) {
+  const [categories, [row]] = await Promise.all([
+    db
+      .select({
+        id: t.category.id,
+        name: t.category.name,
+        weight: t.category.weight,
+        dropLowest: t.category.dropLowest,
+      })
+      .from(t.category)
+      .where(eq(t.category.sectionId, sectionId))
+      .orderBy(...categoryOrder),
+    db.select().from(t.gradingRules).where(eq(t.gradingRules.sectionId, sectionId)),
+  ]);
+  const { latePercentPerDay, missingPercent } = row ?? noRules;
+  return { latePercentPerDay, missingPercent, categories };
+}
+
 /** Every category, line item and result, for an import to compare a file with (ADR 0005: through this module). */
 export async function gradebookRecords(db: Pick<SchoolDb, "select">) {
   const [categories, lineItems, results] = await Promise.all([
-    db.select().from(t.category),
+    db
+      .select()
+      .from(t.category)
+      .orderBy(...categoryOrder),
     db.select().from(t.lineItem),
     db.select().from(t.result),
   ]);
@@ -483,7 +539,9 @@ async function saveLineItemIn(
   const [category] = await db
     .select()
     .from(t.category)
-    .where(and(eq(t.category.id, input.categoryId), eq(t.category.sectionId, input.sectionId)));
+    .where(and(eq(t.category.id, input.categoryId), eq(t.category.sectionId, input.sectionId)))
+    // Someone removing the category waits for this save, or this finds it gone (setGradingRules).
+    .for("key share");
   if (!category)
     throw new ORPCError("BAD_REQUEST", { message: "Pick one of the class's categories." });
   const due = input.dueAt.slice(0, 10);
@@ -562,12 +620,11 @@ const classBook = shared(
       db,
       both(
         db,
-        // In ID order, which an update doesn't change.
         db
           .select()
           .from(t.category)
           .where(inArray(t.category.sectionId, sectionIds))
-          .orderBy(asc(t.category.id)),
+          .orderBy(...categoryOrder),
         db.select().from(t.gradingRules).where(inArray(t.gradingRules.sectionId, sectionIds)),
       ),
       db
@@ -920,55 +977,150 @@ export const gradebook = {
     };
   }),
 
-  setGradingRules: os.gradebook.setGradingRules.handler(async ({ context, input }) => {
-    const { db, schoolId } = context;
-    const { sectionId, dropLowest, ...rules } = input;
+  gradingRules: os.gradebook.gradingRules.handler(async ({ context, input: { sectionId } }) => {
+    const { db } = context;
     await can.gradeWork(context, sectionId);
     await sectionOf(db, sectionId);
+    const [rules, work, mayChangeCategories] = await Promise.all([
+      rulesOf(db, sectionId),
+      db
+        .select({ id: t.lineItem.categoryId, n: sql<number>`count(*)::int` })
+        .from(t.lineItem)
+        .where(eq(t.lineItem.sectionId, sectionId))
+        .groupBy(t.lineItem.categoryId),
+      can.mayChangeCategories(context, sectionId),
+    ]);
+    const counts = new Map(work.map((w) => [w.id, w.n]));
+    return {
+      ...rules,
+      categories: rules.categories.map((c) => ({ ...c, work: counts.get(c.id) ?? 0 })),
+      mayChangeCategories,
+      version: JSON.stringify(rules),
+    };
+  }),
+
+  setGradingRules: os.gradebook.setGradingRules.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    const { sectionId, version, categories, ...rules } = input;
+    await can.gradeWork(context, sectionId);
+    await sectionOf(db, sectionId);
+    const mayChangeCategories = await can.mayChangeCategories(context, sectionId);
     return audit.change(db, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`rules:${sectionId}`}))`);
-      const settings = async (): Promise<GradingSettings> => {
-        const categories = await tx
-          .select()
-          .from(t.category)
-          .where(eq(t.category.sectionId, sectionId));
-        const [row] = await tx
-          .select()
-          .from(t.gradingRules)
-          .where(eq(t.gradingRules.sectionId, sectionId));
-        return {
-          latePercentPerDay: row?.latePercentPerDay ?? noRules.latePercentPerDay,
-          missingPercent: row?.missingPercent ?? noRules.missingPercent,
-          dropLowest: Object.fromEntries(categories.map((c) => [c.id, c.dropLowest])),
-        };
-      };
-      const before = await settings();
+      const before = await rulesOf(tx, sectionId);
+      // A new category is sent without an ID and its reply can be lost, so it takes the one in its place.
+      const contents = (r: GradingRules, list: typeof categories) => [
+        r.latePercentPerDay,
+        r.missingPercent,
+        list.map((c, i) => [c.id ?? before.categories[i]?.id, c.name, c.weight, c.dropLowest]),
+      ];
+      refuseStaleList(
+        { version: JSON.stringify(before), contents: contents(before, before.categories) },
+        contents(rules, categories),
+        version,
+      );
+      // Each category sent is the class's own with its ID, else with its name, else a new one.
+      const left = new Map(before.categories.map((c) => [c.id, c]));
+      const known = categories.map(({ id }) => (id && left.delete(id) ? id : undefined));
+      const next = categories.map((c, i) => {
+        const id = known[i] ?? [...left.values()].find((k) => sameCategoryName(k.name, c.name))?.id;
+        if (id) left.delete(id);
+        return { ...c, id: id ?? `category-${randomUUID()}` };
+      });
+      const shares = (list: typeof next) =>
+        list.map(({ id, name, weight }) => ({ id, name, weight }));
+      if (
+        !mayChangeCategories &&
+        JSON.stringify(shares(next)) !== JSON.stringify(shares(before.categories))
+      )
+        throw new ORPCError("FORBIDDEN", {
+          message: "The school keeps grade categories from teachers.",
+        });
+      const removed = [...left.keys()];
+      if (removed.length) {
+        // Waits for work being saved in them (saveLineItemIn), and makes new work wait for this.
+        await tx.select().from(t.category).where(inArray(t.category.id, removed)).for("update");
+        const used = await tx
+          .selectDistinct({ id: t.lineItem.categoryId })
+          .from(t.lineItem)
+          .where(inArray(t.lineItem.categoryId, removed));
+        if (used.length)
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Move a category's assignments to another one before you remove it.",
+            data: { reason: "categoryInUse", ids: used.map((u) => u.id) },
+          });
+        await tx.delete(t.category).where(inArray(t.category.id, removed));
+      }
+      const k = t.category;
+      await tx
+        .insert(k)
+        .values(next.map((c, position) => ({ ...c, position, schoolId, sectionId })))
+        .onConflictDoUpdate({
+          target: k.id,
+          set: {
+            name: excluded(k.name),
+            weight: excluded(k.weight),
+            dropLowest: excluded(k.dropLowest),
+            position: excluded(k.position),
+          },
+        });
       await tx
         .insert(t.gradingRules)
         .values({ schoolId, sectionId, ...rules })
         .onConflictDoUpdate({ target: t.gradingRules.sectionId, set: rules });
-      // Only this class's categories; others in the input are ignored.
-      for (const [id, n] of Object.entries(dropLowest))
-        if (id in before.dropLowest)
-          // oxlint-disable-next-line no-await-in-loop -- a class has a handful of categories
-          await tx.update(t.category).set({ dropLowest: n }).where(eq(t.category.id, id));
-      const after = await settings();
+      const settings = (r: GradingRules, list: typeof next): GradingSettings => ({
+        latePercentPerDay: r.latePercentPerDay,
+        missingPercent: r.missingPercent,
+        dropLowest: Object.fromEntries(list.map((c) => [c.id, c.dropLowest])),
+        categories: shares(list),
+      });
+      const was = settings(before, before.categories);
+      const after = settings(rules, next);
       return {
-        result: after,
+        result: undefined,
         audit:
-          JSON.stringify(before) === JSON.stringify(after)
+          JSON.stringify(was) === JSON.stringify(after)
             ? null
             : {
                 schoolId,
                 actorId: context.viewer.id,
                 action: "gradingRules.changed",
                 subjectId: sectionId,
-                before,
+                before: was,
                 after,
               },
       };
     });
   }),
+
+  standardCategories: os.gradebook.standardCategories.handler(async ({ context }) => {
+    can.changeSchoolSettings(context.viewer);
+    const { gradeCategories, teachersChangeCategories } = await school(context.db);
+    return {
+      categories: gradeCategories,
+      teachersMayChange: teachersChangeCategories,
+      version: listVersion(gradeCategories),
+    };
+  }),
+
+  setStandardCategories: os.gradebook.setStandardCategories.handler(async ({ context, input }) => {
+    can.changeSchoolSettings(context.viewer);
+    return context.db.transaction(async (tx) => {
+      const [row] = await tx.select().from(t.school).for("no key update");
+      const stored = listVersion(mustExist(row).gradeCategories);
+      const sent = listVersion(input.categories);
+      refuseStaleList({ version: stored, contents: stored }, sent, input.version);
+      await tx.update(t.school).set({ gradeCategories: input.categories });
+      return { version: sent };
+    });
+  }),
+
+  setTeachersChangeCategories: os.gradebook.setTeachersChangeCategories.handler(
+    async ({ context, input }) => {
+      can.changeSchoolSettings(context.viewer);
+      await context.db.update(t.school).set({ teachersChangeCategories: input.on });
+    },
+  ),
 
   setFinalGrade: os.gradebook.setFinalGrade.handler(async ({ context, input }) => {
     const { db, schoolId } = context;

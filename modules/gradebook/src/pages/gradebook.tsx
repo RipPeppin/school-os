@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { DownloadIcon, FileUpIcon } from "lucide-react";
-import { errorKind, hasRole, holds, letterFor, periodOn } from "@school-os/contract";
+import { errorKind, hasRole, holds, letterFor, mayInClass, periodOn } from "@school-os/contract";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
@@ -65,12 +65,9 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
               ))}
             </SelectContent>
           </Select>
-          {book.data && (
-            <GradingRulesDialog
-              sectionId={sectionId}
-              rules={book.data.rules}
-              categories={book.data.categories}
-            />
+          {/* The office reads grades but can't change how they count. */}
+          {book.data && mayInClass(me.person, book.data.section, "changeGrades") && (
+            <GradingRulesDialog sectionId={sectionId} />
           )}
           {/* The class's teacher or the principal imports grades from Google Classroom (#22). */}
           {(hasRole(me.person, "teacher") || holds(me.person, "importGrades")) && (

@@ -183,6 +183,8 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Feedback notes (who sent it, the note, the page without its query, and the error code, version, language and screen size) | 90 days; the server deletes older ones whenever a new one is saved |
 | Uploaded import files (CSV) | At most 30 days after the import (owner, 2026-12-10); a school can shorten it. Today the server keeps none: it reads the CSV from the request and keeps only the imported records, where each came from (`import_ref`: source and source ID), and the audit entry (who, when, source, file name, counts) |
 
+The public website is separate from any school's data. A founding school application there (#877: school, name, role, email, student count, plan and note, never a student) is deleted after 12 months; see [Applications](site-structure.md#applications).
+
 How deletion works:
 
 - Principals get a notice 30 days before a purge, with an "Export first" button.
