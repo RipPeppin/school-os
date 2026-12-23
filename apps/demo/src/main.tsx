@@ -3,6 +3,7 @@
 // its layout needs no changes for the bar above it.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { watchLargeText } from "@school-os/ui/lib/large-text";
 import { Demo } from "./demo.tsx";
 import { openApp } from "./frame.ts";
 import { FRAME_PARAM, startHost } from "./host.ts";
@@ -18,6 +19,7 @@ if (host) {
 } else {
   const root = document.getElementById("root");
   if (!root) throw new Error("index.html is missing #root");
+  watchLargeText();
   createRoot(root).render(
     <StrictMode>
       <Demo host={startHost()} />
