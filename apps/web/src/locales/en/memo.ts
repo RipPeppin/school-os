@@ -134,8 +134,22 @@ export const memo = {
   uncheckedHint: "It goes out with the next memo, as you write it.",
   addedLater: "Added to the memo for the week of {{date}}.",
   changedLater: "Saved. It’s now in the memo for the week of {{date}}.",
-  typedOlder: "This item changed after you typed your last change, so it shows as it is now.",
-  useTyped: "Use what I typed",
+  changedUnder:
+    "This changed after you started. It now shows the latest, with what you changed on top.",
+  bothChanged: "You both changed these. Saving puts yours in place of theirs, shown here:",
+  goneOut: "It has gone out since you started. If you save, readers see it marked Updated.",
+  movedAway: "This changed and moved since you opened it. Close this and open it where it is now.",
+  unsureNew:
+    "We couldn’t tell if this was saved. Your draft is still here. Check the memo first, because saving again could add it twice.",
+  waitsForCheck: "It is waiting for someone to check it.",
+  locked: {
+    sent: "This has gone out in the memo, so you can’t change it now. Ask someone who checks the memo to correct it.",
+    approved:
+      "This was checked and approved, so you can’t change it now. Ask someone who checks the memo.",
+    removed: "This was removed from the memo, so it can’t be saved.",
+    noAdd:
+      "You can no longer add to the memo, so this can’t be saved. Ask someone who checks the memo.",
+  },
   cannotChange:
     "You can no longer add to the memo, so you can’t change this. You can remove it, or ask someone who checks the memo.",
   heldLater:

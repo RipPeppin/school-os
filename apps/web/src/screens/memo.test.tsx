@@ -90,57 +90,114 @@ describeServer("a memo item on the checker's page", () => {
     });
   const open = () => document.querySelector("[role=dialog]");
 
-  it("never saves what a pop-up showed before someone else changed the item", async () => {
+  /** The teacher's item on the principal's page, and a way for its writer to change it. */
+  const teachersItem = async (heading: string) => {
     const school = fakeSchool(DEMO.principal);
     school.viewAs(DEMO.teacher);
     const item = await school.client.memo.add({
       weekOf: "2026-12-07",
-      heading: "Stale check",
+      heading,
       body: "Old text.",
       audience,
     });
-    const correct = async (body: string) => {
+    const theirs = async (body: string, head = heading) => {
       school.viewAs(DEMO.teacher);
-      await school.client.memo.edit({ id: item.id, heading: "Stale check", body, audience });
+      await school.client.memo.edit({ id: item.id, heading: head, body, audience });
       school.viewAs(DEMO.principal);
     };
     school.viewAs(DEMO.principal);
     const { queryClient } = await renderApp("/memo", school);
-    const change = async () => click(await findButton("Change", await card("Stale check")));
+    const change = async () => click(await findButton("Change", await card(heading)));
     const refresh = async (text: string) => {
       await act(() => queryClient.invalidateQueries());
       await findText(text);
     };
+    return { school, item, theirs, change, refresh };
+  };
+  const value = async (field: string) => (await findField(field)).value;
+  const saved = () => waitFor(() => !open(), "the pop-up to close");
 
+  it("lays only what was typed over an item changed since", async () => {
+    const { school, item, theirs, change, refresh } = await teachersItem("Stale check");
     // Opened and closed without typing: nothing is kept, so the newer text shows.
     await change();
     await findField("Text");
     await escape();
-    await correct("Corrected text.");
+    await theirs("Corrected text.");
     await refresh("Corrected text.");
     await change();
-    expect((await findField("Text")).value).toBe("Corrected text.");
+    expect(await value("Text")).toBe("Corrected text.");
 
-    // Typed, closed, then changed by its writer: the item as it is now, and the typing on request.
-    await type(await findField("Text"), "Typed by the checker.");
+    // Only the heading typed, then the writer changes the text: both are there.
+    await type(await findField("Heading"), "Checker's heading");
     await escape();
-    await correct("Corrected again.");
-    await refresh("Corrected again.");
+    await theirs("Meet at 5 pm, not 4 pm.");
+    await refresh("Meet at 5 pm, not 4 pm.");
     await change();
-    expect((await findField("Text")).value).toBe("Corrected again.");
-    await click(await findButton("Use what I typed"));
-    expect((await findField("Text")).value).toBe("Typed by the checker.");
-
-    // Changed while the pop-up is open: the save is refused, and the person chooses.
-    await correct("Corrected while open.");
+    expect(await value("Heading")).toBe("Checker's heading");
+    expect(await value("Text")).toBe("Meet at 5 pm, not 4 pm.");
+    await findText("This changed after you started.");
+    expect(queryText("You both changed these.")).toBe(false);
     await click(await findButton("Save"));
-    await click(await findButton("Drop mine and load the other version"));
-    await waitFor(
-      () => document.querySelector("textarea")?.value === "Corrected while open.",
-      "their text",
+    await saved();
+    const [now] = (await school.client.memo.week({ weekOf: "2026-12-07" })).items.filter(
+      (i) => i.id === item.id,
     );
+    expect(now).toMatchObject({ heading: "Checker's heading", body: "Meet at 5 pm, not 4 pm." });
+  });
+
+  it("shows the other person's value of a field both changed, before saving", async () => {
+    const { theirs, change } = await teachersItem("Both change");
+    await change();
+    await type(await findField("Text"), "Typed by the checker.");
+    await theirs("Changed by the writer.", "Writer's heading");
     await click(await findButton("Save"));
-    await waitFor(() => !open(), "the pop-up to close");
+    const notice = (await findText("You both changed these.")).closest("output")!;
+    expect(notice.textContent).toContain("Text: Changed by the writer.");
+    expect(notice.textContent).not.toContain("Writer's heading");
+    expect(document.activeElement).toBe(notice);
+    expect(await value("Text")).toBe("Typed by the checker.");
+    expect(await value("Heading")).toBe("Writer's heading");
+    await click(await findButton("Save"));
+    await saved();
+  });
+
+  it("tells a writer why an item approved or removed under the pop-up can't be saved", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const add = async (heading: string) => {
+      school.viewAs(DEMO.teacher);
+      return school.client.memo.add({
+        weekOf: "2026-12-07",
+        heading,
+        body: "Text.",
+        audience,
+      });
+    };
+    const approved = await add("Approved meanwhile");
+    const removed = await add("Removed meanwhile");
+    await renderApp("/memo", school);
+    const tryOn = async (heading: string, meanwhile: () => Promise<unknown>, said: string) => {
+      await click(await findButton("Change", await card(heading)));
+      await type(await findField("Text"), "Too late.");
+      school.viewAs(DEMO.principal);
+      await meanwhile();
+      school.viewAs(DEMO.teacher);
+      await click(await findButton("Save"));
+      await findText(said);
+      expect((await findButton("Save")).hasAttribute("disabled")).toBe(true);
+      await escape();
+      await saved();
+    };
+    await tryOn(
+      "Approved meanwhile",
+      () => school.client.memo.review({ id: approved.id, decision: { kind: "approve" } }),
+      "This was checked and approved, so you can’t change it now.",
+    );
+    await tryOn(
+      "Removed meanwhile",
+      () => school.client.memo.remove({ id: removed.id }),
+      "This was removed from the memo, so it can’t be saved.",
+    );
   });
 
   it("lists as moved only what an action took out of the week shown", async () => {
@@ -187,5 +244,36 @@ describeServer("a memo item on the checker's page", () => {
     await renderApp("/", school);
     await findText("You don't have permission to do that.");
     expect(queryText("Nothing is waiting for you.")).toBe(false);
+  });
+
+  // Sends the week's memo, so it comes last.
+  it("tells the checker an item went out under the pop-up before saving onto it", async () => {
+    const { school, item, change } = await teachersItem("Goes out");
+    await change();
+    await type(await findField("Text"), "Late correction.");
+    await school.client.memo.review({ id: item.id, decision: { kind: "approve" } });
+    await school.client.memo.publish({ weekOf: "2026-12-07" });
+    await click(await findButton("Save"));
+    await findText("It has gone out since you started.");
+    expect(open()).toBeTruthy();
+    await click(await findButton("Save"));
+    await saved();
+  });
+
+  it("tells a writer who may no longer add that their item waits for a check", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    await school.client.memo.add({
+      weekOf: "2026-12-07",
+      heading: "Waits unchecked",
+      body: "Text.",
+      audience,
+    });
+    school.viewAs(DEMO.principal);
+    await school.client.memo.setSettings({ check: false, allStaff: false });
+    school.viewAs(DEMO.teacher);
+    await renderApp("/memo", school);
+    expect((await card("Waits unchecked")).textContent).toContain(
+      "It is waiting for someone to check it.",
+    );
   });
 });

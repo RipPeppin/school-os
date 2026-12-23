@@ -95,10 +95,11 @@ test("weekly memo: any teacher adds an item, the checker sends it back, the teac
   await viewAs(page, principal);
   await expect(row(/memo items to check/)).toBeVisible();
   await go(page, week);
-  // The writer corrects it while the checker has it open: saving never puts the old text back.
+  // The writer corrects the text while the checker changes the heading: both changes are kept.
   await card.getByRole("button", { name: "Change" }).click();
   const checking = page.getByRole("dialog", { name: "Change this item" });
   await expect(checking.getByLabel("Text")).toHaveValue("Bring them back.");
+  await checking.getByLabel("Heading").fill(`${heading} today`);
   const other = await browser.newContext();
   const theirs = await other.newPage();
   await start(theirs, "staff-math");
@@ -115,8 +116,9 @@ test("weekly memo: any teacher adds an item, the checker sends it back, the teac
   await expect(correcting).toHaveCount(0);
   await other.close();
   await checking.getByRole("button", { name: "Save" }).click();
-  await checking.getByRole("button", { name: "Drop mine and load the other version" }).click();
+  await expect(checking.getByRole("status")).toContainText("This changed after you started.");
   await expect(checking.getByLabel("Text")).toHaveValue("Bring them back to the library.");
+  await expect(checking.getByLabel("Heading")).toHaveValue(`${heading} today`);
   await checking.getByRole("button", { name: "Save" }).click();
   await expect(checking).toHaveCount(0);
   await expect(card).toContainText("to the library");
@@ -416,7 +418,12 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await page.getByRole("button", { name: "Next week", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: later })).toBeVisible();
   await page.getByRole("button", { name: "Previous week", exact: true }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: later })).toHaveCount(0);
+  await settled(page);
+  await expect(
+    page.getByRole("region", { name: "Ready to send" }).getByRole("listitem").filter({
+      hasText: later,
+    }),
+  ).toHaveCount(0);
   // And one that shows the January event's day, with a button to it on the calendar.
   await page.getByRole("button", { name: "Add to the memo" }).click();
   await own.getByLabel("Heading").fill(forCalendar);

@@ -1083,6 +1083,38 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     expect(await code(save((await item(DEMO.principal, own.id))!.version, "Mine"))).toBe("ok");
   });
 
+  it("takes a repeated save, and refuses one over an item that has gone out since", async () => {
+    await fresh("2031-03-10");
+    const own = await add(DEMO.teacher, "2031-03-10", "First");
+    const opened = (await item(DEMO.principal, own.id))!.version;
+    const save = (heading: string) =>
+      as(DEMO.principal).memo.edit({
+        id: own.id,
+        version: opened,
+        heading,
+        body: "Text.",
+        audience: { scope: "grade", gradeLevel: 2, to: "parents" },
+        when: { kind: "day", day: "2031-03-12" },
+      });
+    await save("Mine");
+    // The reply was lost: the same save again, over the version from before it.
+    expect(await code(save("Mine"))).toBe("ok");
+    const seen = (await item(DEMO.principal, own.id))!.version;
+    await review(own.id, "approve");
+    await as(DEMO.principal).memo.publish({ weekOf: "2031-03-10" });
+    // Even with nothing changed, its editor hears that it went out before anything is marked.
+    await expect(
+      as(DEMO.principal).memo.edit({
+        id: own.id,
+        version: seen,
+        heading: "Mine",
+        body: "Text.",
+        audience: { scope: "grade", gradeLevel: 2, to: "parents" },
+        when: { kind: "day", day: "2031-03-12" },
+      }),
+    ).rejects.toMatchObject({ data: { reason: "recordChanged" } });
+  });
+
   it("removes a part for its writer or a checker until it goes out, and puts it back", async () => {
     await fresh("2030-01-21");
     const week = "2030-01-21";

@@ -93,6 +93,10 @@ async function found(context: SignedIn, id: string, removed = false) {
   return row;
 }
 
+/** Stored JSON comes back with its keys in another order than what was sent. */
+const sorted = (value: object | null) =>
+  value && Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b));
+
 /** What the item's form saves, which is its version: an older editor can't save over a newer one. */
 const formOf = (i: {
   heading: string;
@@ -100,7 +104,11 @@ const formOf = (i: {
   audience: MemoAudience;
   when?: MemoWhen | null | undefined;
   button?: MemoPlace | null | undefined;
-}) => [i.heading, i.body, i.audience, i.when ?? null, i.button ?? null];
+}) => [i.heading, i.body, sorted(i.audience), sorted(i.when ?? null), i.button ?? null];
+
+/** Marked once it has gone out: a change saved after that reaches readers as "Updated". */
+const versionOfItem = (row: Parameters<typeof formOf>[0] & { status: Row["status"] }) =>
+  (row.status === "published" ? "sent" : "") + JSON.stringify(formOf(row));
 
 /** What undoes the change about to be made to `row`. */
 const undoOf = (row: Row, by: PersonId, at: string): MemoUndo => ({
@@ -253,7 +261,7 @@ async function items(
           ...(undo.before.weekOf !== r.weekOf && { undoFrom: undo.before.weekOf }),
         }),
       ...(writer && waits?.has(r.id) && { mustCheck: true as const }),
-      ...(writer && { version: JSON.stringify(formOf({ ...r, when, button })) }),
+      ...(writer && { version: versionOfItem({ ...r, when, button }) }),
     };
   });
 }
@@ -433,12 +441,15 @@ export const memo = {
         needed || row.status === "submitted" || (!memoSettings.check && row.status === "approved");
       if (!reviewer && (!can.contributeToMemo(viewer, memoSettings) || !theirs))
         throw new ORPCError("FORBIDDEN");
-      if (input.version !== undefined)
+      // Gone out since it was opened: refused even unchanged, so its editor hears of it first.
+      if (input.version !== undefined) {
+        const wentOut = row.status === "published" && !input.version.startsWith("sent");
         refuseStaleList(
-          { version: JSON.stringify(formOf(row)), contents: formOf(row) },
-          formOf(input),
+          { version: versionOfItem(row), contents: [wentOut, formOf(row)] },
+          [false, formOf(input)],
           input.version,
         );
+      }
       await groupMustExist(inTx, input.audience, row.audience);
       await eventMustExist(inTx, input.when, row.when ?? undefined);
       const change = {
