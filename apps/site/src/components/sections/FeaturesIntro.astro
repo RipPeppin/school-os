@@ -5,72 +5,68 @@ import { CircleCheck, CircleDashed } from "lucide-react";
 import Meter from "@/components/ui/Meter.astro";
 import type { FeatureList } from "@/data/features";
 import { fallback, groupIcons } from "@/data/feature-icons";
+import { site } from "@/data/site";
+import { inlineLink } from "@/components/ui/link";
 
 interface Props {
   list: FeatureList;
-  roadmapUrl: string;
 }
 
-const { list, roadmapUrl } = Astro.props;
+const { list } = Astro.props;
 const all = [...list.core, ...list.modules].flatMap((group) => group.features);
-const working = all.filter((feature) => feature.working).length;
 const parts = [
   { title: "Core", groups: list.core },
   { title: "Modules", groups: list.modules },
 ];
 const count = (features: { working: boolean }[]) => features.filter((f) => f.working).length;
-const link = "underline underline-offset-4 hover:text-foreground";
+const working = count(all);
 ---
 
-<section aria-labelledby="features-title">
+<section aria-labelledby="feature-list" class="border-t wrap-anywhere">
   <div class="mx-auto max-w-6xl px-5 pt-10 pb-12 sm:px-8 sm:pt-16">
-    <h1 id="features-title" class="text-[2.75rem] leading-[1.05] tracking-[-0.03em] sm:text-6xl">
-      Features
-    </h1>
+    <h2 id="feature-list" class="scroll-mt-6 text-3xl tracking-[-0.03em] sm:text-5xl">
+      Full feature list
+    </h2>
 
     <div class="mt-8 max-w-3xl">
-      <p class="flex items-baseline gap-3">
-        <span class="font-heading text-5xl text-primary sm:text-6xl">{working}</span>
-        <span class="text-lg text-paper-foreground sm:text-xl">of {all.length} planned features work today</span>
-      </p>
+      <p class="text-lg">{working} working · {all.length - working} planned · {all.length} in total</p>
       <Meter value={working} max={all.length} class="mt-4 h-3" />
     </div>
 
-    <dl class="mt-8 grid max-w-3xl gap-3 text-muted-foreground sm:grid-cols-2">
-      <div class="flex gap-3">
+    <dl class="mt-8 grid max-w-3xl gap-6 text-muted-foreground sm:grid-cols-2">
+      <div class="flex flex-col gap-2">
         <dt class="flex shrink-0 items-start gap-2">
           <CircleCheck className="size-5 text-primary" aria-hidden="true" /><Badge>Working</Badge>
         </dt>
-        <dd>In the app on a made-up school, or on the admin command line for whoever runs the server.</dd>
+        <dd>Available in the alpha. Some tools need a school server or a connected account.</dd>
       </div>
-      <div class="flex gap-3">
+      <div class="flex flex-col gap-2">
         <dt class="flex shrink-0 items-start gap-2">
           <CircleDashed className="size-5" aria-hidden="true" /><Badge variant="outline">Planned</Badge>
         </dt>
         <dd>
-          Not built yet. Plans can change; the <a href={roadmapUrl} class={link}>roadmap</a> has the
-          order.
+          Still to come. The <a href={site.roadmapUrl} class={inlineLink}>roadmap</a> shows the proposed order.
         </dd>
       </div>
     </dl>
 
-    <nav aria-label="Feature groups" class="mt-12 space-y-8">
+    <nav aria-label="Feature groups" class="mt-12 flex flex-col gap-8">
       {
         parts.map((part) => (
           <div>
-            <p class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">{part.title}</p>
-            <ul class="mt-3 grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            <h3 class="text-xl">{part.title}</h3>
+            <ul class="mt-3 grid gap-x-6 border-t-2 border-paper-foreground sm:grid-cols-2 lg:grid-cols-3">
               {part.groups.map((group) => {
                 const done = count(group.features);
                 return (
                   <li>
                     <a
                       href={`#${group.id}`}
-                      class="flex min-h-11 items-center gap-3 rounded-xl border bg-card p-3 hover:border-primary"
+                      class="flex h-full min-h-11 items-center gap-3 border-b py-3 hover:text-primary focus-visible:outline-2"
                     >
                       <IconTile icon={groupIcons[group.id] ?? fallback} tone={done > 0 ? "medium" : "quiet"} />
                       <span class="min-w-0 flex-1">
-                        <span class="line-clamp-2 block font-medium">{group.title}</span>
+                        <span class="block font-medium">{group.title}</span>
                         <span class="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
                           <Meter value={done} max={group.features.length} class="h-1.5 flex-1" />
                           <span class="tabular-nums">
