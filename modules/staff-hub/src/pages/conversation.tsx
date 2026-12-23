@@ -31,6 +31,8 @@ export type Go = {
   jump: (id: string, from?: string, passage?: string) => void;
   chat: (id: PersonId) => void;
 };
+/** Messages this close together, by one person, share one name and time. */
+const GROUP_MS = 10 * 60_000;
 type HistoryPage = NonNullable<ReturnType<typeof useHistory>["data"]>;
 type Props = Go & {
   topicId: string | undefined;
@@ -116,7 +118,7 @@ function Discussion({
   cursor: HubHistory;
   go: (next: HubHistory) => void;
 }) {
-  const { d, t, channels, channelName, dateOf, time, title, name, reach } = useHub();
+  const { d, t, channels, channelName, dateOf, time, title, name } = useHub();
   const { topic: h, messages, older, newer, focus } = data;
   const reportReading = useContext(ReadingTopic);
   useEffect(() => {
@@ -256,7 +258,7 @@ function Discussion({
             {title(h)}
           </h2>
           <p className="truncate text-xs text-muted-foreground">
-            {c ? <bdi>{channelName(c.id)}</bdi> : t("privateChat")} · {reach(participants.length)}
+            {c ? <bdi>{channelName(c.id)}</bdi> : t("privateChat")}
           </p>
         </div>
         <TopicActions
@@ -316,20 +318,27 @@ function Discussion({
             </Button>
           </div>
         )}
-        {messages.map((m) => {
+        {messages.map((m, i) => {
           const day = days.get(m.id);
           const picked = selected.includes(m.id);
+          const prev = messages[i - 1];
+          const first =
+            !!day ||
+            unread?.id === m.id ||
+            prev?.authorId !== m.authorId ||
+            Date.parse(m.sentAt) - Date.parse(prev.sentAt) > GROUP_MS;
           return (
             <div
               // The school's copy of a sent reply keeps its row, so an open photo or playing video stays.
               key={m.clientId ?? m.id}
               data-seq={m.seq}
               data-message={m.id}
+              aria-current={messageId === m.id ? "true" : undefined}
               className={cn(
                 // Off-screen messages skip layout and paint until they scroll near. Paint containment clips
                 // focus rings at the edge: widen the clip, or skip the saving where that is unsupported.
                 "min-w-0 [contain-intrinsic-size:auto_72px] [content-visibility:auto] [overflow-clip-margin:4px] not-supports-[overflow-clip-margin:4px]:[content-visibility:visible]",
-                messageId === m.id && "rounded-lg bg-accent px-2 ring-1 ring-ring",
+                messageId === m.id && "rounded-lg ring-2 ring-ring ring-inset",
               )}
             >
               {day && (
@@ -343,6 +352,7 @@ function Discussion({
               <Message
                 message={m}
                 topic={h}
+                first={first}
                 open={open}
                 jump={jump}
                 passage={messageId === m.id ? passage : undefined}

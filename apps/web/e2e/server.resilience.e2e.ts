@@ -322,7 +322,7 @@ test("Staff Hub reloads the attachment list and draft destinations without losin
   const modal = page.getByRole("dialog");
   const retry = modal.getByRole("button", { name: "Try again" });
   const problem = modal.getByText("The school system had a problem. Try again in a moment.");
-  await page.getByRole("button", { name: "Conversation details", exact: true }).click();
+  await page.getByRole("button", { name: /Conversation details$/ }).click();
   await expect(problem).toBeVisible({ timeout: 25_000 });
   files();
   await retry.click();

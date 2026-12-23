@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { z } from "zod";
 import { open, test } from "./people.ts";
 
@@ -181,6 +181,65 @@ for (const phone of [false, true])
     // Every row has a face, channel conversations too.
     for (const each of await list.getByRole("button").all())
       await expect(each.locator('[data-slot="avatar"]')).toHaveCount(1);
+  });
+
+for (const phone of [false, true])
+  test(`a teacher reads a conversation as bubbles, reacts, quotes and sees who can read it, ${phone ? "on phones" : "on computers"} (issue 751)`, async ({
+    as,
+  }) => {
+    const size = phone ? "phone" : "computer";
+    const asked = `Bubbles ${size}: is the projector free?`;
+    const more = `Bubbles ${size}: we need it after lunch.`;
+    const office = await as("staff-office", { phone });
+    await open(office, "/staff-hub");
+    await write(office, "Grace Okafor", asked);
+    await answer(office, more);
+
+    const teacher = await as("staff-homeroom-1", { phone });
+    await open(teacher, "/staff-hub" + new URL(office.url()).search);
+    const bubble = (page: Page, text: string) =>
+      page.getByRole("article").filter({ hasText: text }).last();
+    // Two messages in a row share one name.
+    const name = (post: Locator) => post.getByRole("button", { name: "Dina Kamal", exact: true });
+    await expect(name(teacher.getByRole("article")).first()).toBeVisible();
+    await expect(name(bubble(teacher, more))).toHaveCount(0);
+
+    // A mouse gets buttons on hover; a finger gets one menu with the same actions.
+    const target = bubble(teacher, asked);
+    const act = async (label: "Quote" | "React", item: string) => {
+      if (phone) {
+        await expect(target.getByRole("button", { name: label, exact: true })).toBeHidden();
+        await target.getByRole("button", { name: /^Message actions/ }).tap();
+        await teacher.getByRole("menuitem", { name: item, exact: true }).tap();
+      } else {
+        await target.hover();
+        await target.getByRole("button", { name: label, exact: true }).click();
+      }
+    };
+    await act("React", "React");
+    await button(teacher, "React with 👍").click();
+    await expect(button(teacher, "👍 · 1 reaction")).toBeVisible();
+    await act("Quote", "Quote selection");
+    await expect(button(teacher, "Remove quote")).toBeVisible();
+    const reply = `Bubbles ${size}: yes, take it.`;
+    await answer(teacher, reply);
+
+    // Your own words sit on the other side of the screen from theirs.
+    const left = async (page: Page, text: string) =>
+      (await bubble(page, text).getByText(text).last().boundingBox())?.x ?? 0;
+    expect(await left(teacher, reply)).toBeGreaterThan(await left(teacher, more));
+    await expect(bubble(office, reply)).toBeVisible();
+    expect(await left(office, reply)).toBeLessThan(await left(office, asked));
+
+    // The faces open the people, files and pins beside the conversation, and close again.
+    await teacher.getByRole("button", { name: /^2 people can read this/ }).click();
+    const panel = teacher.getByRole("dialog", { name: "Dina Kamal" });
+    await expect(panel.getByText("Grace Okafor")).toBeVisible();
+    await expect(
+      panel.getByRole("combobox", { name: "Files, links, polls and pins" }),
+    ).toBeVisible();
+    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(panel).toHaveCount(0);
   });
 
 test("an old activity link lands on the front page", async ({ as }) => {

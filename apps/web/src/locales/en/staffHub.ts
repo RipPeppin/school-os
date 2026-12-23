@@ -538,8 +538,6 @@ export const staffHub = {
   resizeHelp: "Drag or use the arrow keys. Double-click to reset.",
   focusMode: "Focus on conversation",
   showList: "Show conversation list",
-  expandDetails: "Expand details",
-  shrinkDetails: "Restore details width",
   sessionOnly: "Shared device mode until sign-out",
   sessionHelp:
     "On this browser, keep my Staff Hub drafts off disk and send only when connected. Leaving a conversation discards its unsent text.",

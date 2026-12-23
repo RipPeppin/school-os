@@ -16,6 +16,7 @@ Tier 1 primitives (`--neutral-*`, `--brand-*`, `--red-*`, `--green-*`, `--amber-
 | `card`, `popover` (+ `-foreground`) | Raised surfaces, menus | `neutral-0` / `neutral-950` | `neutral-900` / `neutral-50` |
 | `primary` / `primary-foreground` | Main action, links, active nav | `brand-600` / `neutral-0` | `brand-400` / `neutral-950` |
 | `secondary`, `muted`, `accent` (+ `-foreground`) | Quiet buttons, subdued surfaces, hover | `neutral-100` / `neutral-900` (muted text `neutral-600`) | `neutral-800` / `neutral-50` (muted text `neutral-400`) |
+| `own-message` / `-foreground` | The viewer's own chat bubble in Messages and Staff Hub; other people's use `muted` | `brand-100` / `neutral-950` | `brand-900` / `neutral-50` |
 | `destructive` / `-foreground` | Errors, absent, delete | `red-600` / `neutral-0` | `red-400` / `neutral-950` |
 | `warning` / `-foreground` | Late, due soon | `amber-300` / `amber-800` | `amber-300` / `neutral-950` |
 | `border`, `input`, `ring` | Dividers, field edges (3:1), focus | `neutral-200`, `neutral-500`, `brand-600` | `neutral-800`, `neutral-500`, `brand-400` |
@@ -82,6 +83,7 @@ Messages and Staff Hub keep the list beside the open conversation on a computer.
 | Chips | Change what this page shows, such as which child. They never open another page. | Keeps "filter" and "go" apart. |
 | Menu | One quick choice about the thing pressed, such as react, mute or resolve. It opens at the mouse, or at its button from the keyboard. | |
 | Dialog | A short task or a quick look that returns to the same place, such as adding or opening an event. Centered, full screen on phones. It closes with Escape, keeps what was typed, and never opens a second dialog on top. If it can be linked to, it has its own address. | |
+| Side panel (`Sheet`) | Reference information about the page that is open, such as who can read a conversation, its files and its pins. It opens at the side and fills the screen on phones. Not for a task or a form: use a dialog. | The page stays where it was, and there is room for a long list. |
 | Page | Work people stay in, that leads to more pages or needs the room, such as a class, a student or a conversation. | |
 
 Everything pressable is at least 44px tall on a phone.
