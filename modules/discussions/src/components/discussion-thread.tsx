@@ -21,7 +21,7 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
   const viewer = useMe().data?.person;
   // The office reads a class's discussions without joining them; the server refuses its replies.
   const mayGrade = useMayEdit(place.sectionId);
-  const mayReply = place.student || mayGrade;
+  const mayReply = (!!viewer && hasRole(viewer, "student")) || mayGrade;
   const [answering, setAnswering] = useState<string | null>(null);
   const back = (
     <ToDiscussion

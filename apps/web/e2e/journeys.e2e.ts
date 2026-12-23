@@ -3984,11 +3984,19 @@ test("syllabus and discussions: the teacher writes both, the student reads and r
 
   // Office: reads the whole conversation, with nowhere to post (issue 875).
   await viewAs(page, office);
-  await go(page, discussion.pathname + discussion.search);
-  await expect(page.getByRole("main").getByText(answer)).toBeVisible();
-  await expect(page.getByRole("main").getByText(thanks)).toBeVisible();
-  await expect(page.getByRole("textbox", { name: /repl/i })).toHaveCount(0);
-  await expect(page.getByRole("main").getByRole("button", { name: /repl/i })).toHaveCount(0);
+  const sectionId = discussion.pathname.split("/")[2];
+  const open = discussion.searchParams.get("open");
+  // On the class tab, and on the students' page if they open its address.
+  for (const path of [
+    discussion.pathname + discussion.search,
+    `/discussions?class=${sectionId}&open=${open}`,
+  ]) {
+    await go(page, path);
+    await expect(page.getByRole("main").getByText(answer)).toBeVisible();
+    await expect(page.getByRole("main").getByText(thanks)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /repl/i })).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("button", { name: /repl/i })).toHaveCount(0);
+  }
 });
 
 test("projects: a teacher adds one, comments and moves it; the principal sees the change; a parent can't open them (issue 595)", async ({

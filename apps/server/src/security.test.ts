@@ -2409,7 +2409,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect([...(await auditIds())].filter((id) => !before.has(id))).toEqual([]);
     for (const who of viewers) await ask(who, true);
     expect(wrong).toEqual([]);
-  });
+    // Over a thousand calls: about 5 s on CI, which is the default limit.
+  }, 60_000);
 
   it("another family's child and another teacher's class stay closed for each kind of record (issue 875)", async () => {
     const { notTaught } = await fixture();
