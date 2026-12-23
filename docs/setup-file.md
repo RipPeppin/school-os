@@ -40,13 +40,15 @@ Bring students and families in first, through the **Import** screen. Setup doesn
 
 - **timeZone**: the school's time zone, such as `America/New_York`. It decides what "today" is for attendance and due dates. A new school starts in UTC, so set this first.
 - **gradingPeriods**: each period's `id`, `name` and first and last day. A period with an existing `id` is updated.
+  - A period is closed from the day after its `endsOn`, in the school's time zone. From then on, if a class has work in it, its grades keep the rules the class had (weights, dropped scores, late and missing work) when someone changes them, in the gradebook or with this file.
+  - **Before you move `endsOn` to today or later for a closed period:** that opens it again. Its averages then count by each class's current rules, so grades families have already seen can change at once. The rules it kept are gone for good: closing it again doesn't bring them back. Take a backup first (`school-os backup`).
 - **staff**: matched by email, ignoring case. `roles` is `teacher`, `admin` or both. `permissions` (`principal`, `office`, `billing`) apply only with the `admin` role. People sign in with this email, through Google or an email link.
 - **sections**: one per class. A class with an existing `id` is updated.
   - `gradeLevel`: `0` is kindergarten, `-1` pre-K.
   - `startsAt` and `endsAt`: 24-hour school time.
   - `days`: 1 is Monday and 7 is Sunday.
   - `teachers`: emails of people with the teacher role, in this file or already in the school.
-  - `categories`: the gradebook's weighted categories. Each `weight` is a percentage of the grade, and a class's weights must add up to 100. A category with the same name gets the new weight, so running the file again undoes a teacher's change to it, and adds back a category a teacher renamed or removed. A name has at most 100 characters, and a class can't have the same name twice, ignoring case. Leave `categories` out and a class without any gets the school's own list (School settings, Grade categories). If you add `categories` to the file later, they join that list; the ones the class already has stay until its teacher removes them.
+  - `categories`: the gradebook's weighted categories. Each `weight` is a percentage of the grade, and a class's weights must add up to 100. A category with the same name gets the new weight for open and later grading periods, so running the file again undoes a teacher's change to it, and adds back a category a teacher renamed or removed. A name has at most 100 characters, and a class can't have the same name twice, ignoring case. Leave `categories` out and a class without any gets the school's own list (School settings, Grade categories). If you add `categories` to the file later, they join that list; the ones the class already has stay until its teacher removes them.
   - `students`: matched by given name, family name and grade, ignoring case. Exactly one student must match each line.
   - `startsOn`: the enrolments' first day. It defaults to the earliest grading period in the file.
 

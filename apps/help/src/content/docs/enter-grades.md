@@ -34,6 +34,10 @@ A new class starts with the school's categories and weights, such as **Homework*
 3. To remove a category, choose the bin beside it. If it has assignments, first edit each one and pick another category.
 4. Choose **Save rules**.
 
-A new weight can change your students' averages at once, in earlier quarters too. Final grades you typed stay the same.
+A new weight can change your students' averages at once in the open quarter. Final grades you typed stay the same.
+
+A closed quarter keeps its grades and the rules it had when it ended. If its rules differ from today's, the gradebook shows them above the scores when you choose that quarter. To change one student's grade in a closed quarter, type it under **Final grade**.
+
+You can still add work to a closed quarter, but only in a category the class had then.
 
 If you can't change the categories, your school has turned this off. Ask the principal.

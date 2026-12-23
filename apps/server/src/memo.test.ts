@@ -821,7 +821,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
   });
 
   it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {
-    const file = new URL("../drizzle/school/0072_memo_schedule.sql", import.meta.url);
+    const file = new URL("../drizzle/school/0073_memo_schedule.sql", import.meta.url);
     const statements = (await readFile(file, "utf8")).split("--> statement-breakpoint");
     const db = await outbox();
     const rollback = new Error("rollback");

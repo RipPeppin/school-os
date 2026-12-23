@@ -14,7 +14,12 @@ import {
 import { eq } from "drizzle-orm";
 import * as z from "zod";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { addStandardCategories } from "./gradebook.ts";
+import {
+  addStandardCategories,
+  dropReopenedRules,
+  keepClosedRules,
+  lockedRules,
+} from "./gradebook.ts";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date like 2026-09-01");
 const time = z
@@ -174,6 +179,7 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
           target: t.gradingPeriod.id,
           set: { name: g.name, startsOn: g.startsOn, endsOn: g.endsOn },
         });
+    if (file.timeZone || file.gradingPeriods.length) await dropReopenedRules(tx);
 
     // The file names the starter roles; they need the admin role, and a role someone has stays as it is.
     const giveRoles = async (
@@ -302,9 +308,14 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
         report.teachersAssigned += added.filter((m) => m.kind === "teacher").length;
         report.studentsEnrolled += added.filter((m) => m.kind === "student").length;
       }
-      const categories = await tx.select().from(t.category).where(eq(t.category.sectionId, id));
+      if (s.categories.length === 0) continue;
+      const rules = await lockedRules(tx, id);
+      const { categories } = rules;
+      const knownAs = (wanted: string) => categories.find((k) => lower(k.name) === lower(wanted));
+      if (s.categories.some((c) => knownAs(c.name)?.weight !== c.weight / 100))
+        await keepClosedRules(tx, schoolId, id, rules);
       for (const [i, c] of s.categories.entries()) {
-        const known = categories.find((k) => lower(k.name) === lower(c.name));
+        const known = knownAs(c.name);
         if (!known) {
           await tx.insert(t.category).values({
             id: `category-${randomUUID()}`,

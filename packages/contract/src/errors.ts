@@ -19,6 +19,8 @@ export const ErrorReason = z.enum([
   "standardUnavailable",
   /** A grade category to remove still has assignments (issue 861). `ids` says which. */
   "categoryInUse",
+  /** Work due in a closed grading period, in a category added after it closed, would count for nothing (issue 897). */
+  "categoryNotInPeriod",
   /** An alert refused before any text: the host has set up no SMS provider. */
   "smsNotSetUp",
 ]);

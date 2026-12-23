@@ -54,7 +54,9 @@ export async function importAll(page: Page, kind: string, content: string, stude
   await choose(page, "journey.csv", content);
   if (students) {
     await page.getByRole("button", { name: "Check what will happen" }).click();
-    await page.getByRole("button", { name: `Import ${students} students` }).click();
+    await page
+      .getByRole("button", { name: `Import ${students} student${students === 1 ? "" : "s"}` })
+      .click();
   } else await pressImport(page);
   await finished(page);
   await expect(page.getByRole("button", { name: "Download the rows left out" })).toHaveCount(0);
@@ -90,6 +92,8 @@ export async function importClassWithTeacher(office: Page, principal: Page) {
   const section = sections.find((s) => s.courseName === course);
   return {
     course,
+    /** The class's ID in the imported files. */
+    fileId: f.id("ART"),
     sectionId: section?.id ?? "no class",
     teacherId: section?.teacherIds[0] ?? "no teacher",
   };

@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { wordCount, type RichText, type SectionId } from "@school-os/contract";
+import { errorKind, wordCount, type RichText, type SectionId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
 import { Checkbox } from "@school-os/ui/components/checkbox";
@@ -205,7 +205,15 @@ export function NewDiscussion({
                 )}
               </div>
             )}
-            {create.isError && <p role="alert">{t("discussions.form.failed")}</p>}
+            {create.isError && (
+              <p role="alert">
+                {t(
+                  errorKind(create.error) === "categoryNotInPeriod"
+                    ? "errors.categoryNotInPeriod"
+                    : "discussions.form.failed",
+                )}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={onClose}>
                 {t("discussions.form.cancel")}

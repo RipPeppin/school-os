@@ -1,5 +1,5 @@
 {
-  "id": "eb7e00e1-dec0-4f60-93fe-cae3c082fad8",
+  "id": "5c7749df-8572-411b-b1e8-d8ea15a3659e",
   "prevId": "6247c316-1c1f-47c0-8952-5fdd94b5d25c",
   "version": "7",
   "dialect": "postgresql",
@@ -1220,6 +1220,76 @@
           "value": "\"category\".\"drop_lowest\" >= 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.closed_grading_rules": {
+      "name": "closed_grading_rules",
+      "schema": "",
+      "columns": {
+        "school_id": {
+          "name": "school_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "section_id": {
+          "name": "section_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grading_period_id": {
+          "name": "grading_period_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rules": {
+          "name": "rules",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "closed_grading_rules_school_id_school_id_fk": {
+          "name": "closed_grading_rules_school_id_school_id_fk",
+          "tableFrom": "closed_grading_rules",
+          "tableTo": "school",
+          "columnsFrom": ["school_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "closed_grading_rules_section_id_section_id_fk": {
+          "name": "closed_grading_rules_section_id_section_id_fk",
+          "tableFrom": "closed_grading_rules",
+          "tableTo": "section",
+          "columnsFrom": ["section_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "closed_grading_rules_grading_period_id_grading_period_id_fk": {
+          "name": "closed_grading_rules_grading_period_id_grading_period_id_fk",
+          "tableFrom": "closed_grading_rules",
+          "tableTo": "grading_period",
+          "columnsFrom": ["grading_period_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "closed_grading_rules_section_id_grading_period_id_pk": {
+          "name": "closed_grading_rules_section_id_grading_period_id_pk",
+          "columns": ["section_id", "grading_period_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.conference_slot": {
@@ -5279,19 +5349,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "moved_from": {
-          "name": "moved_from",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "writer_told": {
-          "name": "writer_told",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
@@ -5331,44 +5388,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.memo_week": {
-      "name": "memo_week",
-      "schema": "",
-      "columns": {
-        "week_of": {
-          "name": "week_of",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reminded": {
-          "name": "reminded",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -7103,13 +7122,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "memo_settings": {
-          "name": "memo_settings",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"auto\":true,\"day\":5,\"time\":\"16:00\",\"addByDay\":4,\"addByTime\":\"15:00\",\"check\":true,\"skipNoSchool\":true}'::jsonb"
         },
         "grade_categories": {
           "name": "grade_categories",
