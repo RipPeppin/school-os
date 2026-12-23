@@ -17,10 +17,7 @@ export function TeacherHome({ manifests }: { manifests: readonly ModuleManifest[
   const { t } = useTranslation();
   const me = useMe();
   return (
-    <Page
-      // Room for the button a widget docks to the bottom of a phone screen, and to scroll focus clear of it.
-      className="max-sm:has-data-dock:pb-24 max-sm:has-data-dock:[&_a]:scroll-mb-24 max-sm:has-data-dock:[&_button]:scroll-mb-24"
-    >
+    <Page>
       <PageHeader
         title={t(greetingKey(), { name: firstName(me.person) })}
         description={longDate(me.today)}

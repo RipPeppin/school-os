@@ -407,7 +407,10 @@ function GradeForm({
   const name = personName(student);
 
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
-  useEffect(() => scoreInput.current?.focus(), []);
+  // Not on a touch screen, where it opens the keyboard over the work and hides the phone's menu.
+  useEffect(() => {
+    if (!window.matchMedia("(pointer: coarse)").matches) scoreInput.current?.focus();
+  }, []);
   const form = useRef<HTMLFormElement>(null);
   useScreenCommand(gradeCommands.saveNext, () => form.current?.requestSubmit(), {
     enabled: !readOnly && !grade.isPending,

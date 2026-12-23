@@ -46,12 +46,26 @@ function layoutProblems(): string[] {
   // Fixed or sticky parts of the frame (sidebar, top bar) must not cover the main region.
   for (const el of document.body.querySelectorAll("*")) {
     if (main.contains(el) || el.contains(main) || !shown(el)) continue;
+    // The phone's bottom menu floats over the page; `main` ends with padding of its height (below).
+    if (el.matches("[data-phone-bar]")) continue;
     if (!/fixed|sticky/.test(getComputedStyle(el).position)) continue;
     const r = el.getBoundingClientRect();
     const w = Math.min(r.right, m.right) - Math.max(r.left, m.left);
     const h = Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top);
     if (w > 1 && h > 1)
       problems.push(`${name(el)} covers <main> by ${Math.round(w)}x${Math.round(h)}px`);
+  }
+
+  // With the page scrolled to its end, the bottom menu covers none of it.
+  const bar = document.querySelector("[data-phone-bar]");
+  if (bar && shown(bar)) {
+    scrollTo(0, doc.scrollHeight);
+    const end =
+      main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom);
+    const top = bar.getBoundingClientRect().top;
+    if (end > top + 1)
+      problems.push(`the bottom menu covers ${Math.round(end - top)}px of the page's end`);
+    scrollTo(0, 0);
   }
 
   // Content must stay inside main's columns, or it slides under the sidebar or off the screen.
@@ -120,6 +134,7 @@ const inClass = "/classes/$sectionId";
 // Each route, as someone who sees content on it.
 const screens: Record<string, Screen> = {
   "teacher home": { route: "/", viewer: teacher, path: "/" },
+  more: { route: "/more", viewer: teacher, path: "/more" },
   "parent home": { route: "/", viewer: parent, path: "/" },
   "student home": { route: "/", viewer: student, path: "/" },
   "K-5 home": { route: "/", viewer: studentK5, path: "/" },

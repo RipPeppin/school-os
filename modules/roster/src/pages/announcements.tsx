@@ -16,6 +16,7 @@ export function AnnouncementsPage({ sectionId }: { sectionId: SectionId }) {
   const audience: Audience = { scope: "section", sectionId };
   return (
     <PageSection
+      mainAction
       title={t("classes.tabs.announcements")}
       className="max-w-3xl"
       actions={

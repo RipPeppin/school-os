@@ -7,7 +7,15 @@ export const manifest = {
   name: "Surveys",
   roles: ["parent", "student", "teacher", "admin"],
   pages: [{ path: "/surveys" }],
-  nav: [{ to: "/surveys", labelKey: "nav.surveys", icon: ClipboardListIcon, helpSlug: "surveys" }],
+  nav: [
+    {
+      to: "/surveys",
+      labelKey: "nav.surveys",
+      hintKey: "navHint.surveys",
+      icon: ClipboardListIcon,
+      helpSlug: "surveys",
+    },
+  ],
   commands: [],
   records: { survey: "palette.surveys" },
   permissions: ["surveys.answer", "surveys.run"],

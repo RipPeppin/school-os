@@ -93,3 +93,89 @@
     @apply relative flex size-(--cell-size) text-base sm:text-sm items-center justify-center rounded-lg text-foreground not-in-data-selected:hover:bg-accent disabled:pointer-events-none disabled:opacity-64 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 in-data-disabled:pointer-events-none in-[.range-middle]:rounded-none in-[.range-end:not(.range-start)]:rounded-s-none in-[.range-start:not(.range-end)]:rounded-e-none in-[.range-middle]:in-data-selected:bg-accent in-data-selected:bg-primary in-[.range-middle]:in-data-selected:text-foreground in-data-disabled:text-muted-foreground/72 in-data-outside:text-muted-foreground in-data-selected:in-data-outside:text-primary-foreground in-data-selected:text-primary-foreground in-data-disabled:line-through outline-none in-[[data-selected]:not(.range-middle)]:transition-[color,background-color,border-radius,box-shadow] focus-visible:z-1 focus-visible:ring-[3px] focus-visible:ring-ring/50;
   }
 }
+
+/*
+ * Phones (issue 840). `--phone-bar` is the bottom menu's measured height (app-shell.tsx); 0 when it is
+ * hidden or on wider screens. A page's one main button docks just above it (`--phone-dock` is its room).
+ */
+@media (width < 48rem) {
+  /* A short window keeps a page's main button in the page: docked, it and the two bars took half. */
+  @media (height >= 30rem) {
+    :root:has([data-dock], [data-page-actions] > [data-variant="default"]:not([data-no-dock])) {
+      --phone-dock: 4.5rem;
+    }
+    [data-dock],
+    [data-page-actions] > [data-variant="default"]:not([data-no-dock]) {
+      position: fixed;
+      inset-inline: 0.75rem;
+      bottom: calc(var(--phone-bar, 0px) + 0.75rem);
+      z-index: 20;
+    }
+    [data-page-actions] > [data-variant="default"]:not([data-no-dock]) {
+      min-height: 3rem;
+      box-shadow: 0 0 0 0.75rem var(--background);
+    }
+    [data-dock] {
+      background: var(--background);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 0 0 0.75rem var(--background);
+    }
+  }
+  html {
+    scroll-padding-bottom: calc(var(--phone-bar, 0px) + var(--phone-dock, 0px));
+  }
+  /* Under a dialog or sheet there is nowhere to go. */
+  body:has([aria-modal="true"], :modal) [data-phone-bar] {
+    display: none;
+  }
+  /*
+   * A short window has no room for both the menu and Staff Hub's reply box. It goes for the whole
+   * conversation, not on focus, so nothing moves under a press; the back arrow leads to the list.
+   */
+  @media (height < 30rem) {
+    body:has([data-staff-hub] textarea) [data-phone-bar] {
+      display: none;
+    }
+  }
+  /*
+   * While typing on a touch keyboard the screen needs the room. Never with a mouse: the menu
+   * returning between press and release would move Send from under the pointer and lose the click.
+   * A touch tap sends both together, at release.
+   */
+  @media (pointer: coarse) {
+    body:has(
+        :is(
+          textarea,
+          [contenteditable="true"],
+          input:not(
+            [type="checkbox"],
+            [type="radio"],
+            [type="button"],
+            [type="submit"],
+            [type="range"],
+            [type="file"],
+            [type="color"]
+          )
+        ):focus
+      )
+      [data-phone-bar] {
+      display: none;
+    }
+  }
+  /* A word too long for a phone at large text sizes would widen the page and push the menu off. */
+  h1,
+  h2,
+  h3 {
+    overflow-wrap: anywhere;
+  }
+  /* Coming back waits a moment, so the tap that left the text box can't land on the menu. */
+  [data-phone-bar] {
+    animation: phone-bar-return 0.2s step-end backwards;
+  }
+}
+@keyframes phone-bar-return {
+  from {
+    position: absolute;
+    visibility: hidden;
+  }
+}

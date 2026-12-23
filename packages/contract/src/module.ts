@@ -9,6 +9,8 @@ export type ModuleNavItem = {
   to: string;
   /** Translation key for the label, for example "nav.calendar". */
   labelKey: ParseKeys;
+  /** One short line on what is there, shown on the phone's More page. */
+  hintKey: ParseKeys;
   icon: ComponentType<{ className?: string }>;
   /** The help page for this screen: apps/help/src/content/docs/<helpSlug>.md (#29). */
   helpSlug: string;
@@ -70,6 +72,46 @@ export function navFor(manifests: readonly ModuleManifest[], person: Person): Mo
     .filter((m) => m.roles.some((r) => person.roles.includes(r)))
     .flatMap((m) => m.nav)
     .filter((item) => item.visible?.(person) ?? true);
+}
+
+/**
+ * The order of the places on a phone's bottom menu (issue 840), most wanted first. The school decides
+ * its own rules, so this is the one place a school setting would replace. A place the person can't use
+ * is skipped and the next one moves up; anything not named follows in menu order.
+ */
+const PHONE_ORDER: Record<"family" | "teacher" | "office", readonly string[]> = {
+  family: ["/", "/grades", "/inbox", "/calendar", "/discussions"],
+  teacher: ["/", "/classes", "/inbox", "/staff-hub", "/calendar"],
+  office: ["/", "/inbox", "/staff-hub", "/calendar", "/classes"],
+};
+
+/** The bar holds five places; past that, the fifth is "More" and `more` holds the rest. */
+export function phonePlaces<T extends { to: string; labelKey: ParseKeys }>(
+  items: readonly T[],
+  person: Person,
+): { bar: T[]; more: T[] } {
+  const kind = hasRole(person, "teacher")
+    ? "teacher"
+    : hasRole(person, "admin")
+      ? "office"
+      : "family";
+  const order = PHONE_ORDER[kind];
+  const rank = (item: T) => {
+    const i = order.indexOf(item.to);
+    return i === -1 ? order.length : i;
+  };
+  // Families have no class list of their own: their grades page is it, so the bar calls it that.
+  const sorted = items
+    .map((item) =>
+      kind === "family" && item.to === "/grades"
+        ? { ...item, labelKey: "nav.classes" as const }
+        : item,
+    )
+    .toSorted((a, b) => rank(a) - rank(b));
+  if (sorted.length <= 5) return { bar: sorted, more: [] };
+  const bar = sorted.slice(0, 4);
+  // More keeps the menu's own order.
+  return { bar, more: items.filter((item) => !bar.some((b) => b.to === item.to)) };
 }
 
 /**

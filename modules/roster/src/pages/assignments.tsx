@@ -34,15 +34,19 @@ export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
   if (!work.data) return <ListSkeleton rows={6} />;
   const { assignments, categories, students } = work.data;
   return (
-    <PageSection title={t("classes.tabs.assignments")} className="max-w-3xl">
-      {edits && (
-        <div className="flex justify-end">
+    <PageSection
+      title={t("classes.tabs.assignments")}
+      className="max-w-3xl"
+      mainAction
+      actions={
+        edits && (
           <Button onClick={() => setCreating(true)}>
             <PlusIcon data-icon="inline-start" />
             {t("work.new")}
           </Button>
-        </div>
-      )}
+        )
+      }
+    >
       {creating && (
         <AssignmentForm
           sectionId={sectionId}

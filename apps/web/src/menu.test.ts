@@ -3,6 +3,7 @@ import {
   type AdminPermission,
   commandsFor,
   navFor,
+  phonePlaces,
   recentRecord,
   SectionId,
   PersonId,
@@ -129,6 +130,43 @@ describe("menus by role (#26)", () => {
       "surveys",
       "drills",
     ]);
+  });
+});
+
+describe("the phone's bottom menu (issue 840)", () => {
+  const places = (p: Person) =>
+    phonePlaces(navFor(manifests, p), p).bar.map((i) => i.labelKey.slice(4));
+
+  it("starts each role with its own four places, More after them", () => {
+    expect(places(person("parent"))).toEqual(["home", "classes", "messages", "calendar"]);
+    expect(places(person("teacher"))).toEqual(["home", "classes", "messages", "staffHub"]);
+    expect(places(person("admin", ["principal"]))).toEqual([
+      "home",
+      "messages",
+      "staffHub",
+      "calendar",
+    ]);
+  });
+
+  it("moves the next usable place up, never leaving a gap", () => {
+    // Students have no messages; billing staff none either.
+    expect(places(person("student"))).toEqual(["home", "classes", "calendar", "discussions"]);
+    expect(places(person("admin", ["billing"]))).toEqual(["home", "staffHub", "calendar", "memo"]);
+  });
+
+  it("lists everything else in More, once", () => {
+    const p = person("admin", ["office"]);
+    const { bar, more } = phonePlaces(navFor(manifests, p), p);
+    expect([...bar, ...more].map((i) => i.to).toSorted()).toEqual(
+      navFor(manifests, p)
+        .map((i) => i.to)
+        .toSorted(),
+    );
+  });
+
+  it("has no More when everything fits", () => {
+    const p = person("parent");
+    expect(phonePlaces(navFor(manifests, p).slice(0, 5), p).more).toEqual([]);
   });
 });
 

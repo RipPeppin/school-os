@@ -15,6 +15,7 @@ export const manifest = {
     {
       to: "/discussions",
       labelKey: "nav.discussions",
+      hintKey: "navHint.discussions",
       icon: MessagesSquareIcon,
       helpSlug: "discussions",
       visible: (p) => hasRole(p, "student"),

@@ -33,6 +33,7 @@ export const manifest = {
     {
       to: "/import",
       labelKey: "nav.import",
+      hintKey: "navHint.import",
       icon: FileUpIcon,
       helpSlug: "import-students",
       visible: (p) => holds(p, "managePeople"),
@@ -40,6 +41,7 @@ export const manifest = {
     {
       to: "/exports",
       labelKey: "nav.exports",
+      hintKey: "navHint.exports",
       icon: FileDownIcon,
       helpSlug: "export-rosters",
       visible: (p) => holds(p, "exportRecords"),
@@ -47,6 +49,7 @@ export const manifest = {
     {
       to: "/permissions",
       labelKey: "nav.permissions",
+      hintKey: "navHint.permissions",
       icon: ShieldCheckIcon,
       helpSlug: "staff-permissions",
       visible: (p) => holds(p, "manageRoles"),
@@ -54,6 +57,7 @@ export const manifest = {
     {
       to: "/cover",
       labelKey: "nav.cover",
+      hintKey: "navHint.cover",
       icon: UserRoundCheckIcon,
       helpSlug: "arrange-cover",
       visible: (p) => holds(p, "grantCover"),
@@ -61,6 +65,7 @@ export const manifest = {
     {
       to: "/webhooks",
       labelKey: "nav.webhooks",
+      hintKey: "navHint.webhooks",
       icon: WebhookIcon,
       helpSlug: "webhooks",
       visible: (p) => holds(p, "manageWebhooks"),
@@ -68,6 +73,7 @@ export const manifest = {
     {
       to: "/feedback",
       labelKey: "nav.feedback",
+      hintKey: "navHint.feedback",
       icon: feedbackIcon,
       helpSlug: "read-feedback",
       visible: (p) => holds(p, "readFeedback"),
@@ -75,6 +81,7 @@ export const manifest = {
     {
       to: "/drills",
       labelKey: "nav.drills",
+      hintKey: "navHint.drills",
       icon: SirenIcon,
       helpSlug: "record-drills",
       // Every staff member marks their own attendance and follow-up (issue 541).
@@ -83,6 +90,7 @@ export const manifest = {
     {
       to: "/standards",
       labelKey: "nav.standards",
+      hintKey: "navHint.standards",
       icon: ListTreeIcon,
       helpSlug: "curriculum-standards",
       visible: (p) => holds(p, "manageStandards"),
@@ -90,6 +98,7 @@ export const manifest = {
     {
       to: "/school-settings",
       labelKey: "nav.schoolSettings",
+      hintKey: "navHint.schoolSettings",
       icon: SchoolIcon,
       helpSlug: "school-settings",
       visible: (p) => holds(p, "changeSchoolSettings"),

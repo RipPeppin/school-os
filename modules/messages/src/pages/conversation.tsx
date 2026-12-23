@@ -98,7 +98,7 @@ export function Conversation({
   return (
     <article
       aria-labelledby="thread-title"
-      className="flex flex-col overflow-hidden bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 md:h-[calc(100dvh-12rem)] md:min-h-96 md:rounded-xl md:border"
+      className="flex flex-col overflow-hidden bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-[var(--phone-bar,0px)] md:h-[calc(100dvh-12rem)] md:min-h-96 md:rounded-xl md:border"
     >
       <header className="flex items-center gap-1 border-b px-2 py-2 lg:px-4 lg:py-3">
         <Link

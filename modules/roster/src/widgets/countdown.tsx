@@ -158,12 +158,9 @@ export function Countdown({
       )}
       {register?.register === "missing" && (
         // On a phone the page's one main button stays at the bottom of the screen.
-        <div
-          data-dock
-          className="self-start max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:border-t max-sm:bg-background max-sm:p-3"
-        >
+        <div data-dock className="self-start">
           <Button
-            className="max-sm:h-12 max-sm:w-full"
+            className="max-md:h-12 max-md:w-full"
             aria-label={`${t("classes.takeAttendance")}: ${name}`}
             render={
               <Link
