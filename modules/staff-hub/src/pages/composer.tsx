@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   BracesIcon,
   ListOrderedIcon,
@@ -242,17 +243,21 @@ export function Composer({
     highlight(0);
     area.current?.focus();
   };
+  /** The selection moves now: a frame later it would jump back over what was typed meanwhile. */
+  const select = (from: number, to: number) => {
+    area.current?.setSelectionRange(from, to);
+    requestAnimationFrame(() => area.current?.focus());
+  };
   const insert = (text: string, extra: Partial<typeof v> = {}) => {
     const start = trigger?.start ?? area.current?.selectionStart ?? v.body.length;
     const end = trigger?.end ?? area.current?.selectionEnd ?? start;
     const body = v.body.slice(0, start) + text + v.body.slice(end);
     if (body.length > 8000) return;
-    change({ body, ...extra });
-    complete(null);
-    requestAnimationFrame(() => {
-      area.current?.focus();
-      area.current?.setSelectionRange(start + text.length, start + text.length);
+    flushSync(() => {
+      change({ body, ...extra });
+      complete(null);
     });
+    select(start + text.length, start + text.length);
   };
   const wrap = (marker: string) => {
     if (trigger) complete(null);
@@ -268,11 +273,8 @@ export function Composer({
     const content = line ? text.replaceAll("\n", "\n" + marker) : text;
     const body = v.body.slice(0, start) + before + content + after + v.body.slice(el.selectionEnd);
     if (body.length > 8000) return;
-    change({ body });
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + before.length, start + before.length + content.length);
-    });
+    flushSync(() => change({ body }));
+    select(start + before.length, start + before.length + content.length);
   };
   const suggest = (): Suggestion[] => {
     if (!trigger) return [];

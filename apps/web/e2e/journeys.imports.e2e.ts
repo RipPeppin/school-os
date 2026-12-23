@@ -83,7 +83,7 @@ async function importAll(page: Page, kind: string, content: string, students = 0
   await page.getByRole("button", { name: "Import another file" }).click();
 }
 
-test("the office imports students, a teacher, a class and its list, and fixes each row that is refused", async ({
+test("the office imports students, a teacher, a class and its list, and fixes each row that is refused @staffing", async ({
   as,
 }) => {
   const f = family();

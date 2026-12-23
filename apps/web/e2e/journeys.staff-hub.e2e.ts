@@ -204,6 +204,10 @@ test("a mention stays on the row under a later reply (issue 848)", async ({ as }
   await open(teacher, "/staff-hub");
 
   const principal = await as("staff-principal");
+  // A slow device draws late: picking the name must not move the cursor after typing has started.
+  await principal.addInitScript(() => {
+    window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 150);
+  });
   await open(principal, `/staff-hub?channel=staff&topic=${topic}`);
   const box = principal.getByRole("textbox", { name: /^Reply/ });
   await box.pressSequentially("@Grace");
