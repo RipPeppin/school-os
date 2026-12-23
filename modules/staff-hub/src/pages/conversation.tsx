@@ -308,7 +308,8 @@ function Discussion({
         aria-label={t("history")}
         ref={pane}
         className={cn(
-          "min-h-16 flex-1 overflow-y-auto overscroll-contain py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(max-height:400px)]:min-h-10",
+          // Relative, so the screen-reader-only text in it scrolls with it and never lengthens the page.
+          "relative min-h-16 flex-1 overflow-y-auto overscroll-contain py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(max-height:400px)]:min-h-10",
           spacing,
         )}
         onScroll={(e) => {

@@ -208,8 +208,9 @@ for (const phone of [false, true])
     if (phone)
       expect(
         await name(teacher.getByRole("article"))
-          .first()
+          .last()
           .evaluate((el) => {
+            el.scrollIntoView({ block: "center" });
             const box = el.getBoundingClientRect();
             const x = box.x + box.width / 2;
             let hit = 0;
@@ -319,6 +320,10 @@ for (const ar of [false, true])
     await reply.fill(Array.from({ length: 30 }, (_, i) => `Shift ${i + 1}`).join("\n"));
     await button(page, words.send).tap();
     await expect(button(page, words.mic)).toBeVisible();
+    // The conversation scrolls; the page around it never does.
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+    ).toBeLessThanOrEqual(0);
     await button(page, words.more).tap();
 
     // Picking a tool goes back to the box; writing swaps the microphone for Send.
