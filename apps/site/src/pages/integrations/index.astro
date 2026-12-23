@@ -1,0 +1,18 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import IntegrationGuide from "@/components/sections/IntegrationGuide.astro";
+import PageIntro from "@/components/sections/PageIntro.astro";
+---
+
+<BaseLayout
+  title="Integrations"
+  description="See how to import school records and Google Classroom work, subscribe to school dates, export class lists and set up sign-in and alerts."
+>
+  <PageIntro title="Integrations">
+    <p>
+      In the school-os alpha, an import copies records once. A calendar subscription
+      keeps up with changes. See what your school can set up today.
+    </p>
+  </PageIntro>
+  <IntegrationGuide />
+</BaseLayout>
