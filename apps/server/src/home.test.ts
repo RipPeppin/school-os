@@ -53,7 +53,7 @@ describePostgres("teacher Home", () => {
     expect(await registerOf(sectionId)).toBe("taken");
   });
 
-  it("gives unread family conversations, Staff Hub mentions and direct messages, and nothing else", async () => {
+  it("gives unread family conversations and what needs them in Staff Hub, and nothing else", async () => {
     const { messages } = await as(DEMO.teacher).home.teacher();
     const families = messages.filter((m) => m.kind === "family");
     expect(families.length).toBeGreaterThan(0);
@@ -64,9 +64,11 @@ describePostgres("teacher Home", () => {
     expect(families.every((m) => m.role === "parent")).toBe(true);
     expect(families.find((m) => m.from.givenName === "Elif")?.about?.givenName).toBe("Mariam");
     const topics = messages.flatMap((m) => (m.kind === "staffHub" ? [m.topicId] : []));
-    // A mention and a direct message; an unread channel post that names no one is not one.
-    expect(topics).toEqual(expect.arrayContaining(["demo-tests-six", "demo-chat-elif"]));
-    expect(topics).not.toContain("demo-math-january");
+    // A mention, a direct message and a reply to their own conversation; the same as Staff Hub.
+    expect(topics).toEqual(
+      expect.arrayContaining(["demo-tests-six", "demo-chat-elif", "demo-math-january"]),
+    );
+    expect(topics).toEqual((await as(DEMO.teacher).staffHub.front()).items.map((i) => i.topicId));
   });
 
   it("gives a family conversation only to the staff who take part in it", async () => {
@@ -102,6 +104,22 @@ describePostgres("teacher Home", () => {
     const { messages } = await as(DEMO.teacher).home.teacher();
     const row = messages.find((m) => m.kind === "staffHub" && m.messageId === "home-forward");
     expect(row?.excerpt).toBeTruthy();
+  });
+
+  it("shows the same rows as Staff Hub when the writer has left the staff list (issue 848)", async () => {
+    const teacher = as(DEMO.teacher);
+    const before = (await teacher.staffHub.front()).items;
+    const { person } = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("school"));
+    const writer = before[0]!.authorId;
+    await db.update(person).set({ disabled: true }).where(eq(person.id, writer));
+    const rows = (await teacher.staffHub.front()).items;
+    expect(rows.map((i) => i.authorId)).toContain(writer);
+    const home = (await teacher.home.teacher()).messages.filter((m) => m.kind === "staffHub");
+    expect(home.map((m) => m.topicId)).toEqual(rows.map((i) => i.topicId));
+    // Named no further than Staff Hub names them.
+    expect(home.find((m) => m.messageId === before[0]!.messageId)?.from).toBeUndefined();
+    await db.update(person).set({ disabled: false }).where(eq(person.id, writer));
   });
 
   it("keeps to their own classes for a teacher whose staff role shows every class", async () => {

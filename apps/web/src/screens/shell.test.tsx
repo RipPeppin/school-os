@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom-server
+import { createApiUtils } from "@school-os/contract/react";
 import { firstName } from "@school-os/ui/lib/format";
 import { expect, it } from "vitest";
 import {
@@ -65,6 +66,29 @@ describeServer("the pages for students and parents", () => {
       expect(queryText("This page is for students and parents.")).toBe(false);
     },
   );
+});
+
+describeServer("the app's first request fails (issue 864)", () => {
+  it("loads on Try again, also after a second failure", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    school.network.offline = true;
+    const { queryClient, client } = await renderApp("/classes", school);
+    const { queryKey } = createApiUtils(client).core.me.queryOptions();
+    const failures = () => queryClient.getQueryState(queryKey)?.errorUpdateCount;
+    await findText("school-os didn't load");
+    expect(failures()).toBe(1);
+
+    await click(await findButton("Try again"));
+    // One retry per press, and the page comes back.
+    await waitFor(() => failures() === 2, "the second failure");
+    await findText("school-os didn't load");
+
+    school.network.offline = false;
+    await click(await findButton("Try again"));
+    await findText("Math 7");
+    expect(queryText("school-os didn't load")).toBe(false);
+    expect(failures()).toBe(2);
+  });
 });
 
 describeServer("the language switch", () => {

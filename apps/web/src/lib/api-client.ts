@@ -149,6 +149,7 @@ const QUEUEABLE = {
   "messaging.send": ["messaging", "home"],
   // The live connection waits for the *next* event. It must not hold up a delivered reply.
   "staffHub.send": [
+    "staffHub.front",
     "staffHub.inbox",
     "staffHub.history",
     "staffHub.activity",

@@ -3,7 +3,7 @@
 // keeps pointing at it, so a re-import updates it in place by its permanent ID, or retires it.
 import { ORPCError } from "@orpc/server";
 import {
-  MAX_IMPORT_BYTES,
+  MAX_STANDARDS_BYTES,
   PREVIEW_LISTED,
   standardsCsv,
   type StandardSetSummary,
@@ -25,7 +25,7 @@ import {
   type StandardsFile,
 } from "./standards-import.ts";
 import { readLink } from "./standards-link.ts";
-import { choicesFor } from "./standard-tags.ts";
+import { choicesFor, coverageFor } from "./standard-tags.ts";
 import { sectionOf } from "./core.ts";
 
 const os = authed;
@@ -134,7 +134,8 @@ async function plan(db: SchoolDb, file: StandardsFile, setId: string | undefined
   // The IDs, and the mark downloadCsv starts a file with, can push the school's copy over what it may import.
   if (
     file.sourceId === null &&
-    new TextEncoder().encode(`\uFEFF${standardsCsv(compared.value.rows)}`).length > MAX_IMPORT_BYTES
+    new TextEncoder().encode(`\uFEFF${standardsCsv(compared.value.rows)}`).length >
+      MAX_STANDARDS_BYTES
   )
     return { problem: { code: "tooBigWithIds" as const } };
   const known = existing && { id: existing.id, title: existing.title, notice: existing.notice };
@@ -174,6 +175,15 @@ export const standards = {
     // Whoever may edit the class's units and assignments.
     await can.gradeWork(context, section.id);
     return choicesFor(context.db, section, input.query ?? "", input.offset ?? 0);
+  }),
+
+  coverage: os.standards.coverage.handler(async ({ context, input }) => {
+    const section = await sectionOf(context.db, input.sectionId);
+    // "Assessed" says that a grade exists, so only whoever may see the class's grades: not an assistant.
+    await can.readWork(context, section.id);
+    // Hidden units count only for whoever the Units tab shows them to: not a teacher whose child is in the class.
+    const { staff } = await can.readClass(context, section.id);
+    return coverageFor(context.db, section, input.offset ?? 0, staff);
   }),
 
   sets: os.standards.sets.handler(async ({ context }) => {

@@ -142,6 +142,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "staffHub.preferences": (c) => c.staffHub.preferences(hubDefaults),
     "staffHub.channel": (c) => c.staffHub.channel({ kind: "join", channelId: "staff", join: true }),
     "staffHub.inbox": (c) => c.staffHub.inbox({}),
+    "staffHub.front": (c) => c.staffHub.front(),
     "staffHub.activity": (c) => c.staffHub.activity({ phrase: "courtyard" }),
     "staffHub.destinations": (c) =>
       c.staffHub.destinations({ addresses: [{ kind: "topic", topicId: "demo-cover" }] }),
@@ -310,16 +311,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         weekOf: "2026-12-07",
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.edit": (c) =>
       c.memo.edit({
         id: "memo-none",
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.review": (c) => c.memo.review({ id: "memo-none", decision: { kind: "approve" } }),
     "memo.publish": (c) => c.memo.publish({ weekOf: "2026-12-07" }),
@@ -517,6 +516,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       c.standards.import({ source: { kind: "case", file: "{}" }, fingerprint: "x" }),
     "standards.setActive": (c) => c.standards.setActive({ setId: "standards-math", active: false }),
     "standards.choices": (c) => c.standards.choices({ sectionId: "any" }),
+    "standards.coverage": (c) => c.standards.coverage({ sectionId: "any" }),
   };
 
   it("uploads and downloads a file for signed-in people of this school only", async () => {
@@ -1483,8 +1483,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       weekOf: "2026-12-07",
       heading: "Map check",
       body: "x",
-      category: "general",
-      audience: { scope: "school" },
+      audience: { scope: "school", to: "both" },
     });
     const taught = sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
     const [thread] = await as(DEMO.teacher).messaging.start({
@@ -1694,16 +1693,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         weekOf: "2026-12-07",
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.edit": (f) =>
       as(DEMO.teacher).memo.edit({
         id: f.memoItem,
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.review": (f) =>
       as(DEMO.teacher).memo.review({ id: f.memoItem, decision: { kind: "approve" } }),
@@ -1959,6 +1956,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "standards.setActive": () =>
       as(DEMO.office).standards.setActive({ setId: "standards-math", active: false }),
     "standards.choices": (f) => as(DEMO.teacher).standards.choices({ sectionId: f.notTaught.id }),
+    "standards.coverage": (f) => as(DEMO.teacher).standards.coverage({ sectionId: f.notTaught.id }),
     "webhooks.list": () => as(DEMO.office).webhooks.list(),
     "webhooks.create": () =>
       as(DEMO.office).webhooks.create({
@@ -2101,6 +2099,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "staffHub.history": "read",
     "staffHub.resolutions": "read",
     "staffHub.activity": "read",
+    "staffHub.front": "read",
     "staffHub.scheduled": "read",
     "staffHub.reports": "read",
     "staffHub.send": "self",
@@ -2135,6 +2134,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "standards.import": "standards.imported",
     "standards.setActive": "standards.switched",
     "standards.choices": "read",
+    "standards.coverage": "read",
     "exports.oneRoster": "records.exported",
     "exports.full": "records.exported",
     "feedback.send": "self",

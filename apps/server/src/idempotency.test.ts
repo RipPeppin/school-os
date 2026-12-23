@@ -260,7 +260,8 @@ describePostgres("idempotency keys on PostgreSQL", () => {
         ...(method === "POST" ? [`api ${path.join(".")}`] : []),
       ]),
     );
-  });
+    // Three calls to every procedure, one after another: about 4 s in CI, and more with each new one.
+  }, 30_000);
 
   it("never saves a reply that holds a secret, and a resend runs again", async () => {
     const principal = await cookieFor(DEMO.principal);

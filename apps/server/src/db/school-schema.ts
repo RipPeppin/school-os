@@ -38,8 +38,9 @@ import {
   type WorkAttachment,
   type AnnouncementAudience,
   type MemoAudience,
-  type MemoCategory,
+  type MemoPlace,
   type MemoStatus,
+  type MemoWhen,
   type Audience,
   type CalendarEvent,
   type FeedSettings,
@@ -1428,8 +1429,10 @@ export const memoItem = pgTable(
       .references(() => person.id),
     heading: text().notNull(),
     body: text().notNull(),
-    category: text().$type<MemoCategory>().notNull(),
     audience: jsonb().$type<MemoAudience>().notNull(),
+    /** Its day, or the calendar event whose day it shows. */
+    when: jsonb().$type<MemoWhen>(),
+    button: text().$type<MemoPlace>(),
     status: text().$type<MemoStatus>().notNull(),
     /** The reviewer's reason for sending it back; cleared once it is approved. */
     note: text(),
@@ -1600,6 +1603,12 @@ export const hubState = pgTable(
     personId: personId(),
     topicId: hubTopicId(),
     readSeq: integer("read_seq").notNull().default(0),
+    /** "No reply needed": mentions and direct messages up to here no longer wait (issue 748). */
+    doneSeq: integer("done_seq").notNull().default(0),
+    /** Carried by a split or merge (issue 848): a mention waits until a post after `keptAfter`,
+     * a reply until read. */
+    keptSeqs: integer("kept_seqs").array().notNull().default([]),
+    keptAfter: integer("kept_after").notNull().default(0),
     pinned: boolean().notNull().default(false),
     muted: boolean().notNull().default(false),
     following: boolean().notNull().default(false),

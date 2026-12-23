@@ -1,13 +1,22 @@
 // The weekly memo (issue 481): staff the school names add items, a reviewer approves and publishes
 // them, and each reader gets only the published items whose audience reaches them (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
-import { holds, type MemoAudience, type MemoItem } from "@school-os/contract";
-import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
-import { authed, mustExist, type SignedIn, type Viewer } from "./access.ts";
+import {
+  holds,
+  type MemoAudience,
+  type MemoItem,
+  type MemoPlace,
+  type MemoWhen,
+  type PersonId,
+} from "@school-os/contract";
+import { and, asc, eq, inArray, ne, or, sql, type Column } from "drizzle-orm";
+import { authed, can, mustExist, type SignedIn, type Viewer } from "./access.ts";
 import { reachedBy, recipients } from "./announcements.ts";
+import { seenSchoolEvents } from "./calendar.ts";
 import { addDays, schoolNow as stamp } from "./clock.ts";
 import { peopleById } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { eatersOf } from "./lunch.ts";
 
 const os = authed;
 type Row = typeof t.memoItem.$inferSelect;
@@ -28,6 +37,23 @@ async function groupMustExist(db: SchoolDb, audience: MemoAudience) {
   if (!group) throw new ORPCError("NOT_FOUND");
 }
 
+/** A new link must be to a shared event its writer sees; a kept one may since have gone. */
+async function eventMustExist(context: SignedIn, when: MemoWhen | undefined, saved?: MemoWhen) {
+  if (when?.kind !== "event") return;
+  if (saved?.kind === "event" && saved.eventId === when.eventId) return;
+  if (!(await seenSchoolEvents(context, [when.eventId])).has(when.eventId))
+    throw new ORPCError("NOT_FOUND");
+}
+
+/** The pages a button may open for this person, by the same rules as the pages themselves. */
+async function placesFor(context: SignedIn) {
+  const places = new Set<MemoPlace>(["surveys", "calendar"]);
+  const { viewer } = context;
+  if (can.useConferences(viewer)) places.add("conferences");
+  if ((await eatersOf(context)).length > 0) places.add("lunch");
+  return places;
+}
+
 async function found(context: SignedIn, id: string) {
   const [row] = await context.db.select().from(t.memoItem).where(eq(t.memoItem.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
@@ -42,7 +68,9 @@ async function reviewable(context: SignedIn, id: string) {
   return row;
 }
 
-async function items(db: SchoolDb, rows: Row[]): Promise<MemoItem[]> {
+/** Rows as one person gets them: a linked event and a button only when they may use them. */
+async function items(context: SignedIn, rows: Row[]): Promise<MemoItem[]> {
+  const { db, viewer } = context;
   const authors = await peopleById(db, [...new Set(rows.map((r) => r.authorId))]);
   const groupIds = rows.flatMap((r) =>
     r.audience.scope === "staffGroup" ? [r.audience.groupId] : [],
@@ -53,10 +81,29 @@ async function items(db: SchoolDb, rows: Row[]): Promise<MemoItem[]> {
         .from(t.staffGroup)
         .where(inArray(t.staffGroup.id, groupIds))
     : [];
-  return rows.map(({ note, editedAt, ...r }) => {
+  const events = await seenSchoolEvents(
+    context,
+    rows.flatMap((r) => (r.when?.kind === "event" ? [r.when.eventId] : [])),
+  );
+  const places = rows.some((r) => r.button) ? await placesFor(context) : new Set<MemoPlace>();
+  return rows.map(({ note, editedAt, when, button, ...r }) => {
     const author = mustExist(authors.get(r.authorId));
     const groupId = r.audience.scope === "staffGroup" ? r.audience.groupId : undefined;
     const groupName = groups.find((g) => g.id === groupId)?.name;
+    const writer = mayReview(viewer) || r.authorId === viewer.id;
+    const event = when?.kind === "event" ? events.get(when.eventId) : undefined;
+    const usable = button ? places.has(button) : false;
+    const shownWhen: MemoItem["when"] | null =
+      when?.kind !== "event"
+        ? when
+        : event
+          ? {
+              ...when,
+              event: { startsAt: event.startsAt, endsAt: event.endsAt, allDay: event.allDay },
+            }
+          : writer
+            ? when
+            : null;
     return {
       id: r.id,
       schoolId: r.schoolId,
@@ -69,9 +116,10 @@ async function items(db: SchoolDb, rows: Row[]): Promise<MemoItem[]> {
       },
       heading: r.heading,
       body: r.body,
-      category: r.category,
       audience: r.audience,
       status: r.status,
+      ...(shownWhen && { when: shownWhen }),
+      ...(button && (usable || writer) && { button: { place: button, usable } }),
       ...(groupName && { groupName }),
       ...(note && { note }),
       ...(editedAt && { editedAt }),
@@ -79,8 +127,18 @@ async function items(db: SchoolDb, rows: Row[]): Promise<MemoItem[]> {
   });
 }
 
-const one = async (db: SchoolDb, row: Row | undefined) =>
-  mustExist((await items(db, [mustExist(row)]))[0]);
+const one = async (context: SignedIn, row: Row | undefined) =>
+  mustExist((await items(context, [mustExist(row)]))[0]);
+
+/**
+ * The announcements' rule for who an audience reaches, narrowed to the parents or the students when
+ * a part is for only one of them. Undefined: everything, for someone who sees every notice.
+ */
+async function memoReaches(context: SignedIn, a: Column) {
+  const reached = await reachedBy(context, a);
+  const to = sql`coalesce(${a}->>'to', 'both')`;
+  return reached && and(reached, inArray(to, ["both", ...can.memoReaderGroups(context.viewer)]));
+}
 
 // The published audience, an author's own items and the review queue. Shared by week and search.
 export async function readableMemo(context: SignedIn) {
@@ -89,7 +147,7 @@ export async function readableMemo(context: SignedIn) {
     ? undefined
     : or(
         eq(m.authorId, context.viewer.id),
-        and(eq(m.status, "published"), await reachedBy(context, m.audience)),
+        and(eq(m.status, "published"), await memoReaches(context, m.audience)),
       );
 }
 
@@ -109,7 +167,7 @@ export const memo = {
       : [];
     return {
       weekOf,
-      items: await items(db, rows),
+      items: await items(context, rows),
       mayContribute: contributor,
       mayReview: mayReview(viewer),
       gradeLevels: grades.map((g) => g.level),
@@ -119,6 +177,7 @@ export const memo = {
     const { db, viewer } = context;
     if (!mayContribute(viewer)) throw new ORPCError("FORBIDDEN");
     await groupMustExist(db, input.audience);
+    await eventMustExist(context, input.when);
     const [row] = await db
       .insert(t.memoItem)
       .values({
@@ -128,14 +187,15 @@ export const memo = {
         authorId: viewer.id,
         heading: input.heading,
         body: input.body,
-        category: input.category,
         audience: input.audience,
+        when: input.when,
+        button: input.button,
         // A reviewer's own item needs no second look.
         status: mayReview(viewer) ? "approved" : "submitted",
         createdAt: await stamp(db),
       })
       .returning();
-    return one(db, row);
+    return one(context, row);
   }),
   edit: os.memo.edit.handler(async ({ context, input }) => {
     const { db, viewer } = context;
@@ -151,13 +211,15 @@ export const memo = {
     )
       throw new ORPCError("FORBIDDEN");
     await groupMustExist(db, input.audience);
+    await eventMustExist(context, input.when, row.when ?? undefined);
     const [updated] = await db
       .update(t.memoItem)
       .set({
         heading: input.heading,
         body: input.body,
-        category: input.category,
         audience: input.audience,
+        when: input.when ?? null,
+        button: input.button ?? null,
         // The author's change goes back into the queue; a published item shows "Updated".
         ...(!reviewer && { status: "submitted" as const }),
         ...(row.status === "published" && { editedAt: await stamp(db) }),
@@ -166,7 +228,7 @@ export const memo = {
       .where(reviewer ? eq(t.memoItem.id, row.id) : and(eq(t.memoItem.id, row.id), open))
       .returning();
     if (!updated) throw new ORPCError("FORBIDDEN");
-    return one(db, updated);
+    return one(context, updated);
   }),
   review: os.memo.review.handler(async ({ context, input }) => {
     const { db } = context;
@@ -186,7 +248,7 @@ export const memo = {
       .where(and(eq(t.memoItem.id, row.id), ne(t.memoItem.status, "published")))
       .returning();
     if (!updated) throw new ORPCError("FORBIDDEN");
-    return one(db, updated);
+    return one(context, updated);
   }),
   publish: os.memo.publish.handler(async ({ context, input }) => {
     const { db } = context;
@@ -198,9 +260,20 @@ export const memo = {
       .where(and(eq(t.memoItem.weekOf, weekOf), eq(t.memoItem.status, "approved")))
       .returning();
     // One notice to each person a new item reaches; it names no item, so nobody learns of the others'.
-    const reached = await Promise.all(rows.map((r) => recipients(db, r.audience, context.today)));
-    const staff = new Set(reached.flatMap((r) => r.staff));
-    const students = new Set(reached.flatMap((r) => r.students));
+    const staff = new Set<PersonId>();
+    const students = new Set<PersonId>();
+    const guardiansOf = new Set<PersonId>();
+    const reached = await Promise.all(
+      rows.map(async ({ audience }) => ({
+        to: "to" in audience ? audience.to : "both",
+        ...(await recipients(db, audience, context.today)),
+      })),
+    );
+    for (const r of reached) {
+      for (const id of r.staff) staff.add(id);
+      if (r.to !== "parents") for (const id of r.students) students.add(id);
+      if (r.to !== "students") for (const id of r.students) guardiansOf.add(id);
+    }
     if (rows.length > 0)
       await context.notify?.({
         title: `Memo, week of ${weekOf}`,
@@ -212,7 +285,7 @@ export const memo = {
           },
         },
         people: [...staff, ...students],
-        guardiansOf: [...students],
+        guardiansOf: [...guardiansOf],
       });
     return { published: rows.length };
   }),

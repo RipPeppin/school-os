@@ -28,7 +28,7 @@ Use this for Islamic Studies, Arabic, Quran or anything else your school writes 
 5. Open **Added** and check the subject, grades and parent of each standard, then tap **Save**. A comma in the wrong place moves them along.
 6. Tap **Download spreadsheet** and keep that copy. It has a permanent ID for each standard.
 
-If a row can't be read, school-os names the row and saves nothing. A file can be up to 20 MB, counting the IDs school-os adds.
+If a row can't be read, school-os names the row and saves nothing. A file can be up to 15 MB, counting the IDs school-os adds.
 
 ## Update a set
 

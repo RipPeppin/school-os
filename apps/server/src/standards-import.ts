@@ -357,7 +357,9 @@ export function compare(existing: StandardRow[], file: FileStandard[], newId: ()
   const added: StandardRow[] = [];
   const changed: { row: StandardRow; before: StandardRow }[] = [];
   const returned: typeof changed = [];
+  // Two standards the set has change places. A new or retired one shifts the rest, but that is no news.
   let moved = false;
+  let last = -1;
   const rows: StandardRow[] = [];
   for (const [position, s] of file.entries()) {
     const before = s.sourceId === null ? undefined : known.get(s.sourceId);
@@ -384,10 +386,11 @@ export function compare(existing: StandardRow[], file: FileStandard[], newId: ()
       before.grades.join() === grades.join();
     if (!before) added.push(row);
     else if (before.retired) returned.push({ row, before });
-    else if (!same) changed.push({ row, before });
-    // Only its place in the list differs: saved, but not worth a line in the preview, since one new
-    // standard moves every one after it.
-    else if (before.position !== position) moved = true;
+    else {
+      if (!same) changed.push({ row, before });
+      if (before.position < last) moved = true;
+      last = before.position;
+    }
   }
   const retired = existing.filter((s) => !s.retired && !inFile.has(s.sourceId));
   return { ok: true as const, value: { rows, added, changed, returned, retired, moved } };

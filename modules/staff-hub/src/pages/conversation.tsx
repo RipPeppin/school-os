@@ -37,6 +37,8 @@ type Props = Go & {
   messageId: string | undefined;
   passage: string | undefined;
   back: () => void;
+  /** Lets the places list unfold the channel of a conversation opened from a link. */
+  channelShown: (channelId: string | undefined) => void;
 };
 
 export function Conversation(props: Props) {
@@ -94,6 +96,7 @@ function Discussion({
   topicId,
   messageId,
   passage,
+  channelShown,
 }: Props & { data: HistoryPage; cursor: HubHistory; go: (next: HubHistory) => void }) {
   const { d, t, channels, channelName, dateOf, time, title, name, reach } = useHub();
   const { topic: h, messages, older, newer, focus } = data;
@@ -103,6 +106,7 @@ function Discussion({
     return () => reportReading(undefined);
   }, [reportReading, h.id]);
   const c = h.channelId ? channels.get(h.channelId) : undefined;
+  useEffect(() => channelShown(c?.id), [channelShown, c?.id]);
   const participants = h.participants.length ? h.participants : (c?.members ?? []);
   const pane = useRef<HTMLElement>(null);
   const tail = useRef(true);

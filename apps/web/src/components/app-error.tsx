@@ -31,9 +31,19 @@ export function isChunkLoadError(error: unknown): boolean {
 
 const reload = () => location.reload();
 
+/** Retries what a boundary caught. A failed query would throw its cached error again without the reset. */
+function useRetry(reset: () => void) {
+  const queries = useQueryErrorResetBoundary();
+  return () => {
+    queries.reset();
+    reset();
+  };
+}
+
 /** The whole app failed to load (server down, or a bug): say so and offer a retry. */
 export function AppError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t, i18n } = useTranslation();
+  const retry = useRetry(onRetry);
   const chunk = isChunkLoadError(error);
   return (
     <main dir={i18n.dir()} className="flex min-h-svh items-center justify-center bg-muted p-4">
@@ -44,7 +54,7 @@ export function AppError({ error, onRetry }: { error: unknown; onRetry: () => vo
         <AlertDescription className="flex flex-col items-start gap-3">
           <p>{t(chunk ? "newVersion.description" : "appError.description")}</p>
           {!chunk && <p className="text-xs">{t(`errors.${errorKind(error)}`)}</p>}
-          <Button variant="outline" onClick={chunk ? reload : onRetry}>
+          <Button variant="outline" onClick={chunk ? reload : retry}>
             {t(chunk ? "newVersion.reload" : "appError.retry")}
           </Button>
           {!chunk && <CopyErrorDetails errorRef={crashRef(error)} />}
@@ -71,7 +81,7 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, { erro
 /** One screen failed inside the shell: the sidebar and the other screens keep working. */
 export function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
   const { t } = useTranslation();
-  const queries = useQueryErrorResetBoundary();
+  const retry = useRetry(reset);
   // Signed out: the root route shows the sign-in screen instead.
   if (isSignedOut(error)) throw error;
   const chunk = isChunkLoadError(error);
@@ -90,15 +100,7 @@ export function ScreenError({ error, reset }: { error: unknown; reset: () => voi
           <Button onClick={reload}>{t("newVersion.reload")}</Button>
         ) : (
           <>
-            <Button
-              onClick={() => {
-                // A failed query would throw its cached error again without this.
-                queries.reset();
-                reset();
-              }}
-            >
-              {t("screenError.retry")}
-            </Button>
+            <Button onClick={retry}>{t("screenError.retry")}</Button>
             <ReportButton errorRef={crashRef(error)} />
             <Link to="/" className={buttonVariants({ variant: "outline" })}>
               {t("screenError.home")}

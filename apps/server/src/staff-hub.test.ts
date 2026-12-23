@@ -1,4 +1,4 @@
-import { mkdtemp, rm, utimes } from "node:fs/promises";
+import { mkdtemp, readFile, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { hubTitle } from "@school-os/contract/staff-text";
@@ -110,6 +110,463 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     expect(rows.filter((m) => m.sentAt > new Date(FAKE_SCHOOL_NOW).toISOString())).toEqual([]);
   });
 
+  it("keeps a mention or direct message in Needs you until a reply or No reply needed (issue 748)", async () => {
+    const needs = async () => (await sara.front()).items;
+    const row = async (topicId: string) => (await needs()).find((i) => i.topicId === topicId);
+    const grade6 = await grade();
+    const mention = await imran.send(
+      send(imranId, grade6, "Sara, can you take the gate?", { mentions: [DEMO.teacher] }),
+    );
+    const direct = await imran.send(
+      send(imranId, { kind: "direct", recipients: [DEMO.teacher] }, "Do you have a spare key?"),
+    );
+    const own = await sara.send(send(DEMO.teacher, grade6, "Who has the projector?"));
+    const answered = await imran.send(send(imranId, await reply(own.topicId!), "It is in room 4."));
+    expect((await row(mention.topicId!))?.kind).toBe("mention");
+    expect((await row(direct.topicId!))?.kind).toBe("direct");
+    expect((await row(own.topicId!))?.kind).toBe("reply");
+    const counted = (await sara.front()).channels.find(
+      (c) => c.channelId === "group:demo-grade-six",
+    );
+    expect(counted?.unread).toBeGreaterThanOrEqual(2);
+
+    // Reading clears a reply to her own conversation, never a mention or a direct message.
+    for (const sent of [mention, direct, answered]) {
+      const seq = (await sara.history({ topicId: sent.topicId! })).messages.at(-1)!.seq;
+      await sara.state({ topicId: sent.topicId!, action: { kind: "read", through: seq } });
+    }
+    expect(await row(own.topicId!)).toBeUndefined();
+    expect(await row(mention.topicId!)).toBeDefined();
+    expect(await row(direct.topicId!)).toBeDefined();
+
+    const waiting = (await row(direct.topicId!))!;
+    await sara.state({
+      topicId: direct.topicId!,
+      action: { kind: "noReply", through: waiting.seq },
+    });
+    expect(await row(direct.topicId!)).toBeUndefined();
+    await sara.state({
+      topicId: direct.topicId!,
+      action: { kind: "noReply", through: waiting.doneSeq },
+    });
+    expect(await row(direct.topicId!)).toBeDefined();
+    await sara.send(send(DEMO.teacher, await reply(direct.topicId!), "Yes, I will bring it."));
+    expect(await row(direct.topicId!)).toBeUndefined();
+    // A later message asks again.
+    await imran.send(send(imranId, await reply(direct.topicId!), "Thank you. When?"));
+    expect(await row(direct.topicId!)).toBeDefined();
+
+    // Leaving a channel takes its words out of Needs you.
+    const everyone = (await sara.directory()).channels.find((c) => c.name === "Events")!;
+    await imran.channel({ kind: "join", channelId: everyone.id, join: true });
+    const theirs = (await imran.directory()).channels.find((c) => c.id === everyone.id)!;
+    const posted = await imran.send(
+      send(
+        imranId,
+        { kind: "channel", channelId: everyone.id, title: "", audience: theirs.audience },
+        "Sara, chairs for Friday?",
+        { mentions: [DEMO.teacher] },
+      ),
+    );
+    expect(await row(posted.topicId!)).toBeDefined();
+    await sara.channel({ kind: "join", channelId: everyone.id, join: false });
+    expect(await row(posted.topicId!)).toBeUndefined();
+    expect((await sara.front()).channels.map((c) => c.channelId)).not.toContain(everyone.id);
+    await sara.channel({ kind: "join", channelId: everyone.id, join: true });
+  });
+
+  it("keeps an unanswered mention waiting behind a later reply to your own conversation (issue 748)", async () => {
+    const group = await makeGroup("Projector cover", [DEMO.teacher, imranId]);
+    const own = await sara.send(send(DEMO.teacher, toChannel(group), "Projector rota"));
+    const topicId = own.topicId!;
+    await imran.send(
+      send(imranId, await reply(topicId), "Sara, can you do Monday?", { mentions: [DEMO.teacher] }),
+    );
+    await imran.send(send(imranId, await reply(topicId), "I have Tuesday."));
+    const seq = (await sara.history({ topicId })).messages.at(-1)!.seq;
+    await sara.state({ topicId, action: { kind: "read", through: seq } });
+    const row = (await sara.front()).items.find((i) => i.topicId === topicId);
+    expect(row).toMatchObject({ kind: "mention", excerpt: "Sara, can you do Monday?" });
+  });
+
+  it("keeps a dismissal through a merge and a split, and hides nothing else (issue 748)", async () => {
+    const group = await makeGroup("Gate cover", [DEMO.teacher, imranId]);
+    const ask = async (body: string) =>
+      (await imran.send(send(imranId, toChannel(group), body, { mentions: [DEMO.teacher] })))
+        .topicId!;
+    const row = async (topicId: string) =>
+      (await sara.front()).items.find((i) => i.topicId === topicId);
+    const dismiss = async (topicId: string) =>
+      sara.state({
+        topicId,
+        action: { kind: "noReply", through: (await row(topicId))!.seq },
+      });
+    const merge = (from: string, into: string) =>
+      head.organise({ topicId: from, action: { kind: "merge", into } });
+    const plain = (await imran.send(send(imranId, toChannel(group), "Gate notes"))).topicId!;
+    const done = await ask("Can you open the gate?");
+    await dismiss(done);
+    await merge(done, plain);
+    expect(await row(plain)).toBeUndefined();
+
+    // An older mention she never dismissed still waits after a dismissed one joins it.
+    const open = await ask("Can you lock the gate?");
+    const later = await ask("Can you check the gate?");
+    await dismiss(later);
+    await merge(later, open);
+    expect(await row(open)).toBeDefined();
+
+    await dismiss(open);
+    const [, second] = (await sara.history({ topicId: open })).messages;
+    const split = await head.organise({
+      topicId: open,
+      action: { kind: "split", messageId: second!.id, title: "Checking the gate" },
+    });
+    expect(await row(split.topicId)).toBeUndefined();
+  });
+
+  it("keeps an unread mention on the row when a plain reply follows it (issue 848)", async () => {
+    const group = await makeGroup("Unread cover", [DEMO.teacher, imranId]);
+    const topicId = (await sara.send(send(DEMO.teacher, toChannel(group), "Bus rota"))).topicId!;
+    await imran.send(
+      send(imranId, await reply(topicId), "Sara, the early bus?", { mentions: [DEMO.teacher] }),
+    );
+    await imran.send(send(imranId, await reply(topicId), "Mine is the late one."));
+    const row = async () => (await sara.front()).items.find((i) => i.topicId === topicId);
+    expect(await row()).toMatchObject({ kind: "mention", excerpt: "Sara, the early bus?" });
+    // Set aside, the unread reply to her own conversation is what is left.
+    await sara.state({ topicId, action: { kind: "noReply", through: (await row())!.seq } });
+    expect(await row()).toMatchObject({ kind: "reply", excerpt: "Mine is the late one." });
+  });
+
+  it("counts a post as an answer only if it came after the mention in that conversation (issue 848)", async () => {
+    const group = await makeGroup("Merge cover", [DEMO.teacher, imranId]);
+    const ask = async (body: string) =>
+      (await imran.send(send(imranId, toChannel(group), body, { mentions: [DEMO.teacher] })))
+        .topicId!;
+    const note = async (body: string) =>
+      (await imran.send(send(imranId, toChannel(group), body))).topicId!;
+    const row = async (topicId: string) =>
+      (await sara.front()).items.find((i) => i.topicId === topicId);
+    const answer = async (topicId: string, body: string) =>
+      sara.send(send(DEMO.teacher, await reply(topicId), body));
+    const merge = (from: string, into: string) =>
+      head.organise({ topicId: from, action: { kind: "merge", into } });
+
+    // Her post in the conversation merged into, later than the mention, is not an answer.
+    const lunch = await note("Lunch notes");
+    const asked = await ask("Can you cover lunch?");
+    await answer(lunch, "The list is on the door.");
+    await merge(asked, lunch);
+    const cover = { kind: "mention", excerpt: "Can you cover lunch?" };
+    expect(await row(lunch)).toMatchObject(cover);
+    // Nor after a second merge.
+    const second = await note("More lunch notes");
+    await answer(second, "Trays are clean.");
+    await merge(lunch, second);
+    expect(await row(second)).toMatchObject(cover);
+    // A split carries it too.
+    const mentionId = (await row(second))!.messageId;
+    const split = await head.organise({
+      topicId: second,
+      action: { kind: "split", messageId: mentionId, title: "Lunch cover" },
+    });
+    expect(await row(split.topicId)).toMatchObject(cover);
+    // Writing after the merge answers it.
+    await answer(split.topicId, "I will cover lunch.");
+    expect(await row(split.topicId)).toBeUndefined();
+
+    // A dismissed conversation joining it doesn't carry "No reply needed" past it.
+    const waits = await note("Chair notes");
+    const chairs = await ask("Can you stack chairs?");
+    await answer(waits, "Which chairs?");
+    await merge(chairs, waits);
+    const later = await ask("Can you fold the tables?");
+    await sara.state({
+      topicId: later,
+      action: { kind: "noReply", through: (await row(later))!.seq },
+    });
+    await merge(later, waits);
+    expect(await row(waits)).toBeDefined();
+    await sara.state({
+      topicId: waits,
+      action: { kind: "noReply", through: (await row(waits))!.seq },
+    });
+
+    // The mention in the conversation merged into, her post in the one merged.
+    const kept = await ask("Can you count the trays?");
+    const from = await note("Tray notes");
+    await answer(from, "Noted.");
+    await merge(from, kept);
+    expect(await row(kept)).toMatchObject({ excerpt: "Can you count the trays?" });
+
+    // Answered in its own conversation before the merge stays answered.
+    const done = await ask("Can you lock up?");
+    await answer(done, "Yes.");
+    const into = await note("Lock notes");
+    await merge(done, into);
+    expect(await row(into)).toBeUndefined();
+  });
+
+  it("keeps an unread reply to your conversation waiting through a split or merge (issue 848)", async () => {
+    const group = await makeGroup("Reply cover", [DEMO.teacher, imranId]);
+    const mine = async (body: string) =>
+      (await sara.send(send(DEMO.teacher, toChannel(group), body))).topicId!;
+    const theirs = async (body: string) =>
+      (await imran.send(send(imranId, toChannel(group), body))).topicId!;
+    const say = async (topicId: string, body: string) =>
+      imran.send(send(imranId, await reply(topicId), body));
+    const row = async (topicId: string) =>
+      (await sara.front()).items.find((i) => i.topicId === topicId);
+    const read = async (topicId: string) => {
+      const through = (await sara.history({ topicId })).messages.at(-1)!.seq;
+      await sara.state({ topicId, action: { kind: "read", through } });
+    };
+    const merge = (from: string, into: string) =>
+      head.organise({ topicId: from, action: { kind: "merge", into } });
+    const splitLast = async (topicId: string) => {
+      const messageId = (await sara.history({ topicId })).messages.at(-1)!.id;
+      const action = { kind: "split" as const, messageId, title: "Split off" };
+      return (await head.organise({ topicId, action })).topicId;
+    };
+
+    // Split: the moderator starts the new conversation, the reply is still hers to read.
+    const rota = await mine("Rota");
+    await say(rota, "Read already.");
+    await read(rota);
+    await say(rota, "Unread reply.");
+    const moved = await splitLast(rota);
+    expect(await row(moved)).toMatchObject({ excerpt: "Unread reply." });
+    expect(await row(rota)).toBeUndefined();
+    await read(moved);
+    expect(await row(moved)).toBeUndefined();
+
+    // A read reply does not come back.
+    const bells = await mine("Bells");
+    await say(bells, "Seen.");
+    await read(bells);
+    expect(await row(await splitLast(bells))).toBeUndefined();
+
+    // Merge into someone else's conversation, read further than the reply that moves in.
+    const keys = await mine("Keys");
+    await say(keys, "Unread keys.");
+    const other = await theirs("Other notes");
+    await read(other);
+    await merge(keys, other);
+    expect(await row(other)).toMatchObject({ excerpt: "Unread keys." });
+    // And through a second merge, past a "No reply needed" there.
+    const last = await theirs("Last notes");
+    await say(last, "Newer note.");
+    const through = (await sara.history({ topicId: last })).messages.at(-1)!.seq;
+    await sara.state({ topicId: last, action: { kind: "noReply", through } });
+    await read(last);
+    await merge(other, last);
+    expect(await row(last)).toMatchObject({ excerpt: "Unread keys." });
+    await read(last);
+    expect(await row(last)).toBeUndefined();
+
+    // Muted stays quiet.
+    const quiet = await mine("Quiet");
+    await say(quiet, "Muted reply.");
+    await sara.state({ topicId: quiet, action: { kind: "mute", active: true } });
+    expect(await row(await splitLast(quiet))).toBeUndefined();
+    const hushed = await mine("Hushed");
+    await say(hushed, "Muted reply.");
+    await sara.state({ topicId: hushed, action: { kind: "mute", active: true } });
+    const host = await theirs("Host");
+    await merge(hushed, host);
+    expect(await row(host)).toBeUndefined();
+
+    // Read before the merge stays read.
+    const done = await mine("Done");
+    await say(done, "Seen too.");
+    await read(done);
+    const into = await theirs("Into");
+    await merge(done, into);
+    expect(await row(into)).toBeUndefined();
+  });
+
+  /** Conversations in a new channel that Sara and Imran share, to merge and split (issue 866). */
+  const carriedSetup = async (name: string) => {
+    const group = await makeGroup(name, [DEMO.teacher, imranId]);
+    const say = async (topicId: string, body: string, mentions: PersonId[] = []) =>
+      imran.send(send(imranId, await reply(topicId), body, { mentions }));
+    const items = async () => (await sara.front()).items;
+    const row = async (topicId: string) => (await items()).find((i) => i.topicId === topicId);
+    const last = async (topicId: string) => (await sara.history({ topicId })).messages.at(-1)!;
+    return {
+      say,
+      items,
+      row,
+      mine: async (body: string) =>
+        (await sara.send(send(DEMO.teacher, toChannel(group), body))).topicId!,
+      theirs: async (body: string, mentions: PersonId[] = []) =>
+        (await imran.send(send(imranId, toChannel(group), body, { mentions }))).topicId!,
+      read: async (topicId: string) =>
+        sara.state({ topicId, action: { kind: "read", through: (await last(topicId)).seq } }),
+      dismiss: async (topicId: string) =>
+        sara.state({
+          topicId,
+          action: { kind: "noReply", through: (await row(topicId))!.seq },
+        }),
+      mute: async (topicId: string, active: boolean) =>
+        sara.state({ topicId, action: { kind: "mute", active } }),
+      merge: (from: string, into: string) =>
+        head.organise({ topicId: from, action: { kind: "merge", into } }),
+      splitLast: async (topicId: string) => {
+        const action = {
+          kind: "split" as const,
+          messageId: (await last(topicId)).id,
+          title: "Split off",
+        };
+        return (await head.organise({ topicId, action })).topicId;
+      },
+    };
+  };
+
+  it("keeps a dismissed mention dismissed through a merge that carries a reply (issue 866)", async () => {
+    const c = await carriedSetup("Dismiss cover");
+    const keys = await c.mine("Keys");
+    await c.say(keys, "Unread keys.");
+    const other = await c.theirs("Can you lock up?", [DEMO.teacher]);
+    await c.dismiss(other);
+    await c.merge(keys, other);
+    expect(await c.row(other)).toMatchObject({ kind: "reply", excerpt: "Unread keys." });
+    await c.say(other, "And the windows?", [DEMO.teacher]);
+    expect(await c.row(other)).toMatchObject({ kind: "mention", excerpt: "And the windows?" });
+    await c.dismiss(other);
+    expect(await c.row(other)).toMatchObject({ kind: "reply", excerpt: "Unread keys." });
+    await c.read(other);
+    expect(await c.row(other)).toBeUndefined();
+  });
+
+  it("shows the newest reply while a carried one is unread (issue 866)", async () => {
+    const c = await carriedSetup("Newest cover");
+    const newest = async (topicId: string, body: string) => {
+      expect((await c.items())[0]).toMatchObject({ topicId, excerpt: body });
+    };
+    // Carried into someone else's conversation.
+    const keys = await c.mine("Keys");
+    await c.say(keys, "Unread keys.");
+    const other = await c.theirs("Other notes");
+    await c.read(other);
+    await c.merge(keys, other);
+    await c.theirs("Elsewhere", [DEMO.teacher]);
+    await c.say(other, "Found them.");
+    await newest(other, "Found them.");
+    // Split off into the moderator's conversation.
+    const rota = await c.mine("Rota");
+    await c.say(rota, "Unread rota.");
+    const moved = await c.splitLast(rota);
+    await c.say(moved, "Rota changed.");
+    await newest(moved, "Rota changed.");
+    await c.read(moved);
+    expect(await c.row(moved)).toBeUndefined();
+    await c.say(moved, "After reading.");
+    expect(await c.row(moved)).toBeUndefined();
+    // Both hers: what she had read in the one merged into never takes the row.
+    const bells = await c.mine("Bells");
+    await c.say(bells, "Unread bells.");
+    const gate = await c.mine("Gate");
+    await c.say(gate, "Read at the gate.");
+    await c.read(gate);
+    await c.merge(bells, gate);
+    expect(await c.row(gate)).toMatchObject({ excerpt: "Unread bells." });
+    await c.say(gate, "New at the gate.");
+    await newest(gate, "New at the gate.");
+  });
+
+  it("brings back a muted conversation's unread reply when unmuted, after a split (issue 866)", async () => {
+    const c = await carriedSetup("Muted cover");
+    const rota = await c.mine("Rota");
+    await c.say(rota, "Muted rota.");
+    await c.mute(rota, true);
+    const moved = await c.splitLast(rota);
+    expect(await c.row(moved)).toBeUndefined();
+    await c.mute(moved, false);
+    expect(await c.row(moved)).toMatchObject({ excerpt: "Muted rota." });
+  });
+
+  it("never mutes a conversation merged into, and leaves a muted reply to its unread count (issue 866)", async () => {
+    const c = await carriedSetup("Muted merge");
+    const keys = await c.mine("Keys");
+    await c.say(keys, "Muted keys.");
+    await c.mute(keys, true);
+    const other = await c.theirs("Other notes");
+    await c.read(other);
+    await c.merge(keys, other);
+    expect(await c.row(other)).toBeUndefined();
+    const { topic } = await sara.history({ topicId: other });
+    expect(topic.muted).toBe(false);
+  });
+
+  it("lets No reply needed clear a mention a merge carried (issue 866)", async () => {
+    const c = await carriedSetup("Carried mention");
+    const b = await c.theirs("Can you lock up?", [DEMO.teacher]);
+    const a = await c.mine("Keys");
+    await c.merge(a, b);
+    expect(await c.row(b)).toMatchObject({ kind: "mention" });
+    await c.dismiss(b);
+    expect(await c.row(b)).toBeUndefined();
+  });
+
+  it("follows a carried reply only in the conversation that holds it (issue 866)", async () => {
+    const c = await carriedSetup("Followed cover");
+    const keys = await c.mine("Keys");
+    await c.say(keys, "Unread keys.");
+    const other = await c.theirs("Other notes");
+    await c.merge(keys, other);
+    await c.say(other, "Side talk.");
+    const moved = await c.splitLast(other);
+    await c.say(moved, "More side talk.");
+    expect(await c.row(moved)).toBeUndefined();
+    expect(await c.row(other)).toMatchObject({ excerpt: "Unread keys." });
+  });
+
+  it("keeps the newest followed reply on the row through a second merge (issue 866)", async () => {
+    const c = await carriedSetup("Twice merged");
+    const keys = await c.mine("Keys");
+    await c.say(keys, "Unread keys.");
+    const other = await c.theirs("Other notes");
+    await c.merge(keys, other);
+    await c.say(other, "Found them.");
+    const third = await c.theirs("Third notes");
+    await c.merge(other, third);
+    expect(await c.row(third)).toMatchObject({ excerpt: "Found them." });
+    await c.read(third);
+    expect(await c.row(third)).toBeUndefined();
+  });
+
+  it("leaves muted channels and conversations out of the unread counts (issue 748)", async () => {
+    const group = await makeGroup("Quiet cover", [DEMO.teacher, imranId]);
+    const first = await imran.send(send(imranId, toChannel(group), "First note"));
+    await imran.send(send(imranId, toChannel(group), "Second note"));
+    const target = toChannel(group);
+    if (target.kind !== "channel") throw new Error("Expected a channel");
+    const count = async () =>
+      (await sara.front()).channels.find((c) => c.channelId === target.channelId)?.unread ?? 0;
+    expect(await count()).toBe(2);
+    await sara.state({ topicId: first.topicId!, action: { kind: "mute", active: true } });
+    expect(await count()).toBe(1);
+    const { preferences } = await sara.directory();
+    await sara.preferences({ ...preferences, mutedChannels: [target.channelId] });
+    expect(await count()).toBe(0);
+    await sara.preferences(preferences);
+  });
+
+  it("opens for someone who saved a layout before there was only one (issue 748)", async () => {
+    const profile = index.schoolSchema.hubProfile;
+    const { preferences } = await sara.directory();
+    const old = { ...preferences, layout: "chats", activity: true };
+    await db()
+      .insert(profile)
+      .values({ personId: DEMO.teacher, preferences: old })
+      .onConflictDoUpdate({ target: profile.personId, set: { preferences: old } });
+    const now = (await sara.directory()).preferences;
+    expect(now).not.toHaveProperty("layout");
+    await sara.preferences(now);
+  });
+
   it("uses live grade groups, shows only professional identity and excludes families, including on direct links", async () => {
     const d = await sara.directory();
     expect(d.people.find((p) => p.id === DEMO.teacher)).not.toHaveProperty("email");
@@ -156,6 +613,88 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       await Promise.all(profiles.map(({ client, preferences }) => client.preferences(preferences)));
     }
   });
+
+  it.each([
+    ["a conversation", "read"],
+    ["a direct chat", "pin"],
+  ] as const)(
+    "sends to %s while the sender's other tab first saves a %s there (issue 851)",
+    async (place, kind) => {
+      const target: HubTarget =
+        place === "a direct chat" ? { kind: "direct", recipients: [DEMO.teacher] } : await grade();
+      const { topicId } = await imran.send(send(imranId, target, "Is the hall free?"));
+      const through = (await sara.history({ topicId: topicId! })).messages.at(-1)!.seq;
+      const other = await imran.send(send(imranId, await grade(), "Another conversation"));
+      const { hubMessage: m, hubState: s } = index.schoolSchema;
+      // Sara has no row for this conversation yet, so both requests try to create it.
+      const own = and(eq(s.topicId, topicId!), eq(s.personId, DEMO.teacher));
+      const rows = () => db().select().from(s).where(own);
+      if (place === "a direct chat") await db().delete(s).where(own);
+      expect(await rows()).toEqual([]);
+
+      const message = send(
+        DEMO.teacher,
+        place === "a direct chat"
+          ? { kind: "direct", recipients: [imranId] }
+          : await reply(topicId!),
+        "Yes, all morning.",
+      );
+      const blocked = async () => {
+        const { rows: found } = await db().execute<{ n: number }>(sql`select count(*)::int as n
+          from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+        return found[0]!.n;
+      };
+      // Hold the send between its topic lock and its read marker: an uncommitted message with the
+      // same key makes its insert wait until this transaction rolls back.
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let holding = () => {};
+      const held = new Promise<void>((resolve) => (holding = resolve));
+      const undo = new Error("undo");
+      const blocker = db()
+        .transaction(async (tx) => {
+          await tx.insert(m).values({
+            id: crypto.randomUUID(),
+            topicId: other.topicId!,
+            authorId: DEMO.teacher,
+            senderId: DEMO.teacher,
+            clientId: message.clientId,
+            body: "",
+            sentAt: new Date().toISOString(),
+          });
+          holding();
+          await released;
+          throw undo;
+        })
+        .catch((error: unknown) => {
+          if (error !== undo) throw error;
+        });
+      await Promise.race([held, blocker]);
+      const sending = sara.send(message);
+      await vi.waitFor(async () => expect(await blocked()).toBe(1), 5000);
+      let marked = false;
+      const marking = sara
+        .state({
+          topicId: topicId!,
+          action: kind === "read" ? { kind, through } : { kind, active: true },
+        })
+        .finally(() => (marked = true));
+      const both = Promise.allSettled([sending, marking]);
+      try {
+        await vi.waitFor(async () => expect(marked || (await blocked()) === 2).toBe(true), 5000);
+      } finally {
+        release();
+        await blocker;
+      }
+      expect((await both).filter((result) => result.status === "rejected")).toEqual([]);
+
+      const sent = (await sara.history({ topicId: topicId! })).messages.filter(
+        (row) => row.body === message.body,
+      );
+      expect(sent).toHaveLength(1);
+      expect(await rows()).toMatchObject([{ readSeq: sent[0]!.seq, pinned: kind === "pin" }]);
+    },
+  );
 
   it("resends after acceptance exactly once, protects recipients and wakes a waiting tab", async () => {
     const first = send(DEMO.teacher, await grade(), "Cover the east wing?\nI have a meeting.", {
@@ -2210,6 +2749,39 @@ describePostgres("Staff Hub on PostgreSQL", () => {
       clock.setNow(FAKE_SCHOOL_NOW);
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  // Last: the upgrade statement runs over every seeded conversation.
+  it("upgrades without bringing back what was read long ago, and never drops an unread message (issue 848)", async () => {
+    const group = await makeGroup("Old cover", [DEMO.teacher, imranId]);
+    const ask = async (body: string, age: number) => {
+      const sent = await imran.send(
+        send(imranId, toChannel(group), body, { mentions: [DEMO.teacher] }),
+      );
+      const { hubMessage } = index.schoolSchema;
+      await db()
+        .update(hubMessage)
+        .set({ sentAt: new Date(Date.now() - age * 86400000).toISOString() })
+        .where(eq(hubMessage.topicId, sent.topicId!));
+      return sent.topicId!;
+    };
+    const read = async (topicId: string) => {
+      const seq = (await sara.history({ topicId })).messages.at(-1)!.seq;
+      await sara.state({ topicId, action: { kind: "read", through: seq } });
+    };
+    const old = await ask("Old and read", 60);
+    const unread = await ask("Old and unread", 60);
+    const fresh = await ask("Read this week", 1);
+    await read(old);
+    await read(fresh);
+    const migration = await readFile(
+      new URL("../drizzle/school/0069_staff_hub_kept_waiting.sql", import.meta.url),
+      "utf8",
+    );
+    await db().execute(sql.raw(migration.split("--> statement-breakpoint").at(-1)!));
+    const waiting = (await sara.front()).items.map((i) => i.topicId);
+    expect(waiting).not.toContain(old);
+    expect(waiting).toEqual(expect.arrayContaining([unread, fresh]));
   });
 });
 

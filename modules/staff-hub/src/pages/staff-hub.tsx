@@ -12,8 +12,8 @@ import {
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  ArrowLeftIcon,
   BellIcon,
-  ChevronDownIcon,
   HashIcon,
   ListFilterIcon,
   PanelLeftCloseIcon,
@@ -26,16 +26,17 @@ import {
 } from "lucide-react";
 import type { HubAddress, HubFilter, PersonId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
+import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@school-os/ui/components/input-group";
-import { senderIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
 import { draftKey, forgetDraft } from "../draft.ts";
-import { StaffStatus, useDraftList, usePending, usePreferences } from "../hooks.ts";
+import { StaffStatus, useDraftList, usePending } from "../hooks.ts";
 import { Conversation } from "./conversation.tsx";
-import { Activity, FilterPicker, SearchFilters, Topics } from "./inbox.tsx";
+import { Activity, SearchFilters, Topics } from "./inbox.tsx";
 import { MessageMenu } from "./message.tsx";
 import { NewMessage } from "./quick-message.tsx";
-import { Choice, Failure, Loading, Modal, StaffOnly, matches, useHub, useText } from "./parts.tsx";
+import { Failure, Loading, Modal, StaffOnly, useHub, useText } from "./parts.tsx";
+import { Front, Places } from "./places.tsx";
 import type { Panel } from "./settings.tsx";
 
 const Settings = lazy(() => import("./settings.tsx"));
@@ -44,14 +45,15 @@ type Route = {
   topic?: string | undefined;
   message?: string | undefined;
   channel?: string | undefined;
-  view?: "activity" | "mentions" | "alerts" | undefined;
+  view?: "activity" | "all" | "mentions" | "alerts" | undefined;
 };
 type Popup =
   | Panel
   | { kind: "compose"; channelId?: string | undefined; people?: PersonId[] }
   | { kind: "filter" }
-  | { kind: "drafts" }
-  | { kind: "layout" };
+  | { kind: "drafts" };
+
+const chips = ["open", "unread", "saved", "resolved"] as const;
 
 export function StaffHubPage(props: Route) {
   return (
@@ -66,14 +68,10 @@ export function StaffHubPage(props: Route) {
 function Panes({
   list,
   children,
-  compact,
-  expanded,
   focused,
 }: {
   list: ReactNode;
   children: ReactNode;
-  compact: boolean;
-  expanded: boolean;
   focused: boolean;
 }) {
   const t = useText();
@@ -111,9 +109,7 @@ function Panes({
       <div
         id={id}
         className={cn(
-          "relative flex min-h-0 min-w-0 flex-col bg-background lg:border-e",
-          compact ? "shrink-0" : "flex-1",
-          expanded && "hidden lg:flex",
+          "relative hidden min-h-0 min-w-0 flex-col bg-background lg:flex lg:border-e",
           focused && "lg:hidden",
         )}
       >
@@ -159,12 +155,10 @@ function Panes({
 function Hub({ topic, message, channel, view, person }: Route) {
   const { t, d, channelName, channels } = useHub();
   const navigate = useNavigate();
-  const preferences = usePreferences();
   const [popup, set] = useState<Popup | null>(null);
   const [search, find] = useState("");
   const [phrase, commit] = useState("");
   const [filter, filterBy] = useState<HubFilter>({});
-  const [channelSearch, lookup] = useState("");
   const pending = usePending();
   const [showPending, revealPending] = useState(false);
   const waiting = pending.length > 0;
@@ -175,22 +169,22 @@ function Hub({ topic, message, channel, view, person }: Route) {
   }, [waiting]);
   const live = useContext(StaffStatus);
   const alerts = live?.alerts ? t("alertsTotal", { n: live.alerts }) : t("alerts");
-  const [listChannels, toggle] = useState(false);
   const previous = useRef<Route[]>([]);
   const [selection, highlight] = useState<{ id: string; passage: string } | null>(null);
   const c = channel ? channels.get(channel) : undefined;
-  const showActivity = view === "activity" || (d.preferences.activity && view === undefined);
+  const [show, showing] = useState<(typeof chips)[number]>("open");
+  const [seen, saw] = useState<string | undefined>(undefined);
   const expanded = !!(topic || message);
   const [focus, focusOnly] = useState(false);
   const focused = focus && expanded;
-  const groupFirst = d.preferences.layout === "channels";
-  const isHub = d.preferences.layout === "inbox";
   const current = view === "alerts" || view === "mentions" ? view : (filter.filter ?? "all");
   const hasSearch = !!(phrase || filter.authorId || filter.file || filter.from || filter.until);
-  const showResults =
+  const feed =
     hasSearch ||
-    ["alerts", "mentions", "groups", "saved", "reminders", "replies"].includes(current);
-  const feed = showResults || showActivity;
+    ["alerts", "mentions", "groups", "saved", "reminders", "replies"].includes(current) ||
+    (view === "activity" && current !== "all");
+  const all = view === "all";
+  const front = !expanded && !channel && !all && !feed && current === "all";
   const base = { channel, view };
   const go = (route: Route) => void navigate({ to: "/staff-hub", search: route });
   const recipient =
@@ -211,19 +205,33 @@ function Hub({ topic, message, channel, view, person }: Route) {
   };
   const chat = (id: PersonId) => set({ kind: "compose", people: [id] });
   const back = () => go((message && previous.current.pop()) || base);
-  const clear = () => {
+  const reset = () => {
     filterBy({});
     find("");
     commit("");
+  };
+  const clear = () => {
+    reset();
     go({ channel });
   };
   const destination = (id: string | undefined, topicId?: string) => {
-    lookup("");
-    toggle(false);
-    filterBy({});
-    find("");
-    commit("");
+    reset();
     go({ channel: id, topic: topicId });
+  };
+  const places = {
+    open: (to: Route) => {
+      previous.current = [];
+      reset();
+      go(to);
+    },
+    channel: (id: string) => destination(id),
+    front: () => destination(undefined),
+    all: () => {
+      reset();
+      go({ view: "all" });
+    },
+    browse: () => set({ kind: "browse" }),
+    write: () => set({ kind: "compose" }),
   };
   const open = (id: string, nextChannel?: string | null) => {
     previous.current = [];
@@ -270,179 +278,181 @@ function Hub({ topic, message, channel, view, person }: Route) {
     filter: current,
     phrase: phrase.trim() || undefined,
   };
-  const available = d.channels.filter(
-    (row) => row.joined && matches(channelName(row.id) + " " + row.purpose, channelSearch),
-  );
-  const toggleView = (activity: boolean) => {
-    if (activity !== d.preferences.activity) preferences.mutate({ ...d.preferences, activity });
-    filterBy({});
-    find("");
-    commit("");
-    go({ channel, view: activity ? "activity" : undefined });
-  };
   useEffect(() => {
     const timer = setTimeout(() => commit(search), 100);
     return () => clearTimeout(timer);
   }, [search]);
-  const mode = (activity: boolean) => (
-    <Button
-      size="sm"
-      className="min-h-8 min-w-0 flex-1"
-      variant={feed === activity ? "secondary" : "ghost"}
-      aria-pressed={feed === activity}
-      onClick={() => toggleView(activity)}
-    >
-      {activity ? t("activity") : t("conversations")}
-    </Button>
-  );
-  const controls = (
-    <div className="flex min-w-0 flex-col gap-2 px-3 pt-3 pb-2">
-      <div className="flex min-w-0 items-center justify-between gap-1">
-        {mode(false)}
-        {mode(true)}
-      </div>
-      <div className="flex min-w-0 items-center gap-1.5">
-        <InputGroup className="min-w-0 flex-1">
-          <InputGroupInput
-            type="search"
-            dir="auto"
-            aria-label={t("search")}
-            placeholder={c ? t("searchInside") : t("search")}
-            maxLength={150}
-            value={search}
-            onChange={(e) => {
-              find(e.target.value);
-              if (expanded) go(base);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                commit(search);
-                go(base);
-              }
-            }}
-          />
-          <InputGroupAddon>
-            <SearchIcon aria-hidden />
-          </InputGroupAddon>
-        </InputGroup>
-        <Button
-          size="icon"
-          variant={hasSearch ? "secondary" : "outline"}
-          title={t("filters")}
-          aria-label={t("filters")}
-          onClick={() => set({ kind: "filter" })}
-        >
-          <ListFilterIcon aria-hidden />
-        </Button>
-      </div>
-      <div className="flex min-w-0 items-center gap-1.5">
-        <FilterPicker
-          value={current}
-          set={(value) => {
-            filterBy((f) => ({ ...f, filter: value }));
-            go({ channel });
-          }}
-        />
-        <Button
-          variant="ghost"
-          className="min-w-0 flex-1 justify-start"
-          aria-expanded={listChannels || (groupFirst && !c)}
-          onClick={() => {
-            if (groupFirst && c) destination(undefined);
-            else toggle(!listChannels);
-          }}
-        >
-          <HashIcon aria-hidden />
-          <bdi className="min-w-0 truncate">{c ? channelName(c.id) : t("channels")}</bdi>
-          <ChevronDownIcon aria-hidden className="ms-auto" />
-        </Button>
-        {c && (
-          <Button
-            size="icon"
-            variant="ghost"
-            title={t("allChannels")}
-            aria-label={t("allChannels")}
-            onClick={() => destination(undefined)}
-          >
-            <XIcon aria-hidden />
-          </Button>
-        )}
-      </div>
-      {!!live?.reminders && current !== "reminders" && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            find("");
-            commit("");
-            filterBy({ filter: "reminders" });
-            go({});
-          }}
-        >
-          {t("dueReminders", { n: live.reminders })}
-        </Button>
-      )}
-      {current === "unread" && feed && (
-        <p className="px-1 text-xs text-muted-foreground">
-          {t("quietBriefing", { n: live?.unread ?? 0 })}
-        </p>
-      )}
-      {hasSearch && (
-        <Button size="sm" variant="secondary" className="self-start" onClick={clear}>
-          <XIcon aria-hidden />
-          {t("clear")}
-        </Button>
-      )}
-      {c && (
-        <div className="flex items-center gap-1">
-          <Button
-            variant="link"
-            className="min-w-0 flex-1 justify-start px-0"
-            onClick={() => set({ kind: "channel", id: c.id })}
-          >
-            <span className="truncate">{t("channelMembers", { n: c.members.length })}</span>
-          </Button>
-          {c.canStart && (
-            <Button variant="outline" size="sm" onClick={compose}>
-              <PlusIcon aria-hidden />
-              {t("newTopic")}
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-  const channelList = (
-    <div className="flex flex-col gap-1 px-3 py-2">
-      <InputGroup>
+  // One input for every view, so typing never moves it. Its own line on narrow screens.
+  const searchBar = (
+    <div className="order-last flex w-full min-w-0 items-center gap-1.5 lg:order-none lg:w-72">
+      <InputGroup className="min-w-0 flex-1">
         <InputGroupInput
           type="search"
-          aria-label={t("findChannel")}
-          placeholder={t("findChannel")}
-          value={channelSearch}
-          onChange={(e) => lookup(e.target.value)}
+          dir="auto"
+          aria-label={t("search")}
+          placeholder={c ? t("searchInside") : t("search")}
+          maxLength={150}
+          value={search}
+          onChange={(e) => {
+            find(e.target.value);
+            if (expanded) go(base);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              commit(search);
+              go(base);
+            }
+          }}
         />
         <InputGroupAddon>
           <SearchIcon aria-hidden />
         </InputGroupAddon>
       </InputGroup>
-      {available.map((row) => (
-        <Button
-          key={row.id}
-          variant={row.id === channel ? "secondary" : "ghost"}
-          className="h-auto min-h-10 justify-start gap-2 px-2 text-start"
-          onClick={() => destination(row.id)}
-        >
-          <HashIcon aria-hidden />
-          <bdi className="truncate">{channelName(row.id)}</bdi>
-          <span className="ms-auto text-xs text-muted-foreground">{row.members.length}</span>
+      {hasSearch && (
+        <Button size="sm" variant="secondary" onClick={clear}>
+          <XIcon aria-hidden />
+          {t("clear")}
         </Button>
-      ))}
-      {!available.length && <p className="py-2 text-sm text-muted-foreground">{t("noMatches")}</p>}
-      <Button variant="outline" onClick={() => set({ kind: "browse" })}>
-        {t("browseChannels")}
+      )}
+      <Button
+        size="icon"
+        variant={hasSearch ? "secondary" : "outline"}
+        title={t("filters")}
+        aria-label={t("filters")}
+        onClick={() => set({ kind: "filter" })}
+      >
+        <ListFilterIcon aria-hidden />
       </Button>
     </div>
+  );
+  const due = !!live?.reminders && current !== "reminders" && (
+    <Button
+      size="sm"
+      variant="outline"
+      className="self-start"
+      onClick={() => {
+        reset();
+        filterBy({ filter: "reminders" });
+        go({});
+      }}
+    >
+      {t("dueReminders", { n: live.reminders })}
+    </Button>
+  );
+  const heading = phrase
+    ? t("resultsFor", { query: phrase })
+    : current !== "all"
+      ? t(current)
+      : all
+        ? t("allConversations")
+        : c
+          ? channelName(c.id)
+          : t("conversations");
+  // A place: a channel, all conversations or results. Back returns to the front page.
+  const place = (
+    <section className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="flex min-h-14 flex-wrap items-center gap-2 border-b px-2 py-2 sm:px-4">
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-11 sm:size-8"
+          aria-label={t("back")}
+          title={t("back")}
+          onClick={places.front}
+        >
+          <ArrowLeftIcon aria-hidden className="rtl:rotate-180" />
+        </Button>
+        <h2 className="min-w-44 flex-1 truncate text-base font-semibold">
+          <bdi>{heading}</bdi>
+        </h2>
+        {c && !feed && (
+          <>
+            <Button
+              variant="link"
+              className="min-h-11 px-1"
+              onClick={() => set({ kind: "channel", id: c.id })}
+            >
+              <HashIcon aria-hidden />
+              {t("channelMembers", { n: c.members.length })}
+            </Button>
+            {c.canStart && (
+              <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={compose}>
+                <PlusIcon aria-hidden />
+                {t("newTopic")}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+      {feed ? (
+        <section
+          aria-label={heading}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+          tabIndex={0}
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
+        >
+          {current === "unread" && (
+            <p className="py-2 text-xs text-muted-foreground">
+              {t("quietBriefing", { n: live?.unread ?? 0 })}
+            </p>
+          )}
+          <Activity {...props} key={JSON.stringify(query)} filter={query} active={!expanded} />
+        </section>
+      ) : (
+        <section
+          aria-label={heading}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+          tabIndex={0}
+          className="mx-auto min-h-0 w-full max-w-3xl min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
+          {all && current === "all" && (
+            <div className="px-4 py-3">
+              <ToggleGroup
+                aria-label={t("showWhich")}
+                variant="outline"
+                className="flex-wrap"
+                value={[show]}
+                onValueChange={(v: string[]) => {
+                  const next = chips.find((item) => item === v[0]);
+                  if (next) showing(next);
+                }}
+              >
+                {chips.map((item) => (
+                  <ToggleGroupItem key={item} value={item} className="min-h-11 sm:min-h-8">
+                    {t(item === "open" ? "openOnes" : item)}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+          )}
+          {all && current === "all" && show === "saved" ? (
+            <div className="px-4">
+              <Activity {...props} filter={{ filter: "saved" }} active />
+            </div>
+          ) : (
+            <Topics
+              key={JSON.stringify([channel, current, all && show])}
+              filter={{
+                channelId: c?.id,
+                filter:
+                  current !== "all" ? current : all && show !== "open" ? show : ("all" as const),
+              }}
+              current={topic}
+              open={props.open}
+            />
+          )}
+          {c && current === "all" && (
+            <Topics
+              key={"resolved:" + c.id}
+              heading={t("resolved")}
+              filter={{ channelId: c.id, filter: "resolved" }}
+              current={topic}
+              open={props.open}
+            />
+          )}
+        </section>
+      )}
+    </section>
   );
   if (!d.policy.enabled)
     return (
@@ -461,7 +471,6 @@ function Hub({ topic, message, channel, view, person }: Route) {
         )}
       </div>
     );
-  const browsing = (listChannels || (groupFirst && !c && current === "all")) && !hasSearch;
   return (
     <div data-staff-hub="" className="flex min-h-48 min-w-0 flex-1 flex-col">
       <header
@@ -473,6 +482,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
         <h1 className="me-auto min-w-0 truncate text-lg font-semibold tracking-tight sm:text-xl">
           {t("hub")}
         </h1>
+        {searchBar}
         {expanded && (
           <Button
             size="icon"
@@ -497,9 +507,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
           title={alerts}
           aria-label={alerts}
           onClick={() => {
-            find("");
-            commit("");
-            filterBy({});
+            reset();
             go({ view: "alerts" });
           }}
         >
@@ -538,7 +546,6 @@ function Hub({ topic, message, channel, view, person }: Route) {
             d.canCreate && { label: t("newChannel"), run: () => set({ kind: "create" }) },
             { label: t("drafts"), run: () => set({ kind: "drafts" }) },
             { label: t("openOutbox"), run: () => set({ kind: "outbox" }) },
-            { label: t("layoutMenu"), run: () => set({ kind: "layout" }) },
             d.canReview && { label: t("review"), run: () => set({ kind: "reports" }) },
             d.canConfigure && { label: t("policy"), run: () => set({ kind: "policy" }) },
           ]}
@@ -547,6 +554,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
           <SquarePenIcon aria-hidden data-icon="inline-start" />
           {t("newMessage")}
         </Button>
+        {due}
       </header>
       {waiting && showPending && (
         <output className="flex items-center justify-between gap-2 border-b bg-muted px-3 py-1 text-sm">
@@ -556,47 +564,37 @@ function Hub({ topic, message, channel, view, person }: Route) {
           </Button>
         </output>
       )}
-      <Failure error={preferences.error} />
       {channel && !c ? (
         <div className="flex flex-col items-start gap-3 p-5">
           <p role="alert">{t("missing")}</p>
           <Button onClick={() => destination(undefined)}>{t("returnInbox")}</Button>
         </div>
+      ) : front ? (
+        <section
+          aria-label={t("hub")}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
+          tabIndex={0}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
+          <Front go={places} />
+        </section>
       ) : (
         <Panes
-          compact={feed && !browsing}
-          expanded={expanded}
           focused={focused}
           list={
-            <>
-              {controls}
-              <div
-                className={cn(
-                  "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
-                  feed && !browsing && "hidden lg:block",
-                )}
-              >
-                {browsing ? (
-                  channelList
-                ) : (
-                  <Topics
-                    key={JSON.stringify([channel, current])}
-                    filter={{ channelId: c?.id, filter: showResults ? "all" : current }}
-                    current={topic}
-                    open={props.open}
-                  />
-                )}
-              </div>
-            </>
+            <Places
+              go={places}
+              members={(id) => set({ kind: "channel", id })}
+              compose={(id) => set({ kind: "compose", channelId: id })}
+              reading={expanded}
+              channel={channel ?? (expanded ? seen : undefined)}
+              topic={topic}
+              all={all}
+            />
           }
         >
-          <div
-            className={cn(
-              "min-h-0 min-w-0 flex-1",
-              !expanded && (!feed || browsing) && "hidden lg:block",
-            )}
-          >
-            {expanded && (
+          <div className="min-h-0 min-w-0 flex-1">
+            {expanded ? (
               <Conversation
                 key={message ?? topic}
                 topicId={topic}
@@ -604,45 +602,11 @@ function Hub({ topic, message, channel, view, person }: Route) {
                 passage={selection && selection.id === message ? selection.passage : undefined}
                 {...props}
                 back={back}
+                channelShown={saw}
               />
+            ) : (
+              place
             )}
-            <section className={cn("flex h-full min-h-0 min-w-0 flex-col", expanded && "hidden")}>
-              <div className="flex min-h-11 items-center justify-between gap-2 border-b px-4 lg:min-h-14 lg:px-5">
-                <h2 className="truncate text-base font-semibold">
-                  {phrase
-                    ? t("resultsFor", { query: phrase })
-                    : current !== "all"
-                      ? t(current)
-                      : feed
-                        ? t("activity")
-                        : c
-                          ? channelName(c.id)
-                          : t("recent")}
-                </h2>
-                {feed && (
-                  <Button variant="ghost" size="sm" onClick={() => toggleView(false)}>
-                    {t("backToTopics")}
-                  </Button>
-                )}
-              </div>
-              {!feed && !isHub && !c ? (
-                <EmptyView />
-              ) : (
-                <section
-                  aria-label={t("activity")}
-                  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard when its buttons are inert behind a dialog
-                  tabIndex={0}
-                  className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
-                >
-                  <Activity
-                    {...props}
-                    key={JSON.stringify(query)}
-                    filter={query}
-                    active={!expanded}
-                  />
-                </section>
-              )}
-            </section>
           </div>
         </Panes>
       )}
@@ -680,31 +644,6 @@ function Hub({ topic, message, channel, view, person }: Route) {
             go({ channel });
           }}
         />
-      ) : popup?.kind === "layout" ? (
-        <Modal title={t("layoutMenu")} close={close}>
-          <Choice
-            label={t("layout")}
-            value={d.preferences.layout}
-            set={(layout) => {
-              toggle(false);
-              preferences.mutate(
-                { ...d.preferences, layout },
-                {
-                  onSuccess: () => {
-                    destination(undefined);
-                    close();
-                  },
-                },
-              );
-            }}
-            options={[
-              { value: "inbox", label: t("layoutInbox") },
-              { value: "channels", label: t("layoutChannels") },
-              { value: "chats", label: t("layoutChats") },
-            ]}
-          />
-          <Failure error={preferences.error} />
-        </Modal>
       ) : (
         popup && (
           <Suspense fallback={<Loading />}>
@@ -781,15 +720,5 @@ function Drafts({ resume, close }: { resume: (address: HubAddress) => void; clos
         </ul>
       )}
     </Modal>
-  );
-}
-
-function EmptyView() {
-  const { t } = useHub();
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <senderIcon.staff aria-hidden className="size-9 text-muted-foreground" />
-      <p className="text-sm text-muted-foreground">{t("startHere")}</p>
-    </div>
   );
 }

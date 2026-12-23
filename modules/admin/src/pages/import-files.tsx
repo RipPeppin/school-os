@@ -36,8 +36,11 @@ export type Change = {
 const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
 
 /** Reads a chosen file as UTF-8, refusing one over the size limit or in another encoding (#22). */
-async function readFile(file: File): Promise<{ text: string } | { error: "tooBig" | "notUtf8" }> {
-  if (file.size > MAX_IMPORT_BYTES) return { error: "tooBig" };
+async function readFile(
+  file: File,
+  maxBytes: number,
+): Promise<{ text: string } | { error: "tooBig" | "notUtf8" }> {
+  if (file.size > maxBytes) return { error: "tooBig" };
   try {
     return { text: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()) };
   } catch {
@@ -68,11 +71,14 @@ export function FileChooser({
   onFile,
   label,
   accept = ".csv,text/csv",
+  limit,
 }: {
   hint: string;
   /** "Choose a CSV file" unless given. */
   label?: string;
   accept?: string;
+  /** A size limit other than MAX_IMPORT_BYTES, and what to say about a file over it. */
+  limit?: { bytes: number; tooBig: string };
   onFile: (text: string, name: string) => void;
 }) {
   const { t } = useTranslation();
@@ -92,7 +98,7 @@ export function FileChooser({
             e.target.value = "";
             if (!file) return;
             try {
-              const read = await readFile(file);
+              const read = await readFile(file, limit?.bytes ?? MAX_IMPORT_BYTES);
               setFailed("error" in read ? read.error : undefined);
               if ("text" in read) onFile(read.text, file.name);
             } catch {
@@ -101,7 +107,9 @@ export function FileChooser({
           }}
         />
       </label>
-      {failed && <ErrorText>{t(`import.${failed}`)}</ErrorText>}
+      {failed && (
+        <ErrorText>{failed === "tooBig" && limit ? limit.tooBig : t(`import.${failed}`)}</ErrorText>
+      )}
     </>
   );
 }

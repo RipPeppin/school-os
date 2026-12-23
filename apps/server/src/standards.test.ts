@@ -2,7 +2,7 @@
 // only to a server on this machine, never to CPALMS.
 import { ORPCError } from "@orpc/client";
 import type { StandardsPreview, StandardsSource } from "@school-os/contract";
-import { isPrivateEndpoint } from "@school-os/contract";
+import { isPrivateEndpoint, MAX_IMPORT_BYTES, MAX_STANDARDS_BYTES } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
 import { createServer, type Server } from "node:http";
@@ -29,7 +29,6 @@ const guard = (over: Partial<LinkGuard> = {}): LinkGuard => ({
   isPrivate: (url) => !url.startsWith(`${base}/`) && isPrivateEndpoint(url),
   lookup: (hostname, options, callback) => lookup(hostname, options, callback),
   timeoutMs: 2_000,
-  maxBytes: 100_000,
   ...over,
 });
 // The procedures reach the stub too; everything else about the link stays the real code.
@@ -370,9 +369,11 @@ describe("reading a link", () => {
   });
 
   it("stops at the size and time limits, and gives an error's status but not its text", async () => {
-    answers.set("/big", { body: "x".repeat(100_001) });
+    answers.set("/full", { body: "x".repeat(MAX_STANDARDS_BYTES) });
+    answers.set("/big", { body: "x".repeat(MAX_STANDARDS_BYTES + 1) });
     answers.set("/down", { status: 500, body: "secret detail" });
-    expect(await read("/big")).toEqual(problem("linkTooBig"));
+    expect(await read("/full", { timeoutMs: 20_000 })).toHaveProperty("text");
+    expect(await read("/big", { timeoutMs: 20_000 })).toEqual(problem("linkTooBig"));
     expect(await read("/down")).toEqual(problem("linkStatus", "500"));
     expect(await read("/silent", { timeoutMs: 100 })).toEqual(problem("linkFailed"));
   });
@@ -702,12 +703,58 @@ describePostgres("standard sets on PostgreSQL", () => {
         ...Array.from({ length: rows }, (_, i) => `,H.${i},${"x".repeat(20_000)},,,`),
       ].join("\n"),
     });
-    expect(await principal.standards.preview({ source: sheet(1_047) })).toEqual({
+    expect(await principal.standards.preview({ source: sheet(785) })).toEqual({
       kind: "problem",
       problem: { code: "tooBigWithIds" },
     });
-    expect((await ready(sheet(1_000))).added.count).toBe(1_000);
+    expect((await ready(sheet(750))).added.count).toBe(750);
   }, 60_000);
+
+  it("reads a file at the size limit and refuses one byte more", async () => {
+    // Two bytes a letter, so the limit counts bytes, not letters.
+    const file = "é".repeat(MAX_STANDARDS_BYTES / 2);
+    expect(await principal.standards.preview({ source: { kind: "case", file } })).toEqual({
+      kind: "problem",
+      problem: { code: "notJson" },
+    });
+    for (const source of [
+      { kind: "case", file: `${file}x` },
+      { kind: "csv", title: "Huge", file: `${file}x` },
+    ] as const)
+      expect(await code(principal.standards.preview({ source }))).toBe("BAD_REQUEST");
+  }, 60_000);
+
+  it("lets a file under the limit through when the caller escapes its Arabic", async () => {
+    // Written as \u0645, a letter of two bytes takes six.
+    const file = "م".repeat(6_000_000);
+    const body = JSON.stringify({ source: { kind: "case", file } }).replaceAll("م", "\\u0645");
+    expect(body.length).toBeGreaterThan(2 * MAX_STANDARDS_BYTES + 1024 * 1024);
+    const status = async (path: string, length: number) =>
+      (
+        await app.request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json", "content-length": String(length) },
+          body: "{}",
+        })
+      ).status;
+    for (const path of ["/rpc/standards/preview", "/rpc/standards/import"]) {
+      expect(await status(path, body.length)).not.toBe(413);
+      expect(await status(path, 2 * MAX_IMPORT_BYTES + 1024 * 1024 + 1)).toBe(413);
+    }
+  });
+
+  it("says the order changes when reworded standards swap, not when others shift them", async () => {
+    await save(caseFile([strand, place, round], "doc-order", "Order"));
+    const next = async (...items: Item[]) =>
+      (await ready(caseFile(items, "doc-order", "Order"))).moved;
+    const reworded = [round, place].map((i) => ({ ...i, text: `${i.text} Again.` }));
+    expect(await next(strand, ...reworded)).toBe(true);
+    expect(await next(strand, round, place)).toBe(true);
+    // A new one before them, and one gone.
+    const first = { id: "g-0", code: "MA.5.NSO.0", text: "Count.", parent: "g-strand" };
+    expect(await next(strand, first, place, round)).toBe(false);
+    expect(await next(strand, round)).toBe(false);
+  });
 
   it("refuses another set's file for this set, and leaves this one alone", async () => {
     const { set } = await save(caseFile([strand, place], "doc-now"));

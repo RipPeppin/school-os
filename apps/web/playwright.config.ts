@@ -45,7 +45,9 @@ export default defineConfig({
       fullyParallel: true,
       // A journey switches people many times; give each step room.
       expect: { timeout: 20_000 },
-      use: { viewport: { width: 1280, height: 800 } },
+      // A service worker that takes over a page just as a test calls `page.route` can leave the route
+      // ignored, so a "lost" save really arrives (issue 742). server.offline-shell.e2e.ts tests the worker.
+      use: { viewport: { width: 1280, height: 800 }, serviceWorkers: "block" },
     },
     // Sign-in, saved changes, files, feeds, sign-out. Specs change shared records, so
     // `pnpm check:e2e:server` runs them one at a time.

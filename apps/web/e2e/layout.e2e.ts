@@ -146,6 +146,11 @@ const screens: Record<string, Screen> = {
     viewer: teacher,
     path: async (page) => `${await someClass(page)}/units`,
   },
+  "class coverage": {
+    route: `${inClass}/units/coverage`,
+    viewer: teacher,
+    path: async (page) => `${await geometry(page)}/units/coverage`,
+  },
   "class syllabus": {
     route: `${inClass}/syllabus`,
     viewer: teacher,
@@ -418,24 +423,34 @@ for (const [language, palette, calendar] of [
       await expect(page.getByRole("dialog", { name: palette })).toBeVisible();
       await expect(page.getByRole("option", { name: calendar })).toBeVisible();
       expect(await blockingAxe(page)).toEqual([]);
-      const dialogs = new AxeBuilder({ page }).include('[role="dialog"]');
-      expect((await dialogs.analyze()).violations).toEqual([]);
+      const violations = async () => {
+        // A dialog that is still fading in has less contrast than it will have.
+        await page.waitForFunction(() =>
+          document
+            .getAnimations()
+            .every(
+              (a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity,
+            ),
+        );
+        return (await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations;
+      };
+      expect(await violations()).toEqual([]);
       const search = page.getByRole("dialog").getByRole("combobox");
       await search.fill(language === "ar" ? "من يدرّس الرياضيات الصف ٨؟" : "Who teaches Math 8?");
       const result = page.getByRole("option", { name: /Math 8.*Sara Mansour/ });
       await expect(result).toBeVisible();
       await expect(search).toBeFocused();
       await expect(search).toHaveAttribute("aria-activedescendant", /.+/);
-      expect((await dialogs.analyze()).violations).toEqual([]);
+      expect(await violations()).toEqual([]);
       await search.fill("type:student before:tomorrow");
       await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
       await expect(result).toHaveCount(0);
-      expect((await dialogs.analyze()).violations).toEqual([]);
+      expect(await violations()).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toBeHidden();
       await page.keyboard.press("?");
       await expect(page.getByRole("dialog").getByRole("checkbox")).toBeVisible();
-      expect((await dialogs.analyze()).violations).toEqual([]);
+      expect(await violations()).toEqual([]);
     });
   }
 }

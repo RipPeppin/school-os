@@ -32,5 +32,6 @@ Domain terms used in school-os. Gradebook terms follow OneRoster 1.2 ([ADR 0005]
 | Heading | A current standard with other current standards under it, such as a strand. It says where a standard sits; nobody can tag work with it. |
 | Retired standard | A standard that is no longer in its source's file. It is kept, never deleted, and comes back if a later file has it again. |
 | Standard tag | A standard a teacher ticked on a unit or an assignment ([#607](https://github.com/Today20092/school-os/issues/607)). A unit's tags are ticked for new work started in it, and after that the two are separate. |
+| Coverage | How far a class is with a standard ([#608](https://github.com/Today20092/school-os/issues/608)): assessed (on an assignment with at least one grade), taught (on a unit students can see), planned (tagged, but neither yet) or not covered (for the class's subject and grade, not tagged). The first that fits is shown. |
 | CASE | The 1EdTech format states publish standards in. A CASE package holds one subject. |
 | Emergency alert | An urgent message to families by text, push and email that ignores quiet hours and personal settings ([#23](https://github.com/Today20092/school-os/issues/23)). Staff see it in the app unless the school turns that off ([#734](https://github.com/Today20092/school-os/issues/734)). |

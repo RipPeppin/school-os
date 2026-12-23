@@ -27,6 +27,38 @@ export const standards = {
     nothing: "No standard has all these words. Try fewer words, or part of the code.",
     more: "Show more",
   },
+  /** Which standards a class has covered (issue 608). */
+  coverage: {
+    title: "Standards coverage",
+    back: "Back to units",
+    description:
+      "The standards for this class's subject and grade, and any others its work is tagged with. Worked out from the tags on its units and assignments.",
+    state: {
+      assessed: "Assessed",
+      taught: "Taught",
+      planned: "Planned",
+      notCovered: "Not covered",
+    },
+    means: {
+      assessed: "On an assignment with at least one grade",
+      taught: "On a unit students can see",
+      planned: "Tagged, but not visible or graded yet",
+      notCovered: "Not on any unit or assignment",
+    },
+    untagged: "No units or assignments are tagged yet",
+    untaggedHelp:
+      "Coverage counts only tagged work, so this doesn't mean nothing was taught. To tag work, the teacher edits a unit or assignment and chooses Add standards.",
+    noMatch:
+      "No set that is turned on matches this class's subject and grade, so this shows only the standards its work is tagged with.",
+    none: "No standards to show for this class",
+    noneHelp:
+      "No set that is turned on matches this class's subject and grade, and none of its units or assignments is tagged. This doesn't mean nothing was taught.",
+    old: "What you see below may be out of date.",
+    setOff: "Set turned off",
+    work: "Units and assignments with this standard",
+    unit: "Unit:",
+    assignment: "Assignment:",
+  },
   import: "Import standards",
   sets: "Your sets",
   none: "No standards yet. Import a set from a link or a file to start.",
@@ -119,13 +151,16 @@ export const standards = {
   cantImport: "This can't be imported yet",
   row: "Row {{row}}:",
   item: "Standard {{item}}:",
+  fileTooBig:
+    "This file is over 15 MB. For a spreadsheet, split it into smaller sets. For a CASE file, choose the file of one subject, or put the standards you need in a spreadsheet.",
   problem: {
     linkPrivate:
       "That link points to a private network. Use a link anyone on the internet can open.",
     linkFailed: "We couldn't read that link. Check it, and try again in a few minutes.",
     linkStatus:
       "The site answered with an error ({{detail}}). Check the link. If it is right, the site may have a problem: try again later.",
-    linkTooBig: "The file behind that link is over 20 MB.",
+    linkTooBig:
+      "The file behind that link is over 15 MB. Use the link of one subject, or put the standards you need in a spreadsheet and choose it here.",
     linkLogin:
       "That link has a user name or password in it. Use a link that works without one, or download the file and choose it here.",
     linkNotUtf8:
@@ -162,6 +197,6 @@ export const standards = {
     titleTaken:
       "Your school already has a set called {{detail}}. To change it, go back to your sets and choose Update on it. For a separate set, use another name.",
     tooBigWithIds:
-      "With an ID in every row, this spreadsheet would be over 20 MB, too big to import again. Split it into smaller sets.",
+      "With an ID in every row, this spreadsheet would be over 15 MB, too big to import again. Split it into smaller sets.",
   },
 };

@@ -231,3 +231,129 @@ test("two tabs edit one unit: neither drops the other's standards or work unaske
   await expect(form).toBeHidden();
   await expect(other.getByRole("link", { name: third })).toBeVisible();
 });
+
+test("a teacher and the principal see what a class has assessed, taught, planned and not covered; a student and a parent can't", async ({
+  as,
+}) => {
+  const run = crypto.randomUUID().slice(0, 8);
+  const taught = `Journey: triangles ${run}`;
+  const planned = `Journey: place value ${run}`;
+  const assessed = `Journey: congruence quiz ${run}`;
+  // Algebra I starts the day with nothing tagged, and the other journeys leave it alone.
+  const teacher = await as("staff-math");
+  await open(teacher, "/classes");
+  await teacher
+    .getByRole("main")
+    .getByRole("link", { name: /^Algebra I\b/ })
+    .first()
+    .click();
+  await expect(teacher).toHaveURL(/\/classes\/section-\d+$/);
+  const inClass = new URL(teacher.url()).pathname;
+  const coverage = `${inClass}/units/coverage`;
+  /** One standard's row, and the count of a state. */
+  const row = (page: Page, code: RegExp) =>
+    page.getByRole("listitem").filter({ has: page.locator("bdi", { hasText: code }) });
+  const count = (page: Page, state: string) =>
+    page.locator("dl > div").filter({ hasText: state }).getByRole("definition").first();
+
+  // Nothing is tagged: all three are not covered, and the page says why.
+  await open(teacher, `${inClass}/units`);
+  await teacher.getByRole("link", { name: "Standards coverage" }).press("Enter");
+  await expect(teacher.getByText("No units or assignments are tagged yet")).toBeVisible();
+  await expect(teacher.getByText(/this doesn't mean nothing was taught/)).toBeVisible();
+  await expect(count(teacher, "Not covered")).toHaveText("3");
+  await teacher.getByRole("link", { name: "Back to units" }).click();
+
+  // The teacher tags a unit students see, a hidden one, and an assignment.
+  const picker = teacher.getByRole("group", { name: "Curriculum standards" });
+  const tick = async (code: string) => {
+    await picker.getByRole("button", { name: "Add standards" }).click();
+    await picker.getByRole("searchbox").fill(code);
+    await expect(picker.getByText("1 standard found.")).toBeVisible();
+    await picker.getByRole("checkbox", { name: new RegExp(`^${code}`) }).check();
+  };
+  const addUnit = async (title: string, code: string, hidden: boolean) => {
+    await teacher.getByRole("button", { name: "New unit" }).click();
+    await teacher.getByLabel("Unit title").fill(title);
+    if (hidden) await teacher.getByLabel("Hide this unit from students and parents").check();
+    await tick(code);
+    await teacher.getByRole("button", { name: "Save unit" }).click();
+    await expect(teacher.getByRole("region", { name: title })).toBeVisible();
+  };
+  await addUnit(taught, "MA.912.GR.1.3", false);
+  await addUnit(planned, "MA.5.NSO.1.1", true);
+  await open(teacher, `${inClass}/assignments`);
+  await teacher.getByRole("button", { name: "New assignment" }).click();
+  const form = teacher.getByRole("dialog", { name: "New assignment" });
+  await form.getByLabel("Title").fill(assessed);
+  await form.getByLabel("Due").fill("2026-12-11T15:00");
+  await tick("MA.912.GR.1.2");
+  await form.getByRole("button", { name: "Save assignment" }).click();
+  await expect(form).toBeHidden();
+
+  // Without a grade it is only planned. One grade makes it assessed.
+  await open(teacher, coverage);
+  await expect(row(teacher, congruence)).toContainText("Planned");
+  await row(teacher, congruence).getByRole("link", { name: assessed }).click();
+  await expect(teacher.getByRole("heading", { name: new RegExp(assessed) })).toBeVisible();
+  const gradingPage = teacher.url();
+  await teacher.getByRole("spinbutton", { name: "Score" }).fill("8");
+  await teacher.getByRole("button", { name: "Save and next" }).click();
+  await expect(teacher.getByText(/\b1 of \d+/).first()).toBeVisible();
+
+  // The teacher and the principal see the same four states, with the work behind each.
+  const principal = await as("staff-principal");
+  for (const page of [teacher, principal]) {
+    await open(page, `${inClass}/units`);
+    await page.getByRole("link", { name: "Standards coverage" }).click();
+    await expect(row(page, congruence)).toContainText("Assessed");
+    await expect(row(page, triangles)).toContainText("Taught");
+    await expect(row(page, /MA\.5\.NSO\.1\.1/)).toContainText("Planned");
+    await expect(row(page, /MA\.5\.NSO\.1\.1/)).toContainText("Hidden from students");
+    await expect(row(page, lines)).toContainText("Not covered");
+    for (const state of ["Assessed", "Taught", "Planned", "Not covered"])
+      await expect(count(page, state)).toHaveText("1");
+    await expect(page.getByText("No units or assignments are tagged yet")).toHaveCount(0);
+    await expect(page.getByText(notice)).toHaveCount(1);
+    await row(page, triangles).getByRole("link", { name: taught }).click();
+    await expect(page.getByRole("heading", { name: taught })).toBeFocused();
+  }
+
+  // The same page fits an Arabic phone.
+  const phone = await as("staff-math", { phone: true, language: "ar" });
+  await open(phone, coverage);
+  await expect(phone.getByRole("heading", { name: "تغطية المعايير" })).toBeVisible();
+  await expect(row(phone, congruence)).toContainText("قُيِّم");
+  expect(
+    await phone.evaluate(() => {
+      const page = document.documentElement;
+      return page.scrollWidth <= page.clientWidth;
+    }),
+  ).toBe(true);
+
+  // A student and a parent get the class's refusal, and none of the standards.
+  for (const who of ["student-demo-10", "guardian-demo-1"]) {
+    const family = await as(who);
+    for (const path of [coverage, "/classes/section-49/units/coverage"]) {
+      await open(family, path);
+      await expect(family.getByText("Class not found")).toBeVisible();
+      await expect(family.getByText("MA.912.GR.1")).toHaveCount(0);
+    }
+  }
+
+  // Clean up: the units go, and the assignment loses its standard and hides until spring.
+  await teacher.goto(gradingPage);
+  await teacher.getByRole("button", { name: "Edit", exact: true }).click();
+  await picker.getByRole("checkbox", { name: congruence }).uncheck();
+  await teacher.getByLabel("Show to students on").fill("2027-05-01");
+  await teacher.getByRole("button", { name: "Save assignment" }).click();
+  await expect(teacher.getByRole("dialog")).toBeHidden();
+  await open(teacher, `${inClass}/units`);
+  for (const title of [taught, planned]) {
+    const card = teacher.getByRole("region", { name: title });
+    await card.getByRole("button", { name: "Edit" }).click();
+    await teacher.getByRole("button", { name: "Delete unit" }).click();
+    await teacher.getByRole("button", { name: "Delete for good" }).click();
+    await expect(card).toHaveCount(0);
+  }
+});

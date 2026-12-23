@@ -92,7 +92,15 @@ test("a delayed send receipt clears only the submitted draft after a topic switc
   await page.goto("/staff-hub?topic=demo-cover");
   const reply = page.getByRole("textbox", { name: "Reply to Lunch duty" });
   const send = page.getByRole("button", { name: "Send", exact: true });
-  const lunch = page.getByRole("button", { name: /^Lunch duty \d/ });
+  // The side list unfolds one channel, so switching goes through the channel; the page never reloads.
+  const places = page.getByRole("navigation", { name: "Staff Hub places" });
+  const switchTo = async (channel: string, title: string) => {
+    await places.getByRole("button", { name: new RegExp(`^${channel}`) }).click();
+    await places
+      .getByRole("list", { name: `Open in ${channel}` })
+      .getByRole("button", { name: new RegExp(`^${title}`) })
+      .click();
+  };
   const holdReceipt = async (body: string) => {
     let deliver = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -109,7 +117,7 @@ test("a delayed send receipt clears only the submitted draft after a topic switc
     );
     await reply.fill(body);
     await send.click();
-    await page.getByRole("button", { name: /^Library returns \d/ }).click();
+    await switchTo("All staff", "Library returns");
     await expect(page.getByRole("heading", { name: "Library returns" })).toBeVisible();
     return async () => {
       const received = page.waitForResponse((r) => r.url().endsWith("/staffHub/send") && r.ok());
@@ -121,11 +129,11 @@ test("a delayed send receipt clears only the submitted draft after a topic switc
   const first = "Confirm the east entrance.";
   const release = await holdReceipt(first);
   await release();
-  await lunch.click();
+  await switchTo("Grade 6 team", "Lunch duty");
   await expect(page.locator("article").filter({ hasText: first })).toHaveCount(1);
   await expect(reply).toHaveValue("");
   const late = await holdReceipt("I can cover the west entrance.");
-  await lunch.click();
+  await switchTo("Grade 6 team", "Lunch duty");
   const next = "New draft while waiting on the previous one.";
   await reply.fill(next);
   await late();
@@ -345,6 +353,49 @@ test("a server error shows a message in the reader's language, and Try again rec
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("main").getByRole("listitem").first()).toBeVisible();
   await expect(problem).toBeHidden();
+});
+
+test("Try again loads the app after its first request failed, also when it fails twice (issue 864)", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const restore = await interrupt(page, "core/me");
+  const calls = rpcCalls(page, "core/me");
+  await signIn(page, TEACHER);
+  await page.goto("/classes");
+  const failed = page.getByRole("heading", { name: "school-os didn't load" });
+  const retry = page.getByRole("button", { name: "Try again" });
+  // After the query's own retries give up.
+  await expect(failed).toBeVisible({ timeout: 25_000 });
+  const first = calls.length;
+
+  await retry.click();
+  await expect(failed).toBeHidden();
+  await expect(failed).toBeVisible({ timeout: 25_000 });
+  // It asked the server as often as the first time, then waits for the person.
+  await page.waitForTimeout(2_000);
+  expect(calls).toHaveLength(2 * first);
+
+  restore();
+  await retry.click();
+  await expect(page.getByRole("main").getByRole("link", { name: "Math 7" }).first()).toBeVisible();
+  await expect(failed).toBeHidden();
+});
+
+test("Try again shows the sign-in screen when the session ended meanwhile (issue 864)", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60_000);
+  const restore = await interrupt(page, "core/me");
+  await signIn(page, TEACHER);
+  await page.goto("/");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible({ timeout: 25_000 });
+  await context.clearCookies();
+  restore();
+  await retry.click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
 test("an unknown address shows the not-found page", async ({ page }) => {

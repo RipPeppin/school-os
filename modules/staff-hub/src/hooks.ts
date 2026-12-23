@@ -1,5 +1,6 @@
 import {
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -45,6 +46,7 @@ import {
 
 const liveReads = [
   "staffHub.directory",
+  "staffHub.front",
   "staffHub.inbox",
   "staffHub.activity",
   "staffHub.history",
@@ -348,14 +350,14 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
       switch (scope) {
         case "personal":
           client.removeQueries({ queryKey: api.key(), type: "inactive" });
-          void refresh(client, ["staffHub.inbox", "staffHub.scheduled"]);
+          void refresh(client, ["staffHub.front", "staffHub.inbox", "staffHub.scheduled"]);
           if (topicId && topicId === watch && !ownRecently(topicId))
             refreshHistory(client, api, topicId);
           refreshBadge(0);
           break;
         case "topic": {
           client.removeQueries({ queryKey: api.key(), type: "inactive" });
-          void refresh(client, ["staffHub.inbox", "staffHub.activity"]);
+          void refresh(client, ["staffHub.front", "staffHub.inbox", "staffHub.activity"]);
           // A merge or split names the topic that remains: every open history may have moved.
           refreshHistory(client, api, structural ? null : topicId);
           if (structural) void refresh(client, ["staffHub.resolutions"]);
@@ -368,7 +370,7 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
           void refresh(
             client,
             structural
-              ? ["staffHub.reports", "staffHub.history", "staffHub.inbox"]
+              ? ["staffHub.reports", "staffHub.history", "staffHub.front", "staffHub.inbox"]
               : ["staffHub.reports"],
           );
           break;
@@ -524,6 +526,9 @@ export function useInbox(input: HubFilter, enabled = true) {
     gcTime: 0,
     refetchInterval: (q) => q.state.data?.refreshAfter ?? false,
   });
+}
+export function useFront() {
+  return useQuery({ ...useApi().staffHub.front.queryOptions(), gcTime: 0 });
 }
 export function useActivity(input: HubFilter, enabled = true) {
   const api = useApi().staffHub;
@@ -750,6 +755,7 @@ function stated(t: HubTopic, action: HubStateChange): HubTopic {
     }
     case "unread":
       return { ...t, unread: Math.max(t.unread, 1) };
+    case "noReply":
     case "typing":
       return t;
     default:
@@ -858,8 +864,25 @@ export function useSend(savedKey: string) {
     }),
   );
 }
+const sendInFlight = z.object({ clientId: z.string() });
+/** Whether this reply still waits for the school's receipt. Until then nothing may call it sent. */
+export function useSending(m: HubMessage) {
+  const mutationKey = useApi().staffHub.send.mutationKey();
+  const waiting = useMutationState({
+    filters: {
+      mutationKey,
+      status: "pending",
+      predicate: ({ state }) =>
+        sendInFlight.safeParse(state.variables).data?.clientId === m.clientId,
+    },
+    select: () => true,
+  });
+  // The school's own copy is proof it arrived, even while a lost receipt is asked for again.
+  return m.id.startsWith("pending:") && waiting.length > 0;
+}
 const changedBySend = [
   "staffHub.history",
+  "staffHub.front",
   "staffHub.inbox",
   "staffHub.activity",
   "staffHub.scheduled",
@@ -870,7 +893,12 @@ export function useOrganise() {
   return useMutation(api.organise.mutationOptions({ onSuccess }));
 }
 const instantActs = new Set<HubAction["kind"]>(["react", "save", "pin", "vote"]);
-const messageViews = ["staffHub.history", "staffHub.inbox", "staffHub.activity"] as const;
+const messageViews = [
+  "staffHub.history",
+  "staffHub.front",
+  "staffHub.inbox",
+  "staffHub.activity",
+] as const;
 export function useAct() {
   const { api, client, me, onSuccess } = useWrite();
   const pages = [api.history.key(), api.activity.key()];
@@ -917,7 +945,9 @@ export function useTopicState() {
         // A read marker is already on this page. Only the lists and badges move.
         void refresh(
           client,
-          action.kind === "read" ? ["staffHub.inbox", "staffHub.activity"] : viewReads,
+          action.kind === "read"
+            ? ["staffHub.front", "staffHub.inbox", "staffHub.activity"]
+            : viewReads,
         );
       },
       onError: (_, __, saved) => {

@@ -1,7 +1,7 @@
 // Fetches the CASE package behind a link someone pasted (issue 606). The server makes the request, so a
 // link could point it at the school's own network: every address, a redirect's too, passes the checks
 // webhooks use, on the name and again on what DNS answers at the moment of connecting.
-import { isPrivateEndpoint, MAX_IMPORT_BYTES, type StandardsProblem } from "@school-os/contract";
+import { isPrivateEndpoint, MAX_STANDARDS_BYTES, type StandardsProblem } from "@school-os/contract";
 import { type IncomingMessage, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { OUTSIDE_CALL_TIMEOUT_MS } from "./notifications.ts";
@@ -13,13 +13,11 @@ export type LinkGuard = {
   isPrivate: (url: string) => boolean;
   lookup: typeof publicOnly;
   timeoutMs: number;
-  maxBytes: number;
 };
 const strict: LinkGuard = {
   isPrivate: isPrivateEndpoint,
   lookup: publicOnly,
   timeoutMs: OUTSIDE_CALL_TIMEOUT_MS,
-  maxBytes: MAX_IMPORT_BYTES,
 };
 
 const get = (url: URL, lookup: LinkGuard["lookup"], signal: AbortSignal) =>
@@ -62,7 +60,7 @@ export async function readLink(
     for await (const chunk of res) {
       if (!Buffer.isBuffer(chunk)) continue;
       size += chunk.length;
-      if (size > guard.maxBytes) return { problem: { code: "linkTooBig" } };
+      if (size > MAX_STANDARDS_BYTES) return { problem: { code: "linkTooBig" } };
       chunks.push(chunk);
     }
     const bytes = Buffer.concat(chunks);

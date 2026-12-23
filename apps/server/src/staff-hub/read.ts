@@ -51,7 +51,7 @@ const {
   hubAlert: alert,
   hubResolution: resolution,
 } = t;
-const PAGE = 40;
+export const PAGE = 40;
 /** A deadline can pass without any write waking the open screens. Return one timer per page. */
 function refreshAfter(d: HubDirectory, rows: { topic: TopicRow; row: MessageRow }[]) {
   const current = Date.parse(d.now);
@@ -545,35 +545,6 @@ export async function activity(
   };
 }
 
-/**
- * Unread messages that mention the viewer or are written to them directly, the newest of each topic
- * (teacher Home, issue 766). The same visibility and history rules as the inbox.
- */
-export async function waiting(db: SchoolDb, d: HubDirectory) {
-  const rows = await db
-    .select({
-      topicId: h.id,
-      messageId: m.id,
-      authorId: m.senderId,
-      // A forward has no words of its own; isUnread has checked that its source can be read.
-      body: sql<string>`coalesce((select source.body from ${m} source where source.id = ${m.forwardedFrom}), ${m.body})`,
-    })
-    .from(m)
-    .innerJoin(h, eq(h.id, m.topicId))
-    .leftJoin(s, viewerState(d.viewerId))
-    .where(
-      and(
-        visible(d),
-        isUnread(d),
-        or(arrayContains(m.mentions, [d.viewerId]), isNull(h.channelId)),
-      ),
-    )
-    .orderBy(desc(m.seq))
-    // shortcut: the newest PAGE unread ones; a longer backlog is read in Staff Hub.
-    .limit(PAGE);
-  return rows.filter((r, i) => rows.findIndex((x) => x.topicId === r.topicId) === i);
-}
-
 /** A device sends only addresses. Neither locally saved text nor private filenames cross here. */
 export async function destinations(db: SchoolDb, d: HubDirectory, addresses: HubAddress[]) {
   const ids = addresses.flatMap((a) => (a.kind === "topic" ? [a.topicId] : []));
@@ -875,16 +846,135 @@ export async function history(db: SchoolDb, d: HubDirectory, f: HubHistory) {
   };
 }
 
-export async function badges(db: SchoolDb, d: HubDirectory) {
-  const id = d.viewerId;
+/** Not muted by the viewer: the conversations that may count or call for them. */
+function unmuted(d: HubDirectory) {
   const muted = d.preferences.mutedChannels;
-  const allowed = and(
-    visible(d),
+  return and(
     sql`coalesce(${s.muted},false)=false`,
     muted.length
       ? or(isNull(h.channelId), eq(s.following, true), sql`not (${inArray(h.channelId, muted)})`)
       : undefined,
   );
+}
+
+/**
+ * Whether `person` answered the message `x`: wrote after it in its conversation, or, for one a merge
+ * brought in unanswered, after that merge (issue 848). `state` is their hub_state row for it.
+ */
+export const answered = (person: SQL, x: SQL, state: SQL) =>
+  sql`exists(select 1 from ${m} mine where mine.topic_id = ${x}.topic_id
+    and mine.sender_id = ${person} and not mine.deleted
+    and mine.seq > case when ${x}.seq = any(${state}.kept_seqs) then ${state}.kept_after else ${x}.seq end)`;
+
+/** `x` came after a merge, into a conversation still holding a carried reply `person` hasn't read. */
+export const follows = (person: SQL, x: SQL, state: SQL) =>
+  sql`${x}.seq > ${state}.kept_after and ${state}.kept_seqs <> '{}' and exists(
+    select 1 from ${m} k where k.seq = any(${state}.kept_seqs) and k.topic_id = ${x}.topic_id
+      and k.seq > coalesce(${state}.read_seq, 0) and not k.deleted
+      and not ${person} = any(k.mentions))`;
+
+/**
+ * Needs you (issue 748), one message of each conversation: an unanswered channel mention if there is
+ * one, else the newest. A mention or direct message waits, read or
+ * not, until the viewer writes after it or says no reply is needed. A reply in a conversation they
+ * started waits only until read. The same visibility and history rules as the inbox. The front page
+ * and the teacher Home (issue 766) both show these.
+ */
+export async function waiting(db: SchoolDb, d: HubDirectory) {
+  const me = d.viewerId;
+  const mentioned = arrayContains(m.mentions, [me]);
+  const unanswered = sql`not ${answered(sql`${me}`, sql`${m}`, sql`${s}`)}`;
+  // A split or merge moved this out of, or into, a conversation that isn't theirs.
+  const carried = sql<boolean>`coalesce(${m.seq} = any(${s.keptSeqs}), false)`;
+  const notDone = gt(m.seq, sql`coalesce(${s.doneSeq},0)`);
+  const rows = await db
+    .selectDistinctOn([h.id], {
+      topic: h,
+      topicId: h.id,
+      messageId: m.id,
+      seq: m.seq,
+      authorId: m.senderId,
+      sentAt: m.sentAt,
+      // A forward has no words of its own; readableMessage has checked that its source can be read.
+      body: sql<string>`coalesce((select source.body from ${m} source where source.id = ${m.forwardedFrom}), ${m.body})`,
+      doneSeq: sql<number>`coalesce(${s.doneSeq},0)`,
+      mentioned: sql<boolean>`${mentioned}`,
+    })
+    .from(m)
+    .innerJoin(h, eq(h.id, m.topicId))
+    .leftJoin(s, viewerState(me))
+    .where(
+      and(
+        // Narrow through the indexes before looking at any message.
+        sql`${h.id} in (select ${m.topicId} from ${m} where ${mentioned}
+          union select ${s.topicId} from ${s} where ${s.personId} = ${me} and ${s.keptSeqs} <> '{}'
+          union select ${h.id} from ${h} where ${arrayContains(h.participants, [me])} or ${h.createdBy} = ${me})`,
+        visible(d),
+        ne(m.senderId, me),
+        readableMessage(d),
+        or(
+          and(notDone, or(mentioned, isNull(h.channelId)), unanswered),
+          and(
+            // "No reply needed" elsewhere in the conversation never takes a carried reply with it.
+            or(
+              and(carried, sql`not ${mentioned}`),
+              and(
+                notDone,
+                or(eq(h.createdBy, me), carried, follows(sql`${me}`, sql`${m}`, sql`${s}`)),
+              ),
+            ),
+            gt(m.seq, sql`coalesce(${s.readSeq},0)`),
+            unmuted(d),
+          ),
+        ),
+      ),
+    )
+    // A plain reply must not take the row from a mention still waiting, nor one already read
+    // (a merge moves the read marker back) from a carried or a newer one.
+    .orderBy(
+      h.id,
+      desc(sql`${and(isNotNull(h.channelId), mentioned, unanswered)}`),
+      desc(sql`${carried} or ${m.seq} > coalesce(${s.keptAfter},0)`),
+      desc(m.seq),
+    );
+  return rows.toSorted((a, b) => b.seq - a.seq);
+}
+
+/** The Staff Hub front page: what needs the viewer, and each channel's unread messages. */
+export async function front(db: SchoolDb, d: HubDirectory) {
+  const [rows, counts] = await Promise.all([
+    waiting(db, d),
+    db
+      .select({ channelId: h.channelId, unread: sql<number>`sum(${countUnread(d)})::int` })
+      .from(h)
+      .leftJoin(s, viewerState(d.viewerId))
+      .where(and(visible(d), unmuted(d), isNotNull(h.channelId), hasUnread(d)))
+      .groupBy(h.channelId),
+  ]);
+  return {
+    items: rows.map(({ topic, body, mentioned, ...row }) => {
+      const a = audience(d, topic);
+      return {
+        ...row,
+        channelId: topic.channelId,
+        title: topic.title,
+        participants:
+          a.channel && a.participants.length === a.channel.members.length ? [] : a.participants,
+        kind: mentioned
+          ? ("mention" as const)
+          : topic.channelId
+            ? ("reply" as const)
+            : ("direct" as const),
+        excerpt: hubPlain(body).slice(0, 200),
+      };
+    }),
+    channels: counts.flatMap(({ channelId, unread }) => (channelId ? [{ channelId, unread }] : [])),
+  };
+}
+
+export async function badges(db: SchoolDb, d: HubDirectory) {
+  const id = d.viewerId;
+  const allowed = and(visible(d), unmuted(d));
   const [[count], [latest], [reminder]] = await Promise.all([
     db
       .select({ unread: sql<number>`count(*)::int` })

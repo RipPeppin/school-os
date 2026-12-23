@@ -1,0 +1,342 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import * as z from "zod";
+import { signIn } from "./sign-in.ts";
+
+// The weekly memo (issues 481 and 856) across the roles that write, review and read it.
+
+// The toast and the screen-reader announcer both show the text; strict mode needs just the toast.
+const toast = (page: Page, text: string) =>
+  page.getByRole("region", { name: "Notifications" }).getByText(text);
+
+const student = "Abdur-Rahman"; // grade 7, the parent's child
+const parent = "Nadia";
+const teacher = "Sara";
+const principal = "Khadija";
+
+test.describe.configure({ timeout: 180_000 });
+
+/** Loads the app once as `viewer`; later switches go through the account menu. */
+async function start(page: Page, viewer: string) {
+  await signIn(page, viewer);
+  await page.goto("/");
+  await settled(page);
+}
+
+/** Picks `option` in the dialog's select named `label`. */
+async function choose(page: Page, dialog: Locator, label: string, option: string) {
+  await dialog.getByRole("combobox", { name: label, exact: true }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+/** Waits for the page heading and for every skeleton to go. */
+async function settled(page: Page) {
+  await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+}
+
+/** Moves to `path` inside the app, as a link would, without reloading it. */
+async function go(page: Page, path: string) {
+  await page.evaluate((to) => {
+    history.pushState(history.state, "", to);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }, path);
+  await expect(page).toHaveURL((url) => `${url.pathname}${url.search}` === path);
+  await settled(page);
+}
+
+/** Switches View as to the person whose given name starts the menu entry, as a person would. */
+async function viewAs(page: Page, givenName: string) {
+  const account = page
+    .locator('[data-sidebar="footer"], [data-slot="sidebar-footer"]')
+    .getByRole("button")
+    .last();
+  await account.click();
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${givenName}\\b`) }).click();
+  // The switch lands once the menu has closed; the account button then names the new person.
+  await expect(account).toContainText(givenName);
+  await expect(page).toHaveURL((url) => url.pathname === "/" && url.search === "");
+  await settled(page);
+}
+
+test("weekly memo: a contributor adds parts, the principal sends one back, approves, publishes and corrects, a parent and a student see only theirs, and buttons open their pages", async ({
+  page,
+}) => {
+  const forFamilies = "Journey: grade 7 uniforms";
+  const forStudents = "Journey: grade 7 reading survey";
+  const forStaff = "Journey: exam proctoring rota";
+  const forConferences = "Journey: conference times";
+  const forCalendar = "Journey: report cards";
+  const january = "Journey: January report day";
+  const forGrade2 = "Journey: grade 2 library day";
+  await start(page, "staff-principal");
+  // Set up: a school-wide event in a later month than the memo's.
+  const added = await page.request.post("/rpc/calendar/saveSchoolEvent", {
+    headers: { origin: new URL(page.url()).origin },
+    data: {
+      json: {
+        title: january,
+        kind: "event",
+        startsAt: "2027-01-20T23:00:00",
+        endsAt: "2027-01-20T23:30:00",
+        allDay: false,
+        audience: { scope: "school" },
+      },
+    },
+  });
+  expect(added.status(), await added.text()).toBe(200);
+
+  // A part linked to a grade's event from before the memo's week still warns when it is for more.
+  const post = async (path: string, json: object) => {
+    const response = await page.request.post(`/rpc/${path}`, {
+      headers: { origin: new URL(page.url()).origin },
+      data: { json },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+    return z.object({ json: z.object({ id: z.string() }) }).parse(await response.json()).json.id;
+  };
+  const eventId = await post("calendar/saveSchoolEvent", {
+    title: "Journey: grade 7 museum trip",
+    kind: "event",
+    startsAt: "2026-11-10T09:00:00",
+    endsAt: "2026-11-10T12:00:00",
+    allDay: false,
+    audience: { scope: "grade", gradeLevel: 7 },
+  });
+  await post("memo/add", {
+    weekOf: "2026-11-30",
+    heading: "Journey: museum thank-you",
+    body: "Thank you, drivers.",
+    audience: { scope: "school", to: "both" },
+    when: { kind: "event", eventId },
+  });
+  await go(page, "/memo?week=2026-11-30");
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Journey: museum thank-you" })
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const widened = page.getByRole("dialog", { name: "Edit item" });
+  await expect(widened.getByText(/Some readers can’t see this event/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(widened).toHaveCount(0);
+
+  // Principal: lets a new staff member contribute to the memo (beyond the usual limits, so "Save anyway").
+  await go(page, "/permissions");
+  await page.getByRole("button", { name: "New role" }).click();
+  const editor = page.getByRole("dialog", { name: "New role" });
+  await editor.getByLabel("Role name").fill("Journey memo contributor");
+  await editor.getByLabel("Add items to the weekly memo").check();
+  await editor.getByRole("button", { name: "Save anyway" }).click();
+  await expect(editor).toHaveCount(0);
+  await page.getByRole("button", { name: "Give a role to Yusuf Nasser" }).click();
+  const giving = page.getByRole("dialog", { name: "Give a role to Yusuf Nasser" });
+  await giving.getByRole("combobox", { name: "Role" }).click();
+  await page.getByRole("option", { name: "Journey memo contributor" }).click();
+  await giving.getByRole("button", { name: "Give a role" }).click();
+  await expect(giving).toHaveCount(0);
+
+  // Contributor: a dated part for grade 7 parents, one for its students, one for staff; all wait.
+  await viewAs(page, "Yusuf");
+  await go(page, "/memo");
+  for (const [heading, audience, readers, button, day] of [
+    [forFamilies, "Grade 7", "Parents only", "Order lunch", "2026-12-11"],
+    [forStudents, "Grade 7", "Students only", "Answer the survey", undefined],
+    [forStaff, "All staff", undefined, undefined, undefined],
+    [forGrade2, "Grade 2", "Parents only", undefined, undefined],
+    [forConferences, "Whole school", "Parents only", "Pick your times", undefined],
+  ] as const) {
+    await page.getByRole("button", { name: "Add item" }).click();
+    const item = page.getByRole("dialog", { name: "Add an item" });
+    await item.getByLabel("Heading").fill(heading);
+    await item.getByLabel("Text").fill("Details in the office.");
+    await item.getByRole("combobox", { name: "For" }).click();
+    await page.getByRole("option", { name: audience, exact: true }).click();
+    if (readers) await choose(page, item, "Who reads it", readers);
+    if (button) await choose(page, item, "Button", button);
+    if (day) {
+      await choose(page, item, "Date", "A day");
+      await item.getByLabel("Day", { exact: true }).fill(day);
+    }
+    await item.getByRole("button", { name: "Send for review" }).click();
+    await expect(toast(page, "Sent for review.").first()).toBeVisible();
+    await expect(item).toHaveCount(0);
+  }
+
+  // Principal: sends the staff item back with a note.
+  const note = "Add the room numbers.";
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: forStaff })
+    .getByRole("button", { name: "Send back" })
+    .click();
+  const sendBack = page.getByRole("dialog", { name: "Send back to Yusuf Nasser" });
+  await sendBack.getByLabel("What should change?").fill(note);
+  await sendBack.getByRole("button", { name: "Send back" }).click();
+  await expect(toast(page, "Sent back.")).toBeVisible();
+
+  // Contributor: reads the note, changes the item and sends it again.
+  await viewAs(page, "Yusuf");
+  await go(page, "/memo");
+  const returned = page.getByRole("listitem").filter({ hasText: forStaff });
+  await expect(returned.getByText(note)).toBeVisible();
+  await returned.getByRole("button", { name: "Edit" }).click();
+  const fixing = page.getByRole("dialog", { name: "Edit item" });
+  await fixing.getByLabel("Text").fill("Rooms 4 and 5. Details in the office.");
+  await fixing.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Saved.")).toBeVisible();
+  await expect(returned.getByText("Waiting for review")).toBeVisible();
+
+  // Principal: approves all five and publishes.
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  for (const heading of [forFamilies, forStudents, forStaff, forConferences, forGrade2]) {
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: heading })
+      .getByRole("button", { name: "Approve" })
+      .click();
+    await expect(toast(page, "Approved.").first()).toBeVisible();
+  }
+  // Principal: adds an item of her own and moves it to next week, so it stays out of this memo.
+  const later = "Journey: trip forms";
+  await page.getByRole("button", { name: "Add item" }).click();
+  const own = page.getByRole("dialog", { name: "Add an item" });
+  await own.getByLabel("Heading").fill(later);
+  await own.getByLabel("Text").fill("Due next Friday.");
+  // A part may show a calendar event's own day instead of one typed here.
+  await choose(page, own, "Date", "A calendar event");
+  await own.getByRole("combobox", { name: "Event" }).click();
+  await page.getByRole("option").first().click();
+  await own.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Added to the memo.")).toBeVisible();
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: later })
+    .getByRole("button", { name: "Move to next week" })
+    .click();
+  await expect(toast(page, "Moved to next week.")).toBeVisible();
+  await page.getByRole("button", { name: "Next week", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: later })).toBeVisible();
+  await page.getByRole("button", { name: "Previous week", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: later })).toHaveCount(0);
+  // And one that shows the January event's day, with a button to it on the calendar.
+  await page.getByRole("button", { name: "Add item" }).click();
+  await own.getByLabel("Heading").fill(forCalendar);
+  await own.getByLabel("Text").fill("See the calendar.");
+  await choose(page, own, "Date", "A calendar event");
+  await own.getByRole("combobox", { name: "Event" }).click();
+  await page.getByRole("option", { name: january }).click();
+  await choose(page, own, "Button", "Open the calendar");
+  await own.getByRole("button", { name: "Save" }).click();
+  await expect(own).toHaveCount(0);
+
+  // Printed before publishing, the reviewer's paper carries no item still under review.
+  await stubPrint(page);
+  await page.getByRole("button", { name: "Print" }).click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("[data-print-report]")).toBeAttached();
+  await expect(page.locator("[data-print-report]")).not.toContainText(forFamilies);
+  await expect(page.locator("[data-print-report]")).not.toContainText(forStaff);
+  await page.emulateMedia({ media: "screen" });
+  await page.getByRole("button", { name: "Publish 6 items" }).click();
+  await expect(toast(page, "6 items published.")).toBeVisible();
+
+  // A parent with children in grades 2 and 7: their parts, and neither staff's nor students'.
+  await viewAs(page, parent);
+  await go(page, "/memo");
+  await expect(page.getByRole("main").getByText(forFamilies)).toBeVisible();
+  await expect(page.getByRole("main").getByText(forStaff)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(forStudents)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("Updated")).toHaveCount(0);
+  const uniforms = page.getByRole("article").filter({ hasText: forFamilies });
+  await expect(page.getByRole("heading", { name: "Dates" })).toBeVisible();
+  await expect(uniforms).toContainText("Friday, December 11");
+  // Each grade's part says which child it is about; a whole-school part says nothing.
+  await expect(uniforms.getByText("Grade 7", { exact: true })).toBeVisible();
+  const library = page.getByRole("article").filter({ hasText: forGrade2 });
+  await expect(library.getByText("Grade 2", { exact: true })).toBeVisible();
+  const everyone = page.getByRole("article").filter({ hasText: forConferences });
+  await expect(everyone).not.toContainText(/Grade|All parents|families/);
+  await expect(uniforms).not.toContainText("parents");
+  await uniforms.getByRole("link", { name: "Order lunch" }).click();
+  await expect(page).toHaveURL(/\/lunch$/);
+  await settled(page);
+  await go(page, "/memo");
+  await page
+    .getByRole("article")
+    .filter({ hasText: forConferences })
+    .getByRole("link", { name: "Pick your times" })
+    .click();
+  await expect(page).toHaveURL(/\/conferences$/);
+  await settled(page);
+
+  // A teacher: the button opens the January event on the calendar, though today is in December.
+  await viewAs(page, teacher);
+  await go(page, "/memo");
+  await page
+    .getByRole("article")
+    .filter({ hasText: forCalendar })
+    .getByRole("link", { name: "Open the calendar" })
+    .click();
+  await expect(page).toHaveURL(/date=2027-01-20/);
+  await expect(page.getByRole("dialog").getByText(january)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // The student: their own part, under Good to know, and its button opens the surveys.
+  await viewAs(page, student);
+  await go(page, "/memo");
+  await expect(page.getByRole("heading", { name: "Good to know" })).toBeVisible();
+  await expect(page.getByRole("main").getByText(forFamilies)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(forStaff)).toHaveCount(0);
+  await page
+    .getByRole("article")
+    .filter({ hasText: forStudents })
+    .getByRole("link", { name: "Answer the survey" })
+    .click();
+  await expect(page).toHaveURL(/\/surveys$/);
+  await settled(page);
+
+  // Principal: corrects the published family item; the parent sees it marked Updated.
+  await viewAs(page, principal);
+  await go(page, "/memo");
+  await page
+    .getByRole("article")
+    .filter({ hasText: forFamilies })
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const correcting = page.getByRole("dialog", { name: "Edit item" });
+  await correcting.getByLabel("Text").fill("Details in the office, from Monday.");
+  await correcting.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, "Saved.")).toBeVisible();
+  await viewAs(page, parent);
+  await go(page, "/memo");
+  const corrected = page.getByRole("article").filter({ hasText: forFamilies });
+  await expect(corrected.getByText("from Monday.")).toBeVisible();
+  await expect(corrected.getByText(/Updated/)).toBeVisible();
+
+  // On paper (issue 672): the parent prints the memo; only the published items, no edit tools, no confidential line.
+  await stubPrint(page);
+  await page.getByRole("button", { name: "Print" }).click();
+  await expect(page.locator("body[data-printed]")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  const memoPaper = page.locator("[data-print-report]");
+  await expect(memoPaper.getByText("from Monday.")).toBeVisible();
+  await expect(memoPaper).not.toContainText(forStaff);
+  await expect(memoPaper.getByRole("button")).toHaveCount(0);
+  await expect(memoPaper.getByRole("link")).toHaveCount(0);
+  await expect(memoPaper).not.toContainText("Confidential");
+  await expect(page.getByRole("main")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+});
+
+/** Swaps the browser's print dialog for a marker, so a test can click Print and read the paper. */
+async function stubPrint(page: Page) {
+  await page.evaluate(() => {
+    // A fresh marker per print: an earlier print's never stands in for this one.
+    document.body.removeAttribute("data-printed");
+    window.print = () => document.body.setAttribute("data-printed", "");
+  });
+}
