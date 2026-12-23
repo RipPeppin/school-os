@@ -221,6 +221,63 @@ test("the office imports students, a teacher, a class and its list, and fixes ea
   await expect(hers.getByRole("row", { name: new RegExp(`${f.name} Lubna$`) })).toBeVisible();
 });
 
+test("each bad row in the class, staff and grade files is named by its spreadsheet line, with what to change", async ({
+  as,
+}) => {
+  const f = family();
+  const principal = await as("staff-principal");
+  const main = principal.getByRole("main");
+  const kinds = principal.getByRole("group", { name: "What to import" });
+  await open(principal, "/import");
+  /** Checks a file of only bad rows. It has a blank row first, so the first bad row is on line 3. */
+  const refused = async (kind: string, header: string, rows: [row: string, why: string][]) => {
+    await kinds.getByRole("button", { name: kind }).click();
+    await choose(principal, "bad.csv", csv(header, "", ...rows.map(([row]) => row)));
+    await expect(
+      main.getByRole("heading", { name: `${rows.length} rows won't import` }),
+    ).toBeVisible();
+    await expect(main.getByRole("listitem").filter({ hasText: /^Line \d/ })).toHaveText(
+      rows.map(([, why], i) => `Line ${i + 3}${why}`),
+    );
+    await expect(principal.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
+  };
+  const lesson = (days: string, times: string, email: string) =>
+    `${f.id("A")},Art ${f.name},Art,5,Room 9,${days},${times},${email}`;
+  await refused("Classes", CLASSES, [
+    [lesson("Daily", "13:00,13:50", ""), "“Daily” isn't a list of days, such as Mon Wed Fri."],
+    [
+      lesson("Tue", "1:00 PM,1:50 PM", ""),
+      "The times “1:00 PM–1:50 PM” need to look like 08:00 and 08:50, the end after the start.",
+    ],
+    [
+      lesson("Tue", "13:00,13:50", f.email("nobody")),
+      `No teacher in school-os has the email ${f.email("nobody")}. Import staff first.`,
+    ],
+  ]);
+  await refused("Staff", STAFF, [
+    [`${f.id(1)},,${f.name},${f.email("a")},`, "The “First name” column is empty."],
+    [`,Tahani,${f.name},${f.email("b")},`, "The “Staff ID from your old system” column is empty."],
+  ]);
+  const student = f.id(1);
+  await importAll(
+    principal,
+    "Students and families",
+    csv(STUDENTS, `${student},Jumana,${f.name},4,Huda,${f.name},${f.email("huda")},`),
+    1,
+  );
+  const grade = (section: string, points: string, due: string) =>
+    `${section},${student},w1,Recitation,Homework,${points},${due},9,`;
+  await refused("Grades", GRADES, [
+    [
+      grade("section-none", "10", "2026-12-07"),
+      "No class has the ID “section-none”. Import classes first.",
+    ],
+    [grade("section-24", "ten", "2026-12-07"), "Points “ten” must be a number above 0."],
+    [grade("section-24", "10", "12/7/2026"), "The date “12/7/2026” needs to look like 2026-12-10."],
+    [grade("section-24", "10", "2025-12-07"), "2025-12-07 isn't in this school year."],
+  ]);
+});
+
 test("the principal imports grades: a wrong category and score are fixed, the teacher's change is kept, the family sees them", async ({
   as,
 }) => {
