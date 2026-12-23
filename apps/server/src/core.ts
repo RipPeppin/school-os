@@ -14,8 +14,10 @@ import { alias } from "drizzle-orm/pg-core";
 import {
   type Context,
   type SignedIn,
+  type Viewing,
   can,
   coveredSectionIds,
+  factsOf,
   inForceOn,
   mustExist,
   sectionIdsOf,
@@ -83,6 +85,12 @@ const readSections = shared(
   },
 );
 
+/** These classes as the viewer may read them, each with the student list `can.classList` gives them. */
+export async function classesFor(v: Viewing, sections: Section[], studentId?: PersonId) {
+  const f = await factsOf(v);
+  return sections.map((s) => ({ ...s, studentIds: can.classList(f, s, studentId) }));
+}
+
 /** The school with its grading periods, as the contract's School. */
 export const schoolRecord = shared(async (db: SchoolDb, schoolId: string): Promise<School> => {
   const [row] = await db.select().from(t.school).where(eq(t.school.id, schoolId));
@@ -118,7 +126,8 @@ export async function sectionsFor(context: SignedIn, input: { studentId?: Person
   const { studentId } = input;
   if (studentId) {
     await can.seeStudent(context, studentId);
-    return sectionsWhere(db, await sectionIdsOf(db, studentId, "student"));
+    const sections = await sectionsWhere(db, await sectionIdsOf(db, studentId, "student"));
+    return classesFor(context, sections, studentId);
   }
   const today = context.today;
   const covered = can.cover(viewing) ? await coveredSectionIds(db, viewing.id, today) : [];
@@ -130,7 +139,7 @@ export async function sectionsFor(context: SignedIn, input: { studentId?: Person
         ...covered,
         ...can.limitedSections(viewing),
       ];
-  return (await sectionsWhere(db, ids)).map((s) =>
+  return (await classesFor(context, await sectionsWhere(db, ids))).map((s) =>
     covered.includes(s.id) ? { ...s, covering: true as const } : s,
   );
 }
