@@ -3,8 +3,8 @@
 import { PersonId, starterAccess } from "@school-os/contract";
 import { ORPCError } from "@orpc/client";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, inArray, isNull } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
@@ -616,7 +616,9 @@ describePostgres("attendance on PostgreSQL", () => {
     expect((await staff.attendance.sectionToday({ sectionId: section.id })).taken).toBe(true);
     const taken = await status();
     expect(taken.registers.missing).toBe(waiting.registers.missing - 1);
-    expect(taken.needsMark.map((n) => [n.student.id, n.sectionId])).toEqual([[child, section.id]]);
+    expect(taken.needsMark).toMatchObject([
+      { kind: "class", student: { id: child }, sectionId: section.id },
+    ]);
     const home = await staff.home.teacher();
     const card = home.meetings.find((m) => m.kind === "class" && m.section.id === section.id);
     expect(card).toMatchObject({ register: "taken" });
@@ -627,6 +629,62 @@ describePostgres("attendance on PostgreSQL", () => {
       entries: [{ studentId: child, status: "absent" }],
     });
     expect((await status()).needsMark).toEqual([]);
+  });
+
+  it("a default never replaces a mark someone made in a class, nor tells the family", async () => {
+    await schoolDb.delete(index.schoolSchema.attendanceMark);
+    const { section, child } = await classWithOwnChild(DEMO.teacherParent, true);
+    const sectionId = section.id;
+    const [office, principal] = [as(DEMO.office), as(DEMO.principal)];
+    const { date, entries } = await office.attendance.sectionToday({ sectionId });
+    const ids = entries.map((e) => e.student.id).filter((id) => id !== child);
+    const present = (studentId: PersonId) => ({ studentId, status: "present" as const });
+    const byDefault = (studentId: PersonId) => ({
+      ...present(studentId),
+      byDefault: true as const,
+    });
+    const marks = async () =>
+      new Map(
+        (await office.attendance.sectionToday({ sectionId })).entries.map((e) => [
+          e.student.id,
+          e.status,
+        ]),
+      );
+    await as(DEMO.teacherParent).attendance.take({ sectionId, date, entries: ids.map(present) });
+
+    // Both have it open with the child unmarked. The office marks them; then the principal, who
+    // changes only another student, sends the child as shown.
+    const absent = { studentId: child, status: "absent" as const };
+    await office.attendance.take({ sectionId, date, entries: [absent] });
+    const sent = queued.length;
+    expect(
+      await principal.attendance.take({
+        sectionId,
+        date,
+        entries: [{ ...byDefault(child), status: "tardy" }, present(ids[0]!)],
+      }),
+    ).toEqual({ saved: 1 });
+    expect((await marks()).get(child)).toBe("absent");
+    expect(queued.length).toBe(sent);
+    const daily = await office.attendance.forStudent({ studentId: child });
+    expect(daily.records.find((r) => r.date === date)?.status).toBe("absent");
+    // A choice, or an older app that sends no flag, still replaces it.
+    await principal.attendance.take({ sectionId, date, entries: [present(child)] });
+    expect((await marks()).get(child)).toBe("present");
+
+    // Two first saves at once: each keeps the other's choice, whichever lands first.
+    await schoolDb.delete(index.schoolSchema.attendanceMark);
+    const [one, two] = [ids[0]!, ids[1]!];
+    const all = [...ids, child];
+    const first = (chosen: PersonId, status: "absent" | "tardy") =>
+      all.map((id) => (id === chosen ? { studentId: id, status } : byDefault(id)));
+    await Promise.all([
+      office.attendance.take({ sectionId, date, entries: first(one, "absent") }),
+      principal.attendance.take({ sectionId, date, entries: first(two, "tardy") }),
+    ]);
+    const after = await marks();
+    expect([after.get(one), after.get(two)]).toEqual(["absent", "tardy"]);
+    expect([...after.values()].filter((s) => s === "present")).toHaveLength(all.length - 2);
   });
 
   it("a group register leaves out the own child of whoever runs it", async () => {
@@ -659,5 +717,269 @@ describePostgres("attendance on PostgreSQL", () => {
     expect(await take(child)).toBe("FORBIDDEN");
     expect(await take(DEMO.student612)).toBe("ok");
     expect((await runner.attendance.groupToday({ groupId: soccer.id })).taken).toBe(true);
+  });
+
+  // Issue 815: in a group only a student's own parent runs, the office marks that student.
+  describe("a group only a student's own parent runs", () => {
+    const parent = PersonId.parse(DEMO.teacherParent);
+    const teacher = PersonId.parse(DEMO.teacher);
+    const principal = () => as(DEMO.principal);
+    const office = () => as(DEMO.office);
+    const other = DEMO.student612;
+    let kids: PersonId[];
+    let today: string;
+    let group: Awaited<ReturnType<ReturnType<typeof as>["groups"]["save"]>>;
+
+    /** Saves the group again with these changes. */
+    const change = async (
+      changes: Partial<Pick<typeof group, "ownerId" | "staffIds" | "studentIds" | "schedule">>,
+    ) => {
+      const { schoolId: _, takesAttendance: __, ...edit } = group;
+      group = await principal().groups.save({ ...edit, ...changes });
+    };
+    const take = (as_: string, studentIds: PersonId[], status: "present" | "absent" = "present") =>
+      code(
+        as(as_).attendance.takeGroup({
+          groupId: group.id,
+          date: today,
+          entries: studentIds.map((studentId) => ({ studentId, status })),
+        }),
+      );
+    const register = (as_: string) => as(as_).attendance.groupToday({ groupId: group.id });
+    /** The children the office's Home lists for this group. */
+    const waiting = async () =>
+      (await office().attendance.absencesToday()).needsMark
+        .filter((n) => n.kind === "group" && n.groupId === group.id)
+        .map((n) => n.student.id);
+    /** Whether the office's Groups page leads to this register. */
+    const linked = async () => (await office().groups.list()).officeMarks.includes(group.id);
+    const refused = async () => {
+      expect(await code(register(DEMO.office))).toBe("FORBIDDEN");
+      expect(await take(DEMO.office, [kids[0]!])).toBe("FORBIDDEN");
+      expect(await waiting()).toEqual([]);
+      expect(await linked()).toBe(false);
+    };
+
+    beforeEach(async () => {
+      const { guardianship } = index.schoolSchema;
+      const links = await schoolDb.select().from(guardianship);
+      kids = links.filter((l) => l.guardianId === parent).map((l) => l.studentId);
+      ({ today } = await office().core.me());
+      await principal().groups.allowAttendance({ allowed: true });
+      group = await principal().groups.save({
+        name: "Robotics",
+        kindId: "support", // Private.
+        ownerId: parent,
+        staffIds: [],
+        studentIds: [kids[0]!, other],
+        schedule: null,
+      });
+      group = await principal().groups.setAttendance({ id: group.id, on: true });
+    });
+    afterEach(async () => {
+      await principal().groups.allowAttendance({ allowed: true });
+      await principal().groups.delete({ id: group.id });
+    });
+
+    it("the office marks that student and no other, and sees no other", async () => {
+      const [child] = kids;
+      expect(await waiting()).toEqual([child]);
+      expect(await linked()).toBe(true);
+      expect(await take(parent, [other], "absent")).toBe("ok");
+      const mine = await register(parent);
+      expect(mine.entries.find((e) => e.student.id === child)).toMatchObject({
+        ownChild: true,
+        officeMarks: true,
+      });
+      expect(mine.entries.find((e) => e.student.id === other)).not.toHaveProperty("officeMarks");
+
+      const seen = await register(DEMO.office);
+      expect(seen).toMatchObject({ name: "Robotics", taken: false });
+      expect(seen.entries.map((e) => [e.student.id, e.status])).toEqual([[child, null]]);
+      expect(await take(DEMO.office, [other])).toBe("FORBIDDEN");
+      expect(await take(DEMO.office, [child!, other])).toBe("FORBIDDEN");
+      expect(await take(parent, [child!])).toBe("FORBIDDEN");
+      // Nobody else: another teacher, someone who only bills, or the family's other parent.
+      for (const id of [DEMO.teacher, DEMO.billing, DEMO.parent, "guardian-2"]) {
+        expect(await code(register(id))).toBe("FORBIDDEN");
+        expect(await take(id, [child!])).toBe("FORBIDDEN");
+        expect((await as(id).groups.list()).officeMarks).toEqual([]);
+      }
+
+      expect(await take(DEMO.office, [child!], "absent")).toBe("ok");
+      expect((await register(DEMO.office)).taken).toBe(true);
+      expect(await waiting()).toEqual([]);
+      const after = await register(parent);
+      expect(after.entries.map((e) => e.status)).toEqual(["absent", "absent"]);
+      // The office corrects it from the same place; sent again, it changes and logs nothing.
+      expect(await linked()).toBe(true);
+      expect(await take(DEMO.office, [child!])).toBe("ok");
+      expect(await take(DEMO.office, [child!])).toBe("ok");
+      const log = (
+        await audit.read(schoolDb, {
+          id: PersonId.parse(DEMO.principal),
+          roles: ["admin"],
+          access: [starterAccess("principal")],
+        })
+      ).flatMap((e) => (e.action === "attendance.changed" && e.groupId === group.id ? [e] : []));
+      expect(log.map((e) => [e.actorId, e.subjectId, e.date, e.before, e.after])).toEqual([
+        [DEMO.office, child, today, "absent", "present"],
+        [DEMO.office, child, today, null, "absent"],
+      ]);
+    });
+
+    it("a second person who isn't the child's parent takes over, and a saved mark stays", async () => {
+      const [child] = kids;
+      expect(await take(DEMO.office, [child!], "absent")).toBe("ok");
+      await change({ staffIds: [teacher] });
+      await refused();
+      const row = (await register(parent)).entries.find((e) => e.student.id === child);
+      expect(row).toMatchObject({ status: "absent", ownChild: true });
+      expect(row).not.toHaveProperty("officeMarks");
+      expect(await take(teacher, [child!])).toBe("ok");
+      // Taken off again, or gone from the school, it is the office's once more.
+      await change({ staffIds: [] });
+      expect((await register(DEMO.office)).entries.map((e) => e.status)).toEqual(["present"]);
+      await change({ staffIds: [teacher] });
+      const { person } = index.schoolSchema;
+      await schoolDb.update(person).set({ disabled: true }).where(eq(person.id, teacher));
+      try {
+        expect(await take(DEMO.office, [child!])).toBe("ok");
+      } finally {
+        await schoolDb.update(person).set({ disabled: false }).where(eq(person.id, teacher));
+      }
+    });
+
+    it("refuses the office when a second person is added while it saves", async () => {
+      const { studentGroup, attendanceMark } = index.schoolSchema;
+      // Added in an edit that hasn't committed when the save starts, and commits while the save waits.
+      const save = await schoolDb.transaction(async (tx) => {
+        await tx
+          .update(studentGroup)
+          .set({ staffIds: [teacher] })
+          .where(eq(studentGroup.id, group.id));
+        const answer = take(DEMO.office, [kids[0]!]);
+        for (let tries = 0; ; tries++) {
+          const { rows } = await tx.execute(
+            sql`select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`,
+          );
+          if (rows.length > 0) break;
+          if (tries > 200) throw new Error("The save didn't wait for the edit.");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return { answer };
+      });
+      expect(await save.answer).toBe("FORBIDDEN");
+      expect(
+        await schoolDb.select().from(attendanceMark).where(eq(attendanceMark.groupId, group.id)),
+      ).toEqual([]);
+    });
+
+    it("a default never replaces a mark someone made, nor is it logged", async () => {
+      await change({ studentIds: kids.slice(0, 2) });
+      const [one, two] = [kids[0]!, kids[1]!];
+      const save = (id: string, chosen: PersonId, status: "absent" | "tardy") =>
+        as(id).attendance.takeGroup({
+          groupId: group.id,
+          date: today,
+          entries: [one, two].map((studentId) =>
+            studentId === chosen
+              ? { studentId, status }
+              : { studentId, status: "present", byDefault: true },
+          ),
+        });
+      // Two first saves at once, then one more from a screen that still shows nobody marked.
+      await Promise.all([save(DEMO.office, one, "absent"), save(DEMO.principal, two, "tardy")]);
+      const marks = async () => (await register(DEMO.office)).entries.map((e) => e.status);
+      const order = (await register(DEMO.office)).entries.map((e) => e.student.id);
+      const want = order.map((id) => (id === one ? "absent" : "tardy"));
+      expect(await marks()).toEqual(want);
+      const logged = () =>
+        schoolDb.$count(
+          index.schoolSchema.auditEntry,
+          eq(index.schoolSchema.auditEntry.action, "attendance.changed"),
+        );
+      const before = await logged();
+      expect(await save(DEMO.principal, two, "tardy")).toEqual({ saved: 1 });
+      expect(await marks()).toEqual(want);
+      expect(await logged()).toBe(before);
+    });
+
+    it("covers brothers and sisters, and a group both parents run", async () => {
+      await change({ studentIds: [kids[0]!, kids[1]!, other] });
+      expect((await waiting()).toSorted()).toEqual([kids[0]!, kids[1]!].toSorted());
+      expect(await take(DEMO.office, [kids[0]!, kids[1]!])).toBe("ok");
+
+      const { person } = index.schoolSchema;
+      const setRoles = (roles: ("parent" | "teacher")[]) =>
+        schoolDb
+          .update(person)
+          .set({ roles })
+          .where(eq(person.id, PersonId.parse("guardian-2")));
+      await setRoles(["parent", "teacher"]);
+      try {
+        await change({ staffIds: [PersonId.parse("guardian-2")] });
+        expect((await register(DEMO.office)).entries).toHaveLength(2);
+        expect(await take("guardian-2", [kids[0]!])).toBe("FORBIDDEN");
+      } finally {
+        await change({ staffIds: [] });
+        await setRoles(["parent"]);
+      }
+    });
+
+    it("ends when the child leaves the group, attendance is turned off or it doesn't meet", async () => {
+      const [child] = kids;
+      expect(await take(DEMO.office, [child!], "absent")).toBe("ok");
+      await change({ studentIds: [other] });
+      await refused();
+      await change({ studentIds: [child!, other] });
+      expect((await register(DEMO.office)).entries.map((e) => e.status)).toEqual(["absent"]);
+
+      const weekday = new Date(`${today}T00:00:00Z`).getUTCDay() || 7;
+      await change({ studentIds: [kids[1]!, other] });
+      expect(await waiting()).toEqual([kids[1]]);
+      const times = { startsAt: 900, endsAt: 960 };
+      await change({ schedule: { days: [(weekday % 7) + 1], ...times } });
+      expect(await waiting()).toEqual([]);
+      expect(await take(DEMO.office, [kids[1]!])).toBe("BAD_REQUEST");
+      await change({ schedule: { days: [weekday], ...times } });
+      expect(await waiting()).toEqual([kids[1]]);
+
+      for (const off of [
+        () => principal().groups.setAttendance({ id: group.id, on: false }),
+        async () => {
+          await principal().groups.setAttendance({ id: group.id, on: true });
+          await principal().groups.allowAttendance({ allowed: false });
+        },
+      ]) {
+        await off();
+        expect(await code(register(DEMO.office))).toBe("NOT_FOUND");
+        expect(await take(DEMO.office, [kids[1]!])).toBe("NOT_FOUND");
+        expect(await waiting()).toEqual([]);
+        expect(await linked()).toBe(false);
+      }
+    });
+
+    it("lets any role that keeps the school's register mark, but not one kept to some grades", async () => {
+      const billing = PersonId.parse(DEMO.billing);
+      const role = await principal().core.saveRole({
+        name: "Register only",
+        abilities: ["keepRegister"],
+        confirmed: true,
+      });
+      try {
+        const give = (scope: { kind: "school" } | { kind: "grades"; gradeLevels: number[] }) =>
+          principal().core.giveRole({ roleId: role.id, personId: billing, scope });
+        await give({ kind: "grades", gradeLevels: [0] });
+        expect(await code(register(billing))).toBe("FORBIDDEN");
+        expect(await take(billing, [kids[0]!])).toBe("FORBIDDEN");
+        await give({ kind: "school" });
+        expect((await register(billing)).entries.map((e) => e.student.id)).toEqual([kids[0]]);
+        expect(await take(billing, [kids[0]!])).toBe("ok");
+      } finally {
+        await principal().core.takeRole({ roleId: role.id, personId: billing });
+        await principal().core.deleteRole({ roleId: role.id });
+      }
+    });
   });
 });

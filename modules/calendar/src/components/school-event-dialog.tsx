@@ -212,7 +212,7 @@ function SchoolEventForm({
           <Checkbox checked={allDay} onCheckedChange={(on) => setAllDay(on)} />
           {t("calendar.allDay")}
         </label>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 large-text:grid-cols-1">
           <Field>
             <FieldLabel htmlFor="school-event-start">{t("calendar.schoolEvent.starts")}</FieldLabel>
             <Input

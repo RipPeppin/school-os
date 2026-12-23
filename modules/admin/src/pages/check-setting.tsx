@@ -25,7 +25,7 @@ export function CheckSetting({
         disabled={disabled}
         onCheckedChange={onChange}
       />
-      <div>
+      <div className="large-text:min-w-0">
         <label htmlFor={id} className="font-medium">
           {label}
         </label>

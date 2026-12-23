@@ -461,6 +461,26 @@ const workView = async (v: Viewing, studentId: PersonId) => {
 export const isOwnChild = async (v: Viewing, studentId: PersonId) =>
   policy.isOwnChild(await factsOf(v), studentId);
 
+/** Those of these students who are a child of one of these staff, as `can.markStudent` sees it. */
+export async function childrenAmong(db: SchoolDb, staffIds: PersonId[], studentIds: PersonId[]) {
+  if (!staffIds.length || !studentIds.length) return [];
+  const links = await db
+    .select({
+      staffId: t.guardianship.guardianId,
+      studentId: t.guardianship.studentId,
+      roles: t.person.roles,
+    })
+    .from(t.guardianship)
+    .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
+    .where(
+      and(
+        inArray(t.guardianship.guardianId, staffIds),
+        inArray(t.guardianship.studentId, studentIds),
+      ),
+    );
+  return links.filter((l) => l.roles.includes("parent"));
+}
+
 /** Sections a substitute covers on this day (issue 121). */
 export async function coveredSectionIds(db: SchoolDb, teacherId: PersonId, day: string) {
   return (await coverRows(db, teacherId, day)).map((r) => r.id);
@@ -943,9 +963,12 @@ export const can = {
   shareLinks: (person: Viewer) => allow(holds(person, "shareLinks")),
   /** Groups that aren't classes and their kinds (issue 483): whoever the school gives manageGroups. */
   manageGroups: (person: Viewer) => allow(policy.mayManageGroups(person)),
-  /** A group's register (issue 511): only the staff who run the group, not those who manage groups. */
-  takeGroupRegister: (person: Viewer, group: policy.StudentGroup) =>
-    allow(policy.runsGroup(person.id, group)),
+  /**
+   * A group's register (issue 511): only the staff who run the group, not those who manage groups;
+   * and, for the students left to the office (`leftToOffice`), whoever keeps the register (issue 815).
+   */
+  takeGroupRegister: (person: Viewer, group: policy.StudentGroup, left: readonly PersonId[]) =>
+    allow(policy.runsGroup(person.id, group) || (left.length > 0 && holds(person, "keepRegister"))),
   /** Emergency texts to every family (#23): Principal only, as the contract says. */
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** The drills and training log (issue 485): whoever the school gives `recordDrills`. */

@@ -148,6 +148,8 @@ export const AuditEntry = z.discriminatedUnion("action", [
     before: AttendanceStatus.nullable(),
     after: AttendanceStatus.nullable(),
     sectionId: SectionId.nullable().optional(),
+    /** The group whose register it is, when the office marked a student there (issue 815). */
+    groupId: Id.optional(),
     reason: z.string().optional(),
   }),
   /** A hosting operator opened this school's data; the subject is the school (ADR 0007). */

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom-server
-import { SectionId } from "@school-os/contract";
+import { PersonId, SectionId, type AttendanceStatus } from "@school-os/contract";
 import { act } from "react";
 import { expect, it } from "vitest";
 import {
@@ -63,8 +63,176 @@ describeServer("taking attendance", () => {
     await renderApp(`/classes/${sectionId}/attendance`, school);
     const row = (await findGroup(`${child.givenName} ${child.familyName}`)).closest("li")!;
     expect(row.textContent).toContain("Not marked yet");
+    // It stays until the mark is saved, also after tapping one mark and back (issue 815).
+    await click(await findButton("Absent", row));
+    await click(await findButton("Present", row));
+    expect(row.textContent).toContain("Not marked yet");
     await click(await findButton("Save: everyone present"));
     await waitFor(() => !queryText("Not marked yet"), "the child to be marked");
+  });
+});
+
+describeServer("a register two people have open", () => {
+  type Entries = { studentId: PersonId; status: AttendanceStatus }[];
+
+  /** A class of this teacher's: by default their last, else their first with nobody marked. */
+  async function classRegister(teacher: string = DEMO.teacher, unmarked = false) {
+    const school = fakeSchool(teacher);
+    school.queue.setOwner(teacher);
+    const { attendance, core } = school.client;
+    const taught = (await core.sections({})).filter((s) => s.teacherIds.some((x) => x === teacher));
+    let sectionId = taught.at(-1)!.id;
+    if (unmarked)
+      for (const s of taught) {
+        const { entries } = await attendance.sectionToday({ sectionId: s.id });
+        if (entries.length > 2 && entries.every((e) => !e.status && !e.ownChild)) sectionId = s.id;
+      }
+    return {
+      school,
+      path: `/classes/${sectionId}/attendance`,
+      read: () => attendance.sectionToday({ sectionId }),
+      take: (date: string, entries: Entries) => attendance.take({ sectionId, date, entries }),
+    };
+  }
+
+  /** A group's register, as the teacher who runs it, or as the office when only a parent does (issue 815). */
+  async function groupRegister(as: "runner" | "office") {
+    const school = fakeSchool("staff-homeroom-4");
+    const { attendance, core, groups } = school.client;
+    const { person, students } = await core.me();
+    const studentIds = students.slice(0, 3).map((s) => s.id);
+    school.viewAs(DEMO.principal);
+    await groups.allowAttendance({ allowed: true });
+    const { id: groupId } = await groups.save({
+      name: `Robotics ${as}`,
+      kindId: (await groups.list()).kinds[0]!.id,
+      ownerId: as === "runner" ? PersonId.parse(DEMO.teacher) : person.id,
+      staffIds: [],
+      studentIds,
+      schedule: null,
+    });
+    await groups.setAttendance({ id: groupId, on: true });
+    school.viewAs(as === "runner" ? DEMO.teacher : DEMO.office);
+    return {
+      school,
+      path: `/groups/${groupId}/attendance`,
+      read: () => attendance.groupToday({ groupId }),
+      take: (date: string, entries: Entries) => attendance.takeGroup({ groupId, date, entries }),
+    };
+  }
+
+  const nameOf = (e: { student: { givenName: string; familyName: string } }) =>
+    `${e.student.givenName} ${e.student.familyName}`;
+
+  /** The register once the server has this mark; an earlier test's "saved" message can still show. */
+  async function savedOnce(
+    read: Awaited<ReturnType<typeof classRegister>>["read"],
+    studentId: PersonId,
+    status: AttendanceStatus,
+  ) {
+    for (let tries = 0; tries < 100; tries++) {
+      const register = await read();
+      if (register.entries.find((e) => e.student.id === studentId)?.status === status)
+        return register;
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+    }
+    throw new Error(`The ${status} mark was never saved.`);
+  }
+
+  it.each([
+    ["a class", () => classRegister()],
+    ["a group, by who runs it", () => groupRegister("runner")],
+    ["a group, by the office", () => groupRegister("office")],
+  ])("saves only the marks changed here, in %s", async (_, open) => {
+    const { school, path, read, take } = await open();
+    const { date, entries } = await read();
+    await take(
+      date,
+      entries.map((e) => ({ studentId: e.student.id, status: "present" })),
+    );
+    await renderApp(path, school);
+    const [first, second] = [entries[0]!, entries[1]!];
+    await findGroup(nameOf(second));
+    // Someone else marks the first student absent; this screen still shows present.
+    await take(date, [{ studentId: first.student.id, status: "absent" }]);
+    await click(await findButton("Late", await findGroup(nameOf(second))));
+    await click(await findButton("Save: 1 not present"));
+    const saved = await savedOnce(read, second.student.id, "tardy");
+    expect(saved.entries.find((e) => e.student.id === first.student.id)?.status).toBe("absent");
+  });
+
+  it.each([
+    ["a class", () => classRegister("staff-homeroom-3", true)],
+    ["a group, by who runs it", () => groupRegister("runner")],
+    ["a group, by the office", () => groupRegister("office")],
+  ])("keeps a mark made elsewhere for a student not touched here, in %s", async (_, open) => {
+    const { school, path, read, take } = await open();
+    const { date, entries } = await read();
+    expect(entries.every((e) => e.status === null)).toBe(true);
+    const [first, second, third] = [entries[0]!, entries[1]!, entries[2]!];
+    await renderApp(path, school);
+    await findGroup(nameOf(second));
+    await take(date, [{ studentId: first.student.id, status: "absent" }]);
+    await click(await findButton("Late", await findGroup(nameOf(second))));
+    await click(await findButton("Save: 1 not present"));
+    const saved = await savedOnce(read, second.student.id, "tardy");
+    const statusOf = (id: PersonId) => saved.entries.find((e) => e.student.id === id)?.status;
+    expect([statusOf(first.student.id), statusOf(third.student.id)]).toEqual(["absent", "present"]);
+    // The screen shows what the server kept.
+    const absent = await findButton("Absent", await findGroup(nameOf(first)));
+    await waitFor(() => absent.getAttribute("aria-pressed") === "true", "the kept mark to show");
+    await findButton("Save: 2 not present");
+  });
+
+  it("keeps newer marks when a save that waited offline arrives, unless its mark was chosen", async () => {
+    const { school, path, read } = await groupRegister("runner");
+    school.queue.setOwner(DEMO.teacher);
+    const { entries } = await read();
+    const [first, second, third] = [entries[0]!, entries[1]!, entries[2]!];
+    await renderApp(path, school);
+    await click(await findButton("Late", await findGroup(nameOf(second))));
+    school.network.offline = true;
+    await click(await findButton("Save: 1 not present"));
+    await waitFor(() => school.queue.pending().length === 1, "the save to wait");
+    // Tapped there and back, "present" is a choice, though it is what the waiting save shows.
+    await click(await findButton("Absent", await findGroup(nameOf(third))));
+    await click(await findButton("Present", await findGroup(nameOf(third))));
+    await click(await findButton("Save: 1 not present"));
+    await waitFor(() => school.queue.pending().length === 2, "both saves to wait");
+
+    // Another device, with nothing waiting on it.
+    const groupId = path.split("/")[2]!;
+    const { attendance } = fakeSchool(DEMO.teacher).client;
+    const { date } = await attendance.groupToday({ groupId });
+    await attendance.takeGroup({
+      groupId,
+      date,
+      entries: [first, second, third].map((e) => ({ studentId: e.student.id, status: "absent" })),
+    });
+    school.network.offline = false;
+    await act(() => school.queue.flush());
+    expect((await read()).entries.map((e) => e.status)).toEqual(["absent", "tardy", "present"]);
+    const absent = await findButton("Absent", await findGroup(nameOf(first)));
+    await waitFor(() => absent.getAttribute("aria-pressed") === "true", "the kept mark to show");
+  });
+
+  it("sends a save waiting offline, and then the one made after it", async () => {
+    const { school, path, read } = await groupRegister("runner");
+    school.queue.setOwner(DEMO.teacher);
+    const { entries } = await read();
+    const [first, second] = [entries[0]!, entries[1]!];
+    await renderApp(path, school);
+    await click(await findButton("Absent", await findGroup(nameOf(first))));
+    school.network.offline = true;
+    await click(await findButton("Save: 1 not present"));
+    await waitFor(() => school.queue.pending().length === 1, "the first save to wait");
+    await click(await findButton("Late", await findGroup(nameOf(second))));
+    await click(await findButton("Save: 2 not present"));
+    await waitFor(() => school.queue.pending().length === 2, "both saves to wait");
+    school.network.offline = false;
+    await act(() => school.queue.flush());
+    const saved = await read();
+    expect(saved.entries.map((e) => e.status)).toEqual(["absent", "tardy", "present"]);
   });
 });
 

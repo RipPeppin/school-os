@@ -47,7 +47,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
       title={t("classes.tabs.grades")}
       description={t("classes.gradebook.howTo")}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <label htmlFor={pickerId} className="sr-only">
             {t("classes.gradebook.period")}
           </label>

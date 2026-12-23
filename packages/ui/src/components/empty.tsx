@@ -18,7 +18,7 @@ function Empty({
       )}
       {...props}
     >
-      {petals && <MeadowPetals className="inset-0 m-auto size-44 max-h-full" />}
+      {petals && <MeadowPetals className="inset-0 m-auto size-44 max-h-full max-w-full" />}
       {children}
     </div>
   );

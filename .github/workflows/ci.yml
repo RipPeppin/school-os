@@ -14,6 +14,7 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A hang (a stalled download) fails at a job's timeout-minutes, not after GitHub's six hours (issue 900).
 jobs:
   # The required check: passes only when the test, browser and site jobs passed, so they can run side by side.
   # The image job stays outside it, as before this split.
@@ -21,12 +22,14 @@ jobs:
     if: always()
     needs: [test, e2e, e2e-server, screens, site, demo]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
         run: exit 1
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
@@ -65,6 +68,7 @@ jobs:
   # PostgreSQL seeded with the fake school (apps/web/playwright.config.ts).
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -120,6 +124,7 @@ jobs:
   # files, feeds, sign-out.
   e2e-server:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
@@ -155,6 +160,7 @@ jobs:
   # crash, a 5xx, the wrong person signed in, or a page with nothing below its header.
   screens:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
@@ -191,6 +197,7 @@ jobs:
   # can stay in the required `check` without a paths filter (which would leave it pending).
   site:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -231,6 +238,7 @@ jobs:
   # and every feature-map route in Chromium. Always runs, because any app, server or module change is in it.
   demo:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -243,7 +251,18 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @school-os/demo exec playwright install --with-deps chromium-headless-shell firefox webkit
+      - id: playwright
+        run: echo "version=$(pnpm --filter @school-os/demo exec playwright --version)" >> "$GITHUB_OUTPUT"
+      # Its own cache: the other jobs' holds only Chromium.
+      - uses: actions/cache@v6
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-demo-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm --filter @school-os/demo exec playwright install --with-deps chromium-headless-shell firefox webkit
+      - if: steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm --filter @school-os/demo exec playwright install-deps chromium firefox webkit
       - run: pnpm --filter @school-os/demo build
       - run: pnpm --filter @school-os/demo exec playwright test --shard ${{ matrix.shard }}/3
       # Traces of failed tests; the school is fake, so they hold no real data.
@@ -257,6 +276,7 @@ jobs:
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

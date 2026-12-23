@@ -3,11 +3,13 @@
 // day); the first class to mark a student sets their daily row, which the
 // office can correct on any day so far, with a reason and an audit entry. Absent and tardy marks
 // tell the guardians who receive notices. A group that takes attendance (issue 511) keeps its own
-// register, by `group_id`, apart from the daily one, and sends no notices.
+// register, by `group_id`, apart from the daily one, and sends no notices. Staff never mark their own
+// child: the office marks a child whom everyone who runs the class or group is a parent of.
 import { ORPCError } from "@orpc/server";
 import {
   meetsOn,
   periodOn,
+  runsGroup,
   StudentGroup,
   TAKE_WINDOW_DAYS,
   TAKE_WINDOW_MESSAGE,
@@ -18,12 +20,20 @@ import {
   type SectionId,
 } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
-import { can, inForceOn, isOwnChild, mustExist, authed, type SignedIn } from "./access.ts";
+import {
+  can,
+  childrenAmong,
+  inForceOn,
+  isOwnChild,
+  mustExist,
+  authed,
+  type SignedIn,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { settingsOf, toGroup } from "./groups.ts";
+import { leftToOffice, settingsOf, toGroup } from "./groups.ts";
 import { noticeText } from "./notice-text.ts";
 import { studentsOn as enrolledOn } from "./core.ts";
 
@@ -73,6 +83,15 @@ const codesOf = async (db: SchoolDb) => (await school(db)).attendanceCodes;
 
 const alerting = (s: AttendanceStatus | undefined) => s === "absent" || s === "tardy";
 
+/**
+ * The entries to save, given the register's marks read under its lock: a default (`byDefault`) goes
+ * only to a student who still has none, so it never replaces a mark someone made.
+ */
+const toSave = <E extends { studentId: PersonId; byDefault?: true | undefined }>(
+  entries: E[],
+  marks: MarkRow[],
+) => entries.filter((e) => !(e.byDefault && marks.some((x) => x.studentId === e.studentId)));
+
 /** Refuses a day outside the take window, a student marked twice, or a mark the school doesn't use. */
 async function checkMarks(
   db: SchoolDb,
@@ -93,18 +112,24 @@ async function checkMarks(
 }
 
 /**
- * A group's register, for the staff who run it (issue 511). Not found unless the school lets groups
- * take attendance and this group does; anyone else is refused either way.
+ * A group's register, for the staff who run it (issue 511), or for the office with only the students
+ * nobody who runs it may mark (`office`, issue 815). Not found unless the school lets groups take
+ * attendance and this group does; anyone else is refused either way. `lock`: in a transaction, an
+ * edit of the group waits until it ends, or this waits for the edit and reads what it saved.
  */
-async function groupRegister(context: SignedIn, groupId: string) {
+async function groupRegister(context: SignedIn, groupId: string, lock = false) {
   const { db, schoolId } = context;
-  const [row] = await db.select().from(t.studentGroup).where(eq(t.studentGroup.id, groupId));
+  const read = db.select().from(t.studentGroup).where(eq(t.studentGroup.id, groupId));
+  const [row] = await (lock ? read.for("update") : read);
   if (!row) throw new ORPCError("NOT_FOUND");
   const group = toGroup(row);
-  can.takeGroupRegister(context.viewer, group);
+  const left = (await leftToOffice(db, [group])).get(group.id) ?? [];
+  can.takeGroupRegister(context.viewer, group, left);
+  const office = !runsGroup(context.viewer.id, group);
+  if (office) group.studentIds = left;
   if (!group.takesAttendance || !(await settingsOf(db, schoolId)).attendance)
     throw new ORPCError("NOT_FOUND");
-  return group;
+  return { group, left, office };
 }
 
 /** A group's students, by family name. */
@@ -114,26 +139,6 @@ const groupStudents = async (db: SchoolDb, group: StudentGroup) =>
         (a, b) => a.familyName.localeCompare(b.familyName),
       )
     : [];
-
-/** Those of these students who are a child of one of these staff, as `can.markStudent` sees it. */
-async function childrenAmong(db: SchoolDb, staffIds: PersonId[], studentIds: PersonId[]) {
-  if (!staffIds.length || !studentIds.length) return [];
-  const links = await db
-    .select({
-      staffId: t.guardianship.guardianId,
-      studentId: t.guardianship.studentId,
-      roles: t.person.roles,
-    })
-    .from(t.guardianship)
-    .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
-    .where(
-      and(
-        inArray(t.guardianship.guardianId, staffIds),
-        inArray(t.guardianship.studentId, studentIds),
-      ),
-    );
-  return links.filter((l) => l.roles.includes("parent"));
-}
 
 /**
  * The one meaning of a class register being taken on `day` (issues 764, 804): every student has a
@@ -208,12 +213,52 @@ export async function registersOf(db: SchoolDb, day: string, which: SQL) {
 }
 
 /**
- * The class registers expected on `day`, how many aren't in (issue 764), and the children still
- * waiting for the office's mark in one that is. Only class registers fill the daily register
- * (`take`), so one is expected from each class that meets that weekday and has students, unless a
- * school-wide all-day holiday covers the day. A group's register never counts.
+ * The students only the office may mark (issue 815) who have no mark yet, in each group that takes
+ * attendance and meets today. For whoever keeps the register: that needs `viewStudents`, so they see
+ * who is in every group already, a private kind's too.
  */
-async function registersOn(db: SchoolDb, day: string) {
+async function groupsWaiting({ db, schoolId, today }: SignedIn) {
+  if (!(await settingsOf(db, schoolId)).attendance) return [];
+  const rows = await db
+    .select()
+    .from(t.studentGroup)
+    .where(eq(t.studentGroup.takesAttendance, true));
+  const groups = rows.map(toGroup).filter((g) => meetsOn(g.schedule, today));
+  const left = await leftToOffice(db, groups);
+  const waiting = groups.flatMap((g) =>
+    (left.get(g.id) ?? []).map((studentId) => ({
+      kind: "group" as const,
+      groupId: g.id,
+      name: g.name,
+      studentId,
+    })),
+  );
+  if (waiting.length === 0) return [];
+  const marks = await db
+    .select({ groupId: m.groupId, studentId: m.studentId })
+    .from(m)
+    .where(
+      and(
+        inArray(
+          m.groupId,
+          waiting.map((w) => w.groupId),
+        ),
+        eq(m.date, today),
+      ),
+    );
+  return waiting.filter(
+    (w) => !marks.some((x) => x.groupId === w.groupId && x.studentId === w.studentId),
+  );
+}
+
+/**
+ * The class registers expected today, how many aren't in (issue 764), and the children still waiting
+ * for the office's mark, in a class register that is in or in a group. Only class registers fill the daily register
+ * (`take`), so one is expected from each class that meets that weekday and has students, unless a
+ * school-wide all-day holiday covers the day. A group's register is never one of those expected.
+ */
+async function registersToday(context: SignedIn) {
+  const { db, today: day } = context;
   const holidays = await db
     .select({ audience: t.calendarEvent.audience })
     .from(t.calendarEvent)
@@ -229,9 +274,14 @@ async function registersOn(db: SchoolDb, day: string) {
   const classes = holidays.some((h) => h.audience.scope === "school")
     ? []
     : [...(await registersOf(db, day, sql`${weekday} = any(${t.section.days})`))];
-  const waiting = classes.flatMap(([sectionId, r]) =>
-    r.taken ? r.ownChildren.map((studentId) => ({ sectionId, studentId })) : [],
-  );
+  const waiting = [
+    ...classes.flatMap(([sectionId, r]) =>
+      r.taken
+        ? r.ownChildren.map((studentId) => ({ kind: "class" as const, sectionId, studentId }))
+        : [],
+    ),
+    ...(await groupsWaiting(context)),
+  ];
   const people = waiting.length
     ? await db
         .select()
@@ -244,9 +294,9 @@ async function registersOn(db: SchoolDb, day: string) {
         )
     : [];
   const needsMark = waiting
-    .map((w) => ({
-      sectionId: w.sectionId,
-      student: toPerson(mustExist(people.find((p) => p.id === w.studentId))),
+    .map(({ studentId, ...w }) => ({
+      ...w,
+      student: toPerson(mustExist(people.find((p) => p.id === studentId))),
     }))
     .sort((a, b) => a.student.familyName.localeCompare(b.student.familyName));
   return {
@@ -316,7 +366,7 @@ export const attendance = {
     if (input.entries.length === 0) return { saved: 0 };
 
     const ids = input.entries.map((e) => e.studentId);
-    const toAlert = await db.transaction(async (tx) => {
+    const { saved, toAlert } = await db.transaction(async (tx) => {
       // Saves of one register take turns (a double click), so the second sees the first's marks and
       // doesn't alert families again.
       await tx
@@ -327,8 +377,10 @@ export const attendance = {
       const before = await tx
         .select()
         .from(m)
-        .where(and(inArray(m.studentId, ids), eq(m.date, day)));
-      const marks = input.entries.map((e) => ({
+        .where(and(eq(m.sectionId, section.id), inArray(m.studentId, ids), eq(m.date, day)));
+      const entries = toSave(input.entries, before);
+      if (entries.length === 0) return { saved: 0, toAlert: [] };
+      const marks = entries.map((e) => ({
         schoolId,
         studentId: e.studentId,
         date: day,
@@ -363,12 +415,11 @@ export const attendance = {
           set: status,
           setWhere: eq(m.fromSectionId, section.id),
         });
-      return input.entries
-        .filter((e) => {
-          const old = before.find((r) => r.sectionId === section.id && r.studentId === e.studentId);
-          return alerting(e.status) && old?.status !== e.status;
-        })
-        .map((e) => e.studentId);
+      const alerts = entries.filter((e) => {
+        const old = before.find((r) => r.studentId === e.studentId);
+        return alerting(e.status) && old?.status !== e.status;
+      });
+      return { saved: entries.length, toAlert: alerts.map((e) => e.studentId) };
     });
     if (toAlert.length > 0) {
       const people = await db.select().from(t.person).where(inArray(t.person.id, toAlert));
@@ -406,7 +457,7 @@ export const attendance = {
         }
       }
     }
-    return { saved: input.entries.length };
+    return { saved };
   }),
 
   absencesToday: os.attendance.absencesToday.handler(async ({ context }) => {
@@ -455,7 +506,7 @@ export const attendance = {
           Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)) ||
           a.student.familyName.localeCompare(b.student.familyName),
       );
-    return { absences, ...(await registersOn(db, today)), otherAway };
+    return { absences, ...(await registersToday(context)), otherAway };
   }),
 
   correct: os.attendance.correct.handler(async ({ context, input }) => {
@@ -535,17 +586,18 @@ export const attendance = {
 
   groupToday: os.attendance.groupToday.handler(async ({ context, input }) => {
     const { db, today } = context;
-    const group = await groupRegister(context, input.groupId);
+    const { group, left, office } = await groupRegister(context, input.groupId);
     const marks = await db
       .select()
       .from(m)
       .where(and(eq(m.groupId, group.id), eq(m.date, today)));
     const students = await groupStudents(db, group);
     // Taken as a class register is: every student marked, bar the own children of those who run it.
+    // The office's part is taken once those children are.
     const unmarked = students.filter((s) => !marks.some((x) => x.studentId === s.id));
     const own = await childrenAmong(
       db,
-      [group.ownerId, ...group.staffIds],
+      office ? [] : [group.ownerId, ...group.staffIds],
       unmarked.map((s) => s.id),
     );
     return {
@@ -554,37 +606,70 @@ export const attendance = {
       meets: meetsOn(group.schedule, today),
       taken: students.length > 0 && unmarked.every((s) => own.some((o) => o.studentId === s.id)),
       codes: await codesOf(db),
-      entries: await entriesOf(context, students, marks),
+      entries: (await entriesOf(context, students, marks)).map((e) => ({
+        ...e,
+        ...(left.includes(e.student.id) && { officeMarks: true as const }),
+      })),
     };
   }),
 
-  /** Safe to resend, as take is: a mark replaces itself. */
-  takeGroup: os.attendance.takeGroup.handler(async ({ context, input }) => {
-    const { db, schoolId } = context;
-    const group = await groupRegister(context, input.groupId);
-    const day = input.date;
-    await checkMarks(db, context.today, day, input.entries);
-    if (!meetsOn(group.schedule, day))
-      throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
-    if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
-      throw new ORPCError("FORBIDDEN");
-    await Promise.all(input.entries.map((e) => can.markStudent(context, e.studentId)));
-    if (input.entries.length === 0) return { saved: 0 };
-    // One statement, so the marks save together.
-    await db
-      .insert(m)
-      .values(
-        input.entries.map((e) => ({
-          id: markId(e.studentId, group.id, day),
-          schoolId,
-          studentId: e.studentId,
-          date: day,
-          status: e.status,
-          sectionId: null,
-          groupId: group.id,
-        })),
-      )
-      .onConflictDoUpdate({ target: m.id, set: { status: excluded(m.status) } });
-    return { saved: input.entries.length };
-  }),
+  /** Safe to resend, as take is: a mark replaces itself, and the log keeps only a change. */
+  takeGroup: os.attendance.takeGroup.handler(({ context, input }) =>
+    context.db.transaction(async (tx) => {
+      const { schoolId, viewer } = context;
+      const inTx = { ...context, db: tx };
+      // First, as a group edit does: everything below is checked against the group as it stays until
+      // the marks are in. Saves of one register take turns too, so the log's `before` is never stale.
+      const { group, office } = await groupRegister(inTx, input.groupId, true);
+      const day = input.date;
+      await checkMarks(tx, context.today, day, input.entries);
+      if (!meetsOn(group.schedule, day))
+        throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
+      if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
+        throw new ORPCError("FORBIDDEN");
+      await Promise.all(input.entries.map((e) => can.markStudent(inTx, e.studentId)));
+      const before = await tx
+        .select()
+        .from(m)
+        .where(and(eq(m.groupId, group.id), eq(m.date, day)));
+      const entries = toSave(input.entries, before);
+      const saved = { saved: entries.length };
+      if (entries.length === 0) return saved;
+      await tx
+        .insert(m)
+        .values(
+          entries.map((e) => ({
+            id: markId(e.studentId, group.id, day),
+            schoolId,
+            studentId: e.studentId,
+            date: day,
+            status: e.status,
+            sectionId: null,
+            groupId: group.id,
+          })),
+        )
+        .onConflictDoUpdate({ target: m.id, set: { status: excluded(m.status) } });
+      if (!office) return saved;
+      // Someone from outside the group marked its student, so the log says who (issue 815).
+      const changes = entries.flatMap((e) => {
+        const old = before.find((x) => x.studentId === e.studentId)?.status ?? null;
+        return old === e.status ? [] : [{ ...e, old }];
+      });
+      if (changes.length > 0)
+        await audit.record(
+          tx,
+          ...changes.map((c) => ({
+            schoolId,
+            actorId: viewer.id,
+            action: "attendance.changed" as const,
+            subjectId: c.studentId,
+            date: day,
+            groupId: group.id,
+            before: c.old,
+            after: c.status,
+          })),
+        );
+      return saved;
+    }),
+  ),
 };

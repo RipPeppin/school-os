@@ -58,7 +58,7 @@ export function EventDialog({
                 {t(`calendar.kind.${event.kind}`)}
               </DialogDescription>
             </DialogHeader>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm large-text:grid-cols-1">
               <dt className="text-muted-foreground">{t("calendar.detail.when")}</dt>
               <dd>
                 <time dateTime={event.startsAt}>{when(event)}</time>
@@ -238,7 +238,7 @@ export function AddEventDialog({
               />
               {noTitle && <ErrorText>{t("calendar.newEvent.needTitle")}</ErrorText>}
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 large-text:grid-cols-1">
               <Field>
                 <FieldLabel htmlFor="event-date">{t("calendar.newEvent.date")}</FieldLabel>
                 <Input
