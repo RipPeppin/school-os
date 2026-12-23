@@ -217,7 +217,7 @@ function Absences() {
                     : t(`attendance.status.${record.status}`)}
                 </Badge>
                 {!record.reason && (
-                  <span className="flex gap-1">
+                  <span className="flex flex-wrap gap-1">
                     {contact?.phone && (
                       <a
                         href={`tel:${contact.phone}`}
