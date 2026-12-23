@@ -11,6 +11,7 @@ const base = new URL(
 );
 const database = (name: string) => Object.assign(new URL(base), { pathname: `/${name}` }).href;
 const origin = `http://localhost:${port}`;
+const newSchool = "127.0.0.1";
 
 const staffing = /@staffing/;
 const allStaff = "all-staff.check.ts";
@@ -77,6 +78,8 @@ export default defineConfig({
     command: [
       ...(process.env["E2E_PREBUILT"] ? [] : ["vite build"]),
       "node --env-file=../server/dev.env ../server/src/db/seed.ts",
+      // An empty school for journeys.new-school.e2e.ts, beside the fake one.
+      `node --env-file=../server/dev.env ../server/src/admin/seed-new-school.ts ${newSchool} school_os_e2e_new`,
       "node --env-file=../server/dev.env ../server/src/main.ts",
     ].join(" && "),
     url: `${origin}/health`,
@@ -90,7 +93,7 @@ export default defineConfig({
       WEB_ROOT: "dist",
       // Outside dist/, which the server serves to anyone.
       FILE_STORAGE_DIR: "files/e2e",
-      TRUSTED_ORIGINS: origin,
+      TRUSTED_ORIGINS: `${origin},http://${newSchool}:${port}`,
     },
     // Always start fresh: a server left running would test an old build and old data.
     reuseExistingServer: false,
