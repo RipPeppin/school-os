@@ -19,7 +19,8 @@ export type ViewerFacts = {
   /** Classes they cover today as a substitute. */
   covers: ReadonlySet<SectionId>;
   /** Their guardianships, whether or not they hold the parent role. */
-  children: readonly { studentId: PersonId; seesGrades: boolean }[];
+  /** `left`: that child has left the school; access stays, news stops (issue 925). */
+  children: readonly { studentId: PersonId; seesGrades: boolean; left?: true }[];
 };
 
 /** Staff who are also parents never use staff powers on their own child's record (issue 119). */
