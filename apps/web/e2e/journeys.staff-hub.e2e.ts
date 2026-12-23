@@ -355,6 +355,11 @@ for (const ar of [false, true])
     await button(page, words.latest).tap();
     await expect(sent).toBeInViewport({ ratio: 1 });
     expect(await gap()).toBeLessThan(2);
+    // The tools make the conversation shorter, and it stays at its end.
+    await button(page, words.more).tap();
+    await expect(button(page, words.files)).toBeVisible();
+    await expect.poll(gap).toBeLessThan(2);
+    await expect(button(page, words.latest)).toHaveCount(0);
 
     await button(page, words.back).tap();
     for (const each of await bars.all()) await expect(each).toBeVisible();

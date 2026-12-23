@@ -134,6 +134,7 @@ function Discussion({
   const participants = h.participants.length ? h.participants : (c?.members ?? []);
   const pane = useRef<HTMLElement>(null);
   const tail = useRef(true);
+  const paneHeight = useRef(0);
   const drawn = useRef<HubHistory | null>(null);
   const [atEnd, setAtEnd] = useState(true);
   const [quote, setQuote] = useState<HubSend["quote"]>(null);
@@ -187,6 +188,7 @@ function Discussion({
     const el = pane.current;
     if (!el || typeof ResizeObserver !== "function") return undefined;
     const observer = new ResizeObserver(() => {
+      paneHeight.current = el.clientHeight;
       if (tail.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
@@ -314,6 +316,8 @@ function Discussion({
         )}
         onScroll={(e) => {
           const el = e.currentTarget;
+          // The browser moved it for a new height, not the person; the observer above follows.
+          if (tail.current && el.clientHeight !== paneHeight.current) return;
           tail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
           setAtEnd(tail.current);
         }}
