@@ -75,6 +75,8 @@ it("knows every POST that changes something", () => {
       "surveys.close",
       "memo.add",
       "memo.review",
+      "memo.remove",
+      "memo.undo",
       "memo.publish",
       "standards.import",
     ]

@@ -328,6 +328,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.review": (c) => c.memo.review({ id: "memo-none", decision: { kind: "approve" } }),
+    "memo.remove": (c) => c.memo.remove({ id: "memo-none" }),
+    "memo.undo": (c) => c.memo.undo({ id: "memo-none", token: "none" }),
+    "memo.needs": (c) => c.memo.needs(),
     "memo.publish": (c) => c.memo.publish({ weekOf: "2026-12-07" }),
     "memo.sendPlan": (c) => c.memo.sendPlan({ weekOf: "2026-12-07" }),
     "memo.preview": (c) => c.memo.preview({ weekOf: "2026-12-07", reader: "staff" }),
@@ -1880,7 +1883,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.remind": [nobody, (c, f) => c.announcements.remind({ id: f.announcement })],
     "memo.week": [everyone],
     "memo.add": [
-      nobody,
+      staff,
       (c) =>
         c.memo.add({
           weekOf: "2026-12-07",
@@ -1917,6 +1920,29 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       },
       (c, f) => c.memo.review({ id: f.memoItem, decision: { kind: "approve" } }),
     ],
+    "memo.remove": [
+      {
+        ...nobody,
+        parent: "hidden",
+        student: "hidden",
+        teacher: "hidden",
+        office: "hidden",
+        billing: "hidden",
+      },
+      (c, f) => c.memo.remove({ id: f.memoItem }),
+    ],
+    "memo.undo": [
+      {
+        ...nobody,
+        parent: "hidden",
+        student: "hidden",
+        teacher: "hidden",
+        office: "hidden",
+        billing: "hidden",
+      },
+      (c, f) => c.memo.undo({ id: f.memoItem, token: "none" }),
+    ],
+    "memo.needs": [everyone],
     "memo.publish": [nobody, (c) => c.memo.publish({ weekOf: "2026-12-07" })],
     "memo.sendPlan": [nobody],
     "memo.preview": [nobody],
@@ -2629,6 +2655,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "memo.add": "not-logged",
     "memo.edit": "not-logged",
     "memo.review": "not-logged",
+    "memo.remove": "memo.itemRemoved",
+    "memo.undo": "memo.itemRestored",
+    "memo.needs": "read",
     "memo.publish": "memo.sent",
     "memo.sendPlan": "read",
     "memo.preview": "read",
@@ -3408,12 +3437,32 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       body: "x",
       audience: { scope: "staff" },
     });
+    const removable = await fresh(DEMO.principal).memo.add({
+      weekOf: spareWeek,
+      heading: "Audit removal",
+      body: "x",
+      audience: { scope: "staff" },
+    });
     const ownChild = (await fresh(DEMO.teacherParent).core.me()).students[0]!.id;
     const writers: Record<string, Writer> = {
       "memo.publish": {
         actor: DEMO.principal,
         call: (c) => c.memo.publish({ weekOf: spareWeek }),
         subject: schoolA,
+      },
+      "memo.remove": {
+        actor: DEMO.principal,
+        call: (c) => c.memo.remove({ id: removable.id }),
+        subject: removable.id,
+      },
+      // Puts it back; an undo of a removal is what logs.
+      "memo.undo": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const [gone] = (await c.memo.week({ weekOf: spareWeek })).items.filter((i) => i.removed);
+          return c.memo.undo({ id: gone!.id, token: gone!.undo! });
+        },
+        subject: removable.id,
       },
       "memo.setSettings": {
         actor: DEMO.principal,
