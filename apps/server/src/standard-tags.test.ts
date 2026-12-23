@@ -199,6 +199,58 @@ describePostgres("standards on units and assignments", () => {
     await db().delete(t.standardSet).where(eq(t.standardSet.id, "big"));
   });
 
+  it("gives a page and its version from one moment when a set is turned on meanwhile (issue 849)", async () => {
+    const t = index.schoolSchema;
+    const principal = as(DEMO.principal);
+    const schoolId = (await db().select().from(t.school))[0]!.id;
+    const setId = "meanwhile";
+    await db().insert(t.standardSet).values({
+      id: setId,
+      schoolId,
+      title: "Meanwhile",
+      source: "csv",
+      active: false,
+      importedAt: "2026-12-01T09:00:00Z",
+    });
+    await db().insert(t.standard).values({
+      id: setId,
+      schoolId,
+      setId,
+      sourceId: setId,
+      text: "More math",
+      // A name of its own, so the class's subjects differ before and after.
+      subject: "Math, more",
+      grades: [],
+      position: 0,
+    });
+    const choices = () => teacher.standards.choices({ sectionId: geometry });
+    const before = await choices();
+    // Turns the set on after the subjects are read, just before the page is.
+    // oxlint-disable-next-line typescript/unbound-method -- called with its own `this` below
+    const send = Client.prototype.query as (...args: unknown[]) => unknown;
+    let turnedOn = false;
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function (
+      this: Client,
+      ...args: unknown[]
+    ) {
+      if (turnedOn || !JSON.stringify(args[0]).includes("count(*) over ()"))
+        return send.apply(this, args);
+      turnedOn = true;
+      return setRow(setId, true).then(() => send.apply(this, args));
+    });
+    const during = await choices().finally(() => spy.mockRestore());
+    expect(turnedOn).toBe(true);
+    expect(during).toEqual(before);
+    const after = await choices();
+    expect(after.total).toBe(before.total + 1);
+    expect(after.version).not.toBe(before.version);
+    // Turning on a set that is on changes nothing, so an open list needn't load again.
+    await principal.standards.setActive({ setId, active: true });
+    expect((await choices()).version).toBe(after.version);
+    await db().delete(t.standard).where(eq(t.standard.id, setId));
+    await db().delete(t.standardSet).where(eq(t.standardSet.id, setId));
+  });
+
   it("lets only whoever edits the class's work see the choices or change tags", async () => {
     for (const who of [DEMO.office, DEMO.billing, DEMO.parent, "student-demo-10", "staff-science"])
       expect([who, await code(as(who).standards.choices({ sectionId: geometry }))]).toEqual([
