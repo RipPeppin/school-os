@@ -10,6 +10,7 @@ exports
 files
 .env
 .env.smoke
+.smoke-*
 *.log
 # Tests and development-only files stay out of the image (scripts/smoke.sh checks).
 **/*.test.ts
