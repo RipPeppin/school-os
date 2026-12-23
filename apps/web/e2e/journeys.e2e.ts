@@ -1856,6 +1856,17 @@ test.describe("Staff Hub", () => {
     await button(page, "Bold").click();
     await page.keyboard.type("Door");
     await expect(entry).toHaveValue("**Door**");
+    // After the link dialog closes the box has focus again, and what is typed follows the link.
+    await entry.fill("Gate");
+    await entry.press("Control+a");
+    await button(page, "Insert link").click();
+    const linking = page.getByRole("dialog");
+    await linking.getByRole("textbox", { name: "Web address" }).fill("https://example.org/gate");
+    await expect(linking.getByRole("textbox", { name: "Link text" })).toHaveValue("Gate");
+    await linking.getByRole("button", { name: "Insert link" }).click();
+    await expect(entry).toBeFocused();
+    await page.keyboard.type("Open");
+    await expect(entry).toHaveValue("[Gate](https://example.org/gate) Open");
     await entry.fill("Lunch schedule");
     await entry.press("Control+a");
     await expect(button(page, "Bold")).toBeVisible();

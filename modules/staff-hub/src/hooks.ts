@@ -160,7 +160,8 @@ const ownRecently = (topicId: string) => Date.now() - (ownWrites.get(topicId) ??
 /**
  * What a live change may load again: not a load that failed with nothing to show. Starting it again
  * clears its error, so in a busy school "Try again" would keep turning back into "loading". A refusal
- * is asked again, so what comes back when access does still appears. Reconnecting reloads everything.
+ * is asked again, so what comes back when access does still appears. Reconnecting the live stream
+ * reloads failed ones too, all but the staff directory; the polling fallback doesn't.
  */
 const worthReloading = ({ state }: Query) =>
   state.status !== "error" || state.data !== undefined || refused(state.error);
@@ -1041,17 +1042,18 @@ export function useTopicState() {
       onSuccess: (_, { action }) => {
         if (action.kind === "typing") return;
         // A read marker is already on this page. Only the lists and badges move.
+        const read = action.kind === "read";
         void refresh(
           client,
-          action.kind === "read"
-            ? ["staffHub.front", "staffHub.inbox", "staffHub.activity"]
-            : viewReads,
+          read ? ["staffHub.front", "staffHub.inbox", "staffHub.activity"] : viewReads,
+          // The page sends it by itself, so it is no more the person asking again than a live change.
+          read ? worthReloading : undefined,
         );
       },
-      onError: (_, __, saved) => {
+      onError: (_, { action }, saved) => {
         if (!saved) return;
         restore(client, saved);
-        void refresh(client, viewReads);
+        void refresh(client, viewReads, action.kind === "read" ? worthReloading : undefined);
       },
     }),
   );

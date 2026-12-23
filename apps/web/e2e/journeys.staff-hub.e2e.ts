@@ -259,7 +259,11 @@ test("a failed load says so beside the conversations, and a long list has more (
   const teacher = await as("staff-homeroom-1", { refused: 500 });
   const front = "**/rpc/staffHub/front";
   let answering = true;
-  await teacher.route(front, (route) => (answering ? route.fulfill({ status: 500 }) : undefined));
+  let reloads = 0;
+  await teacher.route(front, async (route) => {
+    if (answering) await route.fulfill({ status: 500 });
+    else reloads += 1;
+  });
   await open(teacher, "/staff-hub?view=all");
   const retry = places(teacher).getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();
@@ -277,6 +281,20 @@ test("a failed load says so beside the conversations, and a long list has more (
   const list = teacher.getByRole("list", { name: "Conversations" });
   await expect(list.getByRole("button", { name: new RegExp(news) })).toBeVisible();
   await expect(retry).toBeVisible();
+  // Reading it sends a read marker on its own, which must not load again either. A held load times out
+  // and brings the button back, so count the loads; the last reply gives one time to start.
+  const marked = () => teacher.waitForResponse("**/rpc/staffHub/state");
+  const opened = marked();
+  await list.getByRole("button", { name: new RegExp(news) }).click();
+  await opened;
+  const again = marked();
+  await answer(principal, "Journey: from two o'clock.");
+  await again;
+  const last = "Journey: bring your own chair.";
+  await answer(principal, last);
+  await expect(teacher.getByRole("article").filter({ hasText: last })).toBeVisible();
+  await expect(retry).toBeVisible();
+  expect(reloads).toBe(0);
   await teacher.unroute(front);
   await retry.click();
   await expect(retry).toHaveCount(0);
