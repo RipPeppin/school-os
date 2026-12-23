@@ -62,6 +62,7 @@ async function viewAs(page: Page, givenName: string) {
 
 test("weekly memo: any teacher adds an item, the checker sends it back, the teacher fixes it from Home, it goes out and a parent reads it @staffing", async ({
   page,
+  browser,
 }) => {
   const heading = "Journey: library books";
   const week = "/memo?week=2027-05-03";
@@ -94,6 +95,31 @@ test("weekly memo: any teacher adds an item, the checker sends it back, the teac
   await viewAs(page, principal);
   await expect(row(/memo items to check/)).toBeVisible();
   await go(page, week);
+  // The writer corrects it while the checker has it open: saving never puts the old text back.
+  await card.getByRole("button", { name: "Change" }).click();
+  const checking = page.getByRole("dialog", { name: "Change this item" });
+  await expect(checking.getByLabel("Text")).toHaveValue("Bring them back.");
+  const other = await browser.newContext();
+  const theirs = await other.newPage();
+  await start(theirs, "staff-math");
+  await go(theirs, week);
+  await theirs
+    .getByRole("main")
+    .getByRole("listitem")
+    .filter({ hasText: heading })
+    .getByRole("button", { name: "Change" })
+    .click();
+  const correcting = theirs.getByRole("dialog", { name: "Change this item" });
+  await correcting.getByLabel("Text").fill("Bring them back to the library.");
+  await correcting.getByRole("button", { name: "Save" }).click();
+  await expect(correcting).toHaveCount(0);
+  await other.close();
+  await checking.getByRole("button", { name: "Save" }).click();
+  await checking.getByRole("button", { name: "Drop mine and load the other version" }).click();
+  await expect(checking.getByLabel("Text")).toHaveValue("Bring them back to the library.");
+  await checking.getByRole("button", { name: "Save" }).click();
+  await expect(checking).toHaveCount(0);
+  await expect(card).toContainText("to the library");
   await card.getByRole("button", { name: "Send back" }).click();
   const back = page.getByRole("dialog", { name: /^Send back to / });
   await back.getByLabel("What should change?").fill("Say by when.");
@@ -179,7 +205,10 @@ test("weekly memo: a writer and a checker remove items, and undo removing and mo
   await expect(gone).toContainText("Removed");
   await viewAs(page, teacher);
   await go(page, week);
-  await expect(main.getByText(heading)).toHaveCount(0);
+  // Its writer is told, and can't put it back.
+  const taken = main.getByRole("listitem").filter({ hasText: heading });
+  await expect(taken).toContainText("Removed");
+  await expect(taken.getByRole("button")).toHaveCount(0);
 });
 
 test("weekly memo: a school limits adding to the people it chose @staffing", async ({ page }) => {
@@ -693,7 +722,7 @@ test("weekly memo: an item that needs a change tops this week's page for its wri
   // Removing the date, from the keyboard, lets it go to be checked.
   await item(bake).getByRole("button", { name: "Remove the date" }).press("Enter");
   // This week's memo has gone, so the toast says which one it joins.
-  const joined = "Added to the memo for the week of Monday, December 14.";
+  const joined = "Saved. It’s now in the memo for the week of Monday, December 14.";
   await expect(toast(page, joined).first()).toBeVisible();
   await expect(item(bake)).toHaveCount(0);
   await expect(item(coins)).toBeFocused();
