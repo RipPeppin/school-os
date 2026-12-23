@@ -7,9 +7,11 @@
     "dev": "astro dev --host",
     "build": "pnpm typecheck && astro build",
     "preview": "astro preview --host",
-    "typecheck": "astro sync && tsc --noEmit",
+    "typecheck": "astro sync && tsc --noEmit && tsc -p worker",
     "deploy": "astro build && wrangler deploy",
-    "test": "pnpm build && playwright test"
+    "test": "pnpm build && playwright test",
+    "worker:types": "wrangler types worker/env.d.ts --include-runtime=false",
+    "db:migrate": "wrangler d1 migrations apply DB --remote"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.10",
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@cloudflare/workers-types": "5.20261208.1",
     "@playwright/test": "^1.65.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

@@ -60,8 +60,10 @@ import {
   type SurveyAudience,
   type SurveyQuestion,
   type SurveyRules,
+  DEFAULT_GRADE_CATEGORIES,
   DEFAULT_PRINT_SETTINGS,
   type PrintSettings,
+  type StandardCategories,
   type StandardSet,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
@@ -146,6 +148,13 @@ export const school = pgTable("school", {
     .$type<MemoSettings & { since?: string; from?: string }>()
     .notNull()
     .default({ ...DEFAULT_MEMO_SETTINGS }),
+  /** The categories a new class starts with (issue 861); changing them leaves existing classes alone. */
+  gradeCategories: jsonb("grade_categories")
+    .$type<StandardCategories>()
+    .notNull()
+    .default([...DEFAULT_GRADE_CATEGORIES]),
+  /** May teachers change the categories of their own classes (issue 861)? The owner's default: yes. */
+  teachersChangeCategories: boolean("teachers_change_categories").notNull().default(true),
 });
 
 const schoolId = () =>
@@ -645,6 +654,8 @@ export const category = pgTable(
     name: text().notNull(),
     weight: doublePrecision().notNull(),
     dropLowest: integer("drop_lowest").notNull().default(0),
+    /** The order people put them in; the ID decides between equal ones. */
+    position: integer().notNull().default(0),
   },
   (t) => [
     index().on(t.sectionId),
@@ -1449,11 +1460,10 @@ export const memoItem = pgTable(
     note: text(),
     createdAt: text("created_at").notNull(),
     editedAt: text("edited_at"),
-    /** The week it missed for not being checked in time. */
+    /** The week it left unsent: a label only. */
     movedFrom: text("moved_from"),
-    movedWhy: text("moved_why", {
-      enum: ["unchecked", "sentBack", "noSchool", "missed", "past", "eventGone"],
-    }),
+    /** Its writer has heard that it needs a change; stops a second notice, and nothing else. */
+    writerTold: boolean("writer_told").notNull().default(false),
   },
   (t) => [index().on(t.weekOf)],
 );

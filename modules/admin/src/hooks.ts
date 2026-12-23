@@ -1,6 +1,14 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import { errorKind } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
+import { forgetAlerts, noteAlertStarted } from "./alert-marker.ts";
 
 /** Who is signed in. The shell has already loaded it, so this never waits. */
 export function useMe() {
@@ -246,12 +254,36 @@ export function useAlertAudience(enabled: boolean) {
   return useQuery({ ...api.alerts.audience.queryOptions(), enabled });
 }
 
-/** Sends an emergency alert (or a test to the sender). */
+/**
+ * Did the server turn the alert away before the first text? A lost answer (a dropped connection, a
+ * timeout, a proxy's error) says nothing about that: the texts may be out.
+ */
+export const surelyNotSent = (error: unknown) =>
+  !["network", "server", "unknown"].includes(errorKind(error));
+
+/** Per person, so View as never shows one sender another's alert. */
+const alertKey = (api: ReturnType<typeof useApi>, personId: string) => [
+  ...api.alerts.send.mutationKey(),
+  personId,
+];
+
+/**
+ * Sends an emergency alert (or a test to the sender). An alert leaves its entry (alert-marker.ts)
+ * until it has a definite answer, also when the page that sent it has closed.
+ */
 export function useSendAlert() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation(
-    api.alerts.send.mutationOptions({
+  const { school, person } = useMe();
+  return useMutation({
+    ...api.alerts.send.mutationOptions({
+      onMutate: ({ test }) => (test ? undefined : noteAlertStarted(school.id, person.id)),
+      onSuccess: (_alert, _input, entry) => {
+        if (entry) forgetAlerts(person.id, [entry]);
+      },
+      onError: (error, _input, entry) => {
+        if (entry && surelyNotSent(error)) forgetAlerts(person.id, [entry]);
+      },
       // The sender's own Home shows the alert's notice too, and is where they check after a lost
       // answer. Not awaited: the report must show even when these can't load.
       onSettled: () => {
@@ -259,7 +291,23 @@ export function useSendAlert() {
         void queryClient.invalidateQueries({ queryKey: api.announcements.key() });
       },
     }),
-  );
+    mutationKey: alertKey(api, person.id),
+  });
+}
+
+/**
+ * What this person is still sending from this tab, also from an Alerts page they have left: a
+ * second page must not offer to send again. Undefined when nothing is.
+ */
+export function useAlertBeingSent(personId: string): "alert" | "test" | undefined {
+  const mutationKey = alertKey(useApi(), personId);
+  const all = useIsMutating({ mutationKey });
+  const tests = useIsMutating({
+    mutationKey,
+    predicate: ({ state }) => Reflect.get(Object(state.variables), "test") === true,
+  });
+  if (all > tests) return "alert";
+  return tests > 0 ? "test" : undefined;
 }
 
 /** Builds the OneRoster files on demand, for download. */
@@ -391,6 +439,27 @@ export function useSetMemoSettings() {
   return useMutation(
     api.memo.setSettings.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: api.memo.key() }),
+    }),
+  );
+}
+
+/** The categories new classes start with. Asked afresh on each visit, so an editor never opens on an old list. */
+export function useStandardCategories() {
+  const api = useApi();
+  return useQuery({ ...api.gradebook.standardCategories.queryOptions(), gcTime: 0 });
+}
+
+export function useSetStandardCategories() {
+  const api = useApi();
+  return useMutation(api.gradebook.setStandardCategories.mutationOptions());
+}
+
+export function useSetTeachersChangeCategories() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.gradebook.setTeachersChangeCategories.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
     }),
   );
 }

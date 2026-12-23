@@ -1,5 +1,5 @@
 {
-  "id": "b3729e64-c545-4909-842d-c95fab985a78",
+  "id": "6247c316-1c1f-47c0-8952-5fdd94b5d25c",
   "prevId": "09ed3720-d122-4fa7-8c83-3fe3a5ad6d11",
   "version": "7",
   "dialect": "postgresql",
@@ -1161,6 +1161,13 @@
         },
         "drop_lowest": {
           "name": "drop_lowest",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "position": {
+          "name": "position",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -5272,18 +5279,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "moved_from": {
-          "name": "moved_from",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "moved_why": {
-          "name": "moved_why",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -5323,44 +5318,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.memo_week": {
-      "name": "memo_week",
-      "schema": "",
-      "columns": {
-        "week_of": {
-          "name": "week_of",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reminded": {
-          "name": "reminded",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -7096,12 +7053,19 @@
           "notNull": true,
           "default": true
         },
-        "memo_settings": {
-          "name": "memo_settings",
+        "grade_categories": {
+          "name": "grade_categories",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{\"auto\":true,\"day\":5,\"time\":\"16:00\",\"addByDay\":4,\"addByTime\":\"15:00\",\"check\":true,\"skipNoSchool\":true}'::jsonb"
+          "default": "'[{\"name\":\"Homework\",\"weight\":0.3},{\"name\":\"Quizzes\",\"weight\":0.3},{\"name\":\"Tests\",\"weight\":0.4}]'::jsonb"
+        },
+        "teachers_change_categories": {
+          "name": "teachers_change_categories",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         }
       },
       "indexes": {},

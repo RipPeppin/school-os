@@ -18,7 +18,8 @@ One place where a school runs its classes, grades, attendance, messages, calenda
 ## Positioning
 
 - **One place, not five tools.** Today the pilot school's work is split across School Pro, Google Classroom, Word and Excel files, email and WhatsApp (README "Why we are building it").
-- **Free, open source, the school's own data.** AGPL-3.0; a school can run it on its own server; no yearly per-student fee.
+- **Free, open source, the school's own data.** AGPL-3.0; a school can run it on its own server; no fee to run it yourself. Hosting by us is optional and has one public price (`apps/site/src/data/plans.ts`).
+- **Made by Muslims, as part of our faith.** Serving children, families and teachers is part of our faith, and good school software shouldn't be only for schools that can pay a lot. That is why school-os is free to run yourself and hosted at a fair, public price. We start with Islamic schools, and every school is welcome. This is a main purpose of the project, so the website says it plainly. Use the shared text in `apps/site/src/data/values.ts`. Only the owner chooses a religious quotation or phrase.
 - **Built for Islamic schools too.** English and Arabic (right to left) in the app; Hifdh progress and the Islamic calendar are planned modules.
 - **Built with a real school.** Shaped by one pilot school's staff, parents and students. Do not name the school publicly until it agrees.
 
@@ -45,7 +46,7 @@ School days: attendance at the start of class, grading after school, parents che
 - App screenshots on the fake school: `docs/images/screenshots/` (teacher, parent, student, principal).
 - Brand assets: `brand/svg`, `brand/png`, `brand/media` (social, cover, petal backgrounds).
 - Diagram of today's tool sprawl: `docs/images/why-school-os.svg`.
-- **None yet:** customers, testimonials, usage numbers, benchmarks, pricing, press. Do not invent them.
+- **None yet:** customers, testimonials, usage numbers, benchmarks, press. Prices are decided ([#876](https://github.com/Today20092/school-os/issues/876)); hosting itself has not started. Do not invent them.
 
 ## Product Principles
 

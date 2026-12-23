@@ -35,6 +35,26 @@ export const lineItemForm = {
 /** The version an editor opens with. For the class's staff only. */
 export const versionOf = (row: { revision: number }) => String(row.revision);
 
+const changedSince = (version: string) =>
+  new ORPCError("BAD_REQUEST", {
+    message: "This changed since you read it.",
+    data: { reason: "recordChanged", version },
+  });
+
+/**
+ * `refuseStale` for a list kept in one column or in several rows, which has no revision: its contents
+ * are its version, so contents that come back lose nothing. `now` is read under a lock the caller
+ * holds, and `sent` has the same shape as `now.contents`.
+ */
+export function refuseStaleList(
+  now: { version: string; contents: unknown },
+  sent: unknown,
+  version: string,
+) {
+  if (now.version !== version && JSON.stringify(now.contents) !== JSON.stringify(sent))
+    throw changedSince(now.version);
+}
+
 /**
  * Locks the record until the transaction ends and refuses the save if it changed since `version`,
  * unless it already holds what is `sent`: then an earlier save landed and only its reply was lost.
@@ -61,9 +81,5 @@ export async function refuseStale<F extends Form>(
     .for("update");
   // Deleted meanwhile.
   if (!now) throw new ORPCError("NOT_FOUND");
-  if (versionOf(now) !== version && !now.same)
-    throw new ORPCError("BAD_REQUEST", {
-      message: "This changed since you read it.",
-      data: { reason: "recordChanged", version: versionOf(now) },
-    });
+  if (versionOf(now) !== version && !now.same) throw changedSince(versionOf(now));
 }

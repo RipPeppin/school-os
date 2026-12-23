@@ -339,30 +339,29 @@ describePostgres("server on PostgreSQL", () => {
     expect(book.rules).toEqual({ latePercentPerDay: 0, missingPercent: 0 });
     const missing = book.results.find((r) => r.status === "missing" && r.score === null);
     if (!missing) throw new Error("The seeded class has no missing work.");
-    const none = { sectionId, latePercentPerDay: 0, missingPercent: 0 };
-    const zeros = Object.fromEntries(book.categories.map((c) => [c.id, 0]));
+    const rules = await teacher.gradebook.gradingRules({ sectionId });
+    const { version, categories } = rules;
     await expect(
-      server(DEMO.parent).gradebook.setGradingRules({ ...none, dropLowest: {} }),
+      server(DEMO.parent).gradebook.setGradingRules({ ...rules, sectionId }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     try {
-      const saved = await teacher.gradebook.setGradingRules({
-        ...none,
-        missingPercent: 100,
-        dropLowest: { [book.categories[0]!.id]: 1, "another-class-category": 3 },
-      });
-      expect(saved).toEqual({
+      await teacher.gradebook.setGradingRules({
+        sectionId,
         latePercentPerDay: 0,
         missingPercent: 100,
-        dropLowest: { ...zeros, [book.categories[0]!.id]: 1 },
+        categories: categories.map((c, i) => ({ ...c, dropLowest: i === 0 ? 1 : 0 })),
+        version,
       });
       const after = await teacher.gradebook.section({ sectionId });
       expect(after.rules).toEqual({ latePercentPerDay: 0, missingPercent: 100 });
+      expect(after.categories.map((c) => c.dropLowest)).toEqual([1, 0, 0]);
       expect(after.averages[missing.studentId]).toBeGreaterThan(
         book.averages[missing.studentId] ?? 0,
       );
     } finally {
       // Later tests compare the seeded school with its snapshots, so the rules go back.
-      await teacher.gradebook.setGradingRules({ ...none, dropLowest: zeros });
+      const now = await teacher.gradebook.gradingRules({ sectionId });
+      await teacher.gradebook.setGradingRules({ ...rules, sectionId, version: now.version });
     }
     const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
     const entries = (

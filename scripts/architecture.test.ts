@@ -128,6 +128,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "rubricPicks",
   "dueDate",
   "finalGrade",
+  // Only one with no work in it (issue 861); its gradingRules.changed audit entry keeps its name and weight.
+  "category",
   "conferenceSlot",
   "staffLinkPin",
   // An address of a file kept elsewhere, not a school record; removing it is redone by adding it again.

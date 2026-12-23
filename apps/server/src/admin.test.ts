@@ -647,6 +647,20 @@ describePostgres("admin command line on PostgreSQL", () => {
     const weights = (await conn.db.select().from(t.category)).map((k) => k.weight);
     expect(weights.toSorted((x, y) => x - y)).toEqual([0.4, 0.6]);
 
+    // A class the file gives no categories starts with the school's own (issue 861).
+    const plain = structuredClone(good);
+    Object.assign(plain.sections[0]!, { id: "art-3", categories: undefined, students: [] });
+    await writeFile(file, JSON.stringify(plain));
+    const added = await cli("setup", "--school", c, "--file", file, "--json");
+    expect(JSON.parse(added.out).report).toMatchObject({ sectionsAdded: 1, categoriesAdded: 3 });
+    const art = await conn.db
+      .select()
+      .from(t.category)
+      .where(sql`${t.category.sectionId} = 'art-3'`);
+    expect(art.toSorted((x, y) => x.position - y.position).map((k) => [k.name, k.weight])).toEqual(
+      school!.gradeCategories.map((k) => [k.name, k.weight]),
+    );
+
     // An unknown teacher and student: every problem is listed and nothing is saved.
     const bad = structuredClone(good);
     bad.sections[0]!.id = "science-3";
@@ -663,7 +677,25 @@ describePostgres("admin command line on PostgreSQL", () => {
     expect(out.message).toContain("Zaid Nobody");
     expect(out.message).toContain("huda@example.org is listed more than once");
     expect(out.message).toContain("category weights add up to 40");
-    expect(await conn.db.select().from(t.section)).toHaveLength(1);
+    // Names the gradebook would refuse (issue 861).
+    const twice = structuredClone(good);
+    twice.sections[0]!.categories = [
+      { name: "Homework", weight: 40 },
+      { name: "homework", weight: 60 },
+    ];
+    const long = structuredClone(good);
+    long.sections[0]!.categories = [{ name: "x".repeat(101), weight: 100 }];
+    for (const [content, problem] of [
+      [twice, "category homework is listed more than once"],
+      [long, "sections.0.categories.0.name"],
+    ] as const) {
+      await writeFile(file, JSON.stringify(content));
+      const refused = await cli("setup", "--school", c, "--file", file, "--json");
+      expect(refused.code).toBe(1);
+      expect(JSON.parse(refused.out).message).toContain(problem);
+    }
+    expect(await conn.db.select().from(t.section)).toHaveLength(2);
+    expect(await conn.db.select().from(t.category)).toHaveLength(5);
   });
 
   it("backs nothing up on a start with no migrations to apply", async () => {

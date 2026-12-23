@@ -82,8 +82,8 @@ afterEach(async () => {
  * can set things up as one person and look as another.
  *
  * `network` is the connection, for tests of what a screen shows before and after the server
- * answers: `held` delays every answer until it settles, `offline` fails calls as a dropped
- * connection does, and `refuse` names one procedure (such as "attendance/take") the server turns
+ * answers: `held` delays every answer until it settles or the app stops waiting,
+ * `offline` fails calls as a dropped connection does, and `refuse` names one procedure (such as "attendance/take") the server turns
  * away with a 403. `lost` names one the server does, but whose answer never arrives. `queue` is the offline queue; `queue.setOwner(id)` turns it on as the shell does.
  */
 export function fakeSchool(viewerId: string = DEMO.teacher) {
@@ -99,7 +99,14 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!server) throw new Error("No server: screen tests need PostgreSQL (describeServer).");
     const request = new Request(input, init);
-    await network.held;
+    if (network.held)
+      await Promise.race([
+        network.held,
+        new Promise((_, reject) => {
+          const { signal } = request;
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+      ]);
     if (network.offline) throw new TypeError("Failed to fetch");
     if (network.refuse && new URL(request.url).pathname === `/rpc/${network.refuse}`)
       return Response.json(

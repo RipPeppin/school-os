@@ -809,6 +809,13 @@ export const can = {
     allow(holds(v.viewer, "changeGrades", sectionId) || (await teachesToday(v, sectionId)));
     if (studentId) allow(!(await isOwnChild(v, studentId)));
   },
+  /**
+   * Adding, renaming, weighting or removing a class's categories (issue 861): whoever `gradeWork`
+   * allows, except that a school can keep it from teachers.
+   */
+  mayChangeCategories: async (v: Viewing, sectionId: SectionId) =>
+    holds(v.viewer, "changeGrades", sectionId) ||
+    ((await schoolRow(v.db)).teachersChangeCategories && (await teachesToday(v, sectionId))),
   /** Showing section events from other grades in the teacher's calendar. */
   seeOtherCalendarSections: (viewing: PersonRow) => allow(hasRole(viewing, "teacher")),
   /** Handing in work online: students from grade 6 enrolled in the class today (issue 128). */

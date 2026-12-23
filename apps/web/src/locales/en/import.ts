@@ -89,7 +89,7 @@ export const importStrings = {
     enrolment:
       "One row per student in a class: the class ID from the classes file and the student ID from the students file. Import students and classes first.",
     grades:
-      "One row per grade. Each class needs its grading categories first (Homework, Tests and so on). Only the principal imports grades, and parents aren't told about imported grades.",
+      "One row per grade. Use the class's own categories (Homework, Tests and so on): they are in its gradebook, under Grading rules. Only the principal imports grades, and parents aren't told about imported grades.",
   },
   kindHint: {
     staff: "One row per staff member",
@@ -203,7 +203,7 @@ export const importStrings = {
     unknownSection: "No class has the ID “{{detail}}”. Import classes first.",
     unknownStudent: "No student has the ID “{{detail}}”. Import students first.",
     noCategory:
-      "This class has no “{{detail}}” category. Add it in the gradebook, then import again.",
+      "This class has no “{{detail}}” category. Use one of the class's own categories in your file, or add this one in the class's gradebook, under Grading rules. Then import again.",
     badPoints: "Points “{{detail}}” must be a number above 0.",
     badDate: "The date “{{detail}}” needs to look like 2026-12-10.",
     outsideYear: "{{detail}} isn't in this school year.",

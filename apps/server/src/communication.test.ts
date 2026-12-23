@@ -831,8 +831,8 @@ describePostgres("communication on PostgreSQL", () => {
     const event = {
       title: "Concert",
       kind: "event" as const,
-      startsAt: "2026-12-17T17:30:00",
-      endsAt: "2026-12-17T19:00:00",
+      startsAt: "2027-01-21T17:30:00",
+      endsAt: "2027-01-21T19:00:00",
       allDay: false,
       audience: { scope: "grade" as const, gradeLevel: grade },
     };
@@ -854,7 +854,7 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await read(DEMO.teacher)).not.toHaveProperty("when");
 
     // Moved on the calendar, moved in the memo.
-    const moved = { startsAt: "2026-12-18T17:30:00", endsAt: "2026-12-18T19:00:00" };
+    const moved = { startsAt: "2027-01-22T17:30:00", endsAt: "2027-01-22T19:00:00" };
     await principal.calendar.saveSchoolEvent({ ...event, ...moved, id: eventId });
     expect((await read(DEMO.parent)).when).toMatchObject({ event: moved });
 

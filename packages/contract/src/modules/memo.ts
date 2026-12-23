@@ -64,11 +64,13 @@ export const MemoItem = SchoolScoped.extend({
   note: z.string().optional(),
   /** Set when a reviewer changed it after it was published, so readers see "Updated". */
   editedAt: IsoDateTime.optional(),
-  /** The week it left unsent, and why; only its author and reviewers get them. */
+  /** The week it left unsent; only its author and reviewers get it. */
   movedFrom: IsoDate.optional(),
-  movedWhy: z.enum(["unchecked", "sentBack", "noSchool", "missed", "past", "eventGone"]).optional(),
-  /** Its linked event was deleted, so it waits for a checker; only its author and reviewers get it. */
-  eventGone: z.boolean().optional(),
+  /**
+   * Its date or event is over before its memo goes out, or its linked event was deleted: it doesn't
+   * go until someone changes or removes it. Only its author and reviewers get this.
+   */
+  held: z.enum(["past", "eventGone"]).optional(),
 });
 
 /** A weekday, 1 Monday to 7 Sunday, and a time on the school's clock. */
@@ -99,8 +101,8 @@ export const DEFAULT_MEMO_SETTINGS: z.infer<typeof MemoSettings> = {
   skipNoSchool: true,
 };
 
-/** The settings, and when the memo goes out that takes this week's items, once its own time passed. */
-const MemoSettingsView = MemoSettings.extend({ nextSendsAt: IsoDateTime.optional() });
+/** The settings, and the week whose memo takes this week's items, once this one's time passed unsent. */
+const MemoSettingsView = MemoSettings.extend({ nextWeekOf: IsoDate.optional() });
 
 /** Where one week's memo stands, for those who write or check it. */
 export const MemoSchedule = z.object({

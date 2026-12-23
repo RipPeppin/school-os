@@ -1,4 +1,5 @@
 import {
+  skipToken,
   useMutation,
   useMutationState,
   useQuery,
@@ -7,7 +8,15 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { z } from "zod";
 import {
   errorKind,
@@ -543,11 +552,31 @@ export function useResolutions(topicId: string, before: number | undefined) {
   const api = useApi().staffHub;
   return useQuery({ ...api.resolutions.queryOptions({ input: { topicId, before } }), gcTime: 0 });
 }
+/* Replies this tab is sending. They stay out of the pages the school answers with, so no load, rollback
+ * or failed reload can take one off the screen. In memory only, and signing out clears them. */
+type WaitingReply = { row: HubMessage; received: boolean };
+const waitingReplies = ["staffHub.waitingReplies"];
+function changeWaiting(client: QueryClient, edit: (replies: WaitingReply[]) => WaitingReply[]) {
+  client.setQueryData<WaitingReply[]>(waitingReplies, (replies = []) => edit(replies));
+}
+const hasCopy = (data: HistoryData, row: HubMessage) =>
+  data.messages.some((m) => m.clientId === row.clientId);
+/** A page with the replies still waiting for their copy on it, after everything the school has. */
+function withWaiting(data: HistoryData, replies: WaitingReply[] | undefined): HistoryData {
+  const rows = replies?.filter(
+    ({ row }) => row.topicId === data.topic.id && !data.newer && !hasCopy(data, row),
+  );
+  if (!rows?.length) return data;
+  // Shares the last real number, so it is never sent as a read marker.
+  const seq = data.messages.at(-1)?.seq ?? 0;
+  return { ...data, messages: [...data.messages, ...rows.map(({ row }) => ({ ...row, seq }))] };
+}
 /** The message a first-unread page opened on. Later loads keep that page. */
 function anchorOf(input: HubHistory, data: HistoryData) {
   if (!input.firstUnread || !data.newer || !data.focus) return undefined;
   return data.messages.find((item) => item.seq === data.focus)?.id;
 }
+export const refused = (error: unknown) => ["forbidden", "notFound"].includes(errorKind(error));
 export function useHistory(input: HubHistory) {
   const api = useApi().staffHub;
   const client = useQueryClient();
@@ -568,9 +597,14 @@ export function useHistory(input: HubHistory) {
     },
     [client, api, input],
   );
+  const waiting = useQuery<WaitingReply[]>({
+    queryKey: waitingReplies,
+    queryFn: skipToken,
+  }).data;
   return useQuery<HistoryData>({
     queryKey,
     gcTime: 0,
+    select: useCallback((data: HistoryData) => withWaiting(data, waiting), [waiting]),
     // The stream announces typing. Only the long-poll needs the page to ask again.
     refetchInterval: (query) =>
       !typing.open && query.state.data?.typing.length
@@ -584,9 +618,30 @@ export function useHistory(input: HubHistory) {
         first.current = anchor ? { cursor: input, anchor } : null;
       }
       const anchor = first.current?.anchor;
-      const data = await api.history.call(anchor ? { anchor } : input, { signal });
+      const received = client
+        .getQueryData<WaitingReply[]>(waitingReplies)
+        ?.flatMap(({ row, received: known }) => (known ? [row.id] : []));
+      const data = await api.history
+        .call(anchor ? { anchor } : input, { signal })
+        .catch((error: unknown) => {
+          // Forget a page the reader lost, so a later error can't bring it back.
+          if (refused(error))
+            client.getQueryCache().find({ queryKey })?.setState({ data: undefined });
+          throw error;
+        });
       const opened = !anchor && anchorOf(input, data);
       if (opened && !signal.aborted) first.current = { cursor: input, anchor: opened };
+      // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
+      if (!signal.aborted)
+        setTimeout(() =>
+          changeWaiting(client, (replies) =>
+            replies.filter(
+              ({ row }) =>
+                row.topicId !== data.topic.id ||
+                !(received?.includes(row.id) || hasCopy(data, row)),
+            ),
+          ),
+        );
       return data;
     },
   });
@@ -647,8 +702,28 @@ type Snapshot = [QueryKey, unknown][];
 function snapshot(client: QueryClient, keys: QueryKey[]): Snapshot {
   return keys.flatMap((queryKey) => client.getQueriesData({ queryKey }));
 }
-function restore(client: QueryClient, saved: Snapshot | undefined) {
-  for (const [key, value] of saved ?? []) client.setQueryData(key, value);
+type Undo = { queryKey: QueryKey; before: object; after: object };
+/** Each page an unconfirmed change made, with the page it was made from. */
+const madeFrom = new WeakMap<object, object>();
+function optimistic(client: QueryClient, keys: QueryKey[], patch: () => void): Undo[] {
+  const old = keys.flatMap((queryKey) => client.getQueriesData<object>({ queryKey }));
+  patch();
+  return old.flatMap(([queryKey, before]) => {
+    const after = client.getQueryData<object>(queryKey);
+    if (!before || !after || before === after) return [];
+    madeFrom.set(after, before);
+    return [{ queryKey, before, after }];
+  });
+}
+/** Take a failed change back, with any made on top of it, unless the school has answered with a newer page. */
+function restore(client: QueryClient, saved: Undo[]) {
+  for (const { queryKey, before, after } of saved) {
+    const query = client.getQueryCache().find<object>({ queryKey });
+    let page = query?.state.data;
+    while (page && page !== after) page = madeFrom.get(page);
+    // Not setQueryData: it stores a copy, which an earlier change could no longer recognise as its own.
+    if (page) query?.setState({ data: before });
+  }
 }
 /** Stop a load already on its way from overwriting the change. Pages still loading keep loading. */
 const settle = (client: QueryClient, keys: QueryKey[]) =>
@@ -768,8 +843,7 @@ function pendingMessage(input: HubSend, topicId: string, data: HistoryData): Hub
   return {
     id: "pending:" + input.clientId,
     clientId: input.clientId,
-    // Shares the last real number, so it is never sent as a read marker.
-    seq: data.messages.at(-1)?.seq ?? 0,
+    seq: 0,
     topicId,
     authorId: input.senderId,
     body: input.body,
@@ -811,17 +885,16 @@ export function useSend(savedKey: string) {
   const { api, client } = useWrite();
   const history = api.history.key();
   const inbox = api.inbox.key();
-  const withdraw = (pending: { id: string; inbox: Snapshot } | undefined) => {
-    if (!pending) return;
-    client.setQueriesData<HistoryData>({ queryKey: history }, (data) =>
-      data?.messages.some((m) => m.id === pending.id)
-        ? { ...data, messages: data.messages.filter((m) => m.id !== pending.id) }
-        : data,
-    );
-    // Put the old preview back only where nothing newer has replaced it.
-    for (const [key, old] of pending.inbox)
-      if (client.getQueryData<InboxData>(key)?.topics.some((t) => t.latest?.id === pending.id))
+  type Pending = { id: string; inbox: Snapshot } | undefined;
+  // Put the old preview back only where nothing newer has replaced it.
+  const resetPreview = (pending: Pending) => {
+    for (const [key, old] of pending?.inbox ?? [])
+      if (client.getQueryData<InboxData>(key)?.topics.some((t) => t.latest?.id === pending?.id))
         client.setQueryData(key, old);
+  };
+  const withdraw = (pending: Pending) => {
+    changeWaiting(client, (replies) => replies.filter(({ row }) => row.id !== pending?.id));
+    resetPreview(pending);
   };
   return useMutation(
     api.send.mutationOptions({
@@ -833,32 +906,39 @@ export function useSend(savedKey: string) {
         // Offline, scheduled and poll sends wait in the outbox instead.
         if (target.kind !== "topic" || input.scheduledAt || input.poll || !navigator.onLine)
           return undefined;
-        await settle(client, [history, inbox]);
+        await settle(client, [inbox]);
         const saved = snapshot(client, [inbox]);
-        let shown: HubMessage | undefined;
-        client.setQueriesData<HistoryData>({ queryKey: history }, (data) => {
-          if (!data || data.topic.id !== target.topicId || data.newer) return data;
-          // A retry after a lost receipt: the school's copy is already on this page.
-          if (data.messages.some((m) => m.clientId === input.clientId)) return data;
-          shown ??= pendingMessage(input, target.topicId, data);
-          return { ...data, messages: [...data.messages, shown] };
-        });
-        if (!shown) return undefined;
-        const latest = shown;
-        patchTopic(client, api, target.topicId, (t) => ({ ...t, latest }));
+        const page = client
+          .getQueriesData<HistoryData>({ queryKey: history })
+          .find(([, data]) => data?.topic.id === target.topicId && !data.newer)?.[1];
+        // A retry after a lost receipt: the school's copy is already on this page.
+        if (!page || page.messages.some((m) => m.clientId === input.clientId)) return undefined;
+        const latest = pendingMessage(input, target.topicId, page);
+        changeWaiting(client, (replies) => [
+          ...replies.filter(({ row }) => row.id !== latest.id),
+          { row: latest, received: false },
+        ]);
+        optimistic(client, [history, inbox], () =>
+          patchTopic(client, api, target.topicId, (t) => ({ ...t, latest })),
+        );
         return { id: latest.id, inbox: saved };
       },
       onSuccess: (receipt, submitted, pending) => {
         finishStaffDraft(submitted, savedKey);
         // A queued send resolves without a receipt. It shows in the outbox, not the conversation.
         if (!receipt) withdraw(pending);
-        void refresh(client, changedBySend).finally(() => withdraw(pending));
+        changeWaiting(client, (replies) =>
+          replies.map((reply) =>
+            reply.row.id === pending?.id ? { ...reply, received: true } : reply,
+          ),
+        );
+        void refresh(client, changedBySend).finally(() => resetPreview(pending));
       },
       onError: (error, _, pending) => {
         withdraw(pending);
         if (["conflict", "forbidden", "notFound", "topicMerged"].includes(errorKind(error)))
           void refresh(client, viewReads);
-        // The optimistic reply may have held back a page that was loading.
+        // The optimistic preview may have held back a list that was loading.
         else if (pending) void refresh(client, changedBySend);
       },
     }),
@@ -907,10 +987,10 @@ export function useAct() {
       onMutate: async ({ messageId, action }) => {
         if (!instantActs.has(action.kind)) return undefined;
         await settle(client, pages);
-        const saved = snapshot(client, pages);
         const viewer = me();
-        patchMessage(client, api, messageId, (m) => acted(m, action, viewer));
-        return saved;
+        return optimistic(client, pages, () =>
+          patchMessage(client, api, messageId, (m) => acted(m, action, viewer)),
+        );
       },
       onSuccess: (_, { action }) => {
         void refresh(client, instantActs.has(action.kind) ? messageViews : viewReads);
@@ -936,9 +1016,9 @@ export function useTopicState() {
         if (action.kind === "typing") return undefined;
         ownWrites.set(topicId, Date.now());
         // No cancel here: a read marker must never stop a page bringing in new messages.
-        const saved = snapshot(client, pages);
-        patchTopic(client, api, topicId, (t) => stated(t, action));
-        return saved;
+        return optimistic(client, pages, () =>
+          patchTopic(client, api, topicId, (t) => stated(t, action)),
+        );
       },
       onSuccess: (_, { action }) => {
         if (action.kind === "typing") return;

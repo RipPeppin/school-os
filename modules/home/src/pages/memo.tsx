@@ -108,6 +108,9 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   // An author also gets their parts that missed this week; those aren't part of this memo.
   const published = data.items.filter((i) => i.status === "published" && i.weekOf === data.weekOf);
   const mine = data.items.filter((i) => i.authorId === me.person.id && i.status !== "published");
+  // What someone has to change, whatever its week: it comes first.
+  const needing = data.items.filter(needsChange);
+  const others = mine.filter((i) => !needsChange(i));
   const edit = (item: MemoItem) => setEditing(item);
   const title = t("memo.title", { date: longDate(data.weekOf) });
 
@@ -142,14 +145,20 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         }
       />
 
+      {needing.length > 0 && (
+        <PageSection title={t("memo.needsChange")}>
+          <ItemList items={needing} week={data} onEdit={edit} />
+        </PageSection>
+      )}
+
       {data.schedule && <Schedule week={data} schedule={data.schedule} />}
 
       {data.mayReview ? (
         <ReviewQueue week={data} onEdit={edit} />
       ) : (
-        mine.length > 0 && (
+        others.length > 0 && (
           <PageSection title={t("memo.yourItems")}>
-            <ItemList items={mine} week={data} onEdit={edit} />
+            <ItemList items={others} week={data} onEdit={edit} />
           </PageSection>
         )
       )}
@@ -183,29 +192,22 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   );
 }
 
-/**
- * Waiting for no one: the school checks no items, so it goes out as written. One moved past its own
- * date, or whose linked event was deleted, still waits for a checker.
- */
+/** Waiting for no one: the school checks no items, so it goes out as written, unless it is held. */
 const goesUnchecked = (item: MemoItem, checked: boolean) =>
-  !checked && item.status === "submitted" && item.movedWhy !== "past" && !item.eventGone;
+  !checked && item.status === "submitted" && !item.held;
 
-/** Approved, then its event was deleted: a checker approves it again to send it without the link. */
-const held = (item: MemoItem) => item.status === "approved" && item.eventGone === true;
+/** Sent back, or held for its date or event: it goes nowhere until someone changes it. */
+const needsChange = (item: MemoItem) =>
+  item.status !== "published" && (item.status === "returned" || Boolean(item.held));
 
 /** What waits for the reviewer, in the order they work through it. */
 function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onEdit: Edit }) {
   const { t } = useTranslation();
-  const here = week.items.filter((i) => i.weekOf === week.weekOf);
+  const here = week.items.filter((i) => i.weekOf === week.weekOf && !needsChange(i));
   // Where the school checks nothing, what waits goes out with the rest.
   const checked = week.schedule?.checked !== false;
-  const waiting = here.filter(
-    (i) => (i.status === "submitted" && !goesUnchecked(i, checked)) || held(i),
-  );
-  const returned = here.filter((i) => i.status === "returned");
-  const approved = here.filter(
-    (i) => !held(i) && (i.status === "approved" || goesUnchecked(i, checked)),
-  );
+  const waiting = here.filter((i) => i.status === "submitted" && !goesUnchecked(i, checked));
+  const approved = here.filter((i) => i.status === "approved" || goesUnchecked(i, checked));
   return (
     <>
       {(checked || waiting.length > 0) && (
@@ -215,11 +217,6 @@ function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onE
           ) : (
             <ItemList items={waiting} week={week} onEdit={onEdit} />
           )}
-        </PageSection>
-      )}
-      {returned.length > 0 && (
-        <PageSection title={t("memo.sentBack")}>
-          <ItemList items={returned} week={week} onEdit={onEdit} />
         </PageSection>
       )}
       {approved.length > 0 && (
@@ -249,7 +246,7 @@ function Schedule({
   const ready = week.items.some(
     (i) =>
       i.weekOf === week.weekOf &&
-      !i.eventGone &&
+      !needsChange(i) &&
       (i.status === "approved" || goesUnchecked(i, schedule.checked)),
   );
   const headline =
@@ -420,6 +417,7 @@ type Edit = (item: MemoItem) => void;
 function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEdit: Edit }) {
   const { t } = useTranslation();
   const review = useReviewMemoItem();
+  const save = useEditMemoItem();
   const audience = useAudienceLabel();
   const when = useWhenLabel();
   const place = usePlaceLabel();
@@ -438,16 +436,30 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
           }),
       },
     );
+  /** Lets a held item go by taking away what holds it, and says where it went. */
+  const removeDate = ({ id, weekOf, heading, body, audience: to, button }: MemoItem) =>
+    save.mutate(
+      { id, heading, body, audience: to, ...(button && { button: button.place }) },
+      {
+        onSuccess: (saved) =>
+          toast.add({
+            title:
+              saved.weekOf === weekOf
+                ? t("memo.saved")
+                : t("memo.addedLater", { date: longDate(saved.weekOf) }),
+          }),
+      },
+    );
   const badge = {
     submitted: "secondary",
     returned: "warning",
     approved: "done",
     published: "secondary",
   } as const;
-  const unheld = (item: MemoItem) => goesUnchecked(item, week.schedule?.checked !== false);
+  const unchecked = (item: MemoItem) => goesUnchecked(item, week.schedule?.checked !== false);
   return (
     <>
-      {review.isError && <ErrorText>{t("memo.failed")}</ErrorText>}
+      {(review.isError || save.isError) && <ErrorText>{t("memo.failed")}</ErrorText>}
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
           <li
@@ -457,9 +469,9 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <bdi className="font-medium">{item.heading}</bdi>
-              {item.eventGone ? (
-                <Badge variant="warning">{t("memo.status.eventGone")}</Badge>
-              ) : unheld(item) ? (
+              {item.held && item.status !== "returned" ? (
+                <Badge variant="warning">{t(`memo.status.${item.held}`)}</Badge>
+              ) : unchecked(item) ? (
                 <Badge variant="done">{t("memo.status.unchecked")}</Badge>
               ) : (
                 <Badge variant={badge[item.status]}>{t(`memo.status.${item.status}`)}</Badge>
@@ -481,9 +493,16 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-            {item.movedFrom && item.movedWhy && (
+            {item.held && (
               <p className="text-sm">
-                {t(`memo.moved.${item.movedWhy}`, {
+                {t(
+                  `memo.held.${item.held === "eventGone" ? "eventGone" : item.when?.kind === "event" ? "event" : "day"}`,
+                )}
+              </p>
+            )}
+            {item.movedFrom && (
+              <p className="text-sm">
+                {t("memo.moved", {
                   from: longDate(item.movedFrom),
                   to: longDate(item.weekOf),
                 })}
@@ -495,7 +514,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              {week.mayReview && (item.status !== "approved" || held(item)) && !unheld(item) && (
+              {week.mayReview && item.status !== "approved" && !item.held && !unchecked(item) && (
                 <Button
                   size="sm"
                   disabled={review.isPending}
@@ -506,9 +525,21 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
               )}
               {(week.mayReview ||
                 (week.mayContribute &&
-                  (item.status !== "approved" || week.schedule?.checked === false))) && (
+                  (item.status !== "approved" ||
+                    item.held ||
+                    week.schedule?.checked === false))) && (
                 <Button size="sm" variant="outline" onClick={() => onEdit(item)}>
                   {t("memo.edit")}
+                </Button>
+              )}
+              {item.held && (week.mayReview || week.mayContribute) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={save.isPending}
+                  onClick={() => removeDate(item)}
+                >
+                  {t(item.when?.kind === "event" ? "memo.removeEvent" : "memo.removeDate")}
                 </Button>
               )}
               {week.mayReview && item.status !== "returned" && (
@@ -516,7 +547,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                   {t("memo.sendBack")}
                 </Button>
               )}
-              {week.mayReview && (
+              {week.mayReview && !needsChange(item) && (
                 <Button
                   size="sm"
                   variant="ghost"

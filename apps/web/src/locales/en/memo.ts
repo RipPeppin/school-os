@@ -54,12 +54,12 @@ export const memo = {
     approved: "Approved",
     published: "Published",
     unchecked: "Goes in the memo",
+    past: "Date over",
     eventGone: "Event deleted",
   },
   yourItems: "Your items",
   waiting: "Waiting for review",
   nothingWaiting: "Nothing is waiting for review.",
-  sentBack: "Sent back",
   ready: "Ready to send",
   readyHint: "Each person gets only the items meant for them, and a notice that the memo is out.",
   dayAt: "{{day}} at {{time}}",
@@ -73,15 +73,18 @@ export const memo = {
     skipped: "No memo went out: there was no school.",
     missed: "This memo didn’t go out before its time passed.",
   },
-  moved: {
-    unchecked: "Moved from the memo of {{from}} to the memo of {{to}}: it wasn’t checked in time.",
-    sentBack: "Moved from the memo of {{from}} to the memo of {{to}}: it was sent back to change.",
-    noSchool: "Moved from the memo of {{from}} to the memo of {{to}}: there was no school.",
-    missed: "Moved from the memo of {{from}} to the memo of {{to}}: its send time had passed.",
-    past: "Moved from the memo of {{from}} to the memo of {{to}}: its date is over before that memo goes out, so it waits to be checked.",
+  moved:
+    "Moved from the memo for the week of {{from}} to the week of {{to}}: it didn’t go out with that one.",
+  needsChange: "Needs a change",
+  held: {
+    day: "Its date is over before this memo goes out. It won’t be sent until you change or remove the date.",
+    event:
+      "Its event is over before this memo goes out. It won’t be sent until you change or remove the event.",
     eventGone:
-      "Moved from the memo of {{from}} to the memo of {{to}}: its linked event was deleted, so it waits to be checked.",
+      "Its linked event was deleted. It won’t be sent until you pick another or remove the event.",
   },
+  removeDate: "Remove the date",
+  removeEvent: "Remove the event",
   send: {
     now: "Send it now",
     title: "Send the memo now?",
@@ -112,7 +115,7 @@ export const memo = {
     staff: "A staff member",
   },
   uncheckedHint: "It goes out with the next memo, as you write it.",
-  addedLater: "Added to the memo of {{date}}.",
+  addedLater: "Added to the memo for the week of {{date}}.",
   publishedTitle: "Published",
   none: "No memo for this week yet.",
   from: "From {{name}}",

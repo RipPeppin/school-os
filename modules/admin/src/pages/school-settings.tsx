@@ -1,7 +1,6 @@
 import { errorKind, holds, MemoSettings, PrintSettings } from "@school-os/contract";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Checkbox } from "@school-os/ui/components/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
@@ -23,8 +22,10 @@ import {
   useSetPrintSettings,
   useSetStaffAlerts,
 } from "../hooks.ts";
+import { CategorySection } from "./category-settings.tsx";
+import { CheckSetting } from "./check-setting.tsx";
 
-/** The school's own settings (issue 672): its printouts, emergency alerts and weekly memo. Each change saves at once. */
+/** The school's own settings (issue 672): its printouts, emergency alerts, weekly memo and grade categories. */
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const me = useMe();
@@ -41,6 +42,7 @@ export function SchoolSettingsPage() {
       <PrintSection settings={me.school.print} />
       <AlertSection staffAlerts={me.school.staffAlerts} />
       <MemoSection />
+      <CategorySection />
     </Page>
   );
 }
@@ -160,9 +162,9 @@ function MemoSection() {
                 onDay={(day) => change({ day })}
                 onTime={(time) => change({ time })}
               />
-              {s.nextSendsAt && (
+              {s.nextWeekOf && (
                 <output className="text-sm">
-                  {t("schoolSettings.memo.passed", { date: longDate(s.nextSendsAt) })}
+                  {t("schoolSettings.memo.passed", { date: longDate(s.nextWeekOf) })}
                 </output>
               )}
               <DayAndTime
@@ -249,40 +251,5 @@ function DayAndTime({
       </div>
       <FieldDescription id={`${id}-help`}>{help}</FieldDescription>
     </fieldset>
-  );
-}
-
-function CheckSetting({
-  label,
-  help,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  help: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="flex items-start gap-2 text-sm">
-      <Checkbox
-        id={id}
-        aria-describedby={`${id}-help`}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-      />
-      <div>
-        <label htmlFor={id} className="font-medium">
-          {label}
-        </label>
-        <p id={`${id}-help`} className="text-muted-foreground">
-          {help}
-        </p>
-      </div>
-    </div>
   );
 }
