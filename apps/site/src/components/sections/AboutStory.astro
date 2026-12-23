@@ -5,6 +5,7 @@ import { inlineLink } from "@/components/ui/link";
 import Steps from "@/components/ui/Steps.astro";
 import { stages } from "@/data/roadmap";
 import { site } from "@/data/site";
+import { ourValues } from "@/data/values";
 
 // Facts from README.md "Why we are building it". Never name the pilot school.
 const problems = [
@@ -19,7 +20,8 @@ const heading = "text-2xl tracking-[-0.02em] sm:text-3xl";
 <section aria-label="Our story" class="mx-auto max-w-6xl space-y-20 px-5 sm:px-8">
   <article aria-labelledby="why">
     <h2 id="why" class={heading}>Why it exists</h2>
-    <p class="mt-4 max-w-[65ch] text-lg">A local school's work is spread across tools that don't connect.</p>
+    <p class="mt-4 max-w-[65ch] text-lg">{ourValues}</p>
+    <p class="mt-4 max-w-[65ch] text-lg">Today, a local school's work is spread across tools that don't connect.</p>
     <ul class="mt-8 grid gap-x-10 gap-y-6 border-t-2 border-paper-foreground pt-6 sm:grid-cols-2">
       {
         problems.map((p) => (
@@ -36,7 +38,7 @@ const heading = "text-2xl tracking-[-0.02em] sm:text-3xl";
     <p class="mt-8 flex items-center gap-3 text-lg">
       <BadgeDollarSign className="size-6 shrink-0 text-primary" aria-hidden="true" />
       The platforms that do the whole job charge every year, per student or per staff member.
-      school-os is free to run yourself, and hosting has <a href="/plans/" class={inlineLink}>one public price</a>.
+      <a href="/plans/" class={inlineLink}>See our prices</a>
     </p>
   </article>
 
