@@ -6,7 +6,7 @@ import { RoleScope, StaffGroup } from "./staff-roles.ts";
 import { AttendanceStatus } from "./modules/attendance.ts";
 import { FeedSettings, SchoolEventKind } from "./modules/calendar.ts";
 import { SurveyRules } from "./modules/surveys.ts";
-import { GradingSettings, ResultStatus } from "./modules/gradebook.ts";
+import { ClosedGrades, GradingSettings, ResultStatus } from "./modules/gradebook.ts";
 import { GroupKind, StudentGroup } from "./modules/groups.ts";
 import { AdminPermission, Audience, PersonId, ProjectStage, Role, SectionId } from "./schemas.ts";
 
@@ -17,6 +17,16 @@ const AuditBase = SchoolScoped.extend({
   at: IsoDateTime,
   actorId: PersonId,
   subjectId: Id,
+});
+
+/** What decides how a piece of work counts, as the audit log keeps it. */
+const ClosedWork = z.object({
+  gradingPeriodId: Id,
+  categoryId: Id,
+  pointsPossible: z.number(),
+  dueAt: IsoDateTime,
+  assignedAt: IsoDateTime,
+  posted: z.boolean(),
 });
 
 /** A shared event as the audit log keeps it. */
@@ -141,6 +151,19 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("gradingRules.changed"),
     before: GradingSettings,
     after: GradingSettings,
+  }),
+  /** What the school lets change after a grading period closes; the subject is the school (issue 893). */
+  AuditBase.extend({
+    action: z.literal("closedGrades.changed"),
+    before: ClosedGrades,
+    after: ClosedGrades,
+  }),
+  /** Work in a closed grading period was added or changed in a way that can move its averages; the subject is the work (issue 893). */
+  AuditBase.extend({
+    action: z.literal("closedWork.changed"),
+    /** Null: added after the period closed. */
+    before: ClosedWork.nullable(),
+    after: ClosedWork,
   }),
   AuditBase.extend({
     action: z.literal("attendance.changed"),

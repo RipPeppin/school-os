@@ -30,7 +30,7 @@ export const quizzesProcedures = {
       path: "/assignments/{assignmentId}/quiz",
       summary: "Set a quiz's questions. The assignment's points become the questions' total",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(QuizDraft)
     .output(Quiz),
   take: api
@@ -114,7 +114,7 @@ export const quizzesProcedures = {
       summary:
         "Give points to a student's essay answers in one attempt, for the class's staff. The attempt's score counts once every essay has points",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(
       z.object({
         assignmentId: id,

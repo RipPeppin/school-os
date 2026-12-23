@@ -830,6 +830,19 @@ export const can = {
   mayChangeCategories: async (v: Viewing, sectionId: SectionId) =>
     holds(v.viewer, "changeGrades", sectionId) ||
     ((await schoolRow(v.db)).teachersChangeCategories && (await teachesToday(v, sectionId))),
+  /**
+   * In which classes this person may change grades once their grading period has closed (issue 893):
+   * no one's, those a role lets them correct, or also those they teach, as the school chose. The one
+   * rule for every way a grade can change; gradebook.ts refuses the rest.
+   */
+  mayChangeClosedGrades: async (v: Viewing) => {
+    const { scores } = (await schoolRow(v.db)).closedGrades;
+    const { teaches } = await factsOf(v);
+    return (sectionId: SectionId) =>
+      scores !== "noOne" &&
+      (holds(v.viewer, "changeClosedGrades", sectionId) ||
+        (scores === "teachers" && teaches.has(sectionId)));
+  },
   /** Showing section events from other grades in the teacher's calendar. */
   seeOtherCalendarSections: (viewing: PersonRow) => allow(hasRole(viewing, "teacher")),
   /** Handing in work online: students from grade 6 enrolled in the class today (issue 128). */

@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
+import { ClosedNote } from "@school-os/ui/components/closed-note";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
@@ -45,6 +46,7 @@ import { StandardsDetails } from "@school-os/module-standards";
 
 import {
   useAssignments,
+  useClosedGrades,
   useFiles,
   useMe,
   useSections,
@@ -90,6 +92,10 @@ export function GradePage({
   const otherClasses = sections.filter(
     (s) => s.id !== sectionId && s.teacherIds.includes(me.person.id),
   );
+
+  const closed = useClosedGrades(sectionId, queue.data?.assignment.lineItem.gradingPeriodId);
+  // The title and instructions can still change; nothing a grade is worked out from.
+  const grades = edits && (!closed || closed.mayChange);
 
   const entries = queue.data?.entries ?? [];
   const move = (by: number) =>
@@ -166,7 +172,8 @@ export function GradePage({
             </Button>
           )}
           {/* Quizzes and discussions carry questions and replies a copy can't take along. */}
-          {edits &&
+          {/* A copy keeps the due date, so it would land in the closed quarter. */}
+          {grades &&
             otherClasses.length > 0 &&
             assignment.submission !== "quiz" &&
             assignment.submission !== "discussion" && (
@@ -175,7 +182,7 @@ export function GradePage({
                 {t("work.copy")}
               </Button>
             )}
-          {edits && (
+          {grades && (
             <Button
               variant={assignment.posted ? "outline" : "default"}
               disabled={setPosted.isPending}
@@ -189,6 +196,7 @@ export function GradePage({
       <p className="text-sm" aria-live="polite">
         {assignment.posted ? t("work.posted") : t("work.held")}
       </p>
+      <ClosedNote closed={closed} />
       <StandardsDetails standards={standards} />
       {setPosted.isError && <ErrorText>{t("work.postFailed")}</ErrorText>}
 
@@ -198,6 +206,7 @@ export function GradePage({
           sectionId={sectionId}
           categories={list.data.categories}
           editing={editing.work}
+          locked={!grades}
           onReload={(work) => setEditing({ work, round: editing.round + 1 })}
           open
           onOpenChange={() => setEditing(null)}
@@ -251,7 +260,8 @@ export function GradePage({
                 onPrevious={index > 0 ? () => move(-1) : undefined}
                 onNext={index < entries.length - 1 ? () => move(1) : undefined}
                 onSaved={setSavedFor}
-                readOnly={!edits}
+                readOnly={!grades}
+                closed={closed}
               />
               <p className="text-sm" aria-live="polite">
                 {savedFor && (
@@ -264,7 +274,7 @@ export function GradePage({
                   </>
                 )}
               </p>
-              {edits && (
+              {grades && (
                 <DueDateForm
                   key={`due-${current.student.id}`}
                   entry={current}
@@ -379,6 +389,7 @@ function GradeForm({
   onNext,
   onSaved,
   readOnly,
+  closed,
 }: {
   entry: QueueEntry;
   assignmentId: string;
@@ -390,6 +401,7 @@ function GradeForm({
   /** Who was just saved, or undefined while a save is under way. */
   onSaved: (name: string | undefined) => void;
   readOnly: boolean;
+  closed: { period: string } | undefined;
 }) {
   const { t } = useTranslation();
   const grade = useGrade();
@@ -493,6 +505,7 @@ function GradeForm({
           assignmentId={assignmentId}
           studentId={student.id}
           readOnly={readOnly}
+          closed={closed && { ...closed, score: result?.score ?? null }}
           onScore={(points) => setScore(String(points))}
         />
       )}
@@ -562,7 +575,11 @@ function GradeForm({
           </Field>
         </FieldGroup>
       </fieldset>
-      {grade.isError && <ErrorText>{t("work.notGraded")}</ErrorText>}
+      {grade.isError && (
+        <ErrorText>
+          {t(errorKind(grade.error) === "periodClosed" ? "errors.periodClosed" : "work.notGraded")}
+        </ErrorText>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-2">
           <Button

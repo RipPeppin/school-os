@@ -86,6 +86,8 @@ export const work = {
   noStudents: "No students on the register.",
   noInstructions: "No instructions.",
   yourWork: "Your work",
+  closedNote:
+    "{{period}} is closed. Your teacher still gets anything you turn in now, but your grade changes only if your school corrects it.",
   answer: "Your answer",
   turnIn: "Turn in",
   turnInAgain: "Turn in again",

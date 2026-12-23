@@ -17,7 +17,7 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
   addStandardCategories,
   dropReopenedRules,
-  keepClosedRules,
+  settleClosedRules,
   lockedRules,
 } from "./gradebook.ts";
 
@@ -313,7 +313,7 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
       const { categories } = rules;
       const knownAs = (wanted: string) => categories.find((k) => lower(k.name) === lower(wanted));
       if (s.categories.some((c) => knownAs(c.name)?.weight !== c.weight / 100))
-        await keepClosedRules(tx, schoolId, id, rules);
+        await settleClosedRules(tx, schoolId, id, rules);
       for (const [i, c] of s.categories.entries()) {
         const known = knownAs(c.name);
         if (!known) {

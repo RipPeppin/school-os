@@ -1,10 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { RubricCriterion, rubricPoints, type Rubric, type SectionId } from "@school-os/contract";
+import {
+  errorKind,
+  RubricCriterion,
+  rubricPoints,
+  type Rubric,
+  type SectionId,
+} from "@school-os/contract";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
+import { ClosedNote } from "@school-os/ui/components/closed-note";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { FieldError } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
@@ -12,7 +19,7 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { toast } from "@school-os/ui/components/toast";
 
-import { useMayEdit, useRubric, useSaveRubric } from "../hooks.ts";
+import { useRubric, useSaveRubric, useWorkEditing } from "../hooks.ts";
 
 /** Typed text, parsed on save, so a half-typed number doesn't jump around. */
 type LevelDraft = { key: string; title: string; points: string };
@@ -52,7 +59,7 @@ export function RubricBuilderPage({
 }) {
   const { t } = useTranslation();
   const rubric = useRubric(assignmentId);
-  const canEdit = useMayEdit(sectionId);
+  const { canEdit, closed } = useWorkEditing(sectionId, assignmentId);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Link
@@ -63,6 +70,7 @@ export function RubricBuilderPage({
         <ArrowLeftIcon className="size-4 rtl:rotate-180" aria-hidden />
         {t("rubrics.back")}
       </Link>
+      <ClosedNote closed={closed} />
       {rubric.isError ? (
         <ErrorText>{t("rubrics.loadFailed")}</ErrorText>
       ) : rubric.isPending ? (
@@ -223,7 +231,15 @@ function Builder({ assignmentId, rubric }: { assignmentId: string; rubric: Rubri
         {tried && ready.length === drafts.length && !(total > 0) && (
           <ErrorText>{t("rubrics.noPoints")}</ErrorText>
         )}
-        {save.isError && <ErrorText>{t("rubrics.saveFailed")}</ErrorText>}
+        {save.isError && (
+          <ErrorText>
+            {t(
+              errorKind(save.error) === "periodClosed"
+                ? "errors.periodClosed"
+                : "rubrics.saveFailed",
+            )}
+          </ErrorText>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending}>
             {t("rubrics.save")}

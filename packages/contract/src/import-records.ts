@@ -13,6 +13,7 @@ import {
   normalizePhone,
   type SkippedRow,
 } from "./import.ts";
+import { periodClosed } from "./grading.ts";
 import type { Category, LineItem, Result } from "./modules/gradebook.ts";
 import {
   type Enrolment,
@@ -112,8 +113,6 @@ export type RecordOp =
       studentId: PersonId;
       score: number;
       comment?: string;
-      /** Its grading period has ended: teachers can't change it (#22). */
-      readOnly?: true;
     };
 
 export type RecordsState = {
@@ -126,6 +125,8 @@ export type RecordsState = {
   categories: Category[];
   lineItems: LineItem[];
   results: Result[];
+  /** May whoever imports change this class's grades in closed grading periods (issue 893)? */
+  mayChangeClosed: (sectionId: SectionId) => boolean;
   /** People edited in school-os since their last import: their updates are flagged. */
   edited?: readonly string[];
 };
@@ -226,17 +227,18 @@ export function gradeWindow(
 }
 
 /**
- * Why a re-run leaves a score already here alone, if it does: the same score; a closed period's grade,
- * which stays read-only; or a teacher's own score, flagged so the preview points it out.
+ * Why a re-run leaves a score already here alone, if it does: the same score; a closed period's grade
+ * (`locked`), which the school doesn't let this person change; or a teacher's own score, flagged so the
+ * preview points it out.
  */
 export function keptScore(
   before: Result | undefined,
   next: { score: number; comment?: string | undefined },
-  closed: boolean,
+  locked: boolean,
 ): { reason: "readOnly" } | { reason: "unchanged" | "editedHere"; flag?: ImportFlag } | undefined {
   if (before?.score === next.score && (!next.comment || before.comment === next.comment))
     return { reason: "unchanged" };
-  if (before && (before.readOnly || closed)) return { reason: "readOnly" };
+  if (locked) return { reason: "readOnly" };
   if (editedHere(before)) return { reason: "editedHere", flag: "editedSinceImport" };
   return undefined;
 }
@@ -276,7 +278,8 @@ export function planRecords(
   // A class made in school-os has no source ID: its own ID works too.
   const sectionOf = (sourceId: string) => sections.get(refOf("section", sourceId) ?? sourceId);
   const required = RECORD_TEMPLATES[kind].required;
-  const assignments = new Set<string>();
+  /** Each assignment in the file, and whether its scores land in a closed grading period. */
+  const assignments = new Map<string, boolean>();
   /** One person per email: a second staff row with the same address waits for a person. */
   const emails = new Set<string>();
 
@@ -512,13 +515,20 @@ export function planRecords(
           dueAt: `${due}T23:59:00`,
         };
         // One line item per assignment: its first row decides, later rows only add scores.
-        if (!assignments.has(sourceId)) {
-          assignments.add(sourceId);
+        let closed = assignments.get(sourceId);
+        if (closed === undefined) {
           const known = lineItems.get(refOf("lineItem", sourceId) ?? "");
-          // A closed period's points possible stay: changing them would change its read-only grades.
-          if (known && window.closed) item.pointsPossible = known.pointsPossible;
+          closed =
+            window.closed ||
+            periodClosed(state.gradingPeriods, known?.gradingPeriodId, state.today);
+          assignments.set(sourceId, closed);
           const set = known ? changed<typeof item>(known, item) : item;
-          if (known && !Object.keys(set).length)
+          const differs = !known || Object.keys(set).length > 0;
+          if (differs && closed && !state.mayChangeClosed(section.id)) {
+            skip(line, "readOnly", title);
+            continue;
+          }
+          if (!differs)
             plan.changes.push({
               line,
               record: "lineItem",
@@ -546,7 +556,11 @@ export function planRecords(
         const itemId = refOf("lineItem", sourceId);
         const before = itemId === undefined ? undefined : results.get(pair(itemId, student.id));
         const name = `${fullName(student)} · ${title}`;
-        const kept = keptScore(before, { score, comment: get("comment") }, window.closed);
+        const kept = keptScore(
+          before,
+          { score, comment: get("comment") },
+          closed && !state.mayChangeClosed(section.id),
+        );
         if (kept?.reason === "readOnly") {
           skip(line, "readOnly", name);
           continue;
@@ -555,22 +569,19 @@ export function planRecords(
           plan.changes.push({ line, record: "result", action: "skip", name, ...kept });
           continue;
         }
-        // A period that has ended is closed: its grades import read-only (#22).
-        const { closed } = window;
         plan.ops.push({
           op: "grade",
           lineItemSourceId: sourceId,
           studentId: student.id,
           score,
           ...(get("comment") ? { comment: get("comment") } : {}),
-          ...(closed ? { readOnly: true as const } : {}),
         });
         plan.changes.push({
           line,
           record: "result",
           action: before ? "update" : "create",
           name,
-          ...(closed ? { flag: "readOnly" as const } : {}),
+          ...(closed ? { flag: "closedPeriod" as const } : {}),
         });
         continue;
       }

@@ -1,0 +1,1 @@
+ALTER TABLE "school" ADD COLUMN "closed_grades" jsonb DEFAULT '{"rules":"keep","scores":"chosen"}'::jsonb NOT NULL;

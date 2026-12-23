@@ -27,7 +27,14 @@ import * as audit from "./audit.ts";
 import { now, schoolNow } from "./clock.ts";
 import { studentsOn } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { lineItemFor, recordQuizScore, resultOf, setLineItemPoints } from "./gradebook.ts";
+import {
+  type Grader,
+  graderIn,
+  lineItemFor,
+  recordQuizScore,
+  resultOf,
+  setLineItemPoints,
+} from "./gradebook.ts";
 
 const os = authed;
 type LineItemRow = typeof t.lineItem.$inferSelect;
@@ -135,9 +142,15 @@ async function typedScore(db: SchoolDb, lineItemId: string, studentId: PersonId)
 
 /**
  * Puts the best marked attempt on the student's result through the gradebook, late after the time
- * limit or their own due date (an accommodation's first). Runs in the caller's transaction.
+ * limit or their own due date (an accommodation's first). Runs in the caller's transaction. `grader`
+ * marked it, or is null when the student handed it in.
  */
-async function scoreResult(tx: SchoolDb, row: LineItemRow, studentId: PersonId) {
+async function scoreResult(
+  tx: SchoolDb,
+  row: LineItemRow,
+  studentId: PersonId,
+  grader: Grader | null,
+) {
   const attempts = (await attemptsOf(tx, row.id, studentId)).filter(handedIn);
   const last = attempts.at(-1);
   if (!last) return null;
@@ -153,6 +166,8 @@ async function scoreResult(tx: SchoolDb, row: LineItemRow, studentId: PersonId) 
     score: scores.length > 0 ? Math.max(...scores) : null,
     late: last.late || last.submittedAt > dueAtFor(row, studentId, own),
     placed,
+    gradingPeriodId: row.gradingPeriodId,
+    grader,
   });
   if (done && done.placed !== null && done.placed !== placed)
     await tx
@@ -182,6 +197,7 @@ export const quizzes = {
         message: "Accommodations are only for students in this class.",
       });
     const { assignmentId: _a, ...fields } = input;
+    const grader = await graderIn(context, found.sectionId);
     return db.transaction(async (tx) => {
       // Saves of one quiz take turns.
       const [row] = await tx
@@ -190,7 +206,7 @@ export const quizzes = {
         .where(eq(t.lineItem.id, found.id))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND");
-      await setLineItemPoints(tx, today, row, quizPoints(input.questions));
+      await setLineItemPoints(tx, grader, row, quizPoints(input.questions));
       await tx
         .insert(t.quiz)
         .values({ lineItemId: row.id, schoolId, ...fields })
@@ -302,7 +318,7 @@ export const quizzes = {
         .where(eq(t.quizAttempt.id, open.id))
         .returning();
       if (!done || !handedIn(done)) throw new ORPCError("INTERNAL_SERVER_ERROR");
-      await scoreResult(tx, row, viewer.id);
+      await scoreResult(tx, row, viewer.id, null);
       // Read after the score: a hold saved since the request began hides it.
       const { posted } = await lineItemFor(tx, row.id);
       return attemptView(done, posted, false);
@@ -329,6 +345,7 @@ export const quizzes = {
     const { db, schoolId, viewer } = context;
     const row = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
+    const grader = await graderIn(context, row.sectionId);
     return audit.change(db, async (tx) => {
       await lockTaker(tx, row.id, input.studentId);
       const attempt = (await attemptsOf(tx, row.id, input.studentId))
@@ -356,7 +373,7 @@ export const quizzes = {
         .where(eq(t.quizAttempt.id, attempt.id))
         .returning();
       if (!done || !handedIn(done)) throw new ORPCError("INTERNAL_SERVER_ERROR");
-      const scored = await scoreResult(tx, row, input.studentId);
+      const scored = await scoreResult(tx, row, input.studentId, grader);
       // The score a mark puts in the gradebook is a teacher's grade change (ADR 0007).
       const before = scored?.before ?? null;
       const after = scored?.after;

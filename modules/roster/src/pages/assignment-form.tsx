@@ -6,6 +6,7 @@ import {
   errorKind,
   isScheduled,
   MAX_UNIT_ITEMS,
+  periodOn,
   type SectionId,
   type ShownUnit,
   SubmissionMode,
@@ -17,6 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
+import { ClosedNote } from "@school-os/ui/components/closed-note";
 import {
   Dialog,
   DialogContent,
@@ -53,7 +55,14 @@ import {
   useTickedStandards,
 } from "@school-os/module-standards";
 
-import { useFiles, useLoadAssignment, useMe, useSaveAssignment, useUnits } from "../hooks.ts";
+import {
+  useClosedGrades,
+  useFiles,
+  useLoadAssignment,
+  useMe,
+  useSaveAssignment,
+  useUnits,
+} from "../hooks.ts";
 
 const kinds = ["homework", "classwork", "quiz", "test"] as const;
 const NO_UNIT = "none";
@@ -71,6 +80,7 @@ export function AssignmentForm({
   sectionId,
   categories,
   editing: opened,
+  locked = false,
   onReload,
   open,
   onOpenChange,
@@ -78,6 +88,8 @@ export function AssignmentForm({
   sectionId: SectionId;
   categories: Category[];
   editing?: OpenedWork | undefined;
+  /** Its grading period is closed to this person: its category, points and dates stay (issue 893). */
+  locked?: boolean;
   /** Starts the form again from the assignment as it is now; give it a new `key`. */
   onReload?: (now: OpenedWork) => void;
   open: boolean;
@@ -86,7 +98,7 @@ export function AssignmentForm({
   const { t } = useTranslation();
   const save = useSaveAssignment();
   const theirs = useLoadAssignment();
-  const { today } = useMe();
+  const { today, school } = useMe();
   const files = useFiles();
   const editing = opened?.assignment;
   const li = editing?.lineItem;
@@ -155,6 +167,7 @@ export function AssignmentForm({
   const ids = {
     title: useId(),
     due: useId(),
+    dueClosed: useId(),
     points: useId(),
     text: useId(),
     showOn: useId(),
@@ -163,6 +176,12 @@ export function AssignmentForm({
   const invalid =
     !draft.categoryId || !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
 
+  // Where the due date puts the work: a closed grading period may not take it from this person.
+  const due = useClosedGrades(
+    sectionId,
+    draft.dueAt ? periodOn(school.gradingPeriods, draft.dueAt.slice(0, 10))?.id : undefined,
+  );
+  const dueClosed = !locked && !!due?.names && !due.mayChange;
   const changed = changedVersion(save.error);
   const deleted = !!editing && [save.error, theirs.error].some((e) => errorKind(e) === "notFound");
   const showsNow = !draft.assignedAt || !isScheduled({ assignedAt: draft.assignedAt }, today);
@@ -176,7 +195,7 @@ export function AssignmentForm({
   const send = (over: string) => {
     if (save.isPending || uploading || theirs.isPending || deleted) return;
     setTried(true);
-    if (invalid || unitGone) return;
+    if (invalid || unitGone || dueClosed) return;
     theirs.reset();
     save.mutate(editing ? { ...draft, version: over } : draft, {
       onSuccess: () => {
@@ -238,6 +257,7 @@ export function AssignmentForm({
               {categories.length > 0 ? (
                 <Choice
                   label={t("work.category")}
+                  disabled={locked}
                   value={draft.categoryId}
                   options={categories.map((c) => ({ value: c.id, label: c.name }))}
                   onChange={(v) => set("categoryId", v)}
@@ -257,22 +277,26 @@ export function AssignmentForm({
                   </FieldError>
                 </Field>
               )}
-              <Field data-invalid={(tried && !draft.dueAt) || undefined}>
+              <Field data-invalid={(tried && !draft.dueAt) || dueClosed || undefined}>
                 <FieldLabel htmlFor={ids.due}>{t("work.due")}</FieldLabel>
                 <Input
                   id={ids.due}
                   type="datetime-local"
+                  disabled={locked}
                   value={draft.dueAt.slice(0, 16)}
                   onChange={(e) => set("dueAt", e.target.value ? `${e.target.value}:00` : "")}
                   required
-                  aria-invalid={(tried && !draft.dueAt) || undefined}
+                  aria-invalid={(tried && !draft.dueAt) || dueClosed || undefined}
+                  aria-describedby={dueClosed ? ids.dueClosed : undefined}
                 />
+                {dueClosed && <ClosedNote closed={due} id={ids.dueClosed} />}
               </Field>
               <Field data-invalid={(tried && !(draft.pointsPossible > 0)) || undefined}>
                 <FieldLabel htmlFor={ids.points}>{t("work.points")}</FieldLabel>
                 <Input
                   id={ids.points}
                   type="number"
+                  disabled={locked}
                   inputMode="decimal"
                   min={1}
                   value={Number.isNaN(draft.pointsPossible) ? "" : String(draft.pointsPossible)}
@@ -286,6 +310,7 @@ export function AssignmentForm({
                 <Input
                   id={ids.showOn}
                   type="date"
+                  disabled={locked}
                   className="sm:max-w-1/2"
                   min={today}
                   value={draft.assignedAt?.slice(0, 10) ?? ""}
@@ -375,7 +400,9 @@ export function AssignmentForm({
                   ? "errors.standardUnavailable"
                   : errorKind(save.error) === "categoryNotInPeriod"
                     ? "errors.categoryNotInPeriod"
-                    : "work.notSaved",
+                    : errorKind(save.error) === "periodClosed"
+                      ? "errors.periodClosed"
+                      : "work.notSaved",
               )}
               note={showsNow && t("work.mineShows")}
               theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
@@ -403,6 +430,7 @@ export function AssignmentForm({
 function Choice(props: {
   label: string;
   hint?: string;
+  disabled?: boolean | undefined;
   error?: string | undefined;
   options: { value: string; label: string }[];
   value: string;
@@ -415,6 +443,7 @@ function Choice(props: {
       <Select
         items={props.options}
         value={props.value || null}
+        disabled={props.disabled ?? false}
         onValueChange={(v) => typeof v === "string" && props.onChange(v)}
       >
         <SelectTrigger

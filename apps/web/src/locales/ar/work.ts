@@ -86,6 +86,8 @@ export const work = {
   noStudents: "لا طلاب في السجل.",
   noInstructions: "لا تعليمات.",
   yourWork: "عملك",
+  closedNote:
+    "\u2068{{period}}\u2069 مغلق. ما تسلّمه الآن يصل إلى معلّمك، لكن درجتك لا تتغير إلا إذا صحّحتها المدرسة.",
   answer: "إجابتك",
   turnIn: "تسليم",
   turnInAgain: "تسليم مرة أخرى",

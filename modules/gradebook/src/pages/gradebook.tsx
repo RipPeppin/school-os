@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { DownloadIcon, FileUpIcon } from "lucide-react";
 import { errorKind, hasRole, holds, letterFor, mayInClass, periodOn } from "@school-os/contract";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
+import { ClosedNote } from "@school-os/ui/components/closed-note";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
@@ -17,7 +18,7 @@ import {
 
 import { downloadCsv } from "@school-os/ui/lib/csv";
 import { GradebookGrid } from "../gradebook-grid.tsx";
-import { useMe, useSectionGradebook } from "../hooks.ts";
+import { useClosedGrades, useMe, useSectionGradebook } from "../hooks.ts";
 import { gradesCsv } from "../csv.ts";
 import { GradingRulesDialog } from "../grading-rules.tsx";
 import { percentOf } from "../categories-field.tsx";
@@ -30,6 +31,9 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
   const [periodId, setPeriodId] = useState(() => periodOn(periods, me.today)?.id ?? "");
   const book = useSectionGradebook(sectionId, periodId);
   const pickerId = useId();
+  const noteId = useId();
+  const closed = useClosedGrades(sectionId, periodId);
+  const locked = !!closed && !closed.mayChange;
   const period = periods.find((p) => p.id === periodId);
   const kept = book.data?.keptRules;
 
@@ -45,7 +49,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
   return (
     <PageSection
       title={t("classes.tabs.grades")}
-      description={t("classes.gradebook.howTo")}
+      description={locked ? undefined : t("classes.gradebook.howTo")}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={pickerId} className="sr-only">
@@ -89,6 +93,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
         </div>
       }
     >
+      <ClosedNote closed={closed} id={noteId} />
       {kept && period && (
         <p className="text-sm text-muted-foreground">
           {t("classes.gradebook.keptRules", {
@@ -117,6 +122,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
           book={book.data}
           today={me.today}
           gradingPeriodId={periodId}
+          lockedBy={locked ? noteId : undefined}
         />
       ) : book.isError ? (
         <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />

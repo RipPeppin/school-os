@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { errorKind, hasRole, type WorkAttachment } from "@school-os/contract";
+import { errorKind, hasRole, periodClosed, type WorkAttachment } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { statusIcon } from "@school-os/ui/lib/icons";
@@ -54,6 +54,11 @@ export function WorkPage({
   const { assignment, section, submission, result, standards } = query.data;
   const item = assignment.lineItem;
   const own = hasRole(me.person, "student") && (!studentId || studentId === me.person.id);
+  // Late work still reaches the teacher, but a closed quarter's grade doesn't move by itself (issue 893).
+  const closed =
+    own && periodClosed(me.school.gradingPeriods, item.gradingPeriodId, me.today)
+      ? me.school.gradingPeriods.find((p) => p.id === item.gradingPeriodId)
+      : undefined;
   const graded = result?.score != null || result?.status === "excused";
 
   return (
@@ -98,6 +103,7 @@ export function WorkPage({
       </PageSection>
 
       <PageSection title={t("work.yourWork")}>
+        {closed && <p className="text-sm">{t("work.closedNote", { period: closed.name })}</p>}
         {assignment.submission === "paper" && <p>{t("work.paperNote")}</p>}
         {assignment.submission === "none" && <p>{t("work.noneNote")}</p>}
         {assignment.submission === "discussion" &&

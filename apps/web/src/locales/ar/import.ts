@@ -233,7 +233,7 @@ export const importStrings = {
     badPoints: "النقاط «{{detail}}» يجب أن تكون رقمًا أكبر من 0.",
     badDate: "التاريخ «{{detail}}» يجب أن يكون مثل 2026-12-10.",
     outsideYear: "{{detail}} ليس في هذا العام الدراسي.",
-    readOnly: "{{detail}}: فترة التقييم مغلقة، فتبقى الدرجة هنا كما هي.",
+    readOnly: "{{detail}}: الربع مغلق، ولا تسمح لك مدرستك بتغييره، فلا يتغير شيء هنا.",
     badScore: "الدرجة «{{detail}}» ليست رقمًا.",
     emailTaken: "شخص آخر يستخدم البريد {{detail}} بالفعل.",
     ungraded: "{{detail}} بلا نقاط في Classroom، فلا درجة لاستيرادها.",
@@ -296,7 +296,7 @@ export const importStrings = {
   flaggedTitle_other: "راجع {{count}} صف قبل الاستيراد",
   flag: {
     editedSinceImport: "عُدّل في school-os بعد آخر استيراد: الاستيراد يستبدل هذه التعديلات",
-    readOnly: "فترة التقييم مغلقة: تُستورد الدرجة للقراءة فقط",
+    closedPeriod: "الربع مغلق: الاستيراد يغيّر معدل ذلك الربع",
   },
   importButton_zero: "استورد",
   importButton_one: "استورد طالبًا واحدًا",

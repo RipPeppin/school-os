@@ -61,6 +61,8 @@ import {
   type SurveyAudience,
   type SurveyQuestion,
   type SurveyRules,
+  type ClosedGrades,
+  DEFAULT_CLOSED_GRADES,
   DEFAULT_GRADE_CATEGORIES,
   DEFAULT_PRINT_SETTINGS,
   type PrintSettings,
@@ -156,6 +158,11 @@ export const school = pgTable("school", {
     .default([...DEFAULT_GRADE_CATEGORIES]),
   /** May teachers change the categories of their own classes (issue 861)? The owner's default: yes. */
   teachersChangeCategories: boolean("teachers_change_categories").notNull().default(true),
+  /** What may still change after a grading period closes (issue 893); the school changes it. */
+  closedGrades: jsonb("closed_grades")
+    .$type<ClosedGrades>()
+    .notNull()
+    .default({ ...DEFAULT_CLOSED_GRADES }),
 });
 
 const schoolId = () =>
@@ -765,7 +772,7 @@ export const result = pgTable(
     commentBy: text("comment_by")
       .$type<PersonId>()
       .references(() => person.id),
-    // Imported into a closed grading period: the grade procedures refuse to change it (#22).
+    // No longer used: the school's `closedGrades` decides who changes a closed period (issue 893). Drop it later.
     readOnly: boolean("read_only").notNull().default(false),
     /** Where an imported score came from and the score it brought (#22); null when entered here. */
     importSource: text("import_source").$type<"csv" | "classroom">(),

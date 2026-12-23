@@ -40,10 +40,8 @@ import { useGradingRules, useLoadTheirs, useMe, useSetGradingRules } from "./hoo
 
 /** A class's categories (issue 861) and its late, missing and drop-lowest rules (issue 204). */
 export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const { school, today } = useMe();
-  const closed = school.gradingPeriods.filter((p) => p.endsOn < today).map((p) => p.name);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
@@ -53,13 +51,6 @@ export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("classes.gradebook.rules.title")}</DialogTitle>
-          <DialogDescription>
-            {closed.length
-              ? t("classes.gradebook.rules.descriptionClosed", {
-                  periods: new Intl.ListFormat(i18n.language).format(closed),
-                })
-              : t("classes.gradebook.rules.description")}
-          </DialogDescription>
         </DialogHeader>
         <RulesEditor sectionId={sectionId} onSaved={() => setOpen(false)} />
       </DialogContent>
@@ -71,6 +62,9 @@ const focus = (el: HTMLElement | null) => el?.focus();
 
 /** Loads the rules afresh each time the dialog opens. */
 function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () => void }) {
+  const { t, i18n } = useTranslation();
+  const { school, today } = useMe();
+  const closed = school.gradingPeriods.filter((p) => p.endsOn < today).map((p) => p.name);
   const rules = useGradingRules(sectionId);
   const { round, theirs } = useLoadTheirs(rules.refetch);
   if (!rules.data)
@@ -80,7 +74,22 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
       <ListSkeleton rows={4} />
     );
   return (
-    <div key={round} tabIndex={-1} ref={round ? focus : undefined} className="outline-none">
+    <div
+      key={round}
+      tabIndex={-1}
+      ref={round ? focus : undefined}
+      className="flex flex-col gap-4 outline-none"
+    >
+      <DialogDescription>
+        {closed.length
+          ? t(
+              rules.data.closedRules === "keep"
+                ? "classes.gradebook.rules.descriptionClosed"
+                : "classes.gradebook.rules.descriptionClosedChange",
+              { periods: new Intl.ListFormat(i18n.language).format(closed) },
+            )
+          : t("classes.gradebook.rules.description")}
+      </DialogDescription>
       <RulesForm sectionId={sectionId} opened={rules.data} onSaved={onSaved} theirs={theirs} />
     </div>
   );
@@ -100,15 +109,18 @@ function RulesForm({
   const { t } = useTranslation();
   const ids = useId();
   // What the form started from: a later refresh doesn't change it under the person's hands.
-  const [{ mayChangeCategories, version, ...start }] = useState(opened);
+  const [{ mayChangeCategories, closedRules, version, ...start }] = useState(opened);
   const [late, setLate] = useState(String(start.latePercentPerDay));
   const [missing, setMissing] = useState(String(start.missingPercent));
   const [categories, setCategories] = useState(() => draftCategories(start.categories));
   const save = useSetGradingRules();
   const { school, today } = useMe();
-  // After the year's last day every average stays.
+  const closedMove =
+    closedRules === "change" && school.gradingPeriods.some((p) => p.endsOn < today);
+  // After the year's last day every average stays, unless the school lets closed quarters change.
   const averagesMove =
-    weightsChanged(categories) && school.gradingPeriods.some((p) => p.endsOn >= today);
+    weightsChanged(categories) &&
+    (closedMove || school.gradingPeriods.some((p) => p.endsOn >= today));
   const changed = changedVersion(save.error);
 
   const send = (over: string) => {
@@ -222,7 +234,12 @@ function RulesForm({
       </FieldGroup>
       {/* Always there, so a screen reader hears it when a weight changes. */}
       <output className="block text-sm font-medium">
-        {averagesMove && t("classes.gradebook.rules.averagesChange")}
+        {averagesMove &&
+          t(
+            closedMove
+              ? "classes.gradebook.rules.averagesChangeClosed"
+              : "classes.gradebook.rules.averagesChange",
+          )}
       </output>
       {save.isError && (
         <SaveProblem

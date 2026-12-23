@@ -519,6 +519,13 @@
       "when": 1798001665850,
       "tag": "0073_memo_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798016092050,
+      "tag": "0074_closed_grades",
+      "breakpoints": true
     }
   ]
 }

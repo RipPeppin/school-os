@@ -13,24 +13,12 @@ export function periodOn(periods: School["gradingPeriods"], day: string) {
   );
 }
 
-/**
- * Would this change to a line item break a closed grading period? A closed period's grades are
- * read-only, so its points possible, which scale them, are too (issue 22). Its line items stay in it,
- * so a due date moved to an open period can't unlock the points.
- */
-export function lockedByClosedPeriod(
+/** A grading period is closed once its last day has passed. Who may still change its grades is the school's choice (issue 893). */
+export const periodClosed = (
   periods: readonly { id: string; endsOn: string }[],
+  id: string | undefined,
   today: string,
-  was: Pick<LineItem, "gradingPeriodId" | "pointsPossible">,
-  next: Pick<LineItem, "gradingPeriodId" | "pointsPossible">,
-) {
-  const closed = (id: string) => periods.some((p) => p.id === id && p.endsOn < today);
-  return (
-    (closed(was.gradingPeriodId) && next.gradingPeriodId !== was.gradingPeriodId) ||
-    (next.pointsPossible !== was.pointsPossible &&
-      (closed(was.gradingPeriodId) || closed(next.gradingPeriodId)))
-  );
-}
+) => periods.some((p) => p.id === id && p.endsOn < today);
 
 /** Does this result count toward the grade? Missing work counts as zero; excused and ungraded work don't count. */
 export function counts(result: Result) {

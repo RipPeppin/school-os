@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { authed, can, ownStudentId } from "./access.ts";
 import { wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { lineItemFor, setLineItemPoints } from "./gradebook.ts";
+import { graderIn, guardClosed, lineItemFor, setLineItemPoints } from "./gradebook.ts";
 
 const os = authed;
 
@@ -43,7 +43,7 @@ export const rubrics = {
   }),
 
   save: os.rubrics.save.handler(async ({ context, input }) => {
-    const { db, schoolId, today } = context;
+    const { db, schoolId } = context;
     const { criteria } = input;
     const found = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, found.sectionId);
@@ -52,6 +52,7 @@ export const rubrics = {
     const total = rubricPoints(criteria);
     if (criteria.length > 0 && !(total > 0))
       throw new ORPCError("BAD_REQUEST", { message: "Give at least one level some points." });
+    const grader = await graderIn(context, found.sectionId);
     return db.transaction(async (tx) => {
       // Saves of one assignment's rubric take turns; assessments wait for the rubric row.
       const [row] = await tx
@@ -61,11 +62,12 @@ export const rubrics = {
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND");
       if (criteria.length === 0) {
+        await guardClosed(tx, grader, row.gradingPeriodId);
         // Its picks go with it.
         await tx.delete(t.rubric).where(eq(t.rubric.lineItemId, row.id));
         return null;
       }
-      await setLineItemPoints(tx, today, row, total);
+      await setLineItemPoints(tx, grader, row, total);
       await tx
         .insert(t.rubric)
         .values({ lineItemId: row.id, schoolId, criteria })
@@ -92,6 +94,8 @@ export const rubrics = {
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, studentId);
     if (!(await wasStudentOf(db, row.sectionId, studentId))) throw new ORPCError("NOT_FOUND");
+    // The score is saved apart, but families see the picks with it.
+    await guardClosed(db, await graderIn(context, row.sectionId), row.gradingPeriodId);
     return db.transaction(async (tx) => {
       // Shared: assessments don't wait for each other, but a rubric change waits for them.
       const [rubric] = await tx

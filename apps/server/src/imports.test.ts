@@ -10,7 +10,7 @@ import {
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -446,7 +446,7 @@ describePostgres("import on PostgreSQL", () => {
     ].join("\n");
     const principal = await as(DEMO.principal);
     const preview = await principal.imports.previewRecords({ kind: "grades", csv: grades });
-    expect(preview.changes.find((c) => c.record === "result")?.flag).toBe("readOnly");
+    expect(preview.changes.find((c) => c.record === "result")?.flag).toBe("closedPeriod");
     await principal.imports.commitRecords({ kind: "grades", csv: grades });
 
     const [item] = await schoolDb
@@ -454,19 +454,25 @@ describePostgres("import on PostgreSQL", () => {
       .from(t.lineItem)
       .where(eq(t.lineItem.title, "Quarter 1 homework"));
     const studentId = member!.personId;
-    expect(
-      await code(principal.gradebook.setResult({ lineItemId: item!.id, studentId, score: 10 })),
-    ).toBe("FORBIDDEN");
     const [result] = await schoolDb
       .select()
       .from(t.result)
       .where(eq(t.result.lineItemId, item!.id));
-    expect(result).toMatchObject({ score: 7, readOnly: true });
+    expect(result).toMatchObject({ score: 7 });
 
-    // A re-run with a new score and new points possible leaves the closed period as it was.
+    // Once no one may change closed grades, a re-run with a new score and new points leaves them.
+    await principal.gradebook.setClosedGrades({ scores: "noOne" });
+    onTestFinished(async () => {
+      await principal.gradebook.setClosedGrades({ scores: "chosen" });
+    });
+    expect(
+      await code(principal.gradebook.setResult({ lineItemId: item!.id, studentId, score: 10 })),
+    ).toBe("FORBIDDEN");
     const changed = grades.replace(",10,2026-10-01,7,", ",20,2026-10-01,3,");
     const again = await principal.imports.commitRecords({ kind: "grades", csv: changed });
-    expect(again.rowsSkipped).toMatchObject([{ line: 2, code: "readOnly" }]);
+    expect(again.rowsSkipped).toMatchObject([
+      { line: 2, code: "readOnly", detail: "Quarter 1 homework" },
+    ]);
     const [kept] = await schoolDb.select().from(t.result).where(eq(t.result.lineItemId, item!.id));
     expect(kept).toMatchObject({ score: 7 });
     const draft = {
@@ -591,9 +597,8 @@ describePostgres("import on PostgreSQL", () => {
           const edits = students.map(({ id }) => id).slice(0, 5);
           for (const studentId of edits) {
             await grade(other, {
-              schoolId: item!.schoolId,
-              actorId: DEMO.principal,
-              lineItemId: item!.id,
+              grader: { id: DEMO.principal, changesClosed: true },
+              item: item!,
               studentId,
               edit: { score: 1 },
             });
@@ -613,14 +618,14 @@ describePostgres("import on PostgreSQL", () => {
       .from(t.person)
       .where(sql`'student' = any(${t.person.roles})`)
       .limit(1);
-    await schoolDb.insert(t.lineItem).values({ ...item!, id: "raced" });
+    const raced = { ...item!, id: "raced" };
+    await schoolDb.insert(t.lineItem).values(raced);
     const scores = [3, 4, 5, 6];
     await Promise.all(
       scores.map((score) =>
         grade(schoolDb, {
-          schoolId: item!.schoolId,
-          actorId: DEMO.principal,
-          lineItemId: "raced",
+          grader: { id: DEMO.principal, changesClosed: true },
+          item: raced,
           studentId: student!.id,
           edit: { score },
         }),

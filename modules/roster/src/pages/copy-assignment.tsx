@@ -97,7 +97,9 @@ export function CopyAssignment({
               {t(
                 errorKind(copy.error) === "categoryNotInPeriod"
                   ? "work.notCopiedClosed"
-                  : "work.notCopied",
+                  : errorKind(copy.error) === "periodClosed"
+                    ? "errors.periodClosed"
+                    : "work.notCopied",
               )}
             </ErrorText>
           )}

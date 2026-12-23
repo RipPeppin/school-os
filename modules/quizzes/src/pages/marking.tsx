@@ -1,4 +1,4 @@
-import { PersonId, type QuizAttempt, type QuizQuestion } from "@school-os/contract";
+import { errorKind, PersonId, type QuizAttempt, type QuizQuestion } from "@school-os/contract";
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { statusIcon } from "@school-os/ui/lib/icons";
@@ -18,12 +18,15 @@ export function QuizMarking({
   assignmentId,
   studentId,
   readOnly,
+  closed,
   onScore,
 }: {
   assignmentId: string;
   studentId: string;
   /** For staff who see the work but don't grade it. */
   readOnly: boolean;
+  /** Its grading period, once closed, and the score in the grade: a quiz handed in after that isn't in it (issue 893). */
+  closed: { period: string; score: number | null } | undefined;
   onScore: (score: number) => void;
 }) {
   const { t } = useTranslation();
@@ -40,13 +43,21 @@ export function QuizMarking({
         ? [{ questionId, i, q: questions.find((q) => q.id === questionId) }]
         : [],
     );
-  if (attempts.every((a) => essaysOf(a).length === 0)) return null;
+  const marked = attempts.flatMap((a) => (a.score === null ? [] : [a.score]));
+  const top = marked.length ? Math.max(...marked) : null;
+  const late = closed && typed === null && top !== null && top !== closed.score && (
+    <p className="text-sm">
+      {t("quizzes.scoredAfterClose", { score: top, period: closed.period })}
+    </p>
+  );
+  if (attempts.every((a) => essaysOf(a).length === 0)) return late || null;
   const best = (n: number, score: number | null) =>
     Math.max(...attempts.map((a, k) => (k === n ? score : a.score) ?? 0));
 
   return (
     <section className="flex flex-col gap-3" aria-label={t("quizzes.markEssays")}>
       <h4 className="font-medium">{t("quizzes.markEssays")}</h4>
+      {late}
       {typed !== null && (
         <p className="text-sm text-muted-foreground">
           {t("quizzes.typedScoreKept", { score: typed })}
@@ -178,7 +189,11 @@ function AttemptEssays({
           </Button>
           <span aria-live="polite">
             {mark.isError
-              ? t("quizzes.marksFailed")
+              ? t(
+                  errorKind(mark.error) === "periodClosed"
+                    ? "errors.periodClosed"
+                    : "quizzes.marksFailed",
+                )
               : mark.isSuccess && (
                   <>
                     <statusIcon.done

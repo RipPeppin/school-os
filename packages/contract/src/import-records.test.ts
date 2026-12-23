@@ -49,6 +49,7 @@ const empty: RecordsState = {
   ],
   sections: [section],
   enrolments: [],
+  mayChangeClosed: () => true,
   categories: [
     {
       id: "c-hw",
@@ -289,14 +290,13 @@ describe("grades import", () => {
       lineItemSourceId: "M4/hw0",
       studentId: student.id,
       score: 9,
-      readOnly: true,
     });
     expect(plan.changes[1]).toEqual({
       line: 2,
       record: "result",
       action: "create",
       name: "Yusuf النجار · Place value",
-      flag: "readOnly",
+      flag: "closedPeriod",
     });
   });
 
@@ -402,19 +402,45 @@ describe("grades import", () => {
         { kind: "lineItem", source: "csv", sourceId: "M4/hw0", recordId: "li-0" },
       ],
       lineItems: [item("li-0", "q1", "2026-10-01T23:59:00")],
-      results: [scored("li-0", { readOnly: true, imported: { source: "csv", score: 9 } })],
+      results: [scored("li-0", { imported: { source: "csv", score: 9 } })],
     };
+    const locked = { ...closed, mayChangeClosed: () => false };
 
-    it("leaves a closed period's grade and points possible as they are, and says so", () => {
+    it("leaves a closed period's grades and points as they are for someone who may not change them", () => {
+      const skipped = (state: RecordsState, ...rows: string[]) => {
+        const plan = planRecords("grades", grades(...rows), state);
+        expect(plan.ops).toEqual([]);
+        return plan.rowsSkipped.map((r) => [r.line, r.code, r.detail]);
+      };
+      const name = "Yusuf النجار · Place value";
+      // A new score, new points, a due date moved into an open period, and work not here yet.
+      expect(skipped(locked, "M4,S-1,hw0,Place value,Homework,10,2026-10-01,5,")).toEqual([
+        [2, "readOnly", name],
+      ]);
+      for (const row of [
+        "M4,S-1,hw0,Place value,Homework,20,2026-10-01,5,",
+        "M4,S-1,hw0,Place value,Homework,10,2026-12-01,5,",
+      ])
+        expect(skipped(locked, row, row)).toEqual([
+          [2, "readOnly", "Place value"],
+          [3, "readOnly", name],
+        ]);
+      expect(skipped(locked, "M4,S-1,hw7,Angles,Homework,10,2026-10-01,5,")).toEqual([
+        [2, "readOnly", "Angles"],
+      ]);
+      // The same file again changes nothing, so there is nothing to refuse.
+      expect(skipped(locked, "M4,S-1,hw0,Place value,Homework,10,2026-10-01,9,")).toEqual([]);
+    });
+
+    it("changes them for someone who may, and flags each", () => {
       const plan = planRecords(
         "grades",
         grades("M4,S-1,hw0,Place value,Homework,20,2026-10-01,5,"),
         closed,
       );
-      expect(plan.ops).toEqual([]);
-      expect(plan.rowsSkipped).toEqual([
-        { line: 2, code: "readOnly", detail: "Yusuf النجار · Place value" },
-      ]);
+      expect(plan.rowsSkipped).toEqual([]);
+      expect(plan.ops.map((o) => o.op)).toEqual(["saveLineItem", "grade"]);
+      expect(plan.changes.at(-1)).toMatchObject({ action: "update", flag: "closedPeriod" });
     });
 
     it("keeps and flags a grade a teacher typed here by hand", () => {

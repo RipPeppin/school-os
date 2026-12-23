@@ -210,7 +210,9 @@ export function NewDiscussion({
                 {t(
                   errorKind(create.error) === "categoryNotInPeriod"
                     ? "errors.categoryNotInPeriod"
-                    : "discussions.form.failed",
+                    : errorKind(create.error) === "periodClosed"
+                      ? "errors.periodClosed"
+                      : "discussions.form.failed",
                 )}
               </p>
             )}

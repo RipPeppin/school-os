@@ -46,4 +46,44 @@ export const schoolSettings = {
     help: "Every new class starts with a copy of this list. A change counts only for classes made after it: classes you already have keep their categories, weights and grades.",
     save: "Save categories",
   },
+  closed: {
+    title: "Closed quarters",
+    help: "A quarter closes when its last day has passed. Choose what can still change its grades.",
+    rules: "When a class's grading rules change",
+    rulesOption: {
+      keep: "Closed quarters keep their grades",
+      change: "Closed quarters change too",
+    },
+    rulesHelp: {
+      keep: "New weights and late rules count for open and later quarters only.",
+      change:
+        "Saving a class's rules works out its closed quarters again, and families see the new averages.",
+    },
+    scores: "Who can change scores in a closed quarter",
+    scoresOption: {
+      noOne: "No one",
+      chosen: "People the school picks",
+      teachers: "The class's teachers",
+    },
+    scoresHelp: {
+      noOne: "Every score stays as it is, for the principal too.",
+      chosen:
+        "The principal, and staff with a role that allows “Correct grades in closed quarters”. Choose them in Staff permissions.",
+      teachers: "Teachers, in their own classes, and the people the school picks.",
+    },
+    rulesEffect: {
+      keep: "No grade changes when you save. From then on, a class's closed quarters keep the averages they show now.",
+      change:
+        "No grade changes when you save. The next time someone changes a class's grading rules, its closed quarters follow them.",
+    },
+    scoresEffect: {
+      noOne:
+        "No grade changes when you save. No one can correct a closed quarter, not even the principal, until you change this back.",
+      chosen:
+        "No grade changes when you save. Teachers can correct a closed quarter only if a role allows it.",
+      teachers:
+        "No grade changes when you save. Every teacher can then correct closed quarters in their own classes, and families see each new average at once.",
+    },
+    save: "Save closed quarters",
+  },
 };

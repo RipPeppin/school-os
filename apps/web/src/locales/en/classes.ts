@@ -73,6 +73,14 @@ export const classes = {
     showsOn: "Students see it {{date}}",
     loadFailed: "Assignments couldn't load. Check your connection and try again.",
   },
+  /** A closed grading period (issue 893). */
+  closed: {
+    mayChange:
+      "{{period}} is closed. You can still correct its grades, and families see the new average at once.",
+    ask: "{{period}} is closed, so its grades are locked. To correct one, ask {{names}}.",
+    noOne: "{{period}} is closed, so its grades are locked. Your school lets no one change them.",
+    locked: "{{period}} is closed, so its grades are locked.",
+  },
   gradebook: {
     howTo: "Type a score and press Enter. It saves and moves to the next student.",
     caption: "Scores for each student and assignment",
@@ -105,6 +113,8 @@ export const classes = {
       description: "These change every student's grade in this class, in every quarter.",
       descriptionClosed:
         "These change every student's grade in this class, in open and later quarters. Closed quarters keep their grades: {{periods}}.",
+      descriptionClosedChange:
+        "These change every student's grade in this class, in every quarter. Your school lets closed quarters change too: {{periods}}.",
       late: "Late work: percent off per day",
       lateHelp: "Taken off the points possible for each day late. A part day counts as a day.",
       missing: "Missing work: percent given",
@@ -114,6 +124,8 @@ export const classes = {
       schoolSets: "Your school sets the categories and their weights, so they can't change here.",
       averagesChange:
         "You changed a weight. When you save, students' averages change in every quarter that is still open, and families see the new averages at once. Final grades you typed in stay.",
+      averagesChangeClosed:
+        "You changed a weight. When you save, students' averages change in every quarter, closed ones too, and families see the new averages at once. Final grades you typed in stay.",
       drop: "Drop lowest scores",
       dropHelp:
         "How many of each student's lowest scores in a category don't count. One always counts.",

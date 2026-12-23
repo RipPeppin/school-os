@@ -66,7 +66,11 @@ async function known(db: Pick<SchoolDb, "select">) {
 }
 
 /** Staff, sections, enrolment and grades: what the import rules compare a file with. */
-async function recordsState(db: SchoolDb, today: string) {
+async function recordsState(
+  db: SchoolDb,
+  today: string,
+  mayChangeClosed: (sectionId: SectionId) => boolean,
+) {
   const [people, refs, sections, members, gradingPeriods, gradebook, edited] = await Promise.all([
     db.select().from(t.person),
     db.select().from(t.importRef),
@@ -84,6 +88,7 @@ async function recordsState(db: SchoolDb, today: string) {
     sections,
     enrolments: members.map((m) => ({ sectionId: m.sectionId, studentId: m.personId })),
     ...gradebook,
+    mayChangeClosed,
     edited,
   };
 }
@@ -91,8 +96,10 @@ async function recordsState(db: SchoolDb, today: string) {
 const planFile = async (
   db: SchoolDb,
   today: string,
+  mayChangeClosed: (sectionId: SectionId) => boolean,
   input: { kind: RecordKind; csv: string; mapping?: Record<string, string> | undefined },
-) => planRecords(input.kind, input.csv, await recordsState(db, today), input.mapping);
+) =>
+  planRecords(input.kind, input.csv, await recordsState(db, today, mayChangeClosed), input.mapping);
 
 /** The classes this person teaches, now or later, with their grades. */
 const teaching = async (tx: SchoolDb, id: PersonId) =>
@@ -112,12 +119,13 @@ async function runImport(
   tx: SchoolDb,
   schoolId: string,
   actor: Viewer,
+  mayChangeClosed: (sectionId: SectionId) => boolean,
   ops: RecordOp[],
   source: "csv" | "classroom",
 ) {
   const checked = holds(actor, "manageRoles") && !hasFullAccess(actor);
   const before = checked ? await teaching(tx, actor.id) : [];
-  await runOps(tx, { schoolId, actorId: actor.id }, ops, source);
+  await runOps(tx, { schoolId, actorId: actor.id, mayChangeClosed }, ops, source);
   if (checked && (await teaching(tx, actor.id)).some((s) => !before.includes(s)))
     throw new ORPCError("FORBIDDEN");
 }
@@ -129,11 +137,15 @@ async function runImport(
  */
 async function runOps(
   tx: SchoolDb,
-  w: { schoolId: string; actorId: PersonId },
+  w: {
+    schoolId: string;
+    actorId: PersonId;
+    mayChangeClosed: (sectionId: SectionId) => boolean;
+  },
   ops: RecordOp[],
   source: "csv" | "classroom",
 ) {
-  const { schoolId } = w;
+  const { schoolId, actorId } = w;
   const of = <K extends RecordOp["op"]>(op: K) =>
     ops.filter((o): o is Extract<RecordOp, { op: K }> => o.op === op);
   const refs: (typeof t.importRef.$inferInsert)[] = [];
@@ -214,6 +226,7 @@ async function runOps(
     const row = await saveLineItem(
       tx,
       schoolId,
+      { id: actorId, changesClosed: w.mayChangeClosed(o.item.sectionId) },
       { ...o.item, ...(o.id ? { id: o.id } : {}), kind: "homework" },
       { assignedAt: `${o.item.dueAt.slice(0, 10)}T08:00:00`, source: "import", posted: true },
     );
@@ -227,7 +240,7 @@ async function runOps(
   // Grades too, so each one is audited.
   await gradeMany(
     tx,
-    { ...w, importedFrom: source },
+    { schoolId, actorId, importedFrom: source },
     of("grade").map((o) => {
       const lineItemId = itemIds.get(o.lineItemSourceId);
       if (!lineItemId) throw new ORPCError("INTERNAL_SERVER_ERROR");
@@ -235,7 +248,6 @@ async function runOps(
         lineItemId,
         studentId: o.studentId,
         edit: { score: o.score, ...(o.comment ? { comment: o.comment } : {}) },
-        ...(o.readOnly ? { readOnly: o.readOnly } : {}),
       };
     }),
   );
@@ -278,7 +290,7 @@ export const imports = {
     const plan = planClassroom(
       cls,
       input.sectionId,
-      await recordsState(context.db, context.today),
+      await recordsState(context.db, context.today, await can.mayChangeClosedGrades(context)),
       input.decisions ?? [],
       { createsPeople: can.createPeople(context.viewer) },
     );
@@ -297,12 +309,13 @@ export const imports = {
       return problemOf(e);
     }
     const { db, schoolId, viewer } = context;
+    const mayChangeClosed = await can.mayChangeClosedGrades(context);
     return audit.change(db, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
       const plan = planClassroom(
         cls,
         input.sectionId,
-        await recordsState(tx, context.today),
+        await recordsState(tx, context.today, mayChangeClosed),
         input.decisions ?? [],
         { createsPeople: can.createPeople(viewer) },
       );
@@ -310,7 +323,7 @@ export const imports = {
         throw new ORPCError("BAD_REQUEST", {
           message: `${plan.undecided} students or categories still need a decision.`,
         });
-      await runImport(tx, schoolId, viewer, plan.ops, "classroom");
+      await runImport(tx, schoolId, viewer, mayChangeClosed, plan.ops, "classroom");
       const report = {
         created: plan.changes.filter((c) => c.action === "create").length,
         updated: plan.changes.filter((c) => c.action === "update").length,
@@ -334,7 +347,12 @@ export const imports = {
 
   previewRecords: os.imports.previewRecords.handler(async ({ context, input }) => {
     await can.importRecords(context, input.kind);
-    const { changes, rowsSkipped, fileProblem } = await planFile(context.db, context.today, input);
+    const { changes, rowsSkipped, fileProblem } = await planFile(
+      context.db,
+      context.today,
+      await can.mayChangeClosedGrades(context),
+      input,
+    );
     return { changes, rowsSkipped, ...(fileProblem ? { fileProblem } : {}) };
   }),
 
@@ -342,12 +360,18 @@ export const imports = {
     const actor = context.viewer;
     await can.importRecords(context, input.kind);
     const { db, schoolId } = context;
+    const mayChangeClosed = await can.mayChangeClosedGrades(context);
     return audit.change(db, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
-      const { ops, changes, rowsSkipped, fileProblem } = await planFile(tx, context.today, input);
+      const { ops, changes, rowsSkipped, fileProblem } = await planFile(
+        tx,
+        context.today,
+        mayChangeClosed,
+        input,
+      );
       if (fileProblem)
         throw new ORPCError("BAD_REQUEST", { message: "This file can't be imported." });
-      await runImport(tx, schoolId, actor, ops, "csv");
+      await runImport(tx, schoolId, actor, mayChangeClosed, ops, "csv");
       const report = {
         created: changes.filter((c) => c.action === "create").length,
         updated: changes.filter((c) => c.action === "update").length,
